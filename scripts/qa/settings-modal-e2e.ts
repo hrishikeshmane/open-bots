@@ -3,13 +3,13 @@
 // (`node scripts/ws.mjs build @open-bots/bot-web` first) and a PRIVATE throwaway stack with the fake
 // agent: this checkout's launcher, a scratch state dir, its own ports (never 3773/3774 or the
 // shared 4773/4779/5174). One Bot (Inbox Triage) with a few replies. At 1440 and 390:
-//   - ⌘, (Ctrl+, here) over the chat: the modal, the frame behind it inert, the chat's DOM node
+//   - ⌘, (Ctrl+, off macOS) over the chat: the modal, the frame behind it inert, the chat's DOM node
 //     the same one (no remount), its draft kept; Esc, the X, the backdrop (desktop) and Back each
 //     land on the same chat, the same node, the draft and the scroll; closing adds no history entry
 //   - Esc order: an open Select (General › Default model) closes first, the modal stays
 //   - the nav in the modal's left column (desktop) or chips (phone), never a "Back"; the phone's
 //     close is 44px; nothing wider than 390
-//   - a cold /settings#<anchor> deep link opens its section and closes to /
+//   - a cold /settings#<anchor> deep link opens its section and closes Home (a phone's roster; on a computer, the Bot)
 //   - every section and anchor (#channels, #providers, #codex, #devices, …) opens its section
 //   - keyboard shortcuts show at 1440 and not at 390 (the theme's, the Keyboard row)
 //   - guest sharing turned on in the server's settings (no Claude Bots here): the launcher turns it
@@ -177,14 +177,16 @@ try {
     }
     await theme(page, true);
   };
-  const key = async (page: Page, key: string, code: string, options: { ctrl?: boolean; keyCode?: number } = {}) => {
-    const modifiers = options.ctrl ? 2 : 0;
+  // CDP modifiers: Ctrl 2, Meta 4; `mod` is ⌘ where headless Chrome reports macOS (this host's platform).
+  const MOD = process.platform === "darwin" ? 4 : 2;
+  const key = async (page: Page, key: string, code: string, options: { mod?: boolean; keyCode?: number } = {}) => {
+    const modifiers = options.mod ? MOD : 0;
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: options.keyCode ?? 0 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, modifiers, windowsVirtualKeyCode: options.keyCode ?? 0 });
     await sleep(450);
   };
   const escape = (page: Page) => key(page, "Escape", "Escape", { keyCode: 27 });
-  const openSettings = (page: Page) => key(page, ",", "Comma", { ctrl: true, keyCode: 188 });
+  const openSettings = (page: Page) => key(page, ",", "Comma", { mod: true, keyCode: 188 });
   const tapAt = async (page: Page, x: number, y: number) => {
     for (const type of ["mousePressed", "mouseReleased"]) await page.send("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
     await sleep(450);
@@ -268,8 +270,8 @@ try {
     await shots(page, `modal-over-chat-${width}`);
 
     // ⌘K then Esc at once (review r1's race): Esc closes the palette only, Settings stays.
-    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
-    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: 2, windowsVirtualKeyCode: 75 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "k", code: "KeyK", modifiers: MOD, windowsVirtualKeyCode: 75 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "k", code: "KeyK", modifiers: MOD, windowsVirtualKeyCode: 75 });
     await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await sleep(900);
@@ -334,7 +336,9 @@ try {
     await escape(page);
     await sleep(500);
     const coldClosed = await chatState(page);
-    check(`${width}: closing a cold deep link lands on /`, coldClosed.path === "/" && !coldClosed.modal, coldClosed);
+    // Home: a phone's is the roster; a computer's has no picker page and opens the Bot (home/landing.ts).
+    const home = width < 768 ? "/" : `/bots/${SLUG}`;
+    check(`${width}: closing a cold deep link lands Home (${home})`, coldClosed.path === home && !coldClosed.modal, coldClosed);
 
     // Every section and the anchors inside them.
     const ANCHORS = ["general", "computer", "permissions", "notifications", "usage", "updates", "advanced", "providers", "channels", "phone", "safety", "about", "codex", "claude", "devices", "this-device", "handoffs", "diagnostics", "sandbox", "apps", "push-ntfy", "slack", "accent"];
@@ -359,18 +363,21 @@ try {
   }
 
   // ---- "{Name} settings": the Bot's settings, a route modal over its chat (shell design §5) -------
-  // Each page's own root, inside the modal's page container.
+  // Each page's own root, inside the modal's page container (Memory, Files and Chats moved to the panel's Library).
   const BOT_PAGES: Record<string, string> = {
-    profile: "[data-testid=save-bot]",
+    // Profile is the edit form (its Save sits in the frame's footer bar, outside the page).
+    profile: "[data-testid=bot-name]",
     rules: "[data-testid=bot-settings-safety]",
     apps: "[data-testid^=apps-details]",
     computer: "[data-testid=bot-settings-computer]",
     routines: "[data-testid=details-routines]",
-    memory: "[data-testid=details-memory]",
-    files: "[data-testid=details-files]",
-    chats: "[data-testid=details-chats]",
     usage: "[data-testid=bot-settings-usage]",
   };
+  // Bots have a computer only where the launcher runs one (503 otherwise): no Computer page then (v0.7 §0).
+  let computerStatus = await control.computer.status(SLUG);
+  for (let tries = 0; tries < 3 && !computerStatus.ok && computerStatus.status === 0; tries += 1) computerStatus = await control.computer.status(SLUG);
+  const computerHere = computerStatus.ok;
+  const pages = Object.fromEntries(Object.entries(BOT_PAGES).filter(([id]) => computerHere || id !== "computer"));
   const botState = async (page: Page) => {
     const chat = await chatState(page);
     const extra = (await page.evaluate(`(() => {
@@ -394,14 +401,14 @@ try {
   };
   /** Opens the panel (if closed) and presses its gear: Bot settings over the chat. */
   const openBotSettings = async (page: Page) => {
-    const hasGear = async () => (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=details-settings]"); return !!el && el.checkVisibility(); })()`)) === true;
+    const hasGear = async () => (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=bot-panel-settings-row]"); return !!el && el.checkVisibility(); })()`)) === true;
     if (!(await hasGear())) {
-      await page.click("[data-testid=details-toggle]");
-      await page.waitFor(() => { const el = document.querySelector("[data-testid=details-settings]"); return !!el && el.checkVisibility(); }, { timeout: 10_000 }).catch(() => undefined);
+      await page.click("[data-testid=chat-pill-toggle]");
+      await page.waitFor(() => { const el = document.querySelector("[data-testid=bot-panel-settings-row]"); return !!el && el.checkVisibility(); }, { timeout: 10_000 }).catch(() => undefined);
       await sleep(700);
     }
     const before = (await page.evaluate("history.length")) as number;
-    await page.click("[data-testid=details-settings]");
+    await page.click("[data-testid=bot-panel-settings-row]");
     await page.waitFor("[data-testid=bot-settings]", { timeout: 15_000 }).catch(() => undefined);
     await sleep(900);
     return before;
@@ -421,7 +428,7 @@ try {
     );
     check(`${width}: the gear adds one history entry (Back closes it)`, open.historyLength === historyBefore + 1, { historyBefore, open: open.historyLength });
     if (width === 1440) {
-      check("1440: Bot settings has the nav in its left column (every page, Profile first), no chips", open.nav && !open.chips && open.navItems.join(",") === Object.keys(BOT_PAGES).join(","), open);
+      check(`1440: Bot settings has the nav in its left column (every page, Profile first${computerHere ? "" : "; no Computer page: no computer here"}), no chips`, open.nav && !open.chips && open.navItems.join(",") === Object.keys(pages).join(","), open);
     } else {
       check("390: Bot settings is full screen with the pages as chips and a 44px close", open.chips && !open.nav && (open.close?.w ?? 0) >= 44 && (open.close?.h ?? 0) >= 44, open);
       check("390: Bot settings is nothing wider than the phone", !open.wide, open);
@@ -430,25 +437,17 @@ try {
 
     // Every page from the nav (chips on the phone): its own page, in place (the entry replaced).
     const visited: Record<string, unknown> = {};
-    for (const id of Object.keys(BOT_PAGES)) {
+    for (const id of Object.keys(pages)) {
       await page.evaluate(`(() => { const items = [...document.querySelectorAll("[data-app-modal] [data-testid=bot-settings-nav-item][data-section=${id}]")]; const el = items.find((item) => item.checkVisibility()) ?? items[0]; el?.click(); return !!el; })()`);
       await page.waitFor(`[data-testid=bot-settings][data-section=${id}] ${BOT_PAGES[id]}`, { timeout: 10_000 }).catch(() => undefined);
       await sleep(400);
       const at = await botState(page);
       visited[id] = { section: at.botSection, loaded: at.loaded[id], search: at.search, history: at.historyLength, sameNode: at.sameNode };
-      if (id === "files" && width === 1440) {
-        // The Bot has made nothing yet: the page still says so (it is a page, not the panel's quiet section).
-        const text = (await page.evaluate(`document.querySelector("[data-testid=bot-settings]")?.textContent?.trim() ?? null`)) as string | null;
-        await shots(page, `bot-settings-files-empty-${width}`);
-        check("1440: Bot settings › Files with no files yet says so (not a blank page)", (text ?? "").length > 0, { text, loaded: at.loaded.files });
-      }
       if (width === 1440 && ["rules", "computer", "routines"].includes(id)) await shots(page, `bot-settings-${id}-${width}`);
     }
     check(
       `${width}: each Bot settings page loads from the nav, in place (no new history entry)`,
-      // At 1440 the Bot has no files yet (the check above); one is written before 390.
       Object.entries(visited).every(([id, v]) => {
-        if (id === "files" && width === 1440) return (v as { section: string }).section === id;
         const at = v as { section: string; loaded: boolean; search: string; history: number; sameNode: boolean };
         return at.section === id && at.loaded && at.search === `?section=${id}` && at.history === open.historyLength && at.sameNode;
       }),

@@ -92,7 +92,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
         <ComposerBanner.Content>
           <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
-              <span className="shrink-0 font-medium text-warning-foreground" id={titleId}>
+              <span className="shrink-0 font-medium text-foreground" id={titleId}>
                 {props.title}
               </span>
               <span className="min-w-0 truncate max-md:hidden">{phase.kind === "done" ? "Answered" : "Each one is allowed or denied on its own"}</span>
@@ -208,7 +208,7 @@ export const BatchApproval = memo(function BatchApproval(props: {
                     ) : null}
                   </span>
                   <span className="flex min-h-5 items-center justify-end text-end max-md:min-h-11" data-testid="batch-row-result">
-                    {result ? <ResultLine result={result} /> : current ? <LoaderIcon aria-label="Answering" className="size-3.5 animate-spin" /> : null}
+                    {result ? <ResultLine result={result} /> : current ? <LoaderIcon aria-label="Answering" className="size-3.5 motion-safe:visible-animate-spin" /> : null}
                   </span>
                 </li>
               );

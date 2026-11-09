@@ -23,7 +23,7 @@
 //   static   /openbots.json names the one origin for the web app, the server and the launcher, with
 //            CSP and HSTS; the master token is 403 local_only;
 //   phone    the code from `pair --phone` → /pair/phone#code=… at 390: the code leaves the address
-//            bar, Pair this phone, the push opt-in; same-origin reads with the device token; the phone
+//            bar, Connect this phone, the push opt-in; same-origin reads with the device token; the phone
 //            chats with the Bot and answers its card (no gate or router 404 for any phone flow); it
 //            can't make a Bot (Change this on your computer);
 //   computer Settings › Computer › Manage devices lists the phone; Add a phone shows a QR code and the code;
@@ -321,14 +321,15 @@ try {
   const link = /https:\/\/\S+\/pair\/phone#code=[A-Z0-9-]+/.exec(pairOut)?.[0] ?? null;
   check("pair --phone prints the link, a QR code and the code (and turns nothing on)", link !== null && link.startsWith(`${REMOTE}/pair/phone#code=`) && /[█▀▄]{8}/u.test(pairOut), pairOut);
   const phone = await chrome.newPage({ width: 390, height: 844 });
-  await phone.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36" });
+  // An Android phone's platform too: on a Mac host the page would read "MacIntel" with touch, an iPad.
+  await phone.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Mobile Safari/537.36", platform: "Linux armv8l" });
   const logBefore = supervisorLog().length;
   await phone.goto(link!);
   await phone.waitFor("[data-testid=pair-this-phone]", { timeout: 30_000 });
   const address = (await phone.evaluate("location.href")) as string;
   check("the code left the address bar at once", !address.includes("#code") && address.endsWith("/pair/phone"), address);
   const prefilled = (await phone.evaluate(`document.querySelector("[data-testid=pair-phone-code]")?.value ?? ""`)) as string;
-  check("Pair this phone: the code is filled in", /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(prefilled), prefilled);
+  check("Connect this phone: the code is filled in", /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(prefilled), prefilled);
   await shoot(phone, "pair-phone", { widths: [390] });
   await phone.click("[data-testid=pair-phone-submit]");
   await phone.waitFor("[data-testid=phone-push-opt-in]", { timeout: 30_000 }).catch(async () => {
@@ -357,10 +358,15 @@ try {
     throw error;
   });
   await shoot(phone, "phone-card", { widths: [390] });
-  for (let answered = 0; answered < 4; answered += 1) {
+  // Every card the run asks, each as it comes (the next can take a while under load), until the run ends.
+  const runEnded = async () => {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    return chat.pending.approvals.length === 0 && chat.runs.every((run) => run.status !== "running" && run.status !== "waiting" && run.status !== "queued");
+  };
+  for (let clicks = 0, started = Date.now(); clicks < 6 && Date.now() - started < 45_000 && !(await runEnded()); ) {
     const clicked = await phone.evaluate(`(() => { const b = [...document.querySelectorAll('[data-row-key^="request:"] button')].find((button) => /Allow once/.test(button.textContent) && !button.disabled); b?.click(); return !!b; })()`);
-    if (!clicked) break;
-    await sleep(1500);
+    if (clicked) clicks += 1;
+    await sleep(clicked ? 1500 : 500);
   }
   const done = await until("the run ends", () => withT3Script(t3(), (client) => client.threadChat(threadId)), (chat) => chat.pending.approvals.length === 0 && chat.runs.every((run) => run.status !== "running" && run.status !== "waiting" && run.status !== "queued"), 30_000).then(() => true).catch(() => false);
   check("the phone answered the card through the one origin", done);

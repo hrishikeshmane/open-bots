@@ -1,6 +1,6 @@
 /**
  * Connect apps is one place (apps-v2 §0.2): the dialog the sidebar pill opens, or `/apps` as a page
- * with the same body. Its views (the grid, Your apps, an app's detail, Add from a URL, a key form,
+ * with the same body. Its views (the grid, Your apps, an app's detail, Add your own app, a key form,
  * the sign-in key card) are a stack with a back crumb, kept here so anything can open the dialog at
  * a view: OpenBot's first-run cards, a chat's app card, a sign-in that needs a key. While `/apps`
  * shows the body as a page, a request moves the page instead of opening the dialog over it.

@@ -36,13 +36,13 @@ export async function pairThisPhone(rawCode: string): Promise<PairPhoneResult> {
   // The server URL the launcher names must be this origin's own remote server.
   if (new URL(claimed.value.server.url).origin !== new URL(remote.server).origin) {
     await launcherControlClient(control)?.devices.signOut();
-    return { ok: false, error: "Your computer named another server address. Nothing was paired." };
+    return { ok: false, error: "Your computer named another server address. Nothing was connected." };
   }
   const paired = await runCommand(t3.servers.pair, { host: new URL(remote.server).origin, pairingCode: claimed.value.server.pairingCode });
   if (!paired.ok) {
     // A launcher token without its server session is no use: sign it out again.
     await launcherControlClient(control)?.devices.signOut();
-    return { ok: false, error: humanizeConnectionError(paired.error) ?? "Pairing with your computer's server failed. Make a new code and try again." };
+    return { ok: false, error: humanizeConnectionError(paired.error) ?? "Couldn't connect to your computer. Make a new code and try again." };
   }
   setLauncherControl(paired.value, { url: control.url, token: control.token, device: true });
   setActiveEnvironment(paired.value);

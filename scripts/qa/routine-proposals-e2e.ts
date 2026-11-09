@@ -10,7 +10,7 @@
 //     clock for 7:30 AM New York, the launcher keeps its zone and the card; after a reload the card
 //     says it was created; the panel's Routines row says "Weekdays 7:30 AM" and Bot settings ›
 //     Routines "Weekdays · 7:30 AM", never the server's zone;
-//   - a once reminder three minutes ahead runs once and the launcher pauses it after it ran;
+//   - a once reminder three minutes ahead is T3's own once task: it runs once and the launcher records it done;
 //   - markup in a proposal stays text; one that runs more than the cap can't be created.
 // Screenshots at 1440x900 and 390x844, dark.
 //
@@ -186,14 +186,14 @@ try {
     cards("after-create"),
     { screenshot: path.join(out, "02-created-1440-dark.png") },
     // A reload: the cards remember what they made (the launcher's routine clock). The Bot panel
-    // (closed at rest) opens from the header's toggle, for its compact Routines rows.
+    // (closed at rest) opens from the home chat's pill, for its compact Routines rows.
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=proposal-card]" },
     createdCount(2),
     { sleep: 800 },
     cards("after-reload"),
     json("pwned", "return window.__pwned ?? null;"),
-    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-pane] [data-testid=routine-row]" },
     waitFor("document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]').length >= 2"),
     { sleep: 600 },
@@ -224,7 +224,7 @@ try {
     ...dark,
     { eval: "document.getElementById('routines')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 600 },
-    json("settings-zone", "return document.querySelector('[data-testid=routine-zone-setting]')?.value ?? null;"),
+    json("settings-zone", "return document.querySelector('[data-testid=routine-zone-setting]')?.title ?? null;"),
     { screenshot: path.join(out, "06-settings-zone-1440-dark.png") },
   ];
   const stepsFile = path.join(scratch, "steps.json");
@@ -293,16 +293,20 @@ try {
 
   // The once reminder: T3 fires it at its time, the launcher pauses it after.
   const ana = rows.find((row) => row.title === "Call Ana");
-  check("the once reminder is a T3 interval of the time left", ana?.schedule.type === "interval" && Math.abs(Date.parse(ana.nextRunAt ?? "") - onceAtMs) < 90_000, { schedule: ana?.schedule, nextRunAt: ana?.nextRunAt, onceAt });
+  check("the once reminder is T3's own once task at its time", ana?.schedule.type === "once" && Math.abs(Date.parse(ana.schedule.runAt) - onceAtMs) < 90_000 && Math.abs(Date.parse(ana.nextRunAt ?? "") - onceAtMs) < 90_000, { schedule: ana?.schedule, nextRunAt: ana?.nextRunAt, onceAt });
   let after = ana;
   const deadline = onceAtMs + 3 * 60_000;
   while (Date.now() < deadline) {
     await sleep(5_000);
     after = (await withT3Script(t3(), (client) => client.listScheduledTasks)).find((row) => row.id === ana?.id);
-    if (after && after.runCount > 0 && !after.enabled) break;
+    if (after && after.runCount > 0) {
+      const clockNow = await control.routineClock();
+      if (clockNow.ok && clockNow.value.routines[after.id]?.state === "done") break;
+    }
   }
   const afterClock = await control.routineClock();
-  check("it ran once and the launcher paused it after", after !== undefined && after.runCount === 1 && after.enabled === false && afterClock.ok && afterClock.value.routines[after.id]?.state === "done", { runCount: after?.runCount, enabled: after?.enabled, state: afterClock.ok && after ? afterClock.value.routines[after.id]?.state : null });
+  // T3's own once task never repeats, so it stays as it is; only an earlier build's interval row is paused (bot-kit clockActions).
+  check("it ran once, as T3's once task, and the launcher records it done", after !== undefined && after.runCount === 1 && after.schedule.type === "once" && afterClock.ok && afterClock.value.routines[after.id]?.state === "done", { runCount: after?.runCount, schedule: after?.schedule, enabled: after?.enabled, state: afterClock.ok && after ? afterClock.value.routines[after.id]?.state : null });
   const view = await withT3Script(t3(), (client) => client.thread(threadId));
   check("its prompt reached the chat once", view.messages.filter((message) => message.role === "user" && message.text === "Remind me to call Ana about the venue.").length === 1);
   say(`screenshots in ${out}`);

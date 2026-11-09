@@ -79,6 +79,22 @@ describe("chatSafetyLine (simplify-v04 change 3)", () => {
     expect(raw.opens).toBeNull();
   });
 
+  it("says the Bot's permission level once the launcher has said it, and what runs without asking", () => {
+    const important = bot({ level: "important", rules: 2 });
+    expect(important.mode).toBe("Asks for important things");
+    expect(important.label).toBe("Asks for important things · 2 rules · No apps");
+    expect(important.description).toBe("Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask. Also without asking: what 2 saved rules allow. No apps.");
+    expect(important.asksFirst).toBe(true);
+    expect(bot({ level: "ask" }).label).toBe("Asks every time · No apps");
+    expect(bot({ level: "everything", access: null }).label).toBe("Acts without asking");
+    expect(bot({ level: null }).label).toBe("Asks first · No apps");
+  });
+
+  it("a level never hides a mode that doesn't ask, and a raw chat has none", () => {
+    expect(chatSafetyLine({ runtimeMode: "full-access", bot: true, access: noApps, level: "important" }).label.startsWith("Full access")).toBe(true);
+    expect(chatSafetyLine({ runtimeMode: "approval-required", bot: false, access: null, level: "everything" }).label).toBe("Asks first");
+  });
+
   it("never says Supervised", () => {
     for (const mode of ["approval-required", "auto-accept-edits", "auto", "full-access"]) {
       const line = chatSafetyLine({ runtimeMode: mode, bot: true, access: null, rules: 1, editsThisSession: true });

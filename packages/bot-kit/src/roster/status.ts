@@ -100,14 +100,16 @@ function pendingDetailLabel(detail: ThreadPendingPreview): string | null {
   const web = webCallLabel(detail.web);
   if (web !== null) return web;
   const tool = detail.tool;
+  // Several of one ask wait together as one batch card in the chat ("Send 2 emails?"): the line counts them, never names one.
+  const alike = detail.alike ?? 1;
   if (tool?.kind === "tool") {
     const source = tool.toolSource?.key ?? null;
     if (isComputerConfirm(tool.toolName, source)) return BROWSER_ASK;
     const connector = connectorTool(tool.toolName, source);
     if (connector !== null) {
       const draft = classifyConnectorTool(connector) === "outbound" ? presentOutboundDraft(tool.toolName, tool.input, source) : null;
-      if (draft?.kind === "email") return draft.to ? `Wants to send an email to ${displayRecipient(draft.to)}` : "Wants to send an email";
-      if (draft?.kind === "message") return draft.to ? `Wants to post in ${draft.to}` : "Wants to post a message";
+      if (draft?.kind === "email") return alike > 1 ? `Wants to send ${alike} emails` : draft.to ? `Wants to send an email to ${displayRecipient(draft.to)}` : "Wants to send an email";
+      if (draft?.kind === "message") return alike > 1 ? `Wants to post ${alike} messages` : draft.to ? `Wants to post in ${draft.to}` : "Wants to post a message";
       if (draft !== null) return `Wants to send via ${connector.app.label}`;
       return `Wants to use ${connector.app.label}`;
     }
@@ -117,7 +119,7 @@ function pendingDetailLabel(detail: ThreadPendingPreview): string | null {
     return "Wants to use a tool";
   }
   if (tool?.kind === "command") return "Wants to run a command";
-  if (tool?.kind === "file_change") return "Wants to edit files";
+  if (tool?.kind === "file_change") return alike > 1 ? `Wants to edit ${alike} files` : "Wants to edit files";
   if (detail.requestKind === "mcp-elicitation" && detail.appName === "computer") return BROWSER_ASK;
   if (detail.requestKind === "mcp-elicitation") return detail.appName ? `Wants to use ${detail.appName}` : "Wants to use an app";
   return null;

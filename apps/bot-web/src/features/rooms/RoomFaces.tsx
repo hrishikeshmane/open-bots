@@ -6,7 +6,7 @@
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 
-import { BADGE, dotMotion } from "../roster/parts";
+import { BADGE, useDotMotion } from "../roster/parts";
 import type { RoomBadge } from "./roomRow";
 
 export interface RoomFace {
@@ -28,6 +28,7 @@ export function RoomFaces(props: { readonly faces: ReadonlyArray<RoomFace>; read
   // 20 of 36 for three (they overlap a little), 23 of 36 for two.
   const face = Math.round(props.size * (count === 3 ? 0.56 : count === 2 ? 0.64 : 0.78));
   const tone = props.badge ? BADGE[props.badge] : null;
+  const badgeMotion = useDotMotion(tone);
   return (
     <span className={cn("relative block shrink-0", props.className)} data-faces={shown.length} data-testid="room-faces" style={{ width: props.size, height: props.size }}>
       {shown.map((member, index) => (
@@ -38,7 +39,7 @@ export function RoomFaces(props: { readonly faces: ReadonlyArray<RoomFace>; read
       {props.badge === undefined ? null : (
         <span
           aria-hidden="true"
-          className={cn("absolute -end-px -bottom-px block size-3 rounded-full shadow-[0_0_0_2.5px_var(--canvas)]", dotMotion(tone))}
+          className={cn("absolute end-0 bottom-0 block size-2.5 rounded-full shadow-[0_0_0_1.5px_var(--row-surface,var(--canvas))]", badgeMotion)}
           data-badge={props.badge ?? undefined}
         />
       )}

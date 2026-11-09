@@ -52,6 +52,16 @@ const SAFE_ID = /^[A-Za-z0-9:_.%-]{1,1024}$/;
  * chat's delete and the pre-delete listing stay on the computer. A BotState write that changes
  * `chatThreadIds` is admin too (`chatThreadIdsChanged`, for the state route's scope check).
  */
+/**
+ * QA only (a dev launcher with OPEN_BOTS_DEV_FAKE_COMPACT=1): bot-web offers Tidy up on the fake
+ * agent too, so a browser check can press it and see `/compact` go out. T3 can't compact on an
+ * ACP-registry agent (adapter providers.ts `supportsCompact`), so that turn fails in the server;
+ * only the send is under test. Empty in prod.
+ */
+export function devCompactInstances({ dev, env = process.env } = {}) {
+  return dev === true && env.OPEN_BOTS_DEV_FAKE_COMPACT === "1" ? ["fake"] : [];
+}
+
 export const CHAT_ROUTE_SCOPES = Object.freeze({
   "DELETE /v1/bots/:bot/chats/:thread": "admin",
   // A phone sends to its Bots too, so it checks first (state: it writes an empty file, never a chat).

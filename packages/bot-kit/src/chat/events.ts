@@ -9,10 +9,12 @@
  * (QA-016). A device that first sees a routine after it changed records it as it is then; one that
  * never saw a deleted routine has no chip for it. Routines created at the same moment by the same
  * source (a template's starter set, saved back to back) share one chip; one you add a few seconds
- * later gets its own. Pure.
+ * later gets its own. A chip made before the Bot's hello (a template's routines are saved while the
+ * Bot is made) sits right after that hello. Pure.
  */
-import type { RoutineView } from "@open-bots/t3-adapter/types";
+import type { RoutineView, ThreadChatView } from "@open-bots/t3-adapter/types";
 
+import { introAttemptOf } from "../bots/intro.ts";
 import type { FeedEvent } from "./feed.ts";
 import { epochOf } from "./format.ts";
 import { routineTitle } from "../routines/titles.ts";
@@ -211,15 +213,36 @@ const zoneOf = (routine: Created, live: string | null | undefined): string | nul
 
 const sameSource = (a: Created, b: Created) => a.createdBy === b.createdBy && (a.creationSource ?? "") === (b.creationSource ?? "");
 
+/** The Bot's hello in this chat: its creation intro's first reply (bots/intro.ts), at the time the feed places it by; else null. */
+function introHello(chat: Pick<ThreadChatView, "threadId" | "runs" | "items">): { readonly at: string; readonly ms: number } | null {
+  const intro = new Set(chat.runs.filter((run) => introAttemptOf(chat.threadId, run.userMessageId) !== null).map((run) => run.id));
+  const hello = intro.size === 0 ? undefined : chat.items.find((item) => item.kind === "assistant" && item.runId !== null && intro.has(item.runId));
+  const at = hello ? (hello.startedAt ?? hello.updatedAt) : null;
+  const ms = at === null ? null : epochOf(at);
+  return at === null || ms === null ? null : { at, ms };
+}
+
 /**
  * `since`: when the chat began (its thread's `createdAt`). A routine made before it (Start fresh
  * moved it here from the earlier home chat) gets no "Created" chip: its chip is in that chat.
+ * `chat`: the chat the chips go in. A chip made before the Bot's hello there sits right after it,
+ * so the Bot says hello first (FLOW-WALK-2 P9); until the hello comes, by its own time.
  */
-export function routineFeedEvents(routines: ReadonlyArray<Created>, threadId: string, locale?: string, zone?: string | null, since?: string | null): ReadonlyArray<FeedEvent> {
+export function routineFeedEvents(
+  routines: ReadonlyArray<Created>,
+  threadId: string,
+  locale?: string,
+  zone?: string | null,
+  since?: string | null,
+  chat?: Pick<ThreadChatView, "threadId" | "runs" | "items"> | null,
+): ReadonlyArray<FeedEvent> {
   const sinceMs = since ? epochOf(since) : null;
   const created = routines
     .filter((routine) => routine.threadId === threadId && routine.createdBy !== "agent" && epochOf(routine.createdAt) !== null && (sinceMs === null || epochOf(routine.createdAt)! >= sinceMs))
     .toSorted((a, b) => epochOf(a.createdAt)! - epochOf(b.createdAt)!);
+  // Read only when there is a chip to place (this runs on every streamed update of the chat).
+  const hello = created.length > 0 && chat ? introHello(chat) : null;
+  const placed = (createdAt: string) => (hello !== null && epochOf(createdAt)! < hello.ms ? hello.at : createdAt);
   const batches: Array<Array<Created>> = [];
   for (const routine of created) {
     const last = batches.at(-1);
@@ -232,7 +255,7 @@ export function routineFeedEvents(routines: ReadonlyArray<Created>, threadId: st
     if (batch.length === 1) {
       return {
         key: `routine-created:${first.id}`,
-        at: first.createdAt,
+        at: placed(first.createdAt),
         icon: "routine-created",
         text: "Created routine",
         strong: routineTitle(first.title),
@@ -242,7 +265,7 @@ export function routineFeedEvents(routines: ReadonlyArray<Created>, threadId: st
     }
     return {
       key: `routines-created:${first.id}`,
-      at: first.createdAt,
+      at: placed(first.createdAt),
       icon: "routine-created",
       text: `Created ${batch.length} routines`,
       strong: batch.map((routine) => routineTitle(routine.title)).join(", "),

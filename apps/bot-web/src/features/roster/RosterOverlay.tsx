@@ -15,6 +15,7 @@ import {
   AlertDialogTitle,
 } from "@open-bots/bot-ui/components/alert-dialog";
 import { SECTION_MAX, TAG_MAX } from "@open-bots/bot-kit/domain";
+import { phoneOrder } from "@open-bots/bot-kit/roster";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -35,7 +36,7 @@ export function RosterOverlay() {
   const roster = useRoster();
   const { mode } = useShell();
   const { view } = roster;
-  const navOrder = useMemo(() => (mode === "phone" ? [...view.pinned, ...view.recent] : view.order), [mode, view]);
+  const navOrder = useMemo(() => (mode === "phone" ? phoneOrder(view) : view.order), [mode, view]);
   useEffect(() => publishRoster({ ...roster, navOrder }), [roster, navOrder]);
   return (
     <>
@@ -65,8 +66,8 @@ function StopAllDialog() {
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>
-            Each stops like its chat's Stop button: the Bot stops what it's doing, and anything queued waits until you resume it in that chat. A Bot that is
-            waiting on you is never stopped from here. Handoffs pause for all Bots until you turn them back on.
+            Each Bot stops what it's doing. Anything queued waits until you resume it in that chat. A Bot that is waiting
+            on you keeps waiting. Handoffs pause for all Bots until you turn them back on.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <ul className="grid gap-1 px-6 pb-2">
@@ -148,7 +149,7 @@ function TextPromptDialog() {
       >
         <DialogHeader>
           <DialogTitle>{tag ? `Tag ${name}` : `New section for ${name}`}</DialogTitle>
-          {tag ? <DialogDescription>A short chip by its name in the roster, like “Kyoto, Nov”. Only this install sees it.</DialogDescription> : null}
+          {tag ? <DialogDescription>A short chip by its name in the sidebar, like “Kyoto, Nov”. Only you see it.</DialogDescription> : null}
         </DialogHeader>
         <DialogPanel>
           <Input

@@ -701,7 +701,7 @@ describe("rooms: the budget (I12; Fable rooms r1 change 3)", () => {
     const writer = await seatThread(m, "crew", "writer");
     assert.equal(writer === null ? 0 : (t3.threads.get(writer)?.runs.length ?? 0), 0, "the writer never ran");
     const log = await lines(m, "crew");
-    assert.match(log.find((line) => line.event?.code === "resumed")?.text ?? "", /^A new day: this room's budget starts again\. What waited didn't go/);
+    assert.match(log.find((line) => line.event?.code === "resumed")?.text ?? "", /^A new day: this group chat's budget starts again\. What waited didn't go/);
     host.stop();
   });
 
@@ -795,9 +795,9 @@ describe("rooms: usage that can't be read (security review M3)", () => {
     await host.tick();
     const view = await host.view("crew");
     assert.deepEqual([view.router.state, view.router.pausedReason], ["paused", "usage"]);
-    assert.equal((await lines(m, "crew")).at(-1).text, "OpenBots couldn't read what this room spent, so it paused.");
+    assert.equal((await lines(m, "crew")).at(-1).text, "Couldn't read what this group chat used, so it paused.");
     assert.equal(t3.threads.get(await seatThread(m, "crew", "editor")).runs.length, 0, "nothing more wakes");
-    await assert.rejects(say(host, "crew", "more"), /couldn't read what this room spent/);
+    await assert.rejects(say(host, "crew", "more"), /Couldn't read what this group chat used/);
     t3.hooks.usageFails = false;
     await host.resume("crew");
     await host.tick();
@@ -1093,7 +1093,7 @@ describe("rooms: a delete sweeps what is on disk (security review M1)", () => {
     for (const id of [...t3.projects.keys()].filter((key) => key.startsWith("project-seat-"))) t3.hooks.forget(id);
     fs.writeFileSync(path.join(m.paths.roomsStateDir, "crew", "state.json"), "{ broken");
     t3.hooks.listFails = true;
-    await assert.rejects(host.remove("crew"), /couldn't remove all of this room yet \(the server didn't delete the room's chats/);
+    await assert.rejects(host.remove("crew"), /couldn't remove all of this group chat yet \(the server didn't delete the group chat's chats/);
     assert.equal(t3.calls.filter((call) => call[0] === "delete-project").length, 0);
     t3.hooks.listFails = false;
     assert.deepEqual(await host.remove("crew"), { deleted: "crew" });
@@ -1112,7 +1112,7 @@ describe("rooms: a delete sweeps what is on disk (security review M1)", () => {
     fs.writeFileSync(path.join(folder, "stuck", "x"), "x");
     fs.chmodSync(path.join(folder, "stuck"), 0o500);
     try {
-      await assert.rejects(host.remove("crew"), /couldn't remove all of this room yet/);
+      await assert.rejects(host.remove("crew"), /couldn't remove all of this group chat yet/);
       assert.ok(fs.existsSync(path.join(m.paths.roomsDir, "crew")), "what stayed is still on disk, so still denied");
       fs.chmodSync(path.join(folder, "stuck"), 0o700);
       assert.deepEqual(await host.remove("crew"), { deleted: "crew" });

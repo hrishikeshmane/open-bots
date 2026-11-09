@@ -228,6 +228,8 @@ export interface ServerInfo {
    * largest it takes, never over what a turn may carry (50 MB). Null: images only.
    */
   readonly fileAttachments?: { readonly maxUploadBytes: number } | null;
+  /** It starts a send in a new agent conversation when asked ("Start fresh": T3's `freshContext`). */
+  readonly freshContext?: boolean;
 }
 
 // ---------------------------------------------------------------- shell
@@ -397,6 +399,8 @@ export interface ThreadPendingPreview {
   readonly tool: Extract<ChatItem, { readonly kind: "tool" | "command" | "file_change" }> | null;
   /** A WebFetch ("fetch") or WebSearch ("search") it is about (policy `webCallOf`; "web" when it names neither), else null or absent. */
   readonly web?: "fetch" | "search" | "web" | null;
+  /** How many approvals of its run ask for that same call, this one included (2 for the chat's "Send 2 emails?"); absent means 1. */
+  readonly alike?: number;
 }
 
 // ---------------------------------------------------------------- files
@@ -756,6 +760,8 @@ export type ChatItem = ChatItemCommon &
         readonly senderThreadId: string | null;
         /** The server's own `/compact` of a quiet chat: why (`beforeCacheExpires` | `onReturn` today). Absent otherwise. */
         readonly idleCompaction?: string;
+        /** Sent with "Start fresh" (T3's `freshContext`): its run began a new agent conversation. Absent otherwise. */
+        readonly freshContext?: true;
       }
     | {
         readonly kind: "assistant";
@@ -1103,6 +1109,11 @@ export interface ChatSendInput {
    * Fresh by default.
    */
   readonly commandId?: string;
+  /**
+   * "Start fresh" (T3's `freshContext`, capability `freshContext`): the run starts a new agent
+   * conversation in the same chat. The earlier messages stay on screen; the agent no longer sees them.
+   */
+  readonly freshContext?: boolean;
 }
 
 // ---------------------------------------------------------------- usage

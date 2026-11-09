@@ -9,7 +9,7 @@
 //     8:30 AM, in its chat, "1 run a day of your 48"), and T3 has no message in it: zero model turns;
 //   - Create routine makes one T3 scheduled task bound to the home chat, on the server's wall clock
 //     for 8:30 AM New York, kept by the launcher with the offer's card as its source;
-//   - Remove primary turns that routine off (setEnabled, not a delete);
+//   - Remove as primary turns that routine off (setEnabled, not a delete);
 //   - starring a second Bot moves the star; Not now there is kept in its state (the offer ledger)
 //     and the offer doesn't come back after a reload;
 //   - starring the first Bot again takes the star from the second without turning its routine on;
@@ -165,7 +165,7 @@ try {
     return read.ok ? (read.value as { primary?: boolean; offers?: ReadonlyArray<{ offer: string; outcome: string }> }) : null;
   };
 
-  // ---- 1. Make primary, the offer, Create routine, Remove primary; a second Bot's Not now -------
+  // ---- 1. Make primary, the offer, Create routine, Remove as primary; a second Bot's Not now -------
   const first = await browse(
     [
       { goto: `${web}/bots/chief` },
@@ -246,8 +246,8 @@ try {
   check("…whose prompt looks ahead and answers NO_REPLY on a quiet day", /^Look ahead at my day\./.test(shown?.prompt ?? "") && (shown?.prompt ?? "").includes("reply with just NO_REPLY") && (shown?.prompt ?? "").includes("Your teammates: Scout (scout)."), shown?.prompt);
   check("…after the chat's rows", shown?.last === "offer:look-ahead", shown?.last);
   check("Create routine: the card says it was created", (first.get("created") as Offer | null)?.state === "created", first.get("created"));
-  check("the menu then says Remove primary", first.get("menu-word-after") === "Remove primary", first.get("menu-word-after"));
-  check("Remove primary takes the star away", (first.get("removed") as { star?: boolean } | null)?.star === false, first.get("removed"));
+  check("the menu then says Remove as primary", first.get("menu-word-after") === "Remove as primary", first.get("menu-word-after"));
+  check("Remove as primary takes the star away", (first.get("removed") as { star?: boolean } | null)?.star === false, first.get("removed"));
   const scoutOffer = first.get("scout-offer") as Offer | null;
   check("a second Bot made primary offers Look ahead too (390)", scoutOffer?.state === "ready" && scoutOffer.title === "Look ahead" && (scoutOffer.prompt ?? "").includes("Chief of Staff (chief)"), scoutOffer);
   check("Not now hides the offer", (first.get("not-now") as { offer?: boolean } | null)?.offer === false, first.get("not-now"));
@@ -268,7 +268,7 @@ try {
   const clock = await control.routineClock();
   const entry = clock.ok && made ? clock.value.routines[made.id] : undefined;
   check("the launcher keeps it on the owner's clock, with the offer's card as its source", entry?.timeZone === OWNER_ZONE && entry.source === lookAheadSource("chief") && entry.botId === "chief", entry);
-  check("Remove primary turned it off (not deleted)", made !== undefined && made.enabled === false, made?.enabled);
+  check("Remove as primary turned it off (not deleted)", made !== undefined && made.enabled === false, made?.enabled);
   check("zero model turns: T3 has no message in either chat", (await turnsIn("chief")) === 0 && (await turnsIn("scout")) === 0, { chief: await turnsIn("chief"), scout: await turnsIn("scout") });
   const chiefState = await stateOf("chief");
   const scoutState = await stateOf("scout");

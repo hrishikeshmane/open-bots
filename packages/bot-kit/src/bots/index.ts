@@ -16,7 +16,6 @@
  *   lint / hidden        lintSpec, revealSegments, revealText, mixedScriptWords
  *   sessions             SESSION_START_FILES, changedSessionFiles, loadsAtSessionStart, pending restarts (a persona or
  *                        memory edit restarts the Bot's session so the next turn reads it)
- *   freshStart           planFreshStart, earlierHomeTitle (Start fresh: a new home chat, the old one kept as "Before 21 Oct")
  *   refresh              planAgentsRefresh (the launcher's ensure brings an untouched AGENTS.md up to date)
  *   directory            joinBotRecords (linear, cached), reuseRecords, toRosterEntry, homeThreadOf, specDrift, specGate (the one gate for a new bot.json baseline)
  */
@@ -28,7 +27,6 @@ export * from "./chats.ts";
 export * from "./describe.ts";
 export * from "./directory.ts";
 export * from "./firstRun.ts";
-export * from "./freshStart.ts";
 export * from "./hidden.ts";
 export * from "./intro.ts";
 export * from "./lint.ts";

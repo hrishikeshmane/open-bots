@@ -16,7 +16,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function lookup(callId: string, kind: "command" | "file-change", folder: string): Promise<CodexApprovalCheckResult | null> {
   const control = launcherControlClient();
   if (control === null) return null;
-  let last: CodexApprovalCheckResult = { verdict: "unknown", reason: "the launcher did not answer" };
+  let last: CodexApprovalCheckResult = { verdict: "unknown", reason: "your computer didn't answer" };
   for (let attempt = 0; attempt < 5; attempt += 1) {
     const result = await control.codexApprovalCheck({ callId, kind, folder });
     last = result.ok ? result.value : { verdict: "unknown", reason: result.error };

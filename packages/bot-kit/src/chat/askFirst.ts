@@ -11,6 +11,8 @@
  * runtimeModeConfig.ts), so one in another mode says so in the same slot.
  */
 
+import { PERMISSION_LEVEL_COPY, type PermissionLevel } from "../permissions/index.ts";
+
 /** The short label (headers, template cards). */
 export const ASKS_FIRST = "Asks first";
 /** The same promise in a sentence ("It asks before it acts."). */
@@ -63,6 +65,12 @@ function exceptions(rules: number, edits: boolean): string {
   return parts.length === 0 ? "" : `, except ${parts.join(" and ")}`;
 }
 
+/** " Also without asking: what 2 saved rules allow and the edits you allowed this session.", or "". */
+function alsoAllowed(rules: number, edits: boolean): string {
+  const parts = [...(rules > 0 ? [`what ${rules} saved ${rules === 1 ? "rule allows" : "rules allow"}`] : []), ...(edits ? ["the edits you allowed this session"] : [])];
+  return parts.length === 0 ? "" : ` Also without asking: ${parts.join(" and ")}.`;
+}
+
 /**
  * The header's line for a chat. A Bot's (`bot`) says what it asks before, its exceptions (saved
  * rules that answer for it, the session's edits grant) and what it can reach. A raw chat's states
@@ -77,20 +85,28 @@ export function chatSafetyLine(input: {
   readonly rules?: number;
   /** "Allow edits this session" holds for this chat's session. */
   readonly editsThisSession?: boolean;
+  /**
+   * The Bot's permission level (Settings › Permissions), when the launcher said: the mode part says
+   * it ("Asks for important things") and the sentence what runs without asking. Unknown: "Asks first".
+   */
+  readonly level?: PermissionLevel | null;
 }): SafetyLine {
   const known = MODES[input.runtimeMode];
   const asksFirst = input.runtimeMode === "approval-required";
   const rules = input.bot && asksFirst ? Math.max(0, input.rules ?? 0) : 0;
   const edits = input.bot && asksFirst && input.editsThisSession === true;
   const access = input.bot ? input.access : null;
-  const mode = known?.label ?? input.runtimeMode;
+  const level = input.bot && asksFirst && input.level ? PERMISSION_LEVEL_COPY[input.level] : null;
+  const mode = level?.line ?? known?.label ?? input.runtimeMode;
   const rulesPart = rules > 0 ? `${rules} ${rules === 1 ? "rule" : "rules"}` : null;
   const apps = access?.compact ?? null;
   const parts = [mode, ...(rulesPart ? [rulesPart] : []), ...(edits ? [EDITS_ALLOWED_THIS_SESSION] : []), ...(apps ? [apps] : [])];
   const base =
-    input.bot && asksFirst
-      ? `Asks before it changes or sends anything${exceptions(rules, edits)}.`
-      : (known?.description ?? "Its approval mode is one OpenBots doesn't know.");
+    level !== null
+      ? `${level.summary}${alsoAllowed(rules, edits)}`
+      : input.bot && asksFirst
+        ? `Asks before it changes or sends anything${exceptions(rules, edits)}.`
+        : (known?.description ?? "Its approval mode is one OpenBots doesn't know.");
   return {
     label: parts.join(" · "),
     mode,

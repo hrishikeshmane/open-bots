@@ -45,8 +45,8 @@ export function humanizeConnectionError(raw: string | null | undefined): string 
     return "The server did not answer: it is down, or not reachable from this browser.";
   }
   if (/timed? ?out|timeout/i.test(text)) return "The server did not answer in time.";
-  if (CREDENTIAL_REJECTED.test(text)) return "The server no longer accepts this browser's session (revoked or expired). Pair again with a new link.";
-  if (/credential does not grant/i.test(text)) return "This browser's session doesn't have the access OpenBots needs. Pair again with a new link.";
+  if (CREDENTIAL_REJECTED.test(text)) return "The server no longer accepts this browser's session (revoked or expired). Connect again with a new link.";
+  if (/credential does not grant/i.test(text)) return "This browser's session doesn't have the access OpenBots needs. Connect again with a new link.";
   const cleaned = text.replace(/\s*\([^()]*(?:\([^()]*\)[^()]*)*Error[^()]*(?:\([^()]*\)[^()]*)*\)/g, "").trim();
   return cleaned.length > 160 ? `${cleaned.slice(0, 157)}…` : cleaned || null;
 }
@@ -62,9 +62,9 @@ const CREDENTIAL_REJECTED = /\b401\b|unauthori[sz]ed|invalid_credential|invalid_
 export function humanizePairingError(raw: string | null | undefined, options: { readonly pairCommand: string; readonly kind?: "code" | "link" }): string {
   const text = raw?.trim() ?? "";
   if (CREDENTIAL_REJECTED.test(text)) {
-    return `That pairing ${options.kind ?? "code"} is wrong, expired (they last 15 minutes) or already used. Print a new one on the server with ${options.pairCommand}.`;
+    return `That ${options.kind ?? "code"} is wrong, expired (they last 15 minutes) or already used. Make a new one on your computer with ${options.pairCommand}.`;
   }
-  return humanizeConnectionError(text) ?? "Pairing failed.";
+  return humanizeConnectionError(text) ?? "Couldn't connect.";
 }
 
 const AUTH_REASONS = new Set(["authentication", "permission"]);
@@ -255,8 +255,8 @@ function serverCheck(input: ReadinessInput): ReadinessCheck {
       return check({
         ...base,
         status: "todo",
-        summary: "This browser is not paired with a server yet.",
-        hint: "Open the link the pair command prints, or enter the server URL and a pairing code.",
+        summary: "This browser isn't connected to OpenBots yet.",
+        hint: "Open the link the pair command prints, or enter the server URL and a code.",
         commands: [input.pairCommand],
         action: "connect",
       });
@@ -273,7 +273,7 @@ function serverCheck(input: ReadinessInput): ReadinessCheck {
         ...base,
         status: "error",
         summary: "The server no longer accepts this browser (session revoked or expired).",
-        hint: "Pair again with a fresh link.",
+        hint: "Connect again with a new link.",
         commands: [input.pairCommand],
         action: "connect",
       });
@@ -346,18 +346,18 @@ function providerChecks(input: ReadinessInput): ReadonlyArray<ReadinessCheck> {
       if (!provider.enabled) {
         out.push(check({ ...base, status: "off", summary: "Disabled on this server.", hint: "Bots don't use it." }));
       } else if (!provider.installed) {
-        out.push(check({ ...base, status: "warning", summary: provider.message ?? `${known.name} is not installed on the server host.`, commands: [known.install] }));
+        out.push(check({ ...base, status: "warning", summary: provider.message ?? `${known.name} is not installed on the computer your Bots live on.`, commands: [known.install] }));
       } else if (provider.authStatus === "authenticated") {
         out.push(check({ ...base, status: "ok", summary: describeLogin(provider) }));
       } else if (provider.authStatus === "unauthenticated") {
-        out.push(check({ ...base, status: "warning", summary: "Not logged in.", hint: "Log in on the server host.", commands: known.login }));
+        out.push(check({ ...base, status: "warning", summary: "Not logged in.", hint: "Log in on the computer your Bots live on.", commands: known.login }));
       } else {
         out.push(
           check({
             ...base,
             status: "warning",
             summary: provider.message ?? "The server could not verify the login.",
-            hint: "If chats on it work, ignore this. Otherwise log in on the server host.",
+            hint: "If chats on it work, ignore this. Otherwise log in on the computer your Bots live on.",
             commands: known.login,
           }),
         );
@@ -369,7 +369,7 @@ function providerChecks(input: ReadinessInput): ReadonlyArray<ReadinessCheck> {
 
 function controlCheck(input: ReadinessInput): ReadinessCheck {
   const { control } = input;
-  const base = { id: "control", group: "bots" as const, title: "Launcher control API" };
+  const base = { id: "control", group: "bots" as const, title: "OpenBots on your computer" };
   switch (control.state) {
     case "ok":
       if (control.info === null) {
@@ -389,8 +389,8 @@ function controlCheck(input: ReadinessInput): ReadinessCheck {
       return check({
         ...base,
         status: "warning",
-        summary: "This browser has no launcher token, so it cannot manage the Bots' Claude, the sandbox or the MCP policy.",
-        hint: "Pair with a link from the pair command: it carries the launcher's URL and token.",
+        summary: "This browser isn't connected, so it can't manage the Bots' Claude, the sandbox or their tool servers.",
+        hint: "Connect again with a link from the pair command.",
         commands: [input.pairCommand],
         action: "pair-control",
       });
@@ -399,8 +399,8 @@ function controlCheck(input: ReadinessInput): ReadinessCheck {
         ...base,
         status: "error",
         blocking: true,
-        summary: "The launcher rejected the saved token (rotated?).",
-        hint: "Pair again to get the current token.",
+        summary: "OpenBots on your computer no longer accepts this browser's sign-in.",
+        hint: "Connect again with a new link.",
         commands: [input.pairCommand],
         action: "pair-control",
       });
@@ -449,7 +449,7 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
       ...base,
       status: "todo",
       summary: "Your Bots aren't set up yet.",
-      hint: info === null ? "Set up needs OpenBots' launcher to be paired (see above)." : "Set up gives them Claude settings of their own. Yours are never touched.",
+      hint: info === null ? "Set up needs this browser to be connected (see above)." : "Set up gives them Claude settings of their own. Yours are never touched.",
       action: info === null ? null : "ensure-bots",
     });
   }
@@ -510,14 +510,16 @@ export function sandboxState(info: BotsProviderInfo | null): SandboxState {
   return info.sandbox.required ? "blocked" : "unsandboxed";
 }
 
+/** macOS: the launcher names sandbox-exec when Seatbelt fails its trial (sandbox.mjs seatbeltTrial); nothing there to install. */
+const seatbeltFailed = (info: BotsProviderInfo | null): boolean => (info?.sandbox.missing ?? []).some((entry) => /^sandbox-exec\b/.test(entry));
+
 function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): ReadinessCheck {
-  const base = { id: "sandbox", group: "bots" as const, title: "Bash sandbox", action: "sandbox" as const };
+  const base = { id: "sandbox", group: "bots" as const, title: "Sandbox", action: "sandbox" as const };
   const missing = info?.sandbox.missing.join(", ") ?? "";
   const warnings = info?.sandbox.warnings ?? [];
   // The launcher says this (sandbox.mjs BWRAP_FLAW_MESSAGE) for a recorded bwrap older than 0.12.0.
   const flawed = (info?.sandbox.missing ?? []).some((entry) => /known flaw/i.test(entry));
-  // macOS: the launcher names sandbox-exec (sandbox.mjs seatbeltTrial); nothing there to install.
-  const seatbelt = (info?.sandbox.missing ?? []).some((entry) => /^sandbox-exec\b/.test(entry));
+  const seatbelt = seatbeltFailed(info);
   switch (sandboxState(info)) {
     case "unknown":
       // Unknown is not ok: with the requirement on and no sandbox, Bot sessions would not start.
@@ -526,20 +528,20 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         status: "unknown",
         action: null,
         blocking: true,
-        summary: info === null ? "Unknown without the launcher control API." : "Unknown: this launcher does not report the sandbox (an older openbots).",
-        ...(info === null ? {} : { hint: "Restart the launcher from a current checkout." }),
+        summary: info === null ? "Unknown until this browser is connected again." : "Unknown: this version of OpenBots doesn't report the sandbox.",
+        ...(info === null ? {} : { hint: "Update OpenBots on your computer." }),
       });
     case "sandboxed":
       if (warnings.length > 0) {
         // A bwrap older than 0.12.0 (CVE-2026-87766) that still runs: say so, never block.
-        return check({ ...base, status: "warning", action: null, summary: "Available and required: Bot shell commands run sandboxed.", hint: warnings.join(" ") });
+        return check({ ...base, status: "warning", action: null, summary: "On and required. Bots' commands run in the sandbox.", hint: warnings.join(" ") });
       }
-      return check({ ...base, status: "ok", action: null, summary: "Available and required: Bot shell commands run sandboxed." });
+      return check({ ...base, status: "ok", action: null, summary: "On and required. Bots' commands run in the sandbox." });
     case "sandboxed-optional":
       return check({
         ...base,
         status: warnings.length > 0 ? "warning" : "ok",
-        summary: "Available, so Bash runs sandboxed; it is not required (you opted out earlier).",
+        summary: "On, but not required (you turned that off earlier).",
         hint: [...warnings, "Apps that send, change or delete need it required: until then they stay read-only, unless you allow them anyway."].join(" "),
       });
     case "blocked":
@@ -549,8 +551,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           ...base,
           status: "error",
           blocking: true,
-          summary: "Bot sessions refuse to start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
-          hint: `Run this on the server host: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
+          summary: "Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).",
+          hint: `Run this on the computer your Bots live on: it puts OpenBots' prebuilt bubblewrap (0.12 or newer) and socat in place, checked against their pinned sha256, no root needed. This moves on by itself once they work. ${missing}`,
           commands: [`${cli} tools install`],
         });
       }
@@ -587,8 +589,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
 }
 
 function mcpCheck(info: BotsProviderInfo | null, warnings: ReadonlyArray<ReadinessWarning>): ReadinessCheck {
-  const base = { id: "mcp", group: "bots" as const, title: "MCP servers", action: "mcp" as const };
-  if (info === null) return check({ ...base, action: null, status: "unknown", summary: "Unknown without the launcher control API." });
+  const base = { id: "mcp", group: "bots" as const, title: "Tool servers", action: "mcp" as const };
+  if (info === null) return check({ ...base, action: null, status: "unknown", summary: "Unknown until this browser is connected again." });
   const allowed = info.mcpServers.allowed.map(mcpServerLabel).join(", ") || "none";
   const unexpected = new Set(info.mcpServers.unexpected.map((event) => event.name));
   if (unexpected.size > 0) {
@@ -620,13 +622,13 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
   const probe = input.executor ?? { state: "missing" as const };
   switch (probe.state) {
     case "missing":
-      return check({ ...base, status: "off", summary: "Known with the launcher control API." });
+      return check({ ...base, status: "off", summary: "Shown once this browser is connected again." });
     case "checking":
       return check({ ...base, status: "pending", summary: "Checking…" });
     case "error":
       // A launcher from before connectors has no /v1/executor.
       return probe.status === 404
-        ? check({ ...base, status: "off", summary: "This launcher is older than connectors.", hint: "Restart it from a current checkout.", commands: [`${input.cli} restart`] })
+        ? check({ ...base, status: "off", summary: "This version of OpenBots is too old for apps.", hint: "Restart it from a current checkout.", commands: [`${input.cli} restart`] })
         : check({ ...base, status: "error", summary: probe.error });
   }
   const status = probe.status;
@@ -681,8 +683,10 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       escapes.length > 0
         ? `Remove ${escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
         : optionalOnly
-          ? "Set the sandbox back to required (Settings › Computer › Bot's computer)"
-          : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the server host`;
+          ? "Set the sandbox back to required (Settings › Computer › Sandbox and tools)"
+          : seatbeltFailed(info)
+            ? "Start OpenBots from a plain Terminal or its service, where macOS's sandbox passes its check"
+            : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the computer your Bots live on`;
     return check({
       ...base,
       status: "warning",
@@ -746,12 +750,12 @@ export function pushCheck(input: Pick<ReadinessInput, "push" | "cli">): Readines
   const probe = input.push ?? { state: "missing" as const };
   switch (probe.state) {
     case "missing":
-      return check({ ...base, action: null, status: "off", summary: "Known with the launcher control API." });
+      return check({ ...base, action: null, status: "off", summary: "Shown once this browser is connected again." });
     case "checking":
       return check({ ...base, action: null, status: "pending", summary: "Checking…" });
     case "error":
       return probe.status === 404
-        ? check({ ...base, action: null, status: "off", summary: "This launcher is older than push notifications.", hint: "Restart it from a current checkout.", commands: [`${input.cli} restart`] })
+        ? check({ ...base, action: null, status: "off", summary: "This version of OpenBots is too old for push notifications.", hint: "Restart it from a current checkout.", commands: [`${input.cli} restart`] })
         : check({ ...base, status: "error", summary: probe.error });
   }
   const info = probe.info;
@@ -828,7 +832,7 @@ export function mcpWarnings(info: BotsProviderInfo): ReadonlyArray<ReadinessWarn
       out.push({
         id: `mcp-widening:${entry.file}`,
         severity: "warning",
-        title: `${entry.file} widens the MCP allowlist`,
+        title: `${entry.file} lets Bots use more tool servers`,
         detail: `${others.join(", ")}: names it adds are denied for Bots, but command or URL entries cannot be. Remove them from the Bot folder's settings.`,
         items: names,
         permanent: false,
@@ -987,7 +991,7 @@ export function settingsWarnings(info: BotsProviderInfo): ReadonlyArray<Readines
     out.push({
       id: "unvalidated",
       severity: "info",
-      title: "Settings keys the launcher cannot check",
+      title: "Settings OpenBots can't check",
       detail: "An invalid value in one of these would make Claude ignore the whole bots settings.json, every Bot rule with it.",
       items: info.unvalidatedSettingsKeys,
       permanent: false,
@@ -1235,14 +1239,14 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   if (blocked.id === "sandbox") {
     return {
       checkId: "sandbox",
-      title: "Bash sandbox unavailable",
-      message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.",
+      title: "Sandbox unavailable",
+      message: "The sandbox isn't available, so Bots can't start. See Settings › Computer › Sandbox and tools.",
       action: blocked.action,
       since: from,
     };
   }
   const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Bot's computer" : "Usage & providers"}.`, action: blocked.action, since: from };
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Sandbox and tools" : "Usage & providers"}.`, action: blocked.action, since: from };
 }
 
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";

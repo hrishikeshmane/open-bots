@@ -7,7 +7,7 @@
 import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
-import { createContext, useContext, useSyncExternalStore, type ComponentProps, type ReactNode } from "react";
+import { createContext, useContext, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref } from "react";
 
 /** T3's SettingsSection; its card clips the rows' hover to its rounded corners. */
 export function PaneSection(props: ComponentProps<typeof SettingsSection>) {
@@ -22,6 +22,8 @@ export function PaneNote(props: ComponentProps<"p">) {
 
 type RowVariant = "plain" | "divided";
 const RowVariantContext = createContext<RowVariant>("plain");
+/** Inside the Bot panel (its Library tab): rows read in the panel's type, a 15px title over a 13px line. */
+export const PanelTypeContext = createContext(false);
 
 export function RowList(props: { readonly children: ReactNode; readonly className?: string; readonly label?: string; readonly variant?: RowVariant }) {
   const variant = props.variant ?? "plain";
@@ -46,14 +48,15 @@ const ROW: Readonly<Record<RowVariant, string>> = {
 
 /** `wrapSubtitle`: the muted line wraps instead of truncating (when it carries a link or must read in full). */
 export function RowBody(props: { readonly icon: ReactNode; readonly heading: ReactNode; readonly subtitle?: ReactNode; readonly end?: ReactNode; readonly wrapSubtitle?: boolean }) {
+  const panel = useContext(PanelTypeContext);
   return (
     <>
       <span aria-hidden="true" className="grid place-items-center text-muted-foreground [&_svg]:size-4">
         {props.icon}
       </span>
       <span className="min-w-0 space-y-0.5">
-        <b className="block truncate text-sm font-medium text-foreground">{props.heading}</b>
-        {props.subtitle ? <span className={cn("block text-xs text-muted-foreground", props.wrapSubtitle ? "text-pretty" : "truncate")}>{props.subtitle}</span> : null}
+        <b className={cn("block truncate text-foreground", panel ? "text-[15px] font-normal" : "text-sm font-medium")}>{props.heading}</b>
+        {props.subtitle ? <span className={cn("block text-muted-foreground", panel ? "text-[13px]" : "text-xs", props.wrapSubtitle ? "text-pretty" : "truncate")}>{props.subtitle}</span> : null}
       </span>
       {props.end === undefined ? <span /> : <span className="flex items-center">{props.end}</span>}
     </>
@@ -85,44 +88,58 @@ export function RowStatic(props: ComponentProps<"div"> & { readonly icon: ReactN
 /**
  * A group of the Bot panel (Grok's: a quiet label, an optional action at its right, then one
  * borderless card in the bubble grey, `bg-bot-bubble`: #f2f2f4 light, the surface dark), on T3's ThreadDetailsSection shape: a group whose card renders
- * nothing collapses, label and all.
+ * nothing collapses, label and all. Its rows hover and press a step away from the card's own grey
+ * (`--panel-row-hover`, `--panel-row-press`), whichever theme: the app's row greys sit below it in dark.
  */
-export function PanelGroup(props: { readonly label: string; readonly action?: ReactNode; readonly children: ReactNode; readonly testId?: string }) {
+export function PanelGroup(props: { readonly label: string; readonly hideLabel?: boolean; readonly action?: ReactNode; readonly children: ReactNode; readonly testId?: string; readonly ref?: Ref<HTMLElement> }) {
   return (
-    <section aria-label={props.label} className="grid gap-1.5 has-[>div:last-child:empty]:hidden" data-testid={props.testId}>
-      <div className="flex min-h-7 items-center justify-between gap-2 ps-3 pe-1">
-        <h3 className="truncate text-[13.5px] text-muted-foreground">{props.label}</h3>
-        {props.action}
+    <section aria-label={props.label} className="grid gap-1.5 has-[>div:last-child:empty]:hidden" data-testid={props.testId} ref={props.ref}>
+      {props.hideLabel ? null : (
+        <div className="flex min-h-7 items-center justify-between gap-2 ps-3 pe-1">
+          <h3 className="truncate text-[13.5px] text-muted-foreground">{props.label}</h3>
+          {props.action}
+        </div>
+      )}
+      <div className="overflow-hidden rounded-[16px] bg-[var(--panel-card,var(--bot-bubble))] [--panel-row-hover:color-mix(in_srgb,var(--foreground)_6%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_10%,transparent)]">
+        {props.children}
       </div>
-      <div className="overflow-hidden rounded-[16px] bg-[var(--panel-card,var(--bot-bubble))]">{props.children}</div>
     </section>
   );
 }
 
 /**
- * A row of a panel group: 48px, an optional icon, a title over a muted line, then its end (a chevron
- * by default). `wrap`: the title wraps instead of being cut (a sentence that must read whole).
+ * A panel row's box (PanelRow, the Routines and Computer rows): 36px as Grok's (44px on a phone),
+ * full bleed in its card. The hover fades in; a press darkens at once and lets go on the same fade.
  */
+export const PANEL_ROW =
+  "flex min-h-9 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 max-md:min-h-11";
+
+/** A row's leading icon in the panel: 18px, muted. */
+export function PanelRowIcon(props: { readonly children: ReactNode }) {
+  return (
+    <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-[18px]">
+      {props.children}
+    </span>
+  );
+}
+
+/** A row's title over its muted line. `wrap`: the title wraps instead of being cut (a sentence that must read whole). */
+export function PanelRowText(props: { readonly heading: ReactNode; readonly subtitle?: ReactNode; readonly wrap?: boolean | undefined }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className={cn("block text-[15px] text-foreground", props.wrap ? "text-pretty" : "truncate")}>{props.heading}</span>
+      {props.subtitle ? <span className="block truncate text-[13px] text-muted-foreground">{props.subtitle}</span> : null}
+    </span>
+  );
+}
+
+/** A row of a panel group: an optional icon, a title over a muted line, then its end (a chevron by default). */
 export function PanelRow(props: Omit<ComponentProps<"button">, "children"> & { readonly icon?: ReactNode; readonly heading: ReactNode; readonly subtitle?: ReactNode; readonly end?: ReactNode; readonly wrap?: boolean }) {
   const { icon, heading, subtitle, end, wrap, className, ...rest } = props;
   return (
-    <button
-      className={cn(
-        "flex min-h-12 w-full items-center gap-3 px-3.5 py-2 text-start outline-none hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset",
-        className,
-      )}
-      type="button"
-      {...rest}
-    >
-      {icon ? (
-        <span aria-hidden="true" className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-[18px]">
-          {icon}
-        </span>
-      ) : null}
-      <span className="min-w-0 flex-1">
-        <span className={cn("block text-[15px] text-foreground", wrap ? "text-pretty" : "truncate")}>{heading}</span>
-        {subtitle ? <span className="block truncate text-[13px] text-muted-foreground">{subtitle}</span> : null}
-      </span>
+    <button className={cn(PANEL_ROW, className)} type="button" {...rest}>
+      {icon ? <PanelRowIcon>{icon}</PanelRowIcon> : null}
+      <PanelRowText heading={heading} subtitle={subtitle} wrap={wrap} />
       {end === undefined ? <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : end}
     </button>
   );

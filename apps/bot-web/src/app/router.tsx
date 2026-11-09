@@ -10,13 +10,16 @@ import { NotFound } from "./shell/NotFound";
  * `routes`). There is no central route file to edit. Each feature parents its
  * routes on `shell` (inside the 3-pane frame) or `root` (full-screen pages).
  */
-export const rootRoute = createRootRoute({ component: Outlet, notFoundComponent: NotFound });
+export const rootRoute = createRootRoute({ component: Outlet });
 
 export const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "shell",
   component: AppShell,
 });
+
+/** Any address no feature claims: the shell's main pane says so, beside the sidebar (never a bare page). */
+const notFoundRoute = createRoute({ getParentRoute: () => shellRoute, path: "$", component: NotFound });
 
 export function buildRouteTree() {
   const context = { root: rootRoute as AnyRoute, shell: shellRoute as AnyRoute };
@@ -32,11 +35,12 @@ export function buildRouteTree() {
     }
   }
   assertUniqueRoutePaths(claimed);
-  return rootRoute.addChildren([shellRoute.addChildren(shellChildren), ...rootChildren]);
+  return rootRoute.addChildren([shellRoute.addChildren([...shellChildren, notFoundRoute]), ...rootChildren]);
 }
 
 export const router = createRouter({
   routeTree: buildRouteTree(),
   defaultPreload: "intent",
+  defaultNotFoundComponent: NotFound,
   scrollRestoration: true,
 });

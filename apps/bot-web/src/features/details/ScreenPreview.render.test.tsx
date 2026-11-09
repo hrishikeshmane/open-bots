@@ -45,7 +45,7 @@ vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "deskt
 vi.mock("../../connection/client", () => ({ t3: { thread: { chatOutlineAtom: () => null }, computer: { framePainter: (_canvas: unknown, onPainted?: () => void) => ({ paint: () => onPainted?.(), stop: () => {} }) } } }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({ computer: {} }) }));
 vi.mock("../../connection/launcherComputer", () => ({ useLauncherComputer: () => ({ ...computer, refresh: () => {}, apply: () => {} }) }));
-vi.mock("./ui", () => ({ browserZone: () => "UTC", useMinuteNow: () => Date.parse("2026-10-29T12:00:00Z") }));
+vi.mock("./ui", () => ({ browserZone: () => "UTC", PANEL_ROW: "", useMinuteNow: () => Date.parse("2026-10-29T12:00:00Z") }));
 vi.mock("./useSelectedBot", () => ({ useSelectedBot: () => ({ status: "ready", bot: { slug: "scout", name: "Scout", environmentId: "env", homeThread: null } }) }));
 
 // The frame's visibility: an IntersectionObserver the test drives.

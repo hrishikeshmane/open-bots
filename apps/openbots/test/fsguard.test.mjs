@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, it } from "node:test";
 
-import { GuardError, namedByFolders, readManaged, readManagedDir, statManaged, writeManaged } from "../src/control/fsguard.mjs";
+import { controlPaths } from "../src/control/config.mjs";
+import { fdChecksAvailable, GuardError, namedByFolders, readManaged, readManagedDir, statManaged, writeManaged } from "../src/control/fsguard.mjs";
+import { listMemory, readMemory } from "../src/control/memory.mjs";
+import { resolveLayout } from "../src/paths.mjs";
 
 // The CommonJS fs object behind every `import * as fs`; patching it plus syncBuiltinESMExports()
 // lets a test run code at an exact point inside writeManaged (a deterministic race).
@@ -217,10 +221,10 @@ describe("reads never follow a folder swapped for a link between the walk and th
   }
 
   const noProc = () => patch("readlinkSync", (file, ...rest) => (String(file).startsWith("/proc/self/fd/") ? (() => { throw Object.assign(new Error("no /proc"), { code: "ENOENT" }); })() : originals.readlinkSync(file, ...rest)));
-  /** Runs `fn` as if on macOS (no /proc), then puts the platform back. */
-  const asMac = (fn) => {
+  /** Runs `fn` as if on a host with neither /proc nor macOS's O_NOFOLLOW_ANY, then puts the platform back. */
+  const asOtherHost = (fn) => {
     const real = Object.getOwnPropertyDescriptor(process, "platform");
-    Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
+    Object.defineProperty(process, "platform", { value: "freebsd", configurable: true });
     try {
       return fn();
     } finally {
@@ -228,10 +232,10 @@ describe("reads never follow a folder swapped for a link between the walk and th
     }
   };
 
-  it("readManaged refuses it (Linux: the fd's own path)", () => {
+  it("readManaged refuses it (Linux: the fd's own path; macOS: O_NOFOLLOW_ANY at the open)", () => {
     const box = swapped();
     try {
-      assert.throws(() => readManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"], { maxBytes: 1024 }), (error) => error.status === 409);
+      assert.throws(() => readManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"], { maxBytes: 1024 }), (error) => error.status === 409 || error.status === 403);
     } finally {
       box.cleanup();
     }
@@ -249,14 +253,14 @@ describe("reads never follow a folder swapped for a link between the walk and th
     }
   });
 
-  it("off Linux, a phone's read (strictFolders) never reaches into a folder: the re-walk could be raced (round 3)", () => {
+  it("on a host with neither, a phone's read (strictFolders) never reaches into a folder: the re-walk could be raced (round 3)", () => {
     const box = scratch();
     try {
       fs.mkdirSync(path.join(box.root, "bot", "memory", "a"), { recursive: true });
       fs.writeFileSync(path.join(box.root, "bot", "memory", "a", "x.md"), "mine");
       fs.writeFileSync(path.join(box.root, "bot", "MEMORY.md"), "root");
       noProc();
-      asMac(() => {
+      asOtherHost(() => {
         const bot = path.join(box.root, "bot");
         assert.throws(() => readManaged(bot, ["memory", "a", "x.md"], { maxBytes: 64, strictFolders: true }), (error) => error.status === 409 && error.code === "no_fd_check");
         assert.throws(() => statManaged(bot, ["memory", "a", "x.md"], { strictFolders: true }), (error) => error.code === "no_fd_check");
@@ -271,11 +275,11 @@ describe("reads never follow a folder swapped for a link between the walk and th
     }
   });
 
-  it("the reviewer's race (dir, link at the open, dir at the re-walk's first lstat, link at its last) can't reach a phone off Linux", () => {
+  it("the reviewer's race (dir, link at the open, dir at the re-walk's first lstat, link at its last) can't reach a phone on a host with neither", () => {
     const box = swapped();
     try {
       noProc();
-      asMac(() => assert.throws(() => readManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"], { maxBytes: 1024, singleLink: true, strictFolders: true }), (error) => error.status === 409));
+      asOtherHost(() => assert.throws(() => readManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"], { maxBytes: 1024, singleLink: true, strictFolders: true }), (error) => error.status === 409));
     } finally {
       box.cleanup();
     }
@@ -284,7 +288,7 @@ describe("reads never follow a folder swapped for a link between the walk and th
   it("statManaged and readManagedDir refuse it too", () => {
     const box = swapped();
     try {
-      assert.throws(() => statManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"]), (error) => error.status === 409);
+      assert.throws(() => statManaged(path.join(box.root, "bot"), ["memory", "a", "x.md"]), (error) => error.status === 409 || error.status === 403);
     } finally {
       box.cleanup();
     }
@@ -300,7 +304,7 @@ describe("reads never follow a folder swapped for a link between the walk and th
       fs.mkdirSync(path.join(deeper.root, "bot", "memory", "a", "b"));
       fs.mkdirSync(path.join(deeper.outside, "a", "b"));
       fs.writeFileSync(path.join(deeper.outside, "a", "b", "secret-name.md"), "x");
-      assert.throws(() => readManagedDir(path.join(deeper.root, "bot"), ["memory", "a", "b"]), (error) => error.status === 409);
+      assert.throws(() => readManagedDir(path.join(deeper.root, "bot"), ["memory", "a", "b"]), (error) => error.status === 409 || error.status === 403);
     } finally {
       deeper.cleanup();
     }
@@ -505,5 +509,53 @@ describe("a write the folder refuses names the folder, not its /proc/self/fd pat
     assert.equal(other.path, "/proc/self/fd/71/a", "fd 71 isn't fd 7");
     const guard = new GuardError(403, "refusing to follow a symlink at /proc/self/fd/7/x");
     assert.equal(namedByFolders(guard, new Map([[7, "/a"]])).message, "refusing to follow a symlink at /proc/self/fd/7/x");
+  });
+});
+
+describe("a phone's read inside a Bot folder holds while the Bot's shell swaps a folder for a link, as fast as it can", { skip: !fdChecksAvailable() && "no fd checks on this host" }, () => {
+  it("never reads, stats or lists what the link points at (macOS: O_NOFOLLOW_ANY; Linux: /proc/self/fd)", async () => {
+    const box = scratch();
+    const paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(box.root, "state") } }), { home: box.base });
+    const a = path.join(paths.projectsDir, "scout", "memory", "a");
+    fs.mkdirSync(a, { recursive: true });
+    fs.writeFileSync(path.join(paths.projectsDir, "scout", "bot.json"), "{}");
+    fs.writeFileSync(path.join(a, "x.md"), "mine");
+    fs.mkdirSync(path.join(box.outside, "a"));
+    fs.writeFileSync(path.join(box.outside, "a", "x.md"), "SECRET");
+    fs.writeFileSync(path.join(box.outside, "a", "leak.md"), "SECRET");
+    // The swapper: memory/a becomes a link to outside/a and back, in a loop, in its own process.
+    const source = `const fs = require("node:fs"); const [a, target, ms] = process.argv.slice(1); let swaps = 0; const end = Date.now() + Number(ms);
+      while (Date.now() < end) { fs.renameSync(a, a + ".real"); fs.symlinkSync(target, a); fs.unlinkSync(a); fs.renameSync(a + ".real", a); swaps += 1; }
+      console.log(swaps);`;
+    const swapper = spawn(process.execPath, ["-e", source, a, path.join(box.outside, "a"), "2500"], { stdio: ["ignore", "pipe", "inherit"] });
+    const swaps = new Promise((resolve) => swapper.stdout.on("data", (chunk) => resolve(Number(String(chunk).trim()))));
+    const seen = { mine: 0, refused: 0, listed: 0 };
+    try {
+      const end = Date.now() + 2_000;
+      while (Date.now() < end) {
+        try {
+          const read = readMemory(paths, "scout", ["memory", "a", "x.md"], class { constructor(body) { this.body = body; } }, { strict: true }).body.contents;
+          assert.equal(read, "mine", "a strict read never returns the link's file");
+          seen.mine += 1;
+        } catch (error) {
+          if (error instanceof assert.AssertionError) throw error;
+          seen.refused += 1;
+        }
+        try {
+          assert.notEqual(statManaged(path.join(paths.projectsDir, "scout"), ["memory", "a", "leak.md"], { strictFolders: true })?.size, 6, "never the link's file");
+        } catch (error) {
+          if (error instanceof assert.AssertionError) throw error;
+        }
+        const listed = listMemory(paths, "scout", { strict: true }).files.map((file) => file.path);
+        assert.ok(!listed.includes("memory/a/leak.md"), `a phone's list names only the folder's own files: ${listed.join(", ")}`);
+        if (listed.includes("memory/a/x.md")) seen.listed += 1;
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    } finally {
+      await new Promise((resolve) => swapper.on("exit", resolve));
+      box.cleanup();
+    }
+    assert.ok((await swaps) > 100, "the swapper raced the reads");
+    assert.ok(seen.mine > 0 && seen.refused > 0 && seen.listed > 0, `reads both got through and were refused mid-swap: ${JSON.stringify(seen)}`);
   });
 });

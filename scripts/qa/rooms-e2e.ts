@@ -213,7 +213,8 @@ try {
   const shot = (name: string): ReadonlyArray<Step> => [{ sleep: 600 }, { screenshot: path.join(out, `${name}.png`) }];
   /** A screen in both themes. */
   const both = (name: string): ReadonlyArray<Step> => [...dark, ...shot(`${name}-dark`), ...light, ...shot(`${name}-light`), ...dark];
-  // G3 (DESIGN §7): the room's "Messages from …" captions, in feed order with the lines around them.
+  // G3 (DESIGN §7): the room's runs of Bot lines between your messages, in feed order: any "Messages from …"
+  // caption over one, and each reply's name (a group chat names each Bot's turn: Grok's).
   const captionsJson = (label: string) =>
     json(
       label,
@@ -223,15 +224,17 @@ try {
          const id = node.getAttribute('data-testid');
          if (id === 'peer-caption') { caption = { text: node.textContent, role: node.getAttribute('role'), faces: node.querySelectorAll('[data-sender] svg').length }; continue; }
          if (id === 'room-reply' || id === 'room-handoff') {
-           if (run === null) { run = { caption, authors: [] }; runs.push(run); }
+           if (run === null) { run = { caption, authors: [], replies: [], last: null }; runs.push(run); }
            const author = node.querySelector('[data-author]')?.getAttribute('data-author');
            if (author && !run.authors.includes(author)) run.authors.push(author);
+           if (id === 'room-reply') run.replies.push({ author, named: node.querySelector('[data-testid=bot-row-name]') !== null, same: author === run.last });
+           run.last = author ?? null;
          } else run = null;
          caption = null;
        }
        return runs;`,
     );
-  type CaptionRun = { caption: { text: string; role: string | null; faces: number } | null; authors: Array<string> };
+  type CaptionRun = { caption: { text: string; role: string | null; faces: number } | null; authors: Array<string>; replies: Array<{ author: string | null; named: boolean; same: boolean }> };
   const openRoom = (slug: string, wait = "[data-testid=room-feed]"): ReadonlyArray<Step> => [{ goto: `${web}/rooms/${slug}` }, { waitFor: wait }, ...dark, { sleep: 900 }];
   const feedJson = (label: string) =>
     json(
@@ -242,7 +245,7 @@ try {
         links: document.querySelectorAll('[data-testid=room-reply] a').length,
         handoffs: [...document.querySelectorAll('[data-testid=room-handoff]')].map((node) => node.textContent),
         events: [...document.querySelectorAll('[data-testid=room-event]')].map((node) => ({ code: node.getAttribute('data-code'), text: node.textContent })),
-        pending: document.querySelector('[data-testid=room-pending] [data-member]')?.getAttribute('data-member') ?? null,
+        pending: document.querySelector('[data-testid=room-pending][data-member], [data-testid=room-pending] [data-member]')?.getAttribute('data-member') ?? null,
         cards: [...document.querySelectorAll('[data-testid=room-card]')].filter((card) => card.querySelector('[data-testid=approval-card]')).map((card) => {
           const box = card.getBoundingClientRect();
           const field = document.querySelector('[data-testid=composer]')?.getBoundingClientRect() ?? null;
@@ -268,7 +271,7 @@ try {
         input: document.querySelector('[data-testid=composer-input]')?.getAttribute('placeholder') ?? null,
         disabled: document.querySelector('[data-testid=composer-input]')?.disabled ?? null,
         footer: document.querySelector('[data-testid=composer-footer]')?.textContent ?? null,
-        detailsToggle: document.querySelector('[aria-label="Toggle details"]') !== null,
+        detailsToggle: document.querySelector('[data-testid=room-pill-toggle]') !== null,
         modelChip: document.querySelector('[data-testid=model-chip]') !== null,
         feeds: document.querySelectorAll('[data-testid=room-feed]').length,
         state: document.querySelector('[data-testid=room-view]')?.getAttribute('data-room-state') ?? null,
@@ -353,35 +356,39 @@ try {
     { sleep: 1500 },
     feedJson("empty"),
     ...both("01-room-empty-1440"),
-    // The room's panel (shell design §5): the header's toggle opens Members and the safety foot; its
-    // gear opens "{Room} settings", a route modal that closes to the room.
-    { click: "[data-testid=room-header] [data-testid=details-toggle]" },
+    // The group chat's panel (shell design §5): the header's pill opens Members and the safety foot; its
+    // "{Name} settings" row opens a route modal that closes to the group chat.
+    { click: "[data-testid=room-pill-toggle]" },
     { waitFor: "[data-testid=room-members] [data-testid=room-member-row]" },
     { sleep: 600 },
     json(
       "room-panel",
-      `const pane = document.querySelector('[data-testid=details-pane]');
+      `const pane = document.querySelector('[data-testid=room-panel]') ?? document.querySelector('[data-testid=details-pane]');
       return {
-        pressed: document.querySelector('[data-testid=room-header] [data-testid=details-toggle]')?.getAttribute('aria-pressed') ?? null,
+        pressed: document.querySelector('[data-testid=room-pill-toggle]')?.getAttribute('aria-pressed') ?? null,
         members: [...(pane?.querySelectorAll('[data-testid=room-member-row]') ?? [])].map((row) => row.textContent),
         safety: pane?.querySelector('[data-testid=details-safety]')?.textContent ?? null,
         botParts: ['details-needs-you', 'details-screen', 'details-routines'].filter((id) => pane?.querySelector('[data-testid=' + id + ']')),
-        gear: document.querySelector('[data-testid=details-settings]')?.getAttribute('aria-label') ?? null,
+        gear: document.querySelector('[data-testid=room-panel-settings]')?.textContent?.trim() ?? null,
         headerShield: document.querySelector('[data-testid=room-header] [data-testid=chat-access], [data-testid=room-header] [data-asks-first]') !== null,
         composer: document.querySelectorAll('[data-testid=composer]').length,
       };`,
     ),
     ...both("01b-room-panel-1440"),
-    { click: "[data-testid=details-settings]" },
+    { click: "[data-testid=room-panel-settings]" },
     { waitFor: "[data-testid=room-settings]" },
     { sleep: 700 },
     json("room-settings", "return { path: location.pathname, modal: !!document.querySelector('[data-app-modal]'), members: document.querySelectorAll('[data-testid=room-settings] [data-testid=room-member-row]').length, budget: document.querySelector('[data-testid=room-settings-budget]')?.textContent ?? null, feedBehind: document.querySelectorAll('[data-testid=room-feed]').length };"),
+    // The budget is on the Usage page of the same modal.
+    { eval: "[...document.querySelectorAll('[data-testid=room-settings-nav-item]')].find((item) => /Usage/.test(item.textContent ?? ''))?.click(), 'noop'" },
+    { waitFor: "[data-testid=room-settings-budget]" },
+    json("room-settings-usage", "return document.querySelector('[data-testid=room-settings-budget]')?.textContent ?? null;"),
     ...both("01c-room-settings-1440"),
     { press: "Escape" },
     { sleep: 900 },
     json("room-settings-closed", "return { path: location.pathname, modal: !!document.querySelector('[data-app-modal]'), feed: document.querySelectorAll('[data-testid=room-feed]').length };"),
     // Closed again for the rest of the run.
-    { click: "[data-testid=room-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=room-pill-toggle]" },
     { sleep: 500 },
     sidebarJson("sidebar-after"),
   ]);
@@ -395,11 +402,11 @@ try {
   const roomPanel = rest.get("room-panel") as { pressed: string | null; members: Array<string>; safety: string | null; botParts: Array<string>; gear: string | null; headerShield: boolean; composer: number } | undefined;
   check(
     "10: the room's panel lists its three members (the lead marked) and the safety foot, none of a Bot's parts, no shield in the header",
-    roomPanel?.pressed === "true" && roomPanel.members.length === 3 && roomPanel.members.filter((row) => /Lead$/.test(row)).length === 1 && /Asks first/.test(roomPanel.safety ?? "") && roomPanel.botParts.length === 0 && roomPanel.gear === "Room settings" && !roomPanel.headerShield && roomPanel.composer === 1,
+    roomPanel?.pressed === "true" && roomPanel.members.length === 3 && roomPanel.members.filter((row) => /Lead$/.test(row)).length === 1 && /Asks first/.test(roomPanel.safety ?? "") && roomPanel.botParts.length === 0 && / settings$/.test(roomPanel.gear ?? "") && !roomPanel.headerShield && roomPanel.composer === 1,
     roomPanel,
   );
   const roomSettings = rest.get("room-settings") as { path: string; modal: boolean; members: number; budget: string | null; feedBehind: number } | undefined;
-  check("10: the panel's gear opens the room's settings as a modal over the room (Members, the budget)", roomSettings?.modal === true && /^\/rooms\/[^/]+\/settings$/.test(roomSettings.path) && roomSettings.members === 3 && /today/.test(roomSettings.budget ?? "") && roomSettings.feedBehind === 1, roomSettings);
+  check("10: the panel's settings row opens the group chat's settings as a modal over it (Members on General, the budget on Usage)", roomSettings?.modal === true && /^\/rooms\/[^/]+\/settings$/.test(roomSettings.path) && roomSettings.members === 3 && /today/.test(String(rest.get("room-settings-usage") ?? "")) && roomSettings.feedBehind === 1, { roomSettings, usage: rest.get("room-settings-usage") });
   const roomSettingsClosed = rest.get("room-settings-closed") as { path: string; modal: boolean; feed: number } | undefined;
   check("10: Esc closes the room's settings back to the room", roomSettingsClosed?.modal === false && /^\/rooms\/[^/]+$/.test(roomSettingsClosed.path) && roomSettingsClosed.feed === 1, roomSettingsClosed);
   const listed = await settled(() => control.rooms.list());
@@ -576,7 +583,7 @@ try {
     { viewport: [1440, 900] },
     ...openRoom(slug, "[data-testid=room-budget-card]"),
     { click: "[data-testid=room-raise]" },
-    { waitFor: "[data-testid=room-budget-dialog]" },
+    { waitFor: "[data-testid=room-settings] [data-testid=room-budget-input]" },
     { sleep: 400 },
     ...shot("07c-raise-dialog-1440-dark"),
     { click: "[data-testid=room-budget-save]" },
@@ -640,21 +647,20 @@ try {
     ...openRoom(slug, "[data-testid=room-pending]"),
     feedJson("working"),
     ...both("08-working-1440"),
-    { click: "[data-testid=room-menu]" },
-    { waitFor: "[data-testid=room-stop]" },
+    { waitFor: "[data-testid=composer-stop]" },
     { sleep: 300 },
-    ...shot("08b-room-menu-1440-dark"),
-    { click: "[data-testid=room-stop]" },
+    ...shot("08b-composer-stop-1440-dark"),
+    { click: "[data-testid=composer-stop]" },
     waitUntil("document.querySelector('[data-testid=room-view]')?.getAttribute('data-room-state') === 'paused'", 15_000),
     { sleep: 1500 },
     feedJson("stopped"),
     ...both("08c-stopped-1440"),
   ]);
   const working = stopView.get("working") as Feed | undefined;
-  check("8: while a member works the feed shows its pending row, and the footer says where a message goes and the cost (design review 5, 9)", working?.pending === "chief" && /^Sends after Chief of Staff finishes · \S+ of \S+ tokens today$/.test(working.footer ?? "") && working.input === "Message Launch crew", working);
+  check("8: while a member works the feed shows its pending row, with no line under the composer", working?.pending === "chief" && working.footer === null && working.input === "Message Launch crew", working);
   room = await view(slug);
   const leadRuns = (await projection(await seatNow("chief"))).runs;
-  check("8: Stop room pauses the room and interrupts the member's run; the rest is dropped", room.state === "paused" && room.pausedReason === "stopped" && leadRuns.at(-1)?.status === "interrupted" && !(await exchange(slug, m8.id)).some((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "editor"), { room, last: leadRuns.at(-1), ex: await exchange(slug, m8.id) });
+  check("8: the composer's Stop pauses the group chat and interrupts the member's run; the rest is dropped", room.state === "paused" && room.pausedReason === "stopped" && leadRuns.at(-1)?.status === "interrupted" && !(await exchange(slug, m8.id)).some((line) => line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "editor"), { room, last: leadRuns.at(-1), ex: await exchange(slug, m8.id) });
   const stoppedEvents = (stopView.get("stopped") as Feed | undefined)?.events ?? [];
   check("8: the feed says it stopped in one line (design review 4)", stoppedEvents.filter((event) => event.code === "stopped" || event.code === "not-sent").length === 1 && stoppedEvents.some((event) => event.code === "stopped" && /^Stopped\. Chief of Staff and Editor won't answer\. Write again to go on\.$/.test(event.text)), stoppedEvents);
   const m8b = await post(slug, "OK, short answer now.");
@@ -699,17 +705,15 @@ try {
   ]);
   for (const width of ["1440", "390"]) {
     const runs = (final.get(`captions-${width}`) as Array<CaptionRun> | undefined) ?? [];
-    const named = (count: number) => (count <= 3 ? count : 2);
     check(
-      `G3 §7 (${width}): a stretch where two or more Bots spoke between your messages opens with "Messages from …" (a separator, a face per name); one Bot answering you gets none`,
-      runs.some((run) => run.authors.length >= 2) &&
-        runs.every((run) => (run.authors.length >= 2 ? run.caption !== null && run.caption.role === "separator" && run.caption.text.startsWith("Messages from ") && run.caption.faces === named(run.authors.length) : run.caption === null)),
+      `G3 §7 (${width}): a group chat names each Bot's turn by its face and name, and no "Messages from …" separator over a stretch where two or more Bots spoke`,
+      runs.some((run) => run.authors.length >= 2) && runs.every((run) => run.caption === null) && runs.every((run) => run.replies.every((reply) => reply.same || reply.named)),
       runs,
     );
   }
   const finalFeed = final.get("final") as Feed | undefined;
   const phoneRoom = final.get("phone-room") as Feed | undefined;
-  check("at 390 the placeholder is the room's alone (nothing cut), and \"Goes to\" is the footer's (design review 9)", phoneRoom?.input === "Message Launch crew", phoneRoom?.input);
+  check("at 390 the placeholder is the group chat's alone (nothing cut)", phoneRoom?.input === "Message Launch crew", phoneRoom?.input);
   const align = final.get("phone-align") as { roomRow: number | null; botRow: number | null; roomName: number | null; botName: number | null } | undefined;
   check("at 390 the room's row lines up with the Bots' rows (QA v0.5)", align?.roomRow != null && align.roomRow === align.botRow && align.roomName != null && Math.abs(align.roomName - (align.botName ?? -99)) <= 1, align);
   const phoneMentions = final.get("phone-mentions") as { choices: Array<{ text: string; height: number; faces: number }>; top: number | null; viewport: number } | undefined;
@@ -735,7 +739,7 @@ try {
     { type: ["[data-testid=new-room-name]", "Full team"] },
     ...SIX.map((bot): Step => ({ click: `[data-testid=new-room-bot][data-slug=${bot}] [data-testid=new-room-pick]` })),
     { sleep: 300 },
-    json("picker", "return { legend: document.querySelector('[data-testid=new-room-bots-legend]')?.textContent?.trim() ?? null, critic: document.querySelector('[data-testid=new-room-bot][data-slug=critic] [data-testid=new-room-pick]')?.disabled ?? null, picked: document.querySelectorAll('[data-testid=new-room-pick]:checked').length };"),
+    json("picker", "return { legend: document.querySelector('[data-testid=new-room-bots-legend]')?.textContent?.trim() ?? null, critic: document.querySelector('[data-testid=new-room-bot][data-slug=critic]')?.disabled ?? null, picked: document.querySelectorAll('[data-testid=new-room-bot][aria-pressed=true]').length };"),
     ...both("11-new-room-six-1440"),
     { click: "[data-testid=new-room-create]" },
     { waitFor: "[data-testid=room-view]" },
@@ -760,7 +764,7 @@ try {
   check("11: New room takes 2 to 6 Bots: six picked, a seventh can't be", picker?.legend === "Bots (2 to 6)" && picker.picked === 6 && picker.critic === true, picker);
   const teamMentions = (teamView.get("team-mentions") as Array<string> | undefined) ?? [];
   check("11: the @ list offers Everyone first, then the six members (none cut)", teamMentions.length === 7 && /Everyone/.test(teamMentions[0] ?? ""), teamMentions);
-  check("11: before the send the footer says who it goes to and the cost: \"Goes to all 6 · about 120k of 1M tokens today\"", teamView.get("everyone-footer") === "Goes to all 6 · about 120k of 1M tokens today", teamView.get("everyone-footer"));
+  check("11: before the send nothing sits under the composer (the cost line is gone)", teamView.get("everyone-footer") === null, teamView.get("everyone-footer"));
   const teamList = await settled(() => control.rooms.list());
   const team = teamList.ok ? teamList.value.rooms.find((candidate) => candidate.name === "Full team") ?? null : null;
   check("11: the room has six Bots, the lead the first picked", team !== null && team.members.length === 6 && team.members.find((member) => member.role === "lead")?.slug === "chief" && teamList.ok && teamList.value.maxBots === 6, team);
@@ -806,6 +810,12 @@ try {
     // The toolbar shows on hover: kept shown for the shot.
     { eval: "(() => { const bar = [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-toolbar]')].at(-1); if (bar) { bar.style.opacity = '1'; bar.style.pointerEvents = 'auto'; } return 'noop'; })()" },
     json("toolbar", "const bar = [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-toolbar]')].at(-1); return bar ? [...bar.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')) : null;"),
+    // Its "⋯" holds Copy (Grok's tray: React, Reply, More actions).
+    { eval: "(() => { [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-more]')].at(-1)?.click(); return 'noop'; })()" },
+    { sleep: 500 },
+    json("toolbar-menu", "const menu = document.querySelector('[data-testid=message-menu][data-open]'); return menu ? [...menu.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim()) : null;"),
+    { press: "Escape" },
+    { sleep: 300 },
     ...both("11c-reply-toolbar-1440"),
     { eval: "(() => { [...document.querySelectorAll('[data-testid=room-reply] [data-author=writer] [data-testid=message-quote]')].at(-1)?.click(); return 'noop'; })()" },
     { waitFor: "[data-testid=composer-quote]" },
@@ -818,10 +828,10 @@ try {
     { press: "Enter" },
     { sleep: 1500 },
   ]);
-  check("11: room rows have the chat's toolbar: React, Reply, Copy", JSON.stringify(replyView.get("toolbar")) === JSON.stringify(["React", "Reply", "Copy"]), replyView.get("toolbar"));
+  check("11: room rows have the chat's tray: React, Reply and More actions, whose menu has Copy", JSON.stringify(replyView.get("toolbar")) === JSON.stringify(["React", "Reply", "More actions"]) && ((replyView.get("toolbar-menu") as Array<string> | null) ?? []).includes("Copy"), { tray: replyView.get("toolbar"), menu: replyView.get("toolbar-menu") });
   const replyQuote = replyView.get("reply-quote") as { quote: string | null; footer: string | null } | undefined;
-  check("11: Reply quotes Writer's message above the composer, and the footer says it goes to Writer", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === "Goes to Writer", replyQuote);
-  check("11: with text, the footer says the cost for Writer alone", /^Goes to Writer · about \S+ of 1M tokens today$/.test(String(replyView.get("reply-footer"))), replyView.get("reply-footer"));
+  check("11: Reply quotes Writer's message above the composer, with no line under it", /Quoting Writer/.test(replyQuote?.quote ?? "") && replyQuote?.footer === null, replyQuote);
+  check("11: with text, still no line under the composer", replyView.get("reply-footer") === null, replyView.get("reply-footer"));
   const replied = (await lines(teamSlug)).findLast((line) => line.kind === "owner");
   const replyAnswers = replied ? await waitFor("the quoted Bot's answer", async () => (await exchange(teamSlug, replied.id)).find((line) => line.kind === "reply")) : null;
   await idleRoom(teamSlug);

@@ -164,7 +164,7 @@ describe("Settings › Notifications › Channels words", () => {
     expect(CONTINUE_HOW_TO_PAIR).toContain("Settings › Computer › Add a phone");
     expect([fileTypeWord("application/pdf"), fileTypeWord("image/png"), fileTypeWord("text/plain"), fileTypeWord("application/octet-stream"), fileTypeWord(null)]).toEqual(["PDF", "Image", "Text", "File", "File"]);
     expect(continueResultText({ ok: false, status: 400, error: "bad", code: "bad_link" }).text).toBe("This link has expired or was used. Send your Bot a new message in Slack to get a fresh one.");
-    expect(continueResultText({ ok: false, status: 401, error: "no" }).text).toBe("Open this link on a phone or computer that's already paired with OpenBots.");
+    expect(continueResultText({ ok: false, status: 401, error: "no" }).text).toBe("Open this link on a phone or computer that's already connected to OpenBots.");
     expect(heldIntro(1)).toBe("This message came in while it was paused. Nothing ran yet: send it to your Bot, or discard it.");
     expect([heldSendLabel(1), heldSendLabel(2)]).toEqual(["Send it", "Send them"]);
     expect(heldIntro(3)).toBe("These 3 messages came in while it was paused. Nothing ran yet: send them to your Bot, or discard them.");

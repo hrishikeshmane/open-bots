@@ -106,7 +106,7 @@ export function ContinuePage() {
                   {continueHowToPair(surface)}
                 </p>
                 <Link className="justify-self-center text-[15px] font-medium text-strong underline underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="channels-continue-pair-phone" to="/pair/phone">
-                  Pair this phone
+                  Connect this phone
                 </Link>
               </>
             ) : null}

@@ -13,10 +13,12 @@ import { Switch } from "@open-bots/bot-ui/components/switch";
 import { SettingsRow, SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { levelOf, PERMISSION_LEVEL_COPY } from "@open-bots/bot-kit/permissions";
 import { ChevronRightIcon, InfoIcon, LockIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT } from "../connection/ui";
+import { usePermissions } from "../../lib/permissions";
 import { AvatarButton } from "./Avatar";
 import type { ProviderChoice } from "./providers";
 
@@ -91,6 +93,8 @@ export function BotForm(props: {
   readonly autoFocusName?: boolean;
   /** Why the model is what it is (the create form's fallback from the Settings default), or null. */
   readonly modelNote?: string | null;
+  /** The Bot being edited (its own permission level); a new Bot gets the default. */
+  readonly slug?: string | null;
   /** Under the name: another Bot already has it (a hint, not an error). */
   readonly nameHint?: ReactNode;
   /** Under the section, instead of its usual hint (Edit: a stored section was shortened). */
@@ -225,6 +229,8 @@ export function BotForm(props: {
       )}
     </Field>
   );
+  const { view: permissions } = usePermissions();
+  const level = permissions === null ? null : props.slug ? levelOf(permissions, props.slug) : permissions.defaultLevel;
   const modelNotes = (
     <>
       {props.modelNote ? (
@@ -236,19 +242,19 @@ export function BotForm(props: {
       <p className="text-xs text-muted-foreground/80" data-testid="bot-routines-model">
         Its routines run on this model too.
       </p>
-      {/* One line, one vocabulary (simplify-v04 change 3): "Asks first" in headers, "asks before it acts" in sentences. */}
-      <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-testid="bot-runtime-mode">
+      {/* What it does without asking: its permission level's words (Settings › Permissions), else the old promise. */}
+      <p className="flex items-start gap-2 text-xs text-muted-foreground/80" data-level={level ?? undefined} data-testid="bot-runtime-mode">
         <LockIcon className="mt-px size-3.5 shrink-0" />
-        <span>It asks before it acts; changes wait for your OK.</span>
+        <span>{level === null ? "What it may do without asking is set in Settings › Permissions." : PERMISSION_LEVEL_COPY[level].summary}</span>
       </p>
     </>
   );
   const persona = (
     // Two plain fields in T3's Textarea (font-sans): no file tags, asides or helper lines (design
     // review r2, 2). Save says when a change applies ("Saved · applies from its next turn").
-    <FormSection title="Persona">
+    <FormSection title="Instructions">
       <FormBlock>
-      <Field error={issues.rules} label="Operating rules">
+      <Field error={issues.rules} label="Rules">
         {(id) => (
           <Textarea
             aria-invalid={issues.rules ? true : undefined}
@@ -263,7 +269,7 @@ export function BotForm(props: {
           />
         )}
       </Field>
-      <Field error={issues.soul} label="Soul">
+      <Field error={issues.soul} label="Personality">
         {(id) => (
           <Textarea
             aria-invalid={issues.soul ? true : undefined}
@@ -281,7 +287,7 @@ export function BotForm(props: {
     </FormSection>
   );
   const roster = (
-    <FormSection title="Roster">
+    <FormSection title="Sidebar">
       <FormBlock className="sm:grid-cols-2">
         <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section">
           {(id) => (
@@ -322,7 +328,7 @@ export function BotForm(props: {
       </FormBlock>
       <FormRow
         control={<Switch aria-label="Pinned" checked={draft.pinned} className={PHONE_HIT} data-testid="bot-pinned" onCheckedChange={(checked) => onChange({ pinned: checked })} />}
-        description="Keeps it at the top of the roster."
+        description="Keeps it at the top of the sidebar."
         label
         title="Pinned"
       />
@@ -355,9 +361,10 @@ export function BotForm(props: {
             className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
             data-testid="more-options-toggle"
           >
-            <ChevronRightIcon className="size-4 shrink-0 transition-transform motion-reduce:transition-none" />
             More options
-            <span className="truncate text-xs font-normal text-faint">Role, persona{showProvider ? ", provider" : ""}, roster{props.moreOptions ? ", first chat" : ""}</span>
+            <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", provider" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
+            {/* Chevrons last, as every disclosure and row in the app. */}
+            <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
           </CollapsibleTrigger>
           <CollapsiblePanel>
             <div className="grid gap-8 pt-6">

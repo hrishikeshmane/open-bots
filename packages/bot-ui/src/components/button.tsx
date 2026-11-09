@@ -1,5 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/button.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
-// Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
+// Adapted from T3 Code apps/web/src/components/ui/button.tsx @ 9e09926d97 (see ../../SYNC.md).
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -84,7 +83,7 @@ function Button({ className, variant, size, render, ...props }: ButtonProps) {
     : "button";
 
   const defaultProps = {
-    className: cn(buttonVariants({ className, size, variant })),
+    className: cn(buttonVariants({ size, variant }), className),
     "data-slot": "button",
     type: typeValue,
   };

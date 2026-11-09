@@ -74,14 +74,14 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
     case "connect":
       button = (
         <Button className={PHONE_TAP} render={<Link to="/connect" />} size="xs">
-          {item.status === "todo" ? "Connect" : "Pair again"}
+          {item.status === "todo" ? "Connect" : "Connect again"}
         </Button>
       );
       break;
     case "pair-control":
       button = (
         <Button className={PHONE_TAP} render={<Link to="/connect" />} size="xs" variant="outline">
-          Pair with a link
+          Connect with a link
         </Button>
       );
       break;

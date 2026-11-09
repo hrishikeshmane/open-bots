@@ -4,7 +4,7 @@ import type { ConnectorRequirement, RoutineSpec } from "@open-bots/bot-kit/domai
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -13,7 +13,7 @@ import { EraserIcon, PauseIcon, PlugIcon, Repeat2Icon, ShieldAlertIcon } from "l
 import type { ReactNode } from "react";
 
 import { formatChord } from "../../app/shell/shortcuts";
-import { launcherCli, PHONE_TAP } from "../connection/ui";
+import { CodeText, launcherCli, PHONE_TAP } from "../connection/ui";
 import { LAUNCHER_UNREACHABLE, type BotDirectory } from "../../lib/bots";
 
 /** What a page shows until the directory can be used, or null when it can. */
@@ -21,17 +21,15 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
   const { directory } = props;
   if (directory.status === "no-server") {
     return (
-      <Notice action={<Button className={PHONE_TAP} render={<Link to="/connect" />} size="sm">Connect a server</Button>} title="No server yet">
-        Bots live on an OpenBots server you control. Pair this browser with it first: on the server,{" "}
-        <code className="font-mono text-xs">{launcherCli().openCommand}</code> opens a paired link.
+      <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect a server</Button>} title="No server yet">
+        <CodeText nowrap text={`To connect this browser, run \`${launcherCli().pairCommand}\` on the computer your Bots live on.`} />
       </Notice>
     );
   }
   if (directory.status === "no-control") {
     return (
-      <Notice title="Pair with the launcher" testId="needs-control">
-        Creating, hiding and deleting Bots goes through the OpenBots launcher on the server. Open a fresh pairing link from{" "}
-        <code className="font-mono text-xs">{launcherCli().pairCommand}</code> (it carries the launcher's token), then come back.
+      <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect again</Button>} testId="needs-control" title="Connect this browser again">
+        <CodeText nowrap text={`To make and change Bots, run \`${launcherCli().pairCommand}\` on the computer your Bots live on and open its link.`} />
       </Notice>
     );
   }
@@ -40,8 +38,8 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
     return directory.error === LAUNCHER_UNREACHABLE ? (
       <Notice title={LAUNCHER_UNREACHABLE}>It may be asleep, or OpenBots isn't running there. This page tries again by itself.</Notice>
     ) : (
-      <Notice title="The launcher didn't answer">
-        {directory.error ?? "Unknown error."} Check that the OpenBots launcher is running, then reload.
+      <Notice title="OpenBots didn't answer">
+        {directory.error ?? "Something went wrong."} Check that OpenBots is running, then reload.
       </Notice>
     );
   }
@@ -55,17 +53,9 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
   return <>{props.children}</>;
 }
 
+/** A full-page notice in the page's own space: bot-ui's EmptyState (grok-visual-gap §11). */
 export function Notice(props: { readonly title: string; readonly children: ReactNode; readonly action?: ReactNode; readonly testId?: string }) {
-  return (
-    // A full-page notice in the page's own space, with no card around it (grok-visual-gap §11).
-    <Empty className="py-10" data-testid={props.testId}>
-      <EmptyHeader>
-        <EmptyTitle className="text-[15px] font-semibold text-strong">{props.title}</EmptyTitle>
-        <EmptyDescription className="text-[13px]">{props.children}</EmptyDescription>
-      </EmptyHeader>
-      {props.action ? <div className="mt-4">{props.action}</div> : null}
-    </Empty>
-  );
+  return <EmptyState action={props.action} className="py-10" data-testid={props.testId} line={props.children} title={props.title} />;
 }
 
 /** Starter routines as they will be created: paused, in the home chat. */
@@ -137,9 +127,10 @@ export function ConnectorList(props: { readonly connectors: ReadonlyArray<Connec
 }
 
 /** The bottom bar of a form page: secondary actions left, the primary on the right with its chord. */
-export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null; readonly className?: string }) {
+/** `plain`: inside a settings frame's footer bar (SettingsFrameFooter), which is already under the page: no sticky, no blur. */
+export function ActionBar(props: { readonly children: ReactNode; readonly start?: ReactNode; readonly error?: string | null; readonly className?: string; readonly plain?: boolean }) {
   return (
-    <div className={cn("sticky bottom-0 z-10 -mx-4 mt-6 bg-canvas/92 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]", props.className)}>
+    <div className={cn(props.plain ? "w-full" : "sticky bottom-0 z-10 -mx-4 mt-6 bg-canvas/92 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 max-md:pb-[calc(env(safe-area-inset-bottom)+12px)]", props.className)}>
       {props.error ? (
         <p className="mb-2 text-sm text-destructive-foreground" data-testid="action-error" role="alert">
           {props.error}
@@ -165,7 +156,7 @@ export function sameNameHint(twins: ReadonlyArray<string>): ReactNode {
   if (twins.length === 0) return undefined;
   return (
     <span className="text-warning-foreground" data-testid="bot-name-twin">
-      You already have a Bot called “{twins[0]}”{twins.length > 1 ? ` (and ${twins.length - 1} more)` : ""}. That's fine, but the roster and the palette will show{" "}
+      You already have a Bot called “{twins[0]}”{twins.length > 1 ? ` (and ${twins.length - 1} more)` : ""}. That's fine, but the sidebar and the palette will show{" "}
       {twins.length === 1 ? "both" : "them all"} by this name.
     </span>
   );

@@ -76,7 +76,6 @@ export function lastSentText(texts: ReadonlyArray<string>): string | null {
   return null;
 }
 
-/** "Message Chief of Staff", or the run-time hint while a run is active. */
 /**
  * A Bot name cut to `max` characters (whole code points, trailing space and punctuation dropped,
  * then "…"), for one-line hints: a textarea's placeholder can't ellipsize, it wraps (QA-040).
@@ -87,7 +86,10 @@ export function shortBotName(name: string, max: number): string {
   return `${points.slice(0, Math.max(1, max - 1)).join("").replace(/[\s,;:—–-]+$/u, "")}…`;
 }
 
-/** The composer's hint; `maxName` keeps it on one line where the box is narrow (phones). */
+/**
+ * The composer's hint, "Message Chief of Staff", or while the Bot works "Steer …" or "Queue a
+ * follow-up for …"; `maxName` keeps it on one line where the box is narrow (phones).
+ */
 export function composerPlaceholder(botName: string, dispatch: ComposerDispatch, maxName = 48): string {
   const name = shortBotName(botName, maxName);
   if (dispatch === "steer") return `Steer ${name}…`;
@@ -97,9 +99,9 @@ export function composerPlaceholder(botName: string, dispatch: ComposerDispatch,
 
 /**
  * While only approvals hold the turn, Enter denies them and steers the message in (T3 #21503,
- * research 29 WP7): the composer's hint and its send button say so. ⌘↵ still queues.
+ * research 29 WP7): the send button says so, and once words are typed so does the hint by the
+ * field. ⌘↵ still queues.
  */
-export const redirectPlaceholder = (botName: string, maxName = 48, targets?: RedirectTargets): string => `${redirectVerb(targets)} and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
 export const REDIRECT_SEND_LABEL = "Deny and send";
 /** The phone's visible cue while a send would deny (it has no keyboard hint and no ⌘↵). */
 export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";
@@ -112,14 +114,6 @@ export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";
 export interface RedirectTargets {
   readonly denies: ReadonlyArray<string>;
   readonly leaves: number;
-}
-
-/** "Deny" (the one waiting request), "Deny all 3" (everything waiting), "Deny 1 of 2" (a handoff stays). */
-function redirectVerb(targets: RedirectTargets | undefined): string {
-  const count = targets?.denies.length ?? 1;
-  const leaves = targets?.leaves ?? 0;
-  if (leaves > 0) return `Deny ${count} of ${count + leaves}`;
-  return count > 1 ? `Deny all ${count}` : "Deny";
 }
 
 /**

@@ -64,5 +64,6 @@ export function toServerInfo(config: ServerConfig): ServerInfo {
     providers: config.providers.map(toProviderView),
     // T3's `clampFileAttachmentUploadBytes`: a larger advertised size must not admit what a turn refuses.
     fileAttachments: config.environment.capabilities.fileAttachments ? { maxUploadBytes: Math.min(config.environment.capabilities.fileAttachments.maxUploadBytes, PROVIDER_SEND_TURN_MAX_FILE_BYTES) } : null,
+    freshContext: config.environment.capabilities.freshContext === true,
   };
 }

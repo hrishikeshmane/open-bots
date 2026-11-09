@@ -4,6 +4,10 @@
  * clock in the middle and Done at the end (T3 web's VoiceInputPill); while the server tidies the
  * transcript, "Cleaning it up" and Skip; an error as one quiet line with a dismiss.
  *
+ * At rest the mic is either the ghost one beside Send, or (`accent`) the filled circle in the Bot's
+ * colour that stands in Send's place while the composer is empty: OpenBots has no voice chat, so
+ * Grok's voice circle starts dictation, as its group chats' mic circle does.
+ *
  * Motion (Emil): the waveform is a canvas painted every frame from the microphone level
  * (bot-ui VoiceWaveform), never React state, so nothing re-renders while you talk; the clock is
  * its own small component. Tapped, the pill enters from the mic's end of the row (opacity and
@@ -22,13 +26,17 @@ import { VOICE_RECORDING_LIMIT_SECONDS, type VoiceInputPhase, type VoiceInputSta
 import { CheckIcon, MicIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
+import { readCssDuration } from "../../lib/cssTime";
 import { liveRecording } from "./liveRecording";
 
 /** T3's 44px hit area under a finger (the composer's other buttons have it). */
 const COARSE_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11";
 
+/** `press`: a pointer press sinks it to --motion-press over --duration-press (its colours ease too). */
 const PLAIN =
-  "grid shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-4";
+  "press grid shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-4";
+/** The Bot's colour and its ink (Settings › Appearance › Accent; neutral: the primary pill's white). */
+const ACCENT = "press grid shrink-0 place-items-center rounded-full bg-(--user-accent) text-(--user-accent-fg) disabled:opacity-50 [&_svg]:size-4";
 
 /** The pill's entrance from the mic's end of the row (tapped starts only). */
 const ENTER =
@@ -38,6 +46,7 @@ const ENTER =
 const LEAVE =
   "pointer-events-none origin-right scale-[0.97] opacity-0 transition-[opacity,scale] duration-(--duration-exit) ease-out motion-reduce:scale-100 motion-reduce:transition-opacity";
 
+/** --duration-exit's value where the theme isn't loaded (tests); the timer reads the token itself. */
 export const TOOLBAR_EXIT_MS = 150;
 
 /**
@@ -57,7 +66,7 @@ export function useDictateToolbar(active: VoiceInputState | null): { readonly ph
   }
   useEffect(() => {
     if (leaving === null) return;
-    const timer = setTimeout(() => setLeaving(null), TOOLBAR_EXIT_MS);
+    const timer = setTimeout(() => setLeaving(null), readCssDuration("--duration-exit", TOOLBAR_EXIT_MS));
     return () => clearTimeout(timer);
   }, [leaving]);
   const shown = active ?? (held === null ? leaving : held.byKeyboard ? null : held.state);
@@ -65,14 +74,26 @@ export function useDictateToolbar(active: VoiceInputState | null): { readonly ph
   return shown === null || presentation === null ? null : { phase: shown.phase, presentation, leaving: active === null };
 }
 
-/** The mic (at rest, or after an error: tap to try again). */
-export function DictateMic(props: { readonly phase: VoiceInputPhase; readonly disabled?: boolean | undefined; readonly onStart: () => void; readonly size?: "sm" | "md" }) {
+/**
+ * The mic (at rest, or after an error: tap to try again). `accent`: the filled circle that stands
+ * in Send's place in an empty composer. `testId: false` for a copy kept mounted but hidden.
+ */
+export function DictateMic(props: {
+  readonly phase: VoiceInputPhase;
+  readonly disabled?: boolean | undefined;
+  readonly onStart: () => void;
+  /** Its box (the composer's slot size): 28px in the pill, 32px in T3's box. */
+  readonly className?: string | undefined;
+  readonly variant?: "ghost" | "accent";
+  readonly testId?: false | undefined;
+}) {
   return (
     <button
       aria-label="Dictate"
-      className={cn(PLAIN, COARSE_HIT, props.size === "md" ? "size-8" : "size-7 rounded-lg")}
+      className={cn(props.variant === "accent" ? ACCENT : PLAIN, COARSE_HIT, "size-8", props.className)}
       data-phase={props.phase}
-      data-testid="composer-dictate"
+      data-testid={props.testId === false ? undefined : "composer-dictate"}
+      data-variant={props.variant ?? "ghost"}
       disabled={props.disabled}
       onClick={() => props.onStart()}
       title={`Dictate (${isMac() ? "⌘D" : "Ctrl+D"}, hold to talk)`}
@@ -147,7 +168,7 @@ export function DictateToolbar(props: {
         <button
           aria-label={presentation.confirmationEnabled ? "Done" : (presentation.statusLabel ?? "Starting")}
           className={cn(
-            "relative isolate flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs transition-colors duration-150 enabled:cursor-pointer disabled:cursor-default [&_svg]:pointer-events-none",
+            "press relative isolate flex size-8 shrink-0 items-center justify-center rounded-full shadow-xs enabled:cursor-pointer disabled:cursor-default [&_svg]:pointer-events-none",
             presentation.confirmationEnabled ? "bg-message-action text-message-action-foreground hover:bg-message-action-hover" : "bg-control text-muted-foreground",
             COARSE_HIT,
           )}
@@ -186,14 +207,20 @@ function RecordingClock() {
   );
 }
 
-/** After an error: what happened, one line, and a dismiss. The mic stays for another try. */
-export function DictateError(props: { readonly message: string; readonly onDismiss: () => void }) {
+/**
+ * After an error, in the toolbar's place and shape (T3's VoiceInputErrorPill): Dismiss where Cancel
+ * was, what happened in one line, and `retry` (the mic) where Done was.
+ */
+export function DictateError(props: { readonly message: string; readonly onDismiss: () => void; readonly retry?: ReactNode }) {
   return (
-    <div className="flex min-w-0 items-center gap-1.5 px-2 pt-1 pb-1.5" data-kind="error" data-testid="dictate-status" role="status">
-      <p className="min-w-0 flex-1 text-xs text-destructive-foreground">{props.message}</p>
-      <button aria-label="Dismiss" className={cn(PLAIN, "size-6 rounded-md [&_svg]:size-3")} data-testid="dictate-dismiss" onClick={props.onDismiss} type="button">
+    <div className="flex min-w-0 items-center gap-1.5">
+      <button aria-label="Dismiss" className={cn(PLAIN, COARSE_HIT, "size-8")} data-testid="dictate-dismiss" onClick={props.onDismiss} title="Dismiss (Esc)" type="button">
         <XIcon />
       </button>
+      <p className="min-w-0 flex-1 truncate text-center text-xs text-destructive-foreground" data-kind="error" data-testid="dictate-status" role="status" title={props.message}>
+        {props.message}
+      </p>
+      {props.retry}
     </div>
   );
 }

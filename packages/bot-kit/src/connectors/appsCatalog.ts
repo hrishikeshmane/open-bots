@@ -75,6 +75,12 @@ export interface AppPreset {
   readonly name: string;
   readonly url: string;
   readonly line?: string;
+  /** The feed's category for it, when the feed doesn't list it (apps not set up; Atlassian never). */
+  readonly category?: string;
+  /** Its logo when neither its added app nor the catalog has one (apps not set up yet). */
+  readonly icons?: ReadonlyArray<AppIcon>;
+  /** Names its app was added under before a rename: that app is still this preset's card. */
+  readonly formerly?: ReadonlyArray<string>;
 }
 
 export interface AppCard {
@@ -133,18 +139,20 @@ export function buildAppCards(input: { readonly entries: ReadonlyArray<Available
   const cards: Array<AppCard> = [];
   const presetNames = new Set(presets.map((preset) => fold(preset.name)));
   for (const preset of presets) {
-    // The preset's app once added (a custom MCP app on its slug or name).
-    const app = apps.find((candidate) => !used.has(candidate.id) && candidate.copiedFrom == null && (candidate.slug === preset.id || fold(candidate.name) === fold(preset.name))) ?? null;
+    // The preset's app once added (a custom MCP app on its slug, its name or a name it had).
+    const names = new Set([preset.name, ...(preset.formerly ?? [])].map(fold));
+    const app = apps.find((candidate) => !used.has(candidate.id) && candidate.copiedFrom == null && (candidate.slug === preset.id || names.has(fold(candidate.name)))) ?? null;
     if (app) used.add(app.id);
     const entry = input.entries.find((candidate) => fold(candidate.name) === fold(preset.name)) ?? null;
+    const category = entry?.category ?? preset.category ?? null;
     cards.push({
       key: `preset:${preset.id}`,
       name: preset.name,
       description: preset.line ?? entry?.description ?? `Run by ${preset.name.split(" ")[0]}`,
-      category: entry?.category ?? null,
-      group: appGroup(entry?.category ?? null),
+      category,
+      group: appGroup(category),
       tile: preset.id,
-      icons: app?.icons?.length ? app.icons : (entry?.icons ?? []),
+      icons: app?.icons?.length ? app.icons : entry?.icons?.length ? entry.icons : (preset.icons ?? []),
       state: app ? installedState(app) : "connect",
       rank: entry?.rank ?? null,
       entry,

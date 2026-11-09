@@ -40,20 +40,6 @@ export interface PageEntry {
   readonly versions: number;
 }
 
-/** What POST /v1/bots/:bot/fresh-start answers. */
-export interface FreshStartResult {
-  readonly homeThreadId: string;
-  readonly previousThreadId: string;
-  /** The old chat's new name ("Before 21 Oct"). */
-  readonly earlierTitle: string;
-  /** The routines now bound to the new home chat. */
-  readonly routinesMoved: ReadonlyArray<string>;
-  /** The stored state's revision after the write. */
-  readonly revision: string | null;
-  /** This request had gone through before (a retry). */
-  readonly alreadyDone: boolean;
-}
-
 /** `GET /v1/handoffs?bot=` (bot-kit handoffs): the ledger's records for one Bot, or with `?open=1` every Bot's open ones, the settings, the install's zone. */
 export interface HandoffList {
   readonly status: "ok" | "broken";
@@ -383,8 +369,8 @@ function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly n
   return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null } };
 }
 
-/** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken). */
-function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList> {
+/** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken); its stream topic reads the same. */
+export function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList> {
   if (!result.ok) return result;
   const value = record(result.value);
   return {
@@ -401,6 +387,24 @@ function handoffList(result: ControlResult<unknown>): ControlResult<HandoffList>
       timeZone: typeof value.timeZone === "string" ? value.timeZone : null,
     },
   };
+}
+
+/** `GET /v1/handoffs/settings` (and its stream topic) as the settings. */
+export function handoffSettingsOf(result: ControlResult<unknown>): ControlResult<HandoffSettings> {
+  return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
+}
+
+export interface RoomsListValue {
+  readonly rooms: ReadonlyArray<RoomView>;
+  readonly max: number;
+  readonly maxBots: number;
+}
+
+/** `GET /v1/rooms` (and its stream topic) as the list: malformed rooms dropped. */
+export function roomsListOf(result: ControlResult<unknown>): ControlResult<RoomsListValue> {
+  if (!result.ok) return result;
+  const value = record(result.value);
+  return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8, maxBots: typeof value.maxBots === "number" ? value.maxBots : 6 } };
 }
 
 /**
@@ -1213,7 +1217,7 @@ export function makeControlClient(options: ControlClientOptions) {
     try {
       response = await doFetch(`${base}${path}`, { method: "GET", headers: { authorization: `Bearer ${options.token}` }, ...(init.signal ? { signal: init.signal } : {}) });
     } catch {
-      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+      return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
     }
     if (response.status === 204) return { ok: true, value: null };
     if (!response.ok) return failure(response, "GET", path);
@@ -1221,10 +1225,10 @@ export function makeControlClient(options: ControlClientOptions) {
     try {
       bytes = new Uint8Array(await response.arrayBuffer());
     } catch {
-      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+      return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
     }
     const frame = frameFromHeaders(response.headers, bytes);
-    return frame === null ? { ok: false, status: 502, error: "The launcher's frame didn't read." } : { ok: true, value: frame };
+    return frame === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: frame };
   }
 
   const computerInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<ComputerInfo>> => {
@@ -1257,7 +1261,7 @@ export function makeControlClient(options: ControlClientOptions) {
     } catch {
       // Nothing answered (offline, the computer asleep, the launcher stopped). Never the fetch's own
       // text ("TypeError: Failed to fetch"): it says nothing a person can act on (QA pass 2, B6).
-      return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+      return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
     }
     const type = response.headers.get("content-type") ?? "";
     if (!response.ok) return failure(response, method, path);
@@ -1268,7 +1272,7 @@ export function makeControlClient(options: ControlClientOptions) {
   const roomResult = (result: ControlResult<unknown>): ControlResult<RoomView> => {
     if (!result.ok) return result;
     const room = normalizeRoomView(record(result.value).room);
-    return room === null ? { ok: false, status: 502, error: "The launcher's answer about this room didn't read." } : { ok: true, value: room };
+    return room === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: room };
   };
 
   const botsInfo = async (pending: Promise<ControlResult<unknown>>): Promise<ControlResult<BotsProviderInfo>> => {
@@ -1297,10 +1301,10 @@ export function makeControlClient(options: ControlClientOptions) {
       try {
         response = await doFetch(`${base}${path}`, { method: "GET", headers: { authorization: `Bearer ${options.token}`, accept: "text/event-stream" }, cache: "no-store", signal: init.signal });
       } catch {
-        return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+        return { ok: false, status: 0, error: "Can't reach your computer right now.", code: "unreachable" };
       }
       if (!response.ok) return failure(response, "GET", "/v1/stream");
-      return response.body === null ? { ok: false, status: 502, error: "The launcher's stream had no body." } : { ok: true, value: response.body };
+      return response.body === null ? { ok: false, status: 502, error: "Couldn't read what your computer sent." } : { ok: true, value: response.body };
     },
     /** The codex-bots instance's CODEX_HOME and config as the launcher keeps them (docs/hld/codex-bots.md). */
     codexBots: () => codexInfo(call<unknown>("GET", "/v1/codex-bots")),
@@ -1361,10 +1365,7 @@ export function makeControlClient(options: ControlClientOptions) {
       /** Send the waiting answer back. */
       sendAnswer: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "answer"),
       stop: (id: string): Promise<ControlResult<HandoffRecord | null>> => handoffAction(id, "stop"),
-      settings: async (): Promise<ControlResult<HandoffSettings>> => {
-        const result = await call<unknown>("GET", "/v1/handoffs/settings");
-        return result.ok ? { ok: true, value: normalizeHandoffSettings(record(result.value).settings) } : result;
-      },
+      settings: async (): Promise<ControlResult<HandoffSettings>> => handoffSettingsOf(await call<unknown>("GET", "/v1/handoffs/settings")),
       /** The settings, and the launcher's note when the handoff ledger nears what it can read (null otherwise, and from an older launcher). */
       settingsView: async (): Promise<ControlResult<{ readonly settings: HandoffSettings; readonly ledgerWarning: string | null }>> => {
         const result = await call<unknown>("GET", "/v1/handoffs/settings");
@@ -1394,12 +1395,7 @@ export function makeControlClient(options: ControlClientOptions) {
     },
     /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
     rooms: {
-      list: async (): Promise<ControlResult<{ readonly rooms: ReadonlyArray<RoomView>; readonly max: number; readonly maxBots: number }>> => {
-        const result = await call<unknown>("GET", "/v1/rooms");
-        if (!result.ok) return result;
-        const value = record(result.value);
-        return { ok: true, value: { rooms: (Array.isArray(value.rooms) ? value.rooms : []).map(normalizeRoomView).filter((room): room is RoomView => room !== null), max: typeof value.max === "number" ? value.max : 8, maxBots: typeof value.maxBots === "number" ? value.maxBots : 6 } };
-      },
+      list: async (): Promise<ControlResult<RoomsListValue>> => roomsListOf(await call<unknown>("GET", "/v1/rooms")),
       get: async (slug: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("GET", `/v1/rooms/${segment(slug)}`)),
       create: async (input: { readonly name: string; readonly purpose?: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
         roomResult(await call<unknown>("POST", "/v1/rooms", { json: input })),
@@ -1683,15 +1679,6 @@ export function makeControlClient(options: ControlClientOptions) {
     repairClaudeSession: (botId: string, threadId: string) => call<{ readonly repaired: ReadonlyArray<string>; readonly restarted: string }>("POST", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}/claude-session`, { json: {} }),
     deleteBotChat: (botId: string, threadId: string) =>
       call<{ readonly deleted: boolean; readonly transcripts: BotTranscriptsRemoval }>("DELETE", `/v1/bots/${segment(botId)}/chats/${segment(threadId)}`),
-    /**
-     * Start fresh (bots/freshStart.ts): a new, empty home chat `newThreadId` (the caller picks it,
-     * so the same request again is the same result), the home chat the owner saw being
-     * `expectHome`. The launcher checks both chats are the Bot's, pins the new one, writes the
-     * state over its revision, moves the home-bound routines, then unpins the old chat and renames
-     * it "Before 21 Oct". 409 when the home changed meanwhile or the chat is busy.
-     */
-    freshStart: (botId: string, input: { readonly expectHome: string; readonly newThreadId: string }) =>
-      call<FreshStartResult>("POST", `/v1/bots/${segment(botId)}/fresh-start`, { json: { expectHome: input.expectHome, newThreadId: input.newThreadId } }),
     /**
      * A memory file of the Bot's folder (`MEMORY.md`, `memory/…/<name>.md`), never through a
      * symlink: its contents and revision (404 when missing, 403 when a link is on the way).

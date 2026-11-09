@@ -2,7 +2,7 @@ import type { DeviceView } from "@open-bots/bot-kit/control";
 import type { AccessClientView } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
-import { deviceItems } from "./DevicesSettings";
+import { DEVICES_SHOWN, deviceRows } from "./DevicesSettings";
 
 const client = (sessionId: string, fields: Partial<AccessClientView> = {}): AccessClientView => ({
   sessionId,
@@ -27,25 +27,79 @@ const phone = (id: string, label: string): DeviceView => ({
   renewedAt: null,
 });
 
+/** What each row's Sign out revokes: T3 sessions, or the launcher's phone. */
+const signsOut = (rows: ReturnType<typeof deviceRows>) => rows.filter((row) => !row.current).map((row) => (row.phone !== null ? `phone ${row.phone.id}` : row.sessionIds));
+
 describe("Settings › Computer › Manage devices: every signed-in device", () => {
   it("signs a browser out through the server, a phone through the launcher", () => {
-    const items = deviceItems(
-      [client("s-me", { current: true }), client("s-phone", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS" }), client("s-laptop")],
+    const rows = deviceRows(
+      [client("s-me", { current: true }), client("s-phone", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS" }), client("s-laptop", { name: "Safari on macOS" })],
       [phone("dev_1", "Dana's iPhone")],
     );
-    expect(items.map((item) => [item.name, item.current, item.sessionId, item.phone?.id ?? null])).toEqual([
-      ["Chrome on macOS", true, "s-me", null],
-      ["Dana's iPhone", false, null, "dev_1"],
-      ["Chrome on macOS", false, "s-laptop", null],
+    expect(rows.map((row) => [row.name, row.current, row.sessionIds, row.phone?.id ?? null])).toEqual([
+      ["Chrome on macOS", true, ["s-me"], null],
+      ["Dana's iPhone", false, [], "dev_1"],
+      ["Safari on macOS", false, ["s-laptop"], null],
     ]);
   });
 
   it("shows a phone once however many sessions it renewed into, and one with no live session too", () => {
-    const items = deviceItems(
-      [client("s1", { launcherDeviceId: "dev_1" }), client("s2", { launcherDeviceId: "dev_1" })],
-      [phone("dev_1", "Phone A"), phone("dev_2", "Phone B")],
+    const rows = deviceRows([client("s1", { launcherDeviceId: "dev_1" }), client("s2", { launcherDeviceId: "dev_1" })], [phone("dev_1", "Phone A"), phone("dev_2", "Phone B")]);
+    expect(rows.map((row) => row.name)).toEqual(["Phone A", "Phone B"]);
+    expect(rows[1]).toMatchObject({ kind: "mobile", sessionIds: [], phone: { id: "dev_2" } });
+  });
+});
+
+describe("Settings › Computer › Manage devices: a name is not a device", () => {
+  it("two computers whose browsers share a name are two rows, each signing out only itself (adv-opus B)", () => {
+    const rows = deviceRows([client("me", { current: true }), client("work-laptop", { connected: true }), client("home-imac", { connected: true })], []);
+    expect(signsOut(rows)).toEqual([["work-laptop"], ["home-imac"]]);
+  });
+
+  it("keeps browsers that share a name apart when they are offline too", () => {
+    const rows = deviceRows([client("laptop", { lastSeenAt: "2026-11-07T10:00:00.000Z" }), client("imac", { lastSeenAt: "2026-11-05T09:00:00.000Z" })], []);
+    expect(signsOut(rows)).toEqual([["laptop"], ["imac"]]);
+  });
+
+  it("folds a phone's sessions into its one row before the launcher lists it, and signs out all of them", () => {
+    const rows = deviceRows(
+      [
+        client("p1", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS", lastSeenAt: "2026-11-05T09:00:00.000Z" }),
+        client("p2", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS", connected: true, lastSeenAt: "2026-11-07T10:00:00.000Z" }),
+      ],
+      [],
     );
-    expect(items.map((item) => item.name)).toEqual(["Phone A", "Phone B"]);
-    expect(items[1]).toMatchObject({ kind: "mobile", sessionId: null, phone: { id: "dev_2" } });
+    expect(signsOut(rows)).toEqual([["p1", "p2"]]);
+    // Online when any of them is, last seen when the latest was.
+    expect(rows[0]).toMatchObject({ connected: true, lastSeenAt: "2026-11-07T10:00:00.000Z" });
+  });
+
+  it("keeps two phones apart under one name, listed by the launcher or not yet", () => {
+    const sessions = [client("p1", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS" }), client("p2", { launcherDeviceId: "dev_2", kind: "mobile", name: "Safari on iOS" })];
+    expect(signsOut(deviceRows(sessions, []))).toEqual([["p1"], ["p2"]]);
+    expect(signsOut(deviceRows([], [phone("dev_1", "iPhone"), phone("dev_2", "iPhone")]))).toEqual(["phone dev_1", "phone dev_2"]);
+  });
+});
+
+describe("Settings › Computer › Manage devices: the ones you'd look for first", () => {
+  it("lists this device, then the online ones, then the most recently seen", () => {
+    const rows = deviceRows(
+      [
+        client("old", { lastSeenAt: "2026-10-01T09:00:00.000Z" }),
+        client("recent", { lastSeenAt: "2026-11-07T09:00:00.000Z" }),
+        client("online", { connected: true, lastSeenAt: "2026-11-02T09:00:00.000Z" }),
+        client("me", { current: true, lastSeenAt: "2026-11-01T09:00:00.000Z" }),
+        client("never", { lastSeenAt: null, signedInAt: "2026-09-01T10:00:00.000Z" }),
+      ],
+      [],
+    );
+    expect(rows.map((row) => row.key)).toEqual(["me", "online", "recent", "old", "never"]);
+  });
+
+  it("shows a handful before Show all, however many browsers were paired", () => {
+    const many = Array.from({ length: 150 }, (_, index) => client(`s${index}`, { lastSeenAt: new Date(Date.UTC(2026, 10, 7, 0, index)).toISOString() }));
+    const rows = deviceRows([...many, client("me", { current: true })], []);
+    expect(DEVICES_SHOWN).toBeLessThanOrEqual(6);
+    expect(rows.slice(0, DEVICES_SHOWN).map((row) => row.key)).toEqual(["me", "s149", "s148", "s147", "s146"].slice(0, DEVICES_SHOWN));
   });
 });

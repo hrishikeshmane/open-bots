@@ -384,16 +384,16 @@ try {
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(3000);
 
-  // Four Bots from the templates through Customize (intro skipped: no first message; a tile alone
-  // would send the intro), then the New Bot page for the guide.
+  // Four Bots from the templates through Customize (intro skipped: no first message; the preview's
+  // Create would send the intro), then the New Bot page for the guide.
   const TEMPLATES = ["chief-of-staff", "inbox-triage", "research-analyst", "expense-manager"];
   for (const template of TEMPLATES) {
     await page.goto(`${web}/bots/new`);
-    // Customize is in the row's "⋯" (the whole row is Create).
-    await page.waitFor(`[data-testid=template-more-${template}]`);
-    await page.click(`[data-testid=template-more-${template}]`);
-    await page.waitFor(`[data-testid=template-customize-${template}]`);
-    await page.click(`[data-testid=template-customize-${template}]`);
+    // The row opens its preview; Customize is there (the row has no "⋯").
+    await page.waitFor(`[data-testid=template-create-${template}]`);
+    await page.click(`[data-testid=template-create-${template}]`);
+    await page.waitFor("[data-testid=template-preview-customize]");
+    await page.click("[data-testid=template-preview-customize]");
     await page.waitFor("[data-testid=create-bot]");
     await sleep(800);
     await page.click("[data-testid=more-options-toggle]");
@@ -581,8 +581,8 @@ try {
   const foot = await rectOf(page, "[data-testid=details-safety]", 16);
   if (details) crop(withPanel, path.join(out, "details-routines-1440-dark.png"), { x: details.x, y: details.y, width: details.width, height: Math.min(details.height, foot ? foot.y + foot.height - details.y : details.height) });
   say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-safety]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
-  // Behind the gear: "{Name} settings", the modal over the chat, at Profile (where the gear opens it).
-  await page.click("[data-testid=details-settings]");
+  // Behind the panel's "{Name} settings" row: the modal over the chat, at Profile.
+  await page.click("[data-testid=bot-panel-settings-row]");
   await page.waitFor("[data-testid=bot-settings][data-section=profile]", { timeout: 30_000 });
   await sleep(1200);
   await asDefaultInstall(page, devSwaps);

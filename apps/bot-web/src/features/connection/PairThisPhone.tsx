@@ -56,7 +56,7 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
         <SmartphoneIcon />
       </span>
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold text-strong">Pair this phone</h1>
+        <h1 className="text-[20px] font-semibold text-strong">Connect this phone</h1>
         <p className="text-[15px] leading-relaxed text-muted-foreground">
           {name ? (
             <>
@@ -93,7 +93,7 @@ export function PairThisPhone(props: { readonly code?: string; readonly onPaired
       ) : null}
       <Button className={TAP} data-testid="pair-phone-submit" disabled={busy || code.trim() === ""} type="submit">
         {busy ? <Spinner /> : null}
-        {busy ? "Pairing…" : "Pair this phone"}
+        {busy ? "Connecting…" : "Connect this phone"}
       </Button>
     </form>
   );
@@ -125,7 +125,7 @@ export function PhonePushOptIn(props: { readonly onDone: () => void }) {
     <div className="grid w-full max-w-xs gap-4 text-center enter-rise" data-testid="phone-push-opt-in">
       <span className="mx-auto grid size-14 place-items-center rounded-2xl bg-control text-muted-foreground [&_svg]:size-6">{mine ? <CheckIcon /> : <BellRingIcon />}</span>
       <div className="grid gap-1.5">
-        <h1 className="text-[20px] font-semibold text-strong">{mine ? "Pushes are on" : "This phone is paired"}</h1>
+        <h1 className="text-[20px] font-semibold text-strong">{mine ? "Pushes are on" : "This phone is connected"}</h1>
         <p className="text-[15px] leading-relaxed text-muted-foreground">
           {mine ? "Your Bots can reach this phone, even with OpenBots closed. Pushes never carry message text." : "Get a push when a Bot needs you: an approval or a question. You answer in the app, never from the lock screen."}
         </p>

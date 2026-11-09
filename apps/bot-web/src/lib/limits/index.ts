@@ -58,7 +58,7 @@ export function useBotLimits(slug: string | null): LimitsState {
 async function put(slug: string, body: BotLimitsPatch): Promise<LimitsAction> {
   const control = readLauncherControl();
   const client = launcherControlClient(control);
-  if (client === null) return { ok: false, error: "This browser has no launcher token: pair with a link from the pair command.", status: 0 };
+  if (client === null) return { ok: false, error: "Connect this browser again with a new link.", status: 0 };
   const result = await client.putBotLimits(slug, body);
   if (result.ok) {
     applyTopic(botLimitsTopic, slug, result.value, control);

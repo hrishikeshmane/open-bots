@@ -175,7 +175,8 @@ export function RulesSection(props: DetailsSectionProps) {
   // Quiet at rest: no rules, nothing to say ("Asks first" above already says it asks every time).
   if (rules.status !== "error" && rules.view?.status !== "broken" && list.length === 0) return null;
   return (
-    <PaneSection data-testid="details-rules" title="Rules">
+    // Under the Rules page's own title and its safety line: what this card holds.
+    <PaneSection data-testid="details-rules" title="Saved rules">
       {rules.status === "error" ? (
         <PaneNote className="text-error-foreground">Couldn't read the rules: {rules.error}</PaneNote>
       ) : rules.view?.status === "broken" ? (

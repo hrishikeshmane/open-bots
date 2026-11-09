@@ -1,5 +1,8 @@
+import { pendingApprovalTarget } from "@open-bots/t3-adapter/policy";
 import type { ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
+
+import { statusLine } from "../roster/status.ts";
 
 import {
   allowedBots,
@@ -262,6 +265,26 @@ describe("needsYouDetail", () => {
     expect(needsYouDetail("command", { ...preview(null), web: "web" })).toBe("Wants to use the web");
   });
 
+  it("says a batch the chat shows as one card in the sidebar's words, and still names no recipient", () => {
+    const send = (n: number, to: string) => ({
+      tool: { kind: "tool", id: `tool-${n}`, type: "dynamic_tool", status: "waiting", runId: "run-1", nativeId: `call-${n}`, toolName: "connectors.gmail_users_messages_send", toolSource: null, input: { kind: "object", value: { to, subject: "Salary", body: "Confidential" } } },
+      approval: { requestId: `r${n}`, requestKind: "command", createdAt: "2026-11-08T09:00:00.000Z", prompt: null, appName: null, options: null, nativeId: `call-${n}`, providerTurnId: null, runId: "run-1", live: true },
+    });
+    const waiting = [send(1, SECRET), send(2, "Omar Haddad <omar@contoso.example>")];
+    const chat = { items: waiting.map((entry) => entry.tool), pending: { approvals: waiting.map((entry) => entry.approval), questions: [] } } as never;
+    const batch = pendingApprovalTarget(chat, "r1");
+    const sidebar = statusLine({ id: "t", updatedAt: "", status: "running", pendingRuntimeRequest: { id: "r1", kind: "command" }, lastError: null, latestRunCompletedAt: null, lastVisitedAt: null, activityRunStatus: "running", pendingDetail: batch });
+    expect(sidebar).toBe("Wants to send 2 emails");
+    expect(needsYouDetail("command", batch)).toBe(sidebar);
+    const push = composePush([item("chief-of-staff", "Chief of Staff", ask("r1"), { detail: needsYouDetail("command", batch) })], { privacy: "summary", clickOrigin: null });
+    expect(push.message).toBe("Wants to send 2 emails");
+    expect(JSON.stringify(push)).not.toContain("omar");
+    expect(JSON.stringify(push)).not.toContain(SECRET);
+    // One left: the push says one email again (still to nobody).
+    expect(needsYouDetail("command", pendingApprovalTarget({ items: [waiting[1]!.tool], pending: { approvals: [waiting[1]!.approval], questions: [] } } as never, "r2"))).toBe("Wants to send an email");
+    expect(needsYouDetail("file-change", { ...preview({ kind: "file_change", files: ["a.md"] }), alike: 3 })).toBe("Wants to edit 3 files");
+  });
+
   it("falls back on T3's request kind alone", () => {
     expect(needsYouDetail("user_input", null)).toBe("Has a question for you");
     expect(needsYouDetail("auth_refresh")).toBe("Needs you to sign in again");
@@ -419,7 +442,7 @@ describe("pushRefusalText (R3-012: refusals as sentences, not launcher internals
       ["private_address", "private", "server", "That address is on your private network. Turn on “My ntfy server is on my own network” if that's intended."],
       ["private_address", "loopback", "server", "That address is this machine. Turn on “My ntfy server is on my own network” if your ntfy server runs here."],
       ["blocked_address", "metadata", "server", "That address is a cloud metadata service: not allowed."],
-      ["blocked_address", "launcher_port", "server", "That port is OpenBots' own (its server, the launcher or the web app). Use your ntfy server's address."],
+      ["blocked_address", "launcher_port", "server", "That port is OpenBots' own. Use your ntfy server's address."],
       ["blocked_address", "user_t3_port", "server", "That port belongs to another app on this machine (3773 and 3774 are kept free for it). Use your ntfy server's address."],
       ["blocked_address", "reserved", "server", "That address can't be a ntfy server (it's a reserved range). Check the address."],
       ["https_required", undefined, "server", "A server on the internet needs https://. Plain http:// only works with “My ntfy server is on my own network” on."],
@@ -447,7 +470,7 @@ describe("pushRefusalText (R3-012: refusals as sentences, not launcher internals
 
   it("falls back to the launcher's message as a sentence for codes it doesn't know", () => {
     expect(pushRefusalText({ code: "something_new", error: "server: the thing broke; refusing" })).toEqual({ field: null, text: "The thing broke." });
-    expect(pushRefusalText({ error: "" }).text).toBe("The launcher refused that.");
+    expect(pushRefusalText({ error: "" }).text).toBe("OpenBots refused that.");
   });
 });
 

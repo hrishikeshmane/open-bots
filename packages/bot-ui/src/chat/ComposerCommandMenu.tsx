@@ -6,8 +6,9 @@
  * drives it (↑↓ move, ↵/⇥ pick, Esc closes), so it is a plain listbox instead of Base UI's
  * Command; files, pull requests, threads and machines are T3's and gone.
  *
- * Motion (Emil): it rises out of the composer's edge (origin at its bottom) once, when it opens;
- * typing that filters it, or ↑↓ through it, moves nothing. Reduced motion: a fade.
+ * Motion (Emil): none. It opens while you type `/` or `@` and closes with a key, many times a day
+ * (the combobox rule, WAVE-2 P6): it is there in the frame the key lands, and gone in the one Esc
+ * lands. The highlight is a background swap with no transition, so ↑↓ never smears across rows.
  */
 import { useLayoutEffect, useRef } from "react";
 
@@ -40,11 +41,10 @@ export function ComposerCommandMenu(props: {
   }, [props.activeItemId]);
 
   return (
-    <ComposerBanner.Attachment
-      className="relative z-0 origin-bottom transition-[opacity,translate,scale] duration-(--duration-popover) ease-out starting:opacity-0 motion-safe:starting:translate-y-2 motion-safe:starting:scale-y-[0.97]"
-      data-testid={props.testId ?? "composer-menu"}
-    >
-      <ComposerBanner.Surface className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap)">
+    // A card of its own above the composer, as the dock's (bot-web DecisionDock): its width, all four
+    // corners round, an 8px gap (FLOW-WALK A10).
+    <ComposerBanner.Attachment className="relative mb-2 [--chat-composer-attachment-overlap:0px]" data-testid={props.testId ?? "composer-menu"}>
+      <ComposerBanner.Surface className="flex min-h-0 w-full flex-col overflow-hidden before:rounded-2xl before:mask-none">
         {props.items.length > 0 ? (
           <div aria-label={LISTBOX_LABEL[props.triggerKind]} className="max-h-72 min-h-0 overflow-y-auto overscroll-contain p-1.5 scroll-pb-6" id={props.listId} ref={listRef} role="listbox">
             {props.items.map((item) => {

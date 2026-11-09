@@ -22,8 +22,8 @@ import { useBotDirectory } from "../../lib/bots";
 import { createRoom, useRooms } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 
-/** Grok's line under the picker: what a group chat costs. */
-export const GROUP_CHAT_USAGE_LINE = "Group chats use more of your usage: every Bot reads each message.";
+/** The line under the picker: what a group chat costs. */
+export const GROUP_CHAT_USAGE_LINE = "Each Bot in a group reads every message, so group chats use more.";
 
 export function NewRoomPage() {
   const router = useRouter();
@@ -87,7 +87,7 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
       </DialogHeader>
       <DialogPanel className="grid gap-5">
         <div className="grid gap-2">
-          <Input aria-label="Name" autoFocus className={PHONE_INPUT} data-testid="new-room-name" maxLength={80} onChange={(event) => setName(event.currentTarget.value)} placeholder="Offsite crew" value={name} />
+          <Input aria-label="Name" autoFocus className={PHONE_INPUT} data-testid="new-room-name" maxLength={80} onChange={(event) => setName(event.currentTarget.value)} placeholder="Group chat name" value={name} />
           <Input aria-label="What it's for (optional)" className={PHONE_INPUT} data-testid="new-room-purpose" maxLength={400} onChange={(event) => setPurpose(event.currentTarget.value)} placeholder="What it's for (optional)" value={purpose} />
         </div>
         <fieldset className="grid gap-2">
@@ -130,7 +130,7 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
                     >
                       <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={44} />
                     </span>
-                    <span className={cn("max-w-full truncate text-[12.5px]", on ? "text-strong" : "text-muted-foreground")} dir="auto">
+                    <span className={cn("line-clamp-2 max-w-full text-center text-[12.5px] leading-tight text-balance [overflow-wrap:anywhere]", on ? "text-strong" : "text-muted-foreground")} dir="auto">
                       {spec.name}
                     </span>
                   </button>

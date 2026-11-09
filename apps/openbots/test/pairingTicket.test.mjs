@@ -3,6 +3,7 @@
 // token. The launcher puts a one-time, 60-second ticket there (control/tickets.mjs), which the
 // web app swaps for the token over the control API: once, within its minute.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -11,7 +12,7 @@ import { after, before, describe, it } from "node:test";
 
 import { openInBrowser } from "../src/browser.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { pairingControlParams } from "../src/control/launcher.mjs";
+import { mintControlTicket, pairingControlParams } from "../src/control/launcher.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { createTickets, TICKET_TTL_MS } from "../src/control/tickets.mjs";
 import { addAllowedOrigins, ensureControlToken, readControlToken } from "../src/control/token.mjs";
@@ -130,5 +131,27 @@ describe("pairing tickets on the control API", () => {
     assert.ok(ticket, "the link carries a ticket");
     const swapped = await redeem(ticket);
     assert.equal(swapped.json.controlToken, token, "and it redeems against the same control API");
+  });
+});
+
+describe("the ticket request survives a launcher API that stalls past its keep-alive limit", () => {
+  it("is sent on a fresh connection, so a stalled API can't reset it (pair's \"fetch failed\", ECONNRESET)", { skip: process.platform === "win32" && "SIGSTOP" }, async () => {
+    // Node's default limits: idle 5 s (+1 s grace); the client keeps a socket at most 5 - 2 s.
+    const source = `const s = require("node:http").createServer((q, r) => { q.resume(); q.on("end", () => { r.setHeader("content-type", "application/json"); r.end(JSON.stringify({ ticket: "obt_fresh" })); }); }); s.listen(0, "127.0.0.1", () => console.log(s.address().port));`;
+    const api = spawn(process.execPath, ["-e", source], { stdio: ["ignore", "pipe", "inherit"] });
+    try {
+      const port = Number(await new Promise((resolve) => api.stdout.once("data", resolve)));
+      // An earlier request to the same API (the challenge) leaves a kept-alive socket behind.
+      await (await fetch(`http://127.0.0.1:${port}/v1/health/challenge`)).text();
+      api.kill("SIGSTOP");
+      const resume = new Promise((resolve) => setTimeout(() => resolve(api.kill("SIGCONT")), 7_000));
+      await new Promise((resolve) => setTimeout(resolve, 1_500));
+      const ticket = mintControlTicket(port, "token");
+      await resume;
+      assert.equal(await ticket, "obt_fresh");
+    } finally {
+      api.kill("SIGCONT");
+      api.kill();
+    }
   });
 });

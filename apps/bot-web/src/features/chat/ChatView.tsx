@@ -5,8 +5,9 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, helperInDock, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
+import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
 import { handoffTapsOwedIn } from "@open-bots/bot-kit/handoffs";
@@ -15,10 +16,11 @@ import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
+import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_PROVIDER_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { flushSync } from "react-dom";
 
 import { useInBackground } from "../../app/shell/BackgroundChat";
 import { useShell } from "../../app/shell/ShellContext";
@@ -36,7 +38,7 @@ import { ChatAnnouncer } from "./ChatAnnouncer";
 import { chatStatus } from "./chatStatus";
 import { ChatHeader } from "./ChatHeader";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
-import { draftKey } from "./composerDraft";
+import { draftKey, requestComposerFocus } from "./composerDraft";
 import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
 import { useMessageLink } from "./MessageLink";
@@ -63,15 +65,16 @@ import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
 import { ProviderNotAllowed } from "./ProviderNotAllowed";
 import { QueueTray } from "./QueueTray";
-import { StatusSlot, type StatusEntry } from "./StatusSlot";
+import { STATUS_BANNER, STATUS_ICON, StatusSlot, type StatusEntry } from "./StatusSlot";
 import { SafetyLineControl } from "./SafetyLine";
 import type { ChatIdentity } from "./useBot";
 import { useProvenModels } from "../account/usePlan";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { useRunContext } from "../onboarding/useReadiness";
-import { useChat } from "./useChat";
+import { useChat, type ChatController } from "./useChat";
 import { ContextRing } from "./ContextRing";
-import { useFreshStart } from "./FreshStart";
+import { armFresh } from "./freshArms";
+import { useBotPermissionLevel } from "../../lib/permissions";
 import { useComposerExtras } from "./composerExtras";
 
 function useDelayed(flag: boolean, ms: number): boolean {
@@ -119,6 +122,46 @@ function useDraftDestinations(slug: string | null, accepted: RefObject<Map<strin
       onAccepted: (requestId: string, keys: ReadonlyArray<string>) => void accepted.current.set(requestId, keys),
     };
   }, [slug, allowlist, apps, ids, salt, accepted]);
+}
+
+type PendingFeedRow = Extract<BotFeedRow, { kind: "pending" }>;
+type SelfAnswerCard = Extract<BotFeedRow, { kind: "approval" | "draft" }>;
+const NO_HELD: { readonly held: ReadonlySet<string>; readonly pending: PendingFeedRow | null } = { held: new Set(), pending: null };
+
+/**
+ * Cards that arrive while the chat is open and that the Bot's permission level may answer by
+ * itself, held out of sight up to SELF_ANSWER_GRACE_MS (bot-kit selfAnswer.ts), with the run's
+ * working line to keep meanwhile. A card already open when the chat opens shows at once. A fake
+ * agent's card is read by the words that started its run, as the launcher reads it.
+ */
+function useSelfAnsweredHold(rows: ReadonlyArray<BotFeedRow>, chat: ChatController["chat"], level: PermissionLevel | null): typeof NO_HELD {
+  const arrivedAt = useRef(new Map<string, number>());
+  const known = useRef<ReadonlySet<string> | null>(null);
+  const lastPending = useRef<PendingFeedRow | null>(null);
+  const [, setTick] = useState(0);
+  const live = chat !== null && chat.sync.status === "live";
+  const cards = rows.filter((row): row is SelfAnswerCard => (row.kind === "approval" || row.kind === "draft") && row.ended === null && row.approval.live);
+  if (!live) known.current = null;
+  else if (known.current === null) known.current = new Set(cards.map((card) => card.key));
+  else for (const card of cards) if (!known.current.has(card.key) && !arrivedAt.current.has(card.key)) arrivedAt.current.set(card.key, performance.now());
+  const fake = chat?.model.instanceId === FAKE_PROVIDER_INSTANCE_ID;
+  const wordsOf = (card: SelfAnswerCard) => (fake ? (chat?.items.findLast((item): item is Extract<typeof item, { kind: "user" }> => item.kind === "user" && item.runId === card.approval.runId)?.text ?? "") : null);
+  const may = cards.filter((card) => levelMayAnswer(card, level, wordsOf(card))).map((card) => card.key);
+  const { held, nextAt } = heldArrivals(may, arrivedAt.current, performance.now());
+  const pendingNow = rows.findLast((row): row is PendingFeedRow => row.kind === "pending") ?? null;
+  useLayoutEffect(() => {
+    if (pendingNow !== null) lastPending.current = pendingNow;
+  });
+  useEffect(() => {
+    if (nextAt === null) return;
+    const timer = window.setTimeout(() => setTick((tick) => tick + 1), Math.max(0, nextAt - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, [nextAt]);
+  const heldKey = [...held].join("\n");
+  const runOf = cards.find((card) => held.has(card.key))?.approval.runId ?? null;
+  const pending = lastPending.current !== null && lastPending.current.runId === runOf ? lastPending.current : null;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  return useMemo(() => (held.size === 0 ? NO_HELD : { held, pending }), [heldKey, pending]);
 }
 
 /**
@@ -199,7 +242,12 @@ export function ChatView(props: {
   // A Bot's Slack chat (docs/hld/channels.md §5.2): the owner's own words, "via Slack", from the launcher.
   const channel = useChannelFeed(props.isBot ? slugOfBot : null, threadId, handoffLedger.chats);
   const controller = useChat(environmentId, threadId, { connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, extraEvents, ...(chatLinks ? { chatLinks } : {}), handoffs: handoffOption, channel });
-  const { chat, rows, running } = controller;
+  const { chat, rows: chatRows, running } = controller;
+  const level = useBotPermissionLevel(props.isBot ? slugOfBot : null);
+  // A card the Bot's level answers by itself waits out of sight a moment (bot-kit selfAnswer.ts):
+  // the launcher allows it before the dock would flash it.
+  const heldCards = useSelfAnsweredHold(chatRows, chat, level);
+  const rows = useMemo(() => withCardsHeld(chatRows, heldCards.held, heldCards.pending), [chatRows, heldCards]);
   useRememberDelivered(draftSlug, rows, acceptedDrafts);
   // A push that opened this chat at a card: jump to it, or say why it isn't open any more.
   const cardLink = useCardLink(chat);
@@ -218,6 +266,7 @@ export function ChatView(props: {
   const [editing, setEditing] = useState<{ readonly requestId: string; readonly toolName: string | null; readonly label: string } | null>(null);
   const composerBox = useRef<HTMLDivElement>(null);
   const [composerHeight, setComposerHeight] = useState(120);
+  const [fieldGrowth, setFieldGrowth] = useState(0);
 
   // Bot threads ask before acting, whatever moved them (plan-gate decision 3).
   const runtimeMode = chat?.runtimeMode ?? summary?.runtimeMode ?? RUNTIME_MODES.supervised;
@@ -227,13 +276,28 @@ export function ChatView(props: {
     if (props.isBot && chatRuntimeMode !== null && chatRuntimeMode !== RUNTIME_MODES.supervised) void enforceSupervised(RUNTIME_MODES.supervised);
   }, [props.isBot, chatRuntimeMode, enforceSupervised]);
 
+  // The composer's real height before the first paint (the 120 above is a guess): otherwise the
+  // transcript is laid out for the guess and jumps (72px on a Bot switch) when the observer reports.
+  // The composer box mounts with the loaded chat, so it is read again once it is there.
+  const composerMounted = chat !== null;
+  useLayoutEffect(() => {
+    const element = composerBox.current;
+    if (element) setComposerHeight(Math.round(element.getBoundingClientRect().height));
+  }, [composerMounted]);
   useEffect(() => {
     const element = composerBox.current;
     if (!element) return;
     const observer = new ResizeObserver(([entry]) => {
       if (!entry) return;
       const height = Math.round(entry.contentRect.height);
-      setComposerHeight(height);
+      // In this frame, before it paints: a card docking or folding and the transcript making room
+      // for it move together (a later render left the card over the chat for a frame and started
+      // the chat's glide a frame behind the card's own).
+      flushSync(() => {
+        setComposerHeight(height);
+        // The composer's own field lines beyond the first (ComposerHandle.fieldGrowth, Composer.tsx).
+        setFieldGrowth((composer.current as { readonly fieldGrowth?: () => number } | null)?.fieldGrowth?.() ?? 0);
+      });
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -265,7 +329,7 @@ export function ChatView(props: {
 
   // A handoff or an answer waiting on the owner's tap needs you too; its card is in the home chat.
   const handoffTaps = props.isBot && slugOfBot !== null && sideChat === null ? handoffTapsOwedIn(handoffLedger.records, slugOfBot) : 0;
-  const pendingCards = (chat?.pending.approvals.length ?? 0) + (chat?.pending.questions.length ?? 0) + rows.filter((row) => row.kind === "secret").length + handoffTaps;
+  const pendingCards = (chat?.pending.approvals.length ?? 0) - heldCards.held.size + (chat?.pending.questions.length ?? 0) + rows.filter((row) => row.kind === "secret").length + handoffTaps;
   const offline = connection.status === "offline" || connection.status === "error";
   const syncing = useDelayed(!offline && (chat === null || chat.sync.status === "cached" || chat.sync.status === "synchronizing") && connection.status !== "none", 400);
   // A fast load never flashes the spinner.
@@ -371,7 +435,8 @@ export function ChatView(props: {
         : await send(text, waiting ? { ...options, dispatch: "queue" } : options);
       if (sent) endFirstRun.current();
       if (sent && waiting) setSentWhileWaiting(true);
-      if (first && sent && slugOfBot !== null) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
+      // A command ("/script {…}") names nothing: the chat keeps its name (FLOW-WALK A20).
+      if (first && sent && slugOfBot !== null && !text.trimStart().startsWith("/")) void titleChatFromFirstMessage(slugOfBot, { threadId, ...side, text });
       if (first && !sent) titleTried.current = false;
       return sent;
     },
@@ -510,7 +575,7 @@ export function ChatView(props: {
       // carries what runs, r2 NEW-3), BotState, the project, the home thread and every routine.
       if (botRecord !== null) {
         const control = launcherControlClient();
-        if (control === null) return "Pair with this server's launcher to switch it (open a fresh pairing link).";
+        if (control === null) return "Connect this browser again to switch it.";
         const switched = await switchBotModel({ environmentId, control, record: botRecord, model, driver: provider?.driver ?? null });
         return switched.ok ? null : switched.error;
       }
@@ -700,12 +765,13 @@ export function ChatView(props: {
   // links you followed, paused rules and grants, then the quiet notes.
   const above = useMemo(() => {
     const entries: Array<StatusEntry> = [];
-    const add = (id: string, node: ReactNode) => entries.push({ id, node });
+    const add = (id: string, node: ReactNode, options?: { readonly ownEntrance?: boolean }) => entries.push({ id, node, ...options });
     if (providerProblem !== null && botInstance !== null && botSlug) add("provider", <ProviderNotAllowed environmentId={environmentId} instanceId={botInstance} providers={providers ?? []} slug={botSlug} />);
     if (archived)
       add(
         "archived",
-        <div className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-control px-3.5 py-2.5 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="side-chat-archived" role="status">
+        <div className={STATUS_BANNER} data-testid="side-chat-archived" role="status">
+          <ArchiveRestoreIcon aria-hidden="true" className={STATUS_ICON} />
           <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
           <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
             <ArchiveRestoreIcon /> Unarchive
@@ -716,32 +782,27 @@ export function ChatView(props: {
     if (props.isBot && providerProblem === null && botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null)
       add(
         "codex",
-        <div
-          className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-[13px] text-warning-foreground shadow-float max-md:text-[15px]"
-          data-check={codexRunBlocker.checkId}
-          data-testid="codex-blocked"
-          role="status"
-        >
-          <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning max-md:hidden" />
+        <div className={cn(STATUS_BANNER, "flex-nowrap items-start")} data-check={codexRunBlocker.checkId} data-testid="codex-blocked" role="status">
+          <ShieldAlertIcon aria-hidden="true" className={cn(STATUS_ICON, "text-warning")} />
           <div className="min-w-0 flex-1">
-            <p className="font-medium">{codexRunBlocker.title}</p>
-            <p className="text-warning-foreground/80">{codexRunBlocker.message}</p>
+            <p className="font-medium text-strong">{codexRunBlocker.title}</p>
+            <p className="text-muted-foreground">{codexRunBlocker.message}</p>
           </div>
         </div>,
       );
     if (editing)
       add(
         "editing",
-        <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="editing-chip">
-          <PencilIcon aria-hidden="true" className="size-3.5" />
-          {editing.label}
-          <button aria-label="Cancel editing" className="grid size-6 place-items-center rounded-full hover:bg-row-hover max-md:size-11" onClick={() => setEditing(null)} type="button">
+        <div className={cn(STATUS_BANNER, "flex-nowrap py-2 pe-2")} data-testid="editing-chip">
+          <PencilIcon aria-hidden="true" className={STATUS_ICON} />
+          <span className="min-w-0 flex-1">{editing.label}</span>
+          <button aria-label="Cancel editing" className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" onClick={() => setEditing(null)} type="button">
             <XIcon className="size-3.5" />
           </button>
         </div>,
       );
     if (queue && (queue.held || queue.messages.length > 0))
-      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />);
+      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />, { ownEntrance: true });
     if (helpers.chip !== null) add("helpers", <HelpersChip botName={bot.name} environmentId={environmentId} rows={helpers.rows} text={helpers.chip} threadId={threadId} />);
     if (introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null))
       add("intro", <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />);
@@ -752,9 +813,9 @@ export function ChatView(props: {
       // change 5): the rule is suspended until the user chooses.
       add(
         `rule:${entry.ruleId}`,
-        <div className="flex flex-wrap items-center gap-2 self-start rounded-2xl bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="rule-deny-race-chip">
-          <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
-          Allowed by rule before your Deny{entry.summary ? ` (${entry.summary})` : ""}. The rule is paused.
+        <div className={cn(STATUS_BANNER, "py-2 pe-2")} data-testid="rule-deny-race-chip">
+          <ShieldCheckIcon aria-hidden="true" className={STATUS_ICON} />
+          <span className="min-w-0 flex-1">Allowed by rule before your Deny{entry.summary ? ` (${entry.summary})` : ""}. The rule is paused.</span>
           <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-revoke" onClick={() => void revokeRule(entry.ruleId)} type="button">
             Revoke
           </button>
@@ -767,10 +828,9 @@ export function ChatView(props: {
       // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
       add(
         "edit-grant",
-        <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="edit-grant-chip">
-          <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
-          Edits allowed this session
-          <span aria-hidden="true">·</span>
+        <div className={cn(STATUS_BANNER, "flex-nowrap py-2 pe-2")} data-testid="edit-grant-chip">
+          <ShieldCheckIcon aria-hidden="true" className={STATUS_ICON} />
+          <span className="min-w-0 flex-1">Edits allowed this session</span>
           <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="edit-grant-revoke" onClick={revokeEditGrant} type="button">
             Revoke
           </button>
@@ -792,8 +852,8 @@ export function ChatView(props: {
   // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
   const editsThisSession = editGrant !== null;
   const safety = useMemo(
-    () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession }),
-    [props.isBot, runtimeMode, access, activeRules, editsThisSession],
+    () => chatSafetyLine({ runtimeMode, bot: props.isBot, access: props.isBot ? access : null, rules: activeRules, editsThisSession, level }),
+    [props.isBot, runtimeMode, access, activeRules, editsThisSession, level],
   );
   const header = (
     <ChatHeader
@@ -807,12 +867,16 @@ export function ChatView(props: {
   );
 
   // The context ring (research 25 §6.2): Tidy up sends T3's own `/compact` through the same send;
-  // Start fresh… only in a Bot's home chat (the launcher moves the home).
-  const freshStart = useFreshStart({ slug: props.isBot && sideChat === null ? slugOfBot : null, name: bot.name });
+  // Start fresh arms this chat, so the next message starts a new conversation in it (T3's freshContext).
+  const canStartFresh = info?.freshContext === true && !archived && (chat?.items.some((item) => item.kind === "user") ?? false);
+  const armStartFresh = useCallback(() => {
+    armFresh(threadId);
+    requestComposerFocus(draftKey(environmentId, threadId));
+  }, [environmentId, threadId]);
   const tidyUp = canTidyUp(listed, launcherInfo(useLauncher())?.devCompactInstances);
   const tidyUpReason = offline ? "Offline" : tidyUpUnavailable(chat, tidyUp);
   const onTidyUp = useCallback(() => void send(TIDY_UP_COMMAND, { dispatch: "start" }), [send]);
-  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: freshStart.open, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null });
+  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: canStartFresh ? armStartFresh : null, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null });
   const context = chat?.context ?? null;
   const ring =
     context === null ? null : (
@@ -820,7 +884,7 @@ export function ChatView(props: {
         botSlug={props.isBot ? slugOfBot : null}
         context={context}
         modelName={modelName && modelName !== "default" ? modelName : (provider?.displayName ?? null)}
-        onStartFresh={freshStart.open ?? undefined}
+        onStartFresh={canStartFresh ? armStartFresh : undefined}
         onTidyUp={tidyUp && !archived ? onTidyUp : undefined}
         spec={props.isBot ? (botRecord?.spec ?? null) : null}
         tidyUpReason={tidyUpReason}
@@ -831,7 +895,8 @@ export function ChatView(props: {
 
   const botStyle = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;
   // The composer floats over the feed (mockup .composer-wrap): leave its height plus breathing room.
-  const bottomInset = composerHeight + (phone ? 40 : 68);
+  // (Grok: the composer sits 12-14px off the window's bottom edge.)
+  const bottomInset = composerHeight + (phone ? 40 : 62);
 
   return (
     <div
@@ -839,6 +904,7 @@ export function ChatView(props: {
       data-bot-scope=""
       data-bubbles={prefs.accent === "bot" ? "tinted" : "plain"}
       data-chat-ready={ready || undefined}
+      data-finding={find.open || undefined}
       data-testid="chat-view"
       style={botStyle}
     >
@@ -870,6 +936,7 @@ export function ChatView(props: {
           environmentId={environmentId}
           bot={bot}
           bottomInset={bottomInset}
+          fieldGrowth={fieldGrowth}
           controller={controller}
           drafts={drafts}
           filesSlug={draftSlug}
@@ -880,12 +947,12 @@ export function ChatView(props: {
               <BotAvatar color={bot.color} shape={bot.shape} size={52} />
               {/* A long name or an unbreakable URL wraps instead of clipping at both edges (QA-038). */}
               <div className="w-full max-w-sm min-w-0">
-                <p className="text-base font-semibold [overflow-wrap:anywhere] text-strong">{bot.name}</p>
+                <p className="text-base font-semibold [overflow-wrap:anywhere] text-strong" dir="auto">{bot.name}</p>
                 {bot.description ? <p className="mt-1 text-[13px] leading-relaxed [overflow-wrap:anywhere] text-muted-foreground">{bot.description}</p> : null}
               </div>
               {sideChat !== null && !archived ? (
                 <p className="max-w-sm text-[13px] text-muted-foreground" data-testid="side-chat-hint">
-                  A separate chat. Same persona, memory, apps and rules; it doesn't see the home chat.
+                  A separate chat. Same instructions, memory, apps and rules; it doesn't see the home chat.
                 </p>
               ) : null}
               {startedFresh ? (
@@ -893,18 +960,17 @@ export function ChatView(props: {
                   A fresh start. Memory, routines and apps carried over; the earlier chat is in Chats.
                 </p>
               ) : null}
-              {archived ? null : <p className="text-xs text-faint">Ask for anything. It asks before anything leaves.</p>}
+              {archived ? null : <p className="text-xs text-faint">Ask for anything.</p>}
             </div>
             )
           }
         />
       )}
       {firstRun.dialog}
-      {freshStart.dialog}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 z-10",
-          phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(env(safe-area-inset-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-5",
+          phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-3.5",
         )}
       >
         <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
@@ -931,6 +997,7 @@ export function ChatView(props: {
             disabled={offline || chat === null || providerProblem !== null || archived || modelBlocked}
             disabledReason={providerProblem !== null ? "Move it to Bots (Claude) to chat" : archived ? "Archived" : offline ? "Offline" : modelBlocked ? "Switch to a model that works here" : "Loading…"}
             draftKey={draftKey(props.environmentId, props.threadId)}
+            held={blocking > 0}
             model={model}
             onModel={props.isBot ? undefined : onModel}
             onRuntimeMode={onRuntimeMode}

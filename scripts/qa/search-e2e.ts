@@ -140,8 +140,8 @@ try {
 
   // Page helpers (evaluated in the page).
   const json = (label: string, body: string) => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
-  const palette = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true })), 'noop'" };
-  const findKey = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true })), 'noop'" };
+  const palette = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: /mac/i.test(navigator.platform), ctrlKey: !/mac/i.test(navigator.platform), bubbles: true })), 'noop'" };
+  const findKey = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: /mac/i.test(navigator.platform), ctrlKey: !/mac/i.test(navigator.platform), bubbles: true })), 'noop'" };
   const clearPalette = { eval: "(() => { const input = document.querySelector('[data-testid=command-palette] input'); if (input) { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); } return 'noop'; })()" };
   const waitText = (selector: string, text: string, ms = 15_000) => ({
     eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { const node = document.querySelector(${JSON.stringify(selector)}); if (node && node.textContent.includes(${JSON.stringify(text)})) resolve('noop'); else if (Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 150); }; tick(); })`,

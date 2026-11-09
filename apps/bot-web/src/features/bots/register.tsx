@@ -3,11 +3,13 @@
  * export and import `.openbot.json`. BotState lives in the launcher (control API), never in the
  * Bot folder.
  *
- *   /bots/new                  template gallery          /bots/new/<template|blank>  the form
- *   /bots/import               import preview            /bots/hidden                Hidden Bots
+ *   /bots/new                  New Bot, a route modal over the page that opened it: the template gallery,
+ *   /bots/new/<template|blank> the form, /bots/new/describe Describe (one frame, the steps under it)
+ *   /bots/import               Import, a route modal over the page that opened it (opened cold: over Home)
+ *   /bots/hidden               Hidden Bots
  *   /bots/$slug/edit?section=  "{Name} settings", a route modal over the Bot's chat (Profile: edit + lifecycle)
  *   /bots/$slug/duplicate      the modal, duplicate open /bots/$slug/delete          the modal, delete open
- *   /bots/$slug/export         export
+ *   /bots/$slug/export         Export, a route modal over the Bot's chat
  *
  * `/bots/$slug` itself is the chat core's; these are flat routes beside it (AGENTS.md). A new
  * Bot's creation intro (bot-kit `bots/intro.ts`) is sent by the IntroSender overlay the first time
@@ -24,7 +26,6 @@ import { useShell } from "../../app/shell/ShellContext";
 import { formatChord } from "../../app/shell/shortcuts";
 import { ToolbarButton } from "../../app/shell/Toolbar";
 import { isPhoneCredential, launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { computerOnlyPage } from "../connection/LocalOnly";
 import { SessionRestarter, setHiddenBySlug, useBotDirectory } from "../../lib/bots";
 import { validateBotSettingsSearch } from "./botSettings";
 import { hiddenBots, HiddenBotsFooter } from "./HiddenBots";
@@ -92,16 +93,21 @@ function RailNewBot() {
 export default defineFeature({
   id: "bots",
   routes: ({ shell }) => {
-    // `computer`: a page only the computer can use; a phone gets "Change this on your computer." (LocalOnly.tsx).
-    const page = (path: string, load: () => Promise<Record<string, unknown>>, name: string, computer?: string) => {
-      const component = lazyRouteComponent(load as never, name as never);
-      return createRoute({ getParentRoute: () => shell, path, component: computer === undefined ? component : computerOnlyPage(computer, component as never) });
-    };
+    // New Bot: a modal over the page that opened it (opened cold: over Home). The frame is the layout
+    // route, so moving between its steps keeps it mounted; the steps say it is a modal (the leaf decides).
+    const newBot = createRoute({ getParentRoute: () => shell, path: "/bots/new", component: lazyRouteComponent(() => import("./NewBotPage"), "NewBotModal") });
+    const step = (path: string) =>
+      createRoute({
+        getParentRoute: () => newBot,
+        path,
+        component: lazyRouteComponent(() => import("./NewBotPage"), "NewBotStep"),
+        staticData: { modal: { behind: () => ({ path: "/", params: {} }) } },
+      });
     return [
-      page("/bots/new", () => import("./NewBotPage"), "NewBotPage", "New Bot"),
-      page("/bots/new/$template", () => import("./NewBotPage"), "NewBotPage", "New Bot"),
-      page("/bots/import", () => import("./ImportPage"), "ImportPage", "Import a Bot"),
-      page("/bots/hidden", () => import("./HiddenBotsPage"), "HiddenBotsPage"),
+      newBot.addChildren([step("/"), step("$template")]),
+      // Import and Export: modals like every other Bot task (./TaskModal); a phone's token sees the line inside.
+      createRoute({ getParentRoute: () => shell, path: "/bots/import", component: lazyRouteComponent(() => import("./ImportPage"), "ImportPage"), staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
+      createRoute({ getParentRoute: () => shell, path: "/bots/hidden", component: lazyRouteComponent(() => import("./HiddenBotsPage"), "HiddenBotsPage") }),
       // "{Name} settings": a modal over the Bot's chat, where a cold link closes to (shell design §5).
       ...(["edit", "duplicate", "delete"] as const).map((leaf) =>
         createRoute({
@@ -112,7 +118,12 @@ export default defineFeature({
           ...(leaf === "edit" ? { validateSearch: validateBotSettingsSearch } : {}),
         }),
       ),
-      page("/bots/$slug/export", () => import("./ExportPage"), "ExportPage", "Export this Bot"),
+      createRoute({
+        getParentRoute: () => shell,
+        path: "/bots/$slug/export",
+        component: lazyRouteComponent(() => import("./ExportPage"), "ExportPage"),
+        staticData: { modal: { behind: (params) => ({ path: "/bots/$slug", params: { slug: params.slug ?? "" } }) } },
+      }),
     ];
   },
   // Bot settings › Profile: the edit form (a phone's token sees the profile; editing is the computer's).
@@ -142,7 +153,7 @@ export default defineFeature({
       id: "bots.hide",
       title: "Hide this Bot",
       group: "Bots",
-      keywords: ["archive", "remove from roster"],
+      keywords: ["archive", "remove from sidebar"],
       when: isBot,
       run: async (context) => {
         const control = launcherControlClient();

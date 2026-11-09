@@ -204,11 +204,15 @@ export function HandoffCard(props: {
         {view.answerLine}
         <span data-testid="handoff-trust">
           {view.answerLine ? " " : ""}
-          {view.to.name} still asks before it acts.
+          {view.to.name} keeps its own permissions.
         </span>
       </p>
     );
   const trustInFooter = trustLine !== null && props.actions.length > 0;
+  // One decision row (FLOW-WALK A9): "⋯" and Don't send first, Send once (the primary) last.
+  const isPrimary = (action: HandoffCardAction) => action === "send" || action === "send-answer";
+  const shownActions = props.actions.filter((action) => action !== "always");
+  const footerActions = [...shownActions.filter((action) => !isPrimary(action)), ...shownActions.filter(isPrimary)];
   return (
     <ChatCard data-state={view.tone} data-testid="handoff-card" tone={view.tone === "refused" ? "error" : "default"}>
       <ChatCardHeader
@@ -289,22 +293,8 @@ export function HandoffCard(props: {
         ) : null}
       </ChatCardBody>
       {props.actions.length > 0 || (props.link && !compact) ? (
-        <ChatCardFooter end={waitingForTap ? undefined : props.link} stack>
+        <ChatCardFooter note={waitingForTap ? undefined : props.link} stack>
           {trustInFooter ? trustLine : null}
-          {props.actions.filter((action) => action !== "always").map((action) => (
-            <ChatCardButton
-              data-action={action}
-              data-testid={`handoff-${action}`}
-              disabled={props.busy !== null && props.busy !== undefined}
-              key={action}
-              onClick={() => props.onAction?.(action)}
-              // Don't send is as easy as Send once: outlined, the same height (simplify §6 row 2).
-              tone={action === "send" || action === "send-answer" ? "primary" : "secondary"}
-            >
-              {props.busy === action ? <Spinner className="size-3.5" /> : null}
-              {labels[action]}
-            </ChatCardButton>
-          ))}
           {/* A standing rule for the pair is a deliberate act (simplify §6 row 4): in "⋯", both Bots
               named in its label. Send once and Don't send stay visible. */}
           {props.actions.includes("always") ? (
@@ -330,13 +320,27 @@ export function HandoffCard(props: {
                   <span className="grid min-w-0 gap-0.5">
                     <span className="whitespace-normal [overflow-wrap:anywhere]">{labels.always}</span>
                     <span className="text-xs whitespace-normal text-muted-foreground">
-                      Saves a rule: {view.from.name}'s handoffs to {view.to.name} go without asking you. {view.to.name} still asks before it acts.
+                      Saves a rule: {view.from.name}'s handoffs to {view.to.name} go without asking you. {view.to.name} keeps its own permissions.
                     </span>
                   </span>
                 </MenuItem>
               </MenuPopup>
             </Menu>
           ) : null}
+          {footerActions.map((action) => (
+            <ChatCardButton
+              data-action={action}
+              data-testid={`handoff-${action}`}
+              disabled={props.busy !== null && props.busy !== undefined}
+              key={action}
+              onClick={() => props.onAction?.(action)}
+              // Don't send is as easy as Send once: outlined, the same height (simplify §6 row 2).
+              tone={isPrimary(action) ? "primary" : "secondary"}
+            >
+              {props.busy === action ? <Spinner className="size-3.5" /> : null}
+              {labels[action]}
+            </ChatCardButton>
+          ))}
         </ChatCardFooter>
       ) : compact ? null : (
         <div className="h-3" />
@@ -391,7 +395,7 @@ export function PeerBubble(props: {
           </span>
           {props.at ? <time className="shrink-0 text-xs whitespace-nowrap text-faint tabular-nums">{props.at}</time> : null}
         </div>
-        <div className="max-w-[85%] rounded-[6px_18px_18px_18px] border border-border-soft bg-surface px-3.5 py-2.5 text-[14.5px] leading-[1.55] max-md:max-w-full max-md:text-base">
+        <div className="max-w-[85%] rounded-[6px_18px_18px_18px] surface-edge bg-surface px-3.5 py-2.5 text-[14.5px] leading-[1.55] max-md:max-w-full max-md:text-base">
           {props.markdown ? (
             <div data-find-text="">
               <PeerMarkdown testId="peer-text" text={props.task} />

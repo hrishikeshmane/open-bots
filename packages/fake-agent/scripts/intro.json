@@ -4,7 +4,7 @@
   "chunkMs": 25,
   "steps": [
     {
-      "say": "Hi, I'm your new Bot. I take on the work you hand me, keep notes in MEMORY.md and learn about you in USER.md. I draft anything that leaves this machine and ask before I send, change or delete anything; I never buy things or message new people on my own.\n\n{{intro.apps}}"
+      "say": "Hi, I'm your new Bot. Tell me what you need. I'll check with you before anything important.\n\n{{intro.apps}}"
     },
     {
       "question": "A few quick questions so I can do this well.",
@@ -13,7 +13,7 @@
         { "id": "hours", "title": "Hours", "description": "When should I reach you?", "options": ["Weekdays 9–5", "Mornings", "Any time"] },
         { "id": "never", "title": "Off limits", "description": "Anything I should never do or touch?", "required": false }
       ],
-      "onDecline": [{ "say": "No problem. Tell me whenever you like and I'll note it in USER.md." }, { "end": "end_turn" }]
+      "onDecline": [{ "say": "No problem. Tell me whenever you like and I'll remember it." }, { "end": "end_turn" }]
     },
     {
       "edit": "USER.md",

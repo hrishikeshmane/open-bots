@@ -18,7 +18,6 @@ import { setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment, useActiveEnvironment, useSavedEnvironments, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { hostOf, shortHostLabel, useServerHealth } from "./health";
-import { launcherCli } from "./ui";
 import { HealthDot, PHONE_TAP } from "./ui";
 
 /**
@@ -37,13 +36,8 @@ export function ForgetServerDialog(props: {
     <AlertDialog onOpenChange={props.onOpenChange} open={props.open}>
       <AlertDialogPopup>
         <AlertDialogHeader>
-          <AlertDialogTitle>Forget {shortHostLabel(environment.label)}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This browser drops the server, its credentials and its launcher token; Bots and chats stay on the server. The server has no way for a
-            browser to end its own session, so the session itself stays valid on the server for up to 30 days. If this device is not yours,
-            sign it out on the server host: <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions</code> lists the paired browsers, then{" "}
-            <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions --revoke &lt;id&gt;</code>.
-          </AlertDialogDescription>
+          <AlertDialogTitle>Disconnect this browser?</AlertDialogTitle>
+          <AlertDialogDescription>It forgets {shortHostLabel(environment.label)}; your Bots and chats stay there.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Cancel</AlertDialogClose>
@@ -64,7 +58,7 @@ export function ForgetServerDialog(props: {
             data-testid="forget-confirm"
             variant="destructive"
           >
-            Forget server
+            Disconnect
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -130,7 +124,7 @@ function ServerRow(props: { readonly environment: SavedEnvironment; readonly act
           </Button>
         )}
         <Button className={PHONE_TAP} data-testid="server-forget" onClick={() => setConfirm(true)} size="xs" variant="ghost-destructive">
-          Forget
+          Disconnect
         </Button>
       </div>
       <ForgetServerDialog active={active} environment={environment} onError={setError} onOpenChange={setConfirm} open={confirm} />

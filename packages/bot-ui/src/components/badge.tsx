@@ -1,5 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/badge.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
-// Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
+// Adapted from T3 Code apps/web/src/components/ui/badge.tsx @ 9e09926d97 (see ../../SYNC.md).
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
@@ -47,7 +46,7 @@ interface BadgeProps extends useRender.ComponentProps<"span"> {
 
 function Badge({ className, variant, size, render, ...props }: BadgeProps) {
   const defaultProps = {
-    className: cn(badgeVariants({ className, size, variant })),
+    className: cn(badgeVariants({ size, variant }), className),
     "data-slot": "badge",
   };
 

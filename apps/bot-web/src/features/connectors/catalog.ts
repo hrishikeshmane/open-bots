@@ -3,7 +3,9 @@
  * category pill. Every app shows under one heading only.
  *
  *   all, no search   "Recommended for you", then one section per category (4 apps, "View all");
- *                    a catalog of 8 apps or fewer is a single "All apps" list instead
+ *                    a catalog of 8 apps or fewer is a single "All apps" list instead. `pinned`:
+ *                    the Recommended the grid opened with, so an app you connect there stays
+ *                    where you clicked it (it would otherwise leave Recommended at once)
  *   a category       that category, every app
  *   a search         the matches in the chosen category, best first
  *
@@ -28,14 +30,15 @@ export const ONE_LIST_MAX = 8;
 
 const GROUP_ORDER: ReadonlyArray<AppGroupId> = [...APP_GROUPS, ...MORE_GROUPS].map((group) => group.id);
 
-export function catalogSections(cards: ReadonlyArray<AppCard>, { query = "", group = "all" }: { readonly query?: string; readonly group?: AppGroupId | "all" } = {}): ReadonlyArray<CatalogSection> {
+export function catalogSections(cards: ReadonlyArray<AppCard>, { query = "", group = "all", pinned }: { readonly query?: string; readonly group?: AppGroupId | "all"; readonly pinned?: ReadonlyArray<string> | null } = {}): ReadonlyArray<CatalogSection> {
   if (query.trim().length > 0) {
     const found = filterCards(cards, { query, group });
-    return [{ id: "results", title: `${found.length} ${found.length === 1 ? "app" : "apps"}`, cards: found, viewAll: null }];
+    // None found: no "0 apps" heading over the line that says so.
+    return [{ id: "results", title: found.length === 0 ? "" : `${found.length} ${found.length === 1 ? "app" : "apps"}`, cards: found, viewAll: null }];
   }
   if (group !== "all") return [{ id: group, title: groupLabel(group), cards: filterCards(cards, { group }), viewAll: null }];
   if (cards.length <= ONE_LIST_MAX) return cards.length === 0 ? [] : [{ id: "all", title: "All apps", cards: filterCards(cards), viewAll: null }];
-  const recommended = recommendedCards(cards);
+  const recommended = pinned ? pinned.flatMap((key) => cards.filter((card) => card.key === key)) : recommendedCards(cards);
   const picked = new Set(recommended.map((card) => card.key));
   const rest = filterCards(cards.filter((card) => !picked.has(card.key)));
   const sections: Array<CatalogSection> = recommended.length > 0 ? [{ id: "recommended", title: "Recommended for you", cards: recommended, viewAll: null }] : [];

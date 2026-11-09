@@ -86,7 +86,7 @@ export function desktopNotices(
 /** Sends `text` into the Bot's home chat, as its composer would (queued after a running turn). */
 export async function sendFromDesktop(slug: string, text: string): Promise<DesktopSendResult> {
   const known = lastBotRecord(slug);
-  // The state's home chat first: a fresh start moves it before the shell's row catches up (freshStart.ts).
+  // The state's home chat first: the shell's pinned row can lag behind it.
   const threadId = known?.record.state?.homeThreadId ?? known?.record.homeThread?.id ?? null;
   if (known === null || threadId === null) return { ok: false, error: "Open this Bot's chat once first." };
   const result = await runCommand(t3.thread.send, { environmentId: known.environmentId, threadId: threadId as ThreadId, text, messageId: randomUUID() });

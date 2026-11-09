@@ -146,7 +146,7 @@ describe("a card in the channel chat says where it was asked", () => {
     expect(handoffCardNote("handoff", null, "slack")).toBe(`Asked from Slack. ${ONCE_ONLY_NOTE}`);
     expect(handoffCardNote("handoff", "Research Analyst")).toBe(`Asked during a handoff from Research Analyst. ${ONCE_ONLY_NOTE}`);
     expect(handoffCardNote("room", "Launch crew", "slack")).toBe(`Asked in Launch crew. ${ONCE_ONLY_NOTE}`);
-    expect(handoffCardNote("unknown", null, "slack")).toBe("OpenBots can't tell what started this, so each card is answered on its own.");
+    expect(handoffCardNote("unknown", null, "slack")).toBeNull();
     expect(handoffCardNote("owner", null, "slack")).toBeNull();
     const slack = card(derive(withCard(), { handoffs: ledger, channel: option([["m-slack", "hi"]]) }));
     expect(slack?.note).toBe(`Asked from Slack. ${ONCE_ONLY_NOTE}`);

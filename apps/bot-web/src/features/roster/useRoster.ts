@@ -12,14 +12,15 @@
  * the owner's tap makes its Bot's row need you, and so does a card waiting in a handoff's own chat (the
  * shell's pending request); a Bot waiting for another's answer says so.
  *
- * A Bot that stops working reads as working for 2 s more (bot-kit `holdWorking`, T3 #24760), so a
- * chained run doesn't flicker its row or the announcer; the memory is module-wide, so every
- * roster on screen (and a remount) holds the same deadline.
+ * A Bot that stops working reads as working for 2 s more (bot-kit `holdRows`, T3 #24760), so a
+ * chained run doesn't flicker its row or the announcer, and a new card waits as long as the chat
+ * keeps it out of sight (its level may answer it); the memory is module-wide, so every roster on
+ * screen (and a remount) holds the same deadline.
  */
 import { cardWaitsIn } from "@open-bots/bot-kit/bots";
 import { signInName } from "@open-bots/bot-kit/chat";
 import { rosterHandoffs } from "@open-bots/bot-kit/handoffs";
-import { buildRosterView, displayName, holdWorking, PHONE_PIN_LIMIT, withHeldRows, type RosterRow, type RosterView, type WorkingGraceMemory } from "@open-bots/bot-kit/roster";
+import { buildRosterView, displayName, holdRows, PHONE_PIN_LIMIT, withHeldRows, type RosterRow, type RosterView, type RowGraceMemory } from "@open-bots/bot-kit/roster";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo, useSyncExternalStore } from "react";
 
@@ -55,7 +56,9 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   const open = useOpenHandoffs();
   // The chats with a live card waiting on the owner (T3's live shell; not one an ended run left): a handoff's own chat counts for its Bot.
   const shell = useShellState(environmentId);
-  const cardChats = useMemo(() => new Set((shell?.threads ?? []).filter(cardWaitsIn).map((thread) => thread.id as string)), [shell?.threads]);
+  // Keyed by its contents: a new Set for every shell change rebuilt every row whenever any chat changed.
+  const cardChatKey = (shell?.threads ?? []).filter(cardWaitsIn).map((thread) => thread.id as string).join("\n");
+  const cardChats = useMemo(() => new Set(cardChatKey === "" ? [] : cardChatKey.split("\n")), [cardChatKey]);
   // Who each provider signs in with (Amazon Bedrock, Claude…): a signed-out Bot's line names it.
   const providers = useServerInfo(environmentId)?.providers;
   const signInNames = useMemo(() => Object.fromEntries((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
@@ -94,7 +97,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
 
 // ---- the Working grace -----------------------------------------------------------------------
 
-let grace: WorkingGraceMemory | null = null;
+let grace: RowGraceMemory | null = null;
 let graceTimer: ReturnType<typeof setTimeout> | undefined;
 let graceTicks = 0;
 const graceListeners = new Set<() => void>();
@@ -107,7 +110,7 @@ function subscribeGrace(listener: () => void) {
 /** The view with Bots that stopped working in the last 2 s still on Working; wakes the rosters when one lets go. */
 function heldView(view: RosterView): RosterView {
   const now = Date.now();
-  const held = holdWorking(grace, view.order, now);
+  const held = holdRows(grace, view.order, now);
   grace = held.memory;
   clearTimeout(graceTimer);
   graceTimer = undefined;

@@ -7,7 +7,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Fragment, useMemo } from "react";
 
 import { registry } from "../../features";
-import { browserReserved, shortcutSheetGroups, type SheetRow } from "./shortcutSheet";
+import { shortcutSheetGroups, type SheetRow } from "./shortcutSheet";
 import { formatChord, shortcutSteps } from "./shortcuts";
 
 function Keys(props: { readonly shortcut: string }) {
@@ -50,7 +50,7 @@ function RowKeys(props: { readonly row: SheetRow }) {
 /** `columns` lays the groups out side by side on wide screens. */
 export function ShortcutList(props: { readonly columns?: boolean; readonly className?: string }) {
   const groups = useMemo(() => shortcutSheetGroups(registry.commands), []);
-  const reserved = groups.flatMap((group) => group.rows).filter((row) => row.reserved !== null);
+  const reserved = groups.some((group) => group.rows.some((row) => row.reserved !== null));
   return (
     <div className={props.className} data-testid="shortcut-list">
       <div className={cn("grid gap-x-8 gap-y-4", props.columns && "md:grid-cols-2")}>
@@ -62,7 +62,12 @@ export function ShortcutList(props: { readonly columns?: boolean; readonly class
                 <span className="min-w-0 text-foreground">
                   {row.title}
                   {row.range ? <span className="text-muted-foreground"> {row.range}</span> : null}
-                  {row.reserved ? <span className="text-muted-foreground"> *</span> : null}
+                  {row.reserved ? (
+                    <span className="text-muted-foreground" title={`In a browser tab, this ${row.reserved}`}>
+                      {" "}
+                      *
+                    </span>
+                  ) : null}
                 </span>
                 <RowKeys row={row} />
               </div>
@@ -70,14 +75,10 @@ export function ShortcutList(props: { readonly columns?: boolean; readonly class
           </section>
         ))}
       </div>
-      {reserved.length > 0 ? (
+      {reserved ? (
         <p className="mt-4 text-[12px] text-muted-foreground" data-testid="shortcut-reserved">
-          * In a browser tab,{" "}
-          {reserved
-            .map((row) => `${row.range ? `${formatChord(row.shortcuts[0]!)}…${formatChord(row.shortcuts.at(-1)!)}` : formatChord(row.shortcuts.find((shortcut) => browserReserved(shortcut) !== null) ?? row.shortcuts[0]!)} ${row.reserved}`)
-            .join("; ")}{" "}
-          (the browser keeps those keys). They work in an app window; {formatChord("mod+k")} and {formatChord("alt+arrowup")} / {formatChord("alt+arrowdown")} reach
-          every Bot meanwhile.
+          * A browser tab keeps these keys for itself. They work in an app window, and {formatChord("mod+k")} or {formatChord("alt+arrowup")} /{" "}
+          {formatChord("alt+arrowdown")} reach every Bot meanwhile.
         </p>
       ) : null}
     </div>

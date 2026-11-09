@@ -11,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 const calls: Array<string> = [];
 let stored: string | null = "Ada Lovelace";
 let refuse: string | null = null;
+let tokenRefused = false;
 const control = { environmentId: "env-1", url: "http://127.0.0.1:4779", token: "tok" };
 vi.mock("../connection/control", () => ({
   readLauncherControl: () => control,
@@ -19,6 +20,7 @@ vi.mock("../connection/control", () => ({
     owner: {
       get: async () => {
         calls.push("get");
+        if (tokenRefused) return { ok: false, status: 401, error: "missing or wrong bearer token" };
         return { ok: true, value: { name: stored } };
       },
       set: async (name: string | null) => {
@@ -85,6 +87,30 @@ describe("useOwnerName and saveOwnerName", () => {
     });
     expect(seen[0]!.at(-1)).toBe("ready null");
     expect(calls).toEqual(["get", 'set "Grace Hopper"', `set "${"x".repeat(61)}"`, "set null"]);
+  });
+});
+
+describe("the name while the launcher can't answer", () => {
+  it("shows the name it gave last, from the first frame, when it later refuses this browser", async () => {
+    const seen: Array<string> = [];
+    const Reader = () => {
+      const owner = useOwnerName();
+      seen.push(`${owner.status} ${owner.name}`);
+      return null;
+    };
+    stored = "Ada Lovelace";
+    control.url = "http://127.0.0.1:4780";
+    await mount(createElement(Reader));
+    expect(seen.at(-1)).toBe("ready Ada Lovelace");
+
+    // A new page load against a launcher that no longer takes this browser's token.
+    seen.length = 0;
+    tokenRefused = true;
+    control.url = "http://127.0.0.1:4781";
+    await mount(createElement(Reader));
+    expect(seen.at(0)).toBe("loading Ada Lovelace");
+    expect(seen.at(-1)).toBe("unavailable Ada Lovelace");
+    tokenRefused = false;
   });
 });
 

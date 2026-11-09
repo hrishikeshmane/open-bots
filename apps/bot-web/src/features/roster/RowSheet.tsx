@@ -121,7 +121,7 @@ export function RowSheet(props: { readonly row: RosterRow | null; readonly secti
                     </SheetRow>
                     {phone ? null : (
                       <SheetRow icon={row.primary ? <StarOffIcon /> : <StarIcon />} onClick={() => run(() => setPrimaryBot(row, !row.primary))} testId="sheet-action-primary">
-                        {row.primary ? "Remove primary" : "Make primary"}
+                        {row.primary ? "Remove as primary" : "Make primary"}
                       </SheetRow>
                     )}
                     {row.unread && row.status !== "needs-you" ? (

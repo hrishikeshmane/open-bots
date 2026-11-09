@@ -46,5 +46,5 @@ export function useMessageStatus(text: string, options: { readonly messagesOnly:
   if (search.status === "error") return `Couldn't search messages: ${search.error ?? "the server didn't answer"}`;
   if (!options.messagesOnly) return null;
   if (search.status === "idle") return text.trim() === "" ? "Type to search every Bot's messages." : "Type a word of 3 or more letters to search messages.";
-  return search.results.length === 0 ? "No messages match." : null;
+  return search.results.length === 0 ? `No messages match “${text.trim()}”.` : null;
 }

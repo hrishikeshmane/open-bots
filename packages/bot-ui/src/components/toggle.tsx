@@ -1,5 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/toggle.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
-// Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
+// Adapted from T3 Code apps/web/src/components/ui/toggle.tsx @ 9e09926d97 (see ../../SYNC.md).
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { cva, type VariantProps } from "class-variance-authority";
 
@@ -45,7 +44,7 @@ function Toggle({
 }: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
   return (
     <TogglePrimitive
-      className={cn(toggleVariants({ className, size, variant }))}
+      className={cn(toggleVariants({ size, variant }), className)}
       data-slot="toggle"
       {...props}
     />

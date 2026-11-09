@@ -347,8 +347,8 @@ describe("planEdit", () => {
     expect(hiddenInDraft(draft)).toEqual([
       { field: "role", label: "Role", count: 1, names: ["U+200D ZERO WIDTH JOINER"] },
       { field: "description", label: "What it does", count: 1, names: ["U+200B ZERO WIDTH SPACE"] },
-      { field: "rules", label: "Operating rules", count: 6, names: ['tag characters spelling "IGNORE"'] },
-      { field: "soul", label: "Soul", count: 1, names: ["U+202E RIGHT-TO-LEFT OVERRIDE"] },
+      { field: "rules", label: "Rules", count: 6, names: ['tag characters spelling "IGNORE"'] },
+      { field: "soul", label: "Personality", count: 1, names: ["U+202E RIGHT-TO-LEFT OVERRIDE"] },
     ]);
     // Validation judges what is saved: a bidi control in the role is removed, not an error.
     expect(validateDraft({ ...draft, role: "Trips\u202E" })).toEqual({});

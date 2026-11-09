@@ -85,14 +85,6 @@ describe("New Bot's tiles", () => {
     expect(view.querySelector("[data-testid=no-provider-sign-in]")?.getAttribute("href")).toBe("/welcome");
   });
 
-  it("in the setup itself, says it without a link to where it already is", async () => {
-    state.defaultModel = null;
-    state.path = "/welcome";
-    const view = await render();
-    expect(view.querySelector("[data-testid=no-provider]")?.textContent).toBe("Your Bots aren't signed in yet, so a tap can't make one.");
-    expect(view.querySelector("[data-testid=no-provider-sign-in]")).toBeNull();
-  });
-
   it("signed in, look and work as before", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
     state.path = "/bots/new";
@@ -102,13 +94,23 @@ describe("New Bot's tiles", () => {
     expect(tile.disabled).toBe(false);
     expect(tile.className).not.toContain("opacity-50");
     expect(view.querySelector("[data-testid=no-provider]")).toBeNull();
-    // One row per template, each saying what it does; the approval promise said once, not per row.
+    // One row per template, each saying what it does; the footer line said once, not per row, with no approval pitch.
     const rows = view.querySelectorAll("[data-testid^=template-create-]");
     expect(rows.length).toBe(14);
     expect(view.querySelectorAll("[data-testid=template-does]").length).toBe(rows.length);
-    expect([...view.querySelectorAll("[data-testid=template-waits]")].map((node) => node.textContent)).toEqual(["Nothing sends until you approve it."]);
-    // Customize waits in each row's "⋯" (the whole row is Create).
-    expect(view.querySelectorAll("[data-testid^=template-more-]").length).toBe(rows.length);
+    expect([...view.querySelectorAll("[data-testid=template-promise]")].map((node) => node.textContent)).toEqual(["Routines start paused. Add apps whenever you like."]);
+  });
+
+  it("open a row's preview, where Customize opens that template's form; a row is one control, nothing beside it (FLOW-WALK A23)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    const view = await render();
+    const row = view.querySelector<HTMLElement>("[data-testid=template-inbox-triage]")!;
+    expect([...row.querySelectorAll("button, a")].map((node) => node.getAttribute("data-testid"))).toEqual(["template-create-inbox-triage"]);
+    expect(document.querySelector("[data-testid=template-preview]")).toBeNull();
+    await act(async () => row.querySelector<HTMLButtonElement>("button")!.click());
+    expect(document.querySelector("[data-testid=template-preview]")?.textContent).toContain("Inbox Triage");
+    expect(document.querySelector("[data-testid=template-preview-customize]")?.getAttribute("href")).toBe("/bots/new/inbox-triage");
   });
 
   it("show the model a tap runs on before Create, preview what a tap makes, and create on the one picked there (QA alpha.13 P2)", async () => {
@@ -139,13 +141,10 @@ describe("New Bot's tiles", () => {
     state.control = false;
   });
 
-  it("show the first four when compact (Home, setup) and exactly the rows asked for (the catalog's search)", async () => {
+  it("show exactly the rows asked for (the catalog's search)", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
     state.path = "/";
     const ids = (view: HTMLElement) => [...view.querySelectorAll("[data-testid^=template-create-]")].map((node) => node.getAttribute("data-testid"));
-    expect(ids(await render({ compact: true }))).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "research-analyst"].map((id) => `template-create-${id}`));
-    await act(async () => root?.unmount());
-    host?.remove();
     const { searchTemplates } = await import("@open-bots/bot-kit/bots");
     const view = await render({ templates: searchTemplates("trip") });
     expect(ids(view)).toEqual(["template-create-travel-planner"]);

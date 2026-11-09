@@ -144,7 +144,8 @@ export function useBotBySlug(slug: string): BotResolution {
   const viaDirectory = directoryAnswers(directory.status);
   const environment = useActiveEnvironment();
   const environmentId = environment?.environmentId ?? null;
-  const shell = useShellState(environmentId);
+  // Only the fallback reads the shell: subscribed to it, a chat page re-rendered whenever any chat anywhere changed.
+  const shell = useShellState(viaDirectory ? null : environmentId);
   // Every hook runs on every render (whichever source answers), so the order never changes.
   const roots = useMemo(() => (viaDirectory ? null : knownBotRoots(environmentId)), [viaDirectory, environmentId]);
   const project = useMemo(() => (shell && !viaDirectory ? findBotProject(shell, slug, roots) : null), [shell, slug, viaDirectory, roots]);

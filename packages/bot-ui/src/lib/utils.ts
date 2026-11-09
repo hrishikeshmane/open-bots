@@ -12,8 +12,44 @@ import { extendTailwindMerge } from "tailwind-merge";
 // reads text-2xs as a colour and drops it next to text-muted-foreground.
 const twMerge = extendTailwindMerge({ extend: { theme: { text: ["2xs", "3xs", "4xs", "5xs"] } } });
 
+/** A class whose one modifier is a breakpoint: `sm:h-8`, `max-md:px-2` (not `sm:hover:…`). */
+const BREAKPOINT_ONLY = /^(?:max-)?(?:sm|md|lg|xl|2xl):(?![^[]*:)/;
+const HAS_BREAKPOINT = /(?:^|\s)(?:max-)?(?:sm|md|lg|xl|2xl):/;
+/** No modifier outside brackets (`h-9`, `[--x:y]`, `size-[calc(1px+2px)]`). */
+const unprefixed = (name: string) => !name.replace(/\[[^\]]*\]/g, "").includes(":");
+const merged = new Map<string, string>();
+
+/**
+ * T3's cn (clsx + tailwind-merge), plus one rule at the boundary between arguments: a class a
+ * later argument sets with no modifier replaces an earlier argument's breakpoint-only class of
+ * the same kind. A primitive's `h-9 sm:h-8` then gives way to a caller's `h-11` at every width;
+ * tailwind-merge alone keeps `sm:h-8`, which wins from 640px up. Inside one argument (a cva
+ * string: base plus variant) nothing changes, so the copies render as upstream.
+ */
 export function cn(...inputs: CxOptions) {
-  return twMerge(cx(inputs));
+  const parts = inputs.map((input) => cx(input)).filter((part) => part !== "");
+  if (parts.length < 2 || !parts.slice(0, -1).some((part) => HAS_BREAKPOINT.test(part))) return twMerge(parts.join(" "));
+  const key = parts.join("\n");
+  const known = merged.get(key);
+  if (known !== undefined) return known;
+  const later: Array<string> = [];
+  const kept = [...parts]
+    .reverse()
+    .map((part) => {
+      const names = part.split(/\s+/).filter(Boolean);
+      const survivors = names.filter((name) => {
+        if (!BREAKPOINT_ONLY.test(name)) return true;
+        const base = name.slice(name.indexOf(":") + 1);
+        return !later.some((other) => twMerge(`${base} ${other}`) === other);
+      });
+      later.push(...names.filter(unprefixed));
+      return survivors.join(" ");
+    })
+    .reverse();
+  const result = twMerge(kept.join(" "));
+  if (merged.size > 2_000) merged.clear();
+  merged.set(key, result);
+  return result;
 }
 
 export { isMacPlatform };

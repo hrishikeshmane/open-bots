@@ -1,17 +1,19 @@
 import { chatIdOfSegment, type BotChat } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { Link, Navigate } from "@tanstack/react-router";
-import { FileWarningIcon, Trash2Icon, WrenchIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useInBackground } from "../../app/shell/BackgroundChat";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
 import { refreshBotChatArchive, useBotChats, useBotRecord } from "../../lib/bots";
 import { useRooms } from "../../lib/rooms";
 import { useActiveServer } from "../connection/health";
-import { CodeText, launcherCli, PHONE_TAP } from "../connection/ui";
+import { CodeText, launcherCli } from "../connection/ui";
 import { ChatView } from "./ChatView";
 import { SIDE_CHAT_GRACE_MS, SIDE_CHAT_RETRY_MS, sideChatLookup, type SideChatLookup } from "./sideChatHold";
 import { useBotBySlug, useThreadIdentity } from "./useBot";
@@ -40,6 +42,59 @@ function ChatLoading() {
   );
 }
 
+/**
+ * No Bot by that name: the not-found page's centred line and Go home (app/shell/NotFound), with no
+ * header: there is no Bot whose panel a toggle could open.
+ */
+function BotMissing(props: { readonly slug: string }) {
+  return (
+    <EmptyState
+      action={
+        <Button className="rounded-full px-4" render={<Link to="/" />} size="sm">
+          Go home
+        </Button>
+      }
+      data-testid="chat-missing"
+      line={`There's no Bot called “${props.slug}”.`}
+    />
+  );
+}
+
+/**
+ * A Bot whose bot.json changed outside OpenBots and no longer reads: one sentence and Repair (Bot
+ * settings' repair, which also offers Delete), what is wrong only under Details. Centred, with no
+ * header on a computer (the sidebar is the way out); a phone keeps its page header's Back.
+ */
+function BotInvalid(props: { readonly slug: string; readonly problem: string }) {
+  const phone = useShell().mode === "phone";
+  return (
+    <>
+      {phone ? <PageHeader noDetailsToggle title={props.slug} /> : null}
+      <EmptyState
+        action={
+          <>
+            <Button className="rounded-full px-4" data-testid="chat-invalid-repair" render={<Link params={{ slug: props.slug }} to="/bots/$slug/edit" />} size="sm">
+              Repair
+            </Button>
+            {/* What is wrong hangs below, out of the centring: opening it moves nothing above. */}
+            <details className="group relative grid w-full justify-items-center" data-testid="chat-invalid-details">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 rounded-md px-1 text-[13px] text-muted-foreground outline-none select-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[14px] [&::-webkit-details-marker]:hidden">
+                Details
+                <ChevronRightIcon aria-hidden="true" className="size-3.5 transition-transform duration-(--duration-reveal) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
+              </summary>
+              <p className="absolute top-full left-1/2 mt-2 w-[min(24rem,calc(100vw-3rem))] -translate-x-1/2 font-mono text-[12px] break-words text-muted-foreground max-md:text-[13px]" data-testid="chat-invalid-problem">
+                {props.problem.replace(/^bot\.json is invalid: /, "")}
+              </p>
+            </details>
+          </>
+        }
+        data-testid="chat-invalid"
+        line="This Bot's settings file has a mistake. Repair fixes it and keeps its chats and memory."
+      />
+    </>
+  );
+}
+
 /** `/bots/:slug`: the Bot's home thread. */
 export function BotChatPage(props: { readonly slug: string }) {
   const { slug } = props;
@@ -56,45 +111,16 @@ export function BotChatPage(props: { readonly slug: string }) {
       />
     );
   }
-  if (resolution.status === "invalid") {
-    return (
-      <>
-        <PageHeader title={slug} />
-        <PageBody narrow>
-          <div className="grid justify-items-start gap-3 rounded-xl border border-border-soft bg-surface p-5 shadow-card max-md:p-4" data-testid="chat-invalid">
-            <div className="flex items-center gap-2 text-[15px] font-semibold text-strong">
-              <FileWarningIcon className="size-4.5 text-warning" /> This Bot's bot.json is invalid
-            </div>
-            <p className="font-mono text-[12px] break-words text-muted-foreground max-md:text-[13px]" data-testid="chat-invalid-problem">
-              {resolution.problem.replace(/^bot\.json is invalid: /, "")}
-            </p>
-            <p className="text-[13px] text-muted-foreground max-md:text-[15px]">
-              Something changed it outside OpenBots. Edit repairs what it can and shows you every field before saving; its chat, routines and memory stay as
-              they are.
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <Button className={PHONE_TAP} data-testid="chat-invalid-repair" render={<Link params={{ slug }} to="/bots/$slug/edit" />} size="sm">
-                <WrenchIcon /> Repair in Edit
-              </Button>
-              <Button className={PHONE_TAP} data-testid="chat-invalid-delete" render={<Link params={{ slug }} to="/bots/$slug/delete" />} size="sm" variant="destructive-outline">
-                <Trash2Icon /> Delete…
-              </Button>
-            </div>
-          </div>
-        </PageBody>
-      </>
-    );
-  }
+  if (resolution.status === "invalid") return <BotInvalid problem={resolution.problem} slug={slug} />;
+  if (resolution.status === "missing") return <BotMissing slug={slug} />;
   const message =
     resolution.status === "no-server"
       ? "Connect a server to talk to your Bots."
       : resolution.status === "loading"
         ? null
-        : resolution.status === "missing"
-          ? `There is no Bot called “${slug}” on this server. A Bot is a project with a bot.json.`
-          : resolution.status === "unpaired"
-            ? `Pair with the launcher to open this Bot: open a fresh pairing link from \`${launcherCli().pairCommand}\`. Without the launcher's token this browser can't tell which folders are Bots.`
-            : "This Bot has no home chat yet.";
+        : resolution.status === "unpaired"
+          ? `Connect this browser again to open this Bot: open a new link from \`${launcherCli().pairCommand}\`. Until then this browser can't tell which folders are Bots.`
+          : "This Bot has no home chat yet.";
   return (
     <>
       <PageHeader title={resolution.status === "ready" ? resolution.bot.identity.name : "Bot"} />
@@ -102,14 +128,17 @@ export function BotChatPage(props: { readonly slug: string }) {
         {message === null ? (
           <ChatLoading />
         ) : (
-          <div className="grid justify-items-start gap-3" data-testid="chat-missing">
-            <p className="text-sm text-muted-foreground">
-              <CodeText text={message} />
-            </p>
-            <Button render={<Link to={resolution.status === "no-server" ? "/connect" : "/"} />} size="sm" variant="outline">
-              {resolution.status === "no-server" ? "Connect a server" : "Back home"}
-            </Button>
-          </div>
+          // The one empty state (bot-ui EmptyState): a centred sentence and one pill.
+          <EmptyState
+            action={
+              <Button className="rounded-full" render={<Link to={resolution.status === "no-server" ? "/connect" : "/"} />} size="sm">
+                {resolution.status === "no-server" ? "Connect" : "Go home"}
+              </Button>
+            }
+            className="min-h-[60vh]"
+            data-testid="chat-missing"
+            line={<CodeText text={message} />}
+          />
         )}
       </PageBody>
     </>
@@ -161,11 +190,13 @@ export function BotSideChatPage(props: { readonly slug: string; readonly threadI
       </>
     );
   }
+  if (resolution.status === "invalid") return <BotInvalid problem={resolution.problem} slug={slug} />;
+  if (resolution.status === "missing") return <BotMissing slug={slug} />;
   const name = resolution.status === "ready" ? resolution.bot.identity.name : slug;
   const message =
     resolution.status === "ready"
       ? record === null
-        ? `Pair with the launcher to open ${name}'s other chats: open a fresh pairing link from \`${launcherCli().pairCommand}\`.`
+        ? `Connect this browser again to open ${name}'s other chats: open a new link from \`${launcherCli().pairCommand}\`.`
         : `This chat isn't one of ${name}'s. It may have been deleted.`
       : `There is no Bot called “${slug}” here, or this browser can't open it yet.`;
   return (

@@ -5,7 +5,7 @@
  * limit resets, a count). Never message text, email contents, tool arguments, commands, file
  * names, recipients, error or failure texts, or secrets.
  *
- *   needsYouDetail(kind, preview)          "Wants to send an email" (no recipient, no subject)
+ *   needsYouDetail(kind, preview)          "Wants to send an email", "Wants to send 2 emails" (no recipient, no subject)
  *   classifyRun(chat, runId)               what a finished or failed run is, from its outcome
  *   failureCategory(reason, failureClass)  "an app needs reconnecting" (never the reason itself)
  *   composePush(items, { privacy, … })     one ntfy message for a batch (one Bot or several)
@@ -86,13 +86,15 @@ export function plainLabel(value: string, max = 60): string {
 }
 
 /**
- * The pending request in a few safe words. Only names and kinds are read from `preview` (the
- * tool's name and T3's request kind), never its input: an outbound email says "Wants to send an
- * email", not to whom or what.
+ * The pending request in a few safe words. Only names, kinds and a count are read from `preview`
+ * (the tool's name, T3's request kind, how many alike wait together), never its input: an outbound
+ * email says "Wants to send an email", not to whom or what, and a batch the chat shows as one card
+ * says what the sidebar says ("Wants to send 2 emails", roster `statusLine`).
  */
 export function needsYouDetail(kind: string | null | undefined, preview?: ThreadPendingPreview | null): string {
   const web = webCallLabel(preview?.web);
   if (web !== null) return web;
+  const alike = preview?.alike ?? 1;
   const tool = preview?.tool ?? null;
   if (tool?.kind === "tool") {
     const source = tool.toolSource?.key ?? null;
@@ -102,7 +104,9 @@ export function needsYouDetail(kind: string | null | undefined, preview?: Thread
       const label = plainLabel(connector.app.label, 30);
       switch (classifyConnectorTool(connector)) {
         case "outbound":
-          return connector.app.kind === "email" ? "Wants to send an email" : connector.app.kind === "chat" ? "Wants to post a message" : `Wants to send something via ${label}`;
+          if (connector.app.kind === "email") return alike > 1 ? `Wants to send ${alike} emails` : "Wants to send an email";
+          if (connector.app.kind === "chat") return alike > 1 ? `Wants to post ${alike} messages` : "Wants to post a message";
+          return `Wants to send something via ${label}`;
         case "destructive":
           return `Wants to delete something in ${label}`;
         case "read":
@@ -115,7 +119,7 @@ export function needsYouDetail(kind: string | null | undefined, preview?: Thread
     return "Wants to use a tool";
   }
   if (tool?.kind === "command") return "Wants to run a command";
-  if (tool?.kind === "file_change") return "Wants to edit files";
+  if (tool?.kind === "file_change") return alike > 1 ? `Wants to edit ${alike} files` : "Wants to edit files";
   if (preview?.requestKind === "mcp-elicitation") return preview.appName === "computer" ? BROWSER_ASK : "Wants to use an app";
   switch (kind) {
     case "file-change":

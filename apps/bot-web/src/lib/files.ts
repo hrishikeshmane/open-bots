@@ -12,14 +12,14 @@ import { launcherControlClient } from "../connection/control";
 
 export type UploadOutcome = { readonly ok: true; readonly entry: FileEntry } | { readonly ok: false; readonly error: string };
 
-const NOT_PAIRED = "Pair with this server's launcher to send files (open a fresh pairing link).";
+const NOT_PAIRED = "Connect this browser again to send files.";
 
 /** Why a files call failed, in words for the chat. */
 function failure(result: { readonly status: number; readonly error: string; readonly code?: string }, what: string): string {
   if (result.code === "inbox_full") return result.error.replace(/^this Bot's inbox/u, "The Bot's inbox");
-  if (result.status === 0) return "The launcher isn't reachable.";
+  if (result.status === 0) return "OpenBots on your computer didn't answer.";
   if (result.status === 413) return `${what} is too large.`;
-  if (result.status === 404) return result.error === "not found" ? "This launcher can't take files yet: update OpenBots." : `${what} isn't there anymore.`;
+  if (result.status === 404) return result.error === "not found" ? "OpenBots on your computer can't take files yet. Update it." : `${what} isn't there anymore.`;
   if (result.status === 401 || result.status === 403) return result.error.includes("link") ? `${what} is a link; OpenBots never follows links.` : `This device can't open ${what.toLowerCase()}.`;
   if (result.status === 409) return `${what} changed or has other names (hard links); OpenBots refused it.`;
   return result.error;
@@ -46,7 +46,7 @@ export type FetchedFile = { readonly ok: true; readonly bytes: Uint8Array; reado
 /** One file's bytes and the type the launcher sniffed. */
 export async function fetchBotFile(slug: string, path: string): Promise<FetchedFile> {
   const control = launcherControlClient();
-  if (control === null) return { ok: false, error: "Pair with this server's launcher to open files." };
+  if (control === null) return { ok: false, error: "Connect this browser again to open files." };
   const result = await control.downloadFile(slug, path);
   if (!result.ok) return { ok: false, error: failure(result, "The file") };
   return { ok: true, bytes: result.value, mime: result.mime ?? "application/octet-stream" };
@@ -164,7 +164,7 @@ export function useBotFiles(
     let cancelled = false;
     const control = launcherControlClient();
     if (control === null) {
-      setList({ status: "error", error: "Pair with this server's launcher to see this Bot's files." });
+      setList({ status: "error", error: "Connect this browser again to see this Bot's files." });
       return;
     }
     if (!loaded.current) setList({ status: "loading" });
@@ -192,7 +192,7 @@ export function useBotFiles(
 /** Removes an upload from inbox/: null when gone, else why not. */
 export async function removeUpload(slug: string, name: string): Promise<string | null> {
   const control = launcherControlClient();
-  if (control === null) return "Pair with this server's launcher first.";
+  if (control === null) return "Connect this browser again first.";
   const result = await control.removeUpload(slug, name);
   files.changed(slug);
   return result.ok ? null : failure(result, "The file");

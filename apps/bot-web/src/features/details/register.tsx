@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { botRoutines, routineTitle, scheduleText } from "@open-bots/bot-kit/routines";
 import { toast } from "~/lib/toast";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { BellIcon, BrainIcon, MessagesSquareIcon, MonitorIcon, Repeat2Icon, ShieldIcon } from "lucide-react";
+import { BellIcon, MonitorIcon, Repeat2Icon, ShieldIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
@@ -12,10 +12,8 @@ import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
-import { BotPanelSection } from "./BotPanel";
-import { ChatsSection } from "./ChatsSection";
+import { BotPanelSection, PanelTabOpener } from "./BotPanel";
 import { requestRoutineDialog } from "./intents";
-import { MemorySection } from "./MemorySection";
 import { RoutinesSection } from "./RoutinesSection";
 import { BotComputerPage, BotRulesPage, BotUsagePage } from "./settingsPages";
 import { useDetailsBot } from "./useDetailsBot";
@@ -23,10 +21,11 @@ import { useDetailsBot } from "./useDetailsBot";
 /**
  * F3, the Bot panel and its settings (shell design §5). The panel (the shell places it: desktop
  * column, tablet sheet, phone sheet) is Grok's: the Bot's face and name, then Activity (what it
- * does and what comes next) and Library (what it keeps), ./BotPanel. What the Bot *is* goes behind the gear, in "{Name} settings" (features/bots/BotSettingsPage.tsx): Rules
- * (headed by the safety line), Computer, Routines, Memory, Chats (docs/hld/side-chats.md) and
- * Notifications and usage, each today's section. Plus two pages under the Bot: `/bots/:slug/memory`
- * (every memory file: search, view, edit) and `/bots/:slug/computer` (the Bot's browser, live).
+ * does and what comes next) and Library (what it keeps: Memory, Files and Chats, one door each),
+ * ./BotPanel. What the Bot *is* goes in "{Name} settings" (features/bots/BotSettingsPage.tsx), the
+ * panel's last row: Permissions (the safety line, then the saved rules), Computer, Routines and
+ * Notifications (with the Bot's usage). Plus two pages under the Bot: `/bots/:slug/memory` (every memory entry: search, view, edit
+ * as text) and `/bots/:slug/computer` (the Bot's browser, live).
  * Routines are in the palette for the selected Bot.
  */
 const isBot = (selection: ShellSelection) => selection.kind === "bot";
@@ -85,12 +84,10 @@ export default defineFeature({
   details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSection }],
   // Profile 10 (bots), Apps 30 (connectors) and Files 70 (files) are their features' own.
   botSettings: [
-    { id: "rules", order: 20, title: "Rules", icon: ShieldIcon, component: BotRulesPage },
+    { id: "rules", order: 20, title: "Permissions", icon: ShieldIcon, component: BotRulesPage },
     { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage, requires: "computer" },
     { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: RoutinesSection },
-    { id: "memory", order: 60, title: "Memory", icon: BrainIcon, component: MemorySection },
-    { id: "chats", order: 80, title: "Chats", icon: MessagesSquareIcon, component: ChatsSection },
-    { id: "usage", order: 90, title: "Notifications and usage", icon: BellIcon, component: BotUsagePage },
+    { id: "usage", order: 90, title: "Notifications", icon: BellIcon, component: BotUsagePage },
   ],
   commands: [
     {
@@ -115,6 +112,8 @@ export default defineFeature({
     // No "Open this Bot's computer": Bots get no browser in the MVP, and its page only says "Not
     // available yet" (simplify-v04 change 2: nothing unbuilt on offer; QA v0.4 B10).
   ],
+  // "All chats…" (the chat's title menu) opens the panel on its Library (./intents requestPanelTab).
+  overlays: [{ id: "details.panel-tab", component: PanelTabOpener }],
   // Three entries per routine: with nothing typed, only the first few show (F1's emptyLimit).
   paletteSources: [{ id: "details.routines", group: "Routines", placement: "bottom", emptyLimit: 3, useCommands: useRoutineCommands }],
 });

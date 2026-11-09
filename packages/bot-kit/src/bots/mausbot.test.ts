@@ -113,7 +113,7 @@ describe("Mausbot importer", () => {
     expect(imported.notImported.join("\n")).toMatch(/The room "Follow-up Desk"/);
     // Rooms exist since v0.5: it says what importing does now, and how to make the room (v0.5 QA).
     expect(imported.notImported.join("\n")).not.toMatch(/no shared rooms/);
-    expect(imported.notImported.join("\n")).toMatch(/The room "Follow-up Desk": importing makes each member its own Bot.*make a room from them with New room/);
+    expect(imported.notImported.join("\n")).toMatch(/The room "Follow-up Desk": importing makes each member its own Bot.*make a group chat from them with New group chat/);
     expect(imported.notImported.join("\n")).toMatch(/Listing details/);
   });
 

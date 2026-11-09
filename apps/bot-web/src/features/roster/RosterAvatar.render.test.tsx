@@ -34,7 +34,7 @@ function badgeOf(row: Row) {
   return host.querySelector("[data-badge]")?.getAttribute("data-badge") ?? null;
 }
 
-const base = { avatar: null, name: "Ana", waitingOnYou: false } as const;
+const base = { avatar: { shape: "kit", color: "#5b8def" }, name: "Ana", waitingOnYou: false } as const;
 
 describe("RosterAvatar: waiting on you", () => {
   it("rings a row whose Bot's reply hands back, idle or unread", () => {
@@ -68,8 +68,9 @@ describe("RosterAvatar: the avatar acts out the row", () => {
     expect(shown()).toBe("done");
     act(() => vi.advanceTimersByTime(2_000));
     expect(shown()).toBe("idle");
+    // A failure droops (the avatar's `failed` state) rather than calling for you like a card does.
     render({ ...base, slug: "ana", status: "error" });
-    expect(shown()).toBe("needs-you");
+    expect(shown()).toBe("failed");
   });
 
   it("stays still where the roster is a list to pick from (no badge)", () => {
@@ -88,5 +89,33 @@ describe("RosterAvatar: the primary Bot", () => {
   it("gives the corner to work while the primary works, and the star goes", () => {
     expect(badgeOf({ ...base, status: "working", primary: true })).toBe("working");
     expect(host!.querySelector("[data-testid=roster-primary-star]")).toBeNull();
+  });
+});
+
+describe("RosterAvatar: the face while a load reads bot.json", () => {
+  const draw = (row: Row) => act(() => root!.render(createElement(RosterAvatar, { badge: "list", row, size: 36 })));
+  const shape = () => host!.querySelector("[data-avatar-shape]")?.getAttribute("data-avatar-shape") ?? null;
+  const fresh = () => {
+    act(() => root?.unmount());
+    host?.remove();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  };
+
+  it("draws no character before the Bot's look is known, never one its slug hashes to", () => {
+    fresh();
+    draw({ ...base, avatar: null, slug: "zed-unseen", status: "idle" });
+    expect(shape()).toBe("pending");
+    expect(host!.querySelector("[data-avatar-state]")).toBeNull();
+  });
+
+  it("draws the look it showed last time until bot.json is read again", () => {
+    fresh();
+    draw({ ...base, avatar: { shape: "tofu", color: "#123456" }, slug: "zed", status: "idle" });
+    expect(shape()).toBe("tofu");
+    fresh();
+    draw({ ...base, avatar: null, slug: "zed", status: "idle" });
+    expect(shape()).toBe("tofu");
   });
 });

@@ -30,7 +30,7 @@ export function PinnedPage() {
         ) : (
           <div className="flex flex-col" data-testid="pinned-list">
             {view.pinned.map((row) => (
-              <PhoneRow environmentId={roster.environmentId} key={row.slug} now={now} onActions={() => setSheetFor(row.slug)} row={row} />
+              <PhoneRow environmentId={roster.environmentId} key={row.slug} now={now} onActions={setSheetFor} row={row} />
             ))}
           </div>
         )}

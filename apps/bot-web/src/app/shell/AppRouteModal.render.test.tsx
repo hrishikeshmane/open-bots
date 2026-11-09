@@ -2,7 +2,8 @@
 /**
  * bot-ui's AppRouteModal (T3 #24847, adapted): the Settings modal. One `onClose` per close, after
  * the exit; Esc, the X and a press that starts and ends on the backdrop close it; a selection that
- * ends there doesn't; a nested Select's Esc closes only the Select.
+ * ends there doesn't; a nested Select's Esc closes only the Select; closed, the focus goes back to
+ * what had it when it opened.
  */
 import { AppRouteModal, AppRouteModalClose } from "@open-bots/bot-ui/components/AppRouteModal";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
@@ -55,7 +56,40 @@ const press = (key: string, target: EventTarget = document.activeElement ?? docu
     target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   });
 
+/** A page with a composer, and the modal its route opens over it (closing unmounts it, as the router does). */
+function PageWithModal(props: { readonly open: boolean; readonly onClose: () => void }) {
+  return (
+    <>
+      <textarea data-testid="composer" />
+      {props.open ? (
+        <AppRouteModal label="Settings" onClose={props.onClose}>
+          <p>Settings body</p>
+        </AppRouteModal>
+      ) : null}
+    </>
+  );
+}
+
 describe("AppRouteModal", () => {
+  it("gives the focus back to the composer that had it when it opened (⌘, then Esc: you type on)", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    const render = (open: boolean) => root!.render(<PageWithModal onClose={() => render(false)} open={open} />);
+    await act(async () => {
+      root = createRoot(host!);
+      render(false);
+    });
+    const composer = document.querySelector<HTMLTextAreaElement>("[data-testid=composer]")!;
+    composer.focus();
+    await act(async () => render(true));
+    await settle();
+    expect(document.activeElement).toBe(popup());
+    await press("Escape");
+    await settle();
+    expect(popup()).toBeNull();
+    expect(document.activeElement).toBe(composer);
+  });
+
   it("is a labelled dialog marked data-app-modal, focused on its surface", async () => {
     await mount(() => undefined);
     const dialog = popup();
@@ -79,6 +113,22 @@ describe("AppRouteModal", () => {
     const close = document.querySelector<HTMLButtonElement>("[data-testid=app-modal-close]");
     expect(close?.getAttribute("aria-label")).toBe("Close");
     await act(() => close!.click());
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("one Esc on the focused X closes it, its tooltip with it", async () => {
+    const onClose = vi.fn();
+    await mount(onClose);
+    const close = document.querySelector<HTMLButtonElement>("[data-testid=app-modal-close]")!;
+    await act(async () => {
+      close.focus();
+      close.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await settle();
+    expect(document.activeElement).toBe(close);
+    expect(document.querySelector("[data-slot=tooltip-popup]")).not.toBeNull();
+    await press("Escape", close);
     await settle();
     expect(onClose).toHaveBeenCalledTimes(1);
   });

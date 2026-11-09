@@ -24,21 +24,24 @@ const formAt = (viewport: number, widths: PaneWidths, panelColumn: boolean) =>
   });
 
 describe("pane widths", () => {
-  it("keeps the sidebar open from 1100px at the default widths, the panel open or not (Grok)", () => {
-    expect(sidebarRoomMinWidth(DEFAULT_PANE_WIDTHS)).toBe(1100);
-    expect(sidebarBesidePanelMinWidth(DEFAULT_PANE_WIDTHS)).toBe(1100);
-    expect(formAt(1100, DEFAULT_PANE_WIDTHS, true)).toBe("open");
+  it("keeps the sidebar open while the chat beside it keeps 424px, the panel open or not (Grok)", () => {
+    expect(sidebarRoomMinWidth(DEFAULT_PANE_WIDTHS)).toBe(292 + 424);
+    expect(sidebarBesidePanelMinWidth(DEFAULT_PANE_WIDTHS)).toBe(292 + 318 + 424);
+    // Grok's 961px window still has its full sidebar.
+    expect(formAt(961, DEFAULT_PANE_WIDTHS, false)).toBe("open");
+    expect(formAt(1034, DEFAULT_PANE_WIDTHS, true)).toBe("open");
     expect(formAt(1440, DEFAULT_PANE_WIDTHS, true)).toBe("open");
-    expect(formAt(1099, DEFAULT_PANE_WIDTHS, false)).toBe("rail");
+    expect(formAt(1033, DEFAULT_PANE_WIDTHS, true)).toBe("rail");
+    expect(formAt(900, DEFAULT_PANE_WIDTHS, false)).toBe("open");
   });
 
   it("moves the thresholds with a user's widths", () => {
     const wide = { roster: 360, details: 400 };
-    expect(sidebarRoomMinWidth(wide)).toBe(1100 + 68);
-    expect(sidebarBesidePanelMinWidth(wide)).toBe(1100 + 68 + 120);
-    expect(formAt(1287, wide, true)).toBe("rail");
-    expect(formAt(1288, wide, true)).toBe("open");
-    expect(formAt(1200, wide, false)).toBe("open");
+    expect(sidebarRoomMinWidth(wide)).toBe(360 + 424);
+    expect(sidebarBesidePanelMinWidth(wide)).toBe(360 + 400 + 424);
+    expect(formAt(1183, wide, true)).toBe("rail");
+    expect(formAt(1184, wide, true)).toBe("open");
+    expect(formAt(800, wide, false)).toBe("open");
   });
 
   it("reads a stored width back clamped, and ignores anything that is not a number", () => {
@@ -53,7 +56,7 @@ describe("pane widths", () => {
   });
 
   it("never lets a drag widen a pane so far that the sidebar beside it would fold", () => {
-    for (const viewport of [1100, 1180, 1300, 1460, 1600, 1920]) {
+    for (const viewport of [980, 1034, 1100, 1180, 1300, 1460, 1600, 1920]) {
       for (const panelColumn of [false, true]) {
         const widths = DEFAULT_PANE_WIDTHS;
         const before = formAt(viewport, widths, panelColumn);
@@ -69,8 +72,10 @@ describe("pane widths", () => {
     // Room to spare: the pane's own maximum.
     expect(paneMaxWidth("roster", { viewport: 1920, widths: DEFAULT_PANE_WIDTHS, form: "open", panelColumn: false })).toBe(420);
     expect(paneMaxWidth("details", { viewport: 1920, widths: DEFAULT_PANE_WIDTHS, form: "rail", panelColumn: true })).toBe(520);
-    // No room at all (a ⌘B-opened sidebar at 1024px): the minimum, never less.
-    expect(paneMaxWidth("roster", { viewport: 1024, widths: DEFAULT_PANE_WIDTHS, form: "open", panelColumn: true })).toBe(220);
+    // A ⌘B-opened sidebar beside the panel at 990px: as wide as leaves the chat its 424px.
+    expect(paneMaxWidth("roster", { viewport: 990, widths: DEFAULT_PANE_WIDTHS, form: "open", panelColumn: true })).toBe(990 - 318 - 424);
+    // No room at all (the chat would keep less than 424px even beside the narrowest sidebar): the minimum, never less.
+    expect(paneMaxWidth("roster", { viewport: 980, widths: { roster: null, details: 400 }, form: "open", panelColumn: true })).toBe(220);
   });
 
   it("folds a sidebar dragged under 160px to the rail, and clamps the rest", () => {

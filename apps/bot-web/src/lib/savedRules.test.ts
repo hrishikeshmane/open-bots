@@ -151,6 +151,13 @@ describe("a user's Deny never silently loses to a saved rule (Fable round 1 chan
     expect(suspended).toEqual([{ ruleId: "r_0000000000000001", requestId: "req-1", reason: "deny-race" }]);
   });
 
+  it("reports a card the Bot's permission level answered first, and suspends nothing (a level is no rule)", async () => {
+    const { control, suspended } = fakeRules([{ requestId: "req-1", ruleId: "level:important" }]);
+    const result = await suspendRuleThatBeatDeny(control as never, "scout", "thread-1", "req-1");
+    expect(result.use?.ruleId).toBe("level:important");
+    expect(suspended).toEqual([]);
+  });
+
   it("leaves rules alone when no rule answered that card (the Deny won)", async () => {
     const { control, suspended } = fakeRules([{ requestId: "req-other", ruleId: "r_0000000000000001" }]);
     const result = await suspendRuleThatBeatDeny(control as never, "scout", "thread-1", "req-1");

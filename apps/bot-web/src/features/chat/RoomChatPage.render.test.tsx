@@ -1,0 +1,125 @@
+// @vitest-environment jsdom
+/**
+ * A group chat's page as a Bot's chat behaves: while a member's card holds the turn the composer
+ * shows no Stop (only while it is at work), the queue says what its messages wait for, and the
+ * messages are reached by keyboard (one in the tab order, ↑ and ↓ between them, → into the tray,
+ * Esc to the composer).
+ */
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import type { RoomLine, RoomPage, RoomView } from "../../lib/rooms";
+
+class Observer {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver ??= Observer as never;
+globalThis.matchMedia ??= (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as never;
+(HTMLElement.prototype as { getAnimations?: () => Animation[] }).getAnimations ??= () => [];
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const room = (overrides: Partial<RoomView> = {}): RoomView => ({
+  slug: "crew",
+  problem: null,
+  name: "Launch crew",
+  purpose: null,
+  members: [
+    { slug: "writer", mentionName: "Writer", role: "lead", name: "Writer", threadId: null },
+    { slug: "editor", mentionName: "Editor", role: "member", name: "Editor", threadId: null },
+  ],
+  state: "active",
+  pausedReason: null,
+  queued: [],
+  working: null,
+  pending: [],
+  budget: { day: "2026-11-08", spent: 0, estimated: 0, limit: 1_000_000, perTurn: 20_000 },
+  updatedAt: null,
+  ...overrides,
+});
+const line = (id: string, kind: RoomLine["kind"], text: string, author: RoomLine["author"]): RoomLine => ({ id, kind, author, createdAt: "2026-11-08T09:04:00.000Z", text, mentions: [], rootId: id, round: 1, parentId: null, handoff: null, event: null });
+const LINES: ReadonlyArray<RoomLine> = [
+  line("rm_1", "owner", "Plan the launch.", { kind: "owner" }),
+  line("rm_2", "reply", "Draft: launch Friday.", { kind: "bot", slug: "writer" }),
+  line("rm_3", "owner", "Shorter, please.", { kind: "owner" }),
+];
+let page: RoomPage = { status: "ready", room: room(), lines: LINES, problem: null };
+
+vi.mock("../../lib/rooms", () => ({
+  useRoom: () => page,
+  useRooms: () => ({ status: "ready", rooms: page.room ? [page.room] : [] }),
+  postToRoom: vi.fn(async () => ({ ok: true, value: { unknown: [] } })),
+  resumeRoom: vi.fn(async () => ({ ok: true, value: null })),
+  stopRoom: vi.fn(async () => ({ ok: true, value: null })),
+  roomMessageId: () => "rm_new",
+  shortTokens: (count: number) => `${Math.round(count / 1000)}k`,
+}));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", detailsOpen: false, toggleDetails: () => undefined }) }));
+vi.mock("../../connection/client", () => ({ t3: { thread: {} } }));
+vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => false }));
+vi.mock("../../connection/hooks", async (importOriginal) => ({ ...(await importOriginal<object>()), useActiveEnvironment: () => ({ environmentId: "env" }) }));
+vi.mock("../../lib/bots", async (importOriginal) => ({ ...(await importOriginal<object>()), useBotDirectory: () => ({ records: [] }) }));
+vi.mock("../../lib/commands", () => ({ runCommand: vi.fn() }));
+vi.mock("../rooms/RoomPanel", async (importOriginal) => ({ ...(await importOriginal<object>()), roomFaces: () => [], useMemberIdentities: () => new Map() }));
+vi.mock("../rooms/RoomHeader", async (importOriginal) => ({ ...(await importOriginal<object>()), RoomHeader: () => null }));
+vi.mock("@tanstack/react-router", () => ({ Link: () => null, useNavigate: () => vi.fn() }));
+
+const { RoomChatPage } = await import("./RoomChatPage");
+
+let root: Root | null = null;
+let host: HTMLDivElement | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  host?.remove();
+  root = host = null;
+});
+async function mount(next: Partial<RoomView> = {}) {
+  page = { status: "ready", room: room(next), lines: LINES, problem: null };
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(createElement(RoomChatPage, { slug: "crew" })));
+}
+const q = (selector: string) => host!.querySelector<HTMLElement>(selector);
+const key = (target: Element, name: string) => act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
+
+describe("a group chat's page", () => {
+  it("offers Stop while a member is at work", async () => {
+    await mount({ working: { slug: "writer", round: 1, since: null, needsYou: false } });
+    expect(q("[data-testid=composer-stop]")).not.toBeNull();
+  });
+
+  it("shows no Stop while a member's card holds the turn, and the queue waits for the reply", async () => {
+    await mount({ working: { slug: "writer", round: 1, since: null, needsYou: true }, queued: ["rm_3"] });
+    expect(q("[data-testid=composer-stop]")).toBeNull();
+    expect(q("[data-testid=room-pending]")).toBeNull();
+    expect(q("[data-testid=room-queued]")?.textContent).toContain("1 message waits until this reply ends.");
+  });
+
+  it("says a paused room's queue waits for Resume, on a card that says the room paused", async () => {
+    await mount({ state: "paused", pausedReason: "usage", queued: ["rm_1", "rm_3"] });
+    expect(q("[data-testid=room-queued]")?.textContent).toContain("2 messages wait until you resume.");
+    expect(q("[data-testid=room-usage-card]")?.textContent).toContain("This group chat paused");
+    expect(q("[data-testid=room-usage-resume]")?.textContent).toBe("Resume");
+  });
+
+  it("puts one message in the tab order and moves between them with ↑ and ↓, → into its tray, Esc to the composer", async () => {
+    await mount();
+    const rows = [...host!.querySelectorAll<HTMLElement>("[data-testid=room-feed] [data-message-row]")];
+    expect(rows).toHaveLength(3);
+    expect(rows.map((row) => row.tabIndex)).toEqual([-1, -1, 0]);
+    await act(async () => rows[2]!.focus());
+    await key(rows[2]!, "ArrowUp");
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows.map((row) => row.tabIndex)).toEqual([-1, 0, -1]);
+    expect(rows[1]!.closest("[data-testid=room-reply]")).not.toBeNull();
+    await key(rows[1]!, "ArrowRight");
+    expect(document.activeElement?.closest("[data-testid=message-toolbar]")).not.toBeNull();
+    await key(document.activeElement!, "Escape");
+    expect(document.activeElement).toBe(rows[1]);
+    await key(rows[1]!, "Escape");
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("composer-input");
+  });
+});

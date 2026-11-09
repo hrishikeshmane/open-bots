@@ -1251,7 +1251,11 @@ async function status() {
   const foreignHolder = listener?.supported && !listener.ok ? listener.reason : null;
   const foreign = env !== null && ((own !== null && env.environmentId !== own) || foreignHolder !== null);
   const running = alive && env !== null && !foreign;
-  const portsLine = `server :${t3Port}, web app :${webPort}, launcher API :${ctlPort} (${recordedPorts ? "as recorded by its last start" : "defaults: not started yet"})`;
+  // The recorded ports are this install's; a flag or variable asking for others is said apart from them.
+  const asked = portConflicts(ports, recordedPorts);
+  const portsLine = recordedPorts
+    ? `server :${recordedPorts.t3}, web app :${recordedPorts.web}, launcher API :${recordedPorts.control} (as recorded by its last start)${asked.length > 0 ? `; asked for ${asked.map((entry) => `${entry.label} :${entry.port} (${entry.source})`).join(", ")}` : ""}`
+    : `server :${t3Port}, web app :${webPort}, launcher API :${ctlPort} (not started yet)`;
   // Always on (install-v04 §3.6): what keeps it running, from the service manager, not only the pidfile.
   const service = layout.dev ? null : serviceCli().status();
   const install = layout.dev ? null : readInstall(layout);
@@ -1548,8 +1552,9 @@ switch (command) {
     await remoteCli().devices();
     break;
   case "start":
-    // Already running on other ports: say so instead of reporting it on these.
-    refuseConflictingPorts({ keys: ["t3", "web", "control"] });
+    // Already running on other ports: say so instead of reporting it on these. A dev start that
+    // serves no web app (`--no-web`: a worktree's own Vite) has no web port to disagree with.
+    refuseConflictingPorts({ keys: layout.dev && values["no-web"] ? ["t3", "control"] : ["t3", "web", "control"] });
     // The cron watchdog: an install that is up, or that was stopped by hand, is left as it is.
     if (values["if-stopped"] && (supervisorAlive(readPid()) || stopMarked(layout.runDir))) break;
     // With systemd or launchd, the service manager starts it (a cron line's own start never routes).

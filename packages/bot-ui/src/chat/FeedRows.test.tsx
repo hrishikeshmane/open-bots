@@ -26,13 +26,18 @@ describe("the Bot's reaction pill (DESIGN §6)", () => {
     expect(renderToStaticMarkup(<BotReactionPill corner="left" emoji="👍" name="Sales Outbound" />)).toMatch(/start-2\.5[^"]*" data-corner="left"/u);
   });
 
-  it("pops from --motion-pop-from over --duration-release on --ease-out, and only fades under reduced motion", () => {
-    const rule = /@utility reaction-pop \{([\s\S]*?)\n\}/u.exec(theme)?.[1] ?? "";
-    expect(rule).toContain("transition-property: opacity, scale;");
-    expect(rule).toContain("transition-duration: var(--duration-release);");
-    expect(rule).toContain("transition-timing-function: var(--ease-out);");
-    expect(rule).toMatch(/@starting-style \{\s*opacity: 0;\s*scale: var\(--motion-pop-from\);/u);
+  it("pops on Grok's spring: a small overshoot that never passes 1.08, and only a fade under reduced motion", () => {
+    expect(renderToStaticMarkup(<BotReactionPill animate emoji="👍" name="Sales Outbound" />)).toMatch(/class="[^"]*\bchip-pop\b[^"]*" data-corner/u);
+    const rule = /@utility chip-pop \{([\s\S]*?)\n\}/u.exec(theme)?.[1] ?? "";
+    expect(rule).toMatch(/@starting-style \{\s*opacity: 0;\s*scale: var\(--motion-pop-chip\);/u);
+    expect(rule).toContain("transition-timing-function: var(--ease-out), var(--ease-pop);");
     expect(rule).toMatch(/prefers-reduced-motion: reduce\) \{\s*transition-property: opacity;/u);
+    const from = Number(/--motion-pop-chip: ([\d.]+);/u.exec(theme)?.[1]);
+    const stops = (/--ease-pop: linear\(([^)]*)\);/u.exec(theme)?.[1] ?? "").split(",").map(Number);
+    const peak = from + (1 - from) * Math.max(...stops);
+    expect(stops.at(-1)).toBe(1);
+    expect(peak).toBeGreaterThan(1.02);
+    expect(peak).toBeLessThanOrEqual(1.08);
   });
 });
 

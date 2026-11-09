@@ -49,7 +49,7 @@ export function useComposerExtras(input: {
   const { setDetailsOpen, commandContext } = shell;
   const commands = useMemo<ReadonlyArray<ComposerMenuItem>>(() => {
     const actions: Array<ComposerMenuItem> = [];
-    if (onStartFresh) actions.push({ id: "action:fresh", type: "action", label: "Start fresh…", description: "A new home chat; memory and files stay", keywords: ["new", "clear", "reset"], icon: <RefreshCwIcon />, run: onStartFresh });
+    if (onStartFresh) actions.push({ id: "action:fresh", type: "action", label: "Start fresh", description: "Your next message starts a new conversation; memory and files stay", keywords: ["new", "clear", "reset"], icon: <RefreshCwIcon />, run: onStartFresh });
     if (onTidyUp) actions.push({ id: "action:tidy", type: "action", label: "Tidy up", description: "Summarise the chat so far to free up room", keywords: ["compact", "summarise", "context"], icon: <WandSparklesIcon />, run: onTidyUp });
     if (botSlug !== null) {
       actions.push(

@@ -14,19 +14,31 @@
  * Attach (button, paste, drop anywhere on the chat; the same rules for all three, bot-kit files
  * `attachmentRoute`): GIF, JPEG, PNG and WebP images (and an iPhone's HEIC, made a JPEG) go to the
  * model as images when its provider takes them, a big photo first fitted to 2000 px and 10 MB (T3's
- * imageCompression); where the server keeps files (`attachFiles`, T3's file attachments, 50 MB) a
- * PDF goes with the message (Claude reads it as a document), uploaded as soon as it is attached; in
- * a Bot's chat any other file (25 MB: an SVG, a video, a CSV) is uploaded into the Bot's inbox/ when
- * you send, and the message names each one on its own line (bot-kit files `withFileTrailers`);
- * elsewhere it goes with the message too. Up to 20 a message (`MAX_FILES_PER_MESSAGE`, under T3's
+ * imageCompression); in a Bot's chat any other file (25 MB: a PDF, an SVG, a video, a CSV) is
+ * uploaded into the Bot's inbox/ when you send, and the message names each one on its own line
+ * (bot-kit files `withFileTrailers`); elsewhere, where the server keeps files (`attachFiles`, T3's
+ * file attachments, 50 MB), it goes with the message (Claude reads a PDF as a document), uploaded as
+ * soon as it is attached. Up to 20 a message (`MAX_FILES_PER_MESSAGE`, under T3's
  * 100): past it a quiet toast, the first 20 kept. Each shows as a thumbnail (an image: tap it to see
  * it large), a poster frame (a video) or a chip, each removable.
  *
  * Dictate (features/voice, where the browser has speech recognition): the mic beside Send. While it
  * listens the field is read-only (T3's voiceInputFreezesEditor), Send is hidden, and Cancel, the
- * status line and Done take the controls' row (T3 mobile's layout). Dictation only writes the draft.
+ * status line and Done take the controls' row (T3's VoiceInputPill); in the pill that row is the
+ * field's own, so they lie over it (a draft waits under them). An error that stops it takes the same
+ * place until Esc, × or typing. The composer never changes height. Esc ends it. Dictation only writes the draft.
+ *
+ * The controls at the end of the row sit in two fixed slots (`composerSlots`), so nothing beside
+ * them ever moves: the primary slot is Send with a draft, Stop while the Bot works, and otherwise
+ * Grok's accent circle (OpenBots has no voice chat, so it dictates); the slot before it is the
+ * ghost mic, or Stop once you type while the Bot works. A change of state crossfades the slot in
+ * place (opacity and scale 0.9 → 1, --duration-swap); typing on never moves anything again.
+ *
+ * Height (for the chat's feed, WAVE-2 P1): the field grows at once with its text, up to 40% of
+ * the window. `fieldGrowth()` on the handle says how many px of the composer's height are the
+ * field's own lines beyond the first, so the feed can tell your typing from a card docking.
  */
-import { composerKeyAction, composerPlaceholder, dispatchLabel, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { composerKeyAction, composerPlaceholder, dispatchLabel, REDIRECT_SEND_LABEL, redirectDeniesLine, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MODEL_IMAGE_ACCEPT, modelImageType, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerCommandMenu } from "@open-bots/bot-ui/chat/ComposerCommandMenu";
 import { ComposerImageThumbnail } from "@open-bots/bot-ui/chat/ComposerImageThumbnail";
@@ -37,7 +49,8 @@ import { buildComposerPromptHistoryEntries, stepComposerPromptHistory, type Comp
 import { applyComposerMenuItem, detectComposerTrigger, searchComposerMenuItems, type ComposerMenuItem } from "@open-bots/bot-ui/composer/composerSlashCommandSearch";
 import { isHeicImageFile, prepareImageForAttachment, readFileAsDataUrl } from "@open-bots/bot-ui/lib/imageCompression";
 import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
-import { ComposerSendButton, ComposerStopButton, StopGlyph } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
+import { ComposerSendButton, ComposerStopButton } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
+import { FileName } from "@open-bots/bot-ui/chat/FileName";
 import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -47,10 +60,11 @@ import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioIt
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { textDirection } from "@open-bots/bot-ui/lib/textDirection";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
-import { AudioLinesIcon, FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
+import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ChatFileAttachmentRef, CommandResult } from "@open-bots/t3-adapter";
 
+import { readCssDuration } from "../../lib/cssTime";
 import type { UploadOutcome } from "../../lib/files";
 import { toast } from "../../lib/toast";
 import { ConsentSheet } from "../voice/ConsentSheet";
@@ -64,6 +78,12 @@ export interface ComposerHandle {
   readonly setText: (text: string) => void;
   /** What the field holds now (Edit doesn't write over it). */
   readonly getText: () => string;
+  /**
+   * The px of the composer's height that are its field's own lines beyond the first (0 for one
+   * line), current as of the last layout: a change of the composer's height by exactly the change
+   * of this is your own typing, which the feed can leave alone instead of re-anchoring.
+   */
+  readonly fieldGrowth: () => number;
 }
 
 export interface ModelChoice {
@@ -120,21 +140,79 @@ const caretOnFirstLine = (element: HTMLTextAreaElement) => element.selectionStar
 const caretOnLastLine = (element: HTMLTextAreaElement) => element.selectionStart === element.selectionEnd && !element.value.slice(element.selectionEnd).includes("\n");
 
 /**
- * A chip leaving (Emil: exits quicker and smaller than entrances): it fades and shrinks a little,
- * then goes. Reduced motion: the fade only.
+ * The two fixed slots at the end of the composer's row. `primary` (the far end, where Send always
+ * is): Send with a draft, Stop while the Bot works, else the accent dictate circle. `lead` (just
+ * before it): the ghost mic, or Stop when a draft takes the primary slot during a run. With no
+ * dictation, the lead slot only exists for that Stop.
  */
-function exitThen(element: Element | null, done: () => void): void {
-  if (!(element instanceof HTMLElement) || typeof element.animate !== "function") {
+export interface ComposerSlots {
+  readonly lead: "mic" | "stop" | null;
+  readonly primary: "send" | "stop" | "dictate" | null;
+}
+export function composerSlots(state: { readonly running: boolean; readonly draft: boolean; readonly canDictate: boolean }): ComposerSlots {
+  const mic = state.canDictate ? "mic" : null;
+  if (state.running) return state.draft ? { lead: "stop", primary: "send" } : { lead: mic, primary: "stop" };
+  return state.draft ? { lead: mic, primary: "send" } : { lead: null, primary: state.canDictate ? "dictate" : null };
+}
+
+/** A slot's candidates share one grid cell; the shown one crossfades in (--duration-swap), the rest are inert. */
+const SWAP_CELL =
+  "col-start-1 row-start-1 grid place-items-center transition-[opacity,scale] duration-(--duration-swap) ease-out motion-reduce:transition-opacity data-hidden:pointer-events-none data-hidden:opacity-0 motion-safe:data-hidden:scale-90";
+function Slot(props: { readonly shown: string | null; readonly className: string; readonly items: ReadonlyArray<readonly [key: string, render: (shown: boolean) => ReactNode]> }) {
+  return (
+    <span className={cn("grid shrink-0", props.className)} data-slot-shown={props.shown ?? undefined}>
+      {props.items.map(([key, render]) => {
+        const shown = key === props.shown;
+        return (
+          <span className={SWAP_CELL} data-hidden={shown ? undefined : ""} inert={!shown || undefined} key={key}>
+            {render(shown)}
+          </span>
+        );
+      })}
+    </span>
+  );
+}
+
+/**
+ * A thumbnail or chip leaving (Emil: exits quicker and smaller than entrances; choreograph: what
+ * leaves stops taking space at once). It is lifted out of the row where it stands and fades and
+ * shrinks to 0.9 over --duration-exit, while the tiles after it slide into its place over the same
+ * time (a FLIP on `translate`, --ease-out), so the row never jumps. The last tile fades in place
+ * first: the row then closes and the chat glides with it. Reduced motion: the fade, no travel.
+ */
+function leaveTile(element: Element | null, done: () => void): void {
+  const row = element?.parentElement ?? null;
+  if (!(element instanceof HTMLElement) || row === null || typeof element.animate !== "function") {
     done();
     return;
   }
   const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
-  const animation = element.animate(reduce ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.9" }], { duration: 120, easing: "cubic-bezier(0.23, 1, 0.32, 1)", fill: "forwards" });
+  const styles = getComputedStyle(document.documentElement);
+  const timing = { duration: readCssDuration("--duration-exit", 150, styles), easing: styles.getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23, 1, 0.32, 1)" };
+  const others = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child !== element);
+  if (!reduce && others.some((child) => child.matches(TILE))) {
+    const before = others.map((child) => child.getBoundingClientRect());
+    const box = element.getBoundingClientRect();
+    const frame = row.getBoundingClientRect();
+    Object.assign(element.style, { position: "absolute", left: `${box.left - frame.left}px`, top: `${box.top - frame.top}px`, pointerEvents: "none" });
+    others.forEach((child, index) => {
+      const after = child.getBoundingClientRect();
+      const dx = before[index]!.left - after.left;
+      const dy = before[index]!.top - after.top;
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) child.animate([{ translate: `${dx}px ${dy}px` }, { translate: "0 0" }], timing);
+    });
+  }
+  const animation = element.animate(reduce ? [{ opacity: 1 }, { opacity: 0 }] : [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "0.9" }], { ...timing, fill: "forwards" });
   animation.onfinish = done;
   animation.oncancel = done;
 }
-/** A chip arriving: rises out of nothing once, when it mounts (@starting-style); never again as the list changes. */
-const CHIP_ENTER = "transition-[opacity,scale] duration-(--duration-enter) ease-out starting:opacity-0 motion-safe:starting:scale-90";
+const TILE = "[data-testid=composer-file], [data-testid=composer-image]";
+/**
+ * A tile arriving: it rises 4px and grows from 0.95 as it fades in, once, when it mounts
+ * (@starting-style; --duration-enter, --ease-out); never again as the row changes. Reduced motion: the fade.
+ */
+const CHIP_ENTER =
+  "transition-[opacity,scale,translate] duration-(--duration-enter) ease-out starting:opacity-0 motion-safe:starting:translate-y-(--motion-rise) motion-safe:starting:scale-95";
 
 function IconButton(props: { readonly label: string; readonly className?: string | undefined; readonly children?: ReactNode } & React.ComponentProps<"button">) {
   const { label, className, children, ...rest } = props;
@@ -143,7 +221,8 @@ function IconButton(props: { readonly label: string; readonly className?: string
       {...rest}
       aria-label={label}
       className={cn(
-        "grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-4",
+        // `press`: a pointer press sinks it (--motion-press, --duration-press); its colours ease too.
+        "press grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-50 disabled:hover:bg-transparent [&_svg]:size-4",
         className,
       )}
       title={label}
@@ -169,14 +248,21 @@ function useObjectUrl(file: File, wanted: boolean): string | null {
   return url;
 }
 
-const REMOVE_BADGE = "absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-float disabled:opacity-40";
+const REMOVE_BADGE = "press absolute -end-1.5 -top-1.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-float disabled:opacity-40";
 
 /**
- * A file for the inbox/ in the composer: an image's thumbnail, a video's poster frame (its first
- * frame from the local file, `preload="metadata"`, never played; a chip when the browser can't
- * read it), or a chip with its name and size. Each has its Remove.
+ * A file for the inbox/ in the composer: an image's thumbnail (tap it to see it large, as a model
+ * image's), a video's poster frame (its first frame from the local file, `preload="metadata"`,
+ * never played; a chip when the browser can't read it), or a chip with its name and size. Each
+ * has its Remove.
  */
-function PendingFileTile(props: { readonly doc: PendingFile; readonly busy: boolean; readonly locked: boolean; readonly onRemove: (element: Element | null) => void }) {
+function PendingFileTile(props: {
+  readonly doc: PendingFile;
+  readonly busy: boolean;
+  readonly locked: boolean;
+  readonly onRemove: (element: Element | null) => void;
+  readonly onView: (image: { readonly src: string; readonly name: string; readonly mimeType: string }, origin: DOMRect) => void;
+}) {
   const { doc } = props;
   const [unreadable, setUnreadable] = useState(false);
   const visual = doc.thumbnail !== null && !unreadable;
@@ -193,7 +279,14 @@ function PendingFileTile(props: { readonly doc: PendingFile; readonly busy: bool
           // The object URL comes after the first paint: the tile's place, not a chip that jumps.
           <span aria-label={name} className="block size-12 rounded-lg border border-border-soft bg-control" role="img" />
         ) : doc.thumbnail === "image" ? (
-          <img alt={name} className="size-12 rounded-lg border border-border-soft object-cover" onError={() => setUnreadable(true)} src={url} />
+          <button
+            aria-label={`View ${name}`}
+            className="block rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={(event) => props.onView({ src: url, name, mimeType: doc.file.type }, event.currentTarget.getBoundingClientRect())}
+            type="button"
+          >
+            <img alt={name} className="size-12 rounded-lg border border-border-soft object-cover" onError={() => setUnreadable(true)} src={url} />
+          </button>
         ) : (
           <>
             <video
@@ -236,14 +329,12 @@ function PendingFileTile(props: { readonly doc: PendingFile; readonly busy: bool
     >
       {props.busy ? <Spinner className="size-3.5 shrink-0" /> : <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
       <span className="grid min-w-0">
-        <span className="truncate text-foreground" dir="auto">
-          {name}
-        </span>
+        <FileName className="text-foreground" name={name} />
         <span className={cn("text-[11px] tabular-nums", upload?.status === "failed" ? "text-destructive-foreground" : "text-faint")}>{status}</span>
       </span>
       <button
         aria-label={`Remove ${doc.file.name}`}
-        className="grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
+        className="press grid size-6 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground disabled:opacity-40 max-md:size-11"
         disabled={props.locked}
         onClick={remove}
         type="button"
@@ -261,12 +352,15 @@ function PendingFileTile(props: { readonly doc: PendingFile; readonly busy: bool
  */
 /**
  * Grok's composer pill (docs/design/grok-visual-gap.md §4): a 24px radius, so one line reads as a
- * pill and more lines grow into a box; our surface; no hairline in dark, the composer shadow.
+ * pill and more lines grow into a box; our surface; the composer shadow.
  */
 const PILL_SHELL = "before:rounded-[24px] [--chat-composer-glass-surface:var(--surface)]";
-const PILL_HOST = "rounded-[24px] dark:after:border-transparent";
+/** No hairline in dark, where the surface step is the edge (grok-visual-gap.md §0); kept for prefers-contrast: more. */
+const NO_DARK_EDGE = "dark:not-contrast-more:after:border-transparent";
+const PILL_HOST = `rounded-[24px] ${NO_DARK_EDGE}`;
+// What sits above the composer (the dock's card, the / menu, notices) takes its width: one edge (FLOW-WALK A10).
 const DOCK_FRAME =
-  "flex flex-col [--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] [--glass-opacity:100%] max-md:[--chat-composer-drawer-inset:0.875rem]";
+  "flex flex-col [--chat-composer-drawer-inset:0px] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] dark:not-contrast-more:[--chat-composer-outline:transparent] [--glass-opacity:100%]";
 
 export const Composer = memo(forwardRef<
   ComposerHandle,
@@ -274,6 +368,11 @@ export const Composer = memo(forwardRef<
     readonly botName: string;
     readonly phone: boolean;
     readonly running: boolean;
+    /**
+     * A card above holds the turn (a question, an approval): the Bot waits on you, so the hint reads
+     * "Message {name}" and Stop stands down (the card has Deny or Skip; ⌘. still stops).
+     */
+    readonly held?: boolean | undefined;
     readonly canSteer: boolean;
     /** The provider takes images (else images go to the inbox, or no attach button: a turn with one would fail). */
     readonly canAttachImages: boolean;
@@ -353,6 +452,15 @@ export const Composer = memo(forwardRef<
   const attachFiles = props.attachFiles;
   const canAttach = props.canAttachImages || props.onUploadFile !== undefined || attachFiles !== undefined;
   const [sending, setSending] = useState(false);
+  // A send that starts a run: Send holds its slot until the run shows, then turns into Stop (2 s at
+  // most, should none come), so the slot never passes through the dictate circle in between.
+  const [startingRun, setStartingRun] = useState(false);
+  if (startingRun && props.running) setStartingRun(false);
+  useEffect(() => {
+    if (!startingRun) return;
+    const timer = window.setTimeout(() => setStartingRun(false), 2000);
+    return () => window.clearTimeout(timer);
+  }, [startingRun]);
   const field = useRef<HTMLTextAreaElement>(null);
   const files = useRef<HTMLInputElement>(null);
   const softKeyboardOpen = useSoftwareKeyboardOpen();
@@ -366,14 +474,17 @@ export const Composer = memo(forwardRef<
   );
   const mod = isMacPlatform(typeof navigator === "undefined" ? "" : navigator.platform) ? "⌘" : "Ctrl+";
 
-  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), setText: (value) => setText(value), getText: () => field.current?.value ?? "" }), []);
+  // The field's own lines beyond the first, in px, as of its last sizing (the handle's fieldGrowth).
+  const growth = useRef(0);
+  useImperativeHandle(ref, () => ({ focus: () => field.current?.focus(), setText: (value) => setText(value), getText: () => field.current?.value ?? "", fieldGrowth: () => growth.current }), []);
 
   // A model chip that can't switch says why (its title and label; QA pass 2 design notes): a Bot's
   // model is its own (Edit moves every chat of it), or there is no other model to pick.
   const modelLocked = !props.onModel ? `${props.botName}'s model is changed in Edit, for all its chats.` : (props.model?.choices.length ?? 0) <= 1 ? "The only model here." : null;
 
   // T3's command menu: `/` at the start lists `commands`, `@` in a room the members whose mention
-  // name starts with what follows it, before the caret. Esc closes it for that token.
+  // name starts with what follows it, before the caret. Esc closes it for that token (T3's
+  // dismissed trigger: its kind and where it starts); once the token is gone, typing it opens it again.
   const [caret, setCaret] = useState(0);
   const [menuClosed, setMenuClosed] = useState<string | null>(null);
   const [highlight, setHighlight] = useState<{ readonly id: string | null; readonly key: string | null }>({ id: null, key: null });
@@ -393,13 +504,15 @@ export const Composer = memo(forwardRef<
   );
   const trigger = detectComposerTrigger(text, caret, { mentions: props.mentions !== undefined });
   const menuKey = trigger === null ? null : `${trigger.kind}:${trigger.start}:${trigger.query}`;
+  const triggerKey = trigger === null ? null : `${trigger.kind}:${trigger.start}`;
+  if (menuClosed !== null && triggerKey !== menuClosed) setMenuClosed(null);
   const menuSource = trigger === null ? [] : trigger.kind === "mention" ? mentionItems : (props.commands ?? []);
   const menuItems = useMemo(
     () => (trigger === null ? [] : trigger.kind === "mention" ? menuSource.filter((item) => item.type === "mention" && item.mention.toLowerCase().startsWith(trigger.query.toLowerCase())).slice(0, 8) : searchComposerMenuItems(menuSource, trigger.query)),
     [trigger?.kind, trigger?.query, menuSource],
   );
   // A room's `@` with no one by that name, or a `/` with nothing on offer here: no menu at all.
-  const menuOpen = trigger !== null && menuKey !== menuClosed && menuSource.length > 0 && (menuItems.length > 0 || trigger.kind === "slash");
+  const menuOpen = trigger !== null && triggerKey !== menuClosed && menuSource.length > 0 && (menuItems.length > 0 || trigger.kind === "slash");
   const activeItemId = menuOpen ? resolveComposerMenuActiveItemId({ items: menuItems, highlightedItemId: highlight.id, currentSearchKey: menuKey, highlightedSearchKey: highlight.key }) : null;
   const moveHighlight = (step: 1 | -1) => {
     if (menuItems.length === 0) return;
@@ -436,16 +549,31 @@ export const Composer = memo(forwardRef<
   useLayoutEffect(() => {
     const element = field.current;
     if (!element) return;
+    // Empty (a send just cleared it, a fresh chat): one row (rows={1}), no layout read at all.
+    if (text === "") {
+      element.style.height = "";
+      element.style.overflowY = "hidden";
+      growth.current = 0;
+      return;
+    }
     element.style.height = "auto";
     const max = Math.round(window.innerHeight * 0.4);
-    element.style.height = `${Math.min(element.scrollHeight, max)}px`;
-    element.style.overflowY = element.scrollHeight > max ? "auto" : "hidden";
+    // One layout read per keystroke (a second read after the write laid the page out again).
+    const natural = element.scrollHeight;
+    const height = Math.min(natural, max);
+    element.style.height = `${height}px`;
+    element.style.overflowY = natural > max ? "auto" : "hidden";
+    const box = getComputedStyle(element);
+    const oneLine = (Number.parseFloat(box.lineHeight) || 24) + (Number.parseFloat(box.paddingTop) || 0) + (Number.parseFloat(box.paddingBottom) || 0);
+    growth.current = Math.max(0, Math.round(height - Math.max(oneLine, Number.parseFloat(box.minHeight) || 0)));
   }, [text, props.phone]);
 
   const dispatch = resolveDispatch({ running: props.running, alternate: false, canSteer: props.canSteer });
   // A redirect only while a run waits on its approvals; the other dispatch (⌘↵) stays the queue.
   const redirecting = props.redirecting === true && props.running;
   const alternate = resolveDispatch({ running: props.running, alternate: true, canSteer: props.canSteer });
+  // The Bot is at work (not waiting on a card): only then do Stop and the steer or queue hint show.
+  const working = props.running && props.held !== true;
   // Dictation writes the draft at the caret (and puts the caret after what it added); nothing
   // sends while it listens.
   useLayoutEffect(() => {
@@ -472,6 +600,11 @@ export const Composer = memo(forwardRef<
   });
   const dictating = dictation.freezesEditor;
   const toolbar = useDictateToolbar(dictating ? dictation.state : null);
+  const listening = toolbar !== null && !toolbar.leaving;
+  // What stopped it (no microphone, a draft that changed): one line in the toolbar's place until Esc, × or typing.
+  const dictationError = dictation.presentation.statusKind === "error" ? dictation.presentation.statusLabel : null;
+  // The controls' row is the listening toolbar's, or its error's, while either is up.
+  const barUp = listening || dictationError !== null;
   const preparing = images.some((image) => image.status === "preparing");
   const held = images.length > 0 || docs.length > 0;
   // Nothing but writing (a Bot's chat, a room, every phone): Grok's pill (see the return below).
@@ -506,7 +639,7 @@ export const Composer = memo(forwardRef<
     uploads.current.delete(doc.id);
     upload?.abort?.();
     if (doc.route === "attachment" && doc.upload.status === "ready") attachFiles?.discard(doc.upload.ref.id);
-    exitThen(element, () => setDocs((current) => current.filter((item) => item.id !== doc.id)));
+    leaveTile(element, () => setDocs((current) => current.filter((item) => item.id !== doc.id)));
   };
   // Leaving the chat drops what is still going up.
   useEffect(
@@ -587,12 +720,14 @@ export const Composer = memo(forwardRef<
       historyPosition.current = null;
       // Sent: the draft goes now, not after the debounce (a reload right away must not bring it back).
       if (props.draftKey) writeDraft(props.draftKey, "");
+      if (!props.running) setStartingRun(true);
       const ok = await props.onSend(value, {
         alternate: useAlternate,
         images: attached.map(({ name, mimeType, sizeBytes, dataUrl }) => ({ name, mimeType, sizeBytes, dataUrl })),
         ...(refs.length > 0 ? { files: refs } : {}),
       });
       setSending(false);
+      if (!ok) setStartingRun(false);
       // Sent, or a new message that failed (its Retry row holds the quote): the quote leaves the composer.
       if (quoted && (ok || !props.running)) props.onQuoteRemove?.();
       if (!ok && !props.running) return;
@@ -634,6 +769,11 @@ export const Composer = memo(forwardRef<
         return;
       }
     }
+    if (dictationError !== null && event.key === "Escape" && !composing) {
+      event.preventDefault();
+      dictation.cancel();
+      return;
+    }
     if (menuOpen && !composing) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
@@ -648,7 +788,7 @@ export const Composer = memo(forwardRef<
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        setMenuClosed(menuKey);
+        setMenuClosed(triggerKey);
         return;
       }
     }
@@ -811,12 +951,16 @@ export const Composer = memo(forwardRef<
   // a shortened name already ends in one ("Steer Chief of St…", never "St……").
   const placeholder = props.disabled
     ? (props.disabledReason ?? "Offline")
-    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48, props.redirectTargets) : composerPlaceholder(props.botName, dispatch, props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
-  const showStop = props.running;
+    : listening || (pill && dictationError !== null)
+      ? ""
+      : dragging && canAttach
+        ? props.onUploadFile || attachFiles ? "Drop files to attach" : "Drop images to attach"
+    : (props.placeholder ?? composerPlaceholder(props.botName, working ? dispatch : "start", props.phone ? 12 : 48).replace(/…{2,}$/u, "…"));
+  const showStop = working;
   const sendLabel = redirecting ? REDIRECT_SEND_LABEL : dispatchLabel(dispatch);
-  const sendTitle = props.running
-    ? `${sendLabel} (↵) · ${dispatchLabel(alternate)} (${mod}↵)`
-    : "Send (↵)";
+  // ⌘↵ is named only where it does something else (a held turn queues either way).
+  const alternateLabel = props.running && (redirecting || alternate !== dispatch) ? dispatchLabel(alternate) : null;
+  const sendTitle = props.running ? `${sendLabel} (↵)${alternateLabel ? ` · ${alternateLabel} (${mod}↵)` : ""}` : "Send (↵)";
 
   const fileInput = (
     <input
@@ -832,10 +976,15 @@ export const Composer = memo(forwardRef<
     />
   );
   // A held image, large (bot-ui's lightbox, grown from its thumbnail).
-  const [lightbox, setLightbox] = useState<{ readonly index: number; readonly origin: DOMRect } | null>(null);
+  // The model's images as a set (← → between them); a file for the inbox/ on its own.
+  type Viewable = { readonly src: string; readonly name: string; readonly mimeType: string };
+  const [lightbox, setLightbox] = useState<{ readonly index: number; readonly origin: DOMRect; readonly single?: Viewable } | null>(null);
   const readyImages = images.flatMap((image) => (image.status === "ready" ? [{ src: image.dataUrl, name: image.name, mimeType: image.mimeType }] : []));
+  const lightboxImages = lightbox?.single ? [lightbox.single] : readyImages;
   const lightboxDialog =
-    lightbox !== null && readyImages.length > 0 ? <ExpandedImageDialog images={readyImages} index={Math.min(lightbox.index, readyImages.length - 1)} onClose={() => setLightbox(null)} origin={lightbox.origin} /> : null;
+    lightbox !== null && lightboxImages.length > 0 ? (
+      <ExpandedImageDialog images={lightboxImages} index={Math.min(lightbox.index, lightboxImages.length - 1)} onClose={() => setLightbox(null)} origin={lightbox.origin} />
+    ) : null;
   const quoteCard = props.quote ? (
     <div className={props.phone ? "px-1" : "pb-2"}>
       <QuoteCard author={props.quote.author ? `Quoting ${props.quote.author}` : "Quoting"} onRemove={props.onQuoteRemove} text={props.quote.text} variant="composer" />
@@ -843,7 +992,7 @@ export const Composer = memo(forwardRef<
   ) : null;
   const thumbnails =
     images.length > 0 || docs.length > 0 || imageError ? (
-      <div className={cn("flex flex-wrap items-center gap-2", props.phone ? "px-1 pb-2" : "pb-2")} data-testid="composer-attachments">
+      <div className={cn("relative flex flex-wrap items-center gap-2", props.phone ? "px-1 pb-2" : "pb-2")} data-testid="composer-attachments">
         {images.map((image) => {
           const name = image.status === "ready" ? image.name : image.source.name;
           return (
@@ -876,7 +1025,7 @@ export const Composer = memo(forwardRef<
                 className={REMOVE_BADGE}
                 onClick={(event) => {
                   const tile = event.currentTarget.closest("[data-testid=composer-image]");
-                  exitThen(tile, () => setImages((current) => current.filter((item) => item.id !== image.id)));
+                  leaveTile(tile, () => setImages((current) => current.filter((item) => item.id !== image.id)));
                 }}
                 type="button"
               >
@@ -886,7 +1035,14 @@ export const Composer = memo(forwardRef<
           );
         })}
         {docs.map((doc) => (
-          <PendingFileTile busy={docBusy(doc, uploading !== null)} doc={doc} key={doc.id} locked={uploading !== null} onRemove={(element) => removeDoc(doc, element)} />
+          <PendingFileTile
+            busy={docBusy(doc, uploading !== null)}
+            doc={doc}
+            key={doc.id}
+            locked={uploading !== null}
+            onRemove={(element) => removeDoc(doc, element)}
+            onView={(image, origin) => setLightbox({ index: 0, origin, single: image })}
+          />
         ))}
         {uploading !== null ? (
           <span className="text-xs text-muted-foreground" data-testid="composer-uploading">
@@ -919,6 +1075,7 @@ export const Composer = memo(forwardRef<
       readOnly={dictating}
       aria-busy={dictating || undefined}
       onChange={(event) => {
+        if (dictationError !== null) dictation.cancel();
         setText(event.currentTarget.value);
         setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length);
       }}
@@ -951,19 +1108,33 @@ export const Composer = memo(forwardRef<
         triggerKind={trigger.kind}
       />
     ) : null;
+  /**
+   * The surface, with what floats on its top edge: the `/` and `@` menu (out of the flow, so
+   * opening it never changes the composer's height and the chat above never moves; over a docked
+   * card, which it covers while open) and the drop ring while a file is dragged over the chat (the
+   * accent, 2px, faded on --duration-color).
+   */
+  const withEdge = (surface: ReactNode, radius: string) => (
+    <div className="relative">
+      {commandMenu ? <div className="absolute inset-x-0 bottom-full z-20">{commandMenu}</div> : null}
+      {surface}
+      <span
+        aria-hidden="true"
+        className={cn("pointer-events-none absolute inset-0 z-20 ring-2 ring-(--user-accent) transition-opacity duration-(--duration-color) ease-out", radius, dragging ? "opacity-100" : "opacity-0")}
+        data-testid={dragging ? "composer-drop" : undefined}
+      />
+    </div>
+  );
 
   // T3's round stop and send buttons (bot-ui ComposerPrimaryActions, adapted copies), with T3's
   // 44px hit area under a finger (its ui/button's pointer-coarse ::after).
   // `relative` (T3's ui/button has it): without it the ::after sits on the composer and widened the
   // page at 390 while Stop showed (QA MVP P2: 537 px).
   const COARSE_HIT = "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11";
-  const stopButton = (
+  // Only the copy on show carries the test id (the others wait, inert, in their slots).
+  const renderStop = (shown: boolean, size?: string) => (
     <Tooltip>
-      <TooltipTrigger render={<ComposerStopButton aria-label="Stop" className={cn("press", COARSE_HIT)} data-testid="composer-stop" onClick={props.onStop} />}>
-        {/* When a run starts the square sharpens in (the blur bridges arrow → square); Send comes
-            back instantly. Not on first render: the chat view sets data-chat-ready once loaded. */}
-        <StopGlyph className="transition-[opacity,scale,filter] duration-(--duration-reveal) ease-out in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:scale-90 in-data-[chat-ready]:motion-safe:starting:blur-[2px]" />
-      </TooltipTrigger>
+      <TooltipTrigger render={<ComposerStopButton aria-label="Stop" className={cn("press", COARSE_HIT, size)} data-testid={shown ? "composer-stop" : undefined} onClick={props.onStop} />} />
       <TooltipPopup>
         Stop <Kbd>{mod}.</Kbd>
       </TooltipPopup>
@@ -971,30 +1142,23 @@ export const Composer = memo(forwardRef<
   );
 
   const hasDraft = text.trim().length > 0 || held;
-  // A swap you can see, and only that (Emil: the state change is the purpose): scale .9 → 1 and a
-  // fade as the button mounts; typing on never moves it again. Reduced motion: the fade.
-  const SWAP_IN = "transition-[opacity,scale] duration-(--duration-reveal) ease-out starting:opacity-0 motion-safe:starting:scale-90";
-  const voiceButton = props.voiceChat ? (
-    <button
-      aria-label={props.voiceChat.label ?? `Talk with ${props.botName}`}
-      className={cn("grid size-[30px] shrink-0 place-items-center rounded-full bg-(--bot) text-white disabled:opacity-50 [&_svg]:size-4", COARSE_HIT, SWAP_IN, "press")}
-      data-testid="composer-voice"
-      disabled={props.disabled}
-      onClick={props.voiceChat.onStart}
-      title={props.voiceChat.label ?? `Talk with ${props.botName}`}
-      type="button"
-    >
-      <AudioLinesIcon aria-hidden="true" />
-    </button>
-  ) : null;
-  const sendButton = (
+  const renderSend = (shown: boolean) => (
     <ComposerSendButton
       aria-label={sendLabel}
-      busy={sending || preparing}
-      // A press you can feel (Emil): a pointer press sinks it a little; keys send without it.
-      className={cn(COARSE_HIT, SWAP_IN, "active:scale-(--motion-press)", pill && "size-[30px] bg-primary text-primary-foreground hover:bg-primary/90 sm:size-[30px] enabled:shadow-none")}
+      // A spinner only while it waits on files (a photo being fitted, uploads); a text send keeps its
+      // arrow until it turns into Stop (a spinner for a few frames reads as a flash).
+      busy={shown && (preparing || (sending && held))}
+      // A press you can feel (Emil): a pointer press sinks it over --duration-press; no hover growth
+      // (it fought the press: 1.05 → 0.97), and no `transition: all` (P9).
+      className={cn(
+        COARSE_HIT,
+        "transition-[scale,background-color,color,box-shadow] duration-(--duration-press) hover:scale-100 active:scale-(--motion-press)",
+        pill && "size-7 bg-primary text-primary-foreground hover:bg-primary/90 sm:size-7 enabled:shadow-none",
+        // On its way: disabled (no second send) but in its own colours, so it doesn't grey out for the few frames before Stop.
+        (sending || startingRun) && (pill ? "disabled:bg-primary disabled:text-primary-foreground" : "disabled:bg-message-action disabled:text-message-action-foreground"),
+      )}
       data-dispatch={redirecting ? "redirect" : dispatch}
-      data-testid="composer-send"
+      data-testid={shown ? "composer-send" : undefined}
       disabled={!canSend}
       mode={redirecting ? "steer" : dispatch === "start" ? "send" : dispatch}
       onClick={() => void send(false)}
@@ -1048,30 +1212,54 @@ export const Composer = memo(forwardRef<
             </MenuPopup>
           </Menu>
   ) : null;
-  // The mic beside Send, only where this browser can listen (no SpeechRecognition: none at all).
-  const micButton =
-    dictation.supported && dictation.presentation.trailingAction === "mic" ? (
-      <DictateMic disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} size={props.phone || (!modelChip && props.runtimeLocked) ? "md" : "sm"} />
-    ) : null;
+
+  // The mic, only where this browser can listen (no SpeechRecognition: none at all).
+  const canDictate = dictation.supported && dictation.presentation.trailingAction === "mic";
+  // A send in flight keeps Send in its slot (the field is already empty) until the run starts, so it
+  // turns straight into Stop instead of passing through the dictate circle.
+  const slots = composerSlots({ running: working, draft: hasDraft || sending || startingRun, canDictate });
+  // The slots start afresh each time the composer comes alive (the chat has loaded, or it is back
+  // online): what it opens on just appears, and only a change you see happen crossfades (MOTION-REVIEW-2 N11).
+  const life = props.disabled ? "waiting" : "live";
+  // Grok's pill: every control 28px (its composer is 46px tall with 28px buttons); T3's box keeps its 32px.
+  const cell = pill ? "size-7 sm:size-7" : "size-8";
+  const renderMic = (shown: boolean, variant: "ghost" | "accent") => (
+    <DictateMic className={cell} disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} testId={shown ? undefined : false} variant={variant} />
+  );
   const sendControls = (
     <span className="flex items-center gap-1">
       {props.running && text.trim() && !props.placeholder && !props.phone ? (
         <span className="me-1 hidden text-2xs text-faint lg:inline">
-          ↵ {sendLabel.toLowerCase()} · {mod}↵ {dispatchLabel(alternate).toLowerCase()}
+          ↵ {sendLabel.toLowerCase()}
+          {alternateLabel ? ` · ${mod}↵ ${alternateLabel.toLowerCase()}` : null}
         </span>
       ) : null}
       {props.beforeSend}
-      {micButton}
-      {showStop ? stopButton : null}
-      {/* Grok's composer: no send arrow until there is something to send; empty, the Bot's voice
-          button stands in its place (when there is one). Each pops in once as they swap. */}
-      {hasDraft ? sendButton : !showStop && props.voiceChat ? voiceButton : null}
+      {canDictate || slots.lead !== null ? (
+        <Slot
+          className={cell}
+          items={[...(canDictate ? [["mic", (shown: boolean) => renderMic(shown, "ghost")] as const] : []), ["stop", (shown: boolean) => renderStop(shown, cell)] as const]}
+          key={`lead:${life}`}
+          shown={slots.lead}
+        />
+      ) : null}
+      <Slot
+        className={cell}
+        items={[
+          ["send", renderSend] as const,
+          ["stop", (shown: boolean) => renderStop(shown, cell)] as const,
+          ...(canDictate ? [["dictate", (shown: boolean) => renderMic(shown, "accent")] as const] : []),
+        ]}
+        key={`primary:${life}`}
+        shown={slots.primary}
+      />
     </span>
   );
+
   // While it listens: Cancel · status · (Stop, while the Bot works) · Done, in place of the controls.
   const dictateToolbar = toolbar ? (
     <DictateToolbar
-      extra={showStop ? stopButton : null}
+      extra={showStop ? renderStop(true) : null}
       leaving={toolbar.leaving}
       onCancel={dictation.cancel}
       onConfirm={() => void dictation.stop()}
@@ -1079,8 +1267,12 @@ export const Composer = memo(forwardRef<
       presentation={toolbar.presentation}
     />
   ) : null;
-  const dictateError =
-    dictation.presentation.statusKind === "error" && dictation.presentation.statusLabel ? <DictateError message={dictation.presentation.statusLabel} onDismiss={dictation.cancel} /> : null;
+  const dictateBar =
+    dictationError !== null ? (
+      <DictateError message={dictationError} onDismiss={dictation.cancel} retry={<DictateMic disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} testId={false} variant="accent" />} />
+    ) : (
+      dictateToolbar
+    );
   const consentSheet = dictation.supported ? <ConsentSheet kind={dictation.consent?.kind ?? null} onAllow={dictation.allowConsent} onNotNow={dictation.declineConsent} phone={props.phone} /> : null;
   const startMention = () => {
     const next = text === "" || /\s$/u.test(text) ? `${text}@` : `${text} @`;
@@ -1114,47 +1306,59 @@ export const Composer = memo(forwardRef<
   // "+" at the start and send at the end (Grok's pill); it opens into T3's box when the text wraps
   // or a quote or a file rides along (calm-ui §1.6).
   if (pill) {
+    // While it listens (not yet leaving) or shows its error, the "+" and the slots step aside for the
+    // bar; a ⌘D start or stop is instant (`data-pointer-motion`: keyboard changes never animate).
+    const quiet = (node: ReactNode) => (
+      <span className={cn("mb-0.5 flex shrink-0 items-end transition-opacity duration-(--duration-swap) ease-out", barUp && "pointer-events-none opacity-0")} data-pointer-motion="" inert={barUp || undefined}>
+        {node}
+      </span>
+    );
     return (
       <div className="flex flex-col gap-2" data-dragging={dragging || undefined} ref={rootRef}>
         {props.above}
         <div className={DOCK_FRAME}>
           {props.dock}
-          {commandMenu}
-          <ComposerSurface.Shell className={PILL_SHELL}>
-            <ComposerSurface.Host className={PILL_HOST}>
-              <ComposerSurface.Main className="rounded-[24px]">
-                <div className="relative min-h-11 px-1.5 py-[7px]" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" onClick={focusField}>
-                  {dictateError}
-                  {redirectHint}
-                  {quoteCard !== null || thumbnails !== null ? (
-                    <div className="px-2 pt-1 pb-2">
-                      {quoteCard}
-                      {thumbnails}
+          {withEdge(
+            <ComposerSurface.Shell className={PILL_SHELL}>
+              <ComposerSurface.Host className={PILL_HOST}>
+                <ComposerSurface.Main className={`rounded-[24px] ${NO_DARK_EDGE}`}>
+                  <div className="relative min-h-11 px-1.5 py-[7px]" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" onClick={focusField}>
+                    {redirectHint}
+                    {quoteCard !== null || thumbnails !== null ? (
+                      <div className="px-2 pt-1 pb-2">
+                        {quoteCard}
+                        {thumbnails}
+                      </div>
+                    ) : null}
+                    {/* The field keeps its place in the tree in every layout (its caret and focus survive).
+                        The bar lies over the field's own row, on the surface, so the composer and the
+                        chat above it stay put; a draft waits under it and shows again as it fades. */}
+                    <div className="relative flex items-end gap-1.5" onClick={focusField}>
+                      {quiet(
+                        canAttach ? (
+                          <IconButton className={cn("size-7 rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
+                            <PlusIcon />
+                          </IconButton>
+                        ) : props.mentions ? (
+                          // A room takes no files: its "+" (the 1:1's place) starts an @mention, which opens the member list.
+                          <IconButton className={cn("size-7 rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-mention" label="Mention a Bot" onClick={startMention}>
+                            <PlusIcon />
+                          </IconButton>
+                        ) : (
+                          <span aria-hidden="true" className="w-1.5" />
+                        ),
+                      )}
+                      <div className="min-w-0 flex-1 py-1">{textarea}</div>
+                      {quiet(sendControls)}
+                      {dictateBar !== null ? <div className="absolute inset-x-0 bottom-0 flex h-8 items-center ps-0.5 *:flex-1 *:rounded-full *:bg-(--chat-composer-glass-surface)">{dictateBar}</div> : null}
                     </div>
-                  ) : null}
-                  {/* While it listens, T3 mobile's layout: the draft over the dictation toolbar. The field
-                      keeps its place in the tree (its caret and focus survive). */}
-                  <div className={dictateToolbar ? "grid gap-1" : "flex items-end gap-1.5"} onClick={focusField}>
-                    {dictateToolbar ? null : canAttach ? (
-                      <IconButton className={cn("size-[30px] rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
-                        <PlusIcon />
-                      </IconButton>
-                    ) : props.mentions ? (
-                      // A room takes no files: its "+" (the 1:1's place) starts an @mention, which opens the member list.
-                      <IconButton className={cn("size-[30px] rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-mention" label="Mention a Bot" onClick={startMention}>
-                        <PlusIcon />
-                      </IconButton>
-                    ) : (
-                      <span aria-hidden="true" className="w-1.5" />
-                    )}
-                    <div className={cn("min-w-0 py-1", dictateToolbar ? "px-2.5" : "flex-1")}>{textarea}</div>
-                    {dictateToolbar ?? sendControls}
+                    {fileInput}
                   </div>
-                  {fileInput}
-                </div>
-              </ComposerSurface.Main>
-            </ComposerSurface.Host>
-          </ComposerSurface.Shell>
+                </ComposerSurface.Main>
+              </ComposerSurface.Host>
+            </ComposerSurface.Shell>,
+            "rounded-[24px]",
+          )}
         </div>
         {footerLine}
         {consentSheet}
@@ -1169,10 +1373,10 @@ export const Composer = memo(forwardRef<
       {props.above}
       <div className={DOCK_FRAME}>
       {props.dock}
-      {commandMenu}
+      {withEdge(
       <ComposerSurface.Shell>
-      <ComposerSurface.Host>
-      <ComposerSurface.Main>
+      <ComposerSurface.Host className={NO_DARK_EDGE}>
+      <ComposerSurface.Main className={NO_DARK_EDGE}>
       <div
         className="relative pt-3.5 pe-3 pb-2.5 ps-4.5"
         data-dictation={dictation.state.phase}
@@ -1182,11 +1386,10 @@ export const Composer = memo(forwardRef<
           if (event.target === event.currentTarget) field.current?.focus();
         }}
       >
-        {dictateError}
         {quoteCard}
         {thumbnails}
         {textarea}
-        {dictateToolbar ? <div className="-ms-2 mt-2">{dictateToolbar}</div> : (
+        {dictateBar ? <div className="-ms-2 mt-2">{dictateBar}</div> : (
         <div className="-ms-2 mt-2 flex items-center gap-1">
           {canAttach ? (
             <IconButton data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
@@ -1230,7 +1433,9 @@ export const Composer = memo(forwardRef<
       </div>
       </ComposerSurface.Main>
       </ComposerSurface.Host>
-      </ComposerSurface.Shell>
+      </ComposerSurface.Shell>,
+      "rounded-2xl",
+      )}
       </div>
       {footerLine}
       {consentSheet}

@@ -16,7 +16,7 @@
   newest side chats, **New chat** and **All chats…**.
 - The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel: what needs you, the
   Bot's screen ("Computer is off" until you turn it on), and its routines. Its gear opens **{Name} settings**:
-  Profile, Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage.
+  Profile, Permissions, Apps, Computer, Routines and Notifications.
 - The panel's last line says how the Bot acts: "Asks first", or in words what lets it act without
   asking (a saved rule, **Allow edits this session**, a paused app) until you revoke it. Tap it to
   see what.
@@ -60,7 +60,7 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
   a tap first, and **View full request** shows everything the call would send.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps). Every command shows in the work log ("Worked for 12s ›").
-- **Saved rules:** see and revoke them in **Settings › Permissions**, or in the Bot's settings › Rules.
+- **Saved rules:** see and revoke them in **Settings › Permissions**, or in the Bot's settings › Permissions.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats

@@ -195,7 +195,7 @@ export function HandoffRow(props: { readonly row: Extract<BotFeedRow, { kind: "h
     context.handoffs.status === "broken"
       ? `OpenBots can't read its handoff records (${context.handoffs.problem ?? "unknown"}), so nothing is sent.`
       : context.handoffs.status === "off" || context.handoffs.status === "error"
-        ? "Pair with the launcher to see and send handoffs."
+        ? "Connect this browser again to see and send handoffs."
         : done && context.handoffs.status === "ready"
           ? "OpenBots didn't pick this one up (it came before handoffs were on, while OpenBots was stopped, or after this Bot's handoffs for today); nothing was sent."
           : WAITING;

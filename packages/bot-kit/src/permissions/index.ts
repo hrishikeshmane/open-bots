@@ -128,22 +128,30 @@ export function levelOf(view: PermissionsView, slug: string): PermissionLevel {
   return Object.hasOwn(view.bots, slug) ? view.bots[slug]! : view.defaultLevel;
 }
 
-/** The words for each level (Settings › Permissions, the chat's safety line). */
-export const PERMISSION_LEVEL_COPY: Readonly<Record<PermissionLevel, { readonly title: string; readonly summary: string; readonly line: string }>> = {
+/**
+ * A card a level answered reads like a rule's use, with this id prefix (`level:important`: the
+ * launcher's `GET …/rules/uses`): the feed says "Allowed by its permissions", and there is no rule to
+ * suspend or revoke.
+ */
+export const LEVEL_RULE_PREFIX = "level:";
+export const isLevelRuleId = (ruleId: string | null | undefined): boolean => typeof ruleId === "string" && ruleId.startsWith(LEVEL_RULE_PREFIX);
+
+/**
+ * The words for each level: `line` is its one name wherever a person reads it (Settings ›
+ * Permissions, the Bot panel, the chat's safety line), `summary` what runs and what asks.
+ */
+export const PERMISSION_LEVEL_COPY: Readonly<Record<PermissionLevel, { readonly line: string; readonly summary: string }>> = {
   ask: {
-    title: "Ask every time",
+    line: "Asks every time",
     summary: "Reads run. Everything else asks first.",
-    line: "Asks before it acts",
   },
   important: {
-    title: "Ask for important things",
-    summary: "Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask.",
     line: "Asks for important things",
+    summary: "Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask.",
   },
   everything: {
-    title: "Allow everything",
+    line: "Acts without asking",
     summary: "Runs without asking, except payments, edits outside its folder and commands outside the sandbox. It still can't read your own passwords and keys.",
-    line: "Allowed to act without asking",
   },
 };
 

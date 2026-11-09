@@ -6,20 +6,19 @@ import { useSyncExternalStore } from "react";
  *   tablet  768-979px  rail | main, the Bot panel as T3's RightPanelSheet over the chat
  *   phone   < 768px    stacked screens (home = roster), the Bot panel as a bottom sheet
  * The panel's breakpoint is T3's (rightPanelLayout.ts, "(max-width: 980px)" for its sheet).
- * Within desktop the sidebar is open from 1100px, the Bot panel open or not: opening the panel
- * narrows the chat, never folds the sidebar (Grok; docs/design/grok-visual-gap.md §1). Below
- * 1100px it is the rail (64px of avatars). ⌘B switches open ↔ rail at any width from 768px. A
- * user's widths (a drag on a pane's edge) move the threshold with them: the chat keeps 808px beside
- * the sidebar alone and 528px beside the sidebar and the panel (`sidebarRoomMinWidth`,
- * `sidebarBesidePanelMinWidth`, both 1100px at the default widths).
+ * The sidebar stays open while the chat beside it keeps 424px (Grok's `--sand-chat-min-width`: a
+ * 961px window still has its full sidebar), the Bot panel open or not: opening the panel narrows
+ * the chat, never folds the sidebar until the chat would drop under that (Grok;
+ * docs/design/grok-visual-gap.md §1). Below it the sidebar is the rail (64px of avatars). ⌘B
+ * switches open ↔ rail at any width from 768px. A user's widths (a drag on a pane's edge) move the
+ * threshold with them (`sidebarRoomMinWidth` 716px, `sidebarBesidePanelMinWidth` 1034px at the
+ * default widths; GROK-PARITY #1).
  */
 export type LayoutMode = "desktop" | "tablet" | "phone";
 
 /** From here the Bot panel is an inline column (T3's sheet below it). */
 export const DESKTOP_MIN_WIDTH = 980;
 export const TABLET_MIN_WIDTH = 768;
-/** From here the sidebar is open by default, beside the open panel too (at the default widths); below it, the rail. */
-export const SIDEBAR_ROOM_MIN_WIDTH = 1100;
 
 export function layoutModeForWidth(width: number): LayoutMode {
   if (width >= DESKTOP_MIN_WIDTH) return "desktop";
@@ -27,15 +26,35 @@ export function layoutModeForWidth(width: number): LayoutMode {
   return "phone";
 }
 
+/**
+ * The window's width, read once per resize, never during a render: React reads a store's snapshot
+ * on every render of the shell, and window.innerWidth there can force a layout.
+ */
+let windowWidth: number | null = null;
+const resized = new Set<() => void>();
+function readWindowWidth(): number {
+  if (windowWidth === null) {
+    windowWidth = window.innerWidth;
+    window.addEventListener("resize", () => {
+      windowWidth = window.innerWidth;
+      for (const listener of resized) listener();
+    });
+  }
+  return windowWidth;
+}
+
 function subscribe(listener: () => void) {
-  window.addEventListener("resize", listener);
-  return () => window.removeEventListener("resize", listener);
+  readWindowWidth();
+  resized.add(listener);
+  return () => {
+    resized.delete(listener);
+  };
 }
 
 export function useLayoutMode(): LayoutMode {
   return useSyncExternalStore(
     subscribe,
-    () => layoutModeForWidth(window.innerWidth),
+    () => layoutModeForWidth(readWindowWidth()),
     () => "desktop" as const,
   );
 }
@@ -44,7 +63,7 @@ export function useLayoutMode(): LayoutMode {
 export function useWindowAtLeast(minWidth: number): boolean {
   return useSyncExternalStore(
     subscribe,
-    () => window.innerWidth >= minWidth,
+    () => readWindowWidth() >= minWidth,
     () => true,
   );
 }
@@ -58,15 +77,16 @@ export type Pane = "roster" | "details";
 
 export const PANE_WIDTHS: Readonly<Record<Pane, { readonly fallback: number; readonly min: number; readonly max: number; readonly storageKey: string }>> = {
   roster: { fallback: 292, min: 220, max: 420, storageKey: "openbots:roster-width" },
-  details: { fallback: 280, min: 260, max: 520, storageKey: "openbots:details-width" },
+  // Grok's panel is 318px (GROK-PARITY #6).
+  details: { fallback: 318, min: 260, max: 520, storageKey: "openbots:details-width" },
 };
 export const RAIL_WIDTH = 64;
 /** A sidebar dragged narrower than this lands on the rail (and dragged out of the rail past it, opens). */
 export const RAIL_SNAP_WIDTH = 160;
-/** The chat's room beside the open sidebar: 1100px less the default sidebar (808px). */
-export const MAIN_ROOM_WIDTH = SIDEBAR_ROOM_MIN_WIDTH - PANE_WIDTHS.roster.fallback;
-/** …beside the open sidebar and the open panel: 1100px less both defaults (528px). */
-export const MAIN_BESIDE_PANEL_WIDTH = MAIN_ROOM_WIDTH - PANE_WIDTHS.details.fallback;
+/** The chat's least width beside the open sidebar, the panel open or not: under it, the rail. */
+export const MAIN_ROOM_WIDTH = 424;
+/** From here the sidebar is open by default (at the default width, 716px); below it, the rail. */
+export const SIDEBAR_ROOM_MIN_WIDTH = PANE_WIDTHS.roster.fallback + MAIN_ROOM_WIDTH;
 /** The chat's least width beside the rail and the panel: 980px less the rail and the default panel. */
 export const MAIN_MIN_WIDTH = DESKTOP_MIN_WIDTH - RAIL_WIDTH - PANE_WIDTHS.details.fallback;
 
@@ -89,27 +109,27 @@ export function parseStoredWidth(pane: Pane, raw: string | null): number | null 
   return Number.isFinite(value) ? clampPaneWidth(pane, value) : null;
 }
 
-/** The open sidebar has room beside the chat from here (1100px at the default width). */
+/** The open sidebar has room beside the chat from here (716px at the default width). */
 export const sidebarRoomMinWidth = (widths: PaneWidths): number => paneWidth(widths, "roster") + MAIN_ROOM_WIDTH;
 
-/** …and beside the open panel too (also 1100px at the default widths; a wider panel raises it). */
-export const sidebarBesidePanelMinWidth = (widths: PaneWidths): number => paneWidth(widths, "roster") + paneWidth(widths, "details") + MAIN_BESIDE_PANEL_WIDTH;
+/** …and beside the open panel too (1034px at the default widths; a wider panel raises it). */
+export const sidebarBesidePanelMinWidth = (widths: PaneWidths): number => paneWidth(widths, "roster") + paneWidth(widths, "details") + MAIN_ROOM_WIDTH;
 
 /**
  * How wide a drag may make a pane in this window: never so wide that the width table would fold an
- * open sidebar (the chat keeps MAIN_ROOM_WIDTH beside the sidebar alone, MAIN_BESIDE_PANEL_WIDTH
- * beside the sidebar and the panel; MAIN_MIN_WIDTH beside the rail). Never below the pane's minimum.
+ * open sidebar (the chat keeps MAIN_ROOM_WIDTH beside the sidebar, the panel open or not;
+ * MAIN_MIN_WIDTH beside the rail). Never below the pane's minimum.
  */
 export function paneMaxWidth(pane: Pane, input: { readonly viewport: number; readonly widths: PaneWidths; readonly form: SidebarForm; readonly panelColumn: boolean }): number {
   const { viewport, widths, panelColumn } = input;
-  const chat = panelColumn ? MAIN_BESIDE_PANEL_WIDTH : MAIN_ROOM_WIDTH;
+  const chat = MAIN_ROOM_WIDTH;
   const details = panelColumn ? paneWidth(widths, "details") : 0;
   let room: number;
   if (pane === "roster") {
     // The sidebar ends open: keep its room if an open sidebar can have any here.
     room = viewport - details - chat >= PANE_WIDTHS.roster.min ? viewport - details - chat : viewport - details - MAIN_MIN_WIDTH;
   } else if (input.form === "open" && viewport >= sidebarBesidePanelMinWidth(widths)) {
-    room = viewport - paneWidth(widths, "roster") - MAIN_BESIDE_PANEL_WIDTH;
+    room = viewport - paneWidth(widths, "roster") - MAIN_ROOM_WIDTH;
   } else {
     room = viewport - (input.form === "open" ? paneWidth(widths, "roster") : RAIL_WIDTH) - MAIN_MIN_WIDTH;
   }
@@ -137,8 +157,8 @@ export function keyboardPaneWidth(key: string, input: { readonly width: number; 
 export type SidebarForm = "open" | "rail" | "home";
 
 /**
- * A ⌘B that applies only while the room it was pressed in lasts: below 1180px, or at 1180 and up
- * while the panel is open. `room` is the `sidebarRoomKey` it was pressed under.
+ * A ⌘B that applies only while the room it was pressed in lasts: where the open sidebar has no
+ * room (the rail's widths). `room` is the `sidebarRoomKey` it was pressed under.
  */
 export interface SidebarOverride {
   readonly form: "open" | "rail";
@@ -154,17 +174,17 @@ const hasRoom = (input: { readonly room: boolean; readonly panelColumn: boolean;
   input.room && (!input.panelColumn || input.roomBesidePanel === true);
 
 /**
- * The width table: open where there's room (>= 1180px; >= 1460px while the panel column is open), unless
+ * The width table: open where there's room (>= 716px; >= 1034px while the panel column is open), unless
  * the stored preference ("openbots:sidebar-open", "open when there's room") says rail; the rail
  * everywhere else on desktop and tablet; the home screen on phones. A ⌘B made in this room wins.
  */
 export function sidebarForm(input: {
   readonly mode: LayoutMode;
-  /** The window is >= 1180px. */
+  /** The window is >= `sidebarRoomMinWidth` (716px at the default widths). */
   readonly room: boolean;
   /** The Bot panel shows as a column (the panel-open signal). */
   readonly panelColumn: boolean;
-  /** The window is >= 1460px: the open sidebar fits beside the open panel. */
+  /** The window is >= `sidebarBesidePanelMinWidth` (1034px): the open sidebar fits beside the open panel. */
   readonly roomBesidePanel?: boolean;
   /** The stored preference: open when there's room. */
   readonly preference: boolean;

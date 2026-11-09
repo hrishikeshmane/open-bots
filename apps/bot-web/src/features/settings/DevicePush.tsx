@@ -12,15 +12,14 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { useServiceWorkerState } from "../../lib/pwa";
 import { deviceSupport, disableDevicePush, enableDevicePush, removeDevice, testDevicePush, thisDevice, useDeviceEntry, type DeviceSupport } from "../../lib/webpush";
-import { PHONE_TAP } from "../connection/ui";
-import { Row, SwitchRow } from "./rows";
+import { NEEDS_UPDATE, PILL, Row, SECONDARY, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 
 const SUPPORT_TEXT: Readonly<Record<Exclude<DeviceSupport, "ok">, string>> = {
   unsupported: "This browser can't get pushes. Use ntfy below.",
   "ios-install": "On iPhone and iPad, pushes reach an app added to the Home Screen only, and that needs phone access, which comes later. Use ntfy below for now.",
   insecure: "Pushes need a secure address: https, or this computer's own 127.0.0.1.",
-  "worker-off": "This launcher serves the app without its offline service worker (started with --no-service-worker), and pushes to this device need it.",
+  "worker-off": "OpenBots on your computer serves the app without its offline service worker (started with --no-service-worker), and pushes to this device need it.",
   dev: "A development build: the offline service worker, and with it pushes to this device, runs only in the built app.",
   denied: "Blocked by the browser: allow notifications for this site in its site settings, then turn this on.",
 };
@@ -36,7 +35,7 @@ const ago = (iso: string | null, now: number) => {
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+  return hours < 24 ? `${hours} hr ago` : `${Math.round(hours / 24)} ${Math.round(hours / 24) === 1 ? "day" : "days"} ago`;
 };
 
 function deviceLine(device: WebPushSubscriptionView, now: number): string {
@@ -59,7 +58,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
   }, []);
   const webPush = props.info.webPush;
   if (webPush === undefined) {
-    return <Row description="This launcher is older than pushes to a browser: restart it from a current checkout." testId="device-push-old" title="Push to this device" />;
+    return <Row description={NEEDS_UPDATE} testId="device-push-old" title="Push to this device" />;
   }
   const support = worker === "starting" ? "ok" : deviceSupport(worker);
   const mine = thisDevice(props.info);
@@ -115,7 +114,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
           </div>
           <div className="flex gap-2 max-md:w-full max-md:justify-end">
             <Button
-              className={PHONE_TAP}
+              className={PILL}
               data-testid="device-reply-yes"
               onClick={() => {
                 props.save({ events: { replyReady: true } });
@@ -125,7 +124,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
             >
               Yes
             </Button>
-            <Button className={PHONE_TAP} data-testid="device-reply-no" onClick={() => setOfferReply(false)} size="xs" variant="ghost">
+            <Button className={SECONDARY} data-testid="device-reply-no" onClick={() => setOfferReply(false)} size="xs" variant="ghost">
               Not now
             </Button>
           </div>
@@ -134,7 +133,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
       {on ? (
         <Row
           control={
-            <Button className={PHONE_TAP} data-testid="device-test" disabled={busy === "test"} onClick={() => void test()} size="xs" variant="outline">
+            <Button className={SECONDARY} data-testid="device-test" disabled={busy === "test"} onClick={() => void test()} size="xs" variant="ghost">
               <SendIcon />
               Send a test
             </Button>
@@ -163,7 +162,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
                   {device.endpointHost} · {deviceLine(device, now)}
                 </p>
               </div>
-              <Button className={PHONE_TAP} data-testid="device-remove" disabled={busy === device.id} onClick={() => void remove(device.id)} size="xs" variant="ghost">
+              <Button className={SECONDARY} data-testid="device-remove" disabled={busy === device.id} onClick={() => void remove(device.id)} size="xs" variant="ghost">
                 Remove
               </Button>
             </div>

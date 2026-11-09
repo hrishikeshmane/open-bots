@@ -7,21 +7,24 @@
  *
  * Ours: Grok's question bubble (docs/design/grok-visual-gap.md §5): the header a muted eyebrow, the
  * question the title, each option led by its lettered key (A, B, C…: digits are the composer's),
- * free text in the card (the composer stays the chat's, for "no, do X instead").
+ * flush with the card's edge as Grok's are; free text in the card (the composer stays the chat's,
+ * for "no, do X instead"). Progress is a "2/3" count.
  *
- * Motion (theme.css tokens): a step slides 12px in the direction you went, fading in through a 2px
- * blur that hides the swap (--duration-enter, --ease-out); the card's height follows its question
- * over the same time; both only once you move between steps (a card that opens just appears).
+ * Motion (theme.css tokens), only when you move between steps or fold the card (a card that opens
+ * just appears): a step you reach by pointer slides 12px in the direction you went as it fades in
+ * (--duration-enter, --ease-out; from the keyboard it is just there), and the card takes its new
+ * height at once while its frame and header glide there from the old top edge, on the chat's own
+ * glide timing (transforms only: the composer and the chat move once, never a layout per frame).
  * Reduced motion: the fade only.
  */
 import type { ChatAnswers } from "@open-bots/t3-adapter/types";
 import { buildAnswers, dockPositionLabel, isQuestionAnswered } from "@open-bots/bot-kit/chat";
-import { ChevronLeftIcon, MessageCircleQuestionIcon, XIcon } from "lucide-react";
-import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ChevronLeftIcon, XIcon } from "lucide-react";
+import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/collapsible";
 import { cn } from "../lib/utils";
-import { CardError, QuestionFields, useQuestionForm, type CardCommand, type QuestionRow } from "./Cards";
+import { CardError, QuestionFields, useLater, useQuestionForm, type CardCommand, type QuestionRow } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 
@@ -29,39 +32,68 @@ import { ComposerBanner } from "./ComposerBanner";
 const ADVANCE_MS = 180;
 
 /**
- * The wrapper's height follows its content (a ResizeObserver), so a step with fewer options
- * shrinks smoothly instead of jumping. The first measure sets it without a transition.
+ * The card's own moves once the person moved (`enabled`: through its steps, or folding it): the
+ * card already has its new height (one layout, so the composer and the chat move once), and is
+ * drawn from its old top edge gliding there: its frame (the banner's `::before`) scales from its
+ * bottom edge, the header row rides the top. Watched with a ResizeObserver, so it sees the height
+ * whichever commit makes it (Base UI shows or hides a folded panel in a commit of its own), in the
+ * frame the chat glides for it. Transforms only, on the chat's glide timing (--duration-enter,
+ * --ease-out: the transcript above moves on the same curve, so the gap between them holds,
+ * MOTION-REVIEW-2 N9); none under reduced motion. A move mid-glide starts from where the running
+ * one has got to.
  */
-function useFollowHeight<T extends HTMLElement>() {
-  const inner = useRef<T>(null);
-  const [height, setHeight] = useState<number | null>(null);
-  useLayoutEffect(() => {
-    const node = inner.current;
-    if (node === null) return;
-    const observer = new ResizeObserver(() => setHeight(node.offsetHeight));
-    observer.observe(node);
-    setHeight(node.offsetHeight);
-    return () => observer.disconnect();
+function useStepGlide(enabled: boolean) {
+  const card = useRef<HTMLElement>(null);
+  const header = useRef<HTMLDivElement>(null);
+  const live = useRef(enabled);
+  live.current = enabled;
+  useEffect(() => {
+    const frame = card.current?.closest<HTMLElement>("[data-slot=composer-banner]") ?? null;
+    if (frame === null || typeof ResizeObserver === "undefined" || typeof frame.animate !== "function") return;
+    let shown: number | null = null;
+    let running: ReadonlyArray<Animation> = [];
+    const observer = new ResizeObserver(() => {
+      const before = shown;
+      const height = frame.offsetHeight;
+      shown = height;
+      const row = header.current;
+      if (!live.current || before === null || row === null || Math.abs(height - before) < 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      // Where a running glide has got to: the frame's drawn height and the header's offset.
+      const moving = running.some((animation) => animation.playState === "running");
+      const drawn = moving ? before * matrixOf(getComputedStyle(frame, "::before").transform).m22 : before;
+      const offset = moving ? matrixOf(getComputedStyle(row).transform).m42 : 0;
+      for (const animation of running) animation.cancel();
+      const styles = getComputedStyle(document.documentElement);
+      const timing = { duration: readMs(styles.getPropertyValue("--duration-enter"), 200), easing: styles.getPropertyValue("--ease-out").trim() || "ease-out" };
+      running = [
+        frame.animate([{ transformOrigin: "bottom", transform: `scaleY(${drawn / height})` }, { transformOrigin: "bottom", transform: "none" }], { ...timing, pseudoElement: "::before" }),
+        row.animate([{ transform: `translateY(${height - before + offset}px)` }, { transform: "none" }], timing),
+      ];
+    });
+    observer.observe(frame);
+    return () => {
+      observer.disconnect();
+      for (const animation of running) animation.cancel();
+    };
   }, []);
-  return { inner, height };
+  return { card, header };
 }
 
-/** Progress for several questions: the current one a short pill, answered ones solid, the rest faint. */
-function StepDots(props: { readonly count: number; readonly current: number; readonly answered: ReadonlyArray<boolean> }) {
-  return (
-    <span aria-label={`Question ${props.current + 1} of ${props.count}`} className="flex items-center gap-1" data-testid="question-steps" role="img">
-      {Array.from({ length: props.count }, (_, index) => (
-        <span
-          aria-hidden
-          className={cn(
-            "h-1.5 rounded-full transition-[width,background-color] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-[background-color]",
-            index === props.current ? "w-4 bg-foreground/70" : props.answered[index] ? "w-1.5 bg-foreground/45" : "w-1.5 bg-foreground/15",
-          )}
-          key={index}
-        />
-      ))}
-    </span>
-  );
+function matrixOf(transform: string): DOMMatrixReadOnly {
+  return new DOMMatrixReadOnly(transform === "none" || transform === "" ? undefined : transform);
+}
+
+/** A CSS time token in ms (`200ms`, or `.2s` as the minified CSS spells it). */
+function readMs(value: string, fallback: number): number {
+  const text = value.trim();
+  const number = Number.parseFloat(text);
+  if (!Number.isFinite(number)) return fallback;
+  return text.endsWith("ms") ? number : text.endsWith("s") ? number * 1000 : fallback;
+}
+
+/** Progress for several questions, as a count ("2/3"): quieter than dots, and it never wraps. */
+function StepCount(props: { readonly count: number; readonly current: number }) {
+  return <span aria-label={`Question ${props.current + 1} of ${props.count}`} className="text-xs font-medium text-muted-foreground tabular-nums" data-testid="question-steps" role="img">{`${props.current + 1}/${props.count}`}</span>;
 }
 
 export const PendingUserInput = memo(function PendingUserInput(props: {
@@ -81,7 +113,11 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
   const form = useQuestionForm({ row: props.row, onAnswer: props.onAnswer, autoFocus: false, activeIndex: step });
   const { request, disabled, drafts, busy, run, titleId } = form;
   const [collapsed, setCollapsed] = useState(false);
-  const { inner, height } = useFollowHeight<HTMLDivElement>();
+  // Folding is the person's move too, so it glides even before they moved through the steps.
+  const [folded, setFolded] = useState(false);
+  const glide = useStepGlide(touched || folded);
+  // A quick answer never swaps its label (that moved Back by 31px for a frame, adversary F6).
+  const slow = useLater(busy === "answer", 600);
 
   const question = questions[Math.min(step, questions.length - 1)]!;
   const last = step >= questions.length - 1;
@@ -134,12 +170,15 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickKey]);
 
-  // Enter moves on (or sends on the last step), from an option or the text field.
+  // Enter moves on (or sends on the last step) from the text field or the card; on a focused
+  // option or button it presses that (picks the option, goes Back), as a click would.
   const onKeyDownCapture = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== "Enter" || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey || event.nativeEvent.isComposing) return;
     event.preventDefault();
     event.stopPropagation();
-    next();
+    const button = (event.target as HTMLElement).closest("button");
+    if (button === null) next();
+    else if (!button.disabled) button.click();
   };
 
   // A step a tap finishes needs no button; several choices, typed text or the last step's send do.
@@ -148,20 +187,31 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
   const several = questions.length > 1;
 
   return (
-    <section aria-labelledby={titleId} data-step={step} data-testid="question-card" ref={form.cardRef}>
-      <Collapsible onOpenChange={(open) => setCollapsed(!open)} open={!collapsed}>
-        <div className="flex items-center gap-1">
+    <section
+      aria-labelledby={titleId}
+      data-step={step}
+      data-testid="question-card"
+      ref={(node) => {
+        form.cardRef.current = node;
+        glide.card.current = node;
+      }}
+    >
+      <Collapsible
+        onOpenChange={(open) => {
+          setFolded(true);
+          setCollapsed(!open);
+        }}
+        open={!collapsed}
+      >
+        <div className="flex items-center gap-1" ref={glide.header}>
           <CollapsibleTrigger
             className="min-w-0 flex-1"
             data-pending-user-input-toggle={collapsed ? "collapsed" : "expanded"}
             render={<ComposerBanner.Row render={<button type="button" />} />}
             title={collapsed ? "Show the question and its options" : "Hide the question and its options"}
           >
-            <ComposerBanner.Icon className="text-muted-foreground [&>svg]:size-3.5">
-              <MessageCircleQuestionIcon />
-            </ComposerBanner.Icon>
             <ComposerBanner.Content>
-              <span className="shrink-0 text-[13px] text-muted-foreground max-md:text-sm" dir="auto" id={titleId}>
+              <span className="min-w-0 truncate text-[13px] text-muted-foreground max-md:text-sm" dir="auto" id={titleId} title={question.header}>
                 {question.header}
               </span>
               {collapsed ? (
@@ -174,7 +224,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
               ) : null}
             </ComposerBanner.Content>
             <ComposerBanner.Actions>
-              {several ? <StepDots answered={answered} count={questions.length} current={step} /> : null}
+              {several ? <StepCount count={questions.length} current={step} /> : null}
               {props.position && props.position.count > 1 ? (
                 <span className="text-xs font-medium text-muted-foreground tabular-nums" data-testid="dock-count">
                   {dockPositionLabel(props.position)}
@@ -197,27 +247,27 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
             </button>
           ) : null}
         </div>
-        <CollapsiblePanel>
-          {/* The height follows the step once you move between steps (a card that opens just appears); reduced motion jumps. */}
-          <div
-            className={cn("overflow-hidden", touched && "transition-[height] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-none")}
-            style={height === null ? undefined : { height }}
-          >
-            <div onKeyDownCapture={onKeyDownCapture} ref={inner}>
+        {/* Folds at once (no height tween, MOTION-REVIEW-2 N6; no transition for Base UI to wait
+            out): the card's frame glides (useStepGlide) and what it shows again fades in. */}
+        <CollapsiblePanel animate={false} className="transition-none">
+          <div className="transition-opacity duration-(--duration-enter) ease-(--ease-out) starting:opacity-0">
+            <div onKeyDownCapture={onKeyDownCapture}>
               {/* The dock's room (bot-web DecisionDock) less this card's header row and its button row. */}
               <ComposerBanner.Scroll className="max-h-[max(4rem,calc(var(--dock-room,24rem)-6.5rem))]">
                 <ComposerBanner.Body
                   className={cn(
-                    "grid gap-2 pe-1 pb-1 text-[13.5px] [overflow-wrap:anywhere] max-md:ps-1 max-md:text-[15px]",
-                    // Each step you move to enters from the side it came from, through a light blur
-                    // (theme.css motion); the first one, there when the card opens, just appears.
+                    "grid gap-2 ps-0 pe-1 pb-1 text-[14px] [overflow-wrap:anywhere] sm:ps-0 max-md:text-[15px]",
+                    // Each step you move to by pointer enters from the side it came from (theme.css
+                    // motion); the first one, there when the card opens, just appears, and from the
+                    // keyboard it is just there (data-pointer-motion: the modality rule).
                     touched &&
                       cn(
-                        "transition-[opacity,translate,filter] duration-(--duration-enter) ease-(--ease-out)",
+                        "transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out)",
                         direction === 1 ? "starting:translate-x-3" : "starting:-translate-x-3",
-                        "starting:opacity-0 starting:blur-[2px] motion-reduce:transition-opacity motion-reduce:starting:translate-x-0 motion-reduce:starting:blur-none",
+                        "starting:opacity-0 motion-reduce:transition-opacity motion-reduce:starting:translate-x-0",
                       ),
                   )}
+                  data-pointer-motion={touched || undefined}
                   key={`${question.id}:${step}`}
                 >
                   <p className="pb-0.5 text-base leading-snug text-strong" dir="auto">
@@ -228,7 +278,9 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
                 </ComposerBanner.Body>
               </ComposerBanner.Scroll>
               {step > 0 || showPrimary || props.waiting ? (
-                <div className="flex flex-wrap items-center gap-2 pt-1.5 ps-8 max-md:ps-1">
+                // One decision row (FLOW-WALK A9): "Waiting since" at the start, the primary pill last.
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1.5 ps-0">
+                  <span className="me-auto">{props.waiting}</span>
                   {step > 0 ? (
                     <ChatCardButton data-testid="question-back" disabled={disabled} onClick={() => go(step - 1)} tone="secondary">
                       <ChevronLeftIcon aria-hidden className="-ms-1 size-3.5" />
@@ -237,10 +289,9 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
                   ) : null}
                   {showPrimary ? (
                     <ChatCardButton data-testid="question-submit" disabled={disabled || (last ? !sendable : !canMoveOn)} onClick={next} tone="primary">
-                      {busy === "answer" ? "Sending…" : last ? (several ? "Send" : "Answer") : answered[step] ? "Next" : "Skip question"}
+                      {slow ? "Sending…" : last ? (several ? "Send" : "Answer") : answered[step] ? "Next" : "Skip question"}
                     </ChatCardButton>
                   ) : null}
-                  <span className="ms-auto">{props.waiting}</span>
                 </div>
               ) : null}
             </div>

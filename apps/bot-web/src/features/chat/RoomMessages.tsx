@@ -8,13 +8,14 @@
  * actions' `threadId` is `room:<slug>` (this browser's reactions are kept under it).
  */
 import { quoteOf, REACTIONS, reactionKey, splitQuote, type Reaction } from "@open-bots/bot-kit/chat";
-import { BotRow, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { BotRow, ROW_FOCUS, ROW_RING, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerMarkdown";
 import { toast } from "~/lib/toast";
 
 import type { RoomLine } from "../../lib/rooms";
-import { copyText, selectionIn, useHold, useMessageActions, YourReaction } from "./MessageRows";
+import { copyText, REPLY_TRAY, selectionIn, useHold, useMessageActions, YourReaction } from "./MessageRows";
 import { messageTime } from "./messageTime";
 import { toggleMessageReaction, useReaction } from "./reactions";
 import type { ChatIdentity } from "./useBot";
@@ -23,7 +24,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour
 
 /**
  * A member's reply: its name above the first bubble of a run (no face per message: Grok), the safe
- * Markdown subset with the other members it names as chips (`mentions`), its actions.
+ * Markdown subset with the members it names as chips (`mentions`), its actions.
  */
 export function RoomBotMessage(props: {
   readonly line: RoomLine;
@@ -40,16 +41,25 @@ export function RoomBotMessage(props: {
   const at = messageTime(line.createdAt);
   const author = face.name || (line.author.kind === "bot" ? line.author.slug : "");
   const hold = useHold(line.id, () => (actions ? { rowKey: line.id, author, time: at, reactionKey: key, copyText: props.text, quoteText: quoteOf(props.text), sendAgain: null, edit: null } : null));
+  const tray = actions !== null && !props.phone;
   return (
-    <div data-row-key={line.id}>
-      <BotRow bot={face} named={!props.continued} testId="room-reply">
-        {/* The Bot's soft bubble, as in a 1:1 chat (MessageRows ReplyMessage); the toolbar over its top corner. */}
-        <div {...hold} className="group/message relative w-fit max-w-[min(100%,40rem)] rounded-[20px] bg-bot-bubble px-4 py-3" data-author={line.author.kind === "bot" ? line.author.slug : undefined} data-line={line.id} data-message-target="" title={time(line.createdAt)}>
-          <PeerMarkdown className="text-[15px] leading-[1.38] max-md:text-[16px] max-md:leading-[1.45]" mentions={props.mentions} testId="room-reply-text" text={props.text} />
+    <BotRow bot={face} named={!props.continued} testId="room-reply">
+      {/* The DM's reply bubble and toolbar (MessageRows ReplyMessage): its shape, type, widths and arrow-key stop. */}
+      <div className="group/message @container/reply flex flex-col items-start" data-row-key={line.id}>
+        <div
+          {...hold}
+          {...(tray ? ROW_FOCUS : null)}
+          className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-12rem),35rem)]", ROW_RING)}
+          data-author={line.author.kind === "bot" ? line.author.slug : undefined}
+          data-line={line.id}
+          data-message-target=""
+          title={time(line.createdAt)}
+        >
+          <PeerMarkdown className="text-[15px] leading-[22px] max-md:text-[16px] max-md:leading-[1.45]" mentions={props.mentions} testId="room-reply-text" text={props.text} />
           {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
-          {actions && !props.phone ? (
+          {actions && tray ? (
             <MessageToolbar
-              className="absolute end-2.5 -top-4 z-10"
+              className={REPLY_TRAY}
               onCopy={() => copyText(props.text)}
               onQuote={() => actions.onQuote({ text: quoteOf(props.text, selectionIn(line.id)), author, rowKey: line.id })}
               onReact={(emoji) => toggleMessageReaction(key, emoji as Reaction)}
@@ -60,25 +70,28 @@ export function RoomBotMessage(props: {
             />
           ) : null}
         </div>
-      </BotRow>
-    </div>
+      </div>
+    </BotRow>
   );
 }
 
-/** Your message: a Reply's quote (a jump to what it quotes), the text, your reaction and its actions. */
-export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phone: boolean }) {
+/**
+ * Your message: a Reply's quote (a jump to what it quotes), the text, your reaction and its actions.
+ * `sending`: shown the moment you send, dimmed until the room's log has it (UserBubble's `local`).
+ */
+export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phone: boolean; readonly sending?: boolean }) {
   const { line } = props;
   const actions = useMessageActions();
   const split = splitQuote(line.text);
   const key = reactionKey(actions?.environmentId ?? "", actions?.threadId ?? "", line.id);
   const reaction = useReaction(key);
   const at = messageTime(line.createdAt);
-  const hold = useHold(line.id, () => (actions ? { rowKey: line.id, author: "You", time: at, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain: null, edit: null } : null));
+  const hold = useHold(line.id, () => (actions && !props.sending ? { rowKey: line.id, author: "You", time: at, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain: null, edit: null } : null));
   return (
     <div data-line={line.id} data-row-key={line.id} data-testid="room-owner">
       <UserBubble
         aside={
-          actions && !props.phone ? (
+          actions && !props.phone && !props.sending ? (
             <MessageToolbar
               className="mt-1 shrink-0"
               onCopy={() => copyText(split.text)}
@@ -92,7 +105,9 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
           ) : undefined
         }
         badge={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
+        focusable={actions !== null && !props.phone && !props.sending}
         holdProps={hold}
+        local={props.sending ? "sending" : null}
         quote={
           split.quote !== null ? (
             <QuoteCard

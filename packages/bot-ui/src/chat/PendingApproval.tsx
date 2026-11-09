@@ -77,8 +77,25 @@ export const PendingApproval = memo(function PendingApproval(props: {
   const Detail = row.detailIsCommand ? "code" : "span";
   // Whole, credentials masked (bot-kit `shownApprovalTarget`); View full request has the exact text.
   const shown = row.detail ? shownApprovalTarget(row.detail) : null;
-  // Allow once is always the primary (v0.7: Grok's card, T3's Approve); Deny sits beside it, outlined.
+  // Allow once is always the primary (v0.7: Grok's card, T3's Approve); Deny sits before it, a pill.
   const primary = "accept";
+  const decisionButton = (action: ApprovalAction) => (
+    <ChatCardButton
+      // Phones: one button a row, Allow once first (§7).
+      className={cn(action.decision === primary && "max-md:order-first")}
+      data-decision={action.decision}
+      data-edited={(changed && action.decision === "accept") || undefined}
+      disabled={blocks(action)}
+      key={action.decision}
+      onClick={() => void run(action.decision, () => answer(action.decision))}
+      title={action.warning ?? undefined}
+      // Deny is as easy as Allow: a pill of the same height, never in "⋯" (§6 row 2).
+      tone={action.decision === primary ? "primary" : "secondary"}
+    >
+      {action.warning ? <TriangleAlertIcon aria-hidden="true" className="size-3 shrink-0" /> : null}
+      {label(action)}
+    </ChatCardButton>
+  );
   // "⋯": beside the buttons on a desktop; on a phone beside View full request, so
   // Allow once and Deny each take the full width (§6 row 2, QA v0.4 bug 5).
   const phone = usePhoneWidth();
@@ -120,7 +137,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
         <ComposerBanner.Content>
           <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
             <span className="flex w-full min-w-0 items-center gap-2 text-xs text-muted-foreground max-md:text-[13px]">
-              <span className="shrink-0 font-medium text-warning-foreground" id={titleId}>
+              <span className="shrink-0 font-medium text-foreground" id={titleId}>
                 {row.title}
               </span>
               {row.subtitle ? <span className="min-w-0 truncate">{row.subtitle}</span> : null}
@@ -178,26 +195,13 @@ export const PendingApproval = memo(function PendingApproval(props: {
           </span>
         </ComposerBanner.Content>
         <ComposerBanner.Actions className="max-md:grid max-md:grid-cols-1 max-md:gap-2">
-          {visible.map((action) => (
-            <ChatCardButton
-              // Phones: one button a row, Allow once first (§7).
-              className={cn(action.decision === primary && "max-md:order-first")}
-              data-decision={action.decision}
-              data-edited={(changed && action.decision === "accept") || undefined}
-              disabled={blocks(action)}
-              key={action.decision}
-              onClick={() => void run(action.decision, () => answer(action.decision))}
-              title={action.warning ?? undefined}
-              // Deny is as easy as Allow: outlined, the same height and width, never in "⋯" (§6 row 2).
-              tone={action.decision === primary ? "primary" : "secondary"}
-            >
-              {action.warning ? <TriangleAlertIcon aria-hidden="true" className="size-3 shrink-0" /> : null}
-              {label(action)}
-            </ChatCardButton>
-          ))}
+          {/* One decision row (FLOW-WALK A9): "⋯", Deny, a site rule, then Allow once (the primary) last. */}
+          {phone ? null : options}
+          {visible.filter((action) => action.decision !== primary).map(decisionButton)}
           {sideButton?.button ? (
             <ChatCardButton
               aria-description={`Saves a rule for exactly: ${maskedText(sideButton.exact)}`}
+              className="max-md:order-last"
               data-decision="always"
               data-testid={sideButton.button.testId}
               disabled={busy !== null || unseen || !row.approval.live}
@@ -210,7 +214,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
               {`${sideButton.button.label}${busy === "always" ? "…" : ""}`}
             </ChatCardButton>
           ) : null}
-          {phone ? null : options}
+          {visible.filter((action) => action.decision === primary).map(decisionButton)}
         </ComposerBanner.Actions>
       </ComposerBanner.Row>
       <ComposerBanner.Body className="grid gap-1 pe-1 text-xs text-muted-foreground max-md:ps-1 max-md:text-[13px]">

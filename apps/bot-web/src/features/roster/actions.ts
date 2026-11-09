@@ -32,7 +32,7 @@ export async function setPinned(row: Pick<RosterRow, "slug" | "name">, pinned: b
 
 /** Makes a Bot the primary one (the star; it moves from any other) or takes its star away. */
 export async function setPrimaryBot(row: Pick<RosterRow, "slug" | "name">, primary: boolean): Promise<ActionResult> {
-  return failed(primary ? `Couldn't make ${row.name} primary` : `Couldn't remove ${row.name}'s star`, await setPrimary(row.slug, primary));
+  return failed(primary ? `Couldn't make ${row.name} primary` : `Couldn't remove ${row.name} as primary`, await setPrimary(row.slug, primary));
 }
 
 /** Hides a Bot; the toast offers Undo (motion plan 008), which shows it again. */
@@ -80,7 +80,7 @@ export async function markAllRead(rows: ReadonlyArray<RosterRow> = currentRoster
   const targets = unreadRows(rows);
   const results = await Promise.all(targets.map((row) => markBotRead(row.slug)));
   const failures = results.filter((result) => !result.ok).length;
-  if (failures > 0) toast({ type: "error", title: `Couldn't mark ${failures} of ${targets.length} Bots read.` });
+  if (failures > 0) toast({ type: "error", title: `Couldn't mark ${failures} of ${targets.length} ${targets.length === 1 ? "Bot" : "Bots"} read.` });
   else if (targets.length > 0) toast({ title: targets.length === 1 ? `${targets[0]!.name} marked read.` : `${targets.length} Bots marked read.` });
 }
 

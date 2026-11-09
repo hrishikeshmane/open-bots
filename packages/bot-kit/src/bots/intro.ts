@@ -226,7 +226,7 @@ export function introMessage(input: IntroInput): string {
     "",
     `Reply to your owner in one short message. Everything you write before your questions stays under ${INTRO_WORDS_BEFORE_QUESTIONS} words:`,
     "",
-    "1. **Your role**, in 1–2 short sentences: what you'll do for them, and that you ask before anything that changes something or leaves this machine (sending, posting, editing, deleting).",
+    "1. **Your role**, in 1–2 short sentences: start with \"Hi, I'm\" and your name, say what you'll do for them, then end with exactly \"Tell me what you need. I'll check with you before anything important.\" Don't name any files.",
     // Codex Bots can't use apps yet (connectors CODEX_NO_APPS): no apps to list or suggest (CP-07).
     ...(apps ? [`2. **Your apps**: ${appsLine(input)}`] : []),
     `${apps ? 3 : 2}. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,

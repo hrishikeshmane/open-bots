@@ -193,14 +193,88 @@ describe("the composer at rest", () => {
 });
 
 // "Deny and send" (research 29 WP7): only approvals hold the turn, so Enter denies them and steers.
+/** What a person can reach: present and not inside an inert (stepped-aside) part. */
+const offered = (view: HTMLElement, testId: string) => [...view.querySelectorAll(`[data-testid=${testId}]`)].filter((element) => element.closest("[inert]") === null);
+
+describe("the controls at the end of the row (Grok's composer)", () => {
+  it("offers the Bot-coloured dictate circle while empty, then the ghost mic and Send once there is a draft", async () => {
+    scope.SpeechRecognition = FakeRecognition;
+    const view = render({ phone: false, runtimeLocked: true });
+    expect(offered(view, "composer-dictate").map((mic) => mic.getAttribute("data-variant"))).toEqual(["accent"]);
+    expect(offered(view, "composer-send")).toHaveLength(0);
+    await typeIn(view, "hello");
+    expect(offered(view, "composer-dictate").map((mic) => mic.getAttribute("data-variant"))).toEqual(["ghost"]);
+    expect(offered(view, "composer-send")).toHaveLength(1);
+    await typeIn(view, "");
+    expect(offered(view, "composer-dictate").map((mic) => mic.getAttribute("data-variant"))).toEqual(["accent"]);
+    expect(offered(view, "composer-send")).toHaveLength(0);
+  });
+
+  it("keeps every control in the same place: the swapped-out ones stay mounted, inert, in their slots", async () => {
+    scope.SpeechRecognition = FakeRecognition;
+    const view = render({ phone: true, runtimeLocked: true });
+    const slots = () => [...view.querySelectorAll("[data-testid=composer] button")].map((button) => button.closest("[inert]") === null);
+    const empty = slots();
+    await typeIn(view, "hello");
+    // The same buttons, in the same order: only which ones are reachable changed.
+    expect(slots()).toHaveLength(empty.length);
+    expect(slots()).not.toEqual(empty);
+  });
+
+  it("while the Bot works: Stop where Send was, and once you type, Send there and Stop before it", async () => {
+    scope.SpeechRecognition = FakeRecognition;
+    const onStop = vi.fn();
+    const view = render({ phone: false, runtimeLocked: true, extra: { running: true, canSteer: true, onStop } });
+    expect(offered(view, "composer-stop")).toHaveLength(1);
+    expect(offered(view, "composer-send")).toHaveLength(0);
+    expect(offered(view, "composer-dictate").map((mic) => mic.getAttribute("data-variant"))).toEqual(["ghost"]);
+    await typeIn(view, "also check the invoice");
+    expect(offered(view, "composer-send")).toHaveLength(1);
+    expect(offered(view, "composer-stop")).toHaveLength(1);
+    const [stop] = offered(view, "composer-stop");
+    const [send] = offered(view, "composer-send");
+    // Send keeps the far end (where it always is); Stop sits just before it.
+    expect(stop!.compareDocumentPosition(send!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await click(stop!);
+    expect(onStop).toHaveBeenCalledOnce();
+  });
+
+  it("tells the chat how much of its height is its own typed lines (the feed keeps still for those)", async () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    // jsdom lays nothing out: the field's content height is what a browser would measure.
+    let content = 24;
+    Object.defineProperty(field(view), "scrollHeight", { configurable: true, get: () => content });
+    await typeIn(view, "one line");
+    expect(ref.current!.fieldGrowth()).toBe(0);
+    content = 96;
+    await typeIn(view, "one\ntwo\nthree\nfour");
+    expect(ref.current!.fieldGrowth()).toBe(72);
+    content = 24;
+    await typeIn(view, "");
+    expect(ref.current!.fieldGrowth()).toBe(0);
+  });
+
+  it("without dictation, an empty composer offers nothing at the end and Send appears with a draft", async () => {
+    const view = render({ phone: true, runtimeLocked: true });
+    expect(offered(view, "composer-dictate")).toHaveLength(0);
+    expect(offered(view, "composer-send")).toHaveLength(0);
+    await typeIn(view, "hi");
+    expect(offered(view, "composer-send")).toHaveLength(1);
+  });
+});
+
 describe("while approvals wait", () => {
   const send = (view: HTMLElement) => view.querySelector<HTMLButtonElement>("[data-testid=composer-send]")!;
   for (const phone of [false, true]) {
-    it(`says Deny and redirect, and its send button Deny and send (${phone ? "phone" : "desktop"})`, () => {
+    it(`says Message, offers no Stop, and its send button says Deny and send (${phone ? "phone" : "desktop"})`, () => {
       const ref = createRef<Handle>();
-      const view = render({ phone, runtimeLocked: true, ref, extra: { running: true, redirecting: true } });
-      expect(field(view).placeholder).toBe(phone ? "Deny and redirect Chief of St…" : "Deny and redirect Chief of Staff…");
+      const view = render({ phone, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true } });
+      // The Bot waits on you (FLOW-WALK A1): no queue or redirect wording, no red Stop (the card has Deny).
+      expect(field(view).placeholder).toBe(phone ? "Message Chief of St…" : "Message Chief of Staff");
+      expect(offered(view, "composer-stop")).toHaveLength(0);
       act(() => ref.current!.setText("No, just list them"));
+      expect(offered(view, "composer-stop")).toHaveLength(0);
       expect(send(view).getAttribute("aria-label")).toBe("Deny and send");
       expect(send(view).getAttribute("data-dispatch")).toBe("redirect");
       expect(send(view).title).toMatch(/^Deny and send \(↵\) · Queue \((⌘|Ctrl\+)↵\)$/u);
@@ -211,16 +285,16 @@ describe("while approvals wait", () => {
 
   it("on a phone (390), once words are typed, a line says the send denies; never on a desktop or without a redirect", () => {
     const ref = createRef<Handle>();
-    const view = render({ phone: true, runtimeLocked: true, ref, extra: { running: true, redirecting: true } });
+    const view = render({ phone: true, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true } });
     const hint = () => view.querySelector("[data-testid=composer-redirect-hint]")?.textContent ?? null;
-    // Empty: the placeholder says it.
+    // Empty: nothing to deny with yet.
     expect(hint()).toBeNull();
     act(() => ref.current!.setText("No, just list them"));
     expect(hint()).toBe("Sending denies the waiting request");
     act(() => root?.unmount());
     host?.remove();
     const desk = createRef<Handle>();
-    const desktop = render({ phone: false, runtimeLocked: true, ref: desk, extra: { running: true, redirecting: true } });
+    const desktop = render({ phone: false, runtimeLocked: true, ref: desk, extra: { running: true, held: true, redirecting: true } });
     act(() => desk.current!.setText("No, just list them"));
     expect(desktop.querySelector("[data-testid=composer-redirect-hint]")).toBeNull();
     act(() => root?.unmount());
@@ -234,10 +308,22 @@ describe("while approvals wait", () => {
   it("with a handoff in front and an approval behind, says which a send denies, on a desktop too (review WP4 r1)", () => {
     const ref = createRef<Handle>();
     const targets = { denies: ["Run a command"], leaves: 1 };
-    const view = render({ phone: false, runtimeLocked: true, ref, extra: { running: true, redirecting: true, redirectTargets: targets } });
-    expect(field(view).placeholder).toBe("Deny 1 of 2 and redirect Chief of Staff…");
+    const view = render({ phone: false, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true, redirectTargets: targets } });
+    expect(field(view).placeholder).toBe("Message Chief of Staff");
     act(() => ref.current!.setText("No, just list them"));
     expect(view.querySelector("[data-testid=composer-redirect-hint]")?.textContent).toBe("Sending denies Run a command");
+  });
+
+  it("while a question holds the turn: Message, no Stop, and Enter's queue said once (FLOW-WALK A1)", () => {
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref, extra: { running: true, held: true } });
+    expect(field(view).placeholder).toBe("Message Chief of Staff");
+    expect(offered(view, "composer-stop")).toHaveLength(0);
+    act(() => ref.current!.setText("Also check Porto"));
+    const send = view.querySelector<HTMLButtonElement>("[data-testid=composer-send]")!;
+    expect(send.title).toBe("Queue (↵)");
+    expect(view.textContent).toMatch(/↵ queue/u);
+    expect(view.textContent).not.toMatch(/↵ queue · /u);
   });
 
   it("is the usual steer and queue once no approval waits, or before a run is going", () => {
@@ -443,11 +529,58 @@ describe("dictation", () => {
     localStorage.setItem("openbots.voice.v1", JSON.stringify({ v: 1, allowed: [{ kind: "cloud-google", at: "2026-10-21T00:00:00.000Z" }] }));
     const view = render({ phone: false, runtimeLocked: true });
     await click(view.querySelector("[data-testid=composer-dictate]"));
+    // An empty draft keeps its one row: "+" and the slots step aside (inert) under the toolbar.
+    expect(offered(view, "composer-attach")).toHaveLength(0);
+    expect(view.querySelector("[data-testid=composer-attach]")).not.toBeNull();
+    expect(field(view).placeholder).toBe("");
     act(() => recognition().say("not this"));
     await click(view.querySelector("[data-testid=dictate-cancel]"));
     await afterExit();
     expect(field(view).value).toBe("");
     expect(view.querySelector("[data-testid=composer-dictate]")?.getAttribute("data-phase")).toBe("idle");
+    expect(offered(view, "composer-attach")).toHaveLength(1);
+    expect(field(view).placeholder).not.toBe("");
+  });
+
+  it("ends with Esc, and an error that stopped it takes the controls' row until Esc or typing, the field keeping the focus", async () => {
+    scope.SpeechRecognition = FakeRecognition;
+    localStorage.setItem("openbots.voice.v1", JSON.stringify({ v: 1, allowed: [{ kind: "cloud-google", at: "2026-10-21T00:00:00.000Z" }] }));
+    const ref = createRef<Handle>();
+    const view = render({ phone: false, runtimeLocked: true, ref });
+    const escape = () => act(async () => field(view).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    const phase = () => view.querySelector("[data-testid=composer]")?.getAttribute("data-dictation");
+    const stopWithError = async (byHand: string) => {
+      await click(view.querySelector("[data-testid=composer-dictate]"));
+      act(() => recognition().say("never lands"));
+      act(() => ref.current!.setText(byHand));
+      await click(view.querySelector("[data-testid=dictate-confirm]"));
+      await afterExit();
+      expect(view.querySelector("[data-testid=dictate-status]")?.getAttribute("data-kind")).toBe("error");
+      expect(offered(view, "composer-attach")).toHaveLength(0);
+      act(() => field(view).focus());
+    };
+
+    await click(view.querySelector("[data-testid=composer-dictate]"));
+    expect(phase()).toBe("recording");
+    act(() => field(view).focus());
+    await escape();
+    await afterExit();
+    expect(phase()).toBe("idle");
+    expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
+    expect(document.activeElement).toBe(field(view));
+
+    await stopWithError("written by hand");
+    await escape();
+    expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
+    expect(offered(view, "composer-attach")).toHaveLength(1);
+    expect(document.activeElement).toBe(field(view));
+    expect(field(view).value).toBe("written by hand");
+
+    await stopWithError("written again");
+    await typeIn(view, "written again, then more");
+    expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
+    expect(offered(view, "composer-attach")).toHaveLength(1);
+    expect(field(view).value).toBe("written again, then more");
   });
 
   it("listens on this device without asking when the browser offers it", async () => {
@@ -575,6 +708,25 @@ describe("attachments", () => {
     expect(sends[0]!.images.map((image) => image.mimeType)).toEqual(["image/png"]);
   });
 
+  it("a Bot's chat on a server that keeps files: both of two files reach its inbox/, a PDF named with a space too", async () => {
+    const inbox: Array<string> = [];
+    const onUploadFile = async (picked: File) => (inbox.push(picked.name), { ok: true, entry: { name: picked.name === "CLAUDE.md" ? "upload-CLAUDE.md" : picked.name, path: `inbox/${picked.name === "CLAUDE.md" ? "upload-CLAUDE.md" : picked.name}`, size: picked.size, modifiedAt: "2026-11-08T09:00:00Z", mime: picked.type } });
+    const toT3: Array<string> = [];
+    const attachFiles = { maxBytes: 50 * 1024 * 1024, upload: async (picked: File) => (toT3.push(picked.name), { ok: true, value: { id: "att-1", name: picked.name, mimeType: picked.type, sizeBytes: picked.size } }), discard: () => undefined };
+    const sends: Array<{ text: string; files: unknown }> = [];
+    const onSend = async (text: string, options: { readonly files?: unknown }) => (sends.push({ text, files: options.files }), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { onUploadFile, attachFiles } });
+    await pick(view, [file("Q3 report.pdf", "application/pdf", 600), file("CLAUDE.md", "text/markdown", 20)]);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(view), "Summarise these");
+      field(view).dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(inbox).toEqual(["Q3 report.pdf", "CLAUDE.md"]);
+    expect(toT3).toEqual([]);
+    expect(sends).toEqual([{ text: "Summarise these\n\n[file] inbox/Q3 report.pdf · PDF · 600 B\n[file] inbox/upload-CLAUDE.md · Markdown · 20 B", files: undefined }]);
+  });
+
   it("outside a Bot's chat the picker offers T3's image types only, and refuses another image type by name", async () => {
     const view = render({ phone: false, runtimeLocked: true });
     expect(view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!.accept).toBe("image/png,image/jpeg,image/gif,image/webp");
@@ -621,6 +773,20 @@ describe("the / menu, ↑ history and T3 file attachments", () => {
     expect(document.querySelector("[data-testid=composer-menu]")?.textContent).toBe("No matching command.");
     await key("Escape");
     expect(document.querySelector("[data-testid=composer-menu]")).toBeNull();
+  });
+
+  it("Esc keeps the menu shut while that / stays, and once it is deleted a new / opens it again", async () => {
+    const commands = [{ id: "p:compact", type: "prompt", kind: "command", name: "compact", label: "/compact", description: "Summarise" }];
+    const view = render({ phone: false, runtimeLocked: true, extra: { commands } });
+    await typeAt(view, "/");
+    expect(menuLabels()).toEqual(["/compactSummarise"]);
+    await key("Escape");
+    expect(document.querySelector("[data-testid=composer-menu]")).toBeNull();
+    await typeAt(view, "/co");
+    expect(document.querySelector("[data-testid=composer-menu]")).toBeNull();
+    await typeAt(view, "");
+    await typeAt(view, "/");
+    expect(menuLabels()).toEqual(["/compactSummarise"]);
   });
 
   it("↑ in an empty field walks back through what you sent, ↓ comes forward", async () => {

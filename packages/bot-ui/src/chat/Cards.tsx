@@ -263,27 +263,18 @@ export const DraftCard = memo(function DraftCard(props: {
       {props.row.ended ? (
         <EndedLine detail={`Nothing was ${draft.kind === "message" ? "posted" : "sent"}; ask ${props.botName ?? "the Bot"} again to send it.`} text={props.row.ended} />
       ) : (
-      <ChatCardFooter end={approval.live ? null : "Asked in an earlier session"} stack>
-        <ChatCardButton
-          className="min-w-0"
-          data-testid="draft-send"
-          data-edited={changed || undefined}
-          disabled={disabled || (props.row.needsFullInput && !draft.body) || blocked !== null}
-          onClick={() => void run("send", () => (changed && props.onSendEdited ? props.onSendEdited(edit.changed) : props.onRespond("accept")))}
-          title={blocked ?? (where.status === "resolved" ? where.sendTitle : undefined)}
-          tone="primary"
+      <ChatCardFooter note={approval.live ? null : "Asked in an earlier session"} stack>
+        {/* Every size (an approval card's toggle hides on phones): an unshown destination needs it. */}
+        <button
+          aria-controls={open ? requestId : undefined}
+          aria-expanded={open}
+          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
+          data-testid="draft-view-request"
+          onClick={() => (open ? setOpen(false) : showRequest())}
+          type="button"
         >
-          <span className="truncate">{busy === "send" ? `${where.sending}…` : where.sendLabel}</span>
-        </ChatCardButton>
-        {editable !== null ? (
-          <ChatCardButton aria-expanded={edit.editing} data-testid="draft-edit" disabled={disabled} onClick={() => edit.setEditing(!edit.editing)}>
-            {edit.editing ? "Done" : "Edit"}
-          </ChatCardButton>
-        ) : props.onAskChanges ? (
-          <ChatCardButton data-testid="draft-edit" disabled={disabled} onClick={props.onAskChanges}>
-            Edit
-          </ChatCardButton>
-        ) : null}
+          {open ? "Hide request" : "View full request"}
+        </button>
         <Menu>
           <MenuTrigger
             render={
@@ -308,17 +299,26 @@ export const DraftCard = memo(function DraftCard(props: {
             ) : null}
           </MenuPopup>
         </Menu>
-        {/* Every size (an approval card's toggle hides on phones): an unshown destination needs it. */}
-        <button
-          aria-controls={open ? requestId : undefined}
-          aria-expanded={open}
-          className="ms-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:text-[13px]"
-          data-testid="draft-view-request"
-          onClick={() => (open ? setOpen(false) : showRequest())}
-          type="button"
+        {editable !== null ? (
+          <ChatCardButton aria-expanded={edit.editing} data-testid="draft-edit" disabled={disabled} onClick={() => edit.setEditing(!edit.editing)}>
+            {edit.editing ? "Done" : "Edit"}
+          </ChatCardButton>
+        ) : props.onAskChanges ? (
+          <ChatCardButton data-testid="draft-edit" disabled={disabled} onClick={props.onAskChanges}>
+            Edit
+          </ChatCardButton>
+        ) : null}
+        <ChatCardButton
+          className="min-w-0"
+          data-testid="draft-send"
+          data-edited={changed || undefined}
+          disabled={disabled || (props.row.needsFullInput && !draft.body) || blocked !== null}
+          onClick={() => void run("send", () => (changed && props.onSendEdited ? props.onSendEdited(edit.changed) : props.onRespond("accept")))}
+          title={blocked ?? (where.status === "resolved" ? where.sendTitle : undefined)}
+          tone="primary"
         >
-          {open ? "Hide request" : "View full request"}
-        </button>
+          <span className="truncate">{busy === "send" ? `${where.sending}…` : where.sendLabel}</span>
+        </ChatCardButton>
       </ChatCardFooter>
       )}
       {/* It can't be answered any more (its session ended, or the server closed it): "Allow next time" can still save its rule. */}
@@ -523,6 +523,10 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   // Nothing is allowed unseen: while the arguments are only a preview, only Deny works.
   const unseen = row.needsFullInput;
   const label = (action: ApprovalAction) => (busy === action.decision ? `${action.label}…` : action.label);
+  // One decision row (FLOW-WALK A9): Deny, then any session grant, the primary pill last.
+  const actions = row.ended ? [] : row.actions;
+  const primary = actions.filter((action) => action.tone === "primary");
+  const secondary = actions.filter((action) => action.tone !== "primary").reverse();
   const shown = row.detail ? shownApprovalTarget(row.detail) : null;
   return (
     <ChatCard aria-labelledby={titleId} data-request-id={row.approval.requestId} data-testid="approval-card">
@@ -603,7 +607,18 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
       ) : null}
       {row.ended ? <EndedLine detail="nothing was allowed or denied" text={row.ended} /> : null}
       <ChatCardFooter stack>
-        {(row.ended ? [] : row.actions).map((action) => (
+        {/* Every size (RC-15: a note hides on phones); there, a 44px row of its own under the buttons. */}
+        <button
+          aria-controls={full ? requestId : undefined}
+          aria-expanded={full}
+          className="me-auto text-xs text-muted-foreground hover:text-foreground max-md:order-last max-md:min-h-11 max-md:basis-full max-md:text-[13px]"
+          data-testid="approval-view-request"
+          onClick={() => setFull((value) => !value)}
+          type="button"
+        >
+          {full ? "Hide request" : "View full request"}
+        </button>
+        {secondary.map((action) => (
           <ChatCardButton
             data-decision={action.decision}
             disabled={disabled || (unseen && action.decision !== "decline" && action.decision !== "cancel")}
@@ -629,17 +644,18 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
             {`${props.alwaysAllow.button?.label ?? "Always allow"}${busy === "always" ? "…" : ""}`}
           </ChatCardButton>
         ) : null}
-        {/* Every size (RC-15: the footer's `end` slot hides on phones); there, a 44px row of its own under the buttons. */}
-        <button
-          aria-controls={full ? requestId : undefined}
-          aria-expanded={full}
-          className="ms-auto text-xs text-muted-foreground hover:text-foreground max-md:min-h-11 max-md:basis-full max-md:text-[13px]"
-          data-testid="approval-view-request"
-          onClick={() => setFull((value) => !value)}
-          type="button"
-        >
-          {full ? "Hide request" : "View full request"}
-        </button>
+        {primary.map((action) => (
+          <ChatCardButton
+            data-decision={action.decision}
+            disabled={disabled || unseen}
+            key={action.decision}
+            onClick={() => void run(action.decision, () => props.onRespond(action.decision))}
+            title={action.warning ?? undefined}
+            tone="primary"
+          >
+            {label(action)}
+          </ChatCardButton>
+        ))}
       </ChatCardFooter>
       {!row.approval.live && !row.ended ? <p className="px-3.5 pb-3 text-xs text-muted-foreground">This request belongs to a session that ended; it cannot be answered.</p> : null}
       {props.alwaysAllow && !props.alwaysAllow.next && !row.ended ? <AlwaysAllowLine offer={props.alwaysAllow} /> : null}
@@ -660,6 +676,18 @@ function focusSite(): FocusSite {
   }
   if (active instanceof HTMLElement && active.isContentEditable) return { kind: "text-field", empty: (active.textContent ?? "").length === 0 };
   return { kind: "other" };
+}
+
+/** True once `on` has held for `ms`: a busy label that shows only when it is slow (a quick answer never swaps it). */
+export function useLater(on: boolean, ms: number): boolean {
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    setLate(false);
+    if (!on) return;
+    const timer = window.setTimeout(() => setLate(true), ms);
+    return () => window.clearTimeout(timer);
+  }, [on, ms]);
+  return on && late;
 }
 
 /** Answerable question cards on screen, newest last: letters typed with nothing focused go to the newest. */
@@ -792,8 +820,6 @@ export function QuestionFields(props: {
               <legend className="mb-1 text-[13px] text-foreground">
                 <span className="font-medium text-strong">{question.header}</span>
                 <span className="text-muted-foreground"> · {question.question}</span>
-                {/* Answer waits for every required one: say which (QA v0.4 B7). */}
-                {question.required && !isQuestionAnswered(question, draft) ? <span className="ms-1.5 text-[11.5px] font-medium text-warning-foreground">Required</span> : null}
               </legend>
             )}
             {question.options.length > 0 ? (
@@ -883,6 +909,7 @@ export const QuestionCard = memo(function QuestionCard(props: {
 }) {
   const form = useQuestionForm(props);
   const { request, single, disabled, answers, busy, run, titleId } = form;
+  const slow = useLater(busy === "answer", 600);
   return (
     <ChatCard aria-labelledby={titleId} data-testid="question-card" ref={form.cardRef}>
       <ChatCardHeader
@@ -894,15 +921,15 @@ export const QuestionCard = memo(function QuestionCard(props: {
       <ChatCardBody className="grid gap-4">
         <QuestionFields form={form} />
       </ChatCardBody>
-      <ChatCardFooter end={props.row.answerable ? null : "Answer it in the chat that asked"}>
-        <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={() => form.submit()} tone="primary">
-          {busy === "answer" ? "Sending…" : "Answer"}
-        </ChatCardButton>
+      <ChatCardFooter note={props.row.answerable ? null : "Answer it in the chat that asked"}>
         {request.dismissible && props.onDismiss ? (
           <ChatCardButton disabled={disabled} onClick={() => void run("dismiss", props.onDismiss!)} tone="ghost">
             Skip
           </ChatCardButton>
         ) : null}
+        <ChatCardButton data-testid="question-submit" disabled={disabled || answers === null} onClick={() => form.submit()} tone="primary">
+          {slow ? "Sending…" : "Answer"}
+        </ChatCardButton>
       </ChatCardFooter>
       <CardError error={form.error} />
     </ChatCard>
@@ -957,11 +984,11 @@ export const SecretCard = memo(function SecretCard(props: {
         </p>
       </ChatCardBody>
       <ChatCardFooter>
-        <ChatCardButton data-testid="secret-save" disabled={disabled || !value.trim()} onClick={save} tone="primary">
-          {busy === "save" ? "Saving…" : "Save"}
-        </ChatCardButton>
         <ChatCardButton disabled={disabled} onClick={() => void run("decline", props.onDecline)} tone="ghost">
           Decline
+        </ChatCardButton>
+        <ChatCardButton data-testid="secret-save" disabled={disabled || !value.trim()} onClick={save} tone="primary">
+          {busy === "save" ? "Saving…" : "Save"}
         </ChatCardButton>
       </ChatCardFooter>
       <CardError error={error} />

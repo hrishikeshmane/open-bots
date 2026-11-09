@@ -1,6 +1,7 @@
 /** `/bots/hidden`: the hidden Bots, with Show and Edit. */
 import type { BotRecord } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { EyeIcon, PencilIcon } from "lucide-react";
 import { useState } from "react";
@@ -9,7 +10,7 @@ import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { launcherControlClient } from "../../connection/control";
-import { PHONE_TAP } from "../connection/ui";
+import { PILL } from "../settings/rows";
 import { BotAvatar } from "./Avatar";
 import { placeBot, useBotDirectory } from "../../lib/bots";
 import { hiddenBots } from "./HiddenBots";
@@ -28,7 +29,7 @@ export function HiddenBotsPage() {
   };
   return (
     <>
-      <PageHeader noDetailsToggle subtitle="Off the roster; their routines keep running." title="Hidden Bots" />
+      <PageHeader noDetailsToggle subtitle="Hidden from the sidebar. Their routines keep running." title="Hidden Bots" />
       <PageBody narrow>
         <DirectoryGate directory={directory}>
           {error ? (
@@ -64,7 +65,7 @@ export function HiddenBotsPage() {
                     <Button aria-label={`Edit ${record.spec?.name}`} className="max-md:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">
                       <PencilIcon />
                     </Button>
-                    <Button className={PHONE_TAP} data-testid={`show-${record.slug}`} onClick={() => void show(record)} size="sm" variant="outline">
+                    <Button className={cn(PILL, "bg-control")} data-testid={`show-${record.slug}`} onClick={() => void show(record)} size="sm" variant="ghost">
                       <EyeIcon /> Show
                     </Button>
                   </div>

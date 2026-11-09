@@ -12,7 +12,8 @@ import { readCssDuration } from "~/lib/cssTime";
 export const MAX_ENTERING_ROWS = 4;
 
 const CARDS: ReadonlySet<BotFeedRow["kind"]> = new Set(["draft", "approval", "question", "secret", "error", "plan"]);
-const FADE_ONLY: ReadonlySet<BotFeedRow["kind"]> = new Set(["pending", "worked"]);
+/** Status lines and decoration fade in place: the working line, a folded turn, a time or day caption. */
+const FADE_ONLY: ReadonlySet<BotFeedRow["kind"]> = new Set(["pending", "worked", "caption"]);
 /**
  * Rows that hold a place at the end of the feed until something replaces them (the pending row,
  * a card waiting for you). They never anchor "what you already had": a reply, a chip or an
@@ -110,7 +111,22 @@ export interface RowMotion {
   readonly popFrom: number;
 }
 
+/**
+ * The tokens, read once per document (theme.css never changes them at runtime): reading :root's
+ * computed style on every glide cost a style pass each time (perf review).
+ */
+const tokensOf = new WeakMap<object, Omit<RowMotion, "reduced" | "rtl">>();
+
 export function readRowMotion(root: HTMLElement): RowMotion {
+  let tokens = tokensOf.get(document.documentElement);
+  if (tokens === undefined) {
+    tokens = readTokens();
+    tokensOf.set(document.documentElement, tokens);
+  }
+  return { reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches, rtl: getComputedStyle(root).direction === "rtl", ...tokens };
+}
+
+function readTokens(): Omit<RowMotion, "reduced" | "rtl"> {
   const styles = getComputedStyle(document.documentElement);
   const token = (name: string, fallback: string) => styles.getPropertyValue(name).trim() || fallback;
   // Lengths and plain numbers only (`4px`, `0.8`): a duration goes through readCssDuration, since
@@ -121,8 +137,6 @@ export function readRowMotion(root: HTMLElement): RowMotion {
   };
   const easeOut = token("--ease-out", "cubic-bezier(0.23, 1, 0.32, 1)");
   return {
-    reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-    rtl: getComputedStyle(root).direction === "rtl",
     enterMs: readCssDuration("--duration-enter", 200, styles),
     revealMs: readCssDuration("--duration-reveal", 150, styles),
     easeOut,

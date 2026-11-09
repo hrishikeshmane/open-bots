@@ -105,8 +105,9 @@ export function AppRequestCard(props: AppRequestCardProps) {
       </ChatCardBody>
       {props.actions.length > 0 ? (
         <ChatCardFooter stack>
-          {props.actions.map((action) => (
-            <ChatCardButton className="rounded-full before:rounded-full max-md:rounded-full max-md:before:rounded-full" data-testid={action.testId} disabled={action.disabled === true || action.busy === true} key={action.testId} onClick={action.onClick} tone={action.tone ?? "primary"}>
+          {/* One decision row (FLOW-WALK A9): the primary pill last. */}
+          {[...props.actions.filter((action) => (action.tone ?? "primary") !== "primary"), ...props.actions.filter((action) => (action.tone ?? "primary") === "primary")].map((action) => (
+            <ChatCardButton data-testid={action.testId} disabled={action.disabled === true || action.busy === true} key={action.testId} onClick={action.onClick} tone={action.tone ?? "primary"}>
               {action.busy ? <Spinner className="size-3.5" /> : null}
               {action.label}
             </ChatCardButton>

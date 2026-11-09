@@ -10,55 +10,21 @@ import { filterFilesByName, groupFilesByDay, type FileEntry } from "@open-bots/b
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Link, useParams } from "@tanstack/react-router";
-import { ChevronLeftIcon, RefreshCwIcon } from "lucide-react";
+import { RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { PageBody } from "../../app/shell/PageHeader";
 import { SearchField } from "../../app/shell/SearchField";
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotFiles, type FilesList } from "../../lib/files";
 import { useMinuteNow } from "../details/ui";
-import { useDetailsBot, type DetailsBot } from "../details/useDetailsBot";
+import { BotPageHeader } from "../details/BotPageHeader";
+import { useDetailsBot } from "../details/useDetailsBot";
 import { FileRows, type FileMessageLink } from "./FileRows";
 import { filterPagesByTitle, PagesSection, useBotPages } from "./PagesSection";
 import { useFileMessages } from "./useFileMessages";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
-
-function Header(props: { readonly bot: DetailsBot | null; readonly slug: string; readonly onRefresh: () => void }) {
-  const shell = useShell();
-  const refresh = (
-    <Button aria-label="Refresh" data-testid="files-refresh" onClick={props.onRefresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
-      <RefreshCwIcon />
-    </Button>
-  );
-  if (shell.mode === "phone") {
-    return (
-      <header className="flex h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-center gap-2.5 px-4 pt-[env(safe-area-inset-top)]">
-        <Button aria-label="Back to the chat" className="size-11! rounded-full bg-surface shadow-float" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-xl" variant="ghost">
-          <ChevronLeftIcon />
-        </Button>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[17px] font-semibold text-strong">Files</h1>
-          {props.bot ? <p className="truncate text-[13px] text-muted-foreground">{props.bot.name}</p> : null}
-        </div>
-        {refresh}
-      </header>
-    );
-  }
-  return (
-    <PageHeader
-      actions={refresh}
-      leading={
-        <Button aria-label="Back to the chat" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-sm" variant="ghost">
-          <ChevronLeftIcon />
-        </Button>
-      }
-      subtitle={props.bot ? <span className="font-mono text-[11.5px]">{props.bot.workspaceRoot}</span> : undefined}
-      title={props.bot ? `${props.bot.name} · Files` : "Files"}
-    />
-  );
-}
 
 /** The files that match the search, by day (newest first). */
 function Days(props: { readonly slug: string; readonly area: "inbox" | "out"; readonly label: string; readonly files: ReadonlyArray<FileEntry>; readonly messages?: ReadonlyMap<string, FileMessageLink> }) {
@@ -82,7 +48,6 @@ function Area(props: {
   readonly slug: string;
   readonly area: "inbox" | "out";
   readonly title: string;
-  readonly hint: string;
   readonly list: FilesList;
   readonly empty: string;
   readonly query: string;
@@ -99,7 +64,6 @@ function Area(props: {
         <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]" id={`files-${props.area}`}>
           {props.title}
         </h2>
-        <span className="font-mono text-[11.5px] text-faint">{props.hint}</span>
         {list.status === "ready" ? (
           <span className="ms-auto text-xs text-faint">{searching ? `${files.length} of ${list.files.length}` : list.truncated ? `${list.files.length}+ files` : list.files.length === 1 ? "1 file" : `${list.files.length} files`}</span>
         ) : null}
@@ -123,7 +87,7 @@ function Area(props: {
           <Days area={props.area} files={files} label={props.title} slug={props.slug} {...(props.messages ? { messages: props.messages } : {})} />
           {list.truncated && !searching ? (
             <p className="text-xs text-faint" data-testid={`files-${props.area}-truncated`}>
-              Showing the newest {list.files.length}. There are more in {props.hint} than this page lists.
+              Showing the newest {list.files.length}.
             </p>
           ) : null}
         </>
@@ -134,6 +98,7 @@ function Area(props: {
 
 export function FilesPage() {
   const { slug } = useParams({ strict: false }) as { slug: string };
+  const shell = useShell();
   const state = useDetailsBot(slug);
   const bot = state.status === "ready" ? state.bot : null;
   const out = useBotFiles(slug, "out", { enabled: bot !== null });
@@ -151,17 +116,23 @@ export function FilesPage() {
   const pageEntries = pages.list.status === "ready" ? pages.list.pages : [];
   // Quiet at rest: no search box until there is a file to search.
   const anyFiles = outFiles.length > 0 || inboxFiles.length > 0 || pageEntries.length > 0;
+  const refresh = () => {
+    out.refresh();
+    inbox.refresh();
+    pages.refresh();
+  };
   const noMatch = searching && filterFilesByName(outFiles, query).length === 0 && filterFilesByName(inboxFiles, query).length === 0 && filterPagesByTitle(pageEntries, query).length === 0;
   return (
     <>
-      <Header
+      <BotPageHeader
+        actions={
+          <Button aria-label="Refresh" data-testid="files-refresh" onClick={refresh} size={shell.mode === "phone" ? "icon-xl" : "icon-sm"} variant="ghost">
+            <RefreshCwIcon />
+          </Button>
+        }
         bot={bot}
-        onRefresh={() => {
-          out.refresh();
-          inbox.refresh();
-          pages.refresh();
-        }}
         slug={slug}
+        title="Files"
       />
       <PageBody>
         {bot ? (
@@ -176,7 +147,7 @@ export function FilesPage() {
               </p>
             ) : null}
             <PagesSection botName={bot.name} list={pages.list} query={query} slug={slug} />
-            <Area area="out" empty={`Nothing yet. When ${bot.name} makes a file for you, it lands in out/ and shows here.`} hint="out/" list={out.list} messages={messages} query={query} slug={slug} title={`From ${bot.name}`} />
+            <Area area="out" empty={`Nothing yet. Files ${bot.name} makes for you show here.`} list={out.list} messages={messages} query={query} slug={slug} title={`From ${bot.name}`} />
             {phone ? (
               searching ? null : (
                 <section className="grid gap-2" data-testid="files-inbox-computer">
@@ -185,7 +156,7 @@ export function FilesPage() {
                 </section>
               )
             ) : (
-              <Area area="inbox" empty="Nothing yet. Files you attach in the chat land in inbox/." hint="inbox/" list={inbox.list} query={query} slug={slug} title="You sent" />
+              <Area area="inbox" empty="Nothing yet. Files you attach in the chat show here." list={inbox.list} query={query} slug={slug} title="You sent" />
             )}
           </div>
         ) : state.status === "loading" ? (
@@ -193,7 +164,7 @@ export function FilesPage() {
             <Spinner className="size-4" /> Loading
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's files." : state.status === "unpaired" ? "Pair with this server's launcher to open this Bot's files." : `There is no Bot called “${slug}” on this server.`}</p>
+          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's files." : state.status === "unpaired" ? "Connect this browser again to open this Bot's files." : `There is no Bot called “${slug}” on this server.`}</p>
         )}
       </PageBody>
     </>

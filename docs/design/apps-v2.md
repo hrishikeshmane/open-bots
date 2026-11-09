@@ -25,8 +25,8 @@ Recommended
 [▣ Gmail        Read and send email      Connect] [▣ Google Calendar  …   Connect]
 [▣ Notion       Pages and databases    Connected] [▣ Airtable  Bases…         Add]
 All apps  …                                                  (A–Z, the same cards)
-+ Add from a URL                                      MCP, OpenAPI or GraphQL
-A Bot gets an app only when you give it one, and asks before it sends or changes anything.
++ Add your own app                         (its tooltip: MCP, OpenAPI or GraphQL)
+A Bot gets an app only when you give it one.
 ```
 
 - **Header:** "N connected" (up to 4 stacked 16px icons, a chevron) opens **Your apps**, Grok's installed view, signed-out
@@ -174,12 +174,11 @@ by every app of one provider?
 ## Appendix B. Copy (all of it)
 
 - **Dialog:** Connect apps · N connected · Search apps, or paste a URL · All · Email & chat · Calendar · Docs & files
-  · Work · Code · More · Recommended · All apps · Add from a URL · MCP, OpenAPI or GraphQL · No app called "x". Add it
-  from its URL. · Setting up apps… N% · A Bot gets an app only when you give it one, and asks before it sends or
-  changes anything. · Apps work with Claude Bots. Codex Bots can't use apps yet. · Your apps
+  · Work · Code · More · Recommended · All apps · Add your own app (tooltip: MCP, OpenAPI or GraphQL) · No app called "x". Add it
+  from its URL. · Setting up apps… N% · A Bot gets an app only when you give it one. · Apps work with Claude Bots. Codex Bots can't use apps yet. · Your apps
 - **Card:** Connect · Add · Connected · Sign in again · Connecting… · Cancel · Not signed in · Signed out · +1 · Finish
   in the window that opened · Show window · Not answering right now · Sign in from your computer.
-- **Add from a URL:** Address · Name · MCP · OpenAPI · GraphQL · Add app · Checking the server… · Added Linear. It
+- **Add your own app:** Address · Name · MCP · OpenAPI · GraphQL · Add app · Checking the server… · Added Linear. It
   needs no sign-in. · This server needs a key. OpenBots can add it once it signs in with a browser. · OpenBots can't
   add OpenAPI or GraphQL apps yet. · Use https://, or http:// for an app on this computer.
 - **Sign-in:** Opening Google… · Connecting Gmail… · Gmail is connected · as you@gmail.com · You can close this window.

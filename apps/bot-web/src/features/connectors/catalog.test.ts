@@ -68,6 +68,17 @@ describe("catalogSections", () => {
     for (const section of sections.slice(1)) for (const card of section.cards) expect(sections[0]?.cards.map((c) => c.key)).not.toContain(card.key);
   });
 
+  it("keeps the Recommended it opened with, so an app connected there stays in place", () => {
+    const opened = catalogSections(cards)[0]?.cards.map((card) => card.key) ?? [];
+    const drive = { ...gmail, id: "app_drive", slug: "google-drive", name: "Google Drive", copiedFrom: "@executor.sh/google-drive" } as CatalogApp;
+    const after = buildAppCards({ entries: FEED, apps: [gmail, drive], presets: MCP_PRESETS });
+    expect(catalogSections(after)[0]?.cards.map((card) => card.key)).not.toContain("entry:google-drive");
+    const pinned = catalogSections(after, { pinned: opened });
+    expect(pinned[0]?.cards.map((card) => card.key)).toEqual(opened);
+    expect(pinned[0]?.cards.find((card) => card.key === "entry:google-drive")?.state).toBe("connected");
+    expect(pinned.slice(1).flatMap((section) => section.cards.map((card) => card.key))).not.toContain("entry:google-drive");
+  });
+
   it("caps a category at four apps and offers View all only when it has more", () => {
     const email = catalogSections(cards).find((section) => section.id === "email");
     // Gmail is connected (not Recommended), Slack is Recommended: Email & chat keeps the rest.
@@ -89,7 +100,7 @@ describe("catalogSections", () => {
     const small = buildAppCards({ entries: [], apps: [], presets: MCP_PRESETS });
     const sections = catalogSections(small);
     expect(sections.map((section) => section.id)).toEqual(["all"]);
-    expect(names(sections[0]?.cards ?? [])).toEqual(["Atlassian (Jira, Confluence)", "Linear", "Notion"]);
+    expect(names(sections[0]?.cards ?? [])).toEqual(["Atlassian", "Linear", "Notion"]);
   });
 
   it("searches by name and line, best match first, in the chosen category", () => {

@@ -387,7 +387,7 @@ function fromTeamManifest(json: Json): NormalTeam {
     playbooks: new Map(),
     apps: [],
     examples: [],
-    notImported: [`The room "${text(room["name"], "team.room.name", 100)}": importing makes each member its own Bot, with the room's bulletin in its rules; to bring them together, make a room from them with New room`],
+    notImported: [`The room "${text(room["name"], "team.room.name", 100)}": importing makes each member its own Bot, with the room's bulletin in its rules; to bring them together, make a group chat from them with New group chat`],
   };
 }
 
@@ -507,14 +507,14 @@ function fromPackage(pkg: Json, version: 1 | 2, notes: ReadonlyArray<string>): N
 function leftOut(pkg: Json, rooms: ReadonlyArray<string>): ReadonlyArray<string> {
   const out: Array<string> = [];
   const agents = Array.isArray(pkg["agents"]) ? pkg["agents"].filter(isObject) : [];
-  if (agents.some((agent) => agent["approval"] !== undefined)) out.push("Approval levels: every OpenBots Bot asks before it acts, whatever the file suggests");
+  if (agents.some((agent) => agent["approval"] !== undefined)) out.push("Approval levels: each Bot uses the permissions you set in OpenBots");
   const connections = Array.isArray(pkg["connections"]) ? pkg["connections"].filter(isObject) : [];
   if (connections.length > 0) out.push(`${connections.length === 1 ? "1 MCP connection" : `${connections.length} MCP connections`} (${connections.map((connection) => clip(String(connection["label"] ?? connection["key"] ?? "?"), 40)).join(", ")}): third-party MCP servers aren't supported`);
   const skills = isObject(pkg["skills"]) && Array.isArray(pkg["skills"]["entries"]) ? pkg["skills"]["entries"].length : 0;
   if (skills > 0) out.push(`${skills === 1 ? "1 bundled skill" : `${skills} bundled skills`}: OpenBots doesn't install bundled skills`);
   const presets = Array.isArray(pkg["presets"]) ? pkg["presets"].length : 0;
   if (presets > 0) out.push(`${presets === 1 ? "1 preset Bot" : `${presets} preset Bots`}`);
-  for (const room of rooms) out.push(`The room "${room}": importing makes each member its own Bot, with the room's bulletin in its members' rules; to bring them together, make a room from them with New room`);
+  for (const room of rooms) out.push(`The room "${room}": importing makes each member its own Bot, with the room's bulletin in its members' rules; to bring them together, make a group chat from them with New group chat`);
   if (agents.some((agent) => isObject(agent["appearance"]) && agent["appearance"]["avatar"] !== undefined)) out.push("Avatar pictures: each Bot gets the nearest OpenBots color");
   const routines = Array.isArray(pkg["routines"]) ? pkg["routines"].filter(isObject) : [];
   if (routines.some((routine) => ["durationMinutes", "timeoutMinutes", "overlap", "continuity", "runOnStartup"].some((field) => routine[field] !== undefined))) {

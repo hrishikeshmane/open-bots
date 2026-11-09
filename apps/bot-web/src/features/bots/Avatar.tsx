@@ -1,14 +1,15 @@
 /**
  * The avatar picker of the create/edit forms. The avatar itself is bot-ui's shared `BotAvatar`
- * (the same one the roster and chat draw), re-exported here for the feature's pages.
+ * (the same one the roster and chat draw), re-exported here for the feature's pages. The button's
+ * avatar hops when a new shape or color is picked: the character answers being chosen.
  */
-import { AVATAR_SHAPES, BOT_COLORS, currentShape, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
+import { AVATAR_SHAPES, BOT_COLORS, currentColor, currentShape, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
 import type { AvatarShape } from "@open-bots/bot-kit/domain";
-import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
+import { BotAvatar, type BotAvatarHandle } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
 import { CheckIcon } from "lucide-react";
-import { useRef, type KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 export { BotAvatar };
 
@@ -36,7 +37,9 @@ export function AvatarPicker(props: {
   const selected = currentShape(props.shape) ?? AVATAR_SHAPES[0];
   const shapes = useRovingKeys(AVATAR_SHAPES, selected, (shape) => props.onChange({ shape, color: props.color }));
   const hexes = BOT_COLORS.map((color) => color.hex);
-  const current = hexes.find((hex) => hex.toLowerCase() === props.color.toLowerCase()) ?? hexes[0]!;
+  // A Bot saved with a first-palette hex selects its successor swatch (bot-ui currentColor), as currentShape does for shapes.
+  const stored = (currentColor(props.color) ?? props.color).toLowerCase();
+  const current = hexes.find((hex) => hex.toLowerCase() === stored) ?? hexes[0]!;
   const colors = useRovingKeys(hexes, current, (color) => props.onChange({ shape: props.shape, color }));
   return (
     <div className="grid gap-2.5" data-testid="avatar-picker">
@@ -107,6 +110,13 @@ export function AvatarButton(props: {
   readonly avatar: { readonly shape: AvatarShape; readonly color: string };
   readonly onChange: (avatar: { readonly shape: AvatarShape; readonly color: string }) => void;
 }) {
+  const face = useRef<BotAvatarHandle | null>(null);
+  const shown = useRef(props.avatar);
+  useEffect(() => {
+    if (shown.current.shape === props.avatar.shape && shown.current.color === props.avatar.color) return;
+    shown.current = props.avatar;
+    face.current?.react("hop");
+  }, [props.avatar]);
   return (
     <Popover>
       <PopoverTrigger
@@ -115,7 +125,7 @@ export function AvatarButton(props: {
         data-testid="avatar-button"
         title="Change avatar"
       >
-        <BotAvatar color={props.avatar.color} shape={props.avatar.shape} size={44} />
+        <BotAvatar color={props.avatar.color} ref={face} shape={props.avatar.shape} size={44} />
       </PopoverTrigger>
       <PopoverPopup align="start" data-testid="avatar-popover" side="bottom" sideOffset={6} width="md">
         <AvatarPicker color={props.avatar.color} onChange={props.onChange} shape={props.avatar.shape} />

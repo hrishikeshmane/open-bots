@@ -5,6 +5,7 @@
 import type { ChatItem, RoutineView, ThreadChatView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
+import { INTRO_MARKER } from "../bots/intro.ts";
 import { EMPTY_ROUTINE_LOG, MAX_LOGGED_ROUTINES, parseRoutineLog, replaceRoutineSnapshot, routineChipSources, routineFeedEvents, routinesInChat, updateRoutineLog } from "./events.ts";
 import { withScheduleZone } from "./schedule.ts";
 import { createBotFeedDeriver } from "./feed.ts";
@@ -120,6 +121,24 @@ describe("routine chips for routines made outside the agent", () => {
     // Created while run r1 was still writing (minute 1.5): it goes after the run's rows.
     const during = derive(chat(items), { expandedRunIds: new Set(), now: Date.parse(at(30)), locale: "en-US", timeZone: "UTC", events: [{ ...routineFeedEvents([routine({})], "t1")[0]!, at: "2026-10-14T10:01:30.000Z" }] });
     expect(during.map((row) => row.kind)).toEqual(["caption", "user", "assistant", "chip", "user", "assistant"]);
+  });
+
+  it("puts a new Bot's hello first: its template's routines chip comes after it (FLOW-WALK-2 P9)", () => {
+    // The template saved two routines at minute 5 while the Bot was made; the intro asked at 6 and the hello came at 7.
+    const intro = { ...item("u0", "user", "r0", 6, `${INTRO_MARKER}\nIntroduce yourself.`), messageId: "openbots-intro:t1" } as ChatItem;
+    const items = [intro, item("a0", "assistant", "r0", 7, "Hi, I'm your new Bot."), item("u2", "user", "r2", 10, "Next"), item("a2", "assistant", "r2", 11, "Sure")];
+    const runs = [
+      { id: "r0", ordinal: 1, status: "completed", userMessageId: "openbots-intro:t1", requestedAt: at(6), startedAt: at(6), completedAt: at(8), workStartedAt: at(6), queueHeld: false },
+      { id: "r2", ordinal: 2, status: "completed", userMessageId: "m-u2", requestedAt: at(10), startedAt: at(10), completedAt: at(12), workStartedAt: at(10), queueHeld: false },
+    ];
+    const view = { ...chat(items), runs } as ThreadChatView;
+    const starters = [routine({ id: "news", title: "Morning news", createdAt: at(5) }), routine({ id: "digest", title: "Weekly digest", createdAt: "2026-10-14T10:05:01.000Z" })];
+    const rows = createBotFeedDeriver()(view, { expandedRunIds: new Set(), now: Date.parse(at(30)), locale: "en-US", timeZone: "UTC", events: routineFeedEvents(starters, "t1", "en-US", null, null, view) });
+    const kinds = rows.map((row) => (row.kind === "chip" ? `chip:${row.text} ${row.strong}` : row.kind === "user" ? `user:${row.text}` : row.kind === "assistant" ? `assistant:${row.text}` : row.kind));
+    expect(kinds).toEqual(["caption", "assistant:Hi, I'm your new Bot.", "chip:Created 2 routines Morning news, Weekly digest", "user:Next", "assistant:Sure"]);
+    // One made after the hello keeps its own time; before the hello comes, so does the batch.
+    expect(routineFeedEvents([routine({ id: "later", createdAt: at(9) })], "t1", "en-US", null, null, view).map((event) => event.at)).toEqual([at(9)]);
+    expect(routineFeedEvents(starters, "t1", "en-US", null, null, { ...view, items: [intro] }).map((event) => event.at)).toEqual([at(5)]);
   });
 
   it("waits for older history before showing an older chip", () => {

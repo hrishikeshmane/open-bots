@@ -9,9 +9,6 @@ import { useMemo } from "react";
 
 import { addCatalogApp, addCustomApp, appsOnNow, readConnectorCatalog, useAvailableApps, useConnectorCatalog, type ActionResult } from "../../lib/connectors";
 
-/** One-line descriptions of the one-tap vendor apps (their own servers, signing in with no key to make). */
-export const PRESETS = MCP_PRESETS.map((preset) => ({ ...preset, line: preset.id === "notion" ? "Pages and databases" : preset.id === "linear" ? "Issues and projects" : "Jira and Confluence" }));
-
 export function useAppCards(status: ExecutorStatus | null): { readonly cards: ReadonlyArray<AppCard> | null; readonly error: string | null; readonly apps: ReadonlyArray<CatalogApp> } {
   const on = status?.configured === true && status.reachable;
   const available = useAvailableApps(on);
@@ -19,9 +16,9 @@ export function useAppCards(status: ExecutorStatus | null): { readonly cards: Re
   const entries = "value" in available ? (available.value?.entries ?? null) : null;
   const apps = useMemo(() => (on && "value" in catalog ? (catalog.value?.apps ?? []) : []), [on, catalog]);
   const cards = useMemo(() => {
-    if (!on) return buildAppCards({ entries: [], apps: [], presets: PRESETS });
+    if (!on) return buildAppCards({ entries: [], apps: [], presets: MCP_PRESETS });
     if (entries === null && catalog.status !== "ready") return null;
-    return buildAppCards({ entries: entries ?? [], apps, presets: PRESETS });
+    return buildAppCards({ entries: entries ?? [], apps, presets: MCP_PRESETS });
   }, [on, entries, apps, catalog.status]);
   const error = available.status === "error" && on ? available.error : catalog.status === "error" && on ? catalog.error : null;
   return { cards, error, apps };

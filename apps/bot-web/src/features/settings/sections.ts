@@ -12,7 +12,7 @@ export const SETTINGS_SECTIONS = [
   { id: "computer", title: "Computer", keywords: ["devices", "phone", "pair", "remote access", "sandbox", "mcp", "bot's computer"] },
   { id: "permissions", title: "Permissions", keywords: ["safety", "rules", "approvals", "handoffs", "always allow", "ask first"] },
   { id: "notifications", title: "Notifications", keywords: ["alerts", "push", "this device", "ntfy", "channels", "slack", "telegram"] },
-  { id: "usage", title: "Usage & providers", keywords: ["plan", "usage", "claude", "codex", "sign in", "login", "providers"] },
+  { id: "usage", title: "Usage & providers", keywords: ["plan", "usage", "quota", "limits", "claude", "codex", "sign in", "login", "providers"] },
   { id: "updates", title: "Updates", keywords: ["about", "version", "update", "keyboard"] },
   { id: "advanced", title: "Advanced", keywords: ["sidebar", "diagnostics", "apps runtime", "sign-in keys", "servers", "other chats"] },
 ] as const;
@@ -45,12 +45,11 @@ export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("general", "accent", "Accent", ["color", "colour", "bubbles", "bot color", "neutral"]),
   row("general", "spellcheck", "Check spelling", ["spelling", "spell check", "typing"]),
   row("computer", "this-computer"),
-  row("computer", "execution", "Execution on this computer", ["sandbox", "run", "tasks"]),
   row("computer", "remote-access", "Remote access", ["tailscale", "tailnet", "url", "away"]),
   row("computer", "devices", "Manage devices", ["phone", "pair", "qr", "mobile", "sign out", "browsers"]),
   row("computer", "bots-runtime"),
-  row("computer", "sandbox", "Sandbox", ["safety", "isolation", "bot's computer"]),
-  row("computer", "mcp", "MCP servers", ["tools", "servers"]),
+  row("computer", "sandbox", "Sandbox", ["safety", "isolation", "bot's computer", "execution", "run", "tasks"]),
+  row("computer", "mcp", "Tool servers", ["tools", "servers", "mcp"]),
   row("computer", "launcher"),
   row("permissions", "default-permissions"),
   row("permissions", "bot-permissions", "Each Bot's permissions", ["per bot", "level"]),
@@ -70,6 +69,7 @@ export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("notifications", "telegram", "Telegram", ["bot", "chat"]),
   row("notifications", "telegram-messages"),
   row("notifications", "telegram-pairing"),
+  row("usage", "plan-usage", "Plan usage", ["plan", "quota", "limits", "resets"]),
   row("usage", "providers", "Providers", ["claude", "codex", "sign in", "plan"]),
   row("usage", "claude", "Claude", ["anthropic", "sign in", "plan", "bedrock"]),
   row("usage", "codex", "Codex", ["openai", "chatgpt", "sign in"]),
@@ -91,6 +91,7 @@ const OLD_NAMES: Readonly<Record<string, string>> = {
   "your-name": "account",
   apps: "apps-runtime",
   "settings-file": "claude",
+  execution: "sandbox",
 };
 
 const ROWS = new Map(SETTINGS_ROWS.map((entry) => [entry.id, entry]));

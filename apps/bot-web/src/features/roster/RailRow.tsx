@@ -14,11 +14,13 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 
 import { botPath, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { RosterAvatar } from "./parts";
+import { ROW_ACTIVE, ROW_IDLE } from "./RowBody";
 import { usePreviewRequest } from "./previews";
 
 /** The rail's square: the open one lit like a roster row. */
 export const RAIL_ITEM = "grid size-12 shrink-0 place-items-center rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring";
-export const railItemTone = (active: boolean) => (active ? "bg-row-active shadow-row" : "hover:bg-row-hover");
+/** The rail's fills are the open rows' (RowBody), the badge ring cut from them too. */
+export const railItemTone = (active: boolean) => (active ? ROW_ACTIVE : ROW_IDLE);
 
 export function RailRoster(props: { readonly view: RosterView; readonly current: string | null; readonly environmentId: EnvironmentId | null }) {
   return (

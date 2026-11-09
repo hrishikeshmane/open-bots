@@ -1,28 +1,31 @@
 /**
  * `/bots/:slug/memory`: every memory file of the Bot (MEMORY.md, USER.md, DREAMS.md, memory/**),
- * search across them (`projects.searchContents`, memory files only), view with "learned today"
- * markers, and edit MEMORY.md, USER.md ("About you") and memory/ notes with a conflict-safe save
- * (the Bot may write while you edit). Persona and harness files never show here.
+ * search across them (`projects.searchContents`, memory files only), read each as its entries with
+ * "learned today" markers, and edit MEMORY.md, USER.md ("About you") and memory/ notes as text with
+ * a conflict-safe save (the Bot may write while you edit). Persona and harness files never show here.
  */
 import { restartNote } from "@open-bots/bot-kit/bots";
-import { addedLines, isLearnedToday, memoryFileLabel, memoryImports, memorySearchGroups, neutralizeImport, type ImportVerdict, type MemoryAccess } from "@open-bots/bot-kit/memory";
+import { addedLines, isLearnedToday, memoryFileLabel, memoryImports, memorySearchGroups, neutralizeImport, parseMemoryEntries, type ImportVerdict, type MemoryAccess, type MemoryEntry } from "@open-bots/bot-kit/memory";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
 import { useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useParams } from "@tanstack/react-router";
-import { ChevronLeftIcon, FileTextIcon, SearchIcon } from "lucide-react";
+import { useParams } from "@tanstack/react-router";
+import { FileTextIcon, SearchIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { PageBody } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
 import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { BotPageHeader } from "./BotPageHeader";
 import { refreshMemory, saveMemoryFile, useMemory, type MemoryFile, type MemorySnapshot, type MemoryTarget } from "./memoryStore";
 import { useMemoryTarget, useMemoryWrites } from "./MemorySection";
+import { PILL } from "../settings/rows";
 import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
 import { browserZone, useMinuteNow } from "./ui";
 
@@ -38,35 +41,6 @@ function viewOnlyReason(path: string, access: MemoryAccess): string {
   if (access !== "view") return "";
   if (path === "DREAMS.md") return "View only: the Bot's own reflections";
   return "View only: this page edits Markdown (.md) notes";
-}
-
-function Header(props: { readonly bot: DetailsBot | null; readonly slug: string }) {
-  const shell = useShell();
-  if (shell.mode === "phone") {
-    // The shell's header goes back home; this page belongs to the Bot's chat.
-    return (
-      <header className="flex h-[calc(4rem+env(safe-area-inset-top))] shrink-0 items-center gap-2.5 px-4 pt-[env(safe-area-inset-top)]">
-        <Button aria-label="Back to the chat" className="size-11! rounded-full bg-surface shadow-float" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-xl" variant="ghost">
-          <ChevronLeftIcon />
-        </Button>
-        <div className="min-w-0">
-          <h1 className="truncate text-[17px] font-semibold text-strong">Memory</h1>
-          {props.bot ? <p className="truncate text-[13px] text-muted-foreground">{props.bot.name}</p> : null}
-        </div>
-      </header>
-    );
-  }
-  return (
-    <PageHeader
-      leading={
-        <Button aria-label="Back to the chat" render={<Link params={{ slug: props.slug }} to="/bots/$slug" />} size="icon-sm" variant="ghost">
-          <ChevronLeftIcon />
-        </Button>
-      }
-      subtitle={props.bot ? <span className="font-mono text-[11.5px]">{props.bot.workspaceRoot}</span> : undefined}
-      title={props.bot ? `${props.bot.name} · Memory` : "Memory"}
-    />
-  );
 }
 
 type SearchState = { readonly status: "idle" } | { readonly status: "searching"; readonly query: string } | { readonly status: "done"; readonly query: string; readonly groups: ReturnType<typeof memorySearchGroups<SearchMatch>>; readonly truncated: boolean } | { readonly status: "error"; readonly query: string; readonly error: string };
@@ -112,6 +86,12 @@ function Highlighted(props: { readonly text: string; readonly ranges: SearchMatc
   return <>{parts}</>;
 }
 
+/** A hit's line as the entry list reads it: its list or heading marker ("- ", "1. ", "## ") dropped, the highlights moved with it. */
+function hitText(match: SearchMatch): Pick<SearchMatch, "text" | "ranges"> {
+  const cut = /^\s*(?:[-*+]|\d{1,3}[.)]|#{1,6})\s+/.exec(match.text)?.[0].length ?? 0;
+  return { text: match.text.slice(cut), ranges: match.ranges.filter((range) => range.end > cut).map((range) => ({ start: Math.max(0, range.start - cut), end: range.end - cut })) };
+}
+
 function FileList(props: { readonly memory: MemorySnapshot; readonly selected: string | null; readonly onSelect: (path: string) => void; readonly learned: ReadonlyMap<string, number> }) {
   return (
     <nav aria-label="Memory files" className="grid gap-0.5" data-testid="memory-files">
@@ -125,13 +105,11 @@ function FileList(props: { readonly memory: MemorySnapshot; readonly selected: s
             data-testid="memory-file"
             key={file.path}
             onClick={() => props.onSelect(file.path)}
+            title={file.path}
             type="button"
           >
             <FileTextIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-            <span className="min-w-0">
-              <span className="block truncate text-[13px] font-medium text-strong max-md:text-[15px]">{memoryFileLabel(file.path)}</span>
-              <span className="block truncate font-mono text-[11px] text-faint max-md:text-[12px]">{file.path}</span>
-            </span>
+            <span className="block min-w-0 truncate text-[13px] font-medium text-strong max-md:text-[15px]">{memoryFileLabel(file.path)}</span>
             {count > 0 ? (
               <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground" title={`${count} learned today`}>
                 <span aria-hidden="true" className="size-[5px] rounded-full bg-warning" />
@@ -204,6 +182,31 @@ function ImportList(props: { readonly contents: string; readonly canNeutralize: 
   );
 }
 
+/** Settings' grouped card (features/settings/rows.tsx): the surface step, no border in dark, a hairline off the light canvas. */
+const CARD = "min-w-0 overflow-hidden rounded-2xl border border-border-soft bg-surface text-foreground dark:border-transparent";
+
+/**
+ * The entry a search hit's line belongs to, or null on a heading, comment or blank line. An entry
+ * knows only its first line, so a later line is its own when parsing through it changes the last entry.
+ */
+function entryHolding(file: MemoryFile, line: number): MemoryEntry | null {
+  const starting = file.entries.find((entry) => entry.line === line);
+  if (starting) return starting;
+  const lines = file.contents.split(/\r?\n/);
+  const through = parseMemoryEntries(file.path, lines.slice(0, line).join("\n")).at(-1);
+  const before = parseMemoryEntries(file.path, lines.slice(0, line - 1).join("\n")).at(-1);
+  if (!through || (through.line === before?.line && through.text === before.text)) return null;
+  return file.entries.find((entry) => entry.line === through.line) ?? null;
+}
+
+/** Text that isn't a comment, a heading or an unanswered "- Name:" field (a file with no entries may still hold a code block). */
+function hasText(contents: string): boolean {
+  return contents
+    .replace(/<!--[\s\S]*?(?:-->|$)/g, "")
+    .split(/\r?\n/)
+    .some((line) => line.trim() !== "" && !/^\s{0,3}#{1,6}(?:\s|$)/.test(line) && !/:\s*$/.test(line));
+}
+
 function FileView(props: { readonly target: MemoryTarget; readonly botName: string; readonly file: MemoryFile; readonly ledger: MemorySnapshot["ledger"]; readonly focusLine: number | null; readonly writes: ReadonlyMap<string, string>; readonly onDirty: (dirty: boolean) => void }) {
   const { file } = props;
   const nowMs = useMinuteNow();
@@ -218,7 +221,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
   const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: "your edits", onCopy: () => setCopiedOnce(true) });
   // Cancel with unsaved edits asks first, in place (QA-019).
   const [confirmDiscard, setConfirmDiscard] = useState(false);
-  const lineRefs = useRef(new Map<number, HTMLElement>());
+  const entryRefs = useRef(new Map<number, HTMLElement>());
   const editorRef = useRef<HTMLTextAreaElement>(null);
 
   // The editor opens at the top of the file, caret first (not scrolled to the end).
@@ -251,10 +254,10 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
     }
   }, [file.contents, editing]);
 
+  const focusedLine = useMemo(() => (props.focusLine === null ? null : (entryHolding(file, props.focusLine)?.line ?? null)), [file, props.focusLine]);
   useEffect(() => {
-    if (props.focusLine === null) return;
-    lineRefs.current.get(props.focusLine)?.scrollIntoView({ block: "center" });
-  }, [props.focusLine, file.path]);
+    if (focusedLine !== null) entryRefs.current.get(focusedLine)?.scrollIntoView({ block: "center" });
+  }, [focusedLine, file.path]);
 
   useEffect(() => {
     if (message?.tone !== "ok") return;
@@ -307,23 +310,22 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
       const note = restartNote(outcome.sessions);
       setMessage({ tone: "ok", text: `${outcome.escapedImports > 0 ? `Neutralized, with ${outcome.escapedImports} more unsafe @ ${outcome.escapedImports === 1 ? "import" : "imports"}` : "Neutralized"}${note ? ` · ${note}` : ""}` });
     } else {
-      setMessage({ tone: "error", text: outcome.kind === "error" ? outcome.error : outcome.kind === "gone" ? `${file.path} is gone.` : `${file.path} changed meanwhile; try again.` });
+      setMessage({ tone: "error", text: outcome.kind === "error" ? outcome.error : outcome.kind === "gone" ? "This file is gone." : "This file changed meanwhile; try again." });
     }
   };
 
-  const lines = file.contents.split("\n");
+  const label = memoryFileLabel(file.path);
   const editable = file.access === "edit" && !file.truncated;
+  const subtitle = file.truncated ? "Too large to show in full or edit here" : viewOnlyReason(file.path, file.access) || (file.entries.length > 0 ? `${file.entries.length} ${file.entries.length === 1 ? "entry" : "entries"}${learnedLines.size > 0 ? ` · ${learnedLines.size} learned today` : ""}` : "");
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-3" data-path={file.path} data-testid="memory-view">
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 flex-1">
-          <div className="truncate font-mono text-[12.5px] text-strong" data-testid="memory-path">
-            {file.path}
+          <div className="truncate text-[14px] font-medium text-strong max-md:text-[16px]" data-testid="memory-path" title={file.path}>
+            {label}
           </div>
-          <div className="text-[11.5px] text-muted-foreground max-md:text-[12.5px]">
-            {file.truncated ? "Too large to show in full or edit here" : viewOnlyReason(file.path, file.access) || `${file.entries.length} ${file.entries.length === 1 ? "entry" : "entries"}${learnedLines.size > 0 ? ` · ${learnedLines.size} learned today` : ""}`}
-          </div>
+          {subtitle ? <div className="text-[12px] text-muted-foreground max-md:text-[13px]">{subtitle}</div> : null}
         </div>
         {message ? (
           <span
@@ -337,24 +339,24 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
           </span>
         ) : null}
         {editable && !editing ? (
-          <Button className={PHONE_TAP} data-testid="memory-edit" onClick={() => setEditing(true)} size="sm" variant="outline">
-            Edit
+          <Button className={cn(PILL, "bg-control")} data-testid="memory-edit" onClick={() => setEditing(true)} size="sm" variant="ghost">
+            Edit as text
           </Button>
         ) : null}
         {editing && confirmDiscard ? (
           <div className="flex flex-wrap items-center gap-2" data-testid="memory-discard-confirm" role="group" aria-label="Discard your changes?">
             <span className="text-[13px] text-strong">Discard your changes?</span>
-            <Button autoFocus className={PHONE_TAP} data-testid="memory-keep-editing" onClick={() => setConfirmDiscard(false)} size="sm" variant="outline">
+            <Button autoFocus className={cn(PILL, "bg-control")} data-testid="memory-keep-editing" onClick={() => setConfirmDiscard(false)} size="sm" variant="ghost">
               Keep editing
             </Button>
-            <Button className={PHONE_TAP} data-testid="memory-discard" onClick={stopEditing} size="sm" variant="destructive">
+            <Button className={PILL} data-testid="memory-discard" onClick={stopEditing} size="sm" variant="destructive">
               Discard
             </Button>
           </div>
         ) : editing ? (
           <>
             <Button
-              className={PHONE_TAP}
+              className={PILL}
               data-testid="memory-cancel"
               disabled={busy}
               onClick={() => (dirty ? setConfirmDiscard(true) : stopEditing())}
@@ -363,7 +365,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
             >
               Cancel
             </Button>
-            <Button className={PHONE_TAP} data-testid="memory-save" disabled={busy || !dirty} onClick={() => void save()} size="sm">
+            <Button className={PILL} data-testid="memory-save" disabled={busy || !dirty} onClick={() => void save()} size="sm">
               {busy ? "Saving…" : "Save"}
             </Button>
           </>
@@ -373,12 +375,12 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
         <div className="grid gap-2 rounded-xl bg-warning-surface px-3.5 py-3 text-[13px] enter-drop" data-testid="memory-conflict" data-kind={conflict.kind} role="alert">
           <p className="text-strong">
             {conflict.kind === "merged"
-              ? `${file.path} changed while you were editing: the Bot added ${linesWord(conflict.added.length)}. Your edits merge cleanly with it.`
+              ? `This file changed while you were editing: the Bot added ${linesWord(conflict.added.length)}. Your edits merge cleanly with it.`
               : conflict.kind === "merge-loaded"
                 ? `The editor now has your edits plus the Bot's ${linesWord(conflict.added.length)}. Save to keep both, or undo.`
                 : conflict.kind === "conflict"
-                  ? `${file.path} changed while you were editing, and both of you changed the same lines.`
-                  : `${file.path} was removed while you were editing.`}
+                  ? "This file changed while you were editing, and both of you changed the same lines."
+                  : "This file was removed while you were editing."}
           </p>
           {(conflict.kind === "merged" || conflict.kind === "merge-loaded") && conflict.added.length > 0 ? (
             <ul className="grid gap-0.5 rounded-lg bg-surface/70 px-2.5 py-1.5 font-mono text-[12px] text-foreground" data-testid="memory-added">
@@ -464,7 +466,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
       )}
       {editing ? (
         <Textarea
-          aria-label={`Edit ${file.path}`}
+          aria-label={`Edit ${label} as text`}
           // The control caps its textarea at 16rem; the editor is a page, so it grows to 70dvh, then scrolls.
           // No font size: the control's own (16px on phones) keeps iOS from zooming in; a smaller one
           // here won on phones (B2). Phones get a 40dvh floor, so the keyboard doesn't hide the caret.
@@ -480,36 +482,37 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
           }}
           value={draft}
         />
-      ) : (
-        <div className="overflow-x-auto rounded-xl border border-border-soft bg-surface py-2" data-testid="memory-content">
-          {file.contents.trim() === "" ? (
-            <p className="px-4 py-2 text-[13px] text-faint">Empty.</p>
-          ) : (
-            <ol className="font-mono text-[12.5px] leading-relaxed max-md:text-[13.5px]">
-              {lines.map((line, index) => {
-                const number = index + 1;
-                const learned = learnedLines.has(number);
-                return (
-                  <li
-                    className={cn("grid grid-cols-[2.75rem_minmax(0,1fr)] pe-4", props.focusLine === number && "bg-bot-tint", learned && "bg-warning-surface")}
-                    data-learned={learned || undefined}
-                    key={number}
-                    ref={(element) => {
-                      if (element) lineRefs.current.set(number, element);
-                      else lineRefs.current.delete(number);
-                    }}
-                  >
-                    <span aria-hidden="true" className="relative select-none pe-3 text-end text-faint">
-                      {learned ? <span className="absolute start-2 top-[0.6em] size-[5px] rounded-full bg-warning" title="Learned today" /> : null}
-                      {number}
-                    </span>
-                    <span className="whitespace-pre-wrap break-words text-foreground">{line || " "}</span>
-                  </li>
-                );
-              })}
-            </ol>
-          )}
+      ) : file.entries.length > 0 ? (
+        <ul aria-label={label} className={CARD} data-testid="memory-content">
+          {file.entries.map((entry) => {
+            const learned = learnedLines.has(entry.line);
+            return (
+              <li
+                className={cn("relative px-4 py-2.5 text-[14px] leading-5 [overflow-wrap:anywhere] max-md:text-[15px]", focusedLine === entry.line && "bg-bot-tint")}
+                data-focused={focusedLine === entry.line || undefined}
+                data-learned={learned || undefined}
+                data-line={entry.line}
+                data-testid="memory-item"
+                key={`${entry.line}:${entry.hash}`}
+                ref={(element) => {
+                  if (element) entryRefs.current.set(entry.line, element);
+                  else entryRefs.current.delete(entry.line);
+                }}
+              >
+                {learned ? <span aria-label="Learned today" className="absolute start-1.5 top-[1.125rem] size-[5px] rounded-full bg-warning" role="img" title="Learned today" /> : null}
+                {entry.text}
+              </li>
+            );
+          })}
+        </ul>
+      ) : hasText(file.contents) ? (
+        // Nothing in it reads as a fact (a code block, front matter): the file as written, so nothing hides.
+        <div className="grid gap-2" data-testid="memory-as-written">
+          <p className="px-1 text-[13px] text-muted-foreground max-md:text-[14px]">This file isn't a list, so it shows as written.</p>
+          <pre className={cn(CARD, "px-4 py-3 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere] max-md:text-[13.5px]")}>{file.contents}</pre>
         </div>
+      ) : (
+        <EmptyState data-testid="memory-empty-file" line="Nothing remembered yet." variant="inline" />
       )}
     </div>
   );
@@ -564,19 +567,19 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
         <div className="grid gap-3" data-testid="memory-results">
           {search.groups.map((group) => (
             <div className="grid gap-0.5" key={group.path}>
-              <div className="px-1 font-mono text-[11px] text-faint">{group.path}</div>
+              <div className="px-1 text-[11.5px] text-faint max-md:text-[12.5px]" title={group.path}>
+                {memoryFileLabel(group.path)}
+              </div>
               {group.matches.map((match) => (
                 <button
-                  className="grid grid-cols-[2rem_minmax(0,1fr)] gap-1 rounded-md px-1 py-1 text-start text-[12.5px] hover:bg-row-hover max-md:min-h-11 max-md:text-[14px]"
+                  className="block truncate rounded-md px-1 py-1 text-start text-[12.5px] text-foreground hover:bg-row-hover max-md:min-h-11 max-md:text-[14px]"
+                  data-line={match.line}
                   data-testid="memory-result"
                   key={`${match.path}:${match.line}`}
                   onClick={() => select(group.path, match.line)}
                   type="button"
                 >
-                  <span className="text-end font-mono text-[11px] text-faint">{match.line}</span>
-                  <span className="truncate text-foreground">
-                    <Highlighted ranges={match.ranges} text={match.text} />
-                  </span>
+                  <Highlighted {...hitText(match)} />
                 </button>
               ))}
             </div>
@@ -596,12 +599,16 @@ function MemoryBody(props: { readonly bot: DetailsBot }) {
   }
   if (memory.files.length === 0) {
     return (
-      <div className="grid justify-items-start gap-2" data-testid="memory-none">
-        <p className="text-sm text-muted-foreground">{memory.error ? `Couldn't read memory: ${memory.error}` : `${bot.name} has no memory files yet. It keeps durable facts in MEMORY.md.`}</p>
-        <Button className={PHONE_TAP} onClick={() => void refreshMemory(target, writes)} size="sm" variant="outline">
-          Read again
-        </Button>
-      </div>
+      <EmptyState
+        action={
+          <Button className={cn(PILL, "bg-control")} onClick={() => void refreshMemory(target, writes)} size="sm" variant="ghost">
+            Read again
+          </Button>
+        }
+        data-testid="memory-none"
+        line={memory.error ? `Couldn't read memory: ${memory.error}` : "Nothing remembered yet."}
+        variant="inline"
+      />
     );
   }
   return (
@@ -618,7 +625,7 @@ export function MemoryPage() {
   const bot = state.status === "ready" ? state.bot : null;
   return (
     <>
-      <Header bot={bot} slug={slug} />
+      <BotPageHeader bot={bot} slug={slug} title="Memory" />
       <PageBody width="wide">
         {bot ? (
           <MemoryBody bot={bot} />
@@ -627,7 +634,7 @@ export function MemoryPage() {
             <Spinner className="size-4" /> Loading
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's memory." : state.status === "unpaired" ? "Pair with this server's launcher to open this Bot's memory." : `There is no Bot called “${slug}” on this server.`}</p>
+          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's memory." : state.status === "unpaired" ? "Connect this browser again to open this Bot's memory." : `There is no Bot called “${slug}” on this server.`}</p>
         )}
       </PageBody>
     </>

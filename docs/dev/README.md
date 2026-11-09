@@ -31,10 +31,11 @@ belongs to. AGENTS.md stays short: it lists rules and points here.
 To check that a move between files dropped nothing, run:
 
 ```sh
-node docs/dev/check-coverage.mjs --old HEAD:AGENTS.md
+node docs/dev/check-coverage.mjs
 ```
 
-The script reads the old AGENTS.md from git. It lists every heading, inline code span, code-block
+The script reads the old AGENTS.md from git: by default the last long one (`23bf84d:AGENTS.md`),
+which `docs/dev/coverage-retired.txt` is checked against. It lists every heading, inline code span, code-block
 line, bold term, file path and sentence of the old file that no longer appears in AGENTS.md or
 `docs/dev/`. Matching ignores markdown markup, line wrapping and letter case. Pass a branch
 (`--old my-branch:AGENTS.md`) to find what that branch added to the old long file.

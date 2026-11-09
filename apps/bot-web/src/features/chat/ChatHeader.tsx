@@ -1,14 +1,15 @@
 /**
- * The chat's header (shell design §3, T3's ChatView header and ChatHeader): the Bot on the left (its
- * face, its name and ⌄: the title menu), the panel toggle on the right, nothing else. A side chat's
- * header is a breadcrumb, `Sales Outbound › Draft for Acme`: the Bot's name leads back to its home
- * chat, the chat's own title opens the menu. The title menu lists the chats (docs/hld/side-chats.md):
- * Home chat · the five newest side chats (title + time) · Handoffs › (when there are some) · New chat ·
- * All chats… (Bot settings › Chats) · Memory, Files and Computer where Bots have one here (their pages, one tap from the chat;
- * dogfood day one). Clicking the name no longer toggles the panel; the toggle does.
+ * The chat's header (shell design §3; Grok's, docs/design/grok-visual-gap.md §2): 60px, no bar. A
+ * Bot's home chat shows its face and name in a pill centred over the chat, which opens its panel
+ * (also ⌘\\ and ⌘⇧I), and Share at the end. The chats menu lives in the panel's header (the ⌄ by
+ * the Bot's name, `TitleMenu` here). A side chat's header is a breadcrumb, `Sales Outbound › Draft
+ * for Acme`: the Bot's name leads back to its home chat, the chat's own title opens the chats menu.
+ * The menu lists the chats (docs/hld/side-chats.md): Home chat · the five newest side chats (title +
+ * time) · Handoffs › (when there are some) · New chat · All chats… (Bot settings › Chats) · Memory,
+ * Files and Computer where Bots have one here · Export chat (the whole chat as Markdown, also under Share).
  *
- * Phones: Back | the face and name in a floating pill (the menu opens as a bottom Drawer list) | the
- * toggle, over the feed with the solid canvas fading out under them.
+ * Phones: Back | the face and name in a floating pill that opens the panel sheet, as on desktop (its
+ * hero's ⌄ opens the menu as a bottom Drawer list), over the feed with the solid canvas fading out under them.
  */
 import { chatPathSegment, groupChats, type BotChat } from "@open-bots/bot-kit/bots";
 import { rowTime } from "@open-bots/bot-kit/roster";
@@ -19,13 +20,18 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem, WorkspaceBreadcrumbSepara
 import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftRightIcon, BrainIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FolderIcon, HouseIcon, LinkIcon, ListIcon, MessageCircleIcon, MonitorIcon, PlusIcon, Share2Icon, UploadIcon } from "lucide-react";
+import { ArrowLeftRightIcon, BrainIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon, FolderIcon, HouseIcon, LinkIcon, ListIcon, MessageCircleIcon, MonitorIcon, PlusIcon, Settings2Icon, Share2Icon, UploadIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { DetailsToggle } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
+import { useActiveEnvironment } from "../../connection/hooks";
 import { useComputerAvailable } from "../../connection/launcherComputer";
+import { useLauncherTopic } from "../../connection/launcherEvents";
+import { remoteTopic } from "../../connection/launcherTopics";
+import { remoteConfig } from "../../connection/runtimeConfig";
 import { useBotChats } from "../../lib/bots";
+import { saveChatExport } from "../../lib/chatFind";
 import { toast } from "../../lib/toast";
 import { useNewChat } from "../details/useNewChat";
 import { PillFace } from "./ChatPill";
@@ -59,6 +65,23 @@ export function titleMenuEntries(chats: { readonly chats: ReadonlyArray<BotChat>
   return { recent: grouped.own.slice(0, MENU_CHATS), handoffs: grouped.handoffs?.runs ?? [] };
 }
 
+/** Export chat: the whole chat from the server (not only what is loaded), saved as `<title>.md`. */
+function useExportChat(threadId: string, botName: string): () => void {
+  const environmentId = useActiveEnvironment()?.environmentId ?? null;
+  return () => {
+    const failed = (description: string) => toast({ type: "error", title: "Couldn't export the chat", description });
+    if (environmentId === null) return failed("OpenBots isn't connected to its server.");
+    void saveChatExport(environmentId, threadId, { you: "You", bot: botName }).then((error) => (error === null ? undefined : failed(error)));
+  };
+}
+
+/**
+ * The desktop header's background: the canvas, then a fade over the feed's top 24px (the header's
+ * `-mb-6`), eased so the fade has no visible edge (Emil's cheatsheet: extra stops on an ease curve).
+ */
+export const HEADER_FADE =
+  "linear-gradient(to bottom, var(--canvas) calc(100% - 24px), color-mix(in srgb, var(--canvas) 82%, transparent) calc(100% - 17px), color-mix(in srgb, var(--canvas) 50%, transparent) calc(100% - 10px), color-mix(in srgb, var(--canvas) 18%, transparent) calc(100% - 4px), transparent)";
+
 /** "Now" to the minute, as an epoch (T3's useNowMinute gives an ISO minute). */
 const useNowMs = () => Date.parse(`${useNowMinute()}:00.000Z`);
 
@@ -86,6 +109,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
       <span className={cn("inline-flex min-w-0 items-center gap-2", className)}>{children}</span>
     ) : (
       <TitleMenu
+        name={bot.name}
         slug={slug}
         threadId={props.threadId}
         trigger={
@@ -109,10 +133,18 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
       />
     );
   return (
-    // No bar and no divider (Grok; docs/design/grok-visual-gap.md §2): the chat runs up to the pill.
-    <header className="relative flex h-(--topbar-height) shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3" data-app-region="chat-header" data-testid="chat-header">
+    // No bar and no divider (Grok; docs/design/grok-visual-gap.md §2): the feed runs 24px up under
+    // the header (`-mb-6`) and fades out there. The fade is the header's own background, which stays
+    // still while the feed scrolls under it, so nothing repaints per frame (a mask on the scroller
+    // would). Clicks in the fade fall through to the feed; only the controls take them.
+    <header
+      className="pointer-events-none relative z-10 -mb-6 flex h-15 shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3"
+      data-app-region="chat-header"
+      data-testid="chat-header"
+      style={{ backgroundImage: HEADER_FADE }}
+    >
       {sideChat !== null && slug !== null ? (
-        <WorkspaceBreadcrumb ariaLabel="Chat" className="min-w-0 flex-1">
+        <WorkspaceBreadcrumb ariaLabel="Chat" className="pointer-events-auto min-w-0 flex-1">
           <WorkspaceBreadcrumbItem className="shrink-0">
             <Link
               className="inline-flex max-w-48 min-w-0 items-center gap-2 rounded-md py-1 ps-1 pe-1.5 text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
@@ -142,38 +174,21 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
         </WorkspaceBreadcrumb>
       ) : (
         <>
-          {/* The Bot's face and name float centred in a pill (Grok) that opens its panel; the chats
-              menu is the ⌄ beside it. Clear of the controls at the end. */}
-          <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0 items-center gap-0.5" data-testid="chat-header-pill">
+          {/* The Bot's face and name float in a pill (Grok) centred over the chat; a press opens its
+              panel, whose header holds the chats menu (features/details/BotPanel). */}
+          <div className="pointer-events-auto absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0" data-testid="chat-header-pill">
             <h1 className="flex min-w-0">
               <PanelPill bot={bot} panel={slug !== null} status={props.status} />
             </h1>
-            {slug === null ? null : (
-              <TitleMenu
-                slug={slug}
-                threadId={props.threadId}
-                trigger={
-                  <MenuTrigger
-                    render={
-                      <button
-                        aria-label={`${bot.name} chats`}
-                        className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
-                        data-testid="chat-title"
-                        type="button"
-                      />
-                    }
-                  >
-                    <ChevronDownIcon aria-hidden="true" className="size-3.5" />
-                  </MenuTrigger>
-                }
-              />
-            )}
           </div>
           <span aria-hidden="true" className="flex-1" />
         </>
       )}
-      {props.end}
-      {slug === null ? null : sideChat !== null ? <DetailsToggle /> : <ShareMenu name={bot.name} slug={slug} />}
+      {/* `contents`: no box of their own, so the controls lay out as before; they take clicks. */}
+      <span className="pointer-events-auto contents">
+        {props.end}
+        {slug === null ? null : sideChat !== null ? <DetailsToggle /> : <ShareMenu name={bot.name} slug={slug} threadId={props.threadId} />}
+      </span>
     </header>
   );
 }
@@ -183,19 +198,19 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
   const shell = useShell();
   const body = (
     <>
-      <PillFace color={props.bot.color} shape={props.bot.shape} size={22} status={props.status} />
-      <span className="block min-w-0 truncate text-[15px] font-medium text-strong" data-testid="chat-header-name" dir="auto">
+      <PillFace color={props.bot.color} shape={props.bot.shape} size={24} status={props.status} />
+      <span className="block min-w-0 truncate text-[15px] font-medium text-strong" data-testid="chat-header-name" dir="auto" title={props.bot.name}>
         {props.bot.name}
       </span>
     </>
   );
-  const pill = "inline-flex h-9 min-w-0 items-center gap-2 rounded-full bg-surface ps-1.5 pe-3";
+  const pill = "inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-surface ps-2 pe-3.5";
   if (!props.panel) return <span className={pill}>{body}</span>;
   return (
     <button
       aria-label={`${props.bot.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
       aria-pressed={shell.detailsOpen}
-      className={cn(pill, "press outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring")}
+      className={cn(pill, "press outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring")}
       data-testid="chat-pill-toggle"
       onClick={shell.toggleDetails}
       type="button"
@@ -205,16 +220,37 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
   );
 }
 
-/** Share at the end (Grok's pill, a round icon while the panel is open): copy the chat's link, or export the Bot. */
-function ShareMenu(props: { readonly slug: string; readonly name: string }) {
-  const shell = useShell();
-  const navigate = useNavigate();
+/**
+ * "Copy link to this chat" (FLOW-WALK A20): the address your other devices open it at (remote
+ * access's, read while the menu is open), else this one, which works on this computer only, and
+ * the toast says so.
+ */
+function CopyLinkItem() {
+  const remote = useLauncherTopic(remoteTopic, true);
+  const status = remote.status === "ready" ? remote.value : null;
+  // The chat's own path, as the shell shows it (never the router's location: shownPathname.test).
+  const path = useShell().pathname;
   const copy = () => {
-    void navigator.clipboard.writeText(window.location.href).then(
-      () => toast({ title: "Link copied" }),
+    const here = new URL(path, window.location.origin).href;
+    const away = remoteConfig() !== null ? here : status?.state === "on" && status.urls !== null ? new URL(path, status.urls.web).href : null;
+    void navigator.clipboard.writeText(away ?? here).then(
+      () => toast(away === null ? { title: "Link copied", description: "Link works on this computer." } : { title: "Link copied" }),
       () => toast({ type: "error", title: "Couldn't copy the link" }),
     );
   };
+  return (
+    <MenuItem data-testid="chat-share-link" onClick={copy}>
+      <LinkIcon />
+      Copy link to this chat
+    </MenuItem>
+  );
+}
+
+/** Share at the end (Grok's pill, a round icon while the panel is open): copy the chat's link, or export the chat or the Bot. */
+function ShareMenu(props: { readonly slug: string; readonly name: string; readonly threadId: string }) {
+  const shell = useShell();
+  const navigate = useNavigate();
+  const exportChat = useExportChat(props.threadId, props.name);
   return (
     <Menu>
       <MenuTrigger
@@ -222,7 +258,7 @@ function ShareMenu(props: { readonly slug: string; readonly name: string }) {
           <button
             aria-label={shell.detailsOpen ? "Share" : undefined}
             className={cn(
-              "press inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-[14px] text-foreground outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover",
+              "press inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-[14px] text-foreground outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-control",
               shell.detailsOpen ? "w-9" : "px-4",
             )}
             data-testid="chat-share"
@@ -233,9 +269,10 @@ function ShareMenu(props: { readonly slug: string; readonly name: string }) {
         {shell.detailsOpen ? <Share2Icon aria-hidden="true" className="size-4" /> : "Share"}
       </MenuTrigger>
       <MenuPopup align="end" className="w-60">
-        <MenuItem data-testid="chat-share-link" onClick={copy}>
-          <LinkIcon />
-          Copy link to this chat
+        <CopyLinkItem />
+        <MenuItem data-testid="chat-share-export-chat" onClick={exportChat}>
+          <DownloadIcon />
+          Export chat
         </MenuItem>
         <MenuItem data-testid="chat-share-export" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: props.slug } })}>
           <UploadIcon />
@@ -246,9 +283,33 @@ function ShareMenu(props: { readonly slug: string; readonly name: string }) {
   );
 }
 
-/** The title menu on desktop and tablet (T3's Menu): the chats, then New chat and All chats…. */
-function TitleMenu(props: { readonly slug: string; readonly threadId: string; readonly trigger: ReactNode }) {
+type TitleMenuProps = { readonly slug: string; readonly name: string; readonly threadId: string | null; readonly trigger: ReactNode; readonly settings?: boolean };
+
+/**
+ * The chats menu: the chats, then New chat and All chats…, the Bot's places and Export chat. A side
+ * chat's title opens it; so does the ⌄ by the name in the Bot panel's header, which adds the Bot's
+ * settings (`settings`, the panel's old gear). T3's Menu on desktop and tablet; a bottom sheet on a phone.
+ */
+export function TitleMenu(props: TitleMenuProps) {
+  return useShell().mode === "phone" ? <PhoneTitleMenuTrigger {...props} /> : <DesktopTitleMenu {...props} />;
+}
+
+/** The phone's trigger: its Menu never opens (`open` stays false); the press opens the bottom sheet instead. */
+function PhoneTitleMenuTrigger(props: TitleMenuProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Menu onOpenChange={(next) => (next ? setOpen(true) : undefined)} open={false}>
+        {props.trigger}
+      </Menu>
+      <PhoneTitleMenu onOpenChange={setOpen} open={open} settings={props.settings === true} slug={props.slug} threadId={props.threadId} title={props.name} />
+    </>
+  );
+}
+
+function DesktopTitleMenu(props: TitleMenuProps) {
   const chats = useBotChats(props.slug, { archived: true });
+  const exportChat = useExportChat(props.threadId ?? "", props.name);
   const places = titleMenuPlaces(useComputerAvailable(props.slug));
   const navigate = useNavigate();
   const nowMs = useNowMs();
@@ -292,17 +353,33 @@ function TitleMenu(props: { readonly slug: string; readonly threadId: string; re
             <place.Icon /> {place.label}
           </MenuItem>
         ))}
+        <MenuSeparator />
+        {/* Export chat is Share's (FLOW-WALK A20); a side chat has no Share, so its own menu keeps it. */}
+        {props.threadId === null || props.settings ? null : (
+          <MenuItem data-testid="title-menu-export" onClick={exportChat}>
+            <DownloadIcon /> Export chat
+          </MenuItem>
+        )}
+        {props.settings ? (
+          <MenuItem data-testid="title-menu-settings" onClick={() => void navigate({ to: "/bots/$slug/edit", params: { slug: props.slug } })}>
+            <Settings2Icon /> {props.name} settings
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );
 }
 
-/** The phone header: Back, the pill (its menu a bottom Drawer list), the toggle. */
+/**
+ * The phone header: Back, then the face and name in a pill that opens the Bot's panel sheet (the
+ * desktop pill's meaning, Grok's on both); the chats menu is the ⌄ by the name in the sheet's hero.
+ */
 function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
   const { bot, slug, sideChat } = props;
-  const [menuOpen, setMenuOpen] = useState(false);
+  const shell = useShell();
   const fit = usePhoneHeaderFit(true, { name: bot.name, title: sideChat?.title ?? null, access: null });
   const face = <PillFace color={bot.color} shape={bot.shape} size={26} status={props.status} />;
+  const named = sideChat !== null ? `${bot.name}, ${sideChat.title}` : bot.name;
   return (
     // Solid canvas down to the pill's bottom, then an 18px fade (a fixed length, so a taller safe-area
     // inset never moves the fade onto the pill: design review of M1).
@@ -326,11 +403,12 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
           <span className="pointer-events-auto inline-flex h-11 max-w-full min-w-0 items-center rounded-full bg-surface shadow-float" ref={fit.refs.pill}>
             <button
               aria-haspopup={slug === null ? undefined : "dialog"}
-              aria-label={sideChat !== null ? `${bot.name} chats, ${sideChat.title}` : `${bot.name} chats`}
-              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-2.5 text-[15px] font-semibold text-strong"
-              data-testid="chat-title"
+              aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}
+              aria-pressed={slug === null ? undefined : shell.detailsOpen}
+              className="press inline-flex h-full min-w-0 items-center gap-1.5 rounded-full ps-1.5 pe-3.5 text-[15px] font-semibold text-strong"
+              data-testid="chat-pill-toggle"
               disabled={slug === null}
-              onClick={() => setMenuOpen(true)}
+              onClick={shell.toggleDetails}
               type="button"
             >
               {face}
@@ -348,29 +426,34 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
                   {bot.name}
                 </span>
               )}
-              {slug === null ? null : <ChevronDownIcon aria-hidden="true" className="-ms-0.5 size-3.5 shrink-0 text-muted-foreground" />}
             </button>
           </span>
         </span>
         {props.end ? <span className="pointer-events-auto flex min-w-0 shrink">{props.end}</span> : null}
-        {slug === null ? null : (
-          <span className="pointer-events-auto shrink-0">
-            <DetailsToggle />
-          </span>
-        )}
       </div>
-      {slug === null ? null : <PhoneTitleMenu onOpenChange={setMenuOpen} open={menuOpen} slug={slug} threadId={props.threadId} title={bot.name} />}
     </header>
   );
 }
 
-/** The title menu on a phone: the same list as a bottom sheet (rows ≥44px), Handoffs as a group of its own. */
-function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: string; readonly title: string; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
-  const chats = useBotChats(props.open ? props.slug : null, { archived: true });
+/**
+ * The title menu on a phone: the same list as a bottom sheet (rows ≥44px), Handoffs as a group of
+ * its own, Export chat kept (a phone header has no Share). A row that goes somewhere closes the
+ * panel sheet under it too, so the place it opens is what you see.
+ */
+function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: string | null; readonly title: string; readonly settings: boolean; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+  // The chats are read while the sheet shows, its exit included: dropped as it starts closing, the
+  // rows below them would jump up mid-exit.
+  const [shown, setShown] = useState(false);
+  const chats = useBotChats(props.open || shown ? props.slug : null, { archived: true });
   const places = titleMenuPlaces(useComputerAvailable(props.slug));
   const navigate = useNavigate();
+  const shell = useShell();
   const nowMs = useNowMs();
-  const close = () => props.onOpenChange(false);
+  const close = () => {
+    props.onOpenChange(false);
+    shell.setDetailsOpen(false);
+  };
+  const exportChat = useExportChat(props.threadId ?? "", props.title);
   const { start, busy } = useNewChat(props.slug, chats, { onOpen: close, onError: (error) => toast({ type: "error", title: "Couldn't start a chat", description: error }) });
   const { recent, handoffs } = titleMenuEntries(chats);
   const open = (chat: BotChat) => {
@@ -389,11 +472,12 @@ function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: strin
     </button>
   );
   return (
-    <Drawer onOpenChange={props.onOpenChange} open={props.open} swipeDirection="down">
+    <Drawer onOpenChange={props.onOpenChange} onOpenChangeComplete={setShown} open={props.open} swipeDirection="down">
       <DrawerPopup className="max-h-[92dvh]" data-testid="title-menu" side="bottom">
         <DrawerHandle />
         <DrawerTitle className="px-5 pt-3 pb-1 text-base font-semibold text-strong">{props.title}</DrawerTitle>
-        <DrawerContent className="grid gap-0.5 px-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
+        {/* One column at most the sheet's width: a long title ("/script {…}") truncates instead of widening every row (FLOW-WALK Polish 10). */}
+        <DrawerContent className="grid grid-cols-1 gap-0.5 px-2 pb-[calc(env(safe-area-inset-bottom)+12px)]">
           {chats.home ? row(chats.home, "Home chat", <HouseIcon />) : null}
           {recent.map((chat) => row(chat, chat.title, <MessageCircleIcon />))}
           {handoffs.length > 0 ? (
@@ -432,6 +516,33 @@ function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: strin
               <place.Icon /> {place.label}
             </button>
           ))}
+          <div aria-hidden="true" className="mx-3 my-1.5 h-px bg-border-soft" />
+          {props.threadId === null ? null : (
+            <button
+              className={ROW}
+              data-testid="title-menu-export"
+              onClick={() => {
+                props.onOpenChange(false);
+                exportChat();
+              }}
+              type="button"
+            >
+              <DownloadIcon /> Export chat
+            </button>
+          )}
+          {props.settings ? (
+            <button
+              className={ROW}
+              data-testid="title-menu-settings"
+              onClick={() => {
+                close();
+                void navigate({ to: "/bots/$slug/edit", params: { slug: props.slug } });
+              }}
+              type="button"
+            >
+              <Settings2Icon /> {props.title} settings
+            </button>
+          ) : null}
         </DrawerContent>
       </DrawerPopup>
     </Drawer>

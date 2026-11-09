@@ -89,19 +89,21 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     const rows = derive(chat);
     // Each card leaves an outcome line where it was (like a sent draft): the first run's command
     // was allowed, a step of a turn you saw, so it folds with the turn (simplify-v04 change 6); the
-    // second's declined, and a no shows outside the fold (RC-14).
-    expect(kinds(rows)).toEqual(["caption", "user", "worked", "assistant", "user", "worked", "outcome", "assistant"]);
-    expect(only(rows, "outcome")).toMatchObject([{ icon: "denied", text: "Denied", app: null, continues: true }]);
+    // second's declined, and its fold line already says so in the call's words ("Declined a
+    // command"), so no "Denied" under it (FLOW-WALK A11).
+    expect(kinds(rows)).toEqual(["caption", "user", "worked", "assistant", "user", "worked", "assistant"]);
+    expect(only(rows, "worked")[1]!.steps.map((step) => step.label)).toEqual(["Declined a command"]);
+    expect(only(rows, "outcome")).toEqual([]);
     // The same decline by the launcher's away decliner (closers.mjs): its own words, not the owner's "Denied" (QA design note).
     const declined = chat.requests.find((request) => request.decision === "decline")!;
     expect(declined.id.length).toBeGreaterThan(40);
     expect(only(derive(chat, { awayDeclined: new Set([declined.id]) }), "outcome")).toMatchObject([{ icon: "denied", text: "Declined while you were away", app: null }]);
-    expect(only(derive(chat, { awayDeclined: new Set(["another-card"]) }), "outcome").map((row) => row.text)).toEqual(["Denied"]);
+    expect(only(derive(chat, { awayDeclined: new Set(["another-card"]) }), "outcome")).toEqual([]);
     // Opened, the first turn shows its "Allowed once" in place, under its steps.
     const opened = derive(chat, { expandedRunIds: new Set([chat.runs[0]!.id]) });
     expect(kinds(opened).slice(0, 6)).toEqual(["caption", "user", "worked", "steps", "outcome", "assistant"]);
     expect(only(opened, "outcome")[0]).toMatchObject({ icon: "allowed", text: "Allowed once", app: null, continues: true });
-    expect(rows[0]).toMatchObject({ kind: "caption", text: "Today" });
+    expect(rows[0]).toMatchObject({ kind: "caption", text: expect.stringMatching(/^\d{1,2}:\d{2} [AP]M$/) });
     const [first, second] = only(rows, "worked");
     expect(first!.label).toMatch(/^Worked for (<1s|\d)/);
     // The allowed approval is that line now, not a second step under the tool's.
@@ -120,7 +122,7 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     // The fake's /approve command has only T3's "Ran command" placeholder, never shown as the
     // command; in the log the decline is one line (the tool's), not a second "Denied".
     expect(steps[0]!.steps.map((step) => [step.label, step.status])).toEqual([["Declined a command", "neutral"]]);
-    expect(kinds(rows).slice(4)).toEqual(["user", "worked", "steps", "outcome", "assistant"]);
+    expect(kinds(rows).slice(4)).toEqual(["user", "worked", "steps", "assistant"]);
   });
 
   it("shows a pending approval card (and no pending row) while the run waits", () => {
@@ -311,6 +313,12 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     expect(byRule).toContainEqual(["allowed", "Allowed by rule", "Edit notes/plan.md"]);
     const lost = only(derive(once, { ruleAllowed: { [granted.id]: { summary: "Edit notes/plan.md" } }, ruleDenyLost: new Set([granted.id]) }), "outcome").map((row) => row.text);
     expect(lost).toContain("Allowed by rule before your Deny");
+    // One the Bot's permission level answered (the launcher's `level:important` use): its own words, folded with the turn like your Allow once.
+    const level = { ruleAllowed: { [granted.id]: { summary: "Edit notes/plan.md", ruleId: "level:important" } } };
+    expect(only(derive(once, { ...openAll(once), ...level }), "outcome").map((row) => [row.icon, row.text, row.detail])).toContainEqual(["allowed", "Allowed by its permissions", "Edit notes/plan.md"]);
+    expect(only(derive(once, level), "outcome").map((row) => row.text)).toEqual([]);
+    const levelLost = only(derive(once, { ...level, ruleDenyLost: new Set([granted.id]) }), "outcome").map((row) => row.text);
+    expect(levelLost).toEqual(["Allowed by its permissions before your Deny"]);
     // The card "Always allow" was pressed on (a rule's origin; the launcher's Allow once): "Always allowed" (QA pass 2, shot 35).
     const saved = only(derive(once, { ...openAll(once), ruleSavedFrom: new Set([granted.id]) }), "outcome").map((row) => row.text);
     // Folded, only "Allowed once" goes into the turn's fold (Fable decision 3): what a rule or a
@@ -506,7 +514,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       runs: recorded.runs.map((run) => ({ ...run, instanceId: "claude-bots" })),
       items: recorded.items.map((item) => (item.kind === "error" ? ({ ...item, message } as typeof item) : item)),
     });
-    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.", action: "sandbox" as const, since });
+    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Sandbox and tools.", action: "sandbox" as const, since });
     const card = (chat: ThreadChatView, since: string | null) => only(derive(chat, { runBlocker: blocker(since), botsInstanceId: "claude-bots" }), "error")[0]!;
     const shifted = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(Date.parse(failedAt) + ms));
     const before = shifted(-3_600_000);
@@ -1003,9 +1011,10 @@ describe("feed: what folds with a finished turn (simplify-v04 change 6)", () => 
     expect(foldsWithTurn(chip("ok", "The server restarted and picked this up again", "server-note"))).toBe(true);
   });
   it("never folds what happened without you or against you", () => {
-    for (const text of ["Allowed by rule", "Allowed by rule before your Deny", "Allowed (this session)", "Allowed for the session", "Always allowed"]) expect(foldsWithTurn(outcome("allowed", text)), text).toBe(false);
+    for (const text of ["Allowed by rule", "Allowed by rule before your Deny", "Allowed by its permissions before your Deny", "Allowed (this session)", "Allowed for the session", "Always allowed"]) expect(foldsWithTurn(outcome("allowed", text)), text).toBe(false);
     expect(foldsWithTurn(outcome("denied", "Denied"))).toBe(false);
     expect(foldsWithTurn(outcome("sent", "Sent to Lilet Park by rule"))).toBe(false);
+    expect(foldsWithTurn(outcome("sent", "Sent to Lilet Park by its permissions"))).toBe(false);
     expect(foldsWithTurn(outcome("ended", "Stopped before you answered"))).toBe(false);
     expect(foldsWithTurn(chip("routine-created", "Created routine"))).toBe(false);
     expect(foldsWithTurn(chip("fail", "Delegated task failed"))).toBe(false);

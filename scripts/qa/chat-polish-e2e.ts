@@ -4,8 +4,8 @@
 // agent (no model call), in headless Chrome against the web app the launcher serves from this
 // checkout's build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
 //   - a long older reply folds with Show more, the newest stays open, ⌘F opens a folded one;
-//   - each message's toolbar: its time, react (kept in this browser, after a reload too), quote,
-//     copy, Send again, and Edit on your last message;
+//   - each message's tray (Grok's): React (kept in this browser, after a reload too), Reply and "⋯",
+//     whose menu has its time, Copy, Copy link, and on your messages Send again and Edit (your last only);
 //   - a quote-reply: the quote waits above the composer, goes to the model as Markdown quote lines,
 //     shows as a card in the bubble, and the card jumps to the quoted reply and rings it;
 //   - your bubbles are T3's neutral gray by default (calm-ui §1.4); Settings › Appearance › Colored
@@ -125,12 +125,17 @@ try {
   });
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const rowOf = (kind: string, n: string) => `[...document.querySelectorAll('[data-row-key^="${kind}:"]')].at(${n})`;
-  const clickIn = (row: string, inner: string) => ({ eval: `(() => { (${row})?.querySelector(${JSON.stringify(inner)})?.click(); return 'noop'; })()` });
+  // A message's tray mounts once the pointer comes to it (MessageRows useTrayIntent): arm it as a hover would.
+  const arm = (row: string, inner = "[data-testid=message-toolbar]") => `const row = (${row}); row?.querySelector('[data-message-target]')?.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); for (let i = 0; i < 40 && !row?.querySelector(${JSON.stringify(inner)}); i += 1) await new Promise((resolve) => setTimeout(resolve, 50));`;
+  const clickIn = (row: string, inner: string) => ({ eval: `(async () => { ${arm(row, inner)} row?.querySelector(${JSON.stringify(inner)})?.click(); return 'noop'; })()` });
   // Shows a row's toolbar as a hover would (focus inside it: group-focus-within), for the screenshot.
   const longPress = (row: string) => ({
     eval: `(() => { const target = (${row})?.querySelector('[data-message-target]'); const box = target.getBoundingClientRect(); const init = { bubbles: true, pointerType: 'touch', isPrimary: true, button: 0, clientX: box.left + 20, clientY: box.top + 10 }; target.dispatchEvent(new PointerEvent('pointerdown', init)); return new Promise((resolve) => setTimeout(() => { target.dispatchEvent(new PointerEvent('pointerup', init)); target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: init.clientX, clientY: init.clientY })); resolve('noop'); }, 700)); })()`,
   });
-  const showToolbar = (row: string) => ({ eval: `(() => { (${row})?.querySelector('[data-testid=message-copy]')?.focus({ preventScroll: true }); return 'noop'; })()` });
+  const showToolbar = (row: string) => ({ eval: `(async () => { ${arm(row)} row?.querySelector('[data-testid=message-react]')?.focus({ preventScroll: true }); return 'noop'; })()` });
+  // The tray's "⋯" opens its menu (a portal); an item in it is picked as a click would.
+  const openMenu = (row: string) => `(async () => { ${arm(row, "[data-testid=message-more]")} row?.querySelector('[data-testid=message-more]')?.click(); for (let i = 0; i < 40 && !document.querySelector('[data-testid=message-menu][data-open]'); i += 1) await new Promise((resolve) => setTimeout(resolve, 50)); return document.querySelector('[data-testid=message-menu][data-open]'); })()`;
+  const pickInMenu = (row: string, item: string, times = 1) => ({ eval: `(async () => { const menu = await ${openMenu(row)}; const pick = menu?.querySelector(${JSON.stringify(item)}); for (let i = 0; i < ${times}; i += 1) pick?.click(); await new Promise((resolve) => setTimeout(resolve, 250)); return 'noop'; })()` });
   // A send of FAIL_TEXT fails as a dropped connection would: the request never leaves, and the page
   // gets the failure T3's client would report (a Die exit for that request).
   const FAIL_TEXT = "Send the offsite plan to Ana";
@@ -184,7 +189,7 @@ try {
     { screenshot: path.join(out, "01-folded-reply-1440-dark.png") },
     // ⌘F (from the composer) for a word only near the folded reply's end opens it.
     { eval: "document.querySelector('[data-testid=composer-input]')?.focus({ preventScroll: true }), 'noop'" },
-    { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', ctrlKey: true, bubbles: true })), 'noop'" },
+    { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', code: 'KeyF', metaKey: /mac/i.test(navigator.platform), ctrlKey: !/mac/i.test(navigator.platform), bubbles: true })), 'noop'" },
     { waitFor: "[data-testid=chat-find-input]" },
     { type: ["[data-testid=chat-find-input]", "Appendix lists"] },
     { sleep: 900 },
@@ -198,13 +203,17 @@ try {
     { sleep: 300 },
     json("toolbar", `const bar = ${rowOf("assistant", "-1")}?.querySelector('[data-testid=message-toolbar]'); return bar ? { visible: getComputedStyle(bar).opacity, time: bar.querySelector('[data-testid=message-time]')?.textContent ?? null, labels: [...bar.querySelectorAll('button')].map((button) => button.getAttribute('aria-label')) } : null;`),
     { screenshot: path.join(out, "02-toolbar-1440-dark.png") },
+    { eval: `(async () => { const menu = await ${openMenu(rowOf("assistant", "-1"))}; return JSON.stringify({ label: "toolbar-menu", value: menu ? { time: menu.querySelector('[data-testid=message-time]')?.textContent ?? null, items: [...menu.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim()) } : null }); })()` },
+    { screenshot: path.join(out, "02-toolbar-menu-1440-dark.png") },
+    { press: "Escape" },
+    { sleep: 300 },
     clickIn(rowOf("assistant", "-1"), "[data-testid=message-react]"),
     { sleep: 200 },
     { screenshot: path.join(out, "03-react-picker-1440-dark.png") },
     { eval: `(() => { [...(${rowOf("assistant", "-1")}?.querySelectorAll('[data-testid=reaction-pick]') ?? [])].find((button) => button.textContent === '🎉')?.click(); return 'noop'; })()` },
     waitFor(`${rowOf("assistant", "-1")}?.querySelector('[data-testid=reaction-pill]')`),
     { sleep: 500 },
-    clickIn(rowOf("assistant", "-1"), "[data-testid=message-copy]"),
+    pickInMenu(rowOf("assistant", "-1"), "[data-testid=message-copy]"),
     { sleep: 300 },
     json("copied", "return window.__copied;"),
     clickIn(rowOf("assistant", "-1"), "[data-testid=message-quote]"),
@@ -229,27 +238,29 @@ try {
     { sleep: 600 },
     { screenshot: path.join(out, "06-quote-jump-1440-dark.png") },
     // Send again (a double click sends it once), then again while the Bot works (it queues), then Edit.
-    { eval: `(() => { const button = ${rowOf("user", "-1")}?.querySelector('[data-testid=message-send-again]'); button?.click(); button?.click(); return 'noop'; })()` },
+    pickInMenu(rowOf("user", "-1"), "[data-testid=message-send-again]", 2),
     waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4", 30_000),
     { sleep: 1_000 },
     { type: ["[data-testid=composer-input]", "/slow keep working"] },
     { click: "[data-testid=composer-send]" },
     waitFor("document.querySelector('[data-testid=composer-stop]')", 15_000),
     { sleep: 800 },
-    clickIn(rowOf("user", "-2"), "[data-testid=message-send-again]"),
+    pickInMenu(rowOf("user", "-2"), "[data-testid=message-send-again]"),
     waitFor("document.body.innerText.includes('Queued for after this reply')", 5_000),
     json("queued", "return { toast: document.body.innerText.includes('Queued for after this reply'), running: !!document.querySelector('[data-testid=composer-stop]') };"),
     waitFor("!document.querySelector('[data-testid=composer-stop]') && document.querySelectorAll('[data-testid=assistant-message]').length >= 6", 60_000),
     { sleep: 1_200 },
     // Edit never writes over what you're typing.
     { type: ["[data-testid=composer-input]", "a draft in progress"] },
-    clickIn(rowOf("user", "-1"), "[data-testid=message-edit]"),
+    pickInMenu(rowOf("user", "-1"), "[data-testid=message-edit]"),
     { sleep: 400 },
     json("edit-guard", "return { field: document.querySelector('[data-testid=composer-input]')?.value ?? null, toast: document.body.innerText.includes(\"Send or clear what you're writing first\") };"),
     { eval: "(() => { const field = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
     { sleep: 300 },
-    json("edit-buttons", "return [...document.querySelectorAll('[data-row-key^=\"user:\"]')].map((row) => !!row.querySelector('[data-testid=message-edit]'));"),
-    clickIn(rowOf("user", "-1"), "[data-testid=message-edit]"),
+    {
+      eval: `(async () => { const has = []; for (const each of document.querySelectorAll('[data-row-key^="user:"]')) { const menu = await ${openMenu("each")}; has.push(!!menu?.querySelector('[data-testid=message-edit]')); menu?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); for (let i = 0; i < 40 && document.querySelector('[data-testid=message-menu]'); i += 1) await new Promise((resolve) => setTimeout(resolve, 50)); } return JSON.stringify({ label: "edit-buttons", value: has }); })()`,
+    },
+    pickInMenu(rowOf("user", "-1"), "[data-testid=message-edit]"),
     { sleep: 400 },
     json("edit", "return { field: document.querySelector('[data-testid=composer-input]')?.value ?? null, quote: document.querySelector('[data-testid=composer-quote]')?.textContent ?? null };"),
     { eval: "(() => { document.querySelector('[data-testid=composer-quote-remove]')?.click(); const field = document.querySelector('[data-testid=composer-input]'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set; set.call(field, ''); field.dispatchEvent(new Event('input', { bubbles: true })); return 'noop'; })()" },
@@ -262,7 +273,7 @@ try {
     // Copy link on a reply (the older, folded one: the link has to scroll there).
     { eval: `${rowOf("assistant", "0")}?.scrollIntoView({ block: 'center' }), 'noop'` },
     showToolbar(rowOf("assistant", "0")),
-    clickIn(rowOf("assistant", "0"), "[data-testid=message-copy-link]"),
+    pickInMenu(rowOf("assistant", "0"), "[data-testid=message-copy-link]"),
     { sleep: 300 },
     json("copy-link", `const link = window.__copied.at(-1) ?? null; if (link) localStorage.setItem('e2e-message-link', link); return { link, id: ${rowOf("assistant", "0")}?.getAttribute('data-message-id') ?? null, toast: document.body.innerText.includes('Link copied') };`),
     ...openCopiedLink(true),
@@ -400,7 +411,9 @@ try {
   check("find opens a folded reply to a match inside it", seen.get("find-opened") === true, seen.get("find-opened"));
   check("Esc on the find bar puts focus back where it was (the composer)", seen.get("find-closed-focus") === "composer-input", seen.get("find-closed-focus"));
   const toolbar = seen.get("toolbar") as { visible: string; time: string | null; labels: Array<string> } | null | undefined;
-  check("a reply's toolbar shows its time and React, Quote, Copy and Copy link (and Read aloud where the browser speaks)", toolbar?.visible === "1" && /\d{1,2}:\d{2}/u.test(toolbar.time ?? "") && JSON.stringify(toolbar.labels.filter((label) => label !== "Read aloud")) === JSON.stringify(["React", "Quote in reply", "Copy", "Copy link"]), toolbar);
+  check("a reply's tray is React, Reply and More actions (Grok's), no time on it", toolbar?.visible === "1" && toolbar.time === null && JSON.stringify(toolbar.labels) === JSON.stringify(["React", "Reply", "More actions"]), toolbar);
+  const trayMenu = seen.get("toolbar-menu") as { time: string | null; items: Array<string> } | null | undefined;
+  check("More actions on a reply: its time, then Copy and Copy link (and Read aloud where the browser speaks)", /\d{1,2}:\d{2}/u.test(trayMenu?.time ?? "") && JSON.stringify((trayMenu?.items ?? []).filter((label) => label !== "Read aloud")) === JSON.stringify(["Copy", "Copy link"]), trayMenu);
   const copied = (seen.get("copied") as Array<string> | undefined) ?? [];
   check("Copy copies the reply's text", copied.length === 1 && copied[0]!.startsWith("## Offsite options"), copied.map((text) => text.slice(0, 40)));
   check("Quote puts the reply above the composer", String(seen.get("composer-quote") ?? "").startsWith("Quoting Chief of StaffOffsite options I compared"), seen.get("composer-quote"));
@@ -428,6 +441,13 @@ try {
     const text = String(value);
     const srgb = /color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)/u.exec(text);
     if (srgb) return srgb.slice(1).map((part) => Math.round(Number(part) * 255));
+    // color(xyz-d65 x y z), what Chrome computes some color-mix() to: to linear sRGB, then gamma-encoded.
+    const xyz = /color\(xyz(?:-d65)? ([\d.-]+) ([\d.-]+) ([\d.-]+)/u.exec(text);
+    if (xyz) {
+      const [x, y, z] = xyz.slice(1).map(Number) as [number, number, number];
+      const linear = [3.2404542 * x - 1.5371385 * y - 0.4985314 * z, -0.969266 * x + 1.8760108 * y + 0.041556 * z, 0.0556434 * x - 0.2040259 * y + 1.0572252 * z];
+      return linear.map((c) => Math.round(Math.min(1, Math.max(0, c <= 0.0031308 ? 12.92 * c : 1.055 * c ** (1 / 2.4) - 0.055)) * 255));
+    }
     return (/rgba?\((\d+), (\d+), (\d+)/u.exec(text) ?? []).slice(1).map(Number);
   };
   const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
@@ -437,7 +457,7 @@ try {
   check("…and with it your bubble is the neutral gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-neutral"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
   const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
-  check("a long press opens the sheet with the time, six reactions, Quote, Copy, Copy link and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0]).filter((label) => label !== "Read aloud")) === JSON.stringify(["Quote in reply", "Copy", "Copy link", "Select text"]), sheet);
+  check("a long press opens the sheet with the time, six reactions, Reply, Copy, Copy link and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0]).filter((label) => label !== "Read aloud")) === JSON.stringify(["Reply", "Copy", "Copy link", "Select text"]), sheet);
   check("phone tap targets are at least 44 px", sheet !== null && sheet !== undefined && sheet.picks.every((height) => height >= 44) && sheet.rows.every((row) => row[1] >= 44) && Number((seen.get("phone-quote") as { removeHeight: number } | undefined)?.removeHeight) >= 44, { sheet: sheet?.picks, rows: sheet?.rows, quote: seen.get("phone-quote") });
   check("the sheet's Quote puts the reply above the composer", (seen.get("phone-quote") as { quote: boolean } | undefined)?.quote === true, seen.get("phone-quote"));
   check("nothing in the sheet says T3", !/\bT3\b/u.test(sheet?.text ?? ""), sheet?.text);

@@ -12,7 +12,9 @@
 // does widens what a Bot can do. The server makes every name (`uploadName`); every folder on the
 // way is opened without following links, and on Linux everything inside it goes through that open
 // directory (`/proc/self/fd/N/<name>`, like openat), so a Bot that swaps `inbox/` or an `out/`
-// folder for a link mid-request can't redirect a write or a read outside its folder. A new file is
+// folder for a link mid-request can't redirect a write or a read outside its folder. On macOS every
+// open is of a real path with O_NOFOLLOW_ANY (fsguard noLinkFlags): the kernel refuses a link
+// anywhere on the way, so reads can't be redirected either; a write there still goes by path. A new file is
 // written to an exclusive temp name and hard-linked to its name: `link` fails on anything already
 // there (a planted link included), so nothing is ever followed or overwritten. A file is read only
 // when it is a regular file with one link (another name could be outside the folder), the inode it
@@ -23,7 +25,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { PERSONA_FILES } from "./botsSettings.mjs";
-import { GuardError, namedAsTarget, namedByFolders } from "./fsguard.mjs";
+import { GuardError, namedAsTarget, namedByFolders, noLinkFlags } from "./fsguard.mjs";
+import { canonicalPath } from "../paths.mjs";
 import { botRoot } from "./memory.mjs";
 import { sniffMime } from "./sniff.mjs";
 
@@ -149,7 +152,7 @@ const PROC_FD = process.platform === "linux" && fs.existsSync("/proc/self/fd");
 function openDir(dirPath, at = dirPath) {
   let fd;
   try {
-    fd = fs.openSync(dirPath, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    fd = fs.openSync(dirPath, noLinkFlags(fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW));
   } catch (error) {
     if (error.code === "ELOOP" || error.code === "ENOTDIR") throw new GuardError(403, "refusing a link or a non-folder on the way");
     if (error.code === "ENOENT") throw new GuardError(404, "no such file");
@@ -220,7 +223,7 @@ function readFileIn(dir, name, { maxBytes, limit = null }) {
   if (!readableName(name)) throw new GuardError(400, "invalid file name");
   let fd;
   try {
-    fd = fs.openSync(path.join(dir.base, name), fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    fd = fs.openSync(path.join(dir.base, name), noLinkFlags(fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK));
   } catch (error) {
     if (error.code === "ELOOP") throw new GuardError(403, "refusing to follow a link");
     if (error.code === "ENOENT" || error.code === "ENOTDIR") throw new GuardError(404, "no such file");
@@ -291,9 +294,14 @@ export function lookupsOf(rawUrl, area) {
   });
 }
 
-/** Runs `fn` with the Bot folder open (no link on the way); what `fn` opens stays open after. */
+/**
+ * Runs `fn` with the Bot folder open (no link on the way); what `fn` opens stays open after. Its
+ * real path (the launcher's projects dir resolved, the Bot folder's own name kept), which macOS's
+ * O_NOFOLLOW_ANY needs: a link anywhere on it, `/var` → `/private/var` included, is refused.
+ */
 function withBot(paths, botId, fn) {
-  const bot = openDir(botRoot(paths, botId));
+  const folder = botRoot(paths, botId);
+  const bot = openDir(path.join(canonicalPath(path.dirname(folder)), path.basename(folder)));
   try {
     return fn(bot);
   } catch (error) {

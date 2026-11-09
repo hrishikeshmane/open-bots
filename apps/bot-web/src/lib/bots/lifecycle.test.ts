@@ -235,7 +235,7 @@ describe("placeBot and saveBot", () => {
     const { control } = fakeControl({ putBotState: no(412, "changed") });
     const { deps, log } = fakeDeps();
     const result = await makeLifecycle(deps).saveBot({ environmentId: env, control, record: record(), plan: edit() });
-    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("The persona was saved") });
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining("The instructions were saved") });
     expect(log).toContain("restartSessions p1 travel-planner home=null");
   });
 
@@ -888,7 +888,7 @@ describe("the primary Bot's star (bots/primary.ts)", () => {
     expect(await lifecycle.markOfferBySlug(control, "ada", "look-ahead", "not-now")).toEqual({ ok: true, value: undefined });
     expect(await lifecycle.markOfferBySlug(control, "ada", "look-ahead", "not-now")).toEqual({ ok: true, value: undefined });
     expect(log).toEqual([`put ada primary=true offers=[{"offer":"look-ahead","outcome":"not-now","at":"2026-10-14T09:00:00.000Z"}]`]);
-    // Starring it again (after a Remove primary) forgets the Not now.
+    // Starring it again (after a Remove as primary) forgets the Not now.
     await lifecycle.setPrimaryBySlug(control, "ada", false);
     await lifecycle.setPrimaryBySlug(control, "ada", true);
     expect(states.get("ada")?.value.offers).toEqual([]);

@@ -73,17 +73,19 @@ route object.
 swaps out: Settings is a modal with its own nav (below). `order` 0-99 is
 reserved for core; features use 100+. Use `SidebarSectionHeading` (hidden on phones, like the
 mockup); the roster shows its headings only once the user made a section (bot-kit roster
-`showsSectionHeadings`), and groups are split by a 10px gap, no hairline. Footer rows must be
+`showsSectionHeadings`). Groups are split by a 10px gap, no hairline. Footer rows must be
 ≥44px on phones (`max-md:min-h-11`). The `top` section is search's: at rest two round buttons
 (Search `sidebar-search-open`, "+" `toolbar-new-bot`); Search opens today's field in place. Rows
 (roster `RowBody`, `rowView.ts`): a 36px face whose one corner badge carries the state (needs you,
 working, failed, the waiting-on-you ring, else the primary's star), a 15px name, the last line;
 the time is in the tooltip only. The owner row (`account.row`, 900): your avatar opens the
-account menu (`AccountMenu.tsx`, bot-ui's menu: Usage › with the plan meter, the `account` slot's
-rows drawn as menu items via `AccountMenuContext`, your phone, Support ›, Settings, Forget this
-browser); beside it a wide Connect apps pill until an app is connected, then your name and a round
+account menu (`AccountMenu.tsx` `AccountRows`, bot-ui's menu: Usage › with the plan meter, Finish setting up
+while something keeps Bots from running, the `account` slot's rows (Hidden Bots), Get OpenBots for mobile,
+Support ›, Settings, Disconnect this browser); beside it a wide Connect apps pill until an app is connected, then your name and a round
 apps button (both `connect-apps`). The theme is in Settings and the palette. On phones the
-account sheet (`AccountPanel`) lists the other features' account rows.
+account sheet (`AccountSheet.tsx`) draws the same rows (`AccountSheetRows`), the other features' account rows
+included. Footer order: 800 `bots.new-rail` (the rail's New Bot, `rail-new-bot`), 900 `account.row`. Hidden
+Bots (`bots.hidden`) is an `account` slot row at 110, shown only once a Bot is hidden.
 
 ## Toolbar items
 
@@ -111,7 +113,7 @@ in (150 ms), and pages without one have no toggle. Its header: the gear (`detail
 ## Bot settings
 
 **Bot settings** (`botSettings`, shell design §5): "{Name} settings" is the route modal at
-`/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `ModalPage`; a cold link closes to
+`/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `SettingsModalFrame`; a cold link closes to
 the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
 `{ id, order, title, icon, component }`: profile 10, rules 20, apps 30, computer 40, routines 50, memory 60,
 files 70, chats 80, usage 90, each today's section component. `revealDetailsSection(navigate, slug, id)`
@@ -122,16 +124,18 @@ files 70, chats 80, usage 90, each today's section component. `revealDetailsSect
 ## Commands
 
 **Commands** appear in the ⌘K palette and may declare one chord: `mod+k`, `mod+shift+l`,
-`alt+h`, `ctrl+tab`, `?`, `mod+\`. `mod` = ⌘ on macOS, Ctrl elsewhere; `ctrl` is Control
+`alt+h`, `ctrl+tab`, `?`, `mod+\`. `mod` = ⌘ on macOS, Ctrl elsewhere. `ctrl` is Control
 everywhere. Matching is T3's (`@open-bots/t3-adapter/shared/keybindings`
 `matchesKeybindingShortcut`): letters by the typed key or, when Option types another, the
-physical one; digits and punctuation by the physical key, so `?` is Shift+Slash. Plain-key chords (`?`) never fire while
+physical one; digits and punctuation by the physical key, so `?` is Shift+Slash. A chord's
+identity is its `KeyboardEvent.code` (`canonicalChord`, e.g. `mod+shift+KeyL`): the startup duplicate check and the
+`?` sheet's browser notes compare it. Plain-key chords (`?`) never fire while
 typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
 1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
 startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
 `mod+,` settings, `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
-`ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bot 1…9, `mod+[`/`mod+]`
-back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` New Bot (bots), `mod+f` find in chat
+`ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bots, then group chats, 1…9, `mod+[`/`mod+]`
+back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` New Bot (bots), `mod+d` Dictate (voice, not in the palette), `mod+f` find in chat
 (only while a chat is on screen, else the browser's find). Reserved for chat:
 `mod+.` Stop, Enter/Shift+Enter in the composer. Browser tabs never deliver `mod+1`…`9`,
 `mod+n`, `mod+t`, `mod+w`, `ctrl+tab` (an app window does); the `?` sheet notes it (roster `browserReserved`).
@@ -175,10 +179,11 @@ Stop all confirmation, `currentRoster()`). Render nothing until needed.
 opened it when it says `staticData: { modal: { behind } }` (`app/shell/appModal.ts`; no path list).
 `behind(params)` names the page behind it when it is opened cold (Settings: `{ path: "/" }`; a Bot's
 settings: `{ path: "/bots/$slug", params }`), which is also where closing lands then. Its component
-renders `app/shell/ModalPage` (bot-ui `AppRouteModal`, adapted from T3, `[data-app-modal]`): the
-sections' nav in the left column, the crumb header ("Settings › General") with the close; phones
-full screen with the modal's name, a 44px close and the chips, no Back. Settings itself renders
-its own Grok-shaped frame (`features/settings/SettingsNav` `SettingsFrame`, below). Esc, the X, the backdrop and
+renders bot-ui `AppRouteModal` (adapted from T3, `[data-app-modal]`): Settings, a Bot's settings and
+a room's settings through one Grok-shaped frame (`features/settings/SettingsNav` `SettingsModalFrame`:
+the sections' nav, the page, the footer). Phones full screen with the modal's name, a 44px close and
+the chips, no Back. New Bot has a frame of its own. Every close is the one 36px round control-filled close
+(bot-ui `dialog.tsx` `CLOSE_BUTTON_CLASS`). Esc, the X, the backdrop and
 Back land on the opener (a history step, no new entry). Section links `replace`. Esc closes only the
 top layer (a palette opened over the modal closes first, even while still entering).
 The shell keeps the page behind: **`mainHosts`** (registry) are pages the shell renders itself in

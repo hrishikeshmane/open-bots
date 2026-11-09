@@ -6,9 +6,16 @@
 //
 //   node docs/dev/check-coverage.mjs [--old <file> | --old <rev>:AGENTS.md] [--list]
 //
-// `--old` defaults to HEAD:AGENTS.md. Use it on a branch that still edits the long AGENTS.md:
+// `--old` defaults to 23bf84d:AGENTS.md, the last long AGENTS.md (the one the retired list below
+// is checked against), so the check means the same before and after the short one is committed.
+// Use it on a branch that still edits the long AGENTS.md:
 // `--old <that branch>:AGENTS.md` lists what the branch adds that the docs here lack.
 // Exit 1 when anything is missing. `--list` prints every missing sentence, not only the first 40.
+//
+// A fact that no longer holds as written is retired in docs/dev/coverage-retired.txt: one `<kind>: <text>` line
+// each, as this check prints it, under a `#` line saying what changed and where the truth lives now.
+// Retired facts are not reported. A retired line that is no fact of the old file fails the check, so
+// the list can't outlive what it retires.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -16,7 +23,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const { values } = parseArgs({ options: { old: { type: "string", default: "HEAD:AGENTS.md" }, list: { type: "boolean", default: false } } });
+const { values } = parseArgs({ options: { old: { type: "string", default: "23bf84d:AGENTS.md" }, list: { type: "boolean", default: false } } });
 
 const readOld = (spec) => (fs.existsSync(spec) ? fs.readFileSync(spec, "utf8") : execFileSync("git", ["-C", REPO, "show", spec], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 }));
 
@@ -94,22 +101,30 @@ const corpusRaw = squash(newRaw);
 const present = (needle) => corpus.includes(needle) || corpusRaw.includes(needle);
 
 const old = facts(oldText);
+const retiredFile = path.join(REPO, "docs", "dev", "coverage-retired.txt");
+const retiredLines = fs.existsSync(retiredFile) ? fs.readFileSync(retiredFile, "utf8").split("\n").filter((line) => line.trim() !== "" && !line.trimStart().startsWith("#")) : [];
+const retired = new Set(retiredLines.map(squash));
+const oldFacts = new Set(Object.entries(old).flatMap(([kind, items]) => [...items].map((item) => `${kind}: ${item}`)));
+const stale = [...retired].filter((line) => !oldFacts.has(line));
 const report = [];
 let missingTotal = 0;
 for (const [kind, items] of Object.entries(old)) {
-  const missing = [...items].filter((item) => !present(item));
+  const absent = [...items].filter((item) => !present(item));
+  const missing = absent.filter((item) => !retired.has(`${kind}: ${item}`));
   missingTotal += missing.length;
-  report.push({ kind, total: items.size, missing });
+  report.push({ kind, total: items.size, missing, retired: absent.length - missing.length });
 }
 
 console.log(`old: ${values.old} (${oldText.split("\n").length} lines); new: AGENTS.md + docs/dev (${newFiles.length} files, ${newRaw.split("\n").length} lines)`);
-for (const { kind, total, missing } of report) {
-  console.log(`${kind.padEnd(8)} ${String(total - missing.length).padStart(5)} of ${String(total).padStart(5)} present${missing.length > 0 ? `, ${missing.length} missing` : ""}`);
+for (const { kind, total, missing, retired: gone } of report) {
+  console.log(`${kind.padEnd(8)} ${String(total - missing.length - gone).padStart(5)} of ${String(total).padStart(5)} present${gone > 0 ? `, ${gone} retired` : ""}${missing.length > 0 ? `, ${missing.length} missing` : ""}`);
 }
 for (const { kind, missing } of report) {
   const shown = values.list || kind !== "sentence" ? missing : missing.slice(0, 40);
   for (const item of shown) console.log(`  missing ${kind}: ${item}`);
   if (shown.length < missing.length) console.log(`  … ${missing.length - shown.length} more (--list)`);
 }
-console.log(missingTotal === 0 ? "coverage: nothing missing" : `coverage: ${missingTotal} missing`);
-process.exit(missingTotal === 0 ? 0 : 1);
+for (const line of stale) console.log(`  stale retired line (no fact of ${values.old}): ${line}`);
+const staleNote = stale.length > 0 ? `, ${stale.length} stale lines in docs/dev/coverage-retired.txt` : "";
+console.log(missingTotal + stale.length === 0 ? "coverage: nothing missing" : `coverage: ${missingTotal} missing${staleNote}`);
+process.exit(missingTotal + stale.length === 0 ? 0 : 1);

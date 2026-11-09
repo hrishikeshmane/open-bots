@@ -28,7 +28,7 @@ import { useState, type ReactNode } from "react";
 import { launcherControlClient } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { PHONE_SELECT, PHONE_TAP } from "../connection/ui";
-import { Row, SwitchRow, useTargeted } from "../settings/rows";
+import { PILL, Row, SwitchRow, useTargeted } from "../settings/rows";
 import { botGoneText, channelErrorText, continuedText, continueTitle, durationText, filesLine, filesTitle, gatewayText, IDLE_CHOICES, MAX_CHOICES, PHOTOS_LINE, PRIVACY_TITLES, sessionLimitsText, sessionText, slackInSlackSummary, slackPairingSummary, stoodDownTitle, SURFACE_NAMES, telegramPairingSummary, workspaceMismatchText } from "./copy";
 import { HeldChoices, HeldList } from "./HeldMessages";
 import { ReachableRow } from "./ReachableBots";
@@ -144,7 +144,7 @@ function DisconnectRow(props: { readonly surface: ChannelSurface; readonly disab
     <>
       <Row
         control={
-          <Button className={PHONE_TAP} data-testid="channels-disconnect" disabled={props.disabled} onClick={() => setOpen(true)} size="xs" variant="destructive-outline">
+          <Button className={PILL} data-testid="channels-disconnect" disabled={props.disabled} onClick={() => setOpen(true)} size="xs" variant="destructive">
             Disconnect
           </Button>
         }
@@ -164,7 +164,7 @@ function DisconnectRow(props: { readonly surface: ChannelSurface; readonly disab
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Keep it</AlertDialogClose>
-            <Button className={PHONE_TAP} data-testid="channels-disconnect-confirm" disabled={busy} onClick={() => void disconnect()} variant="destructive">
+            <Button className={PILL} data-testid="channels-disconnect-confirm" disabled={busy} onClick={() => void disconnect()} variant="destructive">
               Disconnect
             </Button>
           </AlertDialogFooter>
@@ -283,7 +283,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
             <Row
               control={
                 phone ? null : (
-                  <Button className={PHONE_TAP} data-testid="channels-takeover" disabled={busy} onClick={() => client && void call(() => client.channels.takeover(surface), (next) => (setChannelView(next), "This computer is connected now."))} size="xs" variant="outline">
+                  <Button className={cn(PILL, "bg-control")} data-testid="channels-takeover" disabled={busy} onClick={() => client && void call(() => client.channels.takeover(surface), (next) => (setChannelView(next), "This computer is connected now."))} size="xs" variant="ghost">
                     Use this computer
                   </Button>
                 )
@@ -310,7 +310,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
             <Row
               control={
                 phone ? null : (
-                  <Button className={PHONE_TAP} data-testid="channels-workspace-repair" disabled={busy} onClick={props.onPairAgain} size="xs" variant="outline">
+                  <Button className={cn(PILL, "bg-control")} data-testid="channels-workspace-repair" disabled={busy} onClick={props.onPairAgain} size="xs" variant="ghost">
                     Pair again
                   </Button>
                 )
@@ -424,7 +424,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
           {surface === "telegram" ? <Row description={PHOTOS_LINE} testId="channels-photos" title="Photos you send" /> : null}
           <Row
             control={
-              <Button className={PHONE_TAP} data-testid="channels-test" disabled={disabled || !view.enabled} onClick={() => client && void call(() => client.channels.test(surface), () => words.sent)} size="xs" variant="outline">
+              <Button className={cn(PILL, "bg-control")} data-testid="channels-test" disabled={disabled || !view.enabled} onClick={() => client && void call(() => client.channels.test(surface), () => words.sent)} size="xs" variant="ghost">
                 Send a test
               </Button>
             }
@@ -436,7 +436,7 @@ export function ChannelDetail(props: { readonly view: ChannelView; readonly phon
           <Row
             control={
               phone ? null : (
-                <Button className={PHONE_TAP} data-testid="channels-pair-again" disabled={busy} onClick={props.onPairAgain} size="xs" variant="outline">
+                <Button className={cn(PILL, "bg-control")} data-testid="channels-pair-again" disabled={busy} onClick={props.onPairAgain} size="xs" variant="ghost">
                   {principal ? "Pair again" : "Pair"}
                 </Button>
               )

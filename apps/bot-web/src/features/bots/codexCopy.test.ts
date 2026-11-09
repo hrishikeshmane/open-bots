@@ -2,7 +2,6 @@
 import { findTemplate } from "@open-bots/bot-kit/bots";
 import { describe, expect, it } from "vite-plus/test";
 
-import { freshStartCopy } from "../chat/freshStartCopy";
 import { deleteKeptLines, hasAppSettings, localStateLine } from "./deleteCopy";
 import { templateStartsLine } from "./templateCopy";
 
@@ -15,11 +14,6 @@ describe("copy for a Bot on Codex (CP-07)", () => {
     expect(templateStartsLine(analyst, { apps: true })).toMatch(/^Starts with \d routines?, paused · works best with .+; nothing is connected now\.$/);
     expect(templateStartsLine(analyst, { apps: false })).toMatch(/^Starts with \d routines?, paused\.$/);
     expect(templateStartsLine({ starterRoutines: [], requiredConnectors: [] }, { apps: true })).toBe("Starts with 0 routines, paused.");
-  });
-
-  it("Start fresh keeps who they are, memory and routines, and names apps only for Claude (shot 31)", () => {
-    expect(freshStartCopy({ name: "Ana", earlier: "Before 22 Oct", apps: true })).toBe("Ana gets a new, empty chat. Who they are, their memory, routines and apps all stay. This chat moves to Chats as “Before 22 Oct”. Nothing is deleted.");
-    expect(freshStartCopy({ name: "Ana", earlier: "Before 22 Oct", apps: false })).toBe("Ana gets a new, empty chat. Who they are, their memory and routines all stay. This chat moves to Chats as “Before 22 Oct”. Nothing is deleted.");
   });
 
   it("delete names connector settings only for a Bot that has or had apps (shot 67, review R4)", () => {

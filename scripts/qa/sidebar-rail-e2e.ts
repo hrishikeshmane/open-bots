@@ -2,21 +2,26 @@
 // The Grok-simple sidebar and rail (shell design §1, §2, §4, §8; G1) on the built app, a PRIVATE
 // throwaway stack (this checkout's launcher, a scratch state dir, its own ports; the shared :4773
 // is never touched) and the fake provider, in headless Chrome with a mouse (--fine-pointer), dark
-// and light, at 1440, 1180, 1024, 900 and 390:
+// and light, at 1440, 1100, 1099, 1024, 900 and 390:
 //
-//   1440  the sidebar is open: no brand row, the Search field and "+" (New Bot); rows show their
+//   1440  the sidebar is open: no brand row, a round Search button and "+" (New Bot), Search opening
+//         the field in place; / opens the pinned Bot (no Home picker); rows show their
 //         time; hovering one shows Pin and More where the time was and nothing moves; the filter:
 //         Bots, Messages, See all results, ↑/↓ (aria-activedescendant), ↵ opens, Esc clears, a
-//         second Esc leaves the field, no match says so, See all → /bots/search?q=; the owner
-//         row (your name from Settings › General › Your name, saved host-wide), the plug opens
-//         Connect apps in one tap, the account menu's order and version line, Hidden Bots in it;
-//         ⌘B → the rail → open; a Bot's panel open (the header's toggle) → the rail beside it,
-//         the column's Close closes it.
-//   1180  open; the rail while the panel is open
-//   1024  the rail (64px); the panel an inline column; the rail is a tree with roving focus,
-//         named squares and tooltips, the hidden header inert; ⌘B opens it here
-//   980   the rail; the panel an inline column. 979: a sheet. 767: the phone
-//   900   the rail; the panel a sheet
+//         second Esc folds it back to Search, no match says so, See all → /bots/search?q=; the owner
+//         row (your avatar named from Settings › General › Your name, saved host-wide; with no app
+//         connected, Grok's Connect apps pill) opens Connect apps in one tap, the account menu's
+//         order (Usage, Hidden Bots, mobile, Support with the version, Settings, Disconnect);
+//         ⌘B → the rail → open; a Bot's panel open (the header's pill) keeps the sidebar open and
+//         narrows the chat by the column's width; the column's Close closes it.
+//   (layout.ts's width table: open wherever there's room, from 716px, and from 1034px while the
+//   panel's column is open; the rail where the column leaves it none)
+//   1100  open, the panel open too
+//   1099  open, the panel open too (it fits beside the column)
+//   1024  open at rest; the panel's inline column makes it the rail (64px): a tree with roving
+//         focus, named squares and tooltips, the hidden header inert; ⌘B opens it there
+//   980   the panel an inline column, the rail beside it. 979: a sheet, the sidebar open. 767: the phone
+//   900   open; the panel a sheet
 //   390   no rail: the home's one top row (avatar | Search | "+"), rows with their time
 //
 // Shots `<surface>-<width>-<theme>.png` in --out. No model call. Build first
@@ -66,7 +71,7 @@ const OWNER = "Ada Lovelace";
 /** A labelled eval: its result comes back as `{ label, ...value }`. */
 const probe = (label: string, body: string) => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, ...(() => { ${body} })() })` });
 const press = (key: string, modifiers: Array<string> = []) => ({ press: key, modifiers });
-const mod = ["Control"];
+const mod = ["Mod"];
 
 let exitCode = 0;
 try {
@@ -119,11 +124,13 @@ try {
   const web = `http://127.0.0.1:${values["web-port"]}`;
   const sidebarWidth = `Math.round(document.querySelector("[data-testid=app-shell] > aside").getBoundingClientRect().width)`;
   const form = `document.querySelector("[data-testid=sidebar]")?.dataset.form ?? null`;
+    // The home chat's pill toggles the panel; side chats and phones keep the toggle at the header's end.
+  const panelToggle = "[data-testid=chat-pill-toggle], [data-testid=details-toggle]";
   const shellState = (label: string) =>
-    probe(label, `return { form: ${form}, width: ${sidebarWidth}, details: !!document.querySelector("aside[aria-label=Details]"), pressed: document.querySelector("[data-testid=details-toggle]")?.getAttribute("aria-pressed") ?? null, close: !!document.querySelector("aside[aria-label=Details] [data-testid=details-close]"), sheet: !!document.querySelector("[data-testid=details-drawer]"), path: location.pathname, transition: getComputedStyle(document.querySelector("[data-testid=app-shell]")).transitionDuration, asideTransition: getComputedStyle(document.querySelector("[data-testid=app-shell] > aside")).transitionDuration };`);
-  // The chat header's toggle opens the panel (shell design §3); the column's header holds Close.
-  const openPanel = [{ eval: `(() => { document.querySelector('[data-testid=details-toggle]')?.click(); return "noop"; })()` }, { sleep: 900 }];
-  const closePanel = [{ eval: `(() => { (document.querySelector("[data-testid=details-close]") ?? document.querySelector('[data-testid=details-toggle]'))?.click(); return "noop"; })()` }, { sleep: 700 }];
+    probe(label, `return { form: ${form}, width: ${sidebarWidth}, main: Math.round(document.querySelector("[data-testid=main-pane]")?.getBoundingClientRect().width ?? 0), column: Math.round(document.querySelector("aside[aria-label='Bot panel']")?.getBoundingClientRect().width ?? 0), details: !!document.querySelector("aside[aria-label='Bot panel']"), pressed: document.querySelector("${panelToggle}")?.getAttribute("aria-pressed") ?? null, close: !!document.querySelector("aside[aria-label='Bot panel'] [data-testid=details-close]"), sheet: !!document.querySelector("[data-testid=details-drawer]"), path: location.pathname, transition: getComputedStyle(document.querySelector("[data-testid=app-shell]")).transitionDuration, asideTransition: getComputedStyle(document.querySelector("[data-testid=app-shell] > aside")).transitionDuration };`);
+  const openPanel = [{ eval: `(() => { document.querySelector("${panelToggle}")?.click(); return "noop"; })()` }, { sleep: 900 }];
+  const closePanel = [{ eval: `(() => { (document.querySelector("[data-testid=details-close]") ?? document.querySelector("${panelToggle}"))?.click(); return "noop"; })()` }, { sleep: 700 }];
+  const openField = { eval: `(() => { document.querySelector("[data-testid=sidebar-search-open]")?.click(); return "noop"; })()` };
   const resetPanel = { eval: "(() => { localStorage.removeItem('openbots:details-open'); localStorage.removeItem('openbots:sidebar-open'); return 'noop'; })()" };
 
   for (const theme of ["dark", "light"] as const) {
@@ -146,13 +153,15 @@ try {
         "1440:header",
         `const input = document.querySelector(${JSON.stringify(field)});
          const plus = document.querySelector("[data-testid=sidebar-search] [data-testid=toolbar-new-bot]");
+         const open = document.querySelector("[data-testid=sidebar-search] [data-testid=sidebar-search-open]");
          return { form: ${form}, brandRow: !!document.querySelector("[data-testid=brand-row]"), searchButton: !!document.querySelector('[aria-label="Search and commands"]'),
-           input: input && { role: input.getAttribute("role"), label: input.getAttribute("aria-label"), placeholder: input.placeholder },
+           input: !!input, open: open && { label: open.getAttribute("aria-label"), tag: open.tagName, size: Math.round(open.getBoundingClientRect().width) },
            plus: plus && { label: plus.getAttribute("aria-label"), tag: plus.tagName },
-           times: [...document.querySelectorAll("[data-testid=roster-row] [data-testid=roster-time]")].map((el) => el.textContent),
+           times: document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] [data-testid=roster-time]").length,
+           titles: [...document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] > a")].map((el) => el.getAttribute("title")),
            rows: [...document.querySelectorAll("[data-testid=roster-row]")].map((el) => el.dataset.slug),
-           cut: [...document.querySelectorAll("[data-testid=roster-row] [data-testid=roster-name]")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => [el.textContent, el.scrollWidth, el.clientWidth, Math.round(el.parentElement.getBoundingClientRect().width), Math.round(el.parentElement.querySelector("time").getBoundingClientRect().width)].join(" ")),
-           brandHome: !!document.querySelector("[data-testid=home-brand]") };`,
+           cut: [...document.querySelectorAll("[data-testid=roster-row] [data-testid=roster-name]")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => [el.textContent, el.scrollWidth, el.clientWidth, Math.round(el.parentElement.getBoundingClientRect().width)].join(" ")),
+           path: location.pathname, home: !!document.querySelector("[data-testid=home]") };`,
       ),
       shot("home-1440"),
       probe("1440:rest", `const row = document.querySelector("[data-testid=roster-row][data-slug=chief]"); const rect = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); }; window.__rest = { name: rect(row.querySelector("[data-testid=roster-name]")), line: rect(row.querySelector("[data-testid=roster-status-line]")), row: rect(row) }; return { pinShown: row.querySelector("[data-testid=row-pin]").getBoundingClientRect().width > 0 };`),
@@ -161,13 +170,16 @@ try {
       probe(
         "1440:hover",
         `const row = document.querySelector("[data-testid=roster-row][data-slug=chief]"); const rect = (el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].map(Math.round).join(","); };
-         const time = row.querySelector("[data-testid=roster-time]"); const pin = row.querySelector("[data-testid=row-pin]").getBoundingClientRect(); const t = time.getBoundingClientRect();
-         return { pinShown: pin.width > 0, timeHidden: getComputedStyle(time).visibility === "hidden", overTime: Math.abs((pin.y + pin.height / 2) - (t.y + t.height / 2)) <= 4 && Math.abs(row.querySelector("[data-testid=row-more]").getBoundingClientRect().right - t.right) <= 4,
+         const name = row.querySelector("[data-testid=roster-name]").getBoundingClientRect(); const pin = row.querySelector("[data-testid=row-pin]").getBoundingClientRect(); const more = row.querySelector("[data-testid=row-more]").getBoundingClientRect(); const box = row.getBoundingClientRect();
+         return { pinShown: pin.width > 0, onNameLine: Math.abs((pin.y + pin.height / 2) - (name.y + name.height / 2)) <= 4 && Math.abs((more.y + more.height / 2) - (name.y + name.height / 2)) <= 4, atEnd: Math.round(box.right - more.right), pinBeforeMore: pin.right <= more.left + 1,
            moved: JSON.stringify({ name: rect(row.querySelector("[data-testid=roster-name]")), line: rect(row.querySelector("[data-testid=roster-status-line]")), row: rect(row) }) !== JSON.stringify(window.__rest) };`,
       ),
       shot("row-hover-1440"),
       { hover: "[data-testid=main-pane]" },
       // ---- the filter ----------------------------------------------------------------------------
+      { click: "[data-testid=sidebar-search-open]" },
+      { waitFor: field },
+      probe("1440:field", `const input = document.querySelector(${JSON.stringify(field)}); return { role: input.getAttribute("role"), aria: input.getAttribute("aria-label"), placeholder: input.placeholder, focused: document.activeElement === input, open: !!document.querySelector("[data-testid=sidebar-search-open]") };`),
       { type: [field, "Sco"] },
       { waitFor: "[data-testid=sidebar-search-bot]" },
       { sleep: 300 },
@@ -181,7 +193,8 @@ try {
       press("ArrowUp"),
       press("Enter"),
       { sleep: 900 },
-      probe("1440:enter", `return { path: location.pathname, value: document.querySelector(${JSON.stringify(field)}).value, roster: !!document.querySelector("[data-testid=roster]") };`),
+      probe("1440:enter", `return { path: location.pathname, value: document.querySelector(${JSON.stringify(field)})?.value ?? "", roster: !!document.querySelector("[data-testid=roster]") };`),
+      openField,
       { type: [field, WORD] },
       { waitFor: "[data-testid=sidebar-search-message]" },
       { sleep: 1200 },
@@ -193,8 +206,9 @@ try {
       { sleep: 900 },
       probe("1440:see-all", `return { path: location.pathname, q: new URLSearchParams(location.search).get("q") };`),
       { goto: `${web}/` },
-      { waitFor: field },
+      { waitFor: "[data-testid=sidebar-search-open]" },
       { sleep: 800 },
+      openField,
       { type: [field, "qqzzqqx"] },
       { sleep: 1800 },
       probe("1440:none", `return { none: document.querySelector("[data-testid=sidebar-search-none]")?.textContent ?? null };`),
@@ -203,7 +217,7 @@ try {
       probe("1440:esc-1", `const input = document.querySelector(${JSON.stringify(field)}); return { value: input.value, focused: document.activeElement === input, roster: !!document.querySelector("[data-testid=roster]") };`),
       press("Escape"),
       { sleep: 150 },
-      probe("1440:esc-2", `return { focused: document.activeElement === document.querySelector(${JSON.stringify(field)}) };`),
+      probe("1440:esc-2", `return { focused: document.activeElement === document.querySelector(${JSON.stringify(field)}), field: !!document.querySelector(${JSON.stringify(field)}), on: document.activeElement?.dataset?.testid ?? null };`),
       // ---- the owner row, the plug, the menu -----------------------------------------------------
       { goto: `${web}/settings#your-name` },
       { waitFor: "[data-testid=owner-name]:not([disabled])" },
@@ -214,11 +228,11 @@ try {
       shot("settings-your-name-1440"),
       press("Escape"),
       { goto: `${web}/` },
-      { waitFor: "[data-testid=account-row-name]" },
+      { waitFor: "[data-testid=account-row][data-state=connect-apps]" },
       { sleep: 1200 },
       probe(
         "1440:owner",
-        `const plug = document.querySelector("[data-testid=sidebar] [data-testid=connect-apps]"); return { name: document.querySelector("[data-testid=account-row-name]")?.textContent, initials: document.querySelector("[data-testid=account-button]")?.textContent?.slice(0, 2), plug: plug && { label: plug.getAttribute("aria-label"), tag: plug.tagName, text: plug.textContent.trim() }, attention: !!document.querySelector("[data-testid=apps-attention]"), hiddenFooter: !!document.querySelector("[data-testid=sidebar] > div [data-testid=hidden-bots-footer]") };`,
+        `const plug = document.querySelector("[data-testid=sidebar] [data-testid=connect-apps]"); const button = document.querySelector("[data-testid=account-button]"); return { aria: button?.getAttribute("aria-label"), name: document.querySelector("[data-testid=account-row-name]")?.textContent ?? null, initials: button?.textContent?.slice(0, 2), plug: plug && { label: plug.getAttribute("aria-label"), tag: plug.tagName, text: plug.textContent.trim(), icons: plug.querySelectorAll("[data-testid=connect-apps-icons] > *").length }, attention: !!document.querySelector("[data-testid=apps-attention]"), hiddenFooter: !!document.querySelector("[data-testid=sidebar] > div [data-testid=hidden-bots-footer]") };`,
       ),
       { click: "[data-testid=sidebar] [data-testid=connect-apps]" },
       { waitFor: "[data-testid=connect-apps-dialog]" },
@@ -228,14 +242,20 @@ try {
       press("Escape"),
       { sleep: 600 },
       { click: "[data-testid=account-button]" },
-      { waitFor: "[data-testid=account-popover] [data-testid=account-version]" },
+      { waitFor: "[data-testid=account-popover] [data-testid=account-settings]" },
       { sleep: 500 },
       probe(
         "1440:menu",
-        `const pop = document.querySelector("[data-testid=account-popover]"); const ids = [...pop.querySelectorAll("[data-testid]")].map((el) => el.dataset.testid).filter((id) => ["account-name", "account-host", "account-connect-apps", "account-providers", "hidden-bots-footer", "appearance-control", "account-readiness", "account-settings", "account-version"].includes(id));
-         return { order: ids, name: pop.querySelector("[data-testid=account-name]")?.textContent, host: pop.querySelector("[data-testid=account-host]")?.textContent, version: pop.querySelector("[data-testid=account-version]")?.textContent, hidden: pop.querySelector("[data-testid=hidden-bots-count]")?.textContent ?? null, settings: pop.querySelector("[data-testid=account-settings]")?.textContent };`,
+        `const pop = document.querySelector("[data-testid=account-popover]"); const ids = [...pop.querySelectorAll("[data-testid]")].map((el) => el.dataset.testid).filter((id) => id.startsWith("account-") || id === "hidden-bots-footer" || id === "appearance-control");
+         return { order: ids, version: pop.querySelector("[data-testid=account-version]")?.textContent ?? null, hidden: pop.querySelector("[data-testid=hidden-bots-count]")?.textContent ?? null, settings: pop.querySelector("[data-testid=account-settings]")?.textContent, forget: pop.querySelector("[data-testid=account-forget]")?.textContent };`,
       ),
       shot("account-menu-1440"),
+      { click: "[data-testid=account-popover] [data-testid=account-support]" },
+      { waitFor: "[data-testid=account-version]" },
+      { sleep: 400 },
+      probe("1440:support", `const about = document.querySelector("[data-testid=account-version]"); return { about: about?.textContent, keys: [...(about?.closest("[role=menu]")?.querySelectorAll("[role=menuitem]") ?? [])].map((el) => el.textContent) };`),
+      shot("account-support-1440"),
+      press("Escape"),
       press("Escape"),
       { sleep: 400 },
       // ---- ⌘B and the panel at 1440 --------------------------------------------------------------
@@ -250,31 +270,37 @@ try {
       { goto: `${web}/bots/scout` },
       { waitFor: "[data-testid=composer-input]" },
       { sleep: 1000 },
+      shellState("1440:chat"),
       ...openPanel,
       shellState("1440:panel"),
       shot("bot-panel-1440"),
       ...closePanel,
       shellState("1440:panel-closed"),
-      // ---- 1180 -------------------------------------------------------------------------------
-      { viewport: [1180, 900] },
-      { goto: `${web}/` },
-      { waitFor: "[data-testid=roster-row]" },
-      { sleep: 900 },
-      shellState("1180:home"),
-      shot("home-1180"),
-      { goto: `${web}/bots/scout` },
-      { waitFor: "[data-testid=composer-input]" },
-      { sleep: 800 },
-      ...openPanel,
-      shellState("1180:panel"),
-      shot("bot-panel-1180"),
-      ...closePanel,
-      // ---- 1024: the rail ---------------------------------------------------------------------
+      // ---- 1100 and 1099: the sidebar's room -------------------------------------------------
+      ...[1100, 1099].flatMap((width) => [
+        { viewport: [width, 900] },
+        { goto: `${web}/` },
+        { waitFor: "[data-testid=roster-row], [data-testid=rail-row]" },
+        { sleep: 900 },
+        shellState(`${width}:home`),
+        shot(`home-${width}`),
+        { goto: `${web}/bots/scout` },
+        { waitFor: "[data-testid=composer-input]" },
+        { sleep: 800 },
+        ...openPanel,
+        shellState(`${width}:panel`),
+        shot(`bot-panel-${width}`),
+        ...closePanel,
+      ]),
+      // ---- 1024: open at rest; the panel's column leaves room for the rail only ----------------
       { viewport: [1024, 800] },
       { goto: `${web}/bots/chief` },
-      { waitFor: "[data-testid=rail-row]" },
+      { waitFor: "[data-testid=composer-input]" },
       { sleep: 1000 },
       shellState("1024:chat"),
+      ...openPanel,
+      { waitFor: "[data-testid=rail-row]" },
+      shellState("1024:panel"),
       probe(
         "1024:rail",
         `const tree = document.querySelector("[data-testid=rail]"); const rows = [...tree.querySelectorAll("[data-sidebar-row]")];
@@ -290,27 +316,26 @@ try {
       { sleep: 700 },
       probe("1024:tooltip", `return { tooltip: [...document.querySelectorAll("[data-slot=tooltip-popup], [role=tooltip]")].map((el) => el.textContent).join(" | ") };`),
       shot("rail-tooltip-1024"),
-      ...openPanel,
-      shellState("1024:panel"),
       shot("bot-panel-1024"),
-      ...closePanel,
       { eval: "(() => { document.activeElement?.blur?.(); return 'noop'; })()" },
       press("b", mod),
       { sleep: 400 },
       shellState("1024:cmd-b"),
       press("b", mod),
       { sleep: 300 },
+      ...closePanel,
+      shellState("1024:panel-closed"),
       // ---- the edges: 980 (inline column), 979 (sheet), 767 (phone) ---------------------------
       { viewport: [980, 800] },
       { goto: `${web}/bots/chief` },
-      { waitFor: "[data-testid=rail-row]" },
+      { waitFor: "[data-testid=composer-input]" },
       { sleep: 900 },
       ...openPanel,
       shellState("980:panel"),
       ...closePanel,
       { viewport: [979, 800] },
       { goto: `${web}/bots/chief` },
-      { waitFor: "[data-testid=rail-row]" },
+      { waitFor: "[data-testid=composer-input]" },
       { sleep: 900 },
       ...openPanel,
       shellState("979:panel"),
@@ -324,7 +349,7 @@ try {
             // ---- 900 ----------------------------------------------------------------------------------
       { viewport: [900, 800] },
       { goto: `${web}/bots/chief` },
-      { waitFor: "[data-testid=rail-row]" },
+      { waitFor: "[data-testid=composer-input]" },
       { sleep: 900 },
       shellState("900:chat"),
       shot("chat-900"),
@@ -354,7 +379,7 @@ try {
       { click: "[data-testid=account-sheet-button]" },
       { waitFor: "[data-testid=account-sheet] [data-testid=account-version]" },
       { sleep: 700 },
-      probe("390:sheet", `const sheet = document.querySelector("[data-testid=account-sheet]"); return { name: sheet.querySelector("[data-testid=account-name]")?.textContent, hidden: !!sheet.querySelector("[data-testid=hidden-bots-footer]"), connect: !!sheet.querySelector("[data-testid=account-connect-apps]") };`),
+      probe("390:sheet", `const sheet = document.querySelector("[data-testid=account-sheet]"); return { name: sheet.querySelector("[data-testid=account-name]")?.textContent, hidden: !!sheet.querySelector("[data-testid=hidden-bots-footer]"), rows: [...sheet.querySelectorAll("[data-testid=account-sheet-rows] [data-testid]")].map((el) => el.dataset.testid).filter((id) => id.startsWith("account-") || id === "hidden-bots-footer"), version: sheet.querySelector("[data-testid=account-version]")?.textContent ?? null };`),
       shot("account-sheet-390"),
     ];
     const stepsFile = path.join(scratch, `steps-${theme}.json`);
@@ -373,15 +398,17 @@ try {
     const t = (name: string, ok: boolean, label: string) => check(`${theme} ${name}`, ok, get(label));
 
     const header = get("1440:header");
-    t("1440: the sidebar is open, with no brand row and no round search button", header.form === "open" && header.brandRow === false && header.searchButton === false, "1440:header");
-    t('1440: the Search field is a combobox "Search Bots and messages", placeholder "Search"', header.input?.role === "combobox" && header.input?.label === "Search Bots and messages" && header.input?.placeholder === "Search", "1440:header");
-    t('1440: "+" right of the field is New Bot', header.plus?.label === "New Bot", "1440:header");
-    t("1440: every row shows its time", Array.isArray(header.times) && header.times.length >= 3 && header.times.every((text: string) => /\d|Yesterday|[A-Z][a-z]{2}/.test(text)), "1440:header");
-    t('1440: names like "Research Analyst" show whole beside their time', Array.isArray(header.cut) && header.cut.length === 0, "1440:header");
+    t("1440: the sidebar is open, with no brand row and no palette button", header.form === "open" && header.brandRow === false && header.searchButton === false, "1440:header");
+    t("1440: at rest Search is a 36px round button, no field", header.input === false && header.open?.label === "Search Bots and messages" && header.open?.tag === "BUTTON" && header.open?.size === 36, "1440:header");
+    t('1440: "+" right of Search is New Bot', header.plus?.label === "New Bot", "1440:header");
+    const opened = get("1440:field");
+    t('1440: Search opens the field in place, the caret in it: a combobox "Search Bots and messages", placeholder "Search"', opened.role === "combobox" && opened.aria === "Search Bots and messages" && opened.placeholder === "Search" && opened.focused === true && opened.open === false, "1440:field");
+    t("1440: rows show no time at rest (Grok: the face, the name, one line); each row's tooltip has it", header.times === 0 && Array.isArray(header.titles) && header.titles.length >= 3 && header.titles.every((text: string) => /\d{1,2}:\d{2}|Yesterday|[A-Z][a-z]{2} \d/.test(text ?? "")), "1440:header");
+    t('1440: names like "Research Analyst" show whole', Array.isArray(header.cut) && header.cut.length === 0, "1440:header");
     t("1440: the pinned Bot leads, the hidden one is out", header.rows?.[0] === "scout" && !header.rows?.includes("archive"), "1440:header");
-    t("1440: the empty Home carries the brand mark", header.brandHome === true, "1440:header");
+    t("1440: Home has no picker page: / opens a Bot's chat", /^\/bots\/(scout|chief|inbox|research)$/.test(header.path ?? "") && header.home === false, "1440:header");
     const hover = get("1440:hover");
-    t("1440: hover shows Pin and More where the time was, at once, and nothing moves", get("1440:rest").pinShown === false && hover.pinShown === true && hover.timeHidden === true && hover.overTime === true && hover.moved === false, "1440:hover");
+    t("1440: hover shows Pin then More at the name line's end, at once, and nothing moves", get("1440:rest").pinShown === false && hover.pinShown === true && hover.onNameLine === true && hover.pinBeforeMore === true && hover.atEnd >= 0 && hover.atEnd <= 12 && hover.moved === false, "1440:hover");
     const bots = get("1440:filter-bots");
     t("1440: typing filters in place: the roster gives way to Bots then See all results", bots.roster === false && bots.options?.[0] === "sidebar-search-bot:scout" && bots.options?.at(-1) === "sidebar-search-see-all:" && bots.groups?.[0] === "Bots", "1440:filter-bots");
     t("1440: the field controls the listbox, its first option active", bots.expanded === "true" && bots.controls === "sidebar-search-results" && bots.active === "sidebar-search-results-0", "1440:filter-bots");
@@ -392,38 +419,42 @@ try {
     t("1440: rows on screen don't move as the search settles", get("1440:messages-2").stable === true, "1440:messages-2");
     t("1440: See all results opens /bots/search?q=", get("1440:see-all").path === "/bots/search" && get("1440:see-all").q === WORD, "1440:see-all");
     t('1440: no match says "No Bots or messages match …"', get("1440:none").none === "No Bots or messages match “qqzzqqx”.", "1440:none");
-    t("1440: Esc clears the query and keeps the field; a second Esc leaves it", get("1440:esc-1").value === "" && get("1440:esc-1").focused === true && get("1440:esc-1").roster === true && get("1440:esc-2").focused === false, "1440:esc-1");
+    t("1440: Esc clears the query and keeps the field; a second Esc folds it back to Search, focus on it", get("1440:esc-1").value === "" && get("1440:esc-1").focused === true && get("1440:esc-1").roster === true && get("1440:esc-2").focused === false && get("1440:esc-2").field === false && get("1440:esc-2").on === "sidebar-search-open", "1440:esc-2");
     const owner = get("1440:owner");
-    t(`1440: the owner row shows your name ("${OWNER}", AL)`, owner.name === OWNER && owner.initials === "AL", "1440:owner");
-    t('1440: the plug is a "Connect apps" icon button, no pill, no attention line with nothing wrong', owner.plug?.label === "Connect apps" && owner.plug?.tag === "BUTTON" && owner.plug?.text === "" && owner.attention === false, "1440:owner");
+    t(`1440: the owner row is your avatar (AL) named "Account: ${OWNER}"`, owner.aria === `Account: ${OWNER}` && owner.initials === "AL", "1440:owner");
+    t('1440: with no app connected the plug is Grok\'s "Connect apps" pill with three app icons, no name beside it, no attention line', owner.plug?.tag === "BUTTON" && owner.plug?.text === "Connect apps" && owner.plug?.icons === 3 && owner.name === null && owner.attention === false, "1440:owner");
     t("1440: Hidden Bots is not a footer row any more", owner.hiddenFooter === false, "1440:owner");
-    t("1440: the plug opens Connect apps in one tap (the dialog, not /apps)", get("1440:plug").dialog === true && get("1440:plug").path === "/", "1440:plug");
+    t("1440: the plug opens Connect apps in one tap (the dialog over the chat, not /apps)", get("1440:plug").dialog === true && /^\/bots\/[a-z]+$/.test(get("1440:plug").path ?? ""), "1440:plug");
     const menu = get("1440:menu");
-    t("1440: the account menu's order: you, Connect apps, Providers, Hidden Bots, Appearance, Settings, the version", JSON.stringify((menu.order ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-name", "account-host", "account-connect-apps", "account-providers", "hidden-bots-footer", "appearance-control", "account-settings", "account-version"]), "1440:menu");
-    t('1440: the menu names you, then "{computer} · connected", and ends "OpenBots <version>"', menu.name === OWNER && / · connected$/.test(menu.host ?? "") && /^OpenBots \S+$/.test(menu.version ?? "") && menu.hidden === "1" && /⌘,|Ctrl\+,|Ctrl,/.test(menu.settings ?? ""), "1440:menu");
-    t("1440: ⌘B makes the rail (64px), ⌘B again opens it (264px)", get("1440:cmd-b").form === "rail" && get("1440:cmd-b").width === 64 && get("1440:cmd-b-back").form === "open" && get("1440:cmd-b-back").width === 264, "1440:cmd-b");
-    t("1440: the panel open makes the sidebar the rail beside its column", get("1440:panel").form === "rail" && get("1440:panel").details === true && get("1440:panel-closed").form === "open", "1440:panel");
-    t("1440: the header's toggle is pressed while the column is open; the column's Close closes it", get("1440:panel").pressed === "true" && get("1440:panel").close === true && get("1440:panel-closed").details === false && get("1440:panel-closed").pressed === "false", "1440:panel");
+    t("1440: the account menu's order: Usage, Hidden Bots, mobile, Support, Settings, Disconnect", JSON.stringify((menu.order ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-phone", "account-support", "account-settings", "account-forget"]), "1440:menu");
+    t('1440: the menu counts 1 hidden Bot, Settings shows ⌘, and the last row is "Disconnect this browser"; no version at its top level', menu.hidden === "1" && /⌘,|Ctrl\+,|Ctrl,/.test(menu.settings ?? "") && menu.forget === "Disconnect this browser" && menu.version === null, "1440:menu");
+    const support = get("1440:support");
+    t('1440: Support holds Keyboard shortcuts and "About OpenBots <version>"', /^About OpenBots\d+\.\d+\.\d+\S*$/.test(support.about ?? "") && (support.keys ?? []).some((text: string) => text.startsWith("Keyboard shortcuts")), "1440:support");
+    t("1440: ⌘B makes the rail (64px), ⌘B again opens it (292px)", get("1440:cmd-b").form === "rail" && get("1440:cmd-b").width === 64 && get("1440:cmd-b-back").form === "open" && get("1440:cmd-b-back").width === 292, "1440:cmd-b");
+    t("1440: the panel open keeps the sidebar open beside its column", get("1440:chat").form === "open" && get("1440:panel").form === "open" && get("1440:panel").width === get("1440:chat").width && get("1440:panel").details === true && get("1440:panel-closed").form === "open", "1440:panel");
+    t("1440: the open panel narrows the chat by the column's width", get("1440:panel").column > 0 && Math.abs(get("1440:chat").main - get("1440:panel").main - get("1440:panel").column) <= 2 && get("1440:panel-closed").main === get("1440:chat").main, "1440:panel");
+    t("1440: the header's pill is pressed while the column is open; the column's Close closes it", get("1440:panel").pressed === "true" && get("1440:panel").close === true && get("1440:panel-closed").details === false && get("1440:panel-closed").pressed === "false", "1440:panel");
     t("1440: no motion on the width (no transition on the frame or the sidebar)", /^0s(, 0s)*$/.test(get("1440:panel").transition ?? "") && /^0s(, 0s)*$/.test(get("1440:panel").asideTransition ?? ""), "1440:panel");
-    t("1180: open at rest, the rail while the panel is open", get("1180:home").form === "open" && get("1180:panel").form === "rail" && get("1180:panel").details === true, "1180:panel");
-    t("1024: the rail by default; the panel is an inline column", get("1024:chat").form === "rail" && get("1024:chat").width === 64 && get("1024:panel").details === true && get("1024:panel").sheet === false, "1024:panel");
+    t("1100: open at rest, still open while the panel is open", get("1100:home").form === "open" && get("1100:panel").form === "open" && get("1100:panel").details === true, "1100:panel");
+    t("1099: open at rest and while the panel is open (it fits beside the column from 1034px)", get("1099:home").form === "open" && get("1099:panel").form === "open" && get("1099:panel").details === true, "1099:panel");
+    t("1024: open at rest; the panel's inline column makes it the rail (64px), and closing the panel opens it again", get("1024:chat").form === "open" && get("1024:panel").form === "rail" && get("1024:panel").width === 64 && get("1024:panel").details === true && get("1024:panel").sheet === false && get("1024:panel-closed").form === "open" && get("1024:panel-closed").details === false, "1024:panel");
     const rail = get("1024:rail");
-    t("1024: the rail is one tree named Roster of treeitems, pins first, one Tab stop", rail.role === "tree" && rail.treeLabel === "Roster" && JSON.stringify(rail.roles) === '["treeitem"]' && rail.rows?.[0] === "bot:scout" && rail.tabStops === 1, "1024:rail");
+    t("1024: the rail is one tree named Bots of treeitems, pins first, one Tab stop", rail.role === "tree" && rail.treeLabel === "Bots" && JSON.stringify(rail.roles) === '["treeitem"]' && rail.rows?.[0] === "bot:scout" && rail.tabStops === 1, "1024:rail");
     t('1024: each square is named ("Chief of Staff"…), the open one current', rail.labels?.includes("Chief of Staff") && rail.current === "bot:chief", "1024:rail");
     t('1024: the header is inert, no names show; "+" and your avatar at the bottom', rail.inert === true && rail.names === false && rail.plus === true && rail.account === true, "1024:rail");
     t("1024: ↓ moves focus to the next square (roving focus)", get("1024:roving").focused === get("1024:roving").second && get("1024:roving").tabStops?.length === 1, "1024:roving");
     t("1024: a square's tooltip says its name and status line", String(get("1024:tooltip").tooltip ?? "").includes("Chief of Staff") && String(get("1024:tooltip").tooltip ?? "").includes("Your week"), "1024:tooltip");
-    t("1024: ⌘B opens the sidebar here too", get("1024:cmd-b").form === "open", "1024:cmd-b");
+    t("1024: ⌘B opens the sidebar beside the panel here too", get("1024:cmd-b").form === "open" && get("1024:cmd-b").details === true, "1024:cmd-b");
     t("980: the rail, and the panel an inline column (T3's breakpoint)", get("980:panel").form === "rail" && get("980:panel").details === true && get("980:panel").sheet === false, "980:panel");
-    t("979: the rail, and the panel a sheet", get("979:panel").form === "rail" && get("979:panel").sheet === true && get("979:panel").details === false, "979:panel");
+    t("979: the panel a sheet, the sidebar open (no column takes its room)", get("979:panel").form === "open" && get("979:panel").sheet === true && get("979:panel").details === false, "979:panel");
     t("767: the phone's home, no rail", get("767:home").form === "home", "767:home");
-    t("900: the rail; the panel is a sheet", get("900:chat").form === "rail" && get("900:panel").sheet === true && get("900:panel").details === false, "900:panel");
+    t("900: the sidebar open; the panel is a sheet", get("900:chat").form === "open" && get("900:panel").form === "open" && get("900:panel").sheet === true && get("900:panel").details === false, "900:panel");
     const phone = get("390:home");
     const bar = (phone.bar ?? []) as Array<{ id: string; x: number; h: number }>;
     t("390: no rail; the home's one top row is your avatar | Search | +", phone.form === "home" && phone.rail === false && bar.map((entry) => entry.id).join(",") === "account-sheet-button,phone-search-entry,toolbar-new-bot" && bar.every((entry) => entry.h >= 44) && phone.searchRows === 1, "390:home");
     t("390: phone rows show their time", Array.isArray(phone.times) && phone.times.length >= 3 && phone.times.every((text: string) => text !== ""), "390:home");
     t("390: Search opens /bots/search", get("390:search").path === "/bots/search", "390:search");
-    t("390: the account sheet has Connect apps, Hidden Bots and your name", get("390:sheet").name === OWNER && get("390:sheet").hidden === true && get("390:sheet").connect === true, "390:sheet");
+    t("390: the account sheet names you and has the menu's rows, the version among them (Connect apps is the composer's on a phone)", get("390:sheet").name === OWNER && get("390:sheet").hidden === true && JSON.stringify((get("390:sheet").rows ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-phone", "account-version", "account-settings", "account-forget"]) && /^About OpenBots\d/.test(get("390:sheet").version ?? ""), "390:sheet");
   }
   // Host-wide: the launcher holds the name (the phone reads the same).
   // Twice at most: a pooled socket the launcher closed while the browser ran fails the first try.

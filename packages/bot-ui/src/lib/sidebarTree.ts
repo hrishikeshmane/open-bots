@@ -12,7 +12,7 @@ function setTabIndex(element: HTMLElement, value: number) {
   if (element.tabIndex !== value) element.tabIndex = value;
 }
 
-export const SIDEBAR_TREE_PROPS = { role: "tree", "aria-label": "Roster" } as const;
+export const SIDEBAR_TREE_PROPS = { role: "tree", "aria-label": "Bots" } as const;
 
 /** Ref callback for a sidebar list; installs the tree and returns its cleanup. */
 export function attachSidebarTree(element: HTMLElement | null) {

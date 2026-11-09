@@ -104,19 +104,6 @@ export function withModel(task: ScheduledTask, model: { readonly instanceId: str
   };
 }
 
-/**
- * A stored task re-saved on another thread: same id, trigger, prompt, model and pause state, still
- * Supervised. Start fresh moves a Bot's home-bound routines to its new home chat (a paused one
- * stays paused).
- */
-export function withThread(task: ScheduledTask, threadId: string): ScheduledTaskUpsertInput {
-  return {
-    ...withModel(task, task.modelSelection),
-    threadId: threadId as ScheduledTaskUpsertInput["threadId"],
-    modelSelection: task.modelSelection,
-  };
-}
-
 /** The header the launcher's event posts sign with (T3 checks it: HMAC-SHA256 of the body, hex, `sha256=`). */
 export const EVENT_SIGNATURE = Object.freeze({ encoding: "hex" as const, prefix: "sha256=" });
 

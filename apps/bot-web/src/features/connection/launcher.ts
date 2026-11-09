@@ -106,7 +106,7 @@ export type ActionResult = { readonly ok: true } | { readonly ok: false; readonl
 export async function setUpBots(environmentId: EnvironmentId): Promise<ActionResult> {
   const control = readLauncherControl(environmentId);
   const client = launcherControlClient(control);
-  if (client === null || control === null) return { ok: false, error: "This browser has no launcher token. Pair with a link from the pair command." };
+  if (client === null || control === null) return { ok: false, error: "Connect this browser again with a new link." };
   const ensured = await client.ensureBotsProvider();
   accept(ensured, control);
   if (!ensured.ok) return { ok: false, error: ensured.error };
@@ -150,7 +150,7 @@ export async function recheck(environmentId: EnvironmentId | null): Promise<Acti
 export async function setBotsOptions(patch: Partial<Pick<BotsProviderOptions, "sandbox" | "userMcpServers">>): Promise<ActionResult> {
   const control = readLauncherControl(boundEnvironment);
   const client = launcherControlClient(control);
-  if (client === null || control === null) return { ok: false, error: "This browser has no launcher token." };
+  if (client === null || control === null) return { ok: false, error: "Connect this browser again." };
   const result = await client.setBotsProviderOptions(patch);
   accept(result, control);
   return result.ok ? { ok: true } : { ok: false, error: result.error };

@@ -34,8 +34,8 @@ const press = (key: string) =>
   (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key }));
 
 describe("sidebarTree", () => {
-  it("is named Roster, not Threads", () => {
-    expect(SIDEBAR_TREE_PROPS).toEqual({ role: "tree", "aria-label": "Roster" });
+  it("is named Bots, not Threads", () => {
+    expect(SIDEBAR_TREE_PROPS).toEqual({ role: "tree", "aria-label": "Bots" });
   });
 
   it("keeps one Tab stop and moves it with the arrows, Home and End", () => {

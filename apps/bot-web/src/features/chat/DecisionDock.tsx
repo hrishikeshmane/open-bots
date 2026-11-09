@@ -16,12 +16,13 @@ import { DockAlsoWaiting } from "@open-bots/bot-ui/chat/DockAlsoWaiting";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
 import { readCssDuration } from "../../lib/cssTime";
+import { toast } from "../../lib/toast";
 import { batchItemViews, batchLook, useBatchAnswers, type HeldBatch } from "./DockBatch";
-import { assessDraft, CardWaiting, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
+import { assessDraft, CardWaiting, DOCK_LEFT_EVENT, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
 import type { ChatController } from "./useChat";
 
 /**
@@ -111,9 +112,9 @@ const BUBBLE = "px-2 [--composer-banner-padding-block:--spacing(2)] before:round
 
 /**
  * The one docked card's frame: T3's attached banner (as its composer's question drawer, ChatComposer
- * `ComposerBanner.Attachment > Root`), in our warning tint (T3's drawer is `info`). Keyed by the card,
- * so a new card in front rises in through a light blur, once the chat is open (a card there when
- * it opens just appears). Reduced motion: the fade only.
+ * `ComposerBanner.Attachment > Root`), neutral as T3's drawer. Keyed by the card,
+ * so a new card in front rises in (opacity and translate: composited), once the chat is open (a
+ * card there when it opens just appears). Reduced motion: the fade only.
  */
 export function DockFrame(props: { readonly cardKey: string; readonly kind?: string | undefined; readonly children: ReactNode }) {
   return (
@@ -121,16 +122,52 @@ export function DockFrame(props: { readonly cardKey: string; readonly kind?: str
     // composer with a gap; T3's drawer tucks its last 17px under the composer, which hid the card's foot.
     <ComposerBanner.Attachment className="mb-2" data-chat-composer-collapsed-controls="true" data-composer-banner-drawer="true">
       <div
-        className="relative z-10 transition-[opacity,translate,filter] duration-(--duration-enter) ease-(--ease-out) in-data-[chat-ready]:starting:translate-y-(--motion-rise) in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:starting:blur-[2px] motion-reduce:transition-opacity"
+        className="relative z-10 transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) in-data-[chat-ready]:starting:translate-y-(--motion-rise) in-data-[chat-ready]:starting:opacity-0 motion-reduce:transition-opacity"
         key={props.cardKey}
       >
-        {/* A question is a conversation, not a warning: T3's neutral drawer. The rest keep the tint. */}
-        <ComposerBanner.Root className={cn(DETACHED, props.kind === "question" && BUBBLE)} density="comfortable" variant={props.kind === "question" ? "default" : "warning"}>
+        {/* T3's neutral drawer for every card: the amber is the approval's icon only (FLOW-WALK Polish 12). */}
+        <ComposerBanner.Root className={cn(DETACHED, props.kind === "question" && BUBBLE)} density="comfortable" variant="default">
           {props.children}
         </ComposerBanner.Root>
       </div>
     </ComposerBanner.Attachment>
   );
+}
+
+const NO_ANSWERS: ReadonlySet<string> = new Set();
+
+/**
+ * Allow once, Deny or Send leave the dock on the press (MOTION-REVIEW F7: the card used to sit
+ * unchanged for the server's round trip): the answer goes on behind the leaving card, and a failure
+ * brings the card back, said once in a toast in plain words (adversary O4: never the transport's
+ * own text, and not again on the card: its caller gets "", a failure that shows nothing). The
+ * answered request ids, until the server closes them.
+ */
+function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<DockedRow>) {
+  const [answered, setAnswered] = useState(NO_ANSWERS);
+  const { respond, respondEdited } = controller;
+  const optimistic = useCallback(async (requestId: string, send: () => Promise<string | null>): Promise<string | null> => {
+    setAnswered((current) => new Set(current).add(requestId));
+    const failure = await send();
+    if (failure === null) return null;
+    setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
+    toast({ type: "error", title: "Couldn't send your answer. Try again." });
+    return "";
+  }, []);
+  const answer = useMemo(
+    () => ({
+      respond: (...args: Parameters<ChatController["respond"]>) => optimistic(args[0], () => respond(...args)),
+      respondEdited: (...args: Parameters<ChatController["respondEdited"]>) => optimistic(args[0], () => respondEdited(...args)),
+    }),
+    [optimistic, respond, respondEdited],
+  );
+  const waiting = useMemo(() => new Set(rows.flatMap((row) => (row.kind === "approval" || row.kind === "draft" ? [row.approval.requestId] : []))), [rows]);
+  // The server closed them: forgotten (a request id never comes back).
+  useEffect(() => {
+    if ([...answered].some((id) => !waiting.has(id))) setAnswered((current) => new Set([...current].filter((id) => waiting.has(id))));
+  }, [answered, waiting]);
+  const shown = useMemo(() => (answered.size === 0 ? rows : rows.filter((row) => !((row.kind === "approval" || row.kind === "draft") && answered.has(row.approval.requestId)))), [rows, answered]);
+  return { shown, ...answer };
 }
 
 export function DecisionDock(props: {
@@ -147,7 +184,8 @@ export function DecisionDock(props: {
   /** The note's test id (default `dock-sent-note`). */
   readonly noteTestId?: string | undefined;
 }) {
-  const { rows, controller } = props;
+  const { controller } = props;
+  const { shown: rows, respond, respondEdited } = useAnsweredOnPress(controller, props.rows);
   const viewportHeight = useVisualViewportHeight();
   // The room measured where it is: from the chat header's bottom to the composer's top, less what
   // sits above the dock (the queue tray, notices), its note and the "Also waiting" line (review r1 MUST 3).
@@ -178,10 +216,10 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, fullFetch, ruleOffers } = controller;
+  const { answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh, fullFetch, ruleOffers } = controller;
   const handlers: RowController = useMemo(
-    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh],
   );
   // Several asks of one kind in a row are one batch card (research 25 §5 #8); a batch being answered
   // or answered stays as it was (`held`) until Done, its items out of the regrouping.
@@ -295,6 +333,14 @@ export function DecisionDock(props: {
   const also = alsoWaitingText(rest.map(labelOf));
   const present = ordered.length > 0;
   const leaving = useDockExit(present);
+  // A card that left (answered here, or closed by the server) tells the feed a reply is on its way,
+  // so it holds the room the card leaves; any other change in size (folding a card) just glides.
+  const shownKeys = useRef<ReadonlySet<string>>(new Set());
+  useLayoutEffect(() => {
+    const keys = new Set(entries.map((entry) => entry.key));
+    if ([...shownKeys.current].some((key) => !keys.has(key))) window.dispatchEvent(new Event(DOCK_LEFT_EVENT));
+    shownKeys.current = keys;
+  }, [entries]);
   if (!present) return leaving.last === null ? null : <div {...dockLeaving("decision-dock-leaving")}>{leaving.last}</div>;
   const body = (
     <>
@@ -317,8 +363,8 @@ export function DecisionDock(props: {
     <div
       // Cards, as "1 of N" counts them (a batch is one decision; review WP4 r1); `data-count` stays the rows.
       aria-label={ordered.length === 1 ? "Waiting on you" : `${ordered.length} decisions waiting on you`}
-      // It rises in once the chat has rendered (a card there when the chat opens just appears).
-      className="relative in-data-[chat-ready]:enter-rise"
+      // One entrance: the card frame rises in (DockFrame), the dock around it doesn't.
+      className="relative"
       data-cards={ordered.length}
       data-count={rows.length}
       data-testid="decision-dock"
@@ -337,8 +383,14 @@ export function DecisionDock(props: {
  * unmounts, so the next card rises in again. `keep` what the dock shows while present.
  */
 export function useDockExit(present: boolean): { readonly last: ReactNode; readonly keep: (body: ReactNode) => void } {
+  // `keep` runs while rendering; only a body that reached the screen becomes the leaving copy (a
+  // render React set aside, a card that came and went inside it, is never shown on its way out).
+  const rendered = useRef<ReactNode>(null);
   const last = useRef<ReactNode>(null);
   const [, setLeft] = useState(0);
+  useLayoutEffect(() => {
+    if (present) last.current = rendered.current;
+  });
   useLayoutEffect(() => {
     if (present || last.current === null) return;
     const timer = window.setTimeout(() => {
@@ -350,7 +402,7 @@ export function useDockExit(present: boolean): { readonly last: ReactNode; reado
   return {
     last: present ? null : last.current,
     keep: (body) => {
-      last.current = body;
+      rendered.current = body;
     },
   };
 }

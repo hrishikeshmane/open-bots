@@ -45,9 +45,12 @@ export function shortHostLabel(label: string): string {
   return label.split(".")[0] || label;
 }
 
-/** Two letters for the account avatar: "my-laptop…" → "ML", "home-vm" → "HV", an IP → "OB" (OpenBots). */
+/**
+ * Two letters for the account avatar: "my-laptop…" → "ML", "home-vm" → "HV", "Hrishikesh’s MacBook Air" → "HM"
+ * (an apostrophe stays inside its word), an IP → "OB" (OpenBots).
+ */
 export function hostInitials(label: string | null | undefined): string {
-  const words = shortHostLabel(label ?? "").split(/[^A-Za-z0-9]+/).filter((word) => /[A-Za-z]/.test(word));
+  const words = shortHostLabel(label ?? "").split(/[^A-Za-z0-9'’]+/).filter((word) => /[A-Za-z]/.test(word));
   if (words.length === 0) return "OB";
   const letters = words.length === 1 ? words[0]!.slice(0, 2) : `${words[0]![0]}${words[1]![0]}`;
   return letters.toUpperCase();

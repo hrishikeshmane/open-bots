@@ -63,7 +63,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     category: "Work",
     keywords: ["calendar", "email", "morning brief", "meetings", "follow-ups", "assistant"],
     description:
-      "Keeps your day on track: a morning brief with meeting prep, replies drafted for what needs you, and follow-ups nobody drops. Drafts everything; asks before anything leaves.",
+      "Keeps your day on track: a morning brief with meeting prep, replies drafted for what needs you, and follow-ups nobody drops.",
     avatar: { shape: "antenna", color: "#5277f0" },
     identity: { creature: "owl", vibe: "steady, brief, one step ahead" },
     persona: {
@@ -116,9 +116,9 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
       },
     ],
     requiredConnectors: [
-      { app: "gmail", classes: ["read", "write"], reason: "Reads your inbox and drafts replies; nothing is sent without your approval.", optional: true },
+      { app: "gmail", classes: ["read", "write"], reason: "Reads your inbox and drafts replies.", optional: true },
       { app: "google-calendar", classes: ["read"], reason: "Reads today's meetings for the morning brief.", optional: true },
-      { app: "slack", classes: ["read", "outbound"], reason: "Posts updates you approve to the channels you name.", optional: true },
+      { app: "slack", classes: ["read", "outbound"], reason: "Posts updates to the channels you name.", optional: true },
     ],
     section: "Daily",
     pinned: true,
@@ -172,7 +172,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
       },
     ],
     requiredConnectors: [
-      { app: "gmail", classes: ["read", "write"], reason: "Reads and labels your mail and saves draft replies. Sending always asks first." },
+      { app: "gmail", classes: ["read", "write"], reason: "Reads and labels your mail and saves draft replies." },
     ],
     section: "Daily",
     pinned: false,
@@ -916,7 +916,7 @@ export const OPENBOT_TEMPLATE: BotTemplate = {
   category: "Personal",
   keywords: ["assistant", "general", "email", "calendar", "drafts", "everyday"],
   description:
-    "A personal assistant that helps with your work and everyday life: answers, drafts, plans and follow-ups. With your apps it can read your mail and calendar. It asks before anything leaves.",
+    "A personal assistant that helps with your work and everyday life: answers, drafts, plans and follow-ups. With your apps it can read your mail and calendar.",
   // The OpenBots mark: the violet squircle.
   avatar: { shape: "bubble", color: "#8a6cf0" },
   identity: { creature: "helper", vibe: "warm, quick, plain-spoken" },
@@ -940,7 +940,7 @@ export const OPENBOT_TEMPLATE: BotTemplate = {
   },
   starterRoutines: [],
   requiredConnectors: [
-    { app: "gmail", classes: ["read", "write"], reason: "Reads your inbox and drafts replies; nothing is sent without your approval.", optional: true },
+    { app: "gmail", classes: ["read", "write"], reason: "Reads your inbox and drafts replies.", optional: true },
     { app: "google-calendar", classes: ["read"], reason: "Reads your calendar to plan your day.", optional: true },
   ],
   section: "Daily",
@@ -970,7 +970,7 @@ export const BLANK_PERSONA = {
   ].join("\n"),
 } as const;
 
-/** What a template card says (research 19 move 5): outcome first, then when, with what, and what waits. */
+/** What a template card says (research 19 move 5): outcome first, then when and with what. */
 export interface TemplateOutcome {
   /** What it does for you: the tagline. */
   readonly does: string;
@@ -978,11 +978,7 @@ export interface TemplateOutcome {
   readonly runs: string;
   /** Which apps it works with, or "No apps". */
   readonly apps: string;
-  /** What waits for you. The same promise on every card, because it is true of every Bot. */
-  readonly waits: string;
 }
-
-export const APPROVAL_PROMISE = "Nothing sends until you approve it.";
 
 export function templateOutcome(template: Pick<BotTemplate, "tagline" | "starterRoutines" | "requiredConnectors">): TemplateOutcome {
   const [first, ...rest] = template.starterRoutines;
@@ -992,6 +988,5 @@ export function templateOutcome(template: Pick<BotTemplate, "tagline" | "starter
     // Paused until turned on: the tiles say so once, under all of them.
     runs: first === undefined ? "When you ask" : `${describeSchedule(first.schedule)}${rest.length > 0 ? ` · ${rest.length} more` : ""}`,
     apps: apps.length === 0 ? "No apps" : apps.join(", "),
-    waits: APPROVAL_PROMISE,
   };
 }

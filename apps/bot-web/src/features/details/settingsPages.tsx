@@ -1,7 +1,7 @@
 /**
  * The pages of "{Name} settings" (features/bots/BotSettingsPage.tsx) this feature registers that are
- * more than one section component: Rules headed by the safety line, Computer (the switch, then Open
- * screen) and Notifications and usage. Each is today's rows and words; nothing here decides anew.
+ * more than one section component: Permissions headed by the safety line, Computer (the switch, then
+ * Open screen) and Notifications (with the Bot's usage). Each is today's rows and words; nothing here decides anew.
  */
 import { chatSafetyLine } from "@open-bots/bot-kit/chat";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -15,6 +15,7 @@ import { MonitorIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
+import { useBotPermissionLevel } from "../../lib/permissions";
 import { useShell } from "../../app/shell/ShellContext";
 import { appAtomRegistry } from "../../lib/atomRegistry";
 import { useBotRecord } from "../../lib/bots";
@@ -54,11 +55,12 @@ export function useBotSafetyLine(slug: string | null) {
   const access = useBotAccess(slug);
   const rules = useBotRules(slug);
   const editsThisSession = useShownChatEditsAllowed(slug);
+  const level = useBotPermissionLevel(slug);
   const activeRules = rules.view?.status === "ok" ? rules.view.rules.filter((rule) => rule.suspended === null).length : 0;
-  return { line: chatSafetyLine({ runtimeMode: RUNTIME_MODES.supervised, bot: true, access: access ?? null, rules: activeRules, editsThisSession }), access, rules };
+  return { line: chatSafetyLine({ runtimeMode: RUNTIME_MODES.supervised, bot: true, access: access ?? null, rules: activeRules, editsThisSession, level }), access, rules };
 }
 
-/** Bot settings › Rules: the safety line on top, then the saved rules (or the one line saying there are none). */
+/** Bot settings › Permissions: the safety line on top, then the saved rules (or the one line saying there are none). */
 export function BotRulesPage(props: DetailsSectionProps) {
   const slug = props.selection.kind === "bot" ? props.selection.slug : null;
   const { line, access, rules } = useBotSafetyLine(slug);
@@ -82,7 +84,8 @@ export function BotRulesPage(props: DetailsSectionProps) {
       </SettingsGroup>
       <RulesSection selection={props.selection} />
       {empty ? (
-        <PaneSection title="Rules">
+        // The page's title and the safety line above say what this is: the card says only that there are none.
+        <PaneSection hideTitle title="Saved rules">
           <PaneNote data-testid="rules-empty">No saved rules. "Always allow" on a card saves one, for exactly what the card showed.</PaneNote>
         </PaneSection>
       ) : null}
@@ -116,7 +119,7 @@ function ComputerSettings(props: { readonly bot: DetailsBot }) {
     else toast({ type: "error", title: enabled ? "Couldn't turn the computer on" : "Couldn't turn the computer off", description: result.error });
   };
   return (
-    <PaneSection data-testid="bot-settings-computer" title="Computer">
+    <PaneSection data-testid="bot-settings-computer" hideTitle title="Computer">
       {!status.available ? (
         <PaneNote>There's no browser for Bots on this computer yet.</PaneNote>
       ) : (
@@ -148,16 +151,16 @@ function ComputerSettings(props: { readonly bot: DetailsBot }) {
   );
 }
 
-/** Bot settings › Notifications and usage: the panel's old card without the Computer row. */
+/** Bot settings › Notifications: its push switch, then what it did this week (the panel's old card without the Computer row). */
 export function BotUsagePage(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   const nowMs = useMinuteNow();
   if (state.status !== "ready") return <DetailsLoading state={state} />;
   return (
-    <PaneSection data-testid="bot-settings-usage" title="Notifications and usage">
+    <PaneSection data-testid="bot-settings-usage" hideTitle title="Notifications">
       <RowList variant="divided">
-        <UsageRow bot={state.bot} nowMs={nowMs} />
         <NotificationsRow bot={state.bot} />
+        <UsageRow bot={state.bot} nowMs={nowMs} />
       </RowList>
     </PaneSection>
   );

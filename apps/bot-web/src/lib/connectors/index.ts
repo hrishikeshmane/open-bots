@@ -4,8 +4,10 @@
  * of it goes through the launcher's control API (`@open-bots/bot-kit/control`): bot-web never
  * talks to Executor and never sees its key.
  *
- * Read (cached per active launcher, shared by every component; `refreshConnectors()` re-reads)
- *   useExecutor()               Executor status (configured, reachable, key file, protection…)
+ * Read (cached per active launcher, shared by every component; `refreshConnectors()` re-reads; a
+ * key with a beat has one beat however many components read it, and an equal answer re-renders nothing)
+ *   useExecutor()               Executor status (configured, reachable, key file, protection…), live
+ *                               from the launcher's stream (an older launcher: every 30 s)
  *   useConnectorCatalog()       grantable apps: requirements, linked accounts, classed tools
  *   useConnectorsOverview()     every Bot's grant (Connect apps' "which Bots use each")
  *   useBotConnectors(slug)      one Bot's allowlist and manifest
@@ -60,6 +62,7 @@ import type {
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient, readLauncherControl, useLauncherControl } from "../../connection/control";
+import { followTopic } from "../../connection/launcherEvents";
 
 export type Loadable<A> =
   | { readonly status: "no-control" }
@@ -76,6 +79,10 @@ interface Entry {
   inflight: Promise<void> | null;
   /** The launcher (url + token) this entry was loaded from. */
   owner: string | null;
+  /** The last answer's JSON: an equal one keeps `state` (and every reader) as it is. */
+  json: string | null;
+  /** When the value was last confirmed (the staleness check), equal answers included. */
+  loadedAt: number;
 }
 
 const entries = new Map<string, Entry>();
@@ -95,10 +102,20 @@ const ownerOf = (control: ReturnType<typeof useLauncherControl>) => (control ===
 function entry(key: string): Entry {
   let current = entries.get(key);
   if (!current) {
-    current = { state: { status: "loading", value: null }, inflight: null, owner: null };
+    current = { state: { status: "loading", value: null }, inflight: null, owner: null, json: null, loadedAt: 0 };
     entries.set(key, current);
   }
   return current;
+}
+
+/** An answer into the entry: readers hear of it only when it differs from what they have. */
+function settle<A>(current: Entry, result: ControlResult<A>, previous: A | null) {
+  current.loadedAt = Date.now();
+  const json = JSON.stringify(result);
+  if (json === current.json && current.state.status !== "loading" && current.state.status !== "no-control") return;
+  current.json = json;
+  current.state = result.ok ? { status: "ready", value: result.value, at: current.loadedAt } : { status: "error", value: previous, error: result.error, httpStatus: result.status };
+  emit();
 }
 
 /** Loads `key` with `load` unless it is loading; keeps the last value while it reloads. */
@@ -126,10 +143,7 @@ function load<A>(key: string, client: ControlClient | null, owner: string | null
   current.owner = owner;
   const promise = fetch(client).then((result) => {
     if (entry(key).owner !== owner) return;
-    current.state = result.ok
-      ? { status: "ready", value: result.value, at: Date.now() }
-      : { status: "error", value: previous, error: result.error, httpStatus: result.status };
-    emit();
+    settle(current, result, previous);
   });
   current.inflight = promise.finally(() => {
     if (current.inflight === promise || current.owner === owner) current.inflight = null;
@@ -142,12 +156,52 @@ const STALE_MS = 20_000;
 const NO_CONTROL: Loadable<never> = { status: "no-control" };
 const LOADING: Loadable<never> = { status: "loading", value: null };
 
+/** One beat per key and launcher while any component reads it (16 read Executor's status). */
+const beats = new Map<string, { readers: number; readonly stop: () => void }>();
+
+function joinBeat(id: string, start: () => () => void): () => void {
+  let beat = beats.get(id);
+  if (beat === undefined) beats.set(id, (beat = { readers: 0, stop: start() }));
+  beat.readers += 1;
+  return () => {
+    beat.readers -= 1;
+    if (beat.readers > 0) return;
+    beat.stop();
+    beats.delete(id);
+  };
+}
+
+/** Re-reads `key` every `refreshMs`, or follows `topic` on the launcher's stream when it can watch it. */
+function startBeat<A>(key: string, control: ReturnType<typeof useLauncherControl>, owner: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, refreshMs: number, topic: string | undefined): () => void {
+  let timer: ReturnType<typeof setInterval> | null = null;
+  const poll = () => {
+    timer ??= setInterval(() => void load(key, launcherControlClient(control), owner, fetch), refreshMs);
+  };
+  const follow =
+    topic === undefined
+      ? null
+      : followTopic(
+          topic,
+          (result) => {
+            const current = entry(key);
+            if (current.owner === owner) settle(current, result as ControlResult<A>, "value" in current.state ? (current.state.value as A | null) : null);
+          },
+          poll,
+          control,
+        );
+  if (follow === null) poll();
+  return () => {
+    follow?.stop();
+    if (timer !== null) clearInterval(timer);
+  };
+}
+
 /**
  * A cached control-API read for the active launcher, loaded on mount and when stale. The store's
  * snapshot is the entry's state object itself (replaced on every change, stable otherwise), so a
  * change re-renders without any memo the compiler could cache.
  */
-function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs, staleMs = STALE_MS }: { readonly refreshMs?: number; readonly staleMs?: number } = {}): Loadable<A> {
+function useResource<A>(key: string | null, fetch: (client: ControlClient) => Promise<ControlResult<A>>, { refreshMs, staleMs = STALE_MS, topic }: { readonly refreshMs?: number; readonly staleMs?: number; readonly topic?: string } = {}): Loadable<A> {
   const control = useLauncherControl();
   const owner = ownerOf(control);
   const state = useSyncExternalStore(subscribe, () => {
@@ -158,11 +212,10 @@ function useResource<A>(key: string | null, fetch: (client: ControlClient) => Pr
   useEffect(() => {
     if (key === null) return;
     const current = entry(key);
-    const stale = current.owner !== owner || current.state.status !== "ready" || Date.now() - current.state.at > staleMs;
+    const stale = current.owner !== owner || current.state.status !== "ready" || Date.now() - current.loadedAt > staleMs;
     if (stale) void load(key, launcherControlClient(control), owner, fetch);
     if (refreshMs === undefined) return;
-    const timer = setInterval(() => void load(key, launcherControlClient(control), owner, fetch), refreshMs);
-    return () => clearInterval(timer);
+    return joinBeat(`${key}\n${owner}`, () => startBeat(key, control, owner, fetch, refreshMs, topic));
     // fetch is a stable function of key for every caller.
   }, [key, owner, refreshMs]);
   return state as Loadable<A>;
@@ -203,7 +256,7 @@ function keyed<A>(key: string, fetch: (client: ControlClient) => Promise<Control
 // ---- reads ---------------------------------------------------------------------------------
 
 export function useExecutor(): Loadable<ExecutorStatus> {
-  return useResource("executor", keyed("executor", (client) => client.executor()), { refreshMs: 30_000 });
+  return useResource("executor", keyed("executor", (client) => client.executor()), { refreshMs: 30_000, topic: "/v1/executor" });
 }
 
 /** Executor's own catalog of apps to add (Connect apps' "Add an app"). */
@@ -294,7 +347,7 @@ export function revealDetailsSection(navigate: OpenBotSettings, slug: string, se
 
 // ---- writes --------------------------------------------------------------------------------
 
-const missing = { ok: false, status: 0, error: "This browser has no launcher token: pair with a link from the pair command." } as const;
+const missing = { ok: false, status: 0, error: "Connect this browser again with a new link." } as const;
 
 const afterWrite = (slug?: string) =>
   Promise.all([refreshConnectors("overview"), refreshConnectors("catalog"), refreshConnectors("executor"), ...(slug ? [refreshConnectors(`bot:${slug}`), refreshConnectors(`audit:${slug}`)] : [refreshConnectors("bot:")])]).then(() => undefined);

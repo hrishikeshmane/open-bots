@@ -15,14 +15,15 @@
  */
 import { agentFoldSummary, quoteOf, REACTIONS, reactionKey, senderAuthor, splitQuote, withoutEnvelopeTags, type BotFeedRow, type Reaction } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
-import { AssistantBody, BotReactionPill, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, BotReactionPill, ROW_FOCUS, ROW_RING, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import type { MarkdownMention } from "@open-bots/bot-ui/markdown/BotMarkdown";
 import { MessageToolbar, QuoteCard, ReactionPill, ReactionRow, type MessageTime } from "@open-bots/bot-ui/chat/MessageActions";
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { toast } from "~/lib/toast";
 import type { BotVoice } from "@open-bots/bot-kit/voice";
-import { CopyIcon, LinkIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
-import { createContext, use, useEffect, useMemo, useState, type ReactNode } from "react";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { CopyIcon, LinkIcon, PencilIcon, ReplyIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
+import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { SheetDone } from "../../app/shell/Toolbar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -44,7 +45,7 @@ export interface MessageActions {
   readonly canSend: boolean;
   /** `rowKey`: the message quoted (a room's Reply wakes its Bot). */
   readonly onQuote: (quote: { readonly text: string; readonly author: string; readonly rowKey?: string | undefined }) => void;
-  /** The quote action's words ("Quote in reply"; a room's "Reply"). */
+  /** The phone sheet's quote action ("Reply", Grok's word, by default). */
   readonly quoteLabel?: string | undefined;
   readonly onSendAgain: (text: string) => void;
   readonly onEdit: (message: { readonly text: string; readonly quote: string | null }) => void;
@@ -188,6 +189,16 @@ export function useHold(rowKey: string, target: () => SheetTarget | null) {
   return { ...hold, "data-hold": "" };
 }
 
+/**
+ * A message's tray mounts once the pointer or the focus comes to it (never one per message on
+ * open: a long chat's Bot switch built them all). It shows from CSS hover, so it is there in the
+ * frame the pointer lands, and the row's height never depends on it.
+ */
+function useTrayIntent(): readonly [boolean, () => void] {
+  const [armed, setArmed] = useState(false);
+  return [armed, useCallback(() => setArmed(true), [])];
+}
+
 type UserRow = Extract<BotFeedRow, { kind: "user" }>;
 type AssistantRow = Extract<BotFeedRow, { kind: "assistant" }>;
 
@@ -232,13 +243,15 @@ export function UserMessage(props: {
       ? { rowKey: row.key, author, time, reactionKey: key, copyText: shown, quoteText: quoteOf(shown), sendAgain, edit, link }
       : null;
   const hold = useHold(row.key, sheetTarget);
+  const [armed, arm] = useTrayIntent();
   const strip = row.attachments.length > 0 ? <AttachmentStrip attachments={row.attachments} environmentId={props.environmentId} /> : null;
   const bubble = (
     <UserBubble
       aside={
-        actions && !actions.phone && settled ? (
+        actions && !actions.phone && settled && armed ? (
           <MessageToolbar
-            className="mt-1 shrink-0"
+            // Centred beside the bubble (Grok), never taller than a one-line one: nothing moves when it mounts.
+            className="shrink-0 self-center"
             onCopy={() => copyText(shown)}
             onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
             onEdit={edit ? () => actions.onEdit(edit) : undefined}
@@ -269,8 +282,10 @@ export function UserMessage(props: {
         ) : undefined
       }
       error={row.error}
+      focusable={actions !== null && !actions.phone && settled}
       holdProps={hold}
       local={row.local}
+      onIntent={arm}
       onDelete={props.onDelete}
       onRetry={props.onRetry}
       quote={
@@ -289,7 +304,6 @@ export function UserMessage(props: {
         ) : undefined
       }
       folded={folded}
-      steered={row.steered}
       text={shown}
     />
   );
@@ -336,21 +350,24 @@ export function ReplyMessage(props: {
     return { rowKey: row.key, author, time, reactionKey: key, copyText: reads, quoteText: quoteOf(reads), sendAgain: null, edit: null, readAloud: canRead ? row.text : null, link };
   };
   const hold = useHold(row.key, sheetTarget);
+  const [armed, arm] = useTrayIntent();
+  const tray = actions !== null && !actions.phone && !row.streaming;
   return (
     // Grok's soft bubble, as wide as its words, up to 40rem. Where the column has room (a container
     // 42rem or wider) it leaves 12rem beside it for the toolbar (184px), centred on its end edge; in
     // a narrower one the bubble takes the width and the toolbar sits over its top corner.
-    <div className="group/message @container/reply flex flex-col items-start gap-2">
+    <div className="group/message @container/reply flex flex-col items-start gap-2" onFocus={arm} onPointerOver={arm}>
       <div
         {...hold}
-        className="relative w-fit max-w-[min(100%,40rem)] rounded-[20px] bg-bot-bubble px-4 py-3 @2xl/reply:max-w-[min(calc(100%-12rem),40rem)]"
+        {...(tray ? ROW_FOCUS : null)}
+        className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", ROW_RING)}
         data-message-target=""
       >
         <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={row.text} />
         {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
-        {actions && !actions.phone && !row.streaming ? (
+        {actions && tray && armed ? (
         <MessageToolbar
-          className="absolute end-2.5 -top-4 z-10 @2xl/reply:start-[calc(100%+0.375rem)] @2xl/reply:end-auto @2xl/reply:top-1/2 @2xl/reply:-translate-y-1/2"
+          className={REPLY_TRAY}
           onCopy={() => copyText(row.text)}
           onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
           onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
@@ -367,6 +384,13 @@ export function ReplyMessage(props: {
     </div>
   );
 }
+
+/**
+ * A reply's tray: beside the bubble, centred on its end edge, where the column has room; over the
+ * bubble's top corner where it hasn't, and only there on a surface of its own, so it never sits on the words.
+ */
+export const REPLY_TRAY =
+  "absolute end-2.5 -top-4 z-10 @2xl/reply:start-[calc(100%+0.375rem)] @2xl/reply:end-auto @2xl/reply:top-1/2 @2xl/reply:-translate-y-1/2 @max-2xl/reply:rounded-full @max-2xl/reply:border @max-2xl/reply:border-border-soft @max-2xl/reply:bg-popover @max-2xl/reply:p-0.5 @max-2xl/reply:shadow-float";
 
 /** Your reaction under a message: it pops in only when you just reacted, never on a reload or a scroll. */
 export function YourReaction(props: { readonly reactionKey: string; readonly emoji: Reaction; readonly align: "start" | "end" }) {
@@ -426,8 +450,8 @@ function MessageSheet(props: { readonly actions: MessageActions; readonly target
                 <ReactionRow current={reaction} onPick={(emoji) => run(() => toggleMessageReaction(target.reactionKey, emoji as Reaction))} reactions={REACTIONS} size="lg" />
               </div>
               <div className="grid gap-0.5">
-                <SheetRow icon={<QuoteIcon />} onClick={() => run(() => props.actions.onQuote({ text: target.quoteText, author: target.author, rowKey: target.rowKey }))} testId="sheet-message-quote">
-                  {props.actions.quoteLabel ?? "Quote in reply"}
+                <SheetRow icon={<ReplyIcon />} onClick={() => run(() => props.actions.onQuote({ text: target.quoteText, author: target.author, rowKey: target.rowKey }))} testId="sheet-message-quote">
+                  {props.actions.quoteLabel ?? "Reply"}
                 </SheetRow>
                 <SheetRow
                   icon={<CopyIcon />}

@@ -17,6 +17,7 @@ import { revealDetailsSection, useBotAccess } from "../../lib/connectors";
 import { useBotRules } from "../../lib/savedRules";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 import { modelLabel } from "./useDetailsBot";
+import { useBotPermissionLevel } from "../../lib/permissions";
 
 export function IdentitySection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
@@ -26,7 +27,8 @@ export function IdentitySection(props: DetailsSectionProps) {
   const access = useBotAccess(state.status === "ready" ? state.bot.slug : null);
   const rules = useBotRules(state.status === "ready" ? state.bot.slug : null);
   const activeRules = rules.view?.status === "ok" ? rules.view.rules.filter((rule) => rule.suspended === null).length : 0;
-  const line = chatSafetyLine({ runtimeMode: RUNTIME_MODES.supervised, bot: true, access: access ?? null, rules: activeRules });
+  const level = useBotPermissionLevel(state.status === "ready" ? state.bot.slug : null);
+  const line = chatSafetyLine({ runtimeMode: RUNTIME_MODES.supervised, bot: true, access: access ?? null, rules: activeRules, level });
   if (state.status !== "ready") return <DetailsLoading state={state} />;
   const { bot } = state;
   const phone = shell.mode === "phone";

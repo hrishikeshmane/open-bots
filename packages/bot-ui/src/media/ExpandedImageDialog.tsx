@@ -4,7 +4,8 @@
 // Dropped: video, MediaActions, SnapShot accessibility details, MorphIcon, context-menu checks,
 // composerFloatingLayerProps and the thread overlay registry. Added: the image grows from its
 // thumbnail and shrinks back into it (WAAPI, transform, clip-path and opacity), and on touch a
-// vertical swipe drags it away (lightboxMotion.ts).
+// vertical swipe drags it away (lightboxMotion.ts). Opened or closed from the keyboard (Enter on
+// a thumbnail, Esc) it appears and goes at once: a key never animates (Emil's frequency rule).
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
@@ -12,6 +13,7 @@ import { flushSync } from "react-dom";
 
 import { Button } from "../components/button";
 import { Dialog, DialogBackdrop, DialogPortal, DialogTitle, DialogViewport } from "../components/dialog";
+import { lastInputWasPointer } from "../lib/inputModality";
 import { dragFrame, dragProgress, isOnScreen, morphClip, morphFrom, morphTransform, releaseVelocity, shouldDismiss, springPath, type Box, type Sample } from "./lightboxMotion";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
 
@@ -88,7 +90,7 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   // The portal mounts a render after the dialog, so the open fade starts when the popup attaches.
   const attachPopup = useCallback((popup: HTMLDivElement | null) => {
     popupRef.current = popup;
-    if (popup === null) return;
+    if (popup === null || !lastInputWasPointer()) return;
     for (const layer of fadeLayers()) layer.animate([{ opacity: 0 }, { opacity: 1 }], { duration: OPEN_MS, easing: ease("--ease-out") });
   }, []);
 
@@ -100,7 +102,7 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   }, [failed]);
   useLayoutEffect(() => {
     const stage = stageRef.current;
-    if (reveal === null || stage === null) return;
+    if (reveal === null || stage === null || !lastInputWasPointer()) return;
     if (reveal === "morph" && origin !== null && !reducedMotion() && isOnScreen(origin, viewport())) {
       const morph = morphFrom(origin, stage.getBoundingClientRect(), THUMBNAIL_RADIUS);
       stage.animate([{ transform: morphTransform(morph), clipPath: morphClip(morph) }, { transform: "none", clipPath: OPEN_CLIP }], { duration: OPEN_MS, easing: ease("--ease-drawer") });
@@ -125,6 +127,10 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
     const stage = stageRef.current;
     const layers = fadeLayers();
     if (stage === null) return finish();
+    if (!lastInputWasPointer()) {
+      for (const element of [stage, ...layers]) for (const animation of element.getAnimations()) animation.cancel();
+      return finish();
+    }
     const live = getComputedStyle(stage);
     const from = { transform: live.transform, opacity: live.opacity, clipPath: live.clipPath };
     const layerOpacity = layers.map((layer) => getComputedStyle(layer).opacity);

@@ -77,7 +77,7 @@ if (wanted("interactions")) {
     { press: "Escape" },
     { sleep: 300 },
     { eval: "(document.activeElement?.blur(), 'blurred')" },
-    { press: "?", modifiers: ["Shift"] },
+    { press: "/", modifiers: ["Mod"] },
     { waitFor: "[data-testid=shortcut-sheet]" },
     { sleep: 500 },
     { screenshot: shot("shortcuts-desktop-light") },

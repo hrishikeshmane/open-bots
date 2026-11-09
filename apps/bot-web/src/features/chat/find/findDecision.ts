@@ -1,98 +1,110 @@
 /**
- * What the chat's find does after each scan of the loaded messages (pure; useChatFind applies it):
- * which match is active, whether to load one more older page, and what to say. Paging is capped:
- * at most FIND_PAGE_BUDGET pages per search, per step past the oldest, or per opened result. A
- * search that ran out remembers its query (`exhausted`) and pages no further for it, whatever
- * scans follow (new rows, a streamed token, a loaded page), until the query changes or you
- * step older (↑) yourself.
+ * What the chat's find does after each scan of the rendered messages (pure; useChatFind applies it).
+ * The server (T3's `searchThread`, `~/lib/chatFind`) counts every match in the chat and names the
+ * active one by its message; this decides which rendered match that is, or loads one more older
+ * page when its message isn't loaded yet. Paging is capped: at most FIND_PAGE_BUDGET pages per
+ * active match or per opened search result, and a match that ran out pages no further, whatever
+ * scans follow (new rows, a streamed token, a loaded page), until you step to another one.
  */
 import type { ChatFindTarget } from "./intent";
 
-/** Older pages one search, one step past the oldest or one opened result may load. */
+/** Older pages one active match or one opened result may load. */
 export const FIND_PAGE_BUDGET = 25;
 
+/** A rendered match: its feed row and its place among that row's matches. */
 export interface MatchId {
   readonly rowKey: string;
   readonly occurrence: number;
 }
 
-export type Paging =
-  | { readonly reason: "empty"; readonly pages: number }
-  | { readonly reason: "older"; readonly pages: number; readonly anchor: MatchId }
-  | { readonly reason: "target"; readonly pages: number; readonly target: ChatFindTarget };
-
-export interface FindState {
-  readonly active: MatchId | null;
-  readonly paging: Paging | null;
-  /** The query whose search ran out of pages: no more paging for it until the query changes or ↑. */
-  readonly exhausted: string | null;
+/** The server's active match: its message and its place among that message's matches. */
+export interface ServerMatch {
+  readonly entryId: string;
+  readonly occurrence: number;
 }
 
+export type Seek =
+  /**
+   * Loading older pages until the active match's message is loaded; `key` names that match. `done`:
+   * it ran out and said so; `afterTarget`: an opened result ran out, and its note stays.
+   */
+  | { readonly reason: "match"; readonly key: string; readonly pages: number; readonly done?: true; readonly afterTarget?: true }
+  /** Loading older pages until an opened search result's message is loaded. */
+  | { readonly reason: "target"; readonly pages: number; readonly target: ChatFindTarget };
+
 export interface FindDecision {
+  /** The rendered match to mark, or null. */
   readonly active: MatchId | null;
-  readonly paging: Paging | null;
-  readonly exhausted: string | null;
+  /** The row of the server's active match, once it is loaded (ringed where no text match shows). */
+  readonly row: string | null;
+  readonly seek: Seek | null;
   /** A new note, or undefined to keep the one shown. */
   readonly note?: string | null;
   /** Load one more older page, then scan again. */
   readonly load: boolean;
-  /** A row to ring (the opened result's message, where the query isn't in its text as rendered). */
+  /** A row to ring at once (the opened result's message, where the query isn't in its text as rendered). */
   readonly ring: string | null;
+  /** The server index (oldest first) to make active: the opened result's first match. */
+  readonly select?: number;
 }
 
 export const sameMatch = (a: MatchId | null, b: MatchId | null): boolean => a !== null && b !== null && a.rowKey === b.rowKey && a.occurrence === b.occurrence;
 
-/** Said when a search used its pages and older history may still hold a match. */
-export const RAN_OUT_NOTE = "Not in recent messages · ↑ looks further back";
+/** Said when the active match's message is older than the pages a step may load. */
+export const FURTHER_BACK_NOTE = "Too far back to show";
+/** Said when the whole chat is loaded and the match is in something it doesn't show. */
+export const NOT_SHOWN_NOTE = "That match isn't shown in the chat";
 
 export function decideFind(
-  state: FindState,
+  seek: Seek | null,
   input: {
-    /** This scan's matches, oldest first. */
+    /** This scan's rendered matches, oldest first. */
     readonly found: ReadonlyArray<MatchId>;
-    readonly query: string;
+    /** The server's answer: every match counted, the active one named; null while it has none. */
+    readonly server: { readonly total: number; readonly match: ServerMatch | null; readonly key: string } | null;
+    /** The rows a message is shown in, in order (an assistant message may be several). */
+    readonly rowsOf: (entryId: string) => ReadonlyArray<string>;
     readonly hasMore: boolean;
     /** The row an opened result's message is (bot-kit `locateMatchRow` over the rows), or null. */
     readonly locate: (target: ChatFindTarget) => string | null;
     readonly budget?: number;
   },
 ): FindDecision {
-  const { active, paging, exhausted } = state;
-  const { found, hasMore } = input;
+  const { found, server, hasMore } = input;
   const budget = input.budget ?? FIND_PAGE_BUDGET;
-  const query = input.query.trim();
-  const keep = { active, paging, exhausted, load: false, ring: null };
+  const idle = { active: null, row: null, seek: null, load: false, ring: null };
 
-  if (paging?.reason === "target") {
-    const rowKey = input.locate(paging.target);
+  if (seek?.reason === "target") {
+    const rowKey = input.locate(seek.target);
     if (rowKey !== null) {
-      const first = found.find((match) => match.rowKey === rowKey) ?? null;
-      return { ...keep, paging: null, active: first, ring: first === null ? rowKey : null };
+      // Its index needs the server's count: wait for it (the next scan comes with the answer).
+      if (server === null) return { ...idle, seek };
+      const first = found.findIndex((match) => match.rowKey === rowKey);
+      if (first === -1) return { ...idle, ring: rowKey };
+      // Every newer message is loaded (the feed pages back from the newest), so the matches from
+      // this one on are the newest ones the server counts too.
+      const select = server.total === 0 ? undefined : Math.min(server.total - 1, Math.max(0, server.total - (found.length - first)));
+      return { ...idle, active: found[first]!, row: rowKey, ...(select === undefined ? {} : { select }) };
     }
-    if (hasMore && paging.pages < budget) return { ...keep, paging: { ...paging, pages: paging.pages + 1 }, load: true };
-    // Out of pages (or history): say so, show the newest match if any, and page no further for it.
-    return {
-      ...keep,
-      paging: null,
-      exhausted: query,
-      active: found.at(-1) ?? null,
-      note: hasMore ? "That message is further back than this looked" : "That message isn't in this chat any more",
-    };
+    if (hasMore && seek.pages < budget) return { ...idle, seek: { ...seek, pages: seek.pages + 1 }, load: true };
+    // Out of pages: the server's own active match pages no further either (no fall-through).
+    return { ...idle, seek: server === null ? null : { reason: "match", key: server.key, pages: budget, done: true, afterTarget: true }, note: hasMore ? "That message is further back than this looked" : "That message isn't in this chat any more" };
   }
 
-  if (paging?.reason === "older") {
-    const index = found.findIndex((match) => sameMatch(match, paging.anchor));
-    if (index > 0) return { ...keep, paging: null, active: found[index - 1]! };
-    if (hasMore && paging.pages < budget) return { ...keep, paging: { ...paging, pages: paging.pages + 1 }, load: true };
-    return { ...keep, paging: null, exhausted: hasMore ? query : exhausted, note: hasMore ? RAN_OUT_NOTE : "No older matches" };
+  const match = server?.match ?? null;
+  if (server === null || match === null) return idle;
+  const rows = input.rowsOf(match.entryId);
+  if (rows.length > 0) {
+    const own = found.filter((candidate) => rows.includes(candidate.rowKey));
+    // The server and the page may count a message's matches differently (markdown, hidden parts): the nearest one then.
+    const active = own[Math.min(match.occurrence, own.length - 1)] ?? null;
+    // Its message is here after all (a page the feed loaded itself): a "too far back" said for it no longer holds.
+    const sought = seek?.reason === "match" && seek.key === server.key ? seek : null;
+    return { ...idle, active, row: active?.rowKey ?? rows[0]!, ...(sought !== null && sought.afterTarget !== true ? { note: null } : {}) };
   }
-
-  if (active !== null && found.some((match) => sameMatch(match, active))) return keep;
-  if (found.length > 0) return { ...keep, paging: null, active: found.at(-1)! };
-  if (query === "") return { ...keep, active: null, paging: null };
-  // This query already used its pages: rescans (new rows, streamed tokens) change nothing.
-  if (exhausted === query) return { ...keep, active: null, paging: null };
-  const pages = paging?.reason === "empty" ? paging.pages : 0;
-  if (hasMore && pages < budget) return { ...keep, active: null, paging: { reason: "empty", pages: pages + 1 }, load: true };
-  return { ...keep, active: null, paging: null, exhausted: query, ...(hasMore ? { note: RAN_OUT_NOTE } : {}) };
+  const own = seek?.reason === "match" && seek.key === server.key ? seek : null;
+  if (own?.done) return { ...idle, seek: own };
+  const pages = own?.pages ?? 0;
+  if (hasMore && pages < budget) return { ...idle, seek: { reason: "match", key: server.key, pages: pages + 1 }, load: true };
+  return { ...idle, seek: { reason: "match", key: server.key, pages, done: true }, note: hasMore ? FURTHER_BACK_NOTE : NOT_SHOWN_NOTE };
 }

@@ -1,0 +1,158 @@
+# Motion review 2: the round-1 motion findings re-measured after two rounds of fixes (UX wave 3)
+
+- **Auditor**: `motionreview2`. Read-only on app code. Nothing in any worktree was edited. Files written only under `/tmp/openbots-ux/motionreview2/` and `/tmp/openbots-ux/shots/motionreview2/`.
+- **Tree**: the integration tree `.claude/worktrees/ux-improvement` (HEAD `23bf84d` plus its uncommitted round 1 and round 2 work), Vite dev build on http://127.0.0.1:5180. Runs 18:09 to 18:43 PST, 8 Nov 2026.
+- **Bar**: Emil Kowalski's `review-animations` (+ STANDARDS.md), `animation-performance`, `choreograph`; the brief's rules (compositor only, under 300 ms, ease-out, exits faster, from the trigger, nothing on keyboard or 100+-a-day actions, interruptible, reduced motion = fades, nothing jumps).
+- **Tools (rerunnable, reused from round 1)**: `motionreview2/logger.js` is round 1's logger (every `transitionrun`, `animationstart`, `Element.animate()`, `layout-shift`, `longtask`, per segment) plus four helpers: `__watch(selectors, ms)` (per-frame rect, opacity, transform of several elements, change-only), `__watchScroll(ms)` (per-frame feed `scrollTop`, `scrollHeight`, `padding-bottom`, the content root's glide offset, the last user bubble's top and opacity, the dock height), `__anims()`, and a load tracker gated on `localStorage.mr2track`. `run.sh` + `inner.sh` (pairing link minted inside the heavy slot), `show.py`, `trace.py` (round 1's), new `watch.py` (prints the per-frame watches by segment), `curves.py` (compares two cubic-béziers), `diffstatic.py` (inventory diff). Round 1's `static.mjs` produced `motionreview2/static.tsv`; `static-diff.txt` is the diff. Step files: `d1 d4 d4b d4c d6 d7 loads p1 rm ct av sl room ss s0 .json`; raw output in `motionreview2/out/`.
+
+## How it was measured
+
+- Desktop 1440×900 with `--fine-pointer` (dark: d1 d4 d4b d4c d6 loads rm ct sl; light: d7 av room). 1024×768 and 900×700 inside d7. Phone 390×844 with touch emulation and `tap` steps (p1, dark). Reduced motion (rm, and in av). `cpuThrottle 4` (ct). `playbackRate 0.1` screenshots (d7, sl, p1).
+- "Pointer click" = dispatched pointer and mouse events (`__pclick`), which sets `<html data-modality="pointer">`. Keyboard = real `press` steps.
+- **Caveats that bound every number.** Vite dev build (React dev, lazy modules compiled on first request), a machine shared with ~15 agents behind a 4-slot limiter, so long tasks are upper bounds. During the runs `adv-fable` created about 60 Bots (`adv-fable-1…60`) and `adv-opus` one, so the sidebar grew from 5 to 35+ rows while I measured: every later sidebar number includes rows arriving, and ⌘K and ⌘B costs are inflated by the long list. Other agents also used Level Check. A main-thread sampler cannot see compositor frames: where a WAAPI transform ran through a long task I say "not provable from the main thread".
+- Messages I sent: Level Check only, plus one queued message in Offsite crew (see Sessions).
+
+## Verdict
+
+**Block.** Of round 1's 20 findings, 18 are FIXED and 2 are PARTIAL, and none regressed. The things that jumped in round 1 (your message, the sidebar on load, the footer, the end of a turn, the phone sheet) no longer jump, and keyboard paths are instant everywhere I pressed them. But one of round 1's keep-list behaviours regressed: **a card docking now moves the transcript in one frame** (N1, 5 of 5 dockings, 86 to 224 px), and **answering a question makes the transcript go down then up** (N2). Both sit on the decision dock, the product's most important surface, and both come from the same place (`Feed.tsx`'s bottom-inset path bypasses the glide and the hold). Fix N1 and N2 and this review approves, with N3 to N7 as the polish that separates "runs" from Grok's feel.
+
+By tier (review-animations):
+
+1. **Feel-breaking**: N1 (jump on dock), N2 (reversal on answer), N3 (phone blank on the first push).
+2. **Missed simplifications**: N6 (height tween in the dock), N8 (bubble dim on every send), N11 (slot crossfade on a switch), N12 (height/margin fold), N15 (status-line refade on ⌘B).
+3. **Performance**: N16 (panel commit before the slide), N6 (per-frame layout), N12.
+4. **Interruptibility and timing**: N7 (footer pops after the modal lands), N13 (dock assembles late on load).
+5. **Origin, physicality, cohesion**: N4 (panel seams), N5 (re-wrapped column slides 273 px), N9 (two curves in one move).
+6. **Accessibility**: N10 (question step slides from the keyboard). Reduced motion is right everywhere I measured (fades only, no glides, `getAnimations()` empty at rest).
+
+## Round 1 findings: status
+
+The brief said 15; round 1's table has 20 rows (F1 to F20). All 20 are marked.
+
+| # | Round 1 surface | Status | New measurement (port 5180) |
+| --- | --- | --- | --- |
+| F1 | Your message jumps when "Sending…" unmounts | **FIXED** | The label is out of flow and delayed (`sending-late`: opacity, 600 ms delay, `FeedRows.tsx:331`). Plain echo: the label existed 17 to 92 ms at opacity 0, the bubble stayed 36 px tall, the send glided 104 px in one 150 ms glide (d4 `plain-send`). New, smaller issue on the same bubble: N8 |
+| F2 | `/` menu animates and moves the transcript 172 px | **FIXED** | Menu `transition: all 0s` (none); it sits out of flow, so the last bubble stayed at 562 px on `/` and on Esc (d4 `slash-menu`, `slash-esc`). Menu width 736 = composer 734 |
+| F3 | Rooms section drops 233 to 291 px on load | **FIXED** | 4 of 4 loads: the Rooms section first paints at its final place, under the roster (d.loads). Later 58 px steps are `adv-fable` adding Bots (each new row: opacity + `translateY(-40px)` 150 ms, rows below FLIP 58 px, T3's FLIP) |
+| F4 | Chat column teleports 140 px when the panel opens | **PARTIAL** | Pointer, 1440: `main` FLIP `translateX(159px → none)` + panel `translateX(318px → none)`, 200 ms in, 150 ms out (`fill: forwards`), `--ease-out`; a second click at 80 ms carried from the live position (d7 `panel-interrupt`); ⌘\\ instant; reduced motion: panel opacity 150 ms, close instant (rm). Left: seams on both sides during the slide (N4) and a re-wrapped column sliding 273 px at 1024 (N5) |
+| F5 | Connect apps pops on its first open | **FIXED** | First open after load: backdrop + dialog opacity and scale 200 ms, centred; close 150 ms (d1). The dialog's first frame came 346 ms after the click (lazy chunk on the dev build): N17 |
+| F6 | Question card: height tween, width dots, a 530 ms queue | **PARTIAL** | Step move by pointer: the card takes its new height in one commit at 195 ms (206 → 130 px, after the pick's own advance delay), the frame `::before scaleY(1.49 → none)` and header `translateY(-76px → none)` glide 200 ms, and the transcript glides 76 px between 239 and 387 ms: one move, no queue. Trace: no long task (round 1: 41 layouts, three 16 to 17 ms tasks). Dots: `scale` 1.35 + colour 200 ms, no width. Left: the collapse chevron still tweens the dock's height (N6) and the two curves differ (N9) |
+| F7 | Approval exit waits ~200 ms for the server | **FIXED** | The leaving copy is at height 0 and fading in the first sampled frame after "Allow once" (3 ms, d4) and 84 ms after a question's Send (d6); 150 ms fade, the transcript moves in the same frames |
+| F8 | End of a turn yo-yos (up 66, down 36) | **FIXED** | Plain echo: three upward glides only (104, 78, 74 px), the working line leaves without a reversal (d4 `plain-send`). A different reversal exists on answering a question: N2 |
+| F9 | Two entrances on the first card | **FIXED** | One entrance: `composer-banner-attachment` opacity + translate 200 ms; the dock root has none (d4 `approval-arrive`) |
+| F10 | Footer fades and resizes on every load | **FIXED** | Account row and Connect apps pill at 848/36 px from their first frame on 4 loads, no transition logged |
+| F11 | Primary star fades on load, ⌘K, ⌘B | **FIXED** | No star transition on load, ⌘K or ⌘B (d.loads) |
+| F12 | Streaming blocks fade 600 ms on a weak curve | **FIXED** | `p <bot-markdown> opacity 0.2s cubic-bezier(0.23, 1, 0.32, 1)` (ct stream); `BotMarkdown.tsx:519-521` |
+| F13 | Status dots pop on load | **FIXED** | No dot transition in any load; a later tone change animates 200 ms (d4 `stream`) |
+| F14 | Phone title sheet loses rows while it leaves | **FIXED** | Tap on the backdrop at 0.1×: Home chat and the recent chat stay through the 280 ms exit (`p1-title-close-0300.png`), no layout shift. Esc closes it instantly (the modality rule) |
+| F15 | Context meter `width` 500 ms; ungated spinner | **FIXED (code)** | Ring `transition-[stroke-dashoffset,stroke] duration-(--duration-enter) ease-(--ease-out)` (`ContextWindowMeter.tsx:132`); the bar's width transition is gone from the sweep; spinner `motion-safe:visible-animate-spin` (`BatchApproval.tsx:211`). Neither rendered in my runs |
+| F16 | Jump pill fades but never rises | **FIXED** | Wrapper computes `opacity, translate 0.2s` (`enter-rise-lg`, `Feed.tsx:1058`); the step-aside fade is on an inner layer (`:1063`) |
+| F17 | "Not now" fades, then the gap closes | **FIXED (code)** | `leaveRow` takes the row out of the layout at once and FLIPs the rows below on the next frame (`StarterOffer.tsx:184-210`). Not exercised (the offers are the owner's) |
+| F18 | Hover toolbar 150 ms | **FIXED** | Instant in and out (`transition: all 0s`, opacity 1 on hover); it mounts on the first hover with no long task, even at 4× (d4b, ct) |
+| F19 | Reduced motion runs zero-distance scale/translate | **FIXED** | Reduced motion: account menu, Settings, New Bot, Connect apps log opacity only; rows opacity only; no transcript glide; `getAnimations()` empty at rest (rm) |
+| F20 | `transition-all` sheet backdrop; ungated search fade; tab fade | **FIXED** | 900×700 sheet: backdrop `opacity` only, popup opacity + translate, 300 in / 220 out on `--ease-drawer` (d7); `SidebarSearch.tsx:89` carries `data-pointer-motion`; the panel tab fade is gone |
+
+**Keep-list regression.** Round 1's keep list had "Anchored transcript glide (P1) … a docked card and its exit glide 80 to 116 px over 200 ms". The exit still glides. The docking does not: N1.
+
+## New findings, ranked
+
+Severity as in round 1: **HIGH** feel-breaking (a jump where the eye is, motion on a keyboard or 100+-a-day action), **MED** noticeably off, **LOW** polish. "Today" is measured on :5180 unless it says "code".
+
+| # | Sev | Surface | Trigger (frequency) | Today (measured) | Problem | Fix: property · duration · easing · origin · interruptible · reduced motion | file:line |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| N1 | HIGH | A card docking (approval, question) | A card arrives (tens a day) | The feed's `scrollTop` jumps by the dock's height in one frame with no glide offset: approval 86, 88, 92 px (d4, d4b, d4c, fresh load included), a second approval while the first card's footprint was held 90 px (d4b), a question **224 px** (d4c). 5 of 5 dockings. Headless Chrome does animate `scrollTo({behavior:"smooth"})` (ss.json: 280 ms), so this is the instant branch, not the browser | The transcript you are reading teleports when the card you must answer arrives. Inferred cause (from the code, not instrumented): the inset growth goes through `scrollToBottom`'s instant branch (`smoothly \|\| !glide \|\| sending \|\| hold.current !== null`) while a hold is active, and otherwise its glide offset is measured from a position already moved (`measured.current`), so the glide is ~0 | In the inset effect, glide by the known delta, whatever the hold or send state: `const carried = takeGlide(); element.scrollTo({ top: element.scrollHeight }); glideFrom(carried + change)`; release a held footprint in the same commit (the card now fills it). transform `translateY(Δ → 0)` · 200 ms `--duration-enter` · `--ease-out` · n/a · retargets from the live matrix (`takeGlide`) · reduced motion: instant. Keep the own-typing guard | `apps/bot-web/src/features/chat/Feed.tsx:919-934` (inset effect), `:764-779` (`scrollToBottom`, the branch at `:770`) |
+| N2 | HIGH | Answering a question card | Send on the card (occasional, tens a day for heavy users) | The card leaves and the transcript glides **down** 95 px, then **up** 46 px when the reply lands ~500 ms later (d6); down 94, up 46 (d4c); under reduced motion two jumps, down 164 and up 46 (rm) | A reversal on the action that hands control back to the Bot (choreograph: one move per event). The dock's inset shrink is not held the way an in-feed card's footprint is, so the gap closes and the reply reopens it | No new motion: treat an inset shrink while the run still works (pending row present), or within `HOLD_MS`, as a held footprint: `root.style.minHeight = max(100%, height + |change|)`, timer `WORKING_HOLD_MS`/`HOLD_MS`, released by the next row (the existing `release()`), so the reply fills the space. Feel check at 0.1×: no downward step | `Feed.tsx:919-934` with the hold at `:851-862`, `release()` `:738-751` |
+| N3 | MED | Phone home → chat, first tap after opening the app | Every app open (the phone's front door) | The home hides at 38 ms and the chat view mounts at 359 ms: ~320 ms with an empty main pane (p1 `phone-push-1`). The second and third pushes swap in one frame at 118 and 86 ms | Breaks the shell's own rule at `AppShell.tsx:152-156` ("never an empty frame"). From Home (not a hosted page) the target applies at once, `hideSidebar` hides the home, and the lazy chat renders under `Suspense fallback={null}` | No animation (the push stays instant, WAVE-2): keep the home painted until the chat commits: take the deferred page when coming from Home too, or keep `hideSidebar` false until the chat's first commit; preload the chat chunk on idle after the home paints. Measured on the dev build; a production chunk fetch is shorter but not zero | `apps/bot-web/src/app/shell/AppShell.tsx:157-158, 285, 369` |
+| N4 | MED | Bot panel slide | Pointer on the pill or name (tens a day) | Mid-slide the shell behind `main` shows as a strip on both sides of the chat pane (about 60 px each at 0.1×, frame 0300): white beside the grey pane in light, darker bands in dark (`d7-slow-open-0300.png`, `sl-dark-panel-0300.png`). At 1× the offset is 105 px at 12 ms and 20 px at 56 ms, so 3 to 4 frames | The pane reads as a card sliding, not the column moving: you see its edges | Move what should move: FLIP the centred chat column (the chat view's content), not `main`; or give the frame behind `main` main's surface colour so its moving edges are invisible. transform · 200 in / 150 out · `--ease-out` · n/a · carried (`takeFrameMotions`) · reduced motion: the panel fade (as now) | `apps/bot-web/src/app/shell/frameMotion.ts:61-63`; frame background in `AppShell.tsx` (the grid around `main`, `:362`) |
+| N5 | MED | Bot panel slide below ~1300 px | Same | 1024×768: the column re-wraps in the first frame (684 → 594 px wide) and then slides 273 px (d7 `panel-1024-open`) | A FLIP cannot hide a reflow: the text changes its line breaks, then travels a long way. Round 1's fix said "below 1280 px keep it instant" | When the chat column's width changes (measure it in `beginPanelMove`), skip `main`'s FLIP and play only the panel's slide; keep everything else | `frameMotion.ts:44-63` |
+| N6 | MED | Question card collapse chevron (in the dock) | Pointer on the chevron (occasional) | The dock tweens 224 → 58 px frame by frame over 200 ms; the feed's `padding-bottom` and `scrollTop` change every frame (13 frames) with no glide (sl `q-collapse`) | Round 1's F6 chain (layout tier driving the feed each frame) is still there for collapse. `[data-slot=collapsible-panel]` gets 200 ms `--ease-shift` from theme.css | Same recipe as the step move: collapse in one commit, `useStepGlide`'s `::before scaleY` + header translate inside the card, and N1's glide for the transcript; `transition-none` on this CollapsiblePanel. transform · 200 · one curve (N9) · origin bottom · retargets · reduced motion: instant | `packages/bot-ui/src/chat/PendingUserInput.tsx:188, 236` (the Collapsible), `:38-58` (`useStepGlide`); `packages/bot-ui/src/styles/theme.css:1177-1181` |
+| N7 | MED | Bot settings footer | Opening a Bot's settings (occasional) | The modal's fade and scale end at 213 ms; the Cancel/Save bar (57 px) appears at 363 ms and the scroll area shrinks (d1 `bot-settings`) | Something arrives after the entrance finished: a pop inside a still modal | No motion: render the bar in the frame's first commit (a `footer` prop on `SettingsModalFrame`, or reserve the bar for pages that have one). The portal waits for `setFooter` state and the page's own load | `apps/bot-web/src/features/settings/SettingsNav.tsx:150-154, 215-220` |
+| N8 | LOW-MED | Your bubble while it sends | Send (100+ a day) | The bubble mounts at opacity .75 and brightens to 1 within ~120 ms when the server confirms (d4b, d4c: .75, .86, .94, 1.0) | A flicker at the eye's focus on the most frequent action; the label next to it already waits 600 ms | Dim only when slow: replace `opacity-75` with an animation `sending-dim` (opacity 1 → .75) · 150 ms · `--ease-out` · 600 ms delay · `both`, like `sending-late`; leaving it returns through the existing 150 ms transition. Reduced motion: same (opacity) | `packages/bot-ui/src/chat/FeedRows.tsx:294-295` |
+| N9 | LOW | Question step move | Moving steps | The card's frame and header run `--ease-shift` cubic-bezier(.2,0,0,1); the transcript above runs `--ease-out` (.23,1,.32,1). The gap between them breathes up to 17 px on a 76 px move, 20 px on 92 px, at 25 ms (`curves.py`) | Two coordinated parts of one move on two curves (choreograph: one timing family) | Put the frame and header on `--ease-out` (or drive the transcript's dock-caused glides with `--ease-shift`) | `PendingUserInput.tsx:51-53` |
+| N10 | LOW | Question step from the keyboard | Enter on an option | Enter slides the body 12 px and glides the frame and transcript (`data-modality=keyboard`, d6 `q-step-keyboard`) | Keyboard-initiated motion; the rest of the app makes keyboard changes instant | Gate the body slide with `data-pointer-motion` (the modality rule makes it instant); keep the transcript's glide (it prevents a jump) | `PendingUserInput.tsx:244-253` |
+| N11 | LOW | Composer slots on a Bot switch | Switching to a Bot that is working | 6 × opacity + scale 120 ms on the slot cells in the switch commit (d1 `switch-click`) | A state you did not change animates as if it just happened; the old Stop glyph was gated on `chat-ready` for this reason | `in-data-[chat-ready]:` on SWAP_CELL's transition, so a switch lands still | `apps/bot-web/src/features/chat/Composer.tsx:158-159` |
+| N12 | LOW | Bot panel "Hide" on a group | Rare | WAAPI `height` + `margin-block-end` + opacity, 200 ms `--ease-shift` (code) | Layout tier every frame in a 318 px column; the only new layout-property animation in the sweep | `leaveRow`'s pattern: out of the layout at once, the groups below FLIP by transform; or instant | `apps/bot-web/src/features/details/BotPanel.tsx:396-411` |
+| N13 | LOW | A chat with a waiting card, on load | Opening such a chat | The dock arrives after the composer: Level Check 1.6 s (CLS 0.049), Project Tracker 2 212 ms (594/244 px), Offsite crew in three steps 90 → 156 → 417 → 433 px over 110 ms (CLS 0.094) | Not motion: reserved space. The sidebar already says "Has a question" | Render the dock from the thread summary in the chat's first commit, or hold the composer's first paint until the dock state resolves | `apps/bot-web/src/features/chat/DecisionDock.tsx`, `apps/bot-web/src/features/rooms/RoomChatPage.tsx` |
+| N14 | LOW (owner call) | needs-you avatars | Every load with waiting Bots | The "hey" beat (1300 ms squash + tilt) fires with 18 % (row) / 30 % (full) chance per beat for the first 120 s, gaps 1.6 to 4.8 s (code); seen on the header pill and sidebar rows | With three waiting Bots the sidebar beats every few seconds for two minutes (inferred from the parameters). Choreograph's attention loop: first after ~2.5 s, repeat ~6 s, stop while the user interacts | `NAG_FOR` 30 s; skip beats while the pointer is over the sidebar | `packages/bot-ui/src/avatar/motion.ts:235, 322` |
+| N15 | LOW | ⌘B back to the full sidebar | Keyboard | One 126 ms task, and a status line refades 200 ms (d.loads `cmd-b-back`, with ~35 Bots) | Keyboard action; the refade is a mount fade, not a late value | Keep the sections mounted across rail and full (round-2 shellfix note), or fade the status line only when its value changes after first render | `apps/bot-web/src/features/roster/RowBody.tsx:55`, `RosterSection.tsx:554`; `apps/bot-web/src/app/shell/Sidebar.tsx` |
+| N16 | LOW | Panel open's commit | Pointer | 55 ms React task before the slide (1×); 275 ms, then 86, 50 and 85 ms tasks during the 200 ms slide, 10 dropped frames (4×, ct) | The slide starts late; whether the compositor kept it smooth through the later tasks is not provable from the main thread | Mount the panel's heavy sections after the slide starts (a transition, or one frame later), or keep the panel mounted hidden so opening is a class flip | `AppShell.tsx:382-399` (the `aside`) |
+| N17 | LOW | Connect apps, first open | Pointer, first per load | 346 ms from the click to the dialog's first frame (dev, lazy chunk) | Feels unresponsive even though the motion is right | Preload the dialog's chunk on idle | `apps/bot-web/src/features/connectors/register.tsx:24-36` |
+
+## New surfaces the brief named
+
+| Surface | Measured | Verdict |
+| --- | --- | --- |
+| Held cards and the 1 s grace (`HOLD_MS` 1 s, `WORKING_HOLD_MS` 30 s, `endedAt`) | In-feed holds work: no reversal at the end of a plain turn (F8). But a hold forces the instant branch for a card that docks while it is active (N1, the 90 px case), and the dock's own shrink is never held (N2) | Change (N1, N2) |
+| Hover tray mounting on hover | 0 toolbars before, 1 after the first hover; opacity 1 at once, `all 0s`; the message did not move; no long task at 1× or 4× | Keep |
+| Question step glide | One commit + compositor glide, transcript in the same move, no long task (F6) | Keep; N9, N10 |
+| Composer slot swap and `/` menu | First character: mic → Send, opacity + scale 120 ms (Grok's step); clearing swaps back; `/` menu instant, transcript still | Keep; N11 for switches |
+| Panel slide | F4 | Keep at ≥1300 px with N4; N5 below |
+| Bot-switch deferred render | Desktop: the old chat stays painted, the new one lands in one commit at 86 to 138 ms (1×), 452 ms (4×); tasks 50 + 88 ms (1×), 157 ms (4×); no blank frame, no row entrance on a clean switch (d4b) | Keep; phone first push is N3 |
+| Settings on the new frame, footer | Pointer: fade + scale .985 200 ms, origin centre, close 150 ms, no long task at 1× (round 1: 109 ms); ⌘, and Esc instant; section switch instant | Keep; N7 for the footer |
+| New Bot modal | Pointer: fade + scale 200 ms, centred; ⌘N and Esc instant; 62 to 65 ms task on open | Keep |
+| Rooms | Load: the dock assembles in three steps (N13). Row arrivals not exercised: Offsite crew is blocked by roomsfix's waiting question, so my message queued behind it. Room panel not opened (the header pill is not a button for `__pclick`) | Partly covered |
+| Avatars: blinks, beats, `failed` | All WAAPI transform/opacity. Gallery (295 avatars): 362 animations, 340 paused off screen; OpenBot idle 10 s: 28 starts, no long task; 4× idle 3 s: 1.5 % main thread, longest task 7 ms. Reduced motion: 0 running. `failed`: a 3° slump over 700 ms, held, slow blinks 3 to 6 s (code + gallery). The blink's `cubic-bezier(.55,0,1,.45)` is an ease-in on a falling lid: physical, not a UI response | Keep; N14 is an owner call |
+| Phone keyboard re-anchor | Proxy only (viewport 844 → 500 while the composer has focus): composer 783 → 439 and the last bubble 591 → 247 in the first frame, header still; back the same. Instant by design (`PhoneViewport.tsx`, `Feed.tsx` `viewResized`) | Needs a device recording: whether a one-frame re-anchor at the end of iOS's keyboard slide reads as a jump cannot be judged headless |
+
+## Static inventory, diffed against round 1
+
+`static.mjs` on the same two roots: 400 → 476 matched lines; by content 125 added and 49 removed (`static-diff.txt`).
+
+- **`transition: all`**: 3 → 2. Both are T3 copies overridden by theme.css (`dialog-styles.ts:4`, `sheet.tsx:24`); measured opacity only. None new.
+- **Layout-property animations**: CSS transitions on layout properties 10 → 7, all T3 copies (`AnimatedHeight`, `collapsible`, popover/tooltip positioners, T3 `sidebar.tsx` not mounted). One new WAAPI layout animation: `BotPanel.tsx:396-411` height + margin (N12). The T3 `collapsible` height transition is newly reached from the dock (N6). Removed: the dock's step-height tween and the dots' width (F6), the context bar's width (F15).
+- **Over 300 ms**: CSS 5 → 1 (the deep-link ring's reduced-motion pass, 1300 ms, rare). WAAPI over 300 ms: the avatar loops (by design), `chip-pop` 500 ms (a spring's settle, Grok's measured 500 ms), image lightbox 280/240. None new in UI.
+- **Keyboard-triggered motion**: ⌘K, ⌘,, ⌘N, ⌘\\, ⌘B, ⌘2, Esc on dialogs, menus and drawers: zero transitions (measured). Remaining: Enter on a question step (N10), the ⌘B status-line refade (N15).
+- **Missing exits**: the settings footer appears with no entrance (N7, it should land with the frame, not animate). The jump pill rises 200 ms and unmounts instantly (keep: the click lands you at the bottom). The hover tray and `/` menu are instant both ways (right).
+- **New tokens and utilities**: `--ease-shift` (.2,0,0,1), `--duration-swap` 120 ms, `--duration-pop` 500 ms + `--ease-pop`, `chip-pop`, `sending-late`; the panel block on `--ease-drawer` with `--duration-panel` 300/220.
+- **Deliberate, measured, not a finding**: `will-change-transform` on the feed's content root (`Feed.tsx:1026`), kept by the perf worker for a measured −42 % paint while streaming.
+
+## Traces (main-thread tasks over 50 ms; dev build on a shared machine, upper bounds)
+
+| Interaction | 1× `longTasksMs` | 4× `longTasksMs` | What the long task was (`trace.py`) | Animated properties |
+| --- | --- | --- | --- | --- |
+| Panel open by pointer | [55] | [275, 86, 50, 85], 10 dropped | React commit of the panel (FunctionCall in react-dom) before the slide; more commits during it | transform (main, panel) |
+| Settings open by pointer | [] (round 1: 109) | [145, 190], 13 dropped | the modal's rAF open (FireAnimationFrame 132 ms) and the route change (EvaluateScript 190 ms) | opacity, scale |
+| Bot switch | [50, 88] | [69, 157, 53, 54] | a TimerFire running React's deferred render (88 ms) | none |
+| `/slow` stream (6 to 7 s) | [] (round 1: 74, 50) | [58, 125, 71, 71, 62], 32 of 769 frames dropped | React commits for arriving rows | transform (glide), opacity |
+| Question step | [] | n/a | none (round 1: three 16 to 17 ms tasks, 41 layouts) | transform, scale |
+| Approve ("Allow once") | [] (round 1: 96) | n/a | none | opacity, translate, transform |
+| Question collapse chevron | [] , 1 dropped | n/a | per-frame layout from the height tween (N6) | height |
+| Hover tray first mount | [] | [] | none | none |
+| `/` menu open | n/a | [82] | key event: 41 ms of layout | none |
+| ⌘K open (35+ Bots) | [105, 76] (loads) | n/a | the palette list | none |
+| ⌘B back to the sidebar | [126] (loads) | n/a | remounting the sections | opacity (one status line) |
+| Idle chat (avatars) | n/a | [] , 0 dropped, 1.5 % busy | none | transform (avatars) |
+| App load | 71 to 233 ms tasks | n/a | first render, module evaluation | n/a |
+
+## Delete these (subtract, nothing added)
+
+| # | Location | Was | Deciding branch | Hazard |
+| --- | --- | --- | --- | --- |
+| X1 | `packages/bot-ui/src/chat/FeedRows.tsx:294-295` | `opacity-75` while sending (instant dim on every send) | 100+ a day, at the eye | Keep a dim for a slow send only (N8) |
+| X2 | `packages/bot-ui/src/chat/PendingUserInput.tsx:236` | the dock's CollapsiblePanel height tween (from theme.css `:1177-1181`) | Layout tier driving the feed each frame | Replace with the step move's recipe (N6) |
+| X3 | `apps/bot-web/src/features/details/BotPanel.tsx:396-411` | WAAPI height + margin fold | Layout tier; rare | Instant or out-of-flow + FLIP (N12) |
+| X4 | `apps/bot-web/src/features/chat/Composer.tsx:158-159` on a switch | SWAP_CELL transition in a switch commit | State the user did not change | Gate on `chat-ready` (N11) |
+| X5 | `packages/bot-ui/src/chat/PendingUserInput.tsx:244-253` from the keyboard | the 12 px body slide on Enter | Keyboard | `data-pointer-motion` (N10) |
+| X6 | `apps/bot-web/src/features/roster/RowBody.tsx:55`, `RosterSection.tsx:554` on mount | status-line fade on a remount (⌘B) | Keyboard, not a late value | Fade only a value change after first render (N15) |
+| X7 | `apps/bot-web/src/app/shell/frameMotion.ts:63` when the column re-wraps | `main`'s FLIP below ~1300 px | A reflow a FLIP can't hide | Keep the panel's own slide (N5) |
+| X8 | `packages/bot-ui/src/avatar/motion.ts:235` (owner call) | needs-you beats for 120 s | Attention loop on always-visible rows | 30 s (N14) |
+
+## Keep (measured right; leave alone)
+
+- P1 glides for sends, replies, outcomes and the dock's exit (`Feed.tsx`): one WAAPI transform, 200 ms `--ease-out`, retargets, still on open, instant under reduced motion. Fix only the docking and shrink paths (N1, N2).
+- The leaving dock on the press: height 0 at once, 150 ms fade (`DecisionDock.tsx`).
+- Dialogs 200 in / 150 out, centred scale .985; popovers 180 / 150 from `--transform-origin` (account menu `0px 195px`, row menu `-6px 0px`); the modality rule (every keyboard open and close measured instant).
+- Phone drawers 420 / 280 on `--ease-drawer` (title menu, details, row sheet, account sheet); phone route modal 200 / 150 rise; toasts 400 in, opacity-only under reduced motion.
+- Tablet sheet 300 / 220 on `--ease-drawer`, backdrop opacity only.
+- The question step's one-commit move (`useStepGlide`), the step dots' `scale`, the hover tray (instant, mounted on hover), the `/` menu (instant, out of flow), the composer's 120 ms swap on typing.
+- The avatar rig (compositor only, paused off screen, still under reduced motion, cheap at 4×), `chip-pop`, T3's roster FLIP (150 ms), the feed root's `will-change`.
+
+## Sessions and side effects
+
+`/tmp/openbots-ux/motionreview2/sessions.log` lists the 16 pairing links minted (one per run, 18:09:04 to 18:42:35 PST, against the shared server via `--web-port 5180`). None were signed out (the brief forbids signing out other devices, and telling mine apart would be a guess); the owner can revoke them by those times.
+
+What changed on the shared server: in Level Check I answered chatmotion's leftover scripted question (waiting since 3:20 PM: Lisbon, "none"), sent plain echoes, `/slow`, `/approve send it` (allowed once, denied twice), `/approve save the notes`, `/script approval` (allowed twice) and three `/script question` cards, all answered; Level Check had no open card when I finished (d4c). In Offsite crew one message, "motionreview2 room check", is queued behind roomsfix's waiting question card and will go when that card is answered. Research Analyst's and Project Tracker 2's cards were looked at, never touched. No Bot, routine or setting was created or changed.
+
+## Rerun
+
+`cd /tmp/openbots-ux/motionreview2 && ./run.sh <name> <name>.json --fine-pointer [--dark] [--width 390 --height 844]`, then `python3 -I show.py out/<name>.json` (motions per segment), `python3 -I watch.py out/<name>.json [segment…]` (per-frame), `python3 -I trace.py out/trace-<x>.json` (long tasks). Runs that send to Level Check (d4, d4b, d4c, d6, rm, ct, sl) must not overlap each other.

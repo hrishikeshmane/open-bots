@@ -34,6 +34,7 @@ function FakeChat(props: MainHostProps) {
   return (
     <div data-background={background ? "" : undefined} data-slug={props.params.slug} data-testid="chat">
       <textarea data-testid="draft" />
+      <textarea data-testid="composer-input" />
     </div>
   );
 }
@@ -77,15 +78,16 @@ vi.mock("./VersionSkewBanner", () => ({ VersionSkewBanner: () => null }));
 vi.mock("./PageHeader", () => ({ DetailsToggle: () => null }));
 vi.mock("./Toolbar", () => ({ SheetDone: () => null }));
 
-// jsdom: a desktop window, and no motion preference.
+// jsdom: a desktop window with a mouse, and no motion preference.
 Object.defineProperty(window, "innerWidth", { configurable: true, value: 1440 });
-window.matchMedia = ((query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
+window.matchMedia = ((query: string) => ({ matches: query === "(pointer: fine)", media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false })) as unknown as typeof window.matchMedia;
 
 const { AppShell } = await import("./AppShell");
 const { VoiceStopper } = await import("../../features/voice/VoiceStopper");
 const { useWatchedChat } = await import("../../features/pwa/watchedChat");
 const { closeAppModal, resetModalReturn } = await import("./appModal");
 const { hostedPage } = await import("./mainHost");
+const { buildRouteTree } = await import("../router");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function Settings() {
@@ -271,5 +273,58 @@ describe("Settings over the open chat", () => {
     expect(router.state.location.pathname).toBe("/bots/ana");
     expect(q("chat")?.hasAttribute("data-background")).toBe(false);
     expect(counts.chat).toBe(1);
+  });
+});
+
+describe("the keyboard in the shell", () => {
+  const active = () => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName;
+  const press = async (target: EventTarget, key: string) => {
+    await act(() => {
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    await settle();
+  };
+
+  it("a chat that opens takes the focus in its message box, and a character typed on the page goes there", async () => {
+    await mount("/bots/ana");
+    expect(active()).toBe("composer-input");
+    await go("/bots/ben");
+    expect(active()).toBe("composer-input");
+
+    (document.activeElement as HTMLElement).blur();
+    expect(document.activeElement).toBe(document.body);
+    await press(document.body, "x");
+    expect(active()).toBe("composer-input");
+
+    (document.activeElement as HTMLElement).blur();
+    await press(document.body, " ");
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("Esc in the Bot panel closes it and hands the focus to the message box", async () => {
+    window.localStorage.setItem("openbots:details-open", "true");
+    try {
+      await mount("/bots/ana");
+      const close = q("details-close")!;
+      close.focus();
+      await press(close, "Escape");
+      expect(q("details-close")).toBeNull();
+      expect(active()).toBe("composer-input");
+    } finally {
+      window.localStorage.removeItem("openbots:details-open");
+    }
+  });
+
+  it("an address no feature claims says so inside the shell, beside the sidebar", async () => {
+    router = createRouter({ routeTree: buildRouteTree(), history: createMemoryHistory({ initialEntries: ["/nope/xyz"] }) });
+    host = document.createElement("div");
+    document.body.append(host);
+    await act(async () => {
+      root = createRoot(host!);
+      root.render(<RouterProvider router={router} />);
+    });
+    await settle();
+    expect(q("sidebar")).not.toBeNull();
+    expect(q("main-pane")?.querySelector("[data-testid=not-found]")?.textContent).toContain("Page not found");
   });
 });

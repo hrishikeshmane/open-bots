@@ -31,11 +31,11 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   host?.remove();
 });
-async function render(row: QuestionRow) {
+async function render(row: QuestionRow, answer: (answers: Record<string, unknown>) => Promise<string | null> = async () => null) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const onAnswer = vi.fn(async (_answers: Record<string, unknown>) => null);
+  const onAnswer = vi.fn(answer);
   await act(async () => root!.render(createElement(PendingUserInput, { row, onAnswer })));
   return { host: host!, onAnswer };
 }
@@ -51,6 +51,15 @@ async function tap(element: HTMLElement) {
 describe("the docked question", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("counts a long form (1/25) instead of a dot per question, which wraps on a phone", async () => {
+    const { host } = await render(rowOf(Array.from({ length: 25 }, (_, index) => question(`Q${index + 1}`, ["Yes", "No"]))));
+    const steps = host.querySelector("[data-testid=question-steps]")!;
+    expect(steps.textContent).toBe("1/25");
+    expect(steps.getAttribute("aria-label")).toBe("Question 1 of 25");
+    await tap(options(host)[0]!);
+    expect(host.querySelector("[data-testid=question-steps]")!.textContent).toBe("2/25");
+  });
 
   it("asks one question at a time: a tap moves on, Back keeps the pick, the typed last answer sends them all", async () => {
     const { host, onAnswer } = await render(rowOf([question("Role", ["Plans your day"]), question("Updates", ["Short bullets", "A paragraph"]), question("Hours", [], { allowCustomAnswer: true })]));
@@ -83,6 +92,45 @@ describe("the docked question", () => {
     expect(submit(host)!.disabled).toBe(false);
     await act(async () => submit(host)!.click());
     expect(onAnswer).toHaveBeenCalledWith({ Role: "Plans your day", Updates: "A paragraph", Hours: "Weekdays 9–5" });
+  });
+
+  it("says its progress as a count (1/2), not dots", async () => {
+    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Notes", [])]));
+    expect(host.querySelector("[data-testid=question-steps]")!.textContent).toBe("1/2");
+  });
+
+  it("Enter on a focused option picks it, as a click does, and moves on; Enter on Back goes back", async () => {
+    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Notes", [])]));
+    const enter = async (target: HTMLElement) => {
+      target.focus();
+      await act(async () => target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
+      await act(async () => vi.advanceTimersByTime(400));
+    };
+    await enter(options(host)[1]!);
+    expect(step(host)).toBe("1");
+    await enter(host.querySelector<HTMLElement>("[data-testid=question-back]")!);
+    expect(step(host)).toBe("0");
+    expect(options(host).map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+  });
+
+  it("sends an optional last question left empty", async () => {
+    const { host, onAnswer } = await render(rowOf([question("Venue", ["Lisbon"]), question("Notes", [], { required: false })]));
+    await tap(options(host)[0]!);
+    expect(step(host)).toBe("1");
+    expect(submit(host)!.disabled).toBe(false);
+    await act(async () => submit(host)!.click());
+    expect(onAnswer).toHaveBeenCalledWith({ Venue: "Lisbon", Notes: "" });
+  });
+
+  it("keeps its Send label for a quick answer, and says Sending… only once it is slow", async () => {
+    let finish = (_failure: string | null) => {};
+    const { host } = await render(rowOf([question("Venue", ["Lisbon"]), question("Notes", [], { required: false })]), () => new Promise<string | null>((resolve) => (finish = resolve)));
+    await tap(options(host)[0]!);
+    await act(async () => submit(host)!.click());
+    expect(submit(host)!.textContent).toBe("Send");
+    await act(async () => vi.advanceTimersByTime(600));
+    expect(submit(host)!.textContent).toBe("Sending…");
+    await act(async () => finish(null));
   });
 
   it("answers one question with one choice on a tap", async () => {

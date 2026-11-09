@@ -51,9 +51,9 @@ export const FIRST_RUN_COPY = {
   askBotName: (name: string) => `Nice to meet you, ${name}. What would you like to call me?`,
   about: "A little about me:",
   aboutBullets: ["I keep working while you're away, on your own computer.", "I connect to your apps, like email and calendar, and use them like you do."],
-  connect: "Connect your email and I'll find something I can take care of right away. Nothing gets sent without your approval. Or tell me what you need help with.",
+  connect: "Connect your email and I'll find something I can take care of right away. Or tell me what you need help with.",
   /** The connect line when email can't be connected here, but other apps can. */
-  connectOther: "Connect an app you use and I'll find something I can take care of right away. Nothing gets sent without your approval. Or tell me what you need help with.",
+  connectOther: "Connect an app you use and I'll find something I can take care of right away. Or tell me what you need help with.",
   /** The connect line when no app can be connected here yet. */
   connectNone: "Tell me what you need help with, and I'll take it from there.",
   appsElsewhere: "Apps need another computer: this one can't run them.",

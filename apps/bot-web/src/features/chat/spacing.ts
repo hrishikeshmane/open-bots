@@ -3,10 +3,12 @@ import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 /**
  * Vertical rhythm of the feed (docs/hld/mockup.html): blocks sit 20px apart (16px on phones);
  * inside one Bot turn the fold leads its body by 8px, cards follow text by 12px, lines by 8px.
+ * Your messages in a row stack 4px apart, as a turn's replies do (Grok's runs).
  * Returns a Tailwind margin-top class for `row` after `previous`.
  */
 export function rowSpacing(row: BotFeedRow, previous: BotFeedRow | null): string {
   if (previous === null) return "";
+  if (row.kind === "user" && previous.kind === "user") return "mt-1";
   if (!("continues" in row) || !row.continues) return "mt-5 max-md:mt-4";
   if (previous.kind === "worked") return row.kind === "steps" ? "mt-0" : "mt-0 max-md:mt-1";
   switch (row.kind) {
@@ -23,7 +25,10 @@ export function rowSpacing(row: BotFeedRow, previous: BotFeedRow | null): string
     case "outcome":
       return previous.kind === "outcome" ? "mt-1.5" : "mt-2.5";
     case "assistant":
-      return previous.kind === "assistant" ? "mt-3" : previous.kind === "outcome" || previous.kind === "steps" ? "mt-2.5" : "mt-3";
+      return previous.kind === "assistant" ? "mt-1" : previous.kind === "outcome" || previous.kind === "steps" ? "mt-2.5" : "mt-3";
+    case "first-run":
+      // OpenBot's first-run lines stack as a turn's replies; its app cards follow them as cards do.
+      return previous.kind === "first-run" && !row.bubble.apps ? "mt-1" : "mt-3";
     default:
       return "mt-3";
   }

@@ -7,6 +7,7 @@ import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { BotAvatar, type AvatarState } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { StarIcon } from "lucide-react";
+import { useEffect, useState } from "react";
 
 import { avatarBadge } from "./rowView";
 
@@ -23,13 +24,26 @@ const DOT: Readonly<Record<RosterStatus, string | null>> = {
  * that appears fades and scales in from 0.8 (no scale under reduced motion), one that clears goes
  * at once: a transition takes its values from the new style, and the idle style has none (exits
  * faster than entrances). Plain transitions on purpose, not @starting-style: React moves row
- * nodes when the order changes, and a moved node would replay an entrance. Nothing animates on
- * first render. Never a pulse or a loop.
+ * nodes when the order changes, and a moved node would replay an entrance. `animate: false` (a
+ * dot's first tone, `useDotMotion`) lands at once. Never a pulse or a loop.
  */
-export function dotMotion(tone: string | null): string {
-  return tone === null
-    ? "scale-(--motion-pop-from) opacity-0"
-    : cn("[transition:background-color_var(--duration-enter)_ease,opacity_var(--duration-enter)_var(--ease-out),scale_var(--duration-enter)_var(--ease-out)] motion-reduce:[transition-property:background-color,opacity]", tone);
+export function dotMotion(tone: string | null, animate = true): string {
+  if (tone === null) return "scale-(--motion-pop-from) opacity-0";
+  return animate
+    ? cn("[transition:background-color_var(--duration-enter)_ease,opacity_var(--duration-enter)_var(--ease-out),scale_var(--duration-enter)_var(--ease-out)] motion-reduce:[transition-property:background-color,opacity]", tone)
+    : tone;
+}
+
+/**
+ * `dotMotion` for a mounted dot: its first tone arrives at once (statuses land a second or two
+ * after a load, and that is not news), every change after it moves.
+ */
+export function useDotMotion(tone: string | null): string {
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    if (tone !== null) setSettled(true);
+  }, [tone]);
+  return dotMotion(tone, settled);
 }
 
 /**
@@ -38,7 +52,8 @@ export function dotMotion(tone: string | null): string {
  */
 export function StatusDot(props: { readonly status: RosterStatus; readonly className?: string }) {
   const tone = DOT[props.status];
-  return <span aria-hidden="true" className={cn("block size-[7px] shrink-0 rounded-full", dotMotion(tone), props.className)} data-status-dot={tone === null ? undefined : props.status} />;
+  const motion = useDotMotion(tone);
+  return <span aria-hidden="true" className={cn("block size-[7px] shrink-0 rounded-full", motion, props.className)} data-status-dot={tone === null ? undefined : props.status} />;
 }
 
 /**
@@ -78,14 +93,54 @@ export const BADGE: Readonly<Record<RosterStatus, string | null>> = {
   idle: null,
 };
 
-/** What a row's avatar acts out: a failure asks for you like a card does; unread is at rest. */
+/** What a row's avatar acts out: a failure droops (the `failed` state); a card asks for you; unread is at rest. */
 const AVATAR_STATE: Readonly<Record<RosterStatus, AvatarState>> = {
   "needs-you": "needs-you",
-  error: "needs-you",
+  error: "failed",
   unread: "idle",
   working: "working",
   idle: "idle",
 };
+
+type Look = { readonly shape: string | null; readonly color: string | null };
+const LOOKS_KEY = "openbots:roster-looks";
+let looks: Record<string, Look> | null = null;
+
+/** The looks rows last showed, per slug: a load draws each face from here until its bot.json is read. */
+function storedLooks(): Record<string, Look> {
+  if (looks !== null) return looks;
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(LOOKS_KEY) ?? "{}");
+    looks = parsed !== null && typeof parsed === "object" ? (parsed as Record<string, Look>) : {};
+  } catch {
+    looks = {}; // storage unavailable or unreadable: start empty
+  }
+  return looks;
+}
+
+function rememberLook(slug: string, look: Look): void {
+  const all = storedLooks();
+  if (all[slug]?.shape === look.shape && all[slug]?.color === look.color) return;
+  all[slug] = look;
+  try {
+    window.localStorage.setItem(LOOKS_KEY, JSON.stringify(all));
+  } catch {
+    // storage full or unavailable: this tab still has it
+  }
+}
+
+/**
+ * The face a row draws: its bot.json's look, else the one it showed last time, else none yet (a
+ * blank disc). Never the look the slug hashes to while bot.json is still on its way: that drew
+ * another character for a moment on every load (avatars QA).
+ */
+function useRowLook(slug: string | undefined, avatar: RosterRow["avatar"]): Look | null {
+  const known = avatar === null ? null : { shape: avatar.shape, color: avatar.color };
+  useEffect(() => {
+    if (slug !== undefined && known !== null) rememberLook(slug, known);
+  }, [slug, known?.shape, known?.color]); // eslint-disable-line react-hooks/exhaustive-deps
+  return known ?? (slug === undefined ? null : (storedLooks()[slug] ?? null));
+}
 
 /**
  * A Bot's avatar with its one corner badge (Fable round 3, Grok: the state lives on the face;
@@ -106,31 +161,45 @@ export function RosterAvatar(props: {
   const asks = kind === "waiting-on-you";
   const tone = kind === null || asks ? null : kind === "primary" ? "bg-warning" : BADGE[kind];
   const box = props.fluid ? { width: `min(${size}px, 100%)`, aspectRatio: "1 / 1" } : { width: size, height: size };
+  // The quiet ring's hollow is what the face sits on too (the row's grey, else the canvas).
+  const badgeMotion = useDotMotion(asks ? "bg-[var(--row-surface,var(--canvas))]" : tone);
+  const look = useRowLook(row.slug, row.avatar);
   return (
     <span className={cn("relative block shrink-0", props.className)} style={box}>
-      <BotAvatar
-        className={props.fluid ? "size-full" : undefined}
-        color={row.avatar?.color ?? null}
-        seed={row.slug}
-        shape={row.avatar?.shape ?? null}
-        size={size}
-        state={props.badge === "none" ? undefined : AVATAR_STATE[row.status]}
-      />
+      {look === null ? (
+        <span aria-hidden="true" className="block size-full rounded-full bg-control" data-avatar-shape="pending" />
+      ) : (
+        <BotAvatar
+          className={props.fluid ? "size-full" : undefined}
+          color={look.color}
+          seed={row.slug}
+          shape={look.shape}
+          size={size}
+          state={props.badge === "none" ? undefined : AVATAR_STATE[row.status]}
+        />
+      )}
       {props.badge === "none" ? null : (
         <span
           aria-hidden="true"
           className={cn(
             "absolute grid place-items-center rounded-full",
             // One badge that changes in place: its colour crossfades (dotMotion), never a jump.
-            dotMotion(asks ? "bg-canvas" : tone),
+            badgeMotion,
             asks && "border-[1.5px] border-warning",
-            props.badge === "pin" ? "end-1.5 bottom-1.5 size-4 shadow-[0_0_0_3px_var(--canvas)]" : "-end-px -bottom-px size-3 shadow-[0_0_0_2.5px_var(--canvas)]",
+            // Grok's corner badge at row size (its stylesheet: ~10px in the face's corner, a ~1.6px
+            // cutout), the ring cut from what the face sits on: the row's grey, else the canvas.
+            props.badge === "pin"
+              ? "end-1.5 bottom-1.5 size-4 shadow-[0_0_0_3px_var(--canvas)]"
+              : size >= 44
+                ? "end-0 bottom-0 size-3 shadow-[0_0_0_2px_var(--row-surface,var(--canvas))]"
+                : "end-0 bottom-0 size-2.5 shadow-[0_0_0_1.5px_var(--row-surface,var(--canvas))]",
           )}
           data-badge={kind ?? undefined}
         >
           {kind === "primary" ? (
             <StarIcon
-              className={cn("fill-current text-canvas transition-opacity duration-(--duration-enter) ease-out starting:opacity-0", props.badge === "pin" ? "size-2.5" : "size-2")}
+              // The star is who the Bot is, not news: it never fades in (it showed on every ⌘K and ⌘B).
+              className={cn("fill-current text-canvas", props.badge === "pin" ? "size-2.5" : size >= 44 ? "size-2" : "size-[7px]")}
               data-testid="roster-primary-star"
               strokeWidth={0}
             />

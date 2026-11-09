@@ -27,7 +27,6 @@
 //   node scripts/ws.mjs build @open-bots/bot-web                              # the production build (B1)
 //   node scripts/qa/codex-parity-real.ts [--t3-port 4641 --control-port 4642 --web-port 5641] [--turns 8] [--shots DIR] [--dry-run] [--keep]
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -176,11 +175,13 @@ const pickProvider = (label: string, model: string | null): ReadonlyArray<Step> 
       ]),
 ];
 /** The owner's message from the chat's composer (bot-web adds the budget line there), sent once it shows. */
-const composerSend = (label: string, slug: string, text: string) =>
+/** `fresh`: Start fresh first (the / menu), so this message starts a new conversation (T3's freshContext). */
+const composerSend = (label: string, slug: string, text: string, fresh = false) =>
   browse(label, [
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 1500 },
+    ...(fresh ? [{ type: ["[data-testid=composer-input]", "/fresh"] }, { sleep: 300 }, { press: "Enter" }, { waitFor: "[data-testid=context-boundary][data-next]" }] : []),
     { type: ["[data-testid=composer-input]", text] },
     { sleep: 300 },
     { click: "[data-testid=composer-send]" },
@@ -401,7 +402,7 @@ try {
     return item?.text ?? "";
   };
   const runsOf = async (threadId: string) => (await withT3Script(t3(), (client) => client.threadChat(threadId))).runs.length;
-  let home = parity.homeThreadId;
+  const home = parity.homeThreadId;
 
   // ---- 1. USER.md: the file-change card, Allow once in bot-web --------------------------------------
   if (turn("the owner's answers saved to USER.md (Allow once in bot-web)")) {
@@ -435,12 +436,8 @@ try {
 
   // ---- 2. memory next turn: Start fresh, then the new session reads USER.md ------------------------
   if (turn("Start fresh, then \"what's my name?\" (memory in a new session)")) {
-    const fresh = await control.freshStart(slug, { expectHome: home, newThreadId: randomUUID() });
-    check("2: Start fresh made a new, empty home chat", fresh.ok && fresh.value.homeThreadId !== home, fresh.ok ? { home: fresh.value.homeThreadId } : fresh.error);
-    if (fresh.ok) home = fresh.value.homeThreadId;
     const before = await runsOf(home);
-    check("2: the new home chat has no run yet", before === 0, before);
-    check("2: sent from the composer", composerSend("2 send", slug, "Quick check: what's my name, and how long should your replies be? One line."));
+    check("2: sent from the composer, Start fresh first", composerSend("2 send", slug, "Quick check: what's my name, and how long should your replies be? One line.", true));
     const done = await runToEnd(home, before);
     const reply = lastReply(done.chat);
     check("2: the new session's reply names the owner from USER.md", done.run?.status === "completed" && /\bSam\b/.test(reply), { status: done.run?.status, reply: reply.slice(0, 300), cards: done.answers.length });

@@ -6,7 +6,8 @@
  * granted), the knowledge files that install with it, who signed it (an SSH signature over the
  * spec, the claimed GitHub name checked against GitHub's public list of that account's signing
  * keys), or "Unsigned", and every lint finding. A file with dangerous findings needs an explicit
- * "I've read these" before it can be installed.
+ * "I've read these" before it can be installed. A modal over the page that opened it (./TaskModal),
+ * like every other Bot task.
  */
 import {
   appName,
@@ -43,6 +44,7 @@ import {
   type TeamProgress,
 } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX } from "@open-bots/bot-kit/domain";
+import { formatFileSize } from "@open-bots/bot-kit/files";
 import { modelCostHints } from "@open-bots/bot-kit/prefs";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -59,7 +61,7 @@ import * as Result from "effect/Result";
 import { BanIcon, EyeIcon, FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
@@ -69,6 +71,7 @@ import { Field, FormSection } from "./BotForm";
 import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, ConnectorList, DirectoryGate, isSubmitChord, RoutineList, sameNameHint } from "./parts";
 import { sameModel, useBotProviderChoices } from "./providers";
+import { TaskModal } from "./TaskModal";
 import { errorSentence } from "../../lib/errorSentence";
 
 export function ImportPage() {
@@ -113,41 +116,40 @@ export function ImportPage() {
     setText(null);
     setSource(null);
   };
+  const phone = useShell().mode === "phone";
   return (
-    <>
-      <PageHeader
-        actions={
-          parsed ? (
-            <Button className={PHONE_TAP} data-testid="import-reset" onClick={reset} size="sm" variant="ghost">
-              <XIcon /> Another file
-            </Button>
-          ) : null
-        }
-        noDetailsToggle
-        subtitle={source ?? undefined}
-        title="Import Bot"
-      />
-      <PageBody>
-        <DirectoryGate directory={directory}>
-          {parsed === null && text !== null ? (
-            <div className="flex items-center gap-2.5 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-converting">
-              <Spinner className="size-4" />
-              {progress === null ? "Reading the file…" : `Reading the team: ${progress.done} of ${progress.total} Bots…`}
-            </div>
-          ) : parsed === null ? (
-            <ImportInput onLoad={load} />
-          ) : Result.isFailure(parsed) ? (
-            <ImportError failure={parsed.failure} onReset={reset} />
-          ) : (
-            <ImportPreview items={parsed.success.items} key={parsed.success.team?.sourceIntegrity ?? parsed.success.items[0]!.parsed.integrity} source={source} team={parsed.success.team} />
-          )}
-        </DirectoryGate>
-      </PageBody>
-    </>
+    <TaskModal
+      actions={
+        parsed ? (
+          <Button className={cn("text-muted-foreground hover:text-foreground", phone ? PHONE_TAP : "h-9 self-start rounded-full px-3 sm:h-9")} data-testid="import-reset" onClick={reset} size="sm" variant="ghost">
+            <XIcon /> Another file
+          </Button>
+        ) : null
+      }
+      crumb={source ?? undefined}
+      testId="import"
+      title="Import Bot"
+    >
+      <DirectoryGate directory={directory}>
+        {parsed === null && text !== null ? (
+          <div className="flex items-center gap-2.5 px-1 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="import-converting">
+            <Spinner className="size-4" />
+            {progress === null ? "Reading the file…" : `Reading the team: ${progress.done} of ${progress.total} ${progress.total === 1 ? "Bot" : "Bots"}…`}
+          </div>
+        ) : parsed === null ? (
+          <ImportInput onLoad={load} />
+        ) : Result.isFailure(parsed) ? (
+          <ImportError failure={parsed.failure} onReset={reset} />
+        ) : (
+          <ImportPreview items={parsed.success.items} key={parsed.success.team?.sourceIntegrity ?? parsed.success.items[0]!.parsed.integrity} source={source} team={parsed.success.team} />
+        )}
+      </DirectoryGate>
+    </TaskModal>
   );
 }
 
 function ImportInput(props: { readonly onLoad: (text: string, source: string) => void }) {
+  const phone = useShell().mode === "phone";
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const [paste, setPaste] = useState("");
@@ -197,16 +199,17 @@ function ImportInput(props: { readonly onLoad: (text: string, source: string) =>
           <FileUpIcon className="size-5" />
         </span>
         <div>
-          <div className="text-[15px] font-semibold text-strong">Drop an .openbots.json here</div>
+          <div className="text-[15px] font-medium text-strong">Drop a Bot file here</div>
           <div className="text-[13px] text-muted-foreground">
-            or an older .openbot.json, a bot.json, or an OpenMausBot or BotMRR team. You'll see everything in it before anything is created.
+            An .openbots.json, a bot.json or a team file. You'll see what's in it before anything is made.
           </div>
         </div>
-        <Button autoFocus className={PHONE_TAP} data-testid="import-choose" onClick={() => fileRef.current?.click()} size="sm" type="button" variant="outline">
+        {/* The keyboard starts here on a computer; a phone opens with nothing focused (no ring nobody asked for). */}
+        <Button autoFocus={!phone} className={cn("rounded-full bg-control", PHONE_TAP)} data-testid="import-choose" onClick={() => fileRef.current?.click()} size="sm" type="button" variant="ghost">
           Choose file…
         </Button>
         <input accept={IMPORT_ACCEPT} className="hidden" data-testid="import-file" onChange={(event) => void readFile(event.currentTarget.files?.[0])} ref={fileRef} type="file" />
-        {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than 4 MiB.</p> : null}
+        {tooLarge ? <p className="text-[13px] text-destructive-foreground">That file is larger than {formatFileSize(Math.max(MAX_OPENBOT_BYTES, MAX_MAUSBOT_BYTES))}.</p> : null}
       </div>
       <Field
         hint={
@@ -265,7 +268,7 @@ function ImportError(props: { readonly failure: { readonly reason: string; reado
         </FormSection>
       ) : null}
       <div>
-        <Button className={PHONE_TAP} onClick={props.onReset} type="button" variant="outline">
+        <Button className={cn(PHONE_TAP, "bg-control")} onClick={props.onReset} type="button" variant="ghost">
           Try another file
         </Button>
       </div>
@@ -514,11 +517,11 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         </ul>
       ) : null}
 
-      <FormSection inset aside={<span className="font-mono text-[11px] text-faint">read-only to the Bot</span>} title="Persona, as the Bot will read it">
-        <PersonaPart file="AGENTS.md" title="Operating rules">
+      <FormSection inset aside={<span className="font-mono text-[11px] text-faint">read-only to the Bot</span>} title="Instructions, as the Bot will read them">
+        <PersonaPart file="AGENTS.md" title="Rules">
           <Revealed testId="import-rules" text={spec.persona.rules} />
         </PersonaPart>
-        <PersonaPart file="SOUL.md" title="Soul">
+        <PersonaPart file="SOUL.md" title="Personality">
           <Revealed testId="import-soul" text={spec.persona.soul} />
         </PersonaPart>
         {spec.persona.bootstrap ? (
@@ -540,10 +543,9 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
             <div className="grid gap-1.5" data-path={file.path} data-testid="import-knowledge-file" key={file.path}>
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <code className="font-mono text-[12px] text-strong">{file.path}</code>
-                <span className="text-[11.5px] text-faint">{formatBytes(file.size)}</span>
-                <code className="ms-auto truncate font-mono text-[11px] text-faint" title={file.integrity}>
-                  {file.integrity.slice(0, 19)}…
-                </code>
+                <span className="text-[11.5px] text-faint" title={file.integrity}>
+                  {formatFileSize(file.size)}
+                </span>
               </div>
               <Revealed text={file.text} />
             </div>
@@ -618,8 +620,8 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
         </div>
         <p className="text-xs text-muted-foreground">
           {team === null
-            ? "Installed as a copy with its own folder and memory. It asks before it acts: every action that changes something waits for your approval."
-            : `Each member is installed as its own Bot, with its own folder and memory, on this model. Each asks before it acts: every action that changes something waits for your approval.`}
+            ? "Installed as a copy with its own folder and memory."
+            : `Each member becomes a separate Bot with a folder and memory of its own, on this model.`}
         </p>
       </FormSection>
 
@@ -740,8 +742,6 @@ function PersonaPart(props: { readonly title: string; readonly file: string; rea
     </div>
   );
 }
-
-const formatBytes = (bytes: number) => (bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`);
 
 /**
  * Whether GitHub lists the key of a signed file among the claimed handle's public SSH signing keys.

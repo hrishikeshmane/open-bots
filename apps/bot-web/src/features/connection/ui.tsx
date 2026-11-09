@@ -31,10 +31,11 @@ export const PHONE_DIALOG =
  * Copy text whose commands are in backticks ("Start it with `openbots start`."), with each command
  * set as code instead of showing the backticks (QA pass 2, shot 39).
  */
-export function CodeText(props: { readonly text: string }) {
+export function CodeText(props: { readonly text: string; readonly nowrap?: boolean }) {
   return props.text.split(/(`[^`\n]+`)/).map((part, index) =>
     part.length > 2 && part.startsWith("`") && part.endsWith("`") ? (
-      <code className="rounded bg-control px-1 py-px font-mono text-[0.92em] text-foreground" key={index}>
+      // `nowrap`: a command in a centred sentence breaks before it, never inside it.
+      <code className={`rounded bg-control px-1 py-px font-mono text-[0.92em] text-foreground${props.nowrap ? " whitespace-nowrap" : ""}`} key={index}>
         {part.slice(1, -1)}
       </code>
     ) : (

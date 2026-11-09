@@ -72,7 +72,7 @@ describe("parsePairingInput", () => {
 
   it("explains what is wrong", () => {
     expect(parsePairingInput("", "x")).toEqual({ kind: "empty" });
-    expect(parsePairingInput("http://127.0.0.1:4773/pair", "")).toMatchObject({ kind: "invalid", error: expect.stringContaining("no pairing token") });
+    expect(parsePairingInput("http://127.0.0.1:4773/pair", "")).toMatchObject({ kind: "invalid", error: expect.stringContaining("missing its #token=… part") });
     expect(parsePairingInput("not a code!", "http://127.0.0.1:4773")).toMatchObject({ kind: "invalid" });
   });
 });

@@ -45,7 +45,7 @@ function CodexRecentUsage(props: { readonly environmentId: EnvironmentId }) {
 function RecentUsageLine(props: { readonly environmentId: EnvironmentId; readonly dirs: ReadonlyArray<string | null | undefined> }) {
   const usage = useRecentUsage(props.environmentId);
   const { dirs } = props;
-  if (dirs.every((dir) => !dir)) return <span className="text-faint">Bots' usage needs the launcher token (it knows the bots config dir).</span>;
+  if (dirs.every((dir) => !dir)) return <span className="text-faint">Connect this browser again from your computer to see the Bots' usage.</span>;
   if (usage.status === "loading") return <span className="text-faint">Reading the last 7 days…</span>;
   if (usage.status === "error" || usage.summary === null) return <span className="text-faint">Usage summary unavailable{usage.error ? `: ${usage.error}` : ""}</span>;
   const share = botsUsage(usage.summary, dirs);
@@ -54,7 +54,7 @@ function RecentUsageLine(props: { readonly environmentId: EnvironmentId; readonl
   return (
     <span
       data-bots-usage="some"
-      title={`All Bots together (they share one config dir), from the server's transcript scan (${pricing.status} rates from ${pricing.source}). Your own sessions are not counted. API-equivalent cost, not what a plan bills.`}
+      title={`All your Bots together, counted from their chats (${pricing.status} rates from ${pricing.source}). Your own sessions aren't counted. This is the API price, not what your plan bills.`}
     >
       Bots, last 7 days: {formatTokens(share.tokens)} tokens · {share.sessions} {share.sessions === 1 ? "session" : "sessions"}
       {share.priced ? ` · ≈${formatUsd(share.costUsd)} at API rates` : ""}
@@ -90,12 +90,15 @@ export function PlanCard(props: {
       data-has-meter={window !== null || undefined}
       data-testid="plan-card"
     >
-      <div className="flex items-baseline justify-between gap-3">
-        <b className="truncate text-[14px] font-semibold text-strong max-md:text-[16px]" data-testid="plan-label">
-          {meter?.account.plan ?? "Usage"}
-        </b>
-        {window?.resetsAt ? <span className="shrink-0 text-[12.5px] text-muted-foreground max-md:text-[13.5px]">{formatReset(window.resetsAt, now)}</span> : null}
-      </div>
+      {/* The plan's name and when it resets; with no meter the section's label already says Usage. */}
+      {meter ? (
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="truncate text-[14px] text-foreground max-md:text-[16px]" data-testid="plan-label">
+            {meter.label}
+          </span>
+          {window?.resetsAt ? <span className="shrink-0 text-[12.5px] text-muted-foreground max-md:text-[13.5px]">{formatReset(window.resetsAt, now)}</span> : null}
+        </div>
+      ) : null}
       {window ? (
         <>
           <div aria-label={`${formatPercent(window.usedPercent)} ${windowPeriod(window.kind, window.label)}`} className="h-1.5 overflow-hidden rounded-[3px] bg-control" role="img">

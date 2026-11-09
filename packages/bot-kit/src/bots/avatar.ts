@@ -5,30 +5,9 @@
  */
 import { AVATAR_SHAPES, LEGACY_AVATAR_SHAPES, type AvatarShapeId, type BotAvatar } from "../domain/index.ts";
 
-export interface BotColor {
-  readonly id: string;
-  readonly name: string;
-  readonly hex: string;
-}
+import { BOT_COLORS, currentColor, type BotColor } from "./avatarColors.ts";
 
-/**
- * Twelve accents spaced around the hue wheel at a mid lightness, so each reads as a filled shape on
- * a white canvas and on a near-black one. Slate and cocoa are the two quiet ones.
- */
-export const BOT_COLORS: ReadonlyArray<BotColor> = [
-  { id: "iris", name: "Iris", hex: "#8a6cf0" },
-  { id: "tangerine", name: "Tangerine", hex: "#f2763f" },
-  { id: "jade", name: "Jade", hex: "#2fb27a" },
-  { id: "sky", name: "Sky", hex: "#3a9ff0" },
-  { id: "rose", name: "Rose", hex: "#ef5b84" },
-  { id: "marigold", name: "Marigold", hex: "#e8a92a" },
-  { id: "lagoon", name: "Lagoon", hex: "#19b0a8" },
-  { id: "orchid", name: "Orchid", hex: "#c164e0" },
-  { id: "lime", name: "Lime", hex: "#86bf3e" },
-  { id: "cobalt", name: "Cobalt", hex: "#5277f0" },
-  { id: "slate", name: "Slate", hex: "#7d8aa0" },
-  { id: "cocoa", name: "Cocoa", hex: "#b07a55" },
-];
+export { BOT_COLORS, currentColor, type BotColor } from "./avatarColors.ts";
 
 export const SHAPE_NAMES: Readonly<Record<AvatarShapeId, string>> = {
   bubble: "Bubble",
@@ -47,9 +26,10 @@ export const SHAPE_NAMES: Readonly<Record<AvatarShapeId, string>> = {
 
 export { AVATAR_SHAPES };
 
-/** The palette entry for a color (case-insensitive), or undefined for a custom one. */
+/** The palette entry for a color (case-insensitive; a first-palette hex counts), or undefined for a custom one. */
 export function botColor(hex: string): BotColor | undefined {
-  return BOT_COLORS.find((color) => color.hex.toLowerCase() === hex.toLowerCase());
+  const current = currentColor(hex).toLowerCase();
+  return BOT_COLORS.find((color) => color.hex.toLowerCase() === current);
 }
 
 /** FNV-1a over UTF-16 units: stable across runs, engines and the launcher. */
@@ -77,7 +57,7 @@ export function lookFor(seed: string, chosen: { readonly shape?: string | null |
   const hash = lookHash(seed);
   return {
     shape: currentShape(chosen.shape) ?? AVATAR_SHAPES[hash % AVATAR_SHAPES.length]!,
-    color: chosen.color ?? BOT_COLORS[(hash >>> 8) % BOT_COLORS.length]!.hex,
+    color: chosen.color === undefined || chosen.color === null ? BOT_COLORS[(hash >>> 8) % BOT_COLORS.length]!.hex : currentColor(chosen.color),
   };
 }
 

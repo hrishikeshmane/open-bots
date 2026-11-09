@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
- * The chat header (shell design §3): the Bot on the left as the title menu's trigger
- * (`{Name} chats`), the panel toggle on the right (`Toggle details`, pressed while open), no pill and
- * no shield. A side chat reads `Bot › chat`. The menu: Home chat, the five newest side chats with
- * their time, Handoffs › when there are some, New chat, All chats… (Bot settings › Chats), then
- * Memory, Files and Computer.
+ * The chat header (shell design §3, Grok's): a Bot's home chat centres its face and name in a pill
+ * that toggles the Bot panel, with Share at the end and no chats menu beside it (that lives in the
+ * panel's header). A side chat reads `Bot › chat`, its title opening the chats menu: Home chat, the
+ * five newest side chats with their time, Handoffs › when there are some, New chat, All chats… (Bot
+ * settings › Chats), then Memory, Files and Computer, then Export chat (also under Share).
  */
 import type { BotChat } from "@open-bots/bot-kit/bots";
 import { act, createElement } from "react";
@@ -23,7 +23,9 @@ globalThis.ResizeObserver ??= Observer as never;
 const navigate = vi.fn();
 const start = vi.fn(async () => undefined);
 const toggleDetails = vi.fn();
+const setDetailsOpen = vi.fn();
 let detailsOpen = false;
+let mode: "desktop" | "phone" = "desktop";
 // Today at noon, local time: the side chats' times stay "today" whenever the test runs (just after
 // midnight they read "Yesterday" and the row loses its clock time; CI caught it at 00:02 UTC).
 const NOON = new Date();
@@ -45,14 +47,23 @@ vi.mock("@tanstack/react-router", () => ({
     createElement("a", { href: props.to, "data-testid": props["data-testid"], title: props.title, className: props.className }, props.children as never),
   useNavigate: () => navigate,
 }));
-vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", detailsOpen, toggleDetails, selection: { kind: "bot", slug: "sales" } }) }));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode, detailsOpen, toggleDetails, setDetailsOpen, selection: { kind: "bot", slug: "sales" }, pathname: "/bots/sales" }) }));
 vi.mock("../../lib/bots", () => ({ useBotChats: () => chats }));
 vi.mock("../details/useNewChat", () => ({ useNewChat: () => ({ start, busy: false }) }));
-vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
+const toast = vi.fn();
+vi.mock("../../lib/toast", () => ({ toast: (input: unknown) => toast(input) }));
+const saveChatExport = vi.fn(async (..._args: ReadonlyArray<unknown>): Promise<string | null> => null);
+vi.mock("../../lib/chatFind", () => ({ saveChatExport: (...args: ReadonlyArray<unknown>) => saveChatExport(...args) }));
+vi.mock("../../connection/hooks", () => ({ useActiveEnvironment: () => ({ environmentId: "env-1" }) }));
 let computer: boolean | null = true;
 vi.mock("../../connection/launcherComputer", () => ({ useComputerAvailable: () => computer }));
+// Remote access, as the launcher's stream says it (Share's Copy link).
+let remote: { status: "ready"; value: { state: "on" | "off"; urls: { web: string } | null } } | { status: "loading" } = { status: "loading" };
+vi.mock("../../connection/launcherEvents", () => ({ useLauncherTopic: () => remote }));
+vi.mock("../../connection/launcherTopics", () => ({ remoteTopic: {} }));
 
-const { ChatHeader, titleMenuEntries } = await import("./ChatHeader");
+const { ChatHeader, TitleMenu, titleMenuEntries } = await import("./ChatHeader");
+const { MenuTrigger } = await import("@open-bots/bot-ui/components/menu");
 
 let root: Root | null = null;
 let host: HTMLDivElement | null = null;
@@ -89,17 +100,15 @@ describe("titleMenuEntries", () => {
 });
 
 describe("the chat header", () => {
-  it("centres the Bot in a pill that toggles its panel, the chats menu at its side and Share at the end; no bar", async () => {
+  it("centres the Bot in a pill that toggles its panel, Share at the end; no chats menu beside it, no bar", async () => {
     detailsOpen = true;
     await mount({});
     const pill = q("[data-testid=chat-pill-toggle]")!;
     expect(pill.getAttribute("aria-pressed")).toBe("true");
     expect(q("[data-testid=chat-pill-toggle] [data-testid=chat-header-name]")?.textContent).toBe("Sales Outbound");
-    const title = q("[data-testid=chat-title]")!;
-    expect(title.getAttribute("aria-label")).toBe("Sales Outbound chats");
-    expect(title.getAttribute("aria-haspopup")).toBe("menu");
+    expect(q("[data-testid=chat-title]")).toBeNull();
     const share = q("[data-testid=chat-share]")!;
-    expect(title.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(pill.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // While the panel is open, Share is a round icon with its name for screen readers.
     expect(share.getAttribute("aria-label")).toBe("Share");
     expect(q('[aria-label="Toggle details"]')).toBeNull();
@@ -116,7 +125,7 @@ describe("the chat header", () => {
   });
 
   it("opens the title menu: Home chat, five side chats with times, Handoffs, New chat and All chats…", async () => {
-    await mount({});
+    await mount({ sideChat: { title: "Draft for Acme" } });
     act(() => q("[data-testid=chat-title]")!.click());
     await settle();
     const rows = [...document.querySelectorAll<HTMLElement>("[data-testid=title-menu] [data-testid=title-menu-chat]")];
@@ -131,7 +140,7 @@ describe("the chat header", () => {
   });
 
   it("opens Memory, Files and Computer from the title menu, after the chats", async () => {
-    await mount({});
+    await mount({ sideChat: { title: "Draft for Acme" } });
     act(() => q("[data-testid=chat-title]")!.click());
     await settle();
     const all = q("[data-testid=title-menu-all]")!;
@@ -142,11 +151,67 @@ describe("the chat header", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/memory", params: { slug: "sales" } });
   });
 
+  it("exports the whole chat from the title menu and from Share, and says why when it can't", async () => {
+    await mount({ sideChat: { title: "Draft for Acme" } });
+    act(() => q("[data-testid=chat-title]")!.click());
+    await settle();
+    const exportItem = q("[data-testid=title-menu] [data-testid=title-menu-export]")!;
+    expect(exportItem.textContent?.trim()).toBe("Export chat");
+    act(() => exportItem.click());
+    await settle();
+    expect(saveChatExport).toHaveBeenCalledWith("env-1", "t-home", { you: "You", bot: "Sales Outbound" });
+    expect(toast).not.toHaveBeenCalled();
+    act(() => root?.unmount());
+    host?.remove();
+
+    saveChatExport.mockResolvedValueOnce("The server didn't answer.");
+    await mount({});
+    act(() => q("[data-testid=chat-share]")!.click());
+    await settle();
+    act(() => q("[data-testid=chat-share-export-chat]")!.click());
+    await settle();
+    expect(saveChatExport).toHaveBeenCalledTimes(2);
+    expect(toast).toHaveBeenCalledWith({ type: "error", title: "Couldn't export the chat", description: "The server didn't answer." });
+  });
+
+  it("copies a link your other devices open (remote access's address), else says it works on this computer (FLOW-WALK A20)", async () => {
+    const written: Array<string> = [];
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void written.push(text) } });
+    for (const [state, expected] of [[null, { title: "Link copied", description: "Link works on this computer." }], ["on", { title: "Link copied" }]] as const) {
+      remote = state === null ? { status: "loading" } : { status: "ready", value: { state, urls: { web: "https://studio.tailnet.ts.net/" } } };
+      toast.mockClear();
+      await mount({});
+      act(() => q("[data-testid=chat-share]")!.click());
+      await settle();
+      act(() => q("[data-testid=chat-share-link]")!.click());
+      await settle();
+      expect(toast).toHaveBeenCalledWith(expected);
+      act(() => root?.unmount());
+      host?.remove();
+      root = host = null;
+    }
+    expect(written).toEqual([`${window.location.origin}/bots/sales`, "https://studio.tailnet.ts.net/bots/sales"]);
+    remote = { status: "loading" };
+  });
+
+  it("keeps Export chat in Share only: the Bot panel's chats menu has none (FLOW-WALK A20)", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const trigger = createElement(MenuTrigger, { "data-testid": "panel-chats" } as never, "⌄");
+    act(() => root!.render(createElement(TitleMenu, { name: "Sales Outbound", settings: true, slug: "sales", threadId: "t-home", trigger })));
+    await settle();
+    act(() => q("[data-testid=panel-chats]")!.click());
+    await settle();
+    expect(q("[data-testid=title-menu] [data-testid=title-menu-new]")).not.toBeNull();
+    expect(q("[data-testid=title-menu] [data-testid=title-menu-export]")).toBeNull();
+  });
+
   it("lists no Computer where Bots have none on this install (or while that isn't known)", async () => {
     for (const value of [false, null]) {
       computer = value;
-      await mount({});
-      act(() => q("[data-testid=chat-title]")!.click());
+      await mount({ sideChat: { title: "Draft for Acme" } });
+    act(() => q("[data-testid=chat-title]")!.click());
       await settle();
       expect(q("[data-testid=title-menu] [data-testid=title-menu-memory]")).not.toBeNull();
       expect(q("[data-testid=title-menu] [data-testid=title-menu-computer]")).toBeNull();
@@ -157,11 +222,67 @@ describe("the chat header", () => {
     computer = true;
   });
 
+  it("ends the Bot panel's chats menu with the Bot's settings, and has no Export without a chat", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const trigger = createElement(MenuTrigger, { "data-testid": "panel-chats" } as never, "⌄");
+    act(() => root!.render(createElement(TitleMenu, { name: "Sales Outbound", settings: true, slug: "sales", threadId: null, trigger })));
+    await settle();
+    act(() => q("[data-testid=panel-chats]")!.click());
+    await settle();
+    expect(q("[data-testid=title-menu] [data-testid=title-menu-export]")).toBeNull();
+    const settings = q("[data-testid=title-menu] [data-testid=title-menu-settings]")!;
+    expect(settings.textContent?.trim()).toBe("Sales Outbound settings");
+    act(() => settings.click());
+    expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/edit", params: { slug: "sales" } });
+  });
+
   it("has neither menu nor toggle on a raw chat (no Bot, no panel)", async () => {
     await mount({ slug: null });
     expect(q("[data-testid=chat-title]")).toBeNull();
     expect(q("[data-testid=chat-pill-toggle]")).toBeNull();
     expect(q("[data-testid=chat-share]")).toBeNull();
     expect(q('[aria-label="Toggle details"]')).toBeNull();
+  });
+});
+
+describe("the chat header on a phone", () => {
+  beforeEach(() => {
+    mode = "phone";
+    toggleDetails.mockClear();
+    setDetailsOpen.mockClear();
+  });
+  afterEach(() => {
+    mode = "desktop";
+  });
+
+  it("opens the Bot's panel sheet from the pill, as on a computer: no chats sheet from it, no second panel button", async () => {
+    await mount({});
+    const pill = q("[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]")!;
+    expect(pill.getAttribute("aria-haspopup")).toBe("dialog");
+    expect(q("[data-testid=chat-phone-header] [data-testid=chat-header-name]")?.textContent).toBe("Sales Outbound");
+    act(() => pill.click());
+    await settle();
+    expect(toggleDetails).toHaveBeenCalledTimes(1);
+    expect(q("[data-testid=title-menu]")).toBeNull();
+    expect(q("[data-testid=details-toggle]")).toBeNull();
+  });
+
+  it("opens the panel's chats menu as a bottom sheet with Export chat and the Bot's settings; a chat picked there closes the panel sheet too", async () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const trigger = createElement(MenuTrigger, { "data-testid": "panel-chats" } as never, "⌄");
+    act(() => root!.render(createElement(TitleMenu, { name: "Sales Outbound", settings: true, slug: "sales", threadId: "t-home", trigger })));
+    await settle();
+    act(() => q("[data-testid=panel-chats]")!.click());
+    await settle();
+    expect(q("[role=menu]")).toBeNull();
+    expect(q("[data-testid=title-menu] [data-testid=title-menu-export]")).not.toBeNull();
+    expect(q("[data-testid=title-menu] [data-testid=title-menu-settings]")?.textContent?.trim()).toBe("Sales Outbound settings");
+    act(() => q("[data-testid=title-menu] [data-testid=title-menu-chat][data-thread=t1]")!.click());
+    expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/chats/$threadId", params: { slug: "sales", threadId: "t1" } });
+    expect(setDetailsOpen).toHaveBeenCalledWith(false);
   });
 });

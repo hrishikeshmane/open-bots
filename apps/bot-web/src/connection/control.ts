@@ -157,20 +157,20 @@ export function controlFromLink(link: URL): LinkControl | null {
 
 /**
  * The launcher URL and token for a link's control: a ticket is swapped once over the loopback
- * launcher (60 s, one use); a refusal says to open a fresh link (`openCommand`).
+ * launcher (60 s, one use); a refusal says how to print a fresh link (`pairCommand`).
  */
 export async function redeemLinkControl(
   control: LinkControl,
-  openCommand: string,
+  pairCommand: string,
   redeem: typeof redeemPairingTicket = redeemPairingTicket,
 ): Promise<{ readonly ok: true; readonly control: { readonly url: string; readonly token: string } } | { readonly ok: false; readonly error: string }> {
   if (!("ticket" in control)) return { ok: true, control };
   const result = await redeem(control.url, control.ticket);
   if (result.ok) return { ok: true, control: { url: control.url, token: result.token } };
-  const again = `Run ${openCommand} on the computer for a fresh link.`;
-  if (result.code === "ticket_used") return { ok: false, error: `This pairing link was already used (each link works once). ${again}` };
-  if (result.code === "ticket_expired") return { ok: false, error: `This pairing link has expired (it works for one minute). ${again}` };
-  if (result.code === "bad_ticket") return { ok: false, error: `This pairing link isn't valid any more (OpenBots may have restarted since). ${again}` };
+  const again = `Run ${pairCommand} on your computer for a new link.`;
+  if (result.code === "ticket_used") return { ok: false, error: `This link was already used. Each link works once. ${again}` };
+  if (result.code === "ticket_expired") return { ok: false, error: `This link has expired. Links work for one minute. ${again}` };
+  if (result.code === "bad_ticket") return { ok: false, error: `This link doesn't work any more. OpenBots may have restarted. ${again}` };
   return { ok: false, error: `${result.error} ${again}` };
 }
 

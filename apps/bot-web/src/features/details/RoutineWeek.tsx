@@ -68,7 +68,7 @@ export function RoutineWeek(props: {
                           key={`repeat:${repeat.routineId}`}
                           onClick={() => open(repeat.routineId)}
                           // run-copy-ok: a routine's runs that day ("Inbox sweep: Every hour, 24 runs").
-                          title={`${repeat.title}: ${repeat.every}, ${repeat.count} runs${costOf(repeat.routineId) === null ? "" : ` · ${costOf(repeat.routineId)}`}`}
+                          title={`${repeat.title}: ${repeat.every}, ${repeat.count} ${repeat.count === 1 ? "run" : "runs"}${costOf(repeat.routineId) === null ? "" : ` · ${costOf(repeat.routineId)}`}`}
                           type="button"
                         >
                           <span className="truncate text-[11.5px] text-muted-foreground max-md:text-[13px]">

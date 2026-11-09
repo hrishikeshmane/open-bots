@@ -161,7 +161,7 @@ export function useBotChats(slug: string | null, options: { readonly archived?: 
   return useMemo(() => (listed === null ? NONE : { environmentId, ...listed, links, loaded }), [listed, environmentId, links, loaded]);
 }
 
-const noControl = (): { readonly ok: false; readonly error: string } => ({ ok: false, error: "Pair with this server's launcher to change chats (open a fresh pairing link)." });
+const noControl = (): { readonly ok: false; readonly error: string } => ({ ok: false, error: "Connect this browser again to change chats." });
 
 /** What a slug's Bot is, for an action (the directory's last read). */
 const botFor = lastBotRecord;

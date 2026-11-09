@@ -76,6 +76,15 @@ const leave = (from: string) => ({
   eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname !== ${JSON.stringify(from)} || Date.now() - t0 > 25000 ? resolve(location.pathname) : setTimeout(tick, 200)); tick(); })`,
 });
 
+/** The slug, typed only where the delete dialog asks for it (a Bot with apps or a routine on). */
+const typeSlugIfAsked = (slug: string) => ({
+  eval: `(() => { const field = document.querySelector('[data-testid=delete-confirm-input]'); if (!field) return 'no slug asked'; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(slug)}); field.dispatchEvent(new Event('input', { bubbles: true })); return 'slug typed'; })()`,
+});
+/** Waits for the delete's closing toast: the delete runs in the page after the dialog closes. */
+const deleteToast = {
+  eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const text = [...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((node) => node.textContent ?? '').find((text) => /Deleted|Couldn't delete/.test(text)); if (text || Date.now() - t0 > 30000) resolve(text ?? null); else setTimeout(tick, 200); }; tick(); })`,
+};
+
 const VIEWPORTS: ReadonlyArray<readonly [string, number, number]> = [
   ["desktop", 1440, 900],
   ["tablet", 820, 1180],
@@ -132,8 +141,8 @@ for (const dark of [false, true]) {
       { sleep: 900 },
       { screenshot: name("import-preview") },
       { goto: `${web}/bots/${tempSlug}/delete` },
-      { waitFor: "[data-testid=delete-confirm-input]" },
-      { type: ["[data-testid=delete-confirm-input]", tempSlug] },
+      { click: "[data-testid=delete-details-toggle]" },
+      { waitFor: "[data-testid=delete-summary]" },
       { sleep: 900 },
       { screenshot: name("delete-confirm") },
       { goto: `${web}/bots/${tempSlug}/edit` },
@@ -152,7 +161,7 @@ for (const dark of [false, true]) {
   }
 }
 // Delete the temporary Bot through the dialog it was photographed in.
-steps.push({ dark: false }, { viewport: [1440, 900] }, { goto: `${web}/bots/${tempSlug}/delete` }, { waitFor: "[data-testid=delete-confirm-input]" }, { sleep: 800 }, { type: ["[data-testid=delete-confirm-input]", tempSlug] }, { click: "[data-testid=confirm-delete]" }, leave(`/bots/${tempSlug}/delete`));
+steps.push({ dark: false }, { viewport: [1440, 900] }, { goto: `${web}/bots/${tempSlug}/delete` }, { waitFor: "[data-testid=confirm-delete]" }, { sleep: 800 }, typeSlugIfAsked(tempSlug), { click: "[data-testid=confirm-delete]" }, leave(`/bots/${tempSlug}/delete`), deleteToast);
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-screens-"));
 const file = path.join(scratch, "steps.json");

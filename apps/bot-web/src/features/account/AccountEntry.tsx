@@ -1,16 +1,12 @@
-import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
 import { recommendedCards } from "@open-bots/bot-kit/connectors";
 import { Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
-import type { SidebarSection, ToolbarItemProps } from "../../app/registry/types";
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
-import { SheetDone } from "../../app/shell/Toolbar";
 import { useIsPhoneCredential } from "../../connection/control";
 import { ownerDisplayName, useOwnerName } from "../../lib/owner";
 import { useActiveServer } from "../connection/health";
@@ -21,7 +17,7 @@ import { ForgetServerDialog } from "../connection/ServerList";
 import { useAppCards } from "../connectors/appsModel";
 import { AppMark } from "../connectors/parts";
 import { AccountMenuPopup } from "./AccountMenu";
-import { AccountPanel, HostAvatar, openConnectAppsFor, useConnectApps } from "./AccountPanel";
+import { HostAvatar, openConnectAppsFor, useConnectApps } from "./parts";
 
 
 /**
@@ -40,11 +36,12 @@ export function AccountFooterRow() {
   const [forget, setForget] = useState(false);
   const registry = useRegistry();
   const apps = useConnectApps();
+  const connected = useKnownConnected(apps.connected);
   const phoneCredential = useIsPhoneCredential();
   const rail = useShell().sidebarForm === "rail";
   if (environment === null && rail) {
     return (
-      <Link aria-label="Not connected: pair a server" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
+      <Link aria-label="Not connected: connect a server" className="grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring" data-testid="account-connect" title="Not connected" to="/connect">
         <HostAvatar size="row" />
         <span aria-hidden="true" className="sr-only" data-state={health.state} data-testid="connection-status">
           {health.label}
@@ -64,7 +61,7 @@ export function AccountFooterRow() {
           <HostAvatar size="row" />
           <span className="min-w-0 flex-1">
             <b className="block truncate text-[13px] font-medium text-strong">Not connected</b>
-            <span className="block truncate text-[12px] text-strong underline decoration-border underline-offset-2">Pair a server</span>
+            <span className="block truncate text-[12px] text-strong underline decoration-border underline-offset-2">Connect a server</span>
           </span>
           {/* The visible line already says it; this one stays for QA (data-state). */}
           <span aria-hidden="true" className="sr-only" data-state={health.state} data-testid="connection-status">
@@ -91,7 +88,7 @@ export function AccountFooterRow() {
     <ForgetServerDialog
       active
       environment={environment}
-      onError={(error) => toast({ type: "error", title: `Couldn't forget this server: ${error}` })}
+      onError={(error) => toast({ type: "error", title: `Couldn't disconnect: ${error}` })}
       onOpenChange={setForget}
       open={forget}
     />
@@ -121,7 +118,7 @@ export function AccountFooterRow() {
     );
   }
   // The pill until something is connected (Grok's first-run footer); a phone's token can't connect apps.
-  const pill = !phoneCredential && apps.connected === 0;
+  const pill = !phoneCredential && connected === 0;
   return (
     <div className="grid min-w-0 gap-1">
       {appsLine !== null ? (
@@ -137,20 +134,21 @@ export function AccountFooterRow() {
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
         </button>
       ) : null}
-      <div className="flex min-h-11 min-w-0 items-center gap-2" data-state={pill ? "connect-apps" : "apps"} data-testid="account-row">
+      {/* Grok's footer: 36px controls 16px in from the sidebar's edges, the avatar 10px from the pill. */}
+      <div className="flex min-h-9 min-w-0 items-center gap-2.5 px-1" data-state={pill ? "connect-apps" : "apps"} data-testid="account-row">
         <Menu onOpenChange={setOpen} open={open}>
           <MenuTrigger
             aria-label={`Account: ${name}`}
             className={cn(
               "press flex min-w-0 items-center gap-2.5 rounded-full text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover",
-              pill ? "shrink-0" : "flex-1 py-1 ps-0.5 pe-2",
+              pill ? "shrink-0" : "flex-1 pe-2",
             )}
             data-testid="account-button"
             title={environment.label}
           >
-            <HostAvatar className="size-9! border-0! bg-surface! text-[12.5px]!" dot="problems" size="row" />
+            <HostAvatar className="size-9! border-0! bg-surface! text-[14px]! font-normal!" dot="problems" size="row" />
             {pill ? null : (
-              <span className="enter-fade min-w-0 flex-1 truncate text-[15px] text-strong" data-testid="account-row-name" dir="auto">
+              <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-strong" data-testid="account-row-name" dir="auto">
                 {name}
               </span>
             )}
@@ -188,10 +186,36 @@ export function AccountFooterRow() {
   );
 }
 
+const CONNECTED_KEY = "openbots:apps-connected";
+
+/**
+ * How many apps are connected: the live count, else the last one this browser saw, so the footer
+ * renders its pill or your name once at load (and on ⌘B) instead of swapping when the catalog lands.
+ */
+function useKnownConnected(live: number | null): number | null {
+  const [cached] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(CONNECTED_KEY);
+      return raw === null ? null : Number(raw);
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (live === null) return;
+    try {
+      window.localStorage.setItem(CONNECTED_KEY, String(live));
+    } catch {
+      // Storage off: the footer still follows the live count.
+    }
+  }, [live]);
+  return live ?? cached;
+}
+
 /** A 2×2 grid with a plus in its last cell (Grok's apps glyph), drawn so the plus reads at 16px. */
 function AppsGlyph() {
   return (
-    <svg aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
+    <svg aria-hidden="true" className="size-[18px]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
       <rect height="7" rx="1.5" width="7" x="3" y="3" />
       <rect height="7" rx="1.5" width="7" x="14" y="3" />
       <rect height="7" rx="1.5" width="7" x="3" y="14" />
@@ -207,75 +231,18 @@ function ConnectAppsPill(props: { readonly onOpen: () => void }) {
   const shown = recommendedCards(cards ?? [], { limit: 3 });
   return (
     <button
-      className="press enter-fade flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-surface ps-4 pe-3 text-start text-[15px] text-strong outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring"
+      // Grok's pill: the words and the icons as one centred group.
+      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-surface px-4 text-[14px] font-medium text-strong outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring"
       data-testid="connect-apps"
       onClick={props.onOpen}
       type="button"
     >
-      <span className="min-w-0 flex-1 truncate">Connect apps</span>
-      <span aria-hidden="true" className="flex shrink-0 -space-x-1.5" data-testid="connect-apps-icons">
+      <span className="min-w-0 truncate">Connect apps</span>
+      <span aria-hidden="true" className="flex shrink-0 -space-x-1" data-testid="connect-apps-icons">
         {shown.map((card) => (
-          <AppMark className="rounded-full shadow-[0_0_0_2px_var(--surface)]" icons={card.icons} key={card.key} size={20} slug={card.app?.slug ?? card.tile} />
+          <AppMark className="rounded-[4px] shadow-[0_0_0_1.5px_var(--surface)]" icons={card.icons} key={card.key} size={16} slug={card.app?.slug ?? card.tile} />
         ))}
       </span>
     </button>
-  );
-}
-
-/** Other features' account-menu rows (Hidden Bots…); a tap on one closes the menu. */
-function AccountMenuRows(props: { readonly sections: ReadonlyArray<SidebarSection>; readonly onNavigate: () => void }) {
-  if (props.sections.length === 0) return null;
-  return (
-    <div className="grid gap-0.5" onClick={props.onNavigate}>
-      {props.sections.map((section) => (
-        <section.component key={section.id} />
-      ))}
-    </div>
-  );
-}
-
-/**
- * Phone home bar, left: the account avatar opening the account sheet (mockup `.acct-sheet`). It
- * replaces the shell's default account button; the sheet lists the other features' account rows
- * (Hidden Bots…) as the desktop menu does. Desktop and tablet use the owner row instead.
- */
-export function AccountSheetButton({ mode }: ToolbarItemProps) {
-  const [open, setOpen] = useState(false);
-  const registry = useRegistry();
-  if (mode !== "phone") return null;
-  const others = registry?.sidebar.account ?? [];
-  return (
-    <>
-      {/* A 36px avatar in a 44px target (shell design §8). */}
-      <button aria-label="Account" className="press grid size-11 shrink-0 place-items-center rounded-full" data-testid="account-sheet-button" onClick={() => setOpen(true)} type="button">
-        <HostAvatar className="size-9! text-[12.5px]!" size="bar" />
-      </button>
-      <Drawer onOpenChange={setOpen} open={open} swipeDirection="down">
-        <DrawerPopup className="max-h-[92dvh] pb-[calc(env(safe-area-inset-bottom)+12px)]" data-testid="account-sheet" side="bottom">
-          <DrawerHandle />
-          <DrawerTitle className="sr-only">Account</DrawerTitle>
-          <SheetDone className="absolute end-3.5 top-3.5 z-10" mode={mode} onDone={() => setOpen(false)} />
-          <DrawerContent className="px-5 pt-6 pb-3">
-            <AccountPanel
-              className="[&_[data-slot=account-identity]]:pe-14"
-              extraRows={<AccountMenuRows onNavigate={() => setOpen(false)} sections={others} />}
-              onNavigate={() => setOpen(false)}
-            />
-          </DrawerContent>
-        </DrawerPopup>
-      </Drawer>
-    </>
-  );
-}
-
-/** /account: the same panel as a page (palette, deep links). */
-export function AccountPage() {
-  return (
-    <>
-      <PageHeader noDetailsToggle subtitle="Server, providers, appearance" title="Account" />
-      <PageBody narrow>
-        <AccountPanel className="max-w-md" />
-      </PageBody>
-    </>
   );
 }

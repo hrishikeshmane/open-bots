@@ -64,9 +64,25 @@ describe("first-run bubbles", () => {
     const answered = render(bubble(named.firstRun, "ask-name"));
     expect(answered.querySelector("[data-testid=first-run-answer]")?.textContent).toBe("Ada");
     expect(answered.querySelector("[data-testid=first-run-field]")).toBeNull();
-    // The Bot's name starts as OpenBot.
+    // The Bot's name is offered as OpenBot: one tap keeps it, or a field takes something else.
     act(() => root!.unmount());
-    expect(render(bubble(named.firstRun, "ask-bot-name")).querySelector<HTMLInputElement>("[data-testid=first-run-field]")?.value).toBe("OpenBot");
+    const kept: Array<[string, string]> = [];
+    const askBot = render(bubble(named.firstRun, "ask-bot-name"), { answer: async (id, text) => (kept.push([id, text]), null) });
+    expect(askBot.querySelector("[data-testid=first-run-suggestion]")?.textContent).toContain("OpenBot");
+    expect(askBot.querySelector<HTMLInputElement>("[data-testid=first-run-field]")?.value).toBe("");
+    await act(async () => askBot.querySelector<HTMLButtonElement>("[data-testid=first-run-suggestion]")!.click());
+    expect(kept).toEqual([["ask-bot-name", "OpenBot"]]);
+  });
+
+  it("keep the offered name on Enter in an empty field", async () => {
+    const named = answerOwnerName(FIRST_RUN_START, "Ada");
+    if (!named.ok) throw new Error(named.error);
+    const kept: Array<[string, string]> = [];
+    const view = render(bubble(named.firstRun, "ask-bot-name"), { answer: async (id, text) => (kept.push([id, text]), null) });
+    await act(async () => {
+      view.querySelector("[data-testid=first-run-field]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(kept).toEqual([["ask-bot-name", "OpenBot"]]);
   });
 
   it("show an error the save returns", async () => {

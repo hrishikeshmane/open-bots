@@ -73,14 +73,14 @@ describe("saveRoutine", () => {
   it("deletes a new row when the launcher doesn't keep its record (a once reminder must never repeat)", async () => {
     control.put = { ok: false, error: "the launcher is restarting" };
     const result = await saveRoutine(input);
-    expect(result).toEqual({ ok: false, error: "Not created: the launcher didn't keep its time (the launcher is restarting)." });
+    expect(result).toEqual({ ok: false, error: "Not created: your computer didn't keep its time (the launcher is restarting)." });
     expect(calls.map(([kind]) => kind)).toEqual(["upsert", "put", "remove"]);
   });
 
   it("leaves an edited routine paused when its record can't be saved, and says so", async () => {
     control.put = { ok: false, error: "disk full" };
     const result = await saveRoutine({ ...input, id: "scheduled-task:1" });
-    expect(result).toEqual({ ok: false, error: "Saved paused: the launcher didn't keep its time (disk full). Save again to resume it." });
+    expect(result).toEqual({ ok: false, error: "Saved paused: your computer didn't keep its time (disk full). Save again to resume it." });
     expect(calls.map(([kind]) => kind)).toEqual(["upsert", "put"]);
   });
 

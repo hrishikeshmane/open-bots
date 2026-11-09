@@ -129,7 +129,7 @@ function GrantEditorBody(props: DialogProps) {
         </DialogHeader>
         <div className="grid gap-3 px-6 pb-2" data-testid="app-grant-editor">
           {draft !== null ? (
-            <div className="overflow-hidden rounded-xl border border-border-soft bg-surface">
+            <div className="overflow-hidden rounded-xl surface-edge bg-surface">
               <GrantCard
                 app={app}
                 busy={busy}

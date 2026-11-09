@@ -46,7 +46,7 @@ export function RowMenuItems(props: { readonly row: RosterRow; readonly sections
       {phone ? null : (
         <MenuItem data-testid="row-action-primary" onClick={() => void setPrimaryBot(row, !row.primary)}>
           {row.primary ? <StarOffIcon /> : <StarIcon />}
-          {row.primary ? "Remove primary" : "Make primary"}
+          {row.primary ? "Remove as primary" : "Make primary"}
         </MenuItem>
       )}
       {row.unread && row.status !== "needs-you" ? (
@@ -101,7 +101,7 @@ export function RowMenuItems(props: { readonly row: RosterRow; readonly sections
         <>
           <MenuItem data-testid="row-action-edit" onClick={() => void navigate({ to: `${botPath(row.slug)}/edit` })}>
             <SquarePenIcon />
-            Edit…
+            Rename and edit…
           </MenuItem>
           <MenuItem onClick={() => void navigate({ to: `${botPath(row.slug)}/duplicate` })}>
             <CopyIcon />

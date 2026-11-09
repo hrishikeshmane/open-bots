@@ -8,6 +8,8 @@ import {
   moveSection,
   normalizeSectionName,
   PHONE_PIN_LIMIT,
+  phoneOrder,
+  phoneSections,
   railRows,
   showsSectionHeadings,
   stepRoster,
@@ -95,7 +97,7 @@ describe("attention for the roster", () => {
   it("names a readiness blocker instead of T3's start error while it stands, on the bots instance only (QA-045)", () => {
     const auth = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
     const failed = thread({ status: "failed", lastError: auth, model: { instanceId: "claude-bots" }, latestRunCompletedAt: "2026-10-14T19:00:00.000Z" });
-    const blocker = { checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.", action: "sandbox" as const, since: "2026-10-14T18:50:00.000Z" };
+    const blocker = { checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Sandbox and tools.", action: "sandbox" as const, since: "2026-10-14T18:50:00.000Z" };
     expect(statusLine(failed, deriveAttention(failed), { blocker, botsInstanceId: "claude-bots" })).toBe(blocker.message);
     // An older failure, or one that isn't login-shaped, keeps its own line (R3-013).
     const older = { ...failed, latestRunCompletedAt: "2026-10-07T10:00:00.000Z" };
@@ -267,14 +269,13 @@ describe("status line and word", () => {
     // Nothing happened yet: when the thread was made, else its row time.
     expect(activityAt(thread({ createdAt: at("08:00"), updatedAt: at("09:30") }))).toBe(Date.parse(at("08:00")));
 
-    // The recency list (phone) and the sections (desktop) keep the order the activity gave.
+    // The sections keep the order the activity gave.
     const view = buildRosterView([
       bot("research", { thread: reaped }),
       bot("travel", { thread: thread({ updatedAt: at("17:00"), latestRunCompletedAt: at("17:00") }) }),
     ]);
-    expect(view.recent.map((row) => row.slug)).toEqual(["travel", "research"]);
     expect(view.order.map((row) => row.slug)).toEqual(["travel", "research"]);
-    expect(view.recent[1]!.activityAt).toBe(Date.parse(at("16:43")));
+    expect(view.order[1]!.activityAt).toBe(Date.parse(at("16:43")));
   });
 
   it("marks read up to the shell row's own newest time, never the client clock", () => {
@@ -346,7 +347,6 @@ describe("buildRosterView", () => {
       bot("fresh", { thread: thread({ updatedAt: at("12:00") }) }),
       bot("busy", { thread: thread({ updatedAt: at("06:00"), status: "running" }) }),
     ]);
-    expect(view.recent.map((row) => row.slug)).toEqual(["busy", "fresh"]);
     expect(view.sections[0]?.rows.map((row) => row.slug)).toEqual(["busy", "fresh"]);
   });
 
@@ -355,10 +355,24 @@ describe("buildRosterView", () => {
     expect(view.pinned.map((row) => row.slug)).toEqual(["max", "amy", "zed"]);
   });
 
-  it("gives phones the pins plus a recency list that never repeats a pin", () => {
-    const view = buildRosterView(roster, options);
-    expect(view.pinned.map((row) => row.slug)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager"]);
-    expect(view.recent.map((row) => row.slug)).toEqual(["talent-scout", "latency-watch", "travel-planner", "apartment-hunter", "scratch"]);
+  it("gives phones the desktop's sections in its order under the pin grid, never repeating a pin", () => {
+    const view = buildRosterView(roster, { ...options, phonePinLimit: PHONE_PIN_LIMIT });
+    expect(view.pinnedShown.map((row) => row.slug)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager"]);
+    // Daily holds only pins: the grid shows them, so the list has no Daily.
+    expect(phoneSections(view).map((section) => [section.title, section.rows.map((row) => row.slug)])).toEqual([
+      ["Projects", ["talent-scout", "latency-watch"]],
+      ["Personal", ["travel-planner", "apartment-hunter"]],
+      ["Bots", ["scratch"]],
+    ]);
+    // The keys walk the phone home top to bottom: the grid, then the list.
+    expect(phoneOrder(view).map((row) => row.slug)).toEqual(["chief-of-staff", "inbox-triage", "expense-manager", "talent-scout", "latency-watch", "travel-planner", "apartment-hunter", "scratch"]);
+  });
+
+  it("keeps a lone pin a row in its section on the phone, where the desktop shows it", () => {
+    const view = buildRosterView([bot("a", { section: "S", thread: thread({ updatedAt: at("12:00") }) }), bot("b", { section: "S", pinned: true }), bot("c")], { phonePinLimit: PHONE_PIN_LIMIT });
+    expect(phoneSections(view)).toBe(view.sections);
+    expect(phoneOrder(view)).toBe(view.order);
+    expect(view.order.map((row) => row.slug)).toEqual(["b", "a", "c"]);
   });
 
   it("derives each row's state, words, line and actions", () => {
@@ -461,9 +475,9 @@ describe("the phone pin grid (Fable's pins decision)", () => {
     expect(slugs(view.pinnedShown)).toEqual(["p1", "p2", "p3", "p4", "p5"]);
     expect(view.pinnedMore).toMatchObject({ count: 6, status: null });
     expect(slugs(view.pinnedMore!.rows)).toEqual(["p6", "p7", "p8", "p9", "p10", "p11"]);
-    // ⌘1…9 index every pin; pins past the grid are not repeated in the recency list.
+    // ⌘1…9 index every pin; pins past the grid are not repeated in the phone's list.
     expect(view.pinned).toHaveLength(11);
-    expect(slugs(view.recent)).toEqual(["loose"]);
+    expect(phoneSections(view).flatMap((section) => slugs(section.rows))).toEqual(["loose"]);
     // No cap without the option (desktop, commands).
     expect(buildRosterView(pins(11), { pinOrder }).pinnedMore).toBeNull();
   });

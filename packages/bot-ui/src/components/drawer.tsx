@@ -77,7 +77,9 @@ function DrawerPopup({
         data-slot="drawer-backdrop"
       />
       <DrawerPrimitive.Viewport
-        className={cn("fixed inset-0 z-(--z-sheet) flex", side === "bottom" ? "flex-col justify-end" : "justify-end")}
+        // Phones: as tall as the visible viewport (bot-web PhoneViewport's --app-height while an iOS
+        // keyboard is up), so a field in a bottom sheet sits above the keyboard, not behind it.
+        className={cn("fixed inset-0 z-(--z-sheet) flex max-md:bottom-auto max-md:h-[var(--app-height,100dvh)]", side === "bottom" ? "flex-col justify-end" : "justify-end")}
         data-slot="drawer-viewport"
       >
         <DrawerPrimitive.Popup

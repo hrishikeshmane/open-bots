@@ -154,9 +154,6 @@ try {
 } catch (error) {
   die(error.code === "EADDRINUSE" ? `port ${controlPort} is in use; pick another with --port` : error.message);
 }
-// A pair command's ticket request reuses the socket of its health check after its slower steps
-// (Node's 5 s idle limit then resets it: "fetch failed", ECONNRESET): keep idle sockets longer.
-server.keepAliveTimeout = 65_000;
 if (limits) {
   try {
     limits.start();

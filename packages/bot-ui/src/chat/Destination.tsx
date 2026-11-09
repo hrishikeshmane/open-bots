@@ -7,12 +7,22 @@
  */
 import type { DestinationView } from "@open-bots/bot-kit/chat";
 import { CheckIcon, EyeIcon, TriangleAlertIcon } from "lucide-react";
-import { Fragment } from "react";
+import { Fragment, useSyncExternalStore } from "react";
 
 import { cn } from "../lib/utils";
 
 /** Addressed people shown before "+N more" (the full list is in View full request). */
 const SHOWN_ITEMS = 6;
+
+const FINE_POINTER = "(hover: hover) and (pointer: fine)";
+const finePointerQuery = () => (typeof window === "undefined" || !window.matchMedia ? null : window.matchMedia(FINE_POINTER));
+const subscribeFinePointer = (listener: () => void) => {
+  const query = finePointerQuery();
+  query?.addEventListener?.("change", listener);
+  return () => query?.removeEventListener?.("change", listener);
+};
+/** A mouse or trackpad: the confirm says Click; a finger's says Tap (FLOW-WALK A9). */
+const useFinePointer = () => useSyncExternalStore(subscribeFinePointer, () => finePointerQuery()?.matches === true, () => false);
 
 function Badge(props: { readonly children: string; readonly testId: string }) {
   return (
@@ -47,6 +57,7 @@ export function DraftDestinationPanel(props: {
   readonly disabled?: boolean | undefined;
 }) {
   const { view } = props;
+  const fine = useFinePointer();
   const reviewButton = (
     <button
       aria-pressed={props.reviewed}
@@ -166,7 +177,7 @@ export function DraftDestinationPanel(props: {
             {props.confirmed ? <CheckIcon className="size-3" strokeWidth={3} /> : null}
           </span>
           <span className="min-w-0 truncate" dir="auto">
-            {props.confirmed ? `Confirmed: ${view.summary}` : `Tap to confirm: ${view.summary}`}
+            {props.confirmed ? `Confirmed: ${view.summary}` : `${fine ? "Click" : "Tap"} to confirm: ${view.summary}`}
           </span>
         </button>
       ) : null}

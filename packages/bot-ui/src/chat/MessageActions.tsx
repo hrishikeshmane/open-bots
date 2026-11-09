@@ -1,15 +1,17 @@
 /**
- * Message actions (research 18 item 10): the hover toolbar beside a message (its time, react,
- * quote, copy, copy link, read aloud on a reply, and for your own messages send again and edit), your reaction under it, the quote
- * card in a bubble and above the composer. Props only; bot-web keeps the reactions and the quote.
+ * Message actions (research 18 item 10): the hover tray beside a message (Grok's: react, reply and
+ * "⋯"; inside "⋯" its time, copy, copy link, read aloud on a reply, and for your own messages send
+ * again and edit), your reaction under it, the quote card in a bubble and above the composer.
+ * Props only; bot-web keeps the reactions and the quote.
  *
- * Motion: the toolbar fades in on a mouse's hover only (--duration-color, the hover tier: it
- * appears dozens of times a session) and shows at once on focus or a touch; a reaction pops in
- * (enter-pop, the rare "it worked"); nothing animates on the keyboard.
+ * Motion: the tray shows at once, on a mouse's hover (hover-capable pointers only), on focus or
+ * a touch: it appears dozens of times a session (T3 #25251, Grok's hover reveal). A reaction pops
+ * in (chip-pop, Grok's small overshoot); nothing animates on the keyboard.
  */
-import { CheckIcon, CopyIcon, LinkIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { CheckIcon, CopyIcon, EllipsisIcon, LinkIcon, PencilIcon, ReplyIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { cn } from "../lib/utils";
 
 export interface MessageTime {
@@ -18,6 +20,9 @@ export interface MessageTime {
   /** "Friday, October 16 at 2:14 PM" (the tooltip and the screen reader's). */
   readonly long: string;
 }
+
+/** A tray button: out of the tab order (the arrow keys reach it from its message, `rove`). */
+const TOOL = "press grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground focus-visible:outline-2 data-popup-open:bg-row-hover data-popup-open:text-foreground [&_svg]:size-[15px]";
 
 function ToolButton(props: {
   readonly label: string;
@@ -31,13 +36,11 @@ function ToolButton(props: {
     <button
       aria-label={props.label}
       aria-pressed={props.pressed}
-      className={cn(
-        "press grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-row-hover hover:text-foreground focus-visible:outline-2 [&_svg]:size-[15px]",
-        props.pressed && "bg-row-hover text-foreground",
-      )}
+      className={cn(TOOL, props.pressed && "bg-row-hover text-foreground")}
       data-testid={props.testId}
       onClick={props.onClick}
       ref={props.buttonRef}
+      tabIndex={-1}
       title={props.label}
       type="button"
     >
@@ -68,6 +71,8 @@ export function ReactionRow(props: {
           data-testid="reaction-pick"
           key={emoji}
           onClick={() => props.onPick(emoji)}
+          // In the tray: the arrow keys move along it, as along its buttons.
+          tabIndex={large ? undefined : -1}
           type="button"
         >
           {emoji}
@@ -78,8 +83,25 @@ export function ReactionRow(props: {
 }
 
 /**
- * The toolbar beside a message: visible while the message is hovered or holds focus (its row is
- * a `group/message`), always in the layout so nothing moves when it shows.
+ * ← and → along the tray's buttons (Home and End to its ends), from one of them; ← past the first
+ * and Esc go back to the message (`[data-message-row]`, bot-web's message rows).
+ */
+function rove(event: KeyboardEvent<HTMLDivElement>, bar: HTMLDivElement | null): void {
+  if (bar === null || event.altKey || event.metaKey || event.ctrlKey) return;
+  const buttons = [...bar.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+  const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  if (at < 0) return;
+  const next = event.key === "ArrowRight" ? at + 1 : event.key === "ArrowLeft" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 : event.key === "Escape" ? -1 : null;
+  if (next === null) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (next < 0) bar.closest("[data-row-key]")?.querySelector<HTMLElement>("[data-message-row]")?.focus();
+  else buttons[Math.min(next, buttons.length - 1)]!.focus();
+}
+
+/**
+ * The tray beside a message: visible while the message is hovered or holds focus (its row is a
+ * `group/message`), or while its picker or "⋯" is open; it shows and hides at once.
  */
 export function MessageToolbar(props: {
   readonly time: MessageTime | null;
@@ -87,7 +109,7 @@ export function MessageToolbar(props: {
   readonly reaction: string | null;
   readonly onReact: (emoji: string) => void;
   readonly onQuote: () => void;
-  /** "Quote in reply" (a room says "Reply": it wakes the Bot it quotes). */
+  /** The reply action's words ("Reply", Grok's, by default). */
   readonly quoteLabel?: string | undefined;
   readonly onCopy: () => Promise<boolean> | boolean;
   /** Copy a link to this message (its chat opens scrolled to it). */
@@ -96,11 +118,12 @@ export function MessageToolbar(props: {
   readonly onEdit?: (() => void) | undefined;
   /** Read aloud (a reply, where the browser can speak); a second tap stops it. */
   readonly onReadAloud?: (() => void) | undefined;
-  /** It is being read now: the button says "Stop reading" and is pressed. */
+  /** It is being read now: the item says "Stop reading", and the tray stays. */
   readonly readingAloud?: boolean | undefined;
   readonly className?: string | undefined;
 }) {
   const [picking, setPicking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -123,15 +146,22 @@ export function MessageToolbar(props: {
     returnFocus.current = bar.current?.contains(document.activeElement) === true;
     setPicking(false);
   };
+  const copy = () => {
+    void Promise.resolve(props.onCopy()).then((ok) => {
+      if (!ok) return;
+      setCopied(true);
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 1200);
+    });
+  };
   return (
     <div
       aria-label="Message actions"
       className={cn(
-        // Kept in place by the layout. The fade is the hover's alone (a fine pointer): focus shows it at once, and leaving hides it at once.
-        "pointer-events-none flex items-center gap-0.5 rounded-lg border border-border-soft bg-popover p-0.5 opacity-0 shadow-float",
+        // Bare icons on the canvas (Grok), kept in place by the layout; it shows and hides at once.
+        "pointer-events-none flex items-center gap-0.5 opacity-0",
         "group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100",
-        "pointer-fine:group-hover/message:transition-opacity pointer-fine:group-hover/message:duration-(--duration-color) pointer-fine:group-hover/message:ease-out",
-        (picking || props.readingAloud) && "pointer-events-auto opacity-100",
+        (picking || menuOpen || props.readingAloud) && "pointer-events-auto opacity-100",
         props.className,
       )}
       data-testid="message-toolbar"
@@ -139,16 +169,13 @@ export function MessageToolbar(props: {
         if (event.key === "Escape" && picking) {
           event.stopPropagation();
           closePicker();
+          return;
         }
+        rove(event, bar.current);
       }}
       ref={bar}
       role="toolbar"
     >
-      {props.time ? (
-        <time className="px-1.5 text-[11.5px] whitespace-nowrap text-faint tabular-nums" data-testid="message-time" title={props.time.long}>
-          {props.time.short}
-        </time>
-      ) : null}
       {picking ? (
         <>
           <ReactionRow
@@ -168,43 +195,50 @@ export function MessageToolbar(props: {
           <ToolButton buttonRef={reactButton} label="React" onClick={() => setPicking(true)} testId="message-react">
             <SmilePlusIcon />
           </ToolButton>
-          <ToolButton label={props.quoteLabel ?? "Quote in reply"} onClick={props.onQuote} testId="message-quote">
-            <QuoteIcon />
+          <ToolButton label={props.quoteLabel ?? "Reply"} onClick={props.onQuote} testId="message-quote">
+            <ReplyIcon />
           </ToolButton>
-          <ToolButton
-            label={copied ? "Copied" : "Copy"}
-            onClick={() => {
-              void Promise.resolve(props.onCopy()).then((ok) => {
-                if (!ok) return;
-                setCopied(true);
-                if (timer.current) clearTimeout(timer.current);
-                timer.current = setTimeout(() => setCopied(false), 1200);
-              });
-            }}
-            testId="message-copy"
-          >
-            {copied ? <CheckIcon /> : <CopyIcon />}
-          </ToolButton>
-          {props.onCopyLink ? (
-            <ToolButton label="Copy link" onClick={props.onCopyLink} testId="message-copy-link">
-              <LinkIcon />
-            </ToolButton>
-          ) : null}
-          {props.onReadAloud ? (
-            <ToolButton label={props.readingAloud ? "Stop reading" : "Read aloud"} onClick={props.onReadAloud} pressed={props.readingAloud === true} testId="message-read-aloud">
-              {props.readingAloud ? <SquareIcon /> : <Volume2Icon />}
-            </ToolButton>
-          ) : null}
-          {props.onSendAgain ? (
-            <ToolButton label="Send again" onClick={props.onSendAgain} testId="message-send-again">
-              <RotateCcwIcon />
-            </ToolButton>
-          ) : null}
-          {props.onEdit ? (
-            <ToolButton label="Edit as a new message" onClick={props.onEdit} testId="message-edit">
-              <PencilIcon />
-            </ToolButton>
-          ) : null}
+          <Menu onOpenChange={setMenuOpen}>
+            <MenuTrigger
+              render={
+                <button aria-label="More actions" className={TOOL} data-testid="message-more" tabIndex={-1} title="More actions" type="button">
+                  {copied ? <CheckIcon /> : <EllipsisIcon />}
+                </button>
+              }
+            />
+            <MenuPopup align="end" data-testid="message-menu" side="top">
+              {props.time ? (
+                <MenuGroup>
+                  <MenuGroupLabel className="font-normal tabular-nums" data-testid="message-time">
+                    {props.time.long}
+                  </MenuGroupLabel>
+                </MenuGroup>
+              ) : null}
+              <MenuItem data-testid="message-copy" onClick={copy}>
+                <CopyIcon /> Copy
+              </MenuItem>
+              {props.onCopyLink ? (
+                <MenuItem data-testid="message-copy-link" onClick={props.onCopyLink}>
+                  <LinkIcon /> Copy link
+                </MenuItem>
+              ) : null}
+              {props.onReadAloud ? (
+                <MenuItem data-testid="message-read-aloud" onClick={props.onReadAloud}>
+                  {props.readingAloud ? <SquareIcon /> : <Volume2Icon />} {props.readingAloud ? "Stop reading" : "Read aloud"}
+                </MenuItem>
+              ) : null}
+              {props.onSendAgain ? (
+                <MenuItem data-testid="message-send-again" onClick={props.onSendAgain}>
+                  <RotateCcwIcon /> Send again
+                </MenuItem>
+              ) : null}
+              {props.onEdit ? (
+                <MenuItem data-testid="message-edit" onClick={props.onEdit}>
+                  <PencilIcon /> Edit as a new message
+                </MenuItem>
+              ) : null}
+            </MenuPopup>
+          </Menu>
         </>
       )}
     </div>
@@ -222,7 +256,7 @@ export function ReactionPill(props: { readonly emoji: string; readonly onRemove:
     <button
       aria-label={`Your reaction ${props.emoji}. Remove it`}
       className={cn(
-        props.animate && "enter-pop",
+        props.animate && "chip-pop",
         "absolute -bottom-4 z-[1] inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-[13px] leading-none ring-2 ring-canvas select-none hover:bg-row-hover",
         "before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-['']",
         props.align === "end" ? "end-2.5" : "start-2.5",

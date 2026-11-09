@@ -76,7 +76,8 @@ export function BotRow(props: {
     <div className={cn("min-w-0", props.className)} data-testid={props.testId}>
       {props.named ? (
         <div
-          className="mb-1 truncate ps-4 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot"
+          // 4px in from the bubble's edge, as Grok's (roomsfix: ps-4 put it right of the reply text).
+          className="mb-1 truncate ps-1 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot"
           data-testid="bot-row-name"
           dir="auto"
           style={props.bot.color ? ({ "--bot": props.bot.color } as CSSProperties) : undefined}
@@ -93,9 +94,11 @@ export function BotRow(props: {
 /** A reply taller than this folds to COLLAPSED_PX with Show more (research 18 item 10). */
 const COLLAPSE_AT_PX = 720;
 const COLLAPSED_PX = 440;
+/** Whether a reply's text was tall enough to fold, the last time it was measured. */
+const foldedReplies = new Map<string, boolean>();
 
 /** A reply's type in its bubble (Grok: 15px on a tighter 1.38 leading; phones keep 16px). */
-const REPLY_TYPE = "text-[15px] leading-[1.38] max-md:text-[16px] max-md:leading-[1.45]";
+const REPLY_TYPE = "text-[15px] leading-[22px] max-md:text-[16px] max-md:leading-[1.45]";
 
 /**
  * Assistant text, in the type of the reply bubble around it (bot-web MessageRows ReplyMessage).
@@ -111,14 +114,22 @@ export const AssistantBody = memo(function AssistantBody(props: {
   readonly mentions?: ReadonlyArray<MarkdownMention> | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [tall, setTall] = useState(false);
+  // Remembered per reply text: a chat opened again starts folded right, so the measure below
+  // changes nothing and no reply re-renders inside the commit that opens it.
+  const [tall, setTall] = useState(() => foldedReplies.get(props.text) ?? false);
   const [expanded, setExpanded] = useState(false);
   const bodyId = useId();
   const collapsible = props.collapsible === true && !props.streaming;
   useLayoutEffect(() => {
     const element = ref.current;
     if (!collapsible || element === null) return;
-    const measure = () => setTall(element.scrollHeight > COLLAPSE_AT_PX);
+    const measure = () => {
+      const next = element.scrollHeight > COLLAPSE_AT_PX;
+      foldedReplies.delete(props.text);
+      foldedReplies.set(props.text, next);
+      if (foldedReplies.size > 400) foldedReplies.delete(foldedReplies.keys().next().value!);
+      setTall(next);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
@@ -169,13 +180,17 @@ export const AssistantBody = memo(function AssistantBody(props: {
   );
 });
 
+/** A message the feed's arrow keys move between: out of the tab order (one row at a time is in it, Feed). */
+export const ROW_FOCUS = { tabIndex: -1, "data-message-row": "" } as const;
+/** Its focus ring, only from the keyboard. */
+export const ROW_RING = "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-canvas";
+
 /**
  * The user's bubble (T3's `rounded-2xl` shape): Grok's accent fill (theme.css `bubble-accent`), the
  * primary inverted, or the Bot's own colour with the ink that reads on it when Settings asks.
  */
 export const UserBubble = memo(function UserBubble(props: {
   readonly text: string;
-  readonly steered?: boolean | undefined;
   readonly attribution?: string | null | undefined;
   readonly local?: "sending" | "failed" | null | undefined;
   readonly error?: string | null | undefined;
@@ -193,6 +208,10 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly badge?: ReactNode | undefined;
   /** On the bubble: the phone's long-press handlers. */
   readonly holdProps?: HTMLAttributes<HTMLDivElement> | undefined;
+  /** The pointer or the focus came to the message (its tray mounts then: bot-web MessageRows). */
+  readonly onIntent?: (() => void) | undefined;
+  /** The bubble takes focus from the feed's arrow keys (`data-message-row`, bot-web Feed). */
+  readonly focusable?: boolean | undefined;
   /**
    * Another agent's message nobody's ledger names (research 29 arena E, T3 #23135): one line,
    * "Another agent sent a message", its words on a tap. Replaces the attribution line.
@@ -234,10 +253,8 @@ export const UserBubble = memo(function UserBubble(props: {
     </>
   );
   return (
-    <div className="group/message flex flex-col items-end gap-1" data-local={props.local ?? undefined} data-testid="user-message">
-      {(props.attribution && !folded) || props.steered ? (
-        <span className="text-[11.5px] text-faint max-md:text-[12.5px]">{[folded ? null : props.attribution, props.steered ? "Steered" : null].filter(Boolean).join(" · ")}</span>
-      ) : null}
+    <div className="group/message relative flex flex-col items-end gap-1" data-local={props.local ?? undefined} data-testid="user-message" onFocus={props.onIntent} onPointerOver={props.onIntent}>
+      {props.attribution && !folded ? <span className="text-[11.5px] text-faint max-md:text-[12.5px]">{props.attribution}</span> : null}
       {props.attachments}
       {/* Only files (their cards are `attachments`): no empty bubble. */}
       {props.text === "" && props.attachments && !props.quote && !folded ? null : props.folded ? (
@@ -245,7 +262,8 @@ export const UserBubble = memo(function UserBubble(props: {
       {props.aside}
       <div
         {...props.holdProps}
-        className={cn("relative min-w-0 max-w-[75%] rounded-[20px] bubble-accent max-md:max-w-[82%]", open && "w-full")}
+        {...(props.focusable ? ROW_FOCUS : null)}
+        className={cn("relative min-w-0 max-w-[75%] rounded-[20px] bubble-accent max-md:max-w-[82%]", ROW_RING, open && "w-full")}
         data-message-target=""
       >
         {props.badge}
@@ -269,9 +287,15 @@ export const UserBubble = memo(function UserBubble(props: {
       {props.aside}
       <div
         {...props.holdProps}
+        {...(props.focusable ? ROW_FOCUS : null)}
         className={cn(
-          "relative max-w-[75%] rounded-[20px] bubble-accent px-4 py-2.5 text-[15px] leading-[1.38] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
-          props.local === "sending" && "opacity-75",
+          "relative max-w-[75%] rounded-[18px] bubble-accent px-3.5 py-[7px] text-[15px] leading-[22px] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
+          ROW_RING,
+          // Dimmed only once a send is slow, as "Sending…" shows (a quick one never flickers,
+          // MOTION-REVIEW-2 N8): mounted at full, it dims after 600 ms and brightens back at once
+          // the server has it.
+          "transition-opacity duration-(--duration-color) ease-(--ease-out)",
+          props.local === "sending" && "opacity-75 delay-600 starting:opacity-100",
         )}
         // The text reads in the direction of most of its words (an Arabic message right-to-left,
         // even one opening with an English term: T3 #22777; B7).
@@ -304,7 +328,11 @@ export const UserBubble = memo(function UserBubble(props: {
           ) : null}
         </span>
       ) : props.local === "sending" ? (
-        <span className="text-[11.5px] text-faint">Sending…</span>
+        // Hung in the gap under the bubble (the next row's top margin), so it moves nothing when it
+        // goes; it shows only once a send is slow (a quick one never flashes it).
+        <span className="pointer-events-none absolute top-full end-0 mt-0.5 text-[11.5px] text-faint sending-late" data-testid="user-message-sending">
+          Sending…
+        </span>
       ) : null}
     </div>
   );
@@ -314,7 +342,7 @@ export const UserBubble = memo(function UserBubble(props: {
  * The Bot's one-emoji acknowledgement on your message (DESIGN §6): T3's PullRequestReactions pill
  * shape (`h-6 rounded-full px-2 text-xs`) on the bubble's bottom corner, in the Bot's soft bubble
  * colour with a 2px canvas ring (Grok's pill, apart from your accent-coloured bubble). Not a button (you can't react back). `animate`: it just arrived (a live
- * turn, never a history load): it pops in once (`reaction-pop`; reduced motion fades only).
+ * turn, never a history load): it pops in once (`chip-pop`, Grok's small overshoot; reduced motion fades only).
  */
 export function BotReactionPill(props: {
   readonly name: string;
@@ -336,7 +364,7 @@ export function BotReactionPill(props: {
             className={cn(
               "absolute -bottom-4 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-xs leading-none whitespace-nowrap ring-2 ring-canvas select-none",
               props.corner === "left" ? "start-2.5" : "end-2.5",
-              props.animate && "reaction-pop",
+              props.animate && "chip-pop",
             )}
             data-corner={props.corner ?? "right"}
             // The chat's find reads the bubble's words, not this.
@@ -449,6 +477,27 @@ export const EventChip = memo(function EventChip(props: {
   );
 });
 
+/**
+ * Start fresh's line (T3's "New session" divider): where the Bot's new conversation begins. Armed
+ * (`next`), it waits at the end with Undo until the message that starts it is sent.
+ */
+export function ContextBoundary(props: { readonly text: string; readonly note: string; readonly next: boolean; readonly onUndo?: (() => void) | undefined }) {
+  return (
+    // A centred faint caption like the day's: no hairlines (Grok draws none in a DM).
+    <div className="flex w-full items-center justify-center text-xs text-faint max-md:text-[13px]" data-next={props.next || undefined} data-testid="context-boundary" role={props.onUndo ? undefined : "separator"} title={props.note}>
+      <span className="flex shrink-0 items-center gap-2">
+        <span>{props.text}</span>
+        <span className="sr-only">{props.note}</span>
+        {props.onUndo ? (
+          <button className="press rounded-sm text-muted-foreground underline decoration-current/30 underline-offset-2 hover:text-foreground max-md:min-h-11" data-testid="context-boundary-undo" onClick={props.onUndo} type="button">
+            Undo
+          </button>
+        ) : null}
+      </span>
+    </div>
+  );
+}
+
 /** "Today" (mockup `.caption`). */
 export function DayCaption(props: { readonly text: string }) {
   return (
@@ -523,7 +572,7 @@ export const WorkedToggle = memo(function WorkedToggle(props: {
         aria-expanded={props.expanded}
         data-testid="worked-toggle"
         label={
-          <span className="text-[12.5px] text-muted-foreground group-hover/timeline-row:text-foreground max-md:text-[13.5px]">
+          <span className="text-[12.5px] text-faint group-hover/timeline-row:text-muted-foreground max-md:text-[13.5px]">
             {props.label}
             {props.summary ? <span data-testid="worked-summary"> · {props.summary}</span> : null}
           </span>
@@ -749,15 +798,16 @@ export const PendingRow = memo(function PendingRow(props: {
   // The same number the fold will show: the run's work time, minus waiting on you.
   const elapsed = start !== null && Number.isFinite(start) ? now - start - (props.waitedMs ?? 0) : null;
   const canToggle = props.onToggle !== undefined && (props.stepCount ?? 0) > 0;
-  // Once it has changed ("Thinking" to "Running a command"), each new label crossfades in place
-  // through a light blur; the first one arrives with the row (rowMotion), and the timer never moves.
+  // Once it has changed ("Thinking" to "Running a command"), each new label fades in in place
+  // (opacity only: it changes several times a run, and a blur isn't composited); the first one
+  // arrives with the row (rowMotion), and the timer never moves.
   const [firstLabel] = useState(props.label);
   const [relabelled, setRelabelled] = useState(false);
   if (!relabelled && props.label !== firstLabel) setRelabelled(true);
   const content = (
     <>
       <span
-        className={cn(relabelled && "inline-block transition-[opacity,filter] duration-(--duration-reveal) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:blur-[2px]")}
+        className={cn(relabelled && "inline-block transition-opacity duration-(--duration-reveal) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0")}
         key={props.label}
       >
         {props.label}

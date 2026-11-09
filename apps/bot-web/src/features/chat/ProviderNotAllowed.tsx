@@ -28,7 +28,7 @@ export function ProviderNotAllowed(props: {
   const move = async () => {
     const control = launcherControlClient();
     if (record === null || control === null) {
-      setError("Pair with this server's launcher to move it (open a fresh pairing link).");
+      setError("Connect this browser again to move it.");
       return;
     }
     setBusy(true);

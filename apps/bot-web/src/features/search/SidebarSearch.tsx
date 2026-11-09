@@ -19,7 +19,7 @@ import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
 import { botPath } from "../roster/model";
-import { ROW_GRID, RowBody } from "../roster/RowBody";
+import { ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME, RowBody } from "../roster/RowBody";
 import { useRowMotion } from "../roster/RosterSection";
 import { useRoster } from "../roster/useRoster";
 import { openMessageResult, ResultAvatar, resultTime, resultTitle, Snippet, useResultTexts } from "./results";
@@ -57,7 +57,7 @@ export function SidebarSearchField() {
   const onNew = phoneCredential ? undefined : () => void navigate({ to: "/bots/new" });
   if (!shown) {
     return (
-      <div className="flex shrink-0 items-center justify-end gap-2 px-0.5" data-state="closed" data-testid="sidebar-search">
+      <div className="flex shrink-0 items-center justify-end gap-2 pe-1" data-state="closed" data-testid="sidebar-search">
         <RoundButton label="Search Bots and messages" onClick={() => setOpen(true)} ref={openRef} testId="sidebar-search-open" title="Search">
           <SearchIcon />
         </RoundButton>
@@ -86,7 +86,9 @@ export function SidebarSearchField() {
   return (
     // A click anywhere on the Search row (its icon, the padding) puts the caret in the field; "+" stays a button.
     <div
-      className="enter-fade flex min-h-[34px] shrink-0 flex-col justify-center px-0.5"
+      className="enter-fade flex min-h-9 shrink-0 flex-col justify-center px-0.5"
+      // Opened from the keyboard (Enter on Search), the field is there at once (theme.css modality rule).
+      data-pointer-motion=""
       data-state="open"
       data-testid="sidebar-search"
       onBlur={(event) => {
@@ -115,7 +117,7 @@ export function SidebarSearchField() {
   );
 }
 
-/** Grok's 34px round header button, on the surface grey; it dips on press. */
+/** Grok's 36px round header button (a 20px glyph), on the surface grey; it dips on press. */
 function RoundButton(props: {
   readonly label: string;
   readonly title: string;
@@ -127,7 +129,7 @@ function RoundButton(props: {
   return (
     <button
       aria-label={props.label}
-      className="press grid size-[34px] shrink-0 place-items-center rounded-full bg-surface text-muted-foreground outline-none hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-4"
+      className="press grid size-9 shrink-0 place-items-center rounded-full bg-surface text-muted-foreground outline-none hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5"
       data-testid={props.testId}
       onClick={props.onClick}
       ref={props.ref}
@@ -197,14 +199,14 @@ function Results() {
     },
     role: "option" as const,
   });
-  const optionClass = (index: number) => cn("cursor-pointer outline-none", index === active ? "bg-row-hover" : "hover:bg-row-hover");
+  const optionClass = (index: number) => cn("cursor-pointer outline-none", index === active ? "bg-row-hover [--row-surface:var(--row-hover)]" : ROW_IDLE);
 
   return (
     <div className="grid gap-1" data-testid="sidebar-search-results-pane">
       <div aria-label="Search results" className="grid gap-2" id={SIDEBAR_RESULTS_ID} role="listbox">
         {bots.length > 0 ? (
           <Group label="Bots">
-            <div className="relative grid gap-0.5" ref={botsMotion}>
+            <div className={cn("relative grid", ROW_GAP)} ref={botsMotion}>
               {bots.map(({ option, index }) =>
                 option.kind === "bot" ? (
                   <div key={option.key} {...optionProps(option, index)} className={cn(ROW_GRID, optionClass(index))} data-slug={option.row.slug}>
@@ -222,16 +224,16 @@ function Results() {
               const { result } = option;
               const text = textOf(result);
               return (
-                <div key={option.key} {...optionProps(option, index)} className={cn(ROW_GRID, "items-start", optionClass(index))}>
+                <div key={option.key} {...optionProps(option, index)} className={cn(ROW_GRID, optionClass(index))}>
                   <ResultAvatar result={result} size={36} />
                   <span className="min-w-0">
-                    <span className="flex min-w-0 items-baseline gap-2 text-[14px] leading-normal">
+                    <span className={cn("flex min-w-0 items-baseline gap-2", ROW_NAME)}>
                       <span className="min-w-0 flex-1 truncate font-medium text-strong" dir="auto">
                         {resultTitle(result)}
                       </span>
                       <span className="shrink-0 text-[12px] text-faint tabular-nums">{resultTime(result, now)}</span>
                     </span>
-                    <span className="block truncate text-[13px] leading-normal text-muted-foreground" dir="auto">
+                    <span className={cn("block truncate text-muted-foreground", ROW_LINE)} dir="auto">
                       {text.speaker}
                       <Snippet lead={16} query={search.messageQuery} text={text.text} />
                     </span>

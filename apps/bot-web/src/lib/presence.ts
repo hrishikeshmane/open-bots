@@ -4,7 +4,7 @@
  * never reminded about. `PUT /v1/presence` with this browser's launcher token (the launcher forgets
  * a report after 45 s): at once on a change of chat, and on the tab going hidden or losing focus
  * (never held back), a burst of focus events once (the trailing one), every 20 s while the chat
- * is visible, on input when the last report is 5 s old (so attention reaches the launcher well
+ * is visible (two beats inside the launcher's 45 s, so one lost report never ends "watching"), on input when the last report is 5 s old (so attention reaches the launcher well
  * before a reminder is due), and a last "not visible" as the page goes away. What it says: a random id per
  * page load, the Bot's slug (and the side chat's thread, docs/hld/side-chats.md: a tab on the home
  * chat holds back nothing about another chat), visible, focused, and how long since the last input (the launcher's
@@ -21,6 +21,7 @@ import { useEffect } from "react";
 
 import { readLauncherControl } from "../connection/control";
 
+/** Under half the launcher's 45 s (notify/presence.mjs PRESENCE_TTL_MS): a lost report is covered by the next. */
 export const PRESENCE_EVERY_MS = 20_000;
 
 /** Input is reported at once when the last report is this old (attention, for the launcher's "seen"). */
@@ -102,7 +103,7 @@ function report(slug: string | null, threadId: string | null, options: { readonl
     method: "PUT",
     headers: { authorization: `Bearer ${control.token}`, "content-type": "application/json" },
     body: JSON.stringify(body),
-    cache: "no-store",
+    // No `cache` mode: "no-store" skips Chrome's CORS preflight cache, so every report sent an OPTIONS too.
     // The last report as the page goes away must still leave.
     keepalive: options.gone === true,
   }).catch(() => undefined);

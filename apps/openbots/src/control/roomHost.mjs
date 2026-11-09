@@ -199,7 +199,7 @@ export function createRoomHost({
       if (read.missing) throw notFound();
       if (read.problem) {
         problems.set(slug, read.problem);
-        throw new GuardError(503, `This room's files can't be read (${read.problem}), so it paused.`);
+        throw new GuardError(503, `This group chat's files can't be read (${read.problem}), so it paused.`);
       }
       problems.delete(slug);
       const ctx = await contextOf(read.spec, read.state);
@@ -292,7 +292,7 @@ export function createRoomHost({
     } catch (error) {
       log(`rooms: making ${slug} failed (${error?.message ?? error}); undoing`);
       await removeSeats(slug, seats).catch(() => undefined);
-      throw error instanceof GuardError ? error : new GuardError(502, `OpenBots couldn't make the room (${error?.message ?? error}).`);
+      throw error instanceof GuardError ? error : new GuardError(502, `OpenBots couldn't make the group chat (${error?.message ?? error}).`);
     }
     const at = nowIso(now());
     const environmentId = String([...projects.values()].find((project) => typeof project.environmentId === "string")?.environmentId ?? "local");
@@ -366,7 +366,7 @@ export function createRoomHost({
           });
         }
       }
-    }).catch((error) => stayed.push(`the server didn't delete the room's chats (${error?.message ?? error})`));
+    }).catch((error) => stayed.push(`the server didn't delete the group chat's chats (${error?.message ?? error})`));
     const sweep = (seat) =>
       removeBotTranscripts(paths, seat.slug, { threadIds: [...seat.threadIds], projectId: [...seat.projectIds][0] ?? null, knownSessions: natives.get(seat.slug) ?? new Set(), seatSpellings: folderSpellings(seatFolder(paths, slug, seat.slug)) });
     for (const seat of found.values()) {
@@ -382,7 +382,7 @@ export function createRoomHost({
       for (const delay of resweepMs) schedule(() => void Promise.resolve().then(() => sweep(seat)).catch(() => undefined), delay);
     }
     if (only === null) removeRoomDir(paths, slug);
-    if (only === null && fs.existsSync(roomDir)) stayed.push(`the room's folder still holds ${fs.readdirSync(roomDir).join(", ")}`);
+    if (only === null && fs.existsSync(roomDir)) stayed.push(`the group chat's folder still holds ${fs.readdirSync(roomDir).join(", ")}`);
     await ensureSettings();
     if (stayed.length > 0) log(`rooms: ${slug}: kept ${stayed.length} (${stayed[0]})`);
     return stayed;
@@ -396,7 +396,7 @@ export function createRoomHost({
     await stop(slug).catch(() => undefined);
     const stayed = await removeSeats(slug, read.state?.members ?? []);
     // Never "deleted" with leftovers: the room stays (closed by the stop), its leftovers stay out of every Bot's reach, and a retry goes on.
-    if (stayed.length > 0) throw new GuardError(409, `OpenBots couldn't remove all of this room yet (${stayed[0]}). It stays stopped; try again in a moment.`);
+    if (stayed.length > 0) throw new GuardError(409, `OpenBots couldn't remove all of this group chat yet (${stayed[0]}). It stays stopped; try again in a moment.`);
     await enqueue(async () => {
       if (!readRoomMissing(slug)) removeRoomFiles(paths, slug);
     });
@@ -425,7 +425,7 @@ export function createRoomHost({
         if (router.chain !== null) router = { ...router, chain: { ...router.chain, pending: router.chain.pending.filter((turn) => turn.slug !== botId) } };
         if (remaining.length < kit.MIN_ROOM_BOTS) {
           router = kit.onPause(router, "members");
-          lines.push({ kind: "event", author: { kind: "system" }, text: "Add a Bot to keep this room going.", causation: { rootId, round: 0 }, event: { code: "members" } });
+          lines.push({ kind: "event", author: { kind: "system" }, text: "Add a Bot to keep this group chat going.", causation: { rootId, round: 0 }, event: { code: "members" } });
         }
         const policy = { ...spec.policy, maxTurnsPerOwnerMessage: Math.max(1, Math.min(12, remaining.length + 2)) };
         return { spec: { ...spec, members: remaining.length === 0 ? spec.members : members, policy }, state: { ...state, router, members: state.members.filter((member) => member.slug !== botId) }, log: lines };
@@ -500,11 +500,11 @@ export function createRoomHost({
     if (lookups !== null && !read.problem) {
       // The running turn's run, then every seat's run (one from outside the room too).
       if (interrupt?.delivery?.runId && interrupt.delivery.startedAt) {
-        await lookups.interruptRun(read.state.members.find((member) => member.slug === interrupt.slug)?.memberThreadId ?? "", String(interrupt.delivery.runId), "OpenBots: you stopped the room").catch(() => undefined);
+        await lookups.interruptRun(read.state.members.find((member) => member.slug === interrupt.slug)?.memberThreadId ?? "", String(interrupt.delivery.runId), "OpenBots: you stopped the group chat").catch(() => undefined);
       }
       for (const member of read.state.members) {
         const thread = member.memberThreadId ? threads.get(member.memberThreadId) : undefined;
-        if (thread?.activeRunId) await lookups.interruptRun(member.memberThreadId, thread.activeRunId, "OpenBots: you stopped the room").catch(() => undefined);
+        if (thread?.activeRunId) await lookups.interruptRun(member.memberThreadId, thread.activeRunId, "OpenBots: you stopped the group chat").catch(() => undefined);
       }
     }
     log(`rooms: ${slug} stopped`);
@@ -542,22 +542,22 @@ export function createRoomHost({
   async function skipReason(spec, state, turn, ctx) {
     const name = ctx.names.get(turn.slug) ?? turn.slug;
     const member = state.members.find((candidate) => candidate.slug === turn.slug);
-    if (member === undefined || member.memberThreadId === null) return `${name} isn't in this room any more.`;
+    if (member === undefined || member.memberThreadId === null) return `${name} isn't in this group chat any more.`;
     const truncated = seatsNotIsolated(paths);
     if (truncated === null || truncated.includes(seatFolder(paths, spec.slug, turn.slug))) return `OpenBots couldn't keep ${name} apart from your other Bots here (too many Bots and rooms), so it was skipped.`;
     const notes = seatNotesSize(paths, spec.slug, turn.slug);
-    if (notes === null || notes > MAX_SEAT_NOTES_BYTES) return `${name}'s room notes are full (512 KB). Trim them to keep it in the room.`;
+    if (notes === null || notes > MAX_SEAT_NOTES_BYTES) return `${name}'s notes for this group chat are full (512 KB). Trim them to keep it here.`;
     // No link in a seat's folder (security review M2): one could point its files at what its denies keep out.
     const linked = seatLinks(paths, spec.slug, turn.slug);
     if (linked.links.length > 0 || linked.truncated) {
       log(`rooms: ${spec.slug}: ${turn.slug}'s folder holds ${linked.truncated ? "too many files" : `links (${linked.links.slice(0, 3).join(", ")})`}; skipped`);
-      return `${name} was skipped: its room folder has a shortcut to another file in it (${linked.links[0] ?? "too many files"}). Remove it to keep ${name} in the room.`;
+      return `${name} was skipped: its folder for this group chat has a shortcut to another file in it (${linked.links[0] ?? "too many files"}). Remove it to keep ${name} here.`;
     }
     // Nothing but seats in the room's folder (R2, security review L4).
     const strangers = strangersIn(paths, spec.slug);
     if (strangers.length > 0) {
       log(`rooms: ${spec.slug}: its folder holds ${strangers.join(", ")}, which OpenBots didn't put there; skipped`);
-      return `${name} was skipped: this room's folder has something in it that OpenBots didn't put there (${strangers[0]}).`;
+      return `${name} was skipped: this group chat's folder has something in it that OpenBots didn't put there (${strangers[0]}).`;
     }
     const chat = await lookups.threadChat(member.memberThreadId).catch(() => null);
     let models = null;
@@ -695,7 +695,7 @@ export function createRoomHost({
       persist,
       label: "room message",
     });
-    if (result.outcome === "stopped") await finish(slug, turn.id, { kind: "failed", reason: "You stopped the room." });
+    if (result.outcome === "stopped") await finish(slug, turn.id, { kind: "failed", reason: "You stopped the group chat." });
     else if (result.outcome === "started") {
       // It has read the room through here: its next catch-up starts after it.
       if (through !== null) await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, seenThrough: through } : candidate)) } })).catch(() => undefined);
@@ -724,7 +724,7 @@ export function createRoomHost({
   async function track(slug, spec, state, turn) {
     const member = state.members.find((candidate) => candidate.slug === turn.slug);
     if (member === undefined || member.memberThreadId === null) {
-      await finish(slug, turn.id, { kind: "failed", reason: "This Bot isn't in this room any more." });
+      await finish(slug, turn.id, { kind: "failed", reason: "This Bot isn't in this group chat any more." });
       return;
     }
     const runId = String(turn.delivery.runId);
@@ -807,7 +807,7 @@ export function createRoomHost({
       const name = ctx.names.get(member.slug) ?? member.slug;
       const lines = fresh.map((item) => {
         const run = chat.runs.find((candidate) => candidate.userMessageId === item.messageId);
-        return { kind: "event", author: { kind: "system" }, text: `${name} was messaged outside the room. What it said there wasn't posted here.`, causation: { rootId, round: 0 }, source: { threadId, ...(run ? { runId: String(run.id) } : {}) }, event: { code: "outside", slug: member.slug } };
+        return { kind: "event", author: { kind: "system" }, text: `${name} was messaged outside the group chat. What it said there wasn't posted here.`, causation: { rootId, round: 0 }, source: { threadId, ...(run ? { runId: String(run.id) } : {}) }, event: { code: "outside", slug: member.slug } };
       });
       return { state: { ...current, members: current.members.map((candidate) => (candidate.slug === member.slug ? { ...candidate, outside: [...candidate.outside, ...fresh.map((item) => item.messageId)].slice(-200) } : candidate)) }, log: lines };
     }).catch(() => undefined);
@@ -850,7 +850,7 @@ export function createRoomHost({
     const delivery = turn.delivery ?? null;
     if (turn.stopped === true) {
       if (delivery?.runId && delivery.startedAt) await track(slug, spec, state, turn);
-      else await finish(slug, turn.id, { kind: "failed", reason: "You stopped the room." });
+      else await finish(slug, turn.id, { kind: "failed", reason: "You stopped the group chat." });
       return;
     }
     if (delivery?.startedAt) {

@@ -284,6 +284,23 @@ describe("GET /v1/stream", () => {
     stream.close();
   });
 
+  it("streams the handoff ledger, the handoff switch, the rooms list and Executor's status as their GETs answer (an idle tab's reads)", async () => {
+    const topics = ["/v1/handoffs?open=1", "/v1/handoffs?bot=scout", "/v1/handoffs/settings", "/v1/rooms", "/v1/executor"];
+    const stream = openStream(port, topics, auth());
+    try {
+      const snapshot = await stream.next((event) => event.event === "snapshot");
+      for (const topic of topics) {
+        const answer = await request(port, { url: topic, headers: auth() });
+        const shown = snapshot.topics[topic];
+        assert.notEqual(shown.code, "not_watchable", `${topic} is a topic`);
+        if (answer.status < 400) assert.deepEqual(shown, { ok: true, value: answer.json }, topic);
+        else assert.deepEqual([shown.ok, shown.status], [false, answer.status], `${topic}: the GET's own refusal`);
+      }
+    } finally {
+      stream.close();
+    }
+  });
+
   it("refuses a stream without topics or a bearer", async () => {
     assert.equal((await request(port, { url: "/v1/stream", headers: auth() })).status, 400);
     assert.equal((await request(port, { url: "/v1/stream?topic=/v1/health" })).status, 401);

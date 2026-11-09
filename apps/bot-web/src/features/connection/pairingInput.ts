@@ -48,7 +48,7 @@ export function parsePairingInput(text: string, hostField: string): PairingInput
     }
     const hash = new URLSearchParams(url.hash.startsWith("#") ? url.hash.slice(1) : url.hash);
     const token = hash.get("token") ?? url.searchParams.get("token");
-    if (!token) return { kind: "invalid", error: "That link has no pairing token (#token=…). Run the pair command again and copy the whole link." };
+    if (!token) return { kind: "invalid", error: "That link is missing its #token=… part. Copy the whole link and try again." };
     const control = controlFromLink(url);
     for (const key of [CONTROL_LINK_PARAMS.token, CONTROL_LINK_PARAMS.ticket]) {
       hash.delete(key);
@@ -63,7 +63,7 @@ export function parsePairingInput(text: string, hostField: string): PairingInput
       control,
     };
   }
-  if (!CODE.test(value)) return { kind: "invalid", error: "Paste the whole pairing link, or a pairing code (letters and digits)." };
+  if (!CODE.test(value)) return { kind: "invalid", error: "Paste the whole link, or a code of letters and digits." };
   const host = normalizeHost(hostField);
   if (host === null) return { kind: "invalid", error: "Enter the server URL, e.g. http://127.0.0.1:4773." };
   return { kind: "code", host, code: value };

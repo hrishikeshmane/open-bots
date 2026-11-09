@@ -6,8 +6,8 @@
  */
 import { LOCAL_ONLY_MESSAGE } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Link } from "@tanstack/react-router";
-import { MonitorIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
@@ -17,8 +17,7 @@ import { PHONE_TAP } from "./ui";
 /** One muted line: "Change this on your computer." */
 export function LocalOnlyNote(props: { readonly className?: string }) {
   return (
-    <p className={`flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13.5px] ${props.className ?? ""}`} data-testid="local-only">
-      <MonitorIcon aria-hidden className="size-3.5 shrink-0" />
+    <p className={`text-[12.5px] text-muted-foreground max-md:text-[14px] ${props.className ?? ""}`} data-testid="local-only">
       {LOCAL_ONLY_MESSAGE}
     </p>
   );
@@ -30,16 +29,16 @@ export function LocalOnlyPage(props: { readonly title: string }) {
     <>
       <PageHeader title={props.title} />
       <PageBody narrow>
-        <div className="grid justify-items-center gap-3 px-6 py-16 text-center" data-testid="local-only-page">
-          <span className="grid size-12 place-items-center rounded-2xl bg-control text-muted-foreground [&_svg]:size-5">
-            <MonitorIcon />
-          </span>
-          <p className="text-[16px] font-medium text-strong">{props.title}</p>
-          <p className="max-w-xs text-[14px] text-muted-foreground">{LOCAL_ONLY_MESSAGE} A phone can chat with your Bots and answer them, not change what they can do.</p>
-          <Button className={PHONE_TAP} render={<Link to="/" />} size="sm" variant="outline">
-            Back to your Bots
-          </Button>
-        </div>
+        <EmptyState
+          action={
+            <Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/" />} size="sm">
+              Back to your Bots
+            </Button>
+          }
+          data-testid="local-only-page"
+          // The header already names the page: the line says the rest.
+          line={`${LOCAL_ONLY_MESSAGE} A phone can chat with your Bots and answer them, not change what they can do.`}
+        />
       </PageBody>
     </>
   );

@@ -78,11 +78,11 @@ export type CodexActionResult = { readonly ok: true } | { readonly ok: false; re
  */
 export async function setUpCodexBots(environmentId: EnvironmentId): Promise<CodexActionResult> {
   const client = launcherControlClient(readLauncherControl(environmentId));
-  if (client === null) return { ok: false, error: "This browser has no launcher token. Pair with a link from the pair command." };
+  if (client === null) return { ok: false, error: "Connect this browser again with a new link." };
   const ensured = await client.ensureCodexBots();
   if (!ensured.ok) return { ok: false, error: ensured.error };
   publish({ state: "ok", info: ensured.value });
-  if (!ensured.value.configPresent) return { ok: false, error: "The launcher did not write codex-bots' config.toml; not registering the instance." };
+  if (!ensured.value.configPresent) return { ok: false, error: "Couldn't set up Codex Bots: their settings file wasn't written." };
   const enabled = ensured.value.devWithCodex !== false;
   const registered = await runCommand(t3.bots.ensureCodexProviderInstance, {
     environmentId,

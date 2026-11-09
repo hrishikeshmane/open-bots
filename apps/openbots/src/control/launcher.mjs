@@ -6,8 +6,9 @@ import * as path from "node:path";
 import { APP_DIR } from "../paths.mjs";
 import { assertManagedRoots, controlPaths, controlUrl, webOrigins } from "./config.mjs";
 import { writeEndpoints } from "./endpoints.mjs";
+import { freshFetch } from "./freshFetch.mjs";
 import { devPresenceIdle } from "../notify/presence.mjs";
-import { devCompactInstances } from "./freshStart.mjs";
+import { devCompactInstances } from "./chatsApi.mjs";
 import { devRuleOfferInstances } from "./rulesAnswerer.mjs";
 import { devReminderDelays, webPushTestService } from "../notify/webpush.mjs";
 import { devChannelFaults, devChannelLoopbackLinks, devChannelSessionMinMs, slackTestService, telegramTestService } from "../channels/devHooks.mjs";
@@ -67,7 +68,7 @@ export const CONTROL_TICKET_PARAM = "controlTicket";
  * `addOrigins: false` (`pair --no-origins`) leaves the shared origins.json alone: for a link to a
  * control-API sidecar that allows its own bot-web in memory (scripts/qa/control-sidecar.mjs).
  */
-export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = globalThis.fetch }) {
+export async function pairingControlParams(layout, { port, webPort, addOrigins = true, fetch: doFetch = freshFetch }) {
   const paths = controlPaths(layout);
   const token = fs.existsSync(paths.controlDir) ? readControlToken(paths.controlDir) : null;
   if (!token) return { query: "", fragment: "" };
@@ -77,7 +78,7 @@ export async function pairingControlParams(layout, { port, webPort, addOrigins =
 }
 
 /** `POST /v1/pairing/tickets` on this install's control API: the ticket, or a throw saying why not. */
-export async function mintControlTicket(port, token, { fetch: doFetch = globalThis.fetch } = {}) {
+export async function mintControlTicket(port, token, { fetch: doFetch = freshFetch } = {}) {
   let response;
   try {
     response = await doFetch(`${controlUrl(port)}/v1/pairing/tickets`, {

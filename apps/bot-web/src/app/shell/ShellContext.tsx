@@ -12,8 +12,6 @@ export interface ShellState extends ShellControls {
    * it (which stays as it was). "Which page am I on" reads this, never the router's pathname.
    */
   readonly pathname: string;
-  /** The Settings modal is open over the frame (which keeps the page that opened it). */
-  readonly modalOpen: boolean;
   readonly detailsOpen: boolean;
   /** The sidebar is the open roster (or, on phones, the home screen), not the rail. */
   readonly sidebarOpen: boolean;
@@ -30,7 +28,6 @@ export const ShellContext = createContext<ShellState>({
   mode: "desktop",
   selection: NO_SELECTION,
   pathname: "/",
-  modalOpen: false,
   detailsOpen: false,
   sidebarOpen: true,
   sidebarForm: "open",

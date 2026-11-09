@@ -9,6 +9,7 @@
  */
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { RotateCcwIcon } from "lucide-react";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import { useState } from "react";
 import { launcherControlClient } from "../../connection/control";
 import { botSendProblem, restartIntro, type BotRecord } from "../../lib/bots";
 import { useHostModels } from "../connection/launcher";
+import { STATUS_BANNER } from "./StatusSlot";
 
 /**
  * Why the intro's turn failed, from its error card (null: a restart or Stop cut it off). `model`:
@@ -36,7 +38,7 @@ export function IntroRestart(props: {
   const restart = async () => {
     const control = launcherControlClient();
     if (control === null) {
-      setError("Pair with this server's launcher to restart it (open a fresh pairing link).");
+      setError("Connect this browser again to restart it.");
       return;
     }
     setBusy(true);
@@ -60,7 +62,8 @@ export function IntroRestart(props: {
         : `It stopped on the error above. Restart it, or just write to ${name} to move on.`;
   return (
     <div
-      className="mx-auto flex w-full items-center gap-3 rounded-2xl border border-border-soft bg-surface px-3.5 py-2.5 text-[13px] shadow-float max-md:flex-col max-md:items-stretch max-md:text-[15px] in-data-[chat-ready]:enter-rise-lg"
+      // The status slot's banner (StatusSlot.tsx) and its entrance.
+      className={cn(STATUS_BANNER, "flex-nowrap max-md:flex-col max-md:items-stretch")}
       data-attempt={props.attempt}
       data-failure={failure === null ? "cut-off" : failure.kind}
       data-testid="intro-cut-off"

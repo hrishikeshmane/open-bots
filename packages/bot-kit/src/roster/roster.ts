@@ -85,6 +85,6 @@ export function buildRosterSections(entries: ReadonlyArray<RosterEntry>): {
     sections.push({ id: `section:${title}`, title, entries: list.toSorted(compareRosterEntries) });
   }
   if (bots.length > 0) sections.push({ id: "bots", title: "Bots", entries: bots.toSorted(compareRosterEntries) });
-  if (rooms.length > 0) sections.push({ id: "rooms", title: "Rooms", entries: rooms.toSorted(compareRosterEntries) });
+  if (rooms.length > 0) sections.push({ id: "rooms", title: "Group chats", entries: rooms.toSorted(compareRosterEntries) });
   return { sections, hidden };
 }

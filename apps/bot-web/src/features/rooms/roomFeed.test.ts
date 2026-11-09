@@ -1,0 +1,49 @@
+import { describe, expect, it } from "vite-plus/test";
+
+import { roomFeedLayout } from "./roomFeed";
+
+const at = (minute: number) => new Date(Date.UTC(2026, 10, 8, 15, minute)).toISOString();
+const owner = (minute: number) => ({ kind: "owner" as const, author: { kind: "owner" as const }, createdAt: at(minute) });
+const reply = (slug: string, minute: number) => ({ kind: "reply" as const, author: { kind: "bot" as const, slug }, createdAt: at(minute) });
+const event = (minute: number) => ({ kind: "event" as const, author: { kind: "system" as const }, createdAt: at(minute) });
+const now = Date.UTC(2026, 10, 8, 18, 0);
+const utc = { locale: "en-US", timeZone: "UTC" };
+
+describe("a group chat's feed in the DM's rhythm", () => {
+  it("captions the first line with the day and time, as a DM does", () => {
+    const layout = roomFeedLayout([owner(0), reply("chief", 1)], now, utc);
+    expect([...layout.captions]).toEqual([[0, "Today at 3:00 PM"]]);
+  });
+
+  it("stacks one author's run 4px apart and keeps 20px between authors", () => {
+    const layout = roomFeedLayout([owner(0), owner(1), reply("chief", 2), reply("chief", 3), reply("writer", 4), event(5), owner(6)], now, utc);
+    expect(layout.spacing).toEqual(["", "mt-1", "mt-5 max-md:mt-4", "mt-1", "mt-5 max-md:mt-4", "mt-5 max-md:mt-4", "mt-5 max-md:mt-4"]);
+  });
+
+  it("drops the name only on a reply that continues its own Bot's run", () => {
+    const layout = roomFeedLayout([owner(0), reply("chief", 1), reply("chief", 2), reply("writer", 3), reply("chief", 4)], now, utc);
+    expect([...layout.continued]).toEqual([2]);
+  });
+
+  it("puts a caption after a half-hour gap, which starts a new run", () => {
+    const layout = roomFeedLayout([owner(0), owner(45)], now, utc);
+    expect([...layout.captions]).toEqual([
+      [0, "Today at 3:00 PM"],
+      [1, "Today at 3:45 PM"],
+    ]);
+    expect(layout.spacing[1]).toBe("mt-5 max-md:mt-4");
+  });
+
+  it("times messages only: an event line takes no caption and doesn't restart the gap", () => {
+    const layout = roomFeedLayout([owner(0), event(40), event(80), owner(85)], now, utc);
+    expect([...layout.captions]).toEqual([
+      [0, "Today at 3:00 PM"],
+      [3, "Today at 4:25 PM"],
+    ]);
+  });
+
+  it("never splits two Bots' replies with a caption, however far apart", () => {
+    const layout = roomFeedLayout([owner(0), reply("chief", 1), reply("writer", 50)], now, utc);
+    expect(layout.captions.has(2)).toBe(false);
+  });
+});

@@ -36,6 +36,7 @@ import type { BotFolderInfo } from "@open-bots/bot-kit/control";
 import { integrityOf } from "@open-bots/bot-kit/domain";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
@@ -43,8 +44,8 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
-import { useNavigate, useRouter } from "@tanstack/react-router";
-import { CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
+import { ChevronRightIcon, CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -60,14 +61,19 @@ import { useShellState } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { VoiceRow } from "../voice/VoiceRow";
 import { BotForm, Field, FormSection } from "./BotForm";
-import { deleteKeptLines, deleteLeftoversNotice, hasAppSettings, localStateLine, channelDeleteLines, transcriptsLine } from "./deleteCopy";
+import { deleteKeptLines, hasAppSettings, localStateLine, channelDeleteLines, transcriptsLine } from "./deleteCopy";
 import { useChannels } from "../channels/store";
+import { botPath } from "../roster/model";
+import { currentRoster } from "../roster/useRoster";
+import { botAfterDelete, finishDelete } from "./deleteFlow";
 import {
   botProviderProblem,
   botsInstanceModel,
   type BotDirectory,
   deleteBot,
   duplicateBot,
+  knownBotRoots,
+  lastBotRecord,
   modelOf,
   moveBotProvider,
   placeBot,
@@ -76,6 +82,7 @@ import {
   useBotRecord,
 } from "../../lib/bots";
 import { useServerInfo } from "../../connection/hooks";
+import { SettingsFrameFooter } from "../settings/SettingsNav";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, Notice, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
@@ -148,7 +155,7 @@ function EditActionsMenu(props: { readonly directory: BotDirectory; readonly rec
       <MenuPopup align="end" data-testid="edit-menu">
         <MenuItem data-hidden={hidden || undefined} data-testid="toggle-hidden" onClick={() => void toggleHidden()}>
           {hidden ? <EyeIcon /> : <EyeOffIcon />}
-          {hidden ? "Show in the roster" : "Hide from the roster"}
+          {hidden ? "Show in the sidebar" : "Hide from the sidebar"}
         </MenuItem>
         <MenuItem data-testid="open-duplicate" onClick={() => open("duplicate")}>
           <CopyIcon /> Duplicate…
@@ -196,7 +203,7 @@ function InvalidSpec(props: { readonly directory: BotDirectory; readonly record:
     <>
       <Alert className="mb-6" data-testid="spec-invalid" variant="error">
         <FileWarningIcon />
-        <AlertTitle>This Bot's bot.json is invalid</AlertTitle>
+        <AlertTitle>This Bot's setup file can't be read</AlertTitle>
         <AlertDescription>
           <p className="font-mono text-[12px] break-words max-md:text-[13px]" data-testid="spec-invalid-problem">
             {problem}
@@ -211,10 +218,10 @@ function InvalidSpec(props: { readonly directory: BotDirectory; readonly record:
               </ul>
             </>
           ) : fresh ? (
-            <p className="mt-1">Starting over: the fields below are a blank persona. Saving replaces bot.json; its chat, routines and memory stay.</p>
+            <p className="mt-1">Starting over: the fields below are blank instructions. Saving replaces bot.json; its chat, routines and memory stay.</p>
           ) : (
             <>
-              <p className="mt-1">It can't be repaired field by field. Start over with a blank persona (its chat, routines and memory stay), or delete the Bot.</p>
+              <p className="mt-1">It can't be repaired field by field. Start over with blank instructions (its chat, routines and memory stay), or delete the Bot.</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button className={PHONE_TAP} data-testid="spec-start-over" onClick={() => setStartOver(true)} size="sm" type="button" variant="outline">
                   Start over
@@ -393,6 +400,7 @@ function EditForm(props: {
     <>
     <form
       data-testid="edit-bot-form"
+      id="edit-bot-form"
       onKeyDown={(event) => {
         if (isSubmitChord(event)) {
           event.preventDefault();
@@ -410,12 +418,12 @@ function EditForm(props: {
           <AlertTitle>{specChange === "changed" ? "bot.json was changed outside OpenBots" : "OpenBots didn't write this bot.json"}</AlertTitle>
           <AlertDescription>
             <p>
-              Its persona is in the fields below. Read every field before saving: a change made elsewhere could have copied the Bot's memory into
-              them. Saving makes them this Bot's persona again; until then it can't be exported.
+              Its instructions are in the fields below. Read every field before saving: a change made elsewhere could have copied the Bot's memory into
+              them. Saving makes them this Bot's instructions again; until then it can't be exported.
             </p>
             <label className="mt-2 flex items-start gap-2.5 text-[13px] text-text max-md:min-h-11 max-md:text-[15px]">
               <Checkbox checked={reviewed} className={cn("mt-0.5", PHONE_HIT)} data-testid="spec-reviewed" onCheckedChange={(checked) => setReviewed(checked === true)} />
-              <span>I've checked these fields; save them as this Bot's persona.</span>
+              <span>I've checked these fields; save them as this Bot's instructions.</span>
             </label>
           </AlertDescription>
         </Alert>
@@ -457,6 +465,7 @@ function EditForm(props: {
         </Alert>
       ) : null}
       <BotForm
+        slug={record.slug}
         draft={draft}
         issues={issues}
         nameHint={sameNameHint(botsNamed(draft.name, directory.records, record.slug))}
@@ -489,9 +498,12 @@ function EditForm(props: {
           value={voice}
         />
       </FormSection>
+      {/* In the settings frame's footer bar (SettingsFrameFooter): under the page, never over it. The buttons leave
+          the form's DOM, so Save names the form; ⌘↩ still reaches the form's onKeyDown through React's tree. */}
+      <SettingsFrameFooter>
       <ActionBar
-        className="-mx-5 px-5 sm:-mx-6 sm:px-6"
         error={error}
+        plain
         start={
           needsReview ? (
             <span className="text-sm text-warning-foreground">Tick “I've checked these fields” at the top to save.</span>
@@ -505,12 +517,13 @@ function EditForm(props: {
         <Button className={PHONE_TAP} onClick={() => closeAppModal(router)} size="sm" type="button" variant="ghost">
           Cancel
         </Button>
-        <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} type="submit">
+        <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} form="edit-bot-form" type="submit">
           {saving ? <Spinner className="size-4" /> : null}
           {saving ? "Saving…" : "Save"}
           {saving ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
         </Button>
       </ActionBar>
+      </SettingsFrameFooter>
     </form>
     {/* Outside the form: React events bubble through portals, and ⌘↩ here must not save the form. */}
     {guard.dialog}
@@ -558,7 +571,7 @@ function DuplicateDialog(props: { readonly directory: BotDirectory; readonly rec
       <DialogPopup className={PHONE_DIALOG} data-testid="duplicate-dialog">
         <DialogHeader>
           <DialogTitle className="text-lg">Duplicate {record.spec?.name}</DialogTitle>
-          <DialogDescription>The copy gets the persona and starter routines (paused). Memory, chats and connected apps stay with the original.</DialogDescription>
+          <DialogDescription>The copy gets the instructions and starter routines (paused). Memory, chats and connected apps stay with the original.</DialogDescription>
         </DialogHeader>
         <DialogPanel>
           {blocked !== null ? (
@@ -566,7 +579,7 @@ function DuplicateDialog(props: { readonly directory: BotDirectory; readonly rec
               <ShieldAlertIcon />
               <AlertTitle>Not duplicated: {specDrift(record) === "changed" ? "bot.json was changed outside OpenBots" : "OpenBots didn't write this bot.json"}</AlertTitle>
               <AlertDescription>
-                A change made elsewhere could have copied the Bot's memory into its persona, and the copy would keep it as its own. Close this, check
+                A change made elsewhere could have copied the Bot's memory into its instructions, and the copy would keep it as its own. Close this, check
                 the fields on this page and save them; then duplicate.
               </AlertDescription>
             </Alert>
@@ -605,6 +618,15 @@ function DuplicateDialog(props: { readonly directory: BotDirectory; readonly rec
   );
 }
 
+/** Grok's dialog buttons: pills. */
+const DIALOG_PILL = "rounded-full before:rounded-full";
+
+/**
+ * Delete (FLOW-WALK A22): one sentence and a red "Delete {name}", what goes and stays folded under
+ * "What's removed". Typing the slug guards only a Bot with work under way: connected apps or a
+ * routine that is on. Confirming closes the dialog and the modal on the next Bot at once; the
+ * delete finishes behind it and a toast says how it ended (./deleteFlow).
+ */
 function DeleteDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const { directory, record } = props;
   const navigate = useNavigate();
@@ -612,29 +634,29 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
   const routines = useAtomValue(t3.routines.listAtom(directory.environmentId));
   const folder = useFolderInfo(record.slug, props.open);
   const [typed, setTyped] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Opened, the focus waits on Cancel (the slug field takes it when there is one): Enter never deletes unasked.
+  const cancel = useRef<HTMLButtonElement>(null);
+  const name = record.spec?.name ?? record.slug;
   const threads = record.project ? (shell?.threads ?? []).filter((thread) => thread.projectId === record.project?.id).length : 0;
-  const routineCount = record.project ? routines.routines.filter((routine) => routine.projectId === record.project?.id).length : 0;
+  const botRoutines = record.project ? routines.routines.filter((routine) => routine.projectId === record.project?.id) : [];
+  const routineCount = botRoutines.length;
   const managed = directory.roots.some((root) => normalizeFolder(record.workspaceRoot) === `${normalizeFolder(root)}/${record.slug}`);
   const checkouts = managed ? (folder?.checkouts ?? []) : [];
   const unreadable = managed ? (folder?.unreadable ?? []) : [];
-  const confirmed = typed.trim() === record.slug && checkouts.length === 0 && unreadable.length === 0;
+  const guarded = (record.state?.grants.length ?? 0) > 0 || botRoutines.some((routine) => routine.enabled);
+  const confirmed = (!guarded || typed.trim() === record.slug) && checkouts.length === 0 && unreadable.length === 0;
 
-  const remove = async () => {
+  const remove = () => {
     const control = launcherControlClient();
-    if (busy || !confirmed || directory.environmentId === null || control === null) return;
-    setBusy(true);
-    setError(null);
-    const result = await deleteBot({ environmentId: directory.environmentId, control, record, roots: directory.roots });
-    setBusy(false);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    const leftovers = deleteLeftoversNotice(result.value.transcripts);
-    if (leftovers !== null) toast({ type: "error", title: leftovers });
-    void navigate({ to: "/" });
+    const environmentId = directory.environmentId;
+    if (!confirmed || environmentId === null || control === null) return;
+    const next = botAfterDelete(currentRoster().view.order, record.slug);
+    void navigate({ to: next === null ? "/" : botPath(next), replace: true });
+    void finishDelete({
+      name,
+      slug: record.slug,
+      remove: () => deleteBot({ environmentId, control, record: lastBotRecord(record.slug)?.record ?? record, roots: knownBotRoots(environmentId) ?? directory.roots }),
+    });
   };
   const transcripts = managed ? transcriptsLine(folder?.transcripts) : null;
   // Until the folder info answers, nothing is claimed either way about what stays.
@@ -649,33 +671,49 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
 
   return (
     <Dialog onOpenChange={props.onOpenChange} open={props.open}>
-      <DialogPopup className={PHONE_DIALOG} data-testid="delete-dialog">
+      <DialogPopup className={PHONE_DIALOG} data-testid="delete-dialog" initialFocus={guarded ? undefined : cancel}>
         <DialogHeader>
-          <DialogTitle className="text-lg">Delete {record.spec?.name ?? record.slug}?</DialogTitle>
-          <DialogDescription>This can't be undone. Export it first if you may want it back.</DialogDescription>
+          <DialogTitle className="text-lg">Delete {name}?</DialogTitle>
+          <DialogDescription>
+            Deletes {name}, its chats and memory.{" "}
+            <Link className="text-foreground underline-offset-4 hover:underline" params={{ slug: record.slug }} to="/bots/$slug/export">
+              Export first
+            </Link>{" "}
+            to keep a copy.
+          </DialogDescription>
         </DialogHeader>
-        <DialogPanel>
-          <ul className="grid gap-1.5 text-[13px] text-text max-md:text-[15px]" data-testid="delete-summary">
-            <li>• Its home chat{threads > 1 ? ` and ${threads - 1} other chat${threads - 1 === 1 ? "" : "s"}` : ""}</li>
-            {routineCount > 0 ? <li>• {`${routineCount} routine${routineCount === 1 ? "" : "s"}`}</li> : null}
-            <li>
-              • {managed ? `Its folder${folder && folder.entries > 0 ? ` (${folder.entries} file${folder.entries === 1 ? "" : "s"})` : ""}, memory included: ` : "Not its folder (outside the Bots folder, left in place): "}
-              <code className="font-mono text-[11.5px] break-all text-muted-foreground">{record.workspaceRoot}</code>
-            </li>
-            {transcripts ? <li data-testid="delete-transcripts">• {transcripts}</li> : null}
-            {channelLines.map((lines, index) => (lines.goes ? <li data-testid={`delete-${channelList?.surfaces[index]?.surface ?? "slack"}`} key={lines.goes}>• {lines.goes}</li> : null))}
-            <li>• {localStateLine({ apps: hadApps })}</li>
-          </ul>
-          {kept.length > 0 ? (
-            <div className="grid gap-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="delete-kept">
-              <p className="font-medium text-text">Kept</p>
-              <ul className="grid gap-1">
-                {kept.map((line) => (
-                  <li key={line}>• {line}</li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+        <DialogPanel className="grid gap-4">
+          <Collapsible>
+            <CollapsibleTrigger
+              className="-mx-1 flex min-h-8 items-center gap-1 rounded-md px-1 text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:text-[15px] [&[data-panel-open]>svg]:rotate-90"
+              data-testid="delete-details-toggle"
+            >
+              What's removed
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
+            </CollapsibleTrigger>
+            <CollapsiblePanel>
+              <div className="grid gap-3 pt-2">
+                <ul className="grid gap-1.5 text-[13px] text-text max-md:text-[15px]" data-testid="delete-summary">
+                  <li>• Its home chat{threads > 1 ? ` and ${threads - 1} other chat${threads - 1 === 1 ? "" : "s"}` : ""}</li>
+                  {routineCount > 0 ? <li>• {`${routineCount} routine${routineCount === 1 ? "" : "s"}`}</li> : null}
+                  <li>• {managed ? `Its folder${folder && folder.entries > 0 ? ` (${folder.entries} file${folder.entries === 1 ? "" : "s"})` : ""}, memory included` : "Not its folder (outside the Bots folder, left in place)"}</li>
+                  {transcripts ? <li data-testid="delete-transcripts">• {transcripts}</li> : null}
+                  {channelLines.map((lines, index) => (lines.goes ? <li data-testid={`delete-${channelList?.surfaces[index]?.surface ?? "slack"}`} key={lines.goes}>• {lines.goes}</li> : null))}
+                  <li>• {localStateLine({ apps: hadApps })}</li>
+                </ul>
+                {kept.length > 0 ? (
+                  <div className="grid gap-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="delete-kept">
+                    <p className="font-medium text-text">Kept</p>
+                    <ul className="grid gap-1">
+                      {kept.map((line) => (
+                        <li key={line}>• {line}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </CollapsiblePanel>
+          </Collapsible>
           {checkouts.length > 0 ? (
             <Alert data-testid="delete-checkouts" variant="warning">
               <TriangleAlertIcon />
@@ -704,35 +742,36 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
               </AlertDescription>
             </Alert>
           ) : null}
-          <Field error={error ?? undefined} label={`Type ${record.slug} to confirm`}>
-            {(id) => (
-              <Input
-                autoComplete="off"
-                autoFocus
-                className={PHONE_INPUT}
-                data-testid="delete-confirm-input"
-                font="mono"
-                id={id}
-                onChange={(event) => setTyped(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    event.preventDefault();
-                    void remove();
-                  }
-                }}
-                spellCheck={false}
-                value={typed}
-              />
-            )}
-          </Field>
+          {guarded ? (
+            <Field hint="It has apps or routines on, so this asks once more." label={`Type ${record.slug} to confirm`}>
+              {(id) => (
+                <Input
+                  autoComplete="off"
+                  autoFocus
+                  className={PHONE_INPUT}
+                  data-testid="delete-confirm-input"
+                  font="mono"
+                  id={id}
+                  onChange={(event) => setTyped(event.currentTarget.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      remove();
+                    }
+                  }}
+                  spellCheck={false}
+                  value={typed}
+                />
+              )}
+            </Field>
+          ) : null}
         </DialogPanel>
         <DialogFooter>
-          <Button className={PHONE_TAP} onClick={() => props.onOpenChange(false)} type="button" variant="ghost">
+          <Button className={cn(DIALOG_PILL, PHONE_TAP)} onClick={() => props.onOpenChange(false)} ref={cancel} type="button" variant="ghost">
             Cancel
           </Button>
-          <Button className={PHONE_TAP} data-testid="confirm-delete" disabled={!confirmed || busy} onClick={() => void remove()} type="button" variant="destructive">
-            {busy ? <Spinner className="size-4" /> : <Trash2Icon />}
-            Delete Bot
+          <Button className={cn(DIALOG_PILL, PHONE_TAP)} data-testid="confirm-delete" disabled={!confirmed} onClick={remove} type="button" variant="destructive">
+            Delete {name}
           </Button>
         </DialogFooter>
       </DialogPopup>

@@ -87,7 +87,7 @@ export function useRoutineClock(): ClockState {
 /** The install's zone, saved (Settings). */
 export async function setInstallZone(timeZone: string): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
   const client = launcherControlClient();
-  if (client === null) return { ok: false, error: "Pair with this server's launcher to set it." };
+  if (client === null) return { ok: false, error: "Connect this browser again to set it." };
   const saved = await client.setRoutineZone(timeZone);
   if (!saved.ok) return { ok: false, error: saved.error };
   applyTopic(routineClockTopic, true, saved.value);
@@ -114,7 +114,7 @@ export type SaveRoutineResult = { readonly ok: true; readonly value: RoutineView
 /** Whether routines can be saved on their own clock now (the launcher's clock read); else why not. */
 export function clockReadiness(current: ClockState): string | null {
   if (current.status === "ready" || (current.status === "error" && current.value !== null)) return null;
-  if (current.status === "no-control") return "Pair with this server's launcher to create routines here.";
+  if (current.status === "no-control") return "Connect this browser again to create routines here.";
   if (current.status === "error") return `This install's routine clock can't be read: ${current.error}`;
   return "Reading this install's routine clock…";
 }
@@ -131,7 +131,7 @@ export async function saveRoutine(input: SaveRoutineInput): Promise<SaveRoutineR
   const info = valueOf(known);
   const client = launcherControlClient();
   const notReady = clockReadiness(known);
-  if (info === null || client === null || notReady !== null) return { ok: false, error: notReady ?? "Pair with this server's launcher to create routines here." };
+  if (info === null || client === null || notReady !== null) return { ok: false, error: notReady ?? "Connect this browser again to create routines here." };
   const schedule = t3ScheduleFor(input.when, input.zone, info.serverTimeZone, Date.now());
   if (schedule === null) return { ok: false, error: input.when.kind === "once" ? "Pick a time at least a minute from now." : "That time can't be read." };
   const { environmentId } = input.target;
@@ -153,7 +153,7 @@ export async function saveRoutine(input: SaveRoutineInput): Promise<SaveRoutineR
   });
   if (!saved.ok) {
     await undo();
-    return { ok: false, error: creating ? `Not created: the launcher didn't keep its time (${saved.error}).` : `Saved paused: the launcher didn't keep its time (${saved.error}). Save again to resume it.` };
+    return { ok: false, error: creating ? `Not created: your computer didn't keep its time (${saved.error}).` : `Saved paused: your computer didn't keep its time (${saved.error}). Save again to resume it.` };
   }
   applyTopic(routineClockTopic, true, saved.value);
   let value = written.value;
@@ -180,7 +180,7 @@ export async function saveRoutine(input: SaveRoutineInput): Promise<SaveRoutineR
  */
 export async function createFromCard(input: SaveRoutineInput & { readonly source: string }): Promise<SaveRoutineResult | { readonly ok: false; readonly error: string; readonly code: "created" | "claimed"; readonly existingId: string | null }> {
   const client = launcherControlClient();
-  if (client === null) return { ok: false, error: "Pair with this server's launcher to create routines here." };
+  if (client === null) return { ok: false, error: "Connect this browser again to create routines here." };
   const claim = await client.claimProposal(input.source);
   if (!claim.ok) {
     if (claim.code === "created" || claim.code === "claimed") {

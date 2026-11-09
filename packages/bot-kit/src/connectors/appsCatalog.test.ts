@@ -83,6 +83,28 @@ describe("the apps grid (apps-v2 §1)", () => {
     expect(cardLine(byKey.get("entry:gmail")!)).toBe("pat@example.com");
   });
 
+  it("a one-tap app shows its logo and category before apps are set up, and the catalog's once it lists the app", () => {
+    const off = new Map(buildAppCards({ entries: [], apps: [], presets: MCP_PRESETS }).map((card) => [card.key, card]));
+    for (const id of ["notion", "linear", "atlassian"]) {
+      const icon = iconFor(off.get(`preset:${id}`)?.icons ?? [], "dark");
+      expect(icon?.url).toMatch(/^\/v1\/executor\/icons\/[0-9a-f]{16}\.svg$/);
+    }
+    expect(off.get("preset:atlassian")?.name).toBe("Atlassian");
+    // The feed lists Jira and Confluence, never Atlassian: its card is under Work either way.
+    expect([off.get("preset:atlassian")?.group, off.get("preset:notion")?.group]).toEqual(["work", "docs"]);
+    expect(cardLine(off.get("preset:atlassian")!)).toBe("Jira and Confluence");
+    const listed = [{ url: "/v1/executor/icons/0123456789abcdef.svg", theme: null }] as const;
+    const on = buildAppCards({ entries: [entry("notion", "Notion", 7, { icons: listed })], apps: [], presets: MCP_PRESETS });
+    expect(on.find((card) => card.key === "preset:notion")?.icons).toEqual(listed);
+  });
+
+  it("an app added under a one-tap app's old name is still that app's card, not a second one", () => {
+    const added = app("app_atl", "atlassian-jira-confluence", "Atlassian (Jira, Confluence)", { copiedFrom: null });
+    const cards = buildAppCards({ entries: [], apps: [added], presets: MCP_PRESETS });
+    expect(cards.filter((card) => card.app?.id === "app_atl").map((card) => card.key)).toEqual(["preset:atlassian"]);
+    expect(cards.find((card) => card.key === "preset:atlassian")?.state).toBe("connected");
+  });
+
   it("Recommended: ≤ 6 not connected, ours first, then the feed's hand-picked head", () => {
     const cards = buildAppCards({ entries: ENTRIES, apps: [app("app_gmail", "gmail", "Gmail")], presets: MCP_PRESETS });
     expect(recommendedCards(cards).map((card) => card.name)).toEqual(["Google Calendar", "Notion", "Linear", "Slack", "Google Drive", "Airtable"]);

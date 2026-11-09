@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { nextChatAnnouncement, nextRosterAnnouncement } from "./announce.ts";
-import { holdWorking, withHeldRows, WORKING_EXIT_GRACE_MS } from "./grace.ts";
+import { SELF_ANSWER_GRACE_MS } from "../chat/selfAnswer.ts";
+import { holdRows, withHeldRows, WORKING_EXIT_GRACE_MS } from "./grace.ts";
 import { buildRosterView, type RosterBotInput, type RosterRow } from "./view.ts";
 
 const row = (slug: string, status: RosterRow["status"], extra: Partial<RosterRow> = {}): RosterRow =>
@@ -29,41 +30,80 @@ const row = (slug: string, status: RosterRow["status"], extra: Partial<RosterRow
     ...extra,
   }) as RosterRow;
 
-describe("holdWorking (the 2 s Working grace)", () => {
+describe("holdRows (the Working grace and a new card's)", () => {
   it("keeps a Bot that stopped working on Working for 2 s, then lets it go", () => {
-    const first = holdWorking(null, [row("ana", "working")], 1_000);
+    const first = holdRows(null, [row("ana", "working")], 1_000);
     expect(first.nextDeadline).toBeNull();
-    const stopped = holdWorking(first.memory, [row("ana", "unread")], 2_000);
+    const stopped = holdRows(first.memory, [row("ana", "unread")], 2_000);
     expect(stopped.rows[0]).toMatchObject({ status: "working", statusWord: "Working", statusLine: "Writing the digest", unread: false, stoppable: false });
     expect(stopped.nextDeadline).toBe(2_000 + WORKING_EXIT_GRACE_MS);
     // The deadline holds from the first moment it stopped, not from each render.
-    const later = holdWorking(stopped.memory, [row("ana", "unread")], 3_500);
+    const later = holdRows(stopped.memory, [row("ana", "unread")], 3_500);
     expect(later.rows[0]?.status).toBe("working");
     expect(later.nextDeadline).toBe(4_000);
-    const after = holdWorking(later.memory, [row("ana", "unread")], 4_000);
+    const after = holdRows(later.memory, [row("ana", "unread")], 4_000);
     expect(after.rows[0]?.status).toBe("unread");
     expect(after.nextDeadline).toBeNull();
   });
 
   it("never flickers a chained run: it works again inside the window", () => {
-    const working = holdWorking(null, [row("ana", "working")], 0);
-    const between = holdWorking(working.memory, [row("ana", "idle")], 100);
+    const working = holdRows(null, [row("ana", "working")], 0);
+    const between = holdRows(working.memory, [row("ana", "idle")], 100);
     expect(between.rows[0]?.status).toBe("working");
-    const again = holdWorking(between.memory, [row("ana", "working", { activeRunId: "run-2" })], 900);
+    const again = holdRows(between.memory, [row("ana", "working", { activeRunId: "run-2" })], 900);
     expect(again.rows[0]).toMatchObject({ status: "working", activeRunId: "run-2" });
     expect(again.nextDeadline).toBeNull();
   });
 
-  it("shows a card or a failure at once", () => {
-    const working = holdWorking(null, [row("ana", "working"), row("bo", "working")], 0);
-    const next = holdWorking(working.memory, [row("ana", "needs-you", { pendingRequestId: "r1" }), row("bo", "error")], 10);
-    expect(next.rows.map((entry) => entry.status)).toEqual(["needs-you", "error"]);
+  it("shows a failure at once", () => {
+    const working = holdRows(null, [row("bo", "working")], 0);
+    const next = holdRows(working.memory, [row("bo", "error")], 10);
+    expect(next.rows[0]?.status).toBe("error");
     expect(next.nextDeadline).toBeNull();
+  });
+
+  it("keeps a card a run raised out of sight as long as the chat does, so one the level answers never shows", () => {
+    const working = holdRows(null, [row("ana", "working")], 0);
+    const raised = holdRows(working.memory, [row("ana", "needs-you", { pendingRequestId: "r1", statusLine: "Wants to run a command" })], 100);
+    expect(raised.rows[0]).toMatchObject({ status: "working", statusLine: "Writing the digest", pendingRequestId: "r1" });
+    expect(raised.nextDeadline).toBe(100 + SELF_ANSWER_GRACE_MS);
+    // The level allowed it: the run goes on, and the row never said it needed you.
+    const answered = holdRows(raised.memory, [row("ana", "working")], 400);
+    expect(answered.rows[0]?.status).toBe("working");
+    expect(answered.nextDeadline).toBeNull();
+  });
+
+  it("holds a card that arrives before the roster saw the run start, showing the row as it was", () => {
+    const quiet = holdRows(null, [row("ana", "idle", { statusLine: "Approved." })], 0);
+    const raised = holdRows(quiet.memory, [row("ana", "needs-you", { pendingRequestId: "r1", statusLine: "Wants to run a command" })], 50);
+    expect(raised.rows[0]).toMatchObject({ status: "idle", statusLine: "Approved.", pendingRequestId: "r1" });
+    // Answered and the run done inside the hold: it never showed the card.
+    expect(holdRows(raised.memory, [row("ana", "idle", { statusLine: "Approved." })], 300).rows[0]?.status).toBe("idle");
+  });
+
+  it("shows a card nobody answered once the chat would dock it, and keeps showing it", () => {
+    const working = holdRows(null, [row("ana", "working")], 0);
+    const raised = holdRows(working.memory, [row("ana", "needs-you", { pendingRequestId: "r1" })], 100);
+    const docked = holdRows(raised.memory, [row("ana", "needs-you", { pendingRequestId: "r1" })], 100 + SELF_ANSWER_GRACE_MS);
+    expect(docked.rows[0]?.status).toBe("needs-you");
+    expect(docked.nextDeadline).toBeNull();
+    expect(holdRows(docked.memory, [row("ana", "needs-you", { pendingRequestId: "r1" })], 5_000).rows[0]?.status).toBe("needs-you");
+    // A second card is new again: the row keeps the first one's words until it would dock.
+    const second = holdRows(docked.memory, [row("ana", "needs-you", { pendingRequestId: "r2", statusLine: "Wants to edit files" })], 5_000);
+    expect(second.rows[0]).toMatchObject({ status: "needs-you", statusLine: "Done: the digest", pendingRequestId: "r2" });
+    expect(second.nextDeadline).toBe(5_000 + SELF_ANSWER_GRACE_MS);
+  });
+
+  it("shows a card that was there before the roster at once, then and later", () => {
+    const rows = [row("ana", "needs-you", { pendingRequestId: "r1" })];
+    const first = holdRows(null, rows, 0);
+    expect(first.rows).toBe(rows);
+    expect(holdRows(first.memory, rows, 10).rows).toBe(rows);
   });
 
   it("holds nothing for a Bot it never saw working, and returns the rows as given", () => {
     const rows = [row("ana", "idle")];
-    expect(holdWorking(null, rows, 0).rows).toBe(rows);
+    expect(holdRows(null, rows, 0).rows).toBe(rows);
   });
 
   it("puts the held rows in every list of the view, with its counts", () => {
@@ -77,7 +117,7 @@ describe("holdWorking (the 2 s Working grace)", () => {
     });
     const before = buildRosterView([input("ana", "running", true), input("bo", "idle")]);
     const view = buildRosterView([input("ana", "idle", true), input("bo", "idle")]);
-    const held = holdWorking(holdWorking(null, before.order, 0).memory, view.order, 10);
+    const held = holdRows(holdRows(null, before.order, 0).memory, view.order, 10);
     const shown = withHeldRows(view, held.rows);
     expect(shown.pinned[0]?.status).toBe("working");
     expect(shown.sections[0]?.rows[0]?.status).toBe("working");

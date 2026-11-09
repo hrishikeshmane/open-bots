@@ -40,11 +40,12 @@ export const SETUP_STEP_TITLES: Readonly<Record<SetupStepId, string>> = {
 /** Plainer titles in the wizard than the checklist's (no plumbing words). */
 const WIZARD_TITLES: Readonly<Record<string, string>> = {
   server: "Reach your computer",
-  control: "Pair this browser with your computer",
+  control: "Connect this browser to your computer",
   "bots-instance": "Set up your Bots' own Claude",
   "bots-login": "Sign your Bots in to Claude",
   mcp: "Tools from other apps",
   executor: "Apps",
+  sandbox: "Sandbox for Bots' commands",
   "first-bot": "Create your first Bot",
 };
 

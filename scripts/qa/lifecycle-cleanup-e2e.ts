@@ -257,12 +257,16 @@ try {
     { sleep: 2500 },
     probe("b.reload.offer", `!!${q("[data-testid=intro-cut-off]")}`),
     { goto: `${web}/bots/${slug}/delete` },
+    // What goes and what stays are folded under "What's removed"; the slug is asked only of a Bot with apps or a routine on.
+    { click: "[data-testid=delete-details-toggle]" },
     until("c.transcripts", `${q("[data-testid=delete-transcripts]")}?.innerText`),
     probe("c.kept", `${q("[data-testid=delete-kept]")}?.innerText`),
     ...shot("3-delete-dialog"),
-    { type: ["[data-testid=delete-confirm-input]", slug] },
+    { eval: `(() => { const field = ${q("[data-testid=delete-confirm-input]")}; if (!field) return 'no slug asked'; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, ${JSON.stringify(slug)}); field.dispatchEvent(new Event('input', { bubbles: true })); return 'slug typed'; })()` },
     { click: "[data-testid=confirm-delete]" },
     until("c.home", `location.pathname === '/'`),
+    // The dialog closes at once and the delete runs behind it: its toast says when it ended.
+    until("c.toast", `[...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((node) => node.textContent ?? '').find((text) => /Deleted|Couldn't delete/.test(text))`, 30_000),
   ]);
   await settle();
   check("RC-17: after the restart the chat offers Restart intro (attempt 2)", second.get("b.offer") === true && second.get("b.attempt") === "2", [second.get("b.offer"), second.get("b.attempt")]);
@@ -275,7 +279,7 @@ try {
   check("RC-09: the dialog names the transcripts and the server's logs", /Claude's transcript of its session and the server's logs of its chat \(\d+(\.\d)? KB\), outside the folder/.test(String(second.get("c.transcripts"))), second.get("c.transcripts"));
   check("RC-09: the dialog says what stays", String(second.get("c.kept")).includes("the server hides a deleted chat but doesn't erase it") && String(second.get("c.kept")).includes("which app tools it used"), second.get("c.kept"));
   check("RC-09: and that the project dir it shares with lifecycle/qa stays", String(second.get("c.kept")).includes("is shared with another folder"), second.get("c.kept"));
-  check("RC-09: Delete went through", second.get("c.home") === true);
+  check("RC-09: Delete went through (its Deleted toast)", second.get("c.home") === true && String(second.get("c.toast")).startsWith("Deleted"), second.get("c.toast"));
 
   // ---- RC-09: what the delete removed, and what it left -------------------------------------------
   check("RC-09: the Bot folder is gone", !fs.existsSync(folder));

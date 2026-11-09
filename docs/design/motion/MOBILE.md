@@ -15,12 +15,12 @@ Status: ✅ fine · 🔧 fix · 📱 needs a real device to confirm.
 | 5 | Keyboards and return keys | 🔧 | Composer `enterKeyHint="send"` (`Composer.tsx:250`), section field `enterKeyHint="done"` (`RowSheet.tsx:165`), routine interval `inputMode="numeric"` (`RoutineDialog.tsx:388`): good. Missing: the pairing code and server URL (`features/connection/ConnectPage.tsx:88, 108`) have no `autoCapitalize="none" autoCorrect="off"`, and the URL field no `inputMode="url"`; memory search (`MemoryPage.tsx:509`) no `enterKeyHint="search"`. | Add those attributes. | code |
 | 6 | Laggy taps | ✅ | `width=device-width` (`apps/bot-web/index.html:5`) removes the 300 ms delay in current browsers; pins and phone rows add `touch-manipulation` (`RosterSection.tsx:231, 254`). | Baseline `touch-action: manipulation` on `button, a, [role=button]` for the rest. | code, 📱 |
 | 7 | Pull-to-refresh / page rubber-band | 🔧 | No `overscroll-behavior` on `html, body`. Inner scrollers: the feed has `overscroll-contain` (`Feed.tsx:245`) and T3's ScrollArea too; these chain to the page: the phone roster scroller (`app/shell/Sidebar.tsx:31`), the details pane inside the sheet (`app/shell/DetailsPane.tsx:14`), the account sheet body (`AccountEntry.tsx:108`), page bodies (`app/shell/PageHeader.tsx:67`). On Android, pulling down at the top of the roster reloads the app; on iOS the whole app rubber-bands under a sheet. | `html, body { overscroll-behavior-y: none }` (vertical only, so desktop trackpad back/forward swipes survive) + `overscroll-contain` on those four scrollers. | code, 📱 Android |
-| 8 | Safe areas (notch, home indicator) | ✅ / 🔧 / 📱 | `viewport-fit=cover` (`index.html:5`) and `env()` padding on the phone home (`Sidebar.tsx:23`), chat header (`ChatView.tsx:234`), feed (`Feed.tsx:245`), composer (`ChatView.tsx:310`), sheets, the notice (`RosterOverlay.tsx:165`), the computer view (`details/ComputerPage.tsx:186, 257`) and sticky action bars (`features/bots/parts.tsx:134`). **Missing on every other phone page**: `PageHeader` is `max-md:h-16` with no top inset (`app/shell/PageHeader.tsx:28-31`), and the memory page header likewise (`MemoryPage.tsx:40`). In a home-screen web app (and anywhere iOS reports a top inset) the back button sits under the status bar on Settings, Edit Bot, New Bot, Import, Export, Connect apps, Memory, Account. No `safe-area-inset-left/right` anywhere (landscape notch). | `max-md:pt-[env(safe-area-inset-top)]` + `max-md:h-[calc(4rem+env(safe-area-inset-top))]` on PageHeader and the memory header; `ps/pe-[max(1rem,env(safe-area-inset-left/right))]` on the phone shells. | code, 📱 iPhone standalone + landscape |
+| 8 | Safe areas (notch, home indicator) | ✅ / 🔧 / 📱 | `viewport-fit=cover` (`index.html:5`) and `env()` padding on the phone home (`Sidebar.tsx:23`), chat header (`ChatView.tsx:234`), feed (`Feed.tsx:245`), composer (`ChatView.tsx:310`), sheets, the notice (`RosterOverlay.tsx:165`), the computer view (`details/ComputerPage.tsx:186, 257`) and sticky action bars (`features/bots/parts.tsx:134`). **Missing on every other phone page**: `PageHeader` is `max-md:h-16` with no top inset (`app/shell/PageHeader.tsx:28-31`), and the memory page header likewise (`MemoryPage.tsx:40`). In a home-screen web app (and anywhere iOS reports a top inset) the back button sits under the status bar on Settings, Edit Bot, New Bot, Import, Export, Connect apps, Memory, Account. No `safe-area-inset-left/right` anywhere (landscape notch): fixed in wave 3 on the shell frame (touch screens). | `max-md:pt-[env(safe-area-inset-top)]` + `max-md:h-[calc(4rem+env(safe-area-inset-top))]` on PageHeader and the memory header; `ps/pe-[max(1rem,env(safe-area-inset-left/right))]` on the phone shells. | code, 📱 iPhone standalone + landscape |
 | 9 | Long-press selects control text | ✅ / 🔧 | Pins and phone rows: `select-none [-webkit-touch-callout:none]` (`RosterSection.tsx:231, 254`). Sheet rows (`RowSheet.tsx:39`), Done, the Bot pill and card buttons don't: a long press selects their label. Content (messages, memory) correctly stays selectable. | Baseline `user-select: none; -webkit-user-select: none` on `button, [role=button]` (never on `body`). | code, 📱 |
 | 10 | Status bar / browser chrome colour | 🔧 | `index.html` has `color-scheme` but no `theme-color`. The theme is a class (`.dark` on `<html>`), so the OS scheme and the app can disagree. | Two metas (`media="(prefers-color-scheme: light)" content="#fcfcfc"`, dark `#000000`: the phone home's `--canvas`) and `useTheme` rewriting a single `theme-color` meta when the user picks light/dark explicitly. | code, 📱 |
 | 11 | Font inflation in landscape | 🔧 | No `-webkit-text-size-adjust: 100%`. | Add to `html` in the baseline. | 📱 landscape |
 | 12 | Bottom sheet momentum | 🔧 | The four phone sheets (`AppShell.tsx:139-164`, `RowSheet.tsx:70-72`, `AccountEntry.tsx:98-106`, `Toolbar.tsx:55-57`) are T3's Dialog-based `Sheet`: no drag, no flick, a grabber that does nothing, and they slide only 32 px (`bot-ui/src/components/sheet.tsx:94`). | Base UI Drawer (installed, 1.5.0): 1:1 tracking with the grab offset, velocity flick dismissal, damping past the top, scroll-then-drag inside content; `translateY(100%)` enter at 420 ms `--ease-drawer` (PLANS/006–007). | code; 📱 for the flick feel |
-| 13 | The keyboard and the floating composer | 📱 | `interactive-widget=resizes-content` (`index.html:5`) makes Android shrink the layout viewport, so the `h-dvh` shell and the bottom composer follow the keyboard. iOS Safari does not resize the layout viewport: it scrolls the whole shell up to reveal the focused textarea, which can push the chat header off screen. | Verify first. If it misbehaves, track `visualViewport` (`resize`/`scroll`) into a `--keyboard-inset` on the chat view and pad the composer by it; never `touchmove` + `preventDefault`. | 📱 iPhone |
+| 13 | The keyboard and the floating composer | ✅ / 📱 | Wave 3 (below): the feed kept its scroll position when its view got shorter, so a keyboard hid the latest 336 px of the chat (measured); iOS keeps the layout viewport, so the 100dvh shell sat behind the keyboard and Safari panned the header away. | Fixed: the feed re-anchors on its own resize; `features/pwa/PhoneViewport.tsx` sizes the shell to the visual viewport while an iOS keyboard is up. | headless (Android resize, iOS visual viewport emulated); 📱 iPhone for the keyboard's own animation |
 | 14 | Hover-only actions on touch tablets | 🔧 | See #2 (pencil) and QA-003 (row actions). | `pointer-coarse:` variants. | 📱 iPad |
 | 15 | Real hardware pass | 📱 | None of the above was run on a phone in this audit. | Before calling PLANS/006–007 and 011 done: one iPhone (Safari and home-screen mode) and one Android Chrome, portrait + landscape, keyboard open, a few years old. | — |
 
@@ -44,3 +44,50 @@ button, [role="button"] { user-select: none; -webkit-user-select: none; }
 ```
 
 `user-select: none` stays off `a` (people copy links) and off `body`.
+
+## Wave 3: the phone pass (2026-11-08)
+
+Measured at 390×844 (and 430×932, 844×390) with touch emulation, iPhone safe areas through
+DevTools' `Emulation.setSafeAreaInsetsOverride` (59 top, 34 bottom; landscape 59 left and right), and
+an iOS-like visual viewport (the layout viewport kept, the visual one 336 px shorter). Screenshots in
+`/tmp/openbots-ux/shots/phone/` (`before-*`, `after-*`, `proto-vt-*`).
+
+| Finding | Evidence | Fix |
+| --- | --- | --- |
+| A keyboard hid the newest 336 px of the chat | Android resize to 390×508: feed 336 px from its bottom (`before-03-keyboard.png`) | `chat/Feed.tsx`: the anchor also observes the scroller's border box and re-pins in the same frame, no glide. After: 0 px on the first painted frame |
+| iOS keyboard: the shell stays 100dvh behind it, Safari pans the header off | iOS keeps `innerHeight`; nothing read `visualViewport.height` (T3's store only knows open/closed) | `pwa/PhoneViewport.tsx` writes `--app-height` (the visual viewport) and `data-keyboard` on `<html>` while a keyboard takes more than 150 px, and holds the page at the top when the focus is in the shell. After: shell 508, header at 0, composer on the keyboard |
+| The last message touched the composer on an iPhone | the feed padded `composer + 40` while the composer frame sat `env(safe-area-inset-bottom) + 10` up: rows ended 4 px under the composer's top (`before-21-chat-safe.png`) | `--safe-bottom` (theme.css, phones; 0 under `data-keyboard`) in the composer frame, the feed's padding and the jump pill, chats and rooms |
+| Landscape notch over the rail | rail at x = 8 under a 59 px inset (`before-24-landscape-chat.png`) | shell frame `pointer-coarse:ps/pe-[env(safe-area-inset-left/right)]` |
+| Search needed a second tap on iPhone | the search page focuses its field after the route mounts, outside the tap; iOS opens a keyboard only for a focus inside the tap | `search/PhoneSearchEntry.tsx`: a 1 px stand-in field takes the focus in the tap and hands it to the page's field (measured: 3 ms, then 67 ms later; no stand-in left) |
+| `⌘,` on the phone's account sheet | `before-10-account-sheet.png` | hidden below 768 px |
+| Long-press on a room row opened iOS's link callout | `room-row` had no `select-none [-webkit-touch-callout:none]` (Bot rows did) | the same two classes |
+| The manifest still said "approval-first"; a white splash for dark phones | `manifest.webmanifest` | "Your AI teammates, on your own computer."; background and theme `#121212` (the dark canvas) |
+
+Phone motions, measured with the transition/WAAPI logger. Unchanged ones were correct.
+
+| Motion | Before | After |
+| --- | --- | --- |
+| Bottom sheets (account, details, title menu, message actions) | in 420 ms / out 280 ms, `--ease-drawer`, dim tracks the drag; touch drag down dismisses | same (kept) |
+| Press on buttons | `scale` 0.97, 140 ms `--ease-out` | same |
+| Row tap | instant `bg-row-hover` on `:active` | same |
+| Keyboard opens | composer jumps with the viewport; feed left 336 px short | composer and feed move together in the first painted frame; no animation |
+| Home ↔ chat | instant | instant (prototype below) |
+
+Tap targets (44 px rule): every phone control measured 44×44 or extends its hit area to 44 (`COARSE_HIT` on attach, dictate and stop, hit-tested at ±21 px). Still short: the question card's header toggle (262×28, `bot-ui/chat/PendingUserInput.tsx:153`) and the panel's "Hide" (45×28).
+
+Traces (dev build, headless): touch scroll of a chat, keyboard open on both paths: no main-thread task over 50 ms.
+
+### Home ↔ chat with View Transitions: prototyped, rejected again
+
+A same-document View Transition (old page −30 % and dimmed, new page in from 100 %, 320 ms
+`--ease-drawer`, `::view-transition { pointer-events: none }`) was run in the app:
+- It delays the chat. Instant: the chat painted 439–446 ms after the tap. With the transition, the new view started moving at 464–673 ms and was at rest at 809–1074 ms.
+- It freezes rendering during the update: a mount step that waits for a frame stalls it until the browser's 4 s timeout (measured on the first try, which polled with requestAnimationFrame).
+- It is not interruptible. Back during the push left two copies of the home on screen (`proto-vt-c-after-back.png`); the only clean path is to skip the push, which jumps.
+- A Home Screen app on iOS has no edge swipe back, so the slide promises a gesture that isn't there; Safari tabs have their own swipe animation.
+
+Keep it instant (100+ a day). Revisit only with a real swipe-back that keeps both screens mounted.
+
+### Still needs a phone
+
+The keyboard's own animation on iOS (whether Safari fires `visualViewport` resize once or per frame, and whether the shell's change lands with the keyboard or after it), the status bar in standalone dark mode, and the flick feel of the sheets.

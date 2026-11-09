@@ -1,9 +1,10 @@
 /**
  * The roster's commands and palette entries.
  *
- *   ⌥↑ / ⌥↓, ⌃Tab / ⌃⇧Tab   previous / next Bot in roster order     ⌘1…⌘9   the sidebar's Bot 1…9
+ *   ⌥↑ / ⌥↓, ⌃Tab / ⌃⇧Tab   previous / next in the sidebar's order     ⌘1…⌘9   the sidebar's chat 1…9
  *   ⌘/ or ?                  the shortcut sheet (? outside text fields)  G then H home
- *   palette    jump to any Bot (avatar, its last message and status, what needs you first), Stop
+ *   (the order is the Bots', then the group chats': features/rooms/roomNav)
+ *   palette    jump to any Bot or group chat (face, its last message and status, what needs you first), Stop
  *              all running Bots (confirms when more than one runs), Mark all read, and this
  *              Bot's row actions (pin, read state, section). Settings' entries are its own.
  *
@@ -20,18 +21,25 @@ import { botPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./m
 import { RosterAvatar } from "./parts";
 import { isPhoneCredential } from "../../connection/control";
 import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
-import { currentRooms, stopAllRooms } from "../../lib/rooms";
+import { useBotDirectory } from "../../lib/bots";
+import { currentRooms, stopAllRooms, useRooms } from "../../lib/rooms";
+import { RoomFaces } from "../rooms/RoomFaces";
+import { navKeyOf, navTargets } from "../rooms/roomNav";
+import { roomRowView } from "../rooms/roomRow";
 import { promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
 import { currentRoster, useRoster, useRosterSnapshot } from "./useRoster";
 
-const currentSlug = ({ selection }: CommandContext) => (selection.kind === "bot" ? selection.slug : null);
+/** The sidebar's order: its Bots, then its group chats. */
+const currentTargets = () => navTargets(currentRoster().navOrder, currentRooms().rooms);
 
 function step(context: CommandContext, delta: 1 | -1) {
-  const target = stepRoster(currentRoster().navOrder, currentSlug(context), delta);
-  if (target !== null && target !== currentSlug(context)) context.navigate(botPath(target));
+  const targets = currentTargets();
+  const current = navKeyOf(context.selection);
+  const target = stepRoster(targets, current, delta);
+  if (target !== null && target !== current) context.navigate(targets.find((entry) => entry.slug === target)!.path);
 }
 
-/** ⌘1…⌘9: the sidebar's Bots in its order (Grok), pins first. */
+/** ⌘1…⌘9: the sidebar's Bots and then group chats in its order (Grok), pins first. */
 const botNumberCommands: ReadonlyArray<Command> = Array.from({ length: 9 }, (_, index) => ({
   id: `roster.bot-${index + 1}`,
   title: `Go to Bot ${index + 1}`,
@@ -40,11 +48,11 @@ const botNumberCommands: ReadonlyArray<Command> = Array.from({ length: 9 }, (_, 
   palette: false,
   // In the composer the key belongs to the field (and leaving would lose the draft).
   whileTyping: false,
-  // No Bot there: let the key do whatever it does otherwise.
-  when: () => currentRoster().navOrder[index] !== undefined,
+  // Nothing there: let the key do whatever it does otherwise.
+  when: () => currentTargets()[index] !== undefined,
   run: ({ navigate }) => {
-    const row = currentRoster().navOrder[index];
-    if (row) navigate(botPath(row.slug));
+    const target = currentTargets()[index];
+    if (target) navigate(target.path);
   },
 }));
 
@@ -105,8 +113,9 @@ function BotIcon(props: { readonly row: RosterRow }) {
 }
 
 /**
- * Every Bot in the sidebar's order (Grok's palette), its face, name and last message, with ⌘1…⌘9 on
- * the first nine: the same keys as "Go to Bot n", so the numbers never lie.
+ * Every Bot, then every group chat, in the sidebar's order (Grok's palette): its face (a room's
+ * cluster), name and last message, with ⌘1…⌘9 on the first nine: the same keys as "Go to Bot n",
+ * so the numbers never lie.
  */
 function useBotJumpCommands(): ReadonlyArray<Command> {
   // With the sidebar's cached message previews (the palette's list mounts only while it shows).
@@ -116,20 +125,37 @@ function useBotJumpCommands(): ReadonlyArray<Command> {
     const fresh = new Map(roster.view.order.map((row) => [row.slug, row]));
     return order.map((row) => fresh.get(row.slug) ?? row);
   }, [roster.view.order, order]);
-  return useMemo(
-    () =>
-      rows.map((row, index) => ({
-        id: row.slug,
-        title: row.name,
-        // Its last message, as the sidebar row says it.
-        ...(row.statusLine ? { description: row.statusLine } : {}),
+  const { rooms } = useRooms();
+  const directory = useBotDirectory();
+  return useMemo(() => {
+    const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
+    const bots: Array<Command> = rows.map((row, index) => ({
+      id: row.slug,
+      title: row.name,
+      // Its last message, as the sidebar row says it.
+      ...(row.statusLine ? { description: row.statusLine } : {}),
+      ...(index < 9 ? { shortcut: `mod+${index + 1}` } : {}),
+      keywords: ["bot", "open", "jump", row.slug, row.label ?? "", row.section ?? "", STATUS_TEXT[row.status]],
+      icon: <BotIcon row={row} />,
+      run: ({ navigate }: CommandContext) => navigate(botPath(row.slug)),
+    }));
+    // The group chats after the Bots, as the sidebar lists them: the faces' cluster, what its row says.
+    const groups: Array<Command> = rooms.map((room, offset) => {
+      const index = rows.length + offset;
+      const names = room.members.map((member) => specOf(member.slug)?.name ?? member.name);
+      const view = roomRowView(room, (slug) => specOf(slug)?.name ?? slug, null);
+      return {
+        id: `room:${room.slug}`,
+        title: room.name,
+        description: view.line,
         ...(index < 9 ? { shortcut: `mod+${index + 1}` } : {}),
-        keywords: ["bot", "open", "jump", row.slug, row.label ?? "", row.section ?? "", STATUS_TEXT[row.status]],
-        icon: <BotIcon row={row} />,
-        run: ({ navigate }: CommandContext) => navigate(botPath(row.slug)),
-      })),
-    [rows],
-  );
+        keywords: ["group chat", "room", "open", "jump", room.slug, ...names],
+        icon: <RoomFaces badge={view.badge} faces={room.members.map((member) => ({ slug: member.slug, color: specOf(member.slug)?.avatar.color ?? null, shape: specOf(member.slug)?.avatar.shape ?? null }))} size={28} />,
+        run: ({ navigate }: CommandContext) => navigate(`/rooms/${encodeURIComponent(room.slug)}`),
+      };
+    });
+    return [...bots, ...groups];
+  }, [rows, rooms, directory.records]);
 }
 
 /** The open Bot's row actions, named after it. */

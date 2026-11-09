@@ -7,12 +7,13 @@ import { rowTime } from "@open-bots/bot-kit/roster";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
 import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
 import { RAIL_ITEM, railItemTone } from "../roster/RailRow";
-import { ROW_GRID } from "../roster/RowBody";
+import { ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME } from "../roster/RowBody";
 import { useSidebarQuery } from "../search/sidebarSearchState";
 import { RoomFaces, type RoomFace } from "./RoomFaces";
 import { roomRowView } from "./roomRow";
@@ -29,7 +30,11 @@ export function RoomsSection() {
   // The sidebar's search results take the list's place while a query is typed.
   const searching = useSidebarQuery() !== "";
   const rail = useShell().sidebarForm === "rail";
-  if (rooms.length === 0 || (searching && !phone && !rail)) return null;
+  // The rooms sit under the Bots: they wait for the Bots' first full list, so the two land in one
+  // commit and a room row never drops 230px when the Bots arrive above it (motion review F3).
+  const [botsListed, setBotsListed] = useState(directory.status === "ready" || directory.status === "error");
+  if (!botsListed && (directory.status === "ready" || directory.status === "error")) setBotsListed(true);
+  if (!botsListed || rooms.length === 0 || (searching && !phone && !rail)) return null;
   const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
   const nameOf = (slug: string) => specOf(slug)?.name ?? slug;
   const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
@@ -86,7 +91,8 @@ export function RoomsSection() {
   }
   return (
     // On a phone the Bots' list sits at -mx-2 (PhoneHome): the same here, so names line up (QA v0.5: 8 px in).
-    <div className={cn("flex flex-col", phone ? "-mx-2 gap-px" : "mt-0.5 gap-0.5")} data-testid="rooms-section">
+    // On the desktop the rooms follow the Bots at the rows' own pitch (one 4px gap, Grok's 58px).
+    <div className={cn("flex flex-col", phone ? "-mx-2" : cn("mt-1", ROW_GAP))} data-testid="rooms-section">
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
         const view = roomRowView(room, nameOf, timeOf(room));
@@ -98,9 +104,9 @@ export function RoomsSection() {
             aria-label={view.label}
             className={cn(
               phone
-                ? "grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
+                ? "grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
                 : // A Bot row's grid and face size (RowBody), so a room's name lines up with the Bots' (review R3).
-                  cn(ROW_GRID, "group/row outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "bg-row-active shadow-row" : "hover:bg-row-hover"),
+                  cn(ROW_GRID, "group/row outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? ROW_ACTIVE : ROW_IDLE),
             )}
             data-slug={room.slug}
             data-testid="room-row"
@@ -111,11 +117,11 @@ export function RoomsSection() {
           >
             <RoomFaces badge={view.badge} className={phone ? "mx-px" : undefined} faces={facesOf(room)} size={phone ? 46 : 36} />
             <span className="min-w-0">
-              <span className={cn("block min-w-0 truncate text-strong", phone ? "text-[16px] leading-normal font-semibold" : "text-[15px] leading-[1.3] font-medium")} dir="auto">
+              <span className={cn("block min-w-0 truncate text-strong", phone ? "text-[16px] leading-normal font-semibold" : cn(ROW_NAME, "font-medium"))} dir="auto">
                 {room.name}
               </span>
               <span
-                className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-[14.5px] leading-normal" : "min-h-[1.35em] text-[14px] leading-[1.35]")}
+                className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-[14.5px] leading-normal" : cn("min-h-[18px]", ROW_LINE))}
                 data-status={view.badge ?? undefined}
                 data-testid="room-row-status"
                 dir="auto"

@@ -2,20 +2,22 @@
  * `/bots/$slug/export`: the Bot as a portable `.openbots.json`. Built from bot.json, the Bot's
  * live routines and the knowledge files bot.json lists (only while each still matches the digest
  * recorded at install), so memory, BotState, connector accounts, secrets and chats can't be in
- * it; a secret scan blocks, a personal-data scan warns. Download or copy.
+ * it; a secret scan blocks, a personal-data scan warns. Download or copy. A modal over the Bot's
+ * chat (./TaskModal), like every other Bot task.
  */
 import { useAtomValue } from "@effect/atom-react";
 import { buildExport, exportRoutines, specDrift, specGate, type BotRecord } from "@open-bots/bot-kit/bots";
+import { formatFileSize } from "@open-bots/bot-kit/files";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { describeSchedule } from "@open-bots/bot-kit/bots";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Link, useParams } from "@tanstack/react-router";
-import { BanIcon, CheckIcon, ClipboardIcon, DownloadIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
+import { BanIcon, CheckIcon, ChevronRightIcon, ClipboardIcon, DownloadIcon, ShieldAlertIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
-import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
@@ -25,9 +27,10 @@ import { BotAvatar } from "./Avatar";
 import { FormSection } from "./BotForm";
 import { useBotRecord, type BotDirectory } from "../../lib/bots";
 import { DirectoryGate, Notice } from "./parts";
+import { TaskModal } from "./TaskModal";
 
 const NEVER = [
-  ["Memory", "USER.md, MEMORY.md and memory/: what the Bot learned about you"],
+  ["Memory", "what the Bot learned about you and your work"],
   ["This computer's settings", "where it sits, its labels, routine times, app grants"],
   ["Connected apps", "sign-ins and keys stay on this computer"],
   ["Chats", "every chat stays on this computer"],
@@ -38,18 +41,15 @@ export function ExportPage() {
   const { slug } = useParams({ strict: false }) as { slug: string };
   const { directory, record } = useBotRecord(slug);
   return (
-    <>
-      <PageHeader noDetailsToggle subtitle={record?.spec ? `${record.spec.id} · v${record.spec.version}` : undefined} title={record?.spec ? `Export ${record.spec.name}` : "Export Bot"} />
-      <PageBody>
-        <DirectoryGate directory={directory}>
-          {record?.spec ? (
-            <ExportView directory={directory} record={record} />
-          ) : directory.status === "loading" ? null : (
-            <Notice title={`No Bot called “${slug}”`}>It may have been deleted, or it lives on another server.</Notice>
-          )}
-        </DirectoryGate>
-      </PageBody>
-    </>
+    <TaskModal testId="export" title="Export">
+      <DirectoryGate directory={directory}>
+        {record?.spec ? (
+          <ExportView directory={directory} record={record} />
+        ) : directory.status === "loading" ? null : (
+          <Notice title={`No Bot called “${slug}”`}>It may have been deleted, or it lives on another server.</Notice>
+        )}
+      </DirectoryGate>
+    </TaskModal>
   );
 }
 
@@ -117,7 +117,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
           <ShieldAlertIcon />
           <AlertTitle>{drift === "changed" ? "Not exported: bot.json was changed outside OpenBots" : "Not exported: OpenBots didn't write this bot.json"}</AlertTitle>
           <AlertDescription>
-            Whatever changed it could have copied the Bot's memory into its persona. Check the persona in{" "}
+            Whatever changed it could have copied the Bot's memory into its instructions. Check them in{" "}
             <Link className="underline" params={{ slug: record.slug }} to="/bots/$slug/edit">
               Edit
             </Link>{" "}
@@ -150,7 +150,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
         <FormSection inset title="Included">
           <ul className="grid gap-1.5 text-[13px] max-md:text-[15px]">
             <Included>Identity: name, description, avatar</Included>
-            <Included>Persona: operating rules and soul</Included>
+            <Included>Instructions: rules and personality</Included>
             <Included>{spec.requiredConnectors.length} suggested app{spec.requiredConnectors.length === 1 ? "" : "s"} (requests only)</Included>
             {spec.knowledge.length > 0 && result.ok ? (
               <Included>
@@ -205,21 +205,14 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
       </div>
 
       {result.ok && blocked === null ? (
-        <FormSection inset
-          aside={<span className="font-mono text-[11px]">{(result.text.length / 1024).toFixed(1)} KiB</span>}
-          title="File"
-        >
-          <div className="grid gap-1 text-[13px]">
-            <code className="font-mono text-[12.5px] break-all text-strong" data-testid="export-file-name">
-              {result.fileName}
-            </code>
-            <code className="font-mono text-[11.5px] break-all text-muted-foreground" data-testid="export-integrity" title="sha256 of the canonical spec: the importer checks it">
-              {result.file.integrity}
-            </code>
+        <FormSection inset aside={<span data-testid="export-size">{formatFileSize(new TextEncoder().encode(result.text).length)}</span>} title="File">
+          <div className="text-[13px] break-all text-strong max-md:text-[15px]" data-testid="export-file-name">
+            {result.fileName}
           </div>
           <details className="group">
-            <summary className="cursor-pointer text-xs text-muted-foreground select-none hover:text-foreground max-md:flex max-md:min-h-11 max-md:items-center max-md:text-[15px]">
+            <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-[15px] [&::-webkit-details-marker]:hidden">
               Show JSON
+              <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
             </summary>
             <pre className="mt-2 max-h-80 overflow-auto rounded-lg bg-control p-3 font-mono text-[11.5px] leading-relaxed text-text" data-testid="export-json">
               {result.text}
@@ -229,7 +222,7 @@ function ExportView(props: { readonly directory: BotDirectory; readonly record: 
             <Button className={PHONE_TAP} data-testid="export-download" disabled={reading} onClick={download} type="button">
               <DownloadIcon /> Download
             </Button>
-            <Button className={PHONE_TAP} data-testid="export-copy" disabled={reading} onClick={() => void copy()} type="button" variant="outline">
+            <Button className={cn(PHONE_TAP, "bg-control")} data-testid="export-copy" disabled={reading} onClick={() => void copy()} type="button" variant="ghost">
               {copied ? <CheckIcon /> : <ClipboardIcon />}
               {copied ? "Copied" : "Copy JSON"}
             </Button>

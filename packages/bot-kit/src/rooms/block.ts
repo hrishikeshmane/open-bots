@@ -33,7 +33,7 @@ export function parseRoomHandoff(json: string | null, options: { readonly from: 
       const value: unknown = JSON.parse(json);
       if (value !== null && typeof value === "object" && !Array.isArray(value)) {
         const record = { ...(value as Record<string, unknown>) };
-        if ("files" in record) return { ok: false, reason: "Files can't be handed over in a room yet.", code: "files" };
+        if ("files" in record) return { ok: false, reason: "Files can't be handed over in a group chat yet.", code: "files" };
         if (typeof record.to === "string") {
           const to = record.to.trim().replace(/^@/u, "");
           const byMention = options.members.find((member) => member.mentionName.toLowerCase() === to.toLowerCase());
@@ -53,7 +53,7 @@ export function parseRoomHandoff(json: string | null, options: { readonly from: 
     ...(options.nested === true ? { nested: true } : {}),
   });
   if (!parsed.ok) {
-    if (parsed.code === "unknown-bot") return { ok: false, reason: "It names a Bot that isn't in this room.", code: "unknown-bot" };
+    if (parsed.code === "unknown-bot") return { ok: false, reason: "It names a Bot that isn't in this group chat.", code: "unknown-bot" };
     return { ok: false, reason: parsed.reason, code: parsed.code === "self" || parsed.code === "nested" ? parsed.code : "unreadable" };
   }
   return { ok: true, to: parsed.block.to, task: parsed.block.task, context: parsed.block.context };

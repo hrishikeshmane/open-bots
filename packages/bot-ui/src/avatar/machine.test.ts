@@ -41,6 +41,12 @@ describe("which state the avatar shows", () => {
   });
 
   it("keeps lasting states through a timer", () => {
-    for (const state of ["idle", "working", "needs-you", "asleep"] as const) expect(run(state, [elapsed])).toBe(state);
+    for (const state of ["idle", "working", "needs-you", "asleep", "failed"] as const) expect(run(state, [elapsed])).toBe(state);
+  });
+
+  it("shows failed at once, with no happy beat, and holds it until the app moves on", () => {
+    expect(run("working", [asked("failed")])).toBe("failed");
+    expect(run("failed", [elapsed, elapsed])).toBe("failed");
+    expect(run("failed", [asked("idle")])).toBe("idle");
   });
 });

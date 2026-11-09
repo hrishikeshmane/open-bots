@@ -297,13 +297,15 @@ try {
     for (const [width, height] of [[390, 844], [1440, 900]] as const) {
       const page = await chrome.newPage({ width, height, dark: true });
       await page.goto(`${web}/bots/${bot.slug}`);
-      await page.waitFor("[data-testid=markdown-table]", { timeout: 30_000 });
+      await page.waitFor("[data-testid=bot-markdown] .chat-markdown-table-container table", { timeout: 30_000 });
       await sleep(1500);
       const seen = await read<Record<string, unknown>>(
         page,
-        `const wrap = [...document.querySelectorAll("[data-testid=markdown-table]")].at(-1);
-         const table = wrap.querySelector("table");
-         const markdown = wrap.closest("[data-testid=bot-markdown]");
+        `const container = [...document.querySelectorAll("[data-testid=bot-markdown] .chat-markdown-table-container")].at(-1);
+         const table = container.querySelector("table");
+         // T3's MarkdownTable scrolls in its own lane: that lane must not need to.
+         const wrap = container.querySelector("[data-slot=scroll-area-viewport]") ?? container;
+         const markdown = container.closest("[data-testid=bot-markdown]");
          const paragraphs = [...markdown.querySelectorAll("p")];
          const arabic = paragraphs.find((p) => p.textContent.startsWith("StrictMode"));
          const code = markdown.querySelector("p code");
@@ -335,7 +337,7 @@ try {
       check(`${width}: a double-click selects the whole inline code pill`, selected === "migration-gate.check", selected);
       await page.evaluate("window.getSelection().removeAllRanges(), 'noop'");
       }
-      await page.evaluate(`document.querySelector("[data-testid=markdown-table]").scrollIntoView({ block: "start" }), "noop"`);
+      await page.evaluate(`document.querySelector("[data-testid=bot-markdown] .chat-markdown-table-container").scrollIntoView({ block: "start" }), "noop"`);
       await sleep(300);
       await shoot(page, `markdown-${width}`);
       // An Arabic draft reads right to left in the composer.

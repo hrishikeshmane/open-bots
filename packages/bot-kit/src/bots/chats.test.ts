@@ -37,6 +37,11 @@ const thread = (id: string, extra: Partial<Record<keyof ThreadSummary, unknown>>
     ...extra,
   }) as unknown as ThreadSummary;
 
+/** 1:20 PM on this machine's clock, and how a chat made then is named ("1:20 PM", "13:20"). */
+// @effect-diagnostics-next-line globalDate:off
+const AT_1_20_PM = new Date(2026, 10, 8, 13, 20).toISOString();
+const CHAT_AT_1_20_PM = /^Chat, (?:1:20 PM|13[:.h]20)$/u;
+
 const brief: ChatRoutine = { id: "task-brief", title: "Morning brief", projectId: "p-bot", threadId: null, createdAt: "2026-10-02T00:00:00.000Z" };
 
 describe("botChats (docs/hld/side-chats.md)", () => {
@@ -179,10 +184,26 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     expect(cardWaitsIn({ ...asking, pendingRuntimeRequest: null })).toBe(false);
   });
 
-  it("draws a title without hidden characters, on one line, and names an empty one", () => {
-    const listed = botChats({ projectId: "p-bot", homeThreadId: null, threads: [thread("t-a", { title: "Trip‮​\n  plans" }), thread("t-b", { title: "  " })] });
-    expect(listed.chats.map((chat) => chat.title).toSorted()).toEqual(["Trip plans", "Untitled chat"]);
+  it("draws a title without hidden characters, on one line, and names an empty one by when it began", () => {
+    const listed = botChats({ projectId: "p-bot", homeThreadId: null, threads: [thread("t-a", { title: "Trip‮​\n  plans" }), thread("t-b", { title: "  ", createdAt: AT_1_20_PM })] });
+    expect(listed.chats.find((chat) => chat.threadId === "t-a")?.title).toBe("Trip plans");
+    expect(listed.chats.find((chat) => chat.threadId === "t-b")?.title).toMatch(CHAT_AT_1_20_PM);
     expect(listed.home).toBeNull();
+  });
+
+  it("never shows New chat, a /command or JSON as a chat's name: when it began instead (FLOW-WALK-2 N8)", () => {
+    const titles = ["New chat", "New chat 2", "/approve send it", '/script {"chunkMs":0,"steps":[{"say":"#…', '{"chunkMs":0}'];
+    const listed = botChats({ projectId: "p-bot", homeThreadId: null, threads: titles.map((title, index) => thread(`t-${index}`, { title, createdAt: AT_1_20_PM })) });
+    expect(listed.chats).toHaveLength(titles.length);
+    for (const chat of listed.chats) expect(chat.title, chat.thread.title).toMatch(CHAT_AT_1_20_PM);
+    // A name a person gave stays, a path and a bracket included.
+    const kept = ["Trip planning", "/Users/ana/notes.md is empty", "[urgent] fix the build", "Chat about Lisbon"];
+    expect(botChats({ projectId: "p-bot", homeThreadId: null, threads: kept.map((title, index) => thread(`k-${index}`, { title })) }).chats.map((chat) => chat.title).toSorted()).toEqual(kept.toSorted());
+  });
+
+  it("a chat shown by its time still takes its first message's title", () => {
+    const fresh = botChats({ projectId: "p-bot", homeThreadId: null, threads: [thread("t-new", { title: "New chat", createdAt: AT_1_20_PM })] }).chats[0]!;
+    expect(firstMessageTitle({ title: fresh.title, home: false, routine: false, renamed: false, hadMessages: false, text: "Plan a weekend in Lisbon" })).toBe("Plan a weekend in Lisbon");
   });
 
   it("is empty without a project", () => {
@@ -221,6 +242,9 @@ describe("a side chat's title from its first message (no model call)", () => {
   it("knows the names OpenBots gives", () => {
     for (const title of ["New chat", "New chat 2", " New chat 999 "]) expect(isDefaultChatTitle(title)).toBe(true);
     for (const title of ["new chat", "New chat 0", "New chat 1000", "New chats", "Trip planning", ""]) expect(isDefaultChatTitle(title)).toBe(false);
+    // How such a chat shows until its first message names it.
+    for (const title of ["Chat, 1:20 PM", "Chat, 13:20", "Chat"]) expect(isDefaultChatTitle(title), title).toBe(true);
+    for (const title of ["Chat about Lisbon", "Chats", "Chat, Lisbon"]) expect(isDefaultChatTitle(title), title).toBe(false);
     expect(isDefaultChatTitle(nextChatTitle(["New chat", "New chat 2"]))).toBe(true);
   });
 
@@ -283,6 +307,20 @@ describe("a side chat's title from its first message (no model call)", () => {
       expect(performance.now() - started, input.slice(0, 8)).toBeLessThan(50);
     }
     expect(chatTitleFromMessage(`${"a".repeat(600)} tail`)).toBe(`${"a".repeat(39)}…`);
+  });
+
+  it("never titles a chat from a /command or JSON; a path or a bracket is words", () => {
+    expect(chatTitleFromMessage('/script {"chunkMs":0,"steps":[{"say":"# Hello"}]}')).toBeNull();
+    expect(chatTitleFromMessage("/approve send it")).toBeNull();
+    expect(chatTitleFromMessage("  /slow chatmotion queue check")).toBeNull();
+    expect(chatTitleFromMessage('{"chunkMs":0,"steps":[]}')).toBeNull();
+    expect(chatTitleFromMessage('[{"say":"hi"}]')).toBeNull();
+    expect(chatTitleFromMessage('{\n  "to": "ana",\n  "steps": ["say hi"]\n}')).toBeNull();
+    expect(chatTitleFromMessage('{"to":"ana"}\nWhy does this fail?')).toBe("Why does this fail?");
+    expect(chatTitleFromMessage("/Users/ana/notes.md is empty")).toBe("/Users/ana/notes.md is empty");
+    expect(chatTitleFromMessage("[urgent] fix the build")).toBe("[urgent] fix the build");
+    const base = { title: "New chat", home: false, routine: false, renamed: false, hadMessages: false };
+    expect(firstMessageTitle({ ...base, text: '/script {"chunkMs":0,"steps":[]}' })).toBeNull();
   });
 
   it("names a message of files only by its first file, and leaves the file lines out otherwise", () => {

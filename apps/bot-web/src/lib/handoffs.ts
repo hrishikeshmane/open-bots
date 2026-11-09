@@ -5,16 +5,20 @@
  * reads its Bot's records (both directions) as it opens, again while one of them is open (or a card
  * waits for its record: `useAwaitedHandoff`), and on focus. The roster and the needs-you badge read every Bot's OPEN records in one call
  * (`useOpenHandoffs`, `?open=1`): a tap the owner owes there makes the Bot's row need you.
+ * Each read is a topic of the launcher's stream (connection/launcherEvents `followTopic`): the
+ * launcher re-reads the ledger and pushes a change, so an idle tab sends nothing. From an older
+ * launcher whose stream can't watch them, they are read on the beats below instead.
  * Fail closed: without a launcher, while it hasn't answered yet, or when its ledger can't be read,
  * `readable` is false and every run of a Bot chat counts as a handoff run (no "Allow this session",
  * no edit grant).
  */
-import type { ControlResult, HandoffList } from "@open-bots/bot-kit/control";
+import { handoffList, handoffSettingsOf, type ControlResult, type HandoffList } from "@open-bots/bot-kit/control";
 import { ledgerAttributionOf, OPEN_HANDOFF_STATES, runOrigin, type HandoffRecord, type HandoffSettings, type LedgerAttribution, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
+import { followTopic, type TopicFollow } from "~/connection/launcherEvents";
 import { notifyRulesChanged } from "~/lib/savedRules";
 
 export interface BotHandoffs {
@@ -30,7 +34,7 @@ export interface BotHandoffs {
 
 const LOADING: BotHandoffs = { status: "loading", records: [], chats: [], settings: null, problem: null, timeZone: null };
 const OFF: BotHandoffs = { status: "off", records: [], chats: [], settings: null, problem: null, timeZone: null };
-/** While a chat shows an open handoff, it is read this often; the roster's read while any is open, this; otherwise this. */
+/** From an older launcher (no stream for these): while a chat shows an open handoff, it is read this often; the roster's read while any is open, this; otherwise this. */
 const OPEN_POLL_MS = 2_500;
 const ROSTER_OPEN_POLL_MS = 5_000;
 const IDLE_POLL_MS = 15_000;
@@ -52,12 +56,18 @@ function changed(previous: { readonly serialized: string } | undefined, next: Bo
   return previous !== undefined && previous.serialized === serialized ? null : serialized;
 }
 
+const SETTINGS_TOPIC = "/v1/handoffs/settings";
+const OPEN_TOPIC = "/v1/handoffs?open=1";
+/** The same path the control client reads (one launcher-side read serves both). */
+const botTopic = (slug: string) => `/v1/handoffs?bot=${encodeURIComponent(slug)}`;
+
 // ---- the switch, for every screen (QA v0.2 H5: a Stop's pause showed only in a 5.5 s toast) ----
 
 let settingsValue: HandoffSettings | null = null;
 const settingsListeners = new Set<() => void>();
 let settingsTimer: number | null = null;
 let settingsInflight: Promise<void> | null = null;
+let settingsFollow: TopicFollow | null = null;
 
 function publishSettings(next: HandoffSettings) {
   if (settingsValue !== null && settingsValue.paused === next.paused && settingsValue.pausedBy === next.pausedBy && JSON.stringify(settingsValue.caps) === JSON.stringify(next.caps)) return;
@@ -81,7 +91,7 @@ function refreshSettings(): Promise<void> {
 }
 
 function scheduleSettings() {
-  if (settingsTimer !== null || settingsListeners.size === 0) return;
+  if (settingsTimer !== null || settingsListeners.size === 0 || settingsFollow?.streamed()) return;
   settingsTimer = window.setTimeout(() => {
     settingsTimer = null;
     if (document.visibilityState === "visible") void refreshSettings().finally(scheduleSettings);
@@ -91,13 +101,25 @@ function scheduleSettings() {
 
 function subscribeSettings(listener: () => void): () => void {
   settingsListeners.add(listener);
-  void refreshSettings().finally(scheduleSettings);
-  const onFocus = () => void refreshSettings();
+  settingsFollow ??= followTopic(
+    SETTINGS_TOPIC,
+    (result) => {
+      const settings = handoffSettingsOf(result);
+      if (settings.ok) publishSettings(settings.value);
+    },
+    () => void refreshSettings().finally(scheduleSettings),
+  );
+  const onFocus = () => {
+    if (!settingsFollow?.streamed()) void refreshSettings();
+  };
   window.addEventListener("focus", onFocus);
   return () => {
     settingsListeners.delete(listener);
     window.removeEventListener("focus", onFocus);
-    if (settingsListeners.size === 0 && settingsTimer !== null) {
+    if (settingsListeners.size > 0) return;
+    settingsFollow?.stop();
+    settingsFollow = null;
+    if (settingsTimer !== null) {
       window.clearTimeout(settingsTimer);
       settingsTimer = null;
     }
@@ -116,6 +138,7 @@ const published = new Map<string, { readonly serialized: string }>();
 const listeners = new Map<string, Set<() => void>>();
 const timers = new Map<string, number>();
 const inflight = new Map<string, Promise<void>>();
+const follows = new Map<string, TopicFollow>();
 
 /** Counts every Bot's published changes (`useHandoffsOf` reads several Bots at once). */
 let generation = 0;
@@ -160,7 +183,7 @@ const awaiting = new Map<string, Map<symbol, number>>();
 const awaitsRecord = (slug: string) => [...(awaiting.get(slug)?.values() ?? [])].some((until) => until > Date.now());
 
 function schedule(slug: string) {
-  if (timers.has(slug) || (listeners.get(slug)?.size ?? 0) === 0) return;
+  if (timers.has(slug) || (listeners.get(slug)?.size ?? 0) === 0 || follows.get(slug)?.streamed()) return;
   const open = (values.get(slug)?.records ?? []).some((record) => OPEN_HANDOFF_STATES.has(record.state)) || awaitsRecord(slug);
   timers.set(
     slug,
@@ -195,18 +218,31 @@ export function useAwaitedHandoff(slug: string | null, until: number | null): vo
   }, [slug, until]);
 }
 
-/** A chat of this Bot: read fresh now, then on its beat and on focus. */
+/** A chat of this Bot: its records from the stream (an older launcher: read now, then on its beat and on focus). */
 function subscribe(slug: string, listener: () => void): () => void {
   const set = listeners.get(slug) ?? new Set();
   set.add(listener);
   listeners.set(slug, set);
-  void refreshHandoffs(slug).finally(() => schedule(slug));
-  const onFocus = () => void refreshHandoffs(slug);
+  if (!follows.has(slug)) {
+    follows.set(
+      slug,
+      followTopic(
+        botTopic(slug),
+        (result) => publish(slug, asHandoffs(handoffList(result), values.get(slug) ?? LOADING)),
+        () => void refreshHandoffs(slug).finally(() => schedule(slug)),
+      ),
+    );
+  }
+  const onFocus = () => {
+    if (!follows.get(slug)?.streamed()) void refreshHandoffs(slug);
+  };
   window.addEventListener("focus", onFocus);
   return () => {
     set.delete(listener);
     window.removeEventListener("focus", onFocus);
     if (set.size === 0) {
+      follows.get(slug)?.stop();
+      follows.delete(slug);
       const timer = timers.get(slug);
       if (timer !== undefined) window.clearTimeout(timer);
       timers.delete(slug);
@@ -242,6 +278,7 @@ let openPublished: { readonly serialized: string } | undefined;
 const openListeners = new Set<() => void>();
 let openTimer: number | null = null;
 let openInflight: Promise<void> | null = null;
+let openFollow: TopicFollow | null = null;
 
 function publishOpen(next: BotHandoffs) {
   const serialized = changed(openPublished, next);
@@ -271,7 +308,7 @@ export function refreshOpenHandoffs(): Promise<void> {
 }
 
 function scheduleOpen() {
-  if (openTimer !== null || openListeners.size === 0) return;
+  if (openTimer !== null || openListeners.size === 0 || openFollow?.streamed()) return;
   openTimer = window.setTimeout(
     () => {
       openTimer = null;
@@ -283,18 +320,27 @@ function scheduleOpen() {
 }
 
 function onOpenFocus() {
-  void refreshOpenHandoffs();
+  if (!openFollow?.streamed()) void refreshOpenHandoffs();
 }
 
 function subscribeOpen(listener: () => void): () => void {
   openListeners.add(listener);
   if (openListeners.size === 1) {
-    void refreshOpenHandoffs().finally(scheduleOpen);
+    openFollow = followTopic(
+      OPEN_TOPIC,
+      (result) => {
+        const list = handoffList(result);
+        publishOpen(list.ok ? asHandoffs(list, openValue) : { ...LOADING, status: "error", problem: list.error });
+      },
+      () => void refreshOpenHandoffs().finally(scheduleOpen),
+    );
     window.addEventListener("focus", onOpenFocus);
   }
   return () => {
     openListeners.delete(listener);
     if (openListeners.size > 0) return;
+    openFollow?.stop();
+    openFollow = null;
     window.removeEventListener("focus", onOpenFocus);
     if (openTimer !== null) window.clearTimeout(openTimer);
     openTimer = null;
@@ -304,8 +350,8 @@ function subscribeOpen(listener: () => void): () => void {
 /**
  * Every Bot's open handoffs, in one read (`GET /v1/handoffs?open=1`, a phone's `read` scope), for
  * the roster's lines (bot-kit handoffs `rosterHandoffs`) and the needs-you badge
- * (`botsWaitingOnOwner`): every 15 s, 5 s while any is open, and on focus. The same object until
- * the answer changes.
+ * (`botsWaitingOnOwner`): live from the stream (an older launcher: every 15 s, 5 s while any is
+ * open, and on focus). The same object until the answer changes.
  */
 /** Whether a handoff (or its answer) runs now in a chat of its own, by the last open read: Stop all reaches it (security review M2). */
 export function handoffRunsWorking(): boolean {
@@ -348,7 +394,7 @@ export type HandoffTap = "send" | "always" | "decline" | "answer" | "keep" | "st
 /** One of the owner's taps on a handoff card: null when done, else why not. */
 export async function tapHandoff(record: HandoffRecord, tap: HandoffTap, slug: string): Promise<string | null> {
   const control = launcherControlClient();
-  if (control === null) return "Pair with the launcher to answer handoffs.";
+  if (control === null) return "Connect this browser again to answer handoffs.";
   const result =
     tap === "send" || tap === "always"
       ? await control.handoffs.send(record.id, { always: tap === "always" })
@@ -370,7 +416,7 @@ export async function tapHandoff(record: HandoffRecord, tap: HandoffTap, slug: s
  */
 export async function pauseHandoffs(options: { readonly stopRuns?: boolean } = {}): Promise<string | null> {
   const control = launcherControlClient();
-  if (control === null) return "this browser isn't paired with the launcher";
+  if (control === null) return "this browser needs to connect again";
   const result = await control.handoffs.pause(options);
   if (result.ok) publishSettings(result.value);
   refreshAll();
@@ -380,7 +426,7 @@ export async function pauseHandoffs(options: { readonly stopRuns?: boolean } = {
 /** Settings › Handoffs: the pause switch and the caps. */
 export async function saveHandoffSettings(patch: { readonly paused?: boolean; readonly caps?: Partial<HandoffSettings["caps"]> }): Promise<{ readonly ok: true; readonly settings: HandoffSettings } | { readonly ok: false; readonly error: string }> {
   const control = launcherControlClient();
-  if (control === null) return { ok: false, error: "Pair with the launcher to change handoffs." };
+  if (control === null) return { ok: false, error: "Connect this browser again to change handoffs." };
   const result = await control.handoffs.saveSettings(patch);
   if (result.ok) {
     publishSettings(result.value);

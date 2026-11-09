@@ -147,7 +147,7 @@ try {
     { goto: `http://127.0.0.1:${values["web-port"]}/bots/${slug}` },
     { waitFor: "[data-testid=app-shell][data-layout=phone]" },
     { sleep: 600 },
-    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-drawer] [data-testid=routine-missed]" },
     { sleep: 600 },
     toRoutines,

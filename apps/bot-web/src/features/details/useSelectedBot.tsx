@@ -24,7 +24,7 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
   if (props.state.status === "invalid") {
     return (
       <div className="grid gap-1.5 px-3 text-sm sm:px-4" data-testid="details-invalid">
-        <p className="font-medium text-foreground">This Bot's bot.json is invalid</p>
+        <p className="font-medium text-foreground">This Bot's setup file can't be read</p>
         <p className="font-mono text-xs break-words text-muted-foreground">{props.state.problem.replace(/^bot\.json is invalid: /, "")}</p>
         {props.state.slug !== "" ? (
           <Link className="w-fit text-foreground underline decoration-border underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" params={{ slug: props.state.slug }} to="/bots/$slug/edit">
@@ -35,6 +35,6 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
     );
   }
   if (props.state.status === "no-server") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect a server to see this Bot.</p>;
-  if (props.state.status === "unpaired") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Pair with this server's launcher to see this Bot's details.</p>;
+  if (props.state.status === "unpaired") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect this browser again to see this Bot's details.</p>;
   return null;
 }

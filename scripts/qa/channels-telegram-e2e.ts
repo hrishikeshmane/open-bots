@@ -215,11 +215,11 @@ async function sheetShots() {
 const press = (page: any, selector: string) =>
   page.evaluate(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return false; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return true; })()`);
 
-/** Ana's chats with her Telegram chat: "Telegram · <time>" and Telegram's mark, in Bot settings › Chats and the roster (QA M2 P2-1). */
+/** Ana's chats with her Telegram chat: "Telegram · <time>" and Telegram's mark, in the Bot panel's Library and the roster (QA M2 P2-1). */
 async function panelShots(chatId: string) {
   const page = await shotsPage();
-  const row = `[data-testid=bot-settings] [data-testid=chat-row][data-thread='${chatId}']`;
-  // Chats live in "Ana settings" › Chats (/bots/ana/edit?section=chats), no longer the panel.
+  const row = `[data-testid=details-pane] [data-testid=chat-row][data-thread='${chatId}']`;
+  // Chats live in the Bot panel's Library; the old "Ana settings" › Chats link (/bots/ana/edit?section=chats) opens the panel there.
   await page.goto(`${web}/bots/ana/edit?section=chats`);
   await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await page.waitFor(row, { timeout: 15_000 }).catch(async (error: Error) => {
@@ -228,10 +228,10 @@ async function panelShots(chatId: string) {
     throw error;
   });
   const seen = await page.evaluate(`(() => { const row = document.querySelector(${JSON.stringify(row)}); return { text: row?.innerText ?? null, mark: row?.querySelector('[data-surface]')?.getAttribute('data-surface') ?? null, roster: [...document.querySelectorAll('[data-testid=roster-surface]')].map((node) => node.getAttribute('data-surface')) }; })()`);
-  check("shots: Ana's settings › Chats names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
+  check("shots: Ana's Library › Chats names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
   check("shots: no Slack in the Telegram chat's row; the roster marks Telegram", !/Slack/u.test(String(seen.text)) && seen.mark === "telegram" && seen.roster.includes("telegram"), seen);
   await snap(page, "ana-chats-telegram-1440-light");
-  // On a phone: the header's title menu › All chats… opens the same page.
+  // On a phone: the header's title menu › All chats… opens the panel's Library (a sheet).
   await viewport(page, 390, 844);
   await page.goto(`${web}/bots/ana`);
   const title = "[data-testid=chat-phone-header] [data-testid=chat-title]";

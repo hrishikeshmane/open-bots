@@ -62,7 +62,7 @@ export function ConnectPage() {
     // A link's one-time launcher ticket is swapped first, so a refused one spends no pairing code.
     let control: { readonly url: string; readonly token: string } | null = null;
     if (parsed.kind === "link" && parsed.control) {
-      const redeemed = await redeemLinkControl(parsed.control, launcherCli().openCommand);
+      const redeemed = await redeemLinkControl(parsed.control, launcherCli().pairCommand);
       if (!redeemed.ok) {
         setPending(false);
         setError(redeemed.error);
@@ -86,7 +86,7 @@ export function ConnectPage() {
 
   return (
     <>
-      <PageHeader noDetailsToggle subtitle="Pair this browser with an OpenBots server" title="Connect" />
+      <PageHeader noDetailsToggle subtitle="Connect this browser to OpenBots" title="Connect" />
       <PageBody narrow>
         <div className="grid gap-6" data-testid="connect-page">
           <ConnectionNotice />
@@ -96,7 +96,7 @@ export function ConnectPage() {
             onSubmit={(event) => void submit(event)}
           >
             <div className="grid gap-1.5">
-              <Label htmlFor="pairing-secret">Pairing link or code</Label>
+              <Label htmlFor="pairing-secret">Link or code</Label>
               {/* A link or a code: no capitals, no autocorrect; return connects. */}
               <Input
                 autoCapitalize="none"
@@ -115,7 +115,7 @@ export function ConnectPage() {
                 value={secret}
               />
               <p className="text-xs text-muted-foreground">
-                The link carries the server, a one-time code (15 min) and the launcher's control token. Print one on the server:
+                Each works once: a code for 15 minutes, a link for a minute. Make one on the computer your Bots live on:
               </p>
               <CommandLine className="max-w-md" command={pairCommand} />
             </div>
@@ -139,8 +139,8 @@ export function ConnectPage() {
                 {parsed.kind === "link"
                   ? "Taken from the link."
                   : import.meta.env.DEV
-                    ? "Only needed with a bare code. Use the OpenBots server (4773 in dev), never another app's server."
-                    : "Only needed with a bare code."}
+                    ? "Only needed with a code. Use the OpenBots server (4773 in dev), never another app's."
+                    : "Only needed with a code."}
               </p>
             </div>
             {refusal || error ? (

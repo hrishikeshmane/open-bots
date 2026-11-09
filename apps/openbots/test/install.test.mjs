@@ -28,7 +28,7 @@ import {
   writeInstall,
   writeShim,
 } from "../src/install.mjs";
-import { STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
+import { botTmpRoot, ensureBotTmp, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
 import { handOffArgs, newerVersion, osRelease, probeSettled, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
@@ -463,6 +463,38 @@ describe("uninstall.mjs", () => {
     fs.mkdirSync(copied.root, { recursive: true });
     fs.copyFileSync(path.join(marked.root, STATE_MARKER), path.join(copied.root, STATE_MARKER));
     assert.equal(hasStateMarker(copied.root), false);
+  });
+
+  it("--purge removes the Bots' short temp root outside the state dir (macOS), only the one whose marker names it", async () => {
+    const own = process.env.OPEN_BOTS_SHORT_TMP_DIR;
+    const parent = own ?? fs.mkdtempSync(path.join(scratch, "short-"));
+    process.env.OPEN_BOTS_SHORT_TMP_DIR = parent;
+    try {
+      const withTmp = () => {
+        const layout = layoutFor();
+        writeInstall(layout, {});
+        // A root long enough that macOS puts its temp root in the short parent.
+        layout.botTmpDir = botTmpRoot(path.join(layout.root, "x".repeat(40)), { platform: "darwin", uid: process.getuid(), parent });
+        layout.codexTmpDir = path.join(layout.root, "codex-bots-tmp");
+        return layout;
+      };
+      const layout = withTmp();
+      ensureBotTmp(layout);
+      const plan = uninstallPlan(layout, { purge: true, home: path.join(scratch, "nohome"), env: {} });
+      assert.deepEqual(plan.purge, [layout.root, layout.botTmpDir]);
+      const said = [];
+      await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+      assert.ok(said.includes(`  ${layout.botTmpDir}: the Bots' temp files`), said.join("\n"));
+      assert.equal(fs.existsSync(layout.botTmpDir), false, "the temp root is gone");
+      // Another state dir's temp root (its marker names that dir) is never taken.
+      const other = withTmp();
+      ensureBotTmp(other);
+      const stranger = { ...withTmp(), botTmpDir: other.botTmpDir };
+      assert.deepEqual(uninstallPlan(stranger, { purge: true, home: path.join(scratch, "nohome"), env: {} }).purge, [stranger.root]);
+    } finally {
+      if (own === undefined) delete process.env.OPEN_BOTS_SHORT_TMP_DIR;
+      else process.env.OPEN_BOTS_SHORT_TMP_DIR = own;
+    }
   });
 
   it("hands a bare npx openbots to the install as setup, never as an empty argv the install reads as status (QA v0.5 bug 3)", () => {

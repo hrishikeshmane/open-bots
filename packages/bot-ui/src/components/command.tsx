@@ -1,5 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/command.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
-// Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
+// Adapted from T3 Code apps/web/src/components/ui/command.tsx @ 9e09926d97 (see ../../SYNC.md).
 import { Dialog as CommandDialogPrimitive } from "@base-ui/react/dialog";
 import { SearchIcon } from "lucide-react";
 import { useRef } from "react";
@@ -173,7 +172,12 @@ function CommandGroupLabel({
   ...props
 }: React.ComponentProps<typeof AutocompleteGroupLabel>) {
   return (
-    <AutocompleteGroupLabel className={className} data-slot="command-group-label" {...props} />
+    <AutocompleteGroupLabel
+      // Grok's palette: the label 8px over its first row, in regular weight (GROK-PARITY §9).
+      className={cn("pb-3 font-normal", className)}
+      data-slot="command-group-label"
+      {...props}
+    />
   );
 }
 

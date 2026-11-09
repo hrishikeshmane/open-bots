@@ -1,21 +1,23 @@
 /**
- * One app card (docs/design/apps-v2.md §1.1, Grok's Connect Apps row): a 40px logo, the name, one
- * line, one end control. The card opens the app's detail; the end control does its own thing:
- * Connect (adds the app if it isn't yet, then signs in), Add, Connected (green words), Sign in
- * again, or, while signing in, a spinner with Cancel and "Finish in the window that opened".
+ * One app card (docs/design/apps-v2.md §1.1, Grok's Connect Apps row, 66px on its pitch): a 40px
+ * logo, the name, one line, one end control. The card opens the app's detail; the end control does
+ * its own thing: Connect (adds the app if it isn't yet, then signs in), Add, Connected (green
+ * words), Sign in again, Try again, or Cancel while signing in, when the line says what is going on
+ * ("Finish in the window that opened": tap it to see that window again). Each state replaces the
+ * last in place (`Crossfade`): one pill width, one line, so nothing in the row moves.
  * `line` replaces the card's own line (Manage's "alex@example.com · 12 actions").
  */
 import { addAppErrorText, cardLine, entrySignIn, signInMethods, type AppCard as Card } from "@open-bots/bot-kit/connectors";
 import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { CircleCheckIcon } from "lucide-react";
+import { CheckIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { addCardApp } from "./appsModel";
 import { pushView } from "./dialogStore";
-import { AppMark, SmallButton } from "./parts";
+import { AppMark, Crossfade, SmallButton } from "./parts";
 import { openSignInPopup, resetConnectFlow, startAppConnect, useConnectFlow, type ConnectFlow } from "./useConnectFlow";
 
 /** What a card's Connect does: add it when needed, then sign in (a popup opened during the click). */
@@ -50,8 +52,41 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
   return null;
 }
 
-/** Grok's grey pill (Connect, Add, Sign in again). */
-const PILL = "h-8 rounded-full bg-control px-4 text-[14px] font-normal before:rounded-full hover:bg-control/80 sm:h-8 sm:text-[14px]";
+/** Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. */
+const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px]";
+
+/** What a card shows, by its sign-in flow first (it knows sooner than the catalog does), then its state. */
+export type CardEnd = "connect" | "add" | "sign-in-again" | "cancel" | "try-again" | "connected" | "none";
+export type CardLine = { readonly face: "line" | "error" | "quiet-error"; readonly text: string } | { readonly face: "opening" } | { readonly face: "waiting" } | { readonly face: "done"; readonly label: string };
+
+export function cardFaces(input: { readonly card: Card; readonly flow: ConnectFlow; readonly busy: boolean; readonly error: string | null; readonly phone: boolean; readonly line?: string | undefined }): { readonly end: CardEnd; readonly line: CardLine } {
+  const { card, flow, phone } = input;
+  if (input.busy || flow.status === "starting") return { end: "cancel", line: { face: "opening" } };
+  if (flow.status === "waiting") return { end: "cancel", line: { face: "waiting" } };
+  // Signed in: Connected now, before the catalog read again says so.
+  if (flow.status === "done") return { end: "connected", line: { face: "done", label: flow.account?.label ?? "Connected" } };
+  if (flow.status === "failed") return { end: flow.action === "retry" || flow.code === "cancelled" ? "try-again" : endOf(card, phone), line: { face: flow.quiet ? "quiet-error" : "error", text: flow.error } };
+  if (input.error) return { end: endOf(card, phone), line: { face: "error", text: input.error } };
+  const signInHere = phone && (card.state === "connect" || card.state === "not_signed_in");
+  return { end: endOf(card, phone), line: { face: "line", text: signInHere ? "Sign in from your computer." : (input.line ?? cardLine(card)) } };
+}
+
+function endOf(card: Card, phone: boolean): CardEnd {
+  switch (card.state) {
+    case "connected":
+    case "no_sign_in":
+      return "connected";
+    case "signed_out":
+      return phone ? "none" : "sign-in-again";
+    case "add":
+      return "add";
+    case "connect":
+    case "not_signed_in":
+      return phone ? "none" : "connect";
+    default:
+      return "none";
+  }
+}
 
 export function AppCardView(props: { readonly card: Card; readonly status: ExecutorStatus | null; readonly focused?: boolean; readonly line?: string }) {
   const { card } = props;
@@ -60,8 +95,6 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
   const { flow, cancel, showWindow } = useConnectFlow(card.app, requirement?.name ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const done = flow.status === "done" && flow.seen ? flow : null;
-  const landed = done !== null && card.state === "connected";
   const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     if (props.focused) ref.current?.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -74,12 +107,62 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
     if (problem) setError(problem);
   };
   const signedOut = card.app?.accounts.find((account) => account.signIn === "reconnect" || account.health === "credentials_rejected" || account.health === "forbidden") ?? card.app?.accounts[0];
-  const working = busy || flow.status === "starting" || flow.status === "waiting";
-  const line = flow.status === "waiting" ? "Finish in the window that opened" : flow.status === "failed" ? flow.error : error ?? (phone && (card.state === "connect" || card.state === "not_signed_in") ? "Sign in from your computer." : (props.line ?? cardLine(card)));
+  const faces = cardFaces({ card, flow, busy, error, phone, line: props.line });
+  const working = faces.end === "cancel";
   const open = () => pushView({ kind: "detail", key: card.key });
+  const end = (() => {
+    switch (faces.end) {
+      case "cancel":
+        return (
+          <SmallButton className={PILL} data-testid="card-cancel" onClick={() => void cancel()} variant="ghost">
+            Cancel
+          </SmallButton>
+        );
+      case "try-again":
+        return (
+          <SmallButton
+            className={PILL}
+            data-testid="card-try-again"
+            onClick={() => {
+              if (card.app) resetConnectFlow(card.app);
+              void connect();
+            }}
+            variant="ghost"
+          >
+            Try again
+          </SmallButton>
+        );
+      case "connected":
+        return (
+          <span className="text-[13px] text-success-foreground" data-testid="app-connected">
+            Connected
+          </span>
+        );
+      case "sign-in-again":
+        return (
+          <SmallButton className={PILL} data-testid="card-sign-in-again" onClick={() => void connect(signedOut?.id)} variant="ghost">
+            Sign in again
+          </SmallButton>
+        );
+      case "add":
+        return (
+          <SmallButton className={PILL} data-testid="card-add" onClick={() => void connect()} variant="ghost">
+            Add
+          </SmallButton>
+        );
+      case "connect":
+        return (
+          <SmallButton aria-label={`Connect ${card.name}`} className={PILL} data-testid="card-connect" onClick={() => void connect()} variant="ghost">
+            Connect
+          </SmallButton>
+        );
+      default:
+        return null;
+    }
+  })();
   return (
     <div
-      className={cn("group/card grid cursor-pointer grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-[14px] px-2 py-2 hover:bg-row-hover", (landed || props.focused) && "fresh-highlight")}
+      className={cn("group/card grid cursor-pointer grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-2.5 rounded-[12px] px-2.5 py-[13px] hover:bg-foreground/[0.035]", props.focused && "fresh-highlight")}
       data-card={card.key}
       data-state={working ? "signing-in" : card.state}
       data-testid="app-card"
@@ -87,101 +170,63 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
       ref={ref}
     >
       <AppMark className="rounded-[10px]" icons={card.icons} size={40} slug={card.tile} />
-      <button className="min-w-0 text-start outline-none" onClick={(event) => (event.stopPropagation(), open())} type="button">
-        <span className="block truncate text-[15px] text-strong">{card.name}</span>
-        <span
-          className={cn("block truncate text-[13.5px]", flow.status === "failed" && !flow.quiet ? "text-destructive-foreground" : error ? "text-destructive-foreground" : "text-muted-foreground")}
-          data-testid="app-card-line"
-          title={line}
-        >
-          {done !== null && landed ? (
-            <span className="enter-fade text-success-foreground">
-              <CircleCheckIcon aria-hidden="true" className="enter-pop me-1 inline size-3.5 align-[-2px]" />
-              {done.account ? done.account.label : "Connected"}
-            </span>
-          ) : (
-            line
-          )}
-        </span>
-      </button>
-      <div className="flex shrink-0 items-center gap-1" onClick={(event) => event.stopPropagation()}>
-        <EndControl card={card} connect={connect} flow={flow} onCancel={() => void cancel()} onShowWindow={showWindow} phone={phone} signedOut={signedOut?.id} working={working} />
+      <div className="min-w-0">
+        <button className="block w-full truncate text-start text-[14px] leading-5 text-strong outline-none focus-visible:underline" onClick={(event) => (event.stopPropagation(), open())} type="button">
+          {card.name}
+        </button>
+        <Crossfade className="min-w-0 text-[14px] leading-5" face={faces.line.face} faceClassName="min-w-0 truncate">
+          <Line line={faces.line} onShowWindow={showWindow} />
+        </Crossfade>
+      </div>
+      {/* The widest state sets the slot (Cancel and Connect share a width): a state change moves nothing beside it. */}
+      <div className="flex min-w-[97px] shrink-0 justify-end" onClick={(event) => event.stopPropagation()}>
+        <Crossfade className="justify-items-end" face={faces.end}>
+          {end}
+        </Crossfade>
       </div>
     </div>
   );
 }
 
-function EndControl(props: {
-  readonly card: Card;
-  readonly flow: ConnectFlow;
-  readonly working: boolean;
-  readonly phone: boolean;
-  readonly signedOut: string | undefined;
-  readonly connect: (account?: string) => Promise<void>;
-  readonly onCancel: () => void;
-  readonly onShowWindow: () => void;
-}) {
-  const { card, flow } = props;
-  if (props.working) {
-    return (
-      <>
-        <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="card-connecting">
-          <Spinner className="size-3.5" /> <span className="max-sm:hidden">Connecting…</span>
-        </span>
-        {flow.status === "waiting" ? (
-          <SmallButton data-testid="card-show-window" onClick={props.onShowWindow} variant="ghost">
-            Show window
-          </SmallButton>
-        ) : null}
-        <SmallButton data-testid="card-cancel" onClick={props.onCancel} variant="ghost">
-          Cancel
-        </SmallButton>
-      </>
-    );
-  }
-  if (flow.status === "failed" && (flow.action === "retry" || flow.code === "cancelled")) {
-    return (
-      <SmallButton
-        className={PILL}
-        data-testid="card-try-again"
-        onClick={() => {
-          if (card.app) resetConnectFlow(card.app);
-          void props.connect();
-        }}
-        variant="ghost"
-      >
-        Try again
-      </SmallButton>
-    );
-  }
-  switch (card.state) {
-    case "connected":
-    case "no_sign_in":
+function Line(props: { readonly line: CardLine; readonly onShowWindow: () => void }) {
+  const { line } = props;
+  switch (line.face) {
+    case "opening":
       return (
-        <span className="px-1 text-[14px] text-success-foreground" data-testid="app-connected">
-          Connected
+        <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" data-testid="card-connecting">
+          <Spinner className="size-3.5 shrink-0" />
+          <span className="truncate" data-testid="app-card-line">
+            Connecting…
+          </span>
         </span>
       );
-    case "signed_out":
-      return props.phone ? null : (
-        <SmallButton className={PILL} data-testid="card-sign-in-again" onClick={() => void props.connect(props.signedOut)} variant="ghost">
-          Sign in again
-        </SmallButton>
-      );
-    case "add":
+    case "waiting":
       return (
-        <SmallButton className={PILL} data-testid="card-add" onClick={() => void props.connect()} variant="ghost">
-          Add
-        </SmallButton>
+        <button
+          className="flex w-full min-w-0 items-center gap-1.5 text-start text-muted-foreground outline-none hover:text-foreground focus-visible:text-foreground"
+          data-testid="card-show-window"
+          onClick={(event) => (event.stopPropagation(), props.onShowWindow())}
+          title="Show the sign-in window"
+          type="button"
+        >
+          <Spinner className="size-3.5 shrink-0" data-testid="card-connecting" />
+          <span className="truncate underline-offset-2 [button:hover>&]:underline" data-testid="app-card-line">
+            Finish in the window that opened
+          </span>
+        </button>
       );
-    case "connect":
-    case "not_signed_in":
-      return props.phone ? null : (
-        <SmallButton aria-label={`Connect ${card.name}`} className={PILL} data-testid="card-connect" onClick={() => void props.connect()} variant="ghost">
-          Connect
-        </SmallButton>
+    case "done":
+      return (
+        <span className="flex min-w-0 items-center gap-1 text-success-foreground" data-testid="app-card-line">
+          <CheckIcon aria-hidden="true" className="enter-pop size-3.5 shrink-0" />
+          <span className="truncate">{line.label}</span>
+        </span>
       );
     default:
-      return null;
+      return (
+        <span className={cn("block truncate", line.face === "error" ? "text-destructive-foreground" : "text-muted-foreground")} data-testid="app-card-line" title={line.text}>
+          {line.text}
+        </span>
+      );
   }
 }

@@ -12,6 +12,9 @@
 // --steps runs a JSON array of actions in order:
 //   {"goto": url} | {"waitFor": selector} | {"click": selector} | {"type": [selector, text]}
 //   {"press": key} | {"eval": expression} | {"screenshot": path} | {"sleep": ms}
+//   ("press" takes "modifiers": ["Alt", "Control", "Meta", "Shift", "Mod"]; Mod is ⌘ on macOS and
+//   Ctrl elsewhere, as headless Chrome reports the host's platform. A one-character key also sends
+//   its US-layout physical `code`, as a keyboard does: "?" is Shift+Slash, "3" Digit3)
 //   {"viewport": [width, height]} | {"dark": true|false} (prefers-color-scheme, for theme "system")
 //   {"timezone": "America/Los_Angeles"} (the page's time zone, e.g. a server clock that differs; then reload)
 //   {"wsStats": "reset" | "read"} (WebSocket bytes/frames received and T3 subscribeThread
@@ -315,6 +318,17 @@ async function screenshot(file) {
   report.screenshots.push(path.resolve(file));
 }
 
+const PUNCTUATION_CODES = { "`": "Backquote", "~": "Backquote", "-": "Minus", _: "Minus", "=": "Equal", "+": "Equal", "[": "BracketLeft", "{": "BracketLeft", "]": "BracketRight", "}": "BracketRight", "\\": "Backslash", "|": "Backslash", ";": "Semicolon", ":": "Semicolon", "'": "Quote", '"': "Quote", ",": "Comma", "<": "Comma", ".": "Period", ">": "Period", "/": "Slash", "?": "Slash", " ": "Space" };
+const SHIFTED_DIGITS = ")!@#$%^&*(";
+
+function physicalCode(key) {
+  if (key.length !== 1) return null;
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (/^[0-9]$/.test(key)) return `Digit${key}`;
+  if (SHIFTED_DIGITS.includes(key)) return `Digit${SHIFTED_DIGITS.indexOf(key)}`;
+  return PUNCTUATION_CODES[key] ?? null;
+}
+
 async function step(action) {
   if (action.goto) await goto(action.goto);
   else if (action.waitFor) await waitFor(action.waitFor);
@@ -327,9 +341,10 @@ async function step(action) {
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     await page("Input.insertText", { text });
   } else if (action.press) {
-    const modifiers = (action.modifiers ?? []).reduce((bits, name) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8 }[name] ?? 0), 0);
+    const modifiers = (action.modifiers ?? []).reduce((bits, name) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8, Mod: process.platform === "darwin" ? 4 : 2 }[name] ?? 0), 0);
+    const code = physicalCode(action.press);
     for (const type of ["keyDown", "keyUp"]) {
-      await page("Input.dispatchKeyEvent", { type, key: action.press, modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
+      await page("Input.dispatchKeyEvent", { type, key: action.press, ...(code ? { code } : {}), modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
     }
   } else if (action.eval) report.evals.push(await evaluate(action.eval));
   else if (action.screenshot) await screenshot(action.screenshot);

@@ -31,8 +31,8 @@ describe("normalizeCodexBotsInfo", () => {
 
 describe("normalizeCodexApprovalCheck", () => {
   it("is unknown unless the launcher says otherwise", () => {
-    expect(normalizeCodexApprovalCheck(null)).toEqual({ verdict: "unknown", reason: "the launcher gave no reason", sessionAllowed: false });
-    expect(normalizeCodexApprovalCheck({ verdict: "", reason: 4 })).toEqual({ verdict: "unknown", reason: "the launcher gave no reason", sessionAllowed: false });
+    expect(normalizeCodexApprovalCheck(null)).toEqual({ verdict: "unknown", reason: "OpenBots gave no reason", sessionAllowed: false });
+    expect(normalizeCodexApprovalCheck({ verdict: "", reason: 4 })).toEqual({ verdict: "unknown", reason: "OpenBots gave no reason", sessionAllowed: false });
     expect(normalizeCodexApprovalCheck({ verdict: "allowed", reason: "ok", paths: ["/b/a/MEMORY.md", 1], sessionAllowed: true })).toEqual({ verdict: "allowed", reason: "ok", paths: ["/b/a/MEMORY.md"], sessionAllowed: true });
     // Only a literal true allows the session option (fail closed).
     expect(normalizeCodexApprovalCheck({ verdict: "sandboxed", reason: "ok", sessionAllowed: "yes" }).sessionAllowed).toBe(false);

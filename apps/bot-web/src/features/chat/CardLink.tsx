@@ -80,7 +80,7 @@ export function CardLinkNotice(props: { readonly text: string; readonly onDismis
   const Icon = props.kind === "message" ? InfoIcon : CheckIcon;
   return (
     <div
-      className="mx-auto flex w-full items-center gap-2.5 rounded-2xl border border-border-soft bg-surface px-3.5 py-2.5 text-[13px] shadow-float enter-rise max-md:text-[15px]"
+      className="mx-auto flex w-full items-center gap-2.5 rounded-2xl surface-edge bg-surface px-3.5 py-2.5 text-[13px] shadow-float enter-rise max-md:text-[15px]"
       data-testid={props.kind === "message" ? "message-link-missing" : "card-link-closed"}
       role="status"
     >

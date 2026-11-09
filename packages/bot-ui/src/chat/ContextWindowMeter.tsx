@@ -128,7 +128,8 @@ export function ContextWindowMeter(props: {
                   strokeLinecap="round"
                   strokeDasharray={circumference}
                   strokeDashoffset={dashOffset}
-                  className="transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none"
+                  // Under the UI's 300 ms, on the token curve (MOTION-REVIEW F15; upstream's was 500 ms).
+                  className="transition-[stroke-dashoffset,stroke] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-none"
                 />
               </svg>
             </span>
@@ -161,7 +162,8 @@ export function ContextWindowMeter(props: {
               aria-label="Chat context used"
             >
               <div
-                className="h-full rounded-full transition-[width,background-color] duration-500 ease-out motion-reduce:transition-none"
+                // Data, not a moment: the bar just shows the new amount (a width tween re-laid it out for 500 ms).
+                className="h-full rounded-full"
                 style={{ width: `${normalizedPercentage}%`, backgroundColor: usageColor }}
               />
             </div>

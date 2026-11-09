@@ -10,7 +10,7 @@
 //      that account's signing keys has the key (GitHub stubbed in the browser: no real request),
 //      "unproven" when it doesn't, "Unsigned" for a file without one; BotState records the signer
 //   c  outcome-framed template cards on New Bot: what it does, when it runs, which apps, and
-//      "Nothing sends until you approve it."
+//      one footer line with no approval pitch
 //   d  a published BotMRR team (openmausbot-teams' inbox-follow-up.md) previews as a team (members,
 //      what isn't imported) and installs as two Bots through the same plan and consent
 //   every import: paused routines, no grants, trust "imported", persona files write-denied
@@ -209,11 +209,11 @@ try {
   await page.goto(`${web}/bots/new`);
   await page.waitFor("[data-testid=template-tiles]");
   // calm-ui §1.8: one row per template: what it does; when it runs and its apps are the row's tooltip
-  // and name (no third line, QA MVP); the promise is said once for the page.
+  // and name (no third line, QA MVP); the footer line is said once for the page.
   const cards = (await page.evaluate(`[...document.querySelectorAll('[data-testid^=template-create-]')].map((button) => { const row = button.closest('[data-slot=settings-row]'); return { id: button.getAttribute('data-testid'), does: row?.querySelector('[data-testid=template-does]')?.innerText, runs: button.dataset.runs, apps: button.dataset.apps, title: button.title, label: button.getAttribute('aria-label') }; })`)) as Array<Record<string, string | undefined>>;
-  const promises = (await page.evaluate(`[...document.querySelectorAll('[data-testid=template-waits]')].map((node) => node.innerText.trim())`)) as Array<string>;
+  const promises = (await page.evaluate(`[...document.querySelectorAll('[data-testid=template-promise]')].map((node) => node.innerText.trim())`)) as Array<string>;
   check("c: every template row says what it does; when it runs and which apps are its tooltip and name", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps && card.title?.startsWith(`${card.runs} · ${card.apps}`) && card.label?.includes(`When: ${card.runs}`)), cards);
-  check("c: and the page says once that nothing sends until you approve it", JSON.stringify(promises) === JSON.stringify(["Nothing sends until you approve it."]), promises);
+  check("c: and the page says once that routines start paused, with no approval pitch", JSON.stringify(promises) === JSON.stringify(["Routines start paused. Add apps whenever you like."]), promises);
   check("c: the chief of staff row", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
   // The catalog (feat/bot-catalog): twelve rows under a search; a new job reads only, optionally.
   check("c: New Bot has the catalog's twelve rows and its search", cards.length === 12 && (await page.evaluate("!!document.querySelector('[data-testid=template-search]')")) === true, cards.length);

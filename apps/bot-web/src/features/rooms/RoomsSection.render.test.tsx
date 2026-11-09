@@ -7,7 +7,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { needsYou: true, mode: "desktop" as "desktop" | "phone", form: "open" as "open" | "rail" | "home", updatedAt: null as string | null };
+const state = { needsYou: true, mode: "desktop" as "desktop" | "phone", form: "open" as "open" | "rail" | "home", updatedAt: null as string | null, bots: "ready" as "loading" | "ready" };
 const room = () => ({
   slug: "launch-crew",
   name: "Launch crew",
@@ -23,7 +23,7 @@ const room = () => ({
 });
 
 vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ status: "ready", rooms: [room()], max: 8, problem: null }), useRoomsLive: () => undefined }));
-vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ environmentId: "env", records: [] }) }));
+vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: state.bots, environmentId: "env", records: [] }) }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: state.mode, sidebarForm: state.form, pathname: "/" }) }));
 vi.mock("@tanstack/react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanstack/react-router")>();
@@ -55,6 +55,21 @@ async function render() {
 }
 
 describe("a room's sidebar row", () => {
+  it("waits for the Bots' first list, then stays through a later re-read (no room row drops when the Bots land above it)", async () => {
+    state.mode = "desktop";
+    state.form = "open";
+    state.bots = "loading";
+    const view = await render();
+    expect(view.querySelector("[data-testid=room-row]")).toBeNull();
+    state.bots = "ready";
+    await act(async () => root!.render(createElement(RoomsSection)));
+    expect(view.querySelector("[data-testid=room-row]")).not.toBeNull();
+    state.bots = "loading";
+    await act(async () => root!.render(createElement(RoomsSection)));
+    expect(view.querySelector("[data-testid=room-row]")).not.toBeNull();
+    state.bots = "ready";
+  });
+
   it("badges its faces amber when a card waits on you, and the line reads in full colour", async () => {
     state.needsYou = true;
     state.mode = "desktop";

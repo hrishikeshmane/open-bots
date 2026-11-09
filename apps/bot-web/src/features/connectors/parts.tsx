@@ -11,7 +11,7 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { AppTile } from "@open-bots/bot-ui/chat/AppTile";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ShieldAlertIcon } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 
 
 /** F4's phone sizes: small buttons grow to a 44px tap target on phones. */
@@ -51,7 +51,41 @@ export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 
   return <AppTile app={connectorApp(props.slug)} className={props.className} size={size === 48 ? 40 : size} />;
 }
 
-/** Class chips in severity order; sending, deleting and money stand out. */
+/** A face that left goes when its fade ends; this is only the backstop (no transition ran). */
+const FACE_EXIT_BACKSTOP_MS = 1_000;
+
+/**
+ * A state that changes in place (a card's Connect, Cancel, Connected; its line): every face sits in
+ * one grid cell, so nothing beside it moves. A new face fades in while the one before fades out
+ * over it (later in the DOM, inert), with a 2px blur so two lines of words never read as one
+ * (Emil). Opacity and a small blur only, nothing moves, so reduced motion keeps it as is. Nothing
+ * fades on the first render, and an entrance inside the leaving copy (Connected's ✓) never replays.
+ * `face` names the state: a change inside the same face (new words) shows at once.
+ */
+export function Crossfade(props: { readonly face: string; readonly children: ReactNode; readonly className?: string; readonly faceClassName?: string }) {
+  const [shown, setShown] = useState<{ readonly face: string; readonly node: ReactNode; readonly leaving: { readonly face: string; readonly node: ReactNode } | null; readonly moved: boolean }>({ face: props.face, node: props.children, leaving: null, moved: false });
+  if (shown.face !== props.face) setShown({ face: props.face, node: props.children, leaving: { face: shown.face, node: shown.node }, moved: true });
+  const leaving = shown.leaving;
+  const drop = useCallback(() => setShown((current) => (current.leaving === leaving ? { ...current, leaving: null } : current)), [leaving]);
+  useEffect(() => {
+    if (leaving === null) return;
+    const timer = setTimeout(drop, FACE_EXIT_BACKSTOP_MS);
+    return () => clearTimeout(timer);
+  }, [leaving, drop]);
+  return (
+    <span className={cn("grid *:[grid-area:1/1]", props.className)}>
+      <span className={cn(shown.moved && "enter-fade", props.faceClassName)} data-face={props.face} key={props.face}>
+        {props.children}
+      </span>
+      {leaving !== null && leaving.face !== props.face ? (
+        <span aria-hidden="true" className={cn("pointer-events-none opacity-0 blur-[2px] transition-[opacity,filter] duration-(--duration-exit) ease-(--ease-out) starting:opacity-100 starting:blur-none **:transition-none", props.faceClassName)} data-face-leaving={leaving.face} inert key={`out:${leaving.face}`} onTransitionEnd={(event) => (event.target === event.currentTarget ? drop() : undefined)}>
+          {leaving.node}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** Class chips in the "Can access" line's words; with the app's `kind`, its own ("Post" in Slack). */
 export function ClassChips(props: { readonly classes: ReadonlyArray<ToolClassName>; readonly className?: string; readonly kind?: ConnectorAppKind | undefined }) {
   const classes = CLASS_ORDER.filter((cls) => props.classes.includes(cls));
@@ -144,8 +178,8 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
   if (status === null) {
     if (executor.status === "error") {
       return (
-        <Notice testId="connectors-error" title="The launcher didn't answer">
-          {executor.httpStatus === 404 ? "This launcher is older than connectors: restart it from a current checkout." : executor.error}
+        <Notice testId="connectors-error" title="OpenBots on your computer didn't answer">
+          {executor.httpStatus === 404 ? "OpenBots on your computer is too old for apps. Update it, then open it again." : executor.error}
         </Notice>
       );
     }
@@ -202,9 +236,9 @@ const optionalOnly = (policy: Pick<SandboxPolicy, "available" | "required">) => 
 function sandboxRemedy(policy: SandboxPolicy): string {
   const escapes = policy.escapes ?? [];
   if (escapes.length > 0) return `${escapes.join(", ")} ${escapes.length === 1 ? "is" : "are"} removed from the bots settings.json (they run commands outside the sandbox)`;
-  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Computer › Bot's computer)";
+  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Computer › Sandbox and tools)";
   const missing = policy.missing && policy.missing.length > 0 ? policy.missing.join(" and ") : "bubblewrap and socat";
-  return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the server host`;
+  return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the computer your Bots live on`;
 }
 
 /**
@@ -237,7 +271,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
           <span data-testid="sandbox-warning">{policy.warning}</span>
           <span className="text-[12.5px] opacity-90" data-testid="sandbox-remedy">
             {policy.nonReadAllowed
-              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Computer › Bot's computer)" : "the sandbox works on the server host"}.`
+              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Computer › Sandbox and tools)" : "the sandbox works on the computer your Bots live on"}.`
               : props.paused
                 ? "Its saved grant can send, change or delete, so all its apps are paused, reads included, until you make it read-only or allow it anyway."
                 : `${props.botName ?? "A Bot"} can read, but not send, change or delete, until ${sandboxRemedy(policy)}.`}
@@ -278,13 +312,13 @@ export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPol
         <DialogHeader>
           <DialogTitle className="text-lg">Let apps send, change or delete without the sandbox?</DialogTitle>
           <DialogDescription>
-            {props.policy.warning} Shell commands that change anything still ask before they run (read-only ones such as ls or cat do not), but without the sandbox every command runs as you, unconfined: it can read the key
-            Executor uses for every connected app and use it directly, past any grant.{" "}
+            {props.policy.warning} Without the sandbox, every command runs as you. A command could read the key behind every connected app
+            and use it directly, past any grant.{" "}
             {(props.policy.escapes?.length ?? 0) > 0
               ? `Removing ${props.policy.escapes?.join(", ")} from the bots settings.json avoids this.`
               : optionalOnly(props.policy)
-                ? "Setting the sandbox back to required (Settings › Computer › Bot's computer) avoids this."
-                : "Installing bubblewrap and socat on the server host avoids this."}
+                ? "Setting the sandbox back to required (Settings › Computer › Sandbox and tools) avoids this."
+                : "Installing bubblewrap and socat on the computer your Bots live on avoids this."}
           </DialogDescription>
         </DialogHeader>
         {error ? (

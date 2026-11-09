@@ -49,9 +49,9 @@ export function deleteKeptLines(input: { readonly managed: boolean; readonly tra
   const logs = codex ? "Claude's transcripts and Codex's session logs of its chats" : "Claude's transcripts of its chats";
   const lines: Array<string> = [];
   if (!input.managed) lines.push(`${logs}, filed under that folder`);
-  else if (input.transcripts === undefined) lines.push(`${logs}: this launcher is too old to remove them (update it, then delete)`);
-  else if (input.transcripts === null) lines.push(`Possibly ${logs}: the launcher couldn't list them`);
-  else if (input.transcripts.kept.length > 0) lines.push(`Part of its transcripts: ${input.transcripts.kept.length === 1 ? input.transcripts.kept[0] : `${input.transcripts.kept.length} entries the launcher won't remove (a link or a non-file on the way)`}`);
+  else if (input.transcripts === undefined) lines.push(`${logs}: OpenBots on your computer is too old to remove them (update it, then delete)`);
+  else if (input.transcripts === null) lines.push(`Possibly ${logs}: OpenBots couldn't list them`);
+  else if (input.transcripts.kept.length > 0) lines.push(`Part of its transcripts: ${input.transcripts.kept.length === 1 ? input.transcripts.kept[0] : `${input.transcripts.kept.length} entries OpenBots won't remove (a link or a non-file on the way)`}`);
   // T3's thread delete sets deleted_at; its event store and projections keep the messages.
   lines.push("The chat's copy in the server's database: the server hides a deleted chat but doesn't erase it");
   // Codex indexes each thread (title, first message) and keeps its items in its own SQLite files

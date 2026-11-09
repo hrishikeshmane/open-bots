@@ -35,6 +35,18 @@ Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
 code, `import { describe, expect, it } from "vite-plus/test"`. Test logic, not markup.
 `npm test` (all) or `node scripts/ws.mjs test @open-bots/bot-web`.
 
+## E2E scripts on any host
+
+The scripts run on Linux and macOS. A shortcut a script sends goes through the platform's `mod` (⌘ where
+headless Chrome reports macOS, Ctrl elsewhere): browser.mjs's `"modifiers": ["Mod"]`, CDP modifier 4 or 2,
+or a dispatched `KeyboardEvent` with `metaKey`/`ctrlKey` from `navigator.platform`; never a bare Ctrl.
+What a host has decides a few checks, read from the private launcher, never assumed: a Bot's computer
+(`control.computer.status`: 503 where there is none, so no Computer page, title-menu place or screen) and
+the sandbox (green: `/welcome` goes straight to a Bot, no wizard). A launcher call right after a browser run
+can meet a dead keep-alive socket once ("Can't reach your computer right now."): retry it, as
+handoffs-e2e's `settled` does. The owner's messages reach the model with the launcher's context lines
+(`<openbots-budget>…`) after a blank line: compare what the owner typed, before them.
+
 ## E2E runs use the production build
 
 **E2E runs use the production build** (post-MVP QA 2, B1): the minified CSS is not the dev CSS
@@ -77,8 +89,9 @@ a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more
 --control-port 4646 --web-port 5045] [--keep]` on the built app and a private stack (one Bot, fake
 agent; about 3 min): at 1440 and 390, ⌘, over a chat with a draft, the chat's composer the same DOM node
 through Esc, the X, the backdrop and Back (draft, scroll, no extra history entry), Esc closing an open
-Select first, no Back, the phone's 44px close and chips, a cold `/settings#channels` closing to `/`, and
-every section and anchor deep link; shots in both themes. Unit: `appModal.test.ts`; render (jsdom):
+Select first, no Back, the phone's 44px close and chips, a cold `/settings#channels` closing Home (a phone's
+roster; on a computer Home opens the Bot), every section and anchor deep link, and each "{Name} settings"
+page (Computer only where the launcher runs a Bot's computer); shots in both themes. Unit: `appModal.test.ts`; render (jsdom):
 `AppShell.render.test.tsx` (a mount counter on a hosted chat), `AppRouteModal.render.test.tsx`.
 
 ## Sheets keep their words while closing (research 29 WP1, T3 #21960)
@@ -96,14 +109,16 @@ given its own `render` loses that retention (dialog.tsx spreads it over `renderR
 
 `node scripts/qa/quiet-e2e.ts [--t3-port 4931 --control-port 4932
 --web-port 5331] --out DIR [--before]` on a private throwaway stack (three Bots: a handoff and an
-approval waiting, one idle): the Bot panel closed by default and only on Bot routes, nothing unbuilt
-on screen, "Asks first" at every Bot panel's foot (counting saved rules), status words, and simplify §6's
+approval waiting, one idle): the Bot panel (Grok's agent panel: the face and name over Activity and
+Library) closed by default and only on Bot routes, the home chat's header pill that opens it, nothing
+unbuilt on screen, the Bot's permission level in words in every panel ("Asks for important things", its
+Permissions row; saved rules are counted in "{Name} settings" › Rules), status words, and simplify §6's
 safety invariants as explicit checks; it counts each resting screen's elements as simplify §0 does
 (`--before` on the old build writes `counts-before.json`; the next run compares). Shots at 1440 and
 390 (and 1024), dark and light; ~7 min. Since M5 part B it also checks the setup wizard (a red
 sandbox on Connect, no Re-check), the tiles, one tap into a chat, the short form, and Settings'
-six sections (≤10 rows before a fold, the modal's nav and no Back, theme and readiness once, Safety's line and
-sandbox) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
+sections (≤10 rows before a fold, the modal's nav and no Back, the theme once (General's select, never the
+account menu), readiness once, Safety's line and sandbox) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
 `counts-m5b-before.json`, compared in `counts-m5b.md`); ~13 min.
 
 ## Decisions dock and turn folds (v0.4 M5 part A)
@@ -133,13 +148,13 @@ routine-calendar-e2e takes `--shots DIR`.
 [--t3-port 4701 --control-port 4702 --web-port 5101] [--out DIR]` on a private stack (the fake
 agent's `usage` step reports 150k/200k): the ring and its popover, Tidy up's `/compact` (a chip,
 never a bubble), T3's resume question in our words and answered Keep everything on a routine's
-run (the launcher's rulesAnswerer.mjs), Start fresh (state, pins, "Before <day>", routines,
-memory, a clean `/recall`) and the route's idempotency; 35 checks, ~3 min. Tidy up shows only
+run (the launcher's rulesAnswerer.mjs), Start fresh (T3's `freshContext`: the armed line, the
+same home chat, "Started fresh" over the message, a clean `/recall`, routines and memory
+untouched); 26 checks. Tidy up shows only
 where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). Test ids
 `context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has
-`data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `fresh-start-dialog`,
-`fresh-start-copy`, `fresh-start-confirm`, `fresh-start-error`, `fresh-start-hint`,
-`home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`
+`data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `context-boundary`
+(`data-next` while armed), `context-boundary-undo`, `fresh-start-hint`, `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`
 with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-real.ts --t3-port 4761
 --control-port 4762 [--dry-run]` (Haiku, 4 calls: Tidy up after one turn, one `@everyone` in a room of two).
 

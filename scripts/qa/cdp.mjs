@@ -41,7 +41,8 @@ export function findChrome() {
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000 } = {}) {
+/** `hideScrollbars: false`: classic scrollbars that take layout room (15px, 11px thin), as on Windows and Linux. */
+export async function launchChrome({ args = [], headless = true, timeoutMs = 20_000, hideScrollbars = true } = {}) {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "open-bots-qa-cdp-"));
   const marker = randomUUID();
   const launchedAt = Date.now();
@@ -54,7 +55,7 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       "--no-first-run",
       "--no-default-browser-check",
       "--disable-gpu",
-      "--hide-scrollbars",
+      ...(hideScrollbars ? ["--hide-scrollbars"] : []),
       "--password-store=basic",
       ...args,
       "about:blank",

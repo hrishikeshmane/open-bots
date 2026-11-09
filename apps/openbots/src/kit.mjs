@@ -19,8 +19,6 @@ export const KIT_ENTRIES = Object.freeze({
   // Cards declined while nobody was there (control/awayDecline.mjs): the note, its id, what a card asks.
   "bot-kit/routines/away": "packages/bot-kit/src/routines/away.ts",
   "bot-kit/bots/refresh": "packages/bot-kit/src/bots/refresh.ts",
-  // Start fresh's plan (control/freshStart.mjs).
-  "bot-kit/bots/freshStart": "packages/bot-kit/src/bots/freshStart.ts",
   "bot-kit/handoffs": "packages/bot-kit/src/handoffs/index.ts",
   "bot-kit/rooms": "packages/bot-kit/src/rooms/index.ts",
   "bot-kit/domain/room": "packages/bot-kit/src/domain/room.ts",

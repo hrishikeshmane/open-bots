@@ -513,13 +513,12 @@ export const BotMarkdown = memo(function BotMarkdown({
         muted
           ? "text-[13px] leading-[1.6] text-muted-foreground max-md:text-[14.5px]"
           : "text-[14.5px] leading-[1.65] text-foreground max-md:text-[16px] max-md:leading-[1.6]",
-        // Blocks that arrive while streaming fade in once (T3 web's index.css);
+        // Blocks that arrive while streaming fade in once (T3 web's index.css), on the UI tokens
+        // (--duration-enter, --ease-out: a 600 ms fade on a weak curve read as lag behind the text);
         // @starting-style only applies on insertion, so a finished reply never replays it.
-        // Curve pinned to today's (Tailwind's former ease-out, cubic-bezier(0,0,0.2,1); T3 itself
-        // writes the CSS ease-out keyword): --ease-out is now the strong UI curve.
-        "motion-safe:[&[data-streaming]>*]:transition-opacity motion-safe:[&[data-streaming]>*]:duration-600 motion-safe:[&[data-streaming]>*]:ease-[cubic-bezier(0,0,0.2,1)] motion-safe:[&[data-streaming]>*]:starting:opacity-0",
+        "motion-safe:[&[data-streaming]>*]:transition-opacity motion-safe:[&[data-streaming]>*]:duration-(--duration-enter) motion-safe:[&[data-streaming]>*]:ease-(--ease-out) motion-safe:[&[data-streaming]>*]:starting:opacity-0",
         // A diagram that draws mid-reply (its fence just closed) fades in the same way (T3 index.css).
-        "motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:transition-opacity motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:duration-600 motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:ease-[cubic-bezier(0,0,0.2,1)] motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:starting:opacity-0",
+        "motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:transition-opacity motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:duration-(--duration-enter) motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:ease-(--ease-out) motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:starting:opacity-0",
         className,
       )}
       data-streaming={streaming && settled && !shape.merged ? "" : undefined}

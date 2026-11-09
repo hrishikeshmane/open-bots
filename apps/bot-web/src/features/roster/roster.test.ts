@@ -80,6 +80,12 @@ describe("roster records", () => {
     expect(toRosterInput({ slug: "x", project: null, homeThread: null, spec: null, state: null })).toMatchObject({ name: "x", avatar: null, placement: { section: null, pinned: false, hidden: false } });
   });
 
+  it("names a Bot whose bot.json isn't read yet as it last showed, never by its slug", () => {
+    const record = { slug: "level-check", project: null, homeThread: null, state: null };
+    toRosterInput({ ...record, spec: { name: "Level Check", avatar: { shape: null, color: null } } });
+    expect(toRosterInput({ ...record, spec: null }).name).toBe("Level Check");
+  });
+
   it("says a Codex run the launcher stopped for a refused model failed, not the last message (fix-codex-modelnotfound follow-up 5)", () => {
     const RUN = "run:thread:t1:ordinal:2";
     const message = "The model `gpt-6.1-sol` does not exist or you do not have access to it.";
@@ -104,14 +110,13 @@ describe("roster records", () => {
     });
     const line = (firstRun: typeof FIRST_RUN_START | undefined, preview: Parameters<typeof toRosterInput>[1]) => toRosterRow(toRosterInput(record(firstRun), preview)).statusLine;
     expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.askName);
-    // Past the owner's name the script shows through the apps row, which has no words: the line before it, truncated like any message.
+    // Past the owner's name the script shows through the apps row, which has no words: the line before it, cut like any message when it is long.
     for (const firstRun of [
       { script: "openbot", step: "bot-name", ownerName: "Ada" },
       { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: "2026-10-21T00:00:00.000Z" },
     ] as const) {
       const shown = line(firstRun, null);
-      expect(shown).toMatch(/…$/);
-      expect(FIRST_RUN_COPY.connect.startsWith(shown.slice(0, -1))).toBe(true);
+      expect(shown === FIRST_RUN_COPY.connect || (shown.endsWith("…") && FIRST_RUN_COPY.connect.startsWith(shown.slice(0, -1)))).toBe(true);
     }
     // A real message is newer than the script; unknown stays blank; no first run is still empty.
     expect(line(FIRST_RUN_START, { messageId: "m1", role: "assistant", text: "Hello there", fromUser: false } as never)).toBe("Hello there");
@@ -129,7 +134,7 @@ describe("roster records", () => {
     expect(stopNotice({ ...base, pauseProblem: "the launcher didn't answer" })).toEqual({ title: "Stopped Research Analyst, but OpenBots couldn't pause handoffs (the launcher didn't answer).", description: null, tone: "error", turnBackOn: false });
     expect(stopNotice({ ...base, failed: ["Scout"], error: "it already stopped" })).toEqual({ title: "Couldn't stop Scout: it already stopped", description: paused, tone: "error", turnBackOn: false });
     // Stop all with no Bot working says the banner's pause line too (QA v0.5).
-    expect(stopNotice({ ...base, stopped: [], rooms: true })).toEqual({ title: "Stopped your rooms", description: paused, tone: "info", turnBackOn: true });
+    expect(stopNotice({ ...base, stopped: [], rooms: true })).toEqual({ title: "Stopped your group chats", description: paused, tone: "info", turnBackOn: true });
     expect(stopNotice({ ...base, stopped: [] })).toEqual({ title: "Stopped the handoffs", description: paused, tone: "info", turnBackOn: true });
     expect(stopNotice({ ...base, stopped: [], rooms: true, pauseProblem: "boom" })).toEqual({ title: "Couldn't stop the handoffs: boom", description: null, tone: "error", turnBackOn: false });
   });

@@ -30,3 +30,17 @@ export function rowLabel(row: RosterRow): string {
 export function rowTooltip(row: RosterRow, time: string | null, access: string | null = null): string {
   return [row.name, row.statusWord, row.waitingOnYou ? WAITING_ON_YOU : null, row.label, time, access].filter(Boolean).join(" · ");
 }
+
+/**
+ * Two builds of one row that read the same (every field, the avatar by its look): the roster
+ * rebuilds every row on any change, and only a row that differs draws again.
+ */
+export function sameRow(a: RosterRow, b: RosterRow): boolean {
+  if (a === b) return true;
+  for (const key of Object.keys(a) as Array<keyof RosterRow>) {
+    if (key === "avatar") {
+      if (a.avatar?.shape !== b.avatar?.shape || a.avatar?.color !== b.avatar?.color || a.avatar?.glyph !== b.avatar?.glyph) return false;
+    } else if (a[key] !== b[key]) return false;
+  }
+  return Object.keys(b).length === Object.keys(a).length;
+}

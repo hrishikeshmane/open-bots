@@ -112,7 +112,7 @@ export async function updateBotState(slug: string, patch: BotPlacementPatch): Pr
     const placement = placementOf(patch);
     if (!placement.ok) return placement;
     const control = launcherControlClient();
-    if (control === null) return { ok: false, error: "This browser has no launcher token; pair again to change Bots." };
+    if (control === null) return { ok: false, error: "Connect this browser again to change Bots." };
     const result = await setPlacementBySlug(control, slug, placement.value);
     if (result.ok || result.error !== "missing") return result;
     const known = lastBotRecord(slug);
@@ -131,9 +131,9 @@ export async function updateBotState(slug: string, patch: BotPlacementPatch): Pr
 export async function rememberSentDestinations(slug: string, keys: ReadonlyArray<string>, salt: string | null): Promise<ActionResult> {
   try {
     // A launcher without a salt keeps no history (every destination stays a first send).
-    if (salt === null) return { ok: false, error: "This launcher keeps no known destinations." };
+    if (salt === null) return { ok: false, error: "This version of OpenBots keeps no known destinations." };
     const control = launcherControlClient();
-    if (control === null) return { ok: false, error: "This browser has no launcher token; pair again." };
+    if (control === null) return { ok: false, error: "Connect this browser again." };
     const result = await rememberDestinationsBySlug(control, slug, keys, salt);
     return result.ok || result.error !== "missing" ? result : { ok: false, error: `“${slug}” has no stored state to remember destinations in.` };
   } catch (cause) {

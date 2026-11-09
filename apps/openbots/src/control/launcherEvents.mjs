@@ -25,6 +25,10 @@ export const WATCHABLE = Object.freeze({
   "GET /v1/bots/:bot/events": 15_000,
   "GET /v1/events/sources": 60_000,
   "GET /v1/executor/connections/:id": 3_000,
+  "GET /v1/handoffs": 2_500,
+  "GET /v1/handoffs/settings": 30_000,
+  "GET /v1/rooms": 3_000,
+  "GET /v1/executor": 30_000,
 });
 
 export const MAX_TOPICS = 32;

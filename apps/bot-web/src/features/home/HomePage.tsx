@@ -1,21 +1,19 @@
 import type { PlanNotice } from "@open-bots/bot-kit/limits";
 import { serverLinksHomeNotice } from "@open-bots/bot-kit/readiness";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
 import { Link, Navigate, useRouterState } from "@tanstack/react-router";
-import { ChevronRightIcon, GaugeIcon, PlusIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon, ShieldAlertIcon } from "lucide-react";
 
-import { useBotCount, useBotDirectory } from "../../lib/bots";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
 import { launcherInfo, useReadiness } from "../onboarding/useReadiness";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
-import { FirstBotOffer } from "../bots/FirstBotOffer";
+import { NoBotsPage } from "../bots/FirstBotOffer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
-import { BrandMark } from "../../app/shell/BrandMark";
-import { homeEmptyCopy } from "./homeCopy";
+import { useLanding } from "./useLandingBot";
 
 /**
  * The Bots' plan window, only at 80% (routines stop at the limit with a plan-limit notice). Below
@@ -56,32 +54,32 @@ function ServerLinksNotice(props: { readonly line: string }) {
 }
 
 /**
- * "/" on desktop and tablet (phones show the roster here instead, AppShell): a quiet empty state
- * on T3's Empty (simplify-v04 change 4, P11), with at most one banner above it, only while
- * something keeps Bots from running (readiness, the connection, the 80% plan warning). No
- * dashboard of plumbing, no ⌘K hint (the `?` sheet has it), and no header bar (calm-ui §1.2: the
- * sidebar already says where you are). Its empty state carries the 40px brand mark (shell design §1).
+ * "/" on desktop and tablet (phones show the roster here instead, AppShell). Grok has no picker
+ * page: with any Bot, Home opens one (the starred Bot, else the sidebar's first: landing.ts). What
+ * is left is the calm full-page state for what keeps you from one: no server or a broken
+ * connection (ConnectionNotice), OpenBot being made, no Bots at all (a Bot being deleted already
+ * counts gone), or every Bot hidden; with at most one quiet line above it while something keeps
+ * Bots from running (readiness, the 80% plan warning). Nothing renders while the directory is
+ * read, so no empty state flashes before a Bot opens.
  */
 export function HomePage() {
   const { environment, health, report, probe } = useReadiness();
   const linksLine = serverLinksHomeNotice(launcherInfo(probe), Date.now());
   const plan = usePlanNotice(environment?.environmentId ?? null);
-  const bots = useBotCount();
-  const directory = useBotDirectory();
-  // The one Bot to open when there is only one (what `useBotCount` counts, and not hidden).
+  const { slug: landing, bots, shown } = useLanding();
+  // Only on "/" itself: Home also renders behind a route modal (Settings), whose address must stay.
   const atHome = useRouterState({ select: (state) => state.location.pathname === "/" });
-  const onlyBot = bots === 1 ? (directory.records.find((record) => (record.spec !== null || record.project !== null) && record.state?.placement.hidden !== true)?.slug ?? null) : null;
   const connected = environment !== null && health.state === "connected";
-  const copy = homeEmptyCopy(bots);
   // An install with no Bots opens into OpenBot (OpenBotStarter): a quiet wait, not the templates.
   const openBot = useOpenBotStart();
+  if (connected && landing !== null && atHome) return <Navigate params={{ slug: landing }} replace to="/bots/$slug" />;
   return (
-    <>
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="home">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="home">
+      {/* Only over a Home that stays (no Bots): with any, Home opens one, so nothing may flash first. */}
+      {connected && bots === 0 ? (
         <div className="mx-auto grid w-full max-w-(--chat-max-width) gap-4 px-4 pt-6 empty:hidden sm:px-6">
-          <ConnectionNotice showNone />
           {/* Readiness once, and only while something keeps Bots from running (simplify-v04 change 2). */}
-          {connected && !report.ready ? (
+          {!report.ready ? (
             // A quiet row, not a card (design review 13): the glyph, what's next, a chevron.
             <Link
               className="flex min-w-0 items-center gap-2 self-center rounded-full px-3 py-1.5 text-xs text-muted-foreground hover:bg-row-hover hover:text-foreground"
@@ -94,45 +92,29 @@ export function HomePage() {
               <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
             </Link>
           ) : null}
-          {connected && linksLine !== null ? <ServerLinksNotice line={linksLine} /> : null}
-          {connected ? <PlanWarning notice={plan} /> : null}
+          {linksLine !== null ? <ServerLinksNotice line={linksLine} /> : null}
+          <PlanWarning notice={plan} />
         </div>
-        {connected && bots === 0 && openBot.due ? (
-          <div className="grid flex-1 place-items-center" data-testid="home-openbot">
-            <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
-              <Spinner className="size-4" /> Setting up OpenBot…
-            </span>
-          </div>
-        ) : connected && bots === 0 && report.ready ? (
-          // No Bots (the first one was deleted, or setup skipped it): one path, OpenBot (v0.7 §0); the templates are under New Bot.
-          <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-10 sm:px-6" data-testid="home-empty" data-empty="no-bots">
-            <div className="px-1">
-              <h2 className="text-[17px] font-semibold text-strong">{copy.title}</h2>
-              <p className="text-[13.5px] text-muted-foreground">{copy.description}</p>
-            </div>
-            <FirstBotOffer className="px-1" />
-          </div>
-        ) : connected && onlyBot !== null && atHome ? (
-          // One Bot: Home is that Bot (v0.7 §0: no "Pick a Bot" with one to pick). Only on "/" itself:
-          // Home also renders behind a route modal (Settings), whose address must stay.
-          <Navigate params={{ slug: onlyBot }} replace to="/bots/$slug" />
-        ) : connected ? (
-          <Empty data-testid="home-empty">
-            <EmptyHeader>
-              {/* The brand's place now that the sidebar has none (shell design §1): here, the tab, the favicon and the account menu's version line. */}
-              <BrandMark className="mb-2 size-10" data-testid="home-brand" />
-              <EmptyTitle className="text-strong">{copy.title}</EmptyTitle>
-              <EmptyDescription>{copy.description}</EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <Button render={<Link to="/bots/new" />} size="sm" variant="outline">
-                <PlusIcon />
-                New Bot
-              </Button>
-            </EmptyContent>
-          </Empty>
-        ) : null}
-      </div>
-    </>
+      ) : null}
+      {!connected ? (
+        <ConnectionNotice showNone variant="page" />
+      ) : bots === 0 && openBot.due ? (
+        <EmptyState data-empty="openbot" data-testid="home-openbot" line={<span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" /> Setting up OpenBot…</span>} />
+      ) : bots === 0 ? (
+        // No Bots (the first one was deleted, or setup skipped it): one path, OpenBot (v0.7 §0); the templates are under New Bot.
+        <NoBotsPage data-testid="home-empty" />
+      ) : shown === 0 ? (
+        <EmptyState
+          action={
+            <Button className="rounded-full px-4" data-testid="home-show-hidden" render={<Link to="/bots/hidden" />} size="sm" variant="outline">
+              Show hidden Bots
+            </Button>
+          }
+          data-empty="all-hidden"
+          data-testid="home-empty"
+          line="Every Bot is hidden from the sidebar."
+        />
+      ) : null}
+    </div>
   );
 }

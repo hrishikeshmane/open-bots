@@ -20,6 +20,7 @@ describe("Settings addresses", () => {
       ["#phone", "computer", "devices"],
       ["#devices", "computer", "devices"],
       ["#sandbox", "computer", "sandbox"],
+      ["#execution", "computer", "sandbox"],
       ["#mcp", "computer", "mcp"],
       ["#this-device", "notifications", "this-device"],
       ["#channels", "notifications", "channels"],

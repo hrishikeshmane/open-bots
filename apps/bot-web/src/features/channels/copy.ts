@@ -282,9 +282,9 @@ export function surfaceOfLink(link: string): ChannelSurface {
 export const continueTitle = (surface: ChannelSurface) => `Continue in ${SURFACE_NAMES[surface]}`;
 export const continueLine = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_LINE : `Your Bot stopped acting on your ${SURFACE_NAMES[surface]} messages for a while. Continue, and it answers what you send there again.`);
 export const continueBadLink = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_BAD_LINK : `This link has expired or was used. Send your Bot a new message in ${SURFACE_NAMES[surface]} to get a fresh one.`);
-export const CONTINUE_NOT_PAIRED = "Open this link on a phone or computer that's already paired with OpenBots.";
+export const CONTINUE_NOT_PAIRED = "Open this link on a phone or computer that's already connected to OpenBots.";
 /** Under CONTINUE_NOT_PAIRED: how this device gets paired (Settings › Computer on the computer). */
-export const CONTINUE_HOW_TO_PAIR = "To pair this phone: on your computer, open Settings › Computer › Add a phone, then enter its code in Pair this phone. Then tap the link in Slack again.";
+export const CONTINUE_HOW_TO_PAIR = "To connect this phone: on your computer, open Settings › Computer › Add a phone, then enter its code in Connect this phone. Then tap the link in Slack again.";
 export const continueHowToPair = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_HOW_TO_PAIR : CONTINUE_HOW_TO_PAIR.replace("in Slack", `in ${SURFACE_NAMES[surface]}`));
 
 /**

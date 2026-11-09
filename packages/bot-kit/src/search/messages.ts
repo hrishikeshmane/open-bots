@@ -151,7 +151,8 @@ export function snippetWindow(text: string, query: string, lead = 24): string {
   const from = first[0] - lead;
   const space = text.slice(from, first[0]).search(/\s/);
   const start = space === -1 ? first[0] : from + space + 1;
-  return `…${text.slice(start)}`;
+  // A table cell's " · " never opens the line.
+  return `…${text.slice(start).replace(/^·\s+/u, "")}`;
 }
 
 /** `text` cut into plain and matching parts, for a highlighted snippet. */
@@ -178,9 +179,14 @@ const unhide = (text: string) => text.replace(/[\uE000-\uE07F]/g, (char) => Stri
  * Links become their text and images their alt text, keeping the target in parentheses only when
  * the target alone holds `query` (so the match still shows); a link T3's "…" cut in half loses its
  * syntax too. Emphasis inside a word (`snake_case`, `__init__`, `2*3*4`) stays, a line's own
- * text stays (`>= 3`, `2024. Then`: only bullets, headings and "> " quotes go), and no HTML is
- * parsed. An attached file's `[file] inbox/` marker goes (the name, kind and size stay). Only for
- * display: finding the message uses T3's own snippet (`locateMatchRow`).
+ * text stays (`>= 3`, `2024. Then`: only bullets, headings and "> " quotes go). An attached
+ * file's `[file] inbox/` marker goes (the name, kind and size stay). What T3's flattening leaves of
+ * the rest goes too (FLOW-WALK-2 N2): a typed `\n` or `\t` is a line break, a table's cells read
+ * "Lisbon · 40 · $18,400" without its pipes and `---` rules, and HTML's own tags (`<details>`,
+ * `<summary>`, `<br>`) go while their words stay; an unknown tag (`<Button>`) stays. Only for
+ * display: finding the message uses T3's own snippet (`locateMatchRow`). The palette and the
+ * sidebar window and mark this text (`snippetWindow`, `highlightSegments`), so a match is marked
+ * where it shows.
  */
 export function plainSnippet(text: string, query = ""): string {
   const needle = query.trim();
@@ -189,6 +195,11 @@ export function plainSnippet(text: string, query = ""): string {
   // Escapes stand in as private-use characters, unless the text has its own (then escapes stay as typed).
   const stash = !/[\uE000-\uE07F]/.test(text);
   let out = stash ? text.replace(ESCAPED, (_, char: string) => hide(char)) : text;
+  // A typed escape against other text is a line break: `split on \n` and `C:\new` stay, an escaped backslash is hidden already.
+  out = out.replace(/(?<=\S)\\[nrt](?![a-z])|\\[nrt](?=[^\sa-z])/g, "\n").replace(HTML_TAG, " ").replace(TABLE_RULE, "$1");
+  if (TABLE.some((pattern) => pattern.test(out)) || (out.match(/\s\|(?=\s)/g)?.length ?? 0) >= 3) {
+    out = out.replace(/[ \t]*\|(?:\s*\|)*[ \t]*/g, " · ").replace(/(^|\n)(…?)\s*·\s*/g, "$1$2").replace(/\s*·\s*(…?)(?=\n|$)/g, "$1");
+  }
   out = out
     // An attached file's line (`[file] inbox/notes.txt · Text · 128 B`, bot-kit files) as the chat's
     // file card reads: its name, kind and size (CP-09, shot 38). Before the links: no "[…]" left.
@@ -222,6 +233,13 @@ export function plainSnippet(text: string, query = ""): string {
   const plain = out.replace(/\s+/g, " ").trim();
   return stash ? unhide(plain) : plain;
 }
+
+/** HTML's own tags, opening or closing (a `<Button>`, `<T>` or `a < b` stays). */
+const HTML_TAG = /<\/?(?:a|abbr|b|blockquote|br|center|code|dd|del|details|div|dl|dt|em|font|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|pre|q|s|samp|small|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|u|ul|var)\b[^<>]*>/gi;
+/** A table's rule cell or a `---` line: dashes standing alone, a colon at either end. */
+const TABLE_RULE = /(^|[\s|…]):?-{3,}:?(?=[\s|…]|$)/g;
+/** A table T3 flattened: a row's end against the next row's start (`| |`), or a line that starts or ends at a cell. */
+const TABLE = [/\|\s+\|/, /(?:^|\n)[ \t…]*\|/, /\|[ \t…]*(?:\n|$)/];
 
 /**
  * A tag of a handoff or answer envelope (bot-kit handoffs `handoffEnvelope`/`answerEnvelope`) or of

@@ -6,11 +6,12 @@ import * as fs from "node:fs";
 
 import { challengeControl } from "./control/challenge.mjs";
 import { controlPaths, controlUrl } from "./control/config.mjs";
+import { freshFetch } from "./control/freshFetch.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { httpWord, StatusError } from "./statusWords.mjs";
 
 /** `{ token, api }` for one CLI command. `running()`: this install's supervisor is up. */
-export function createControlCall({ layout, port, die, running, fetch: doFetch = globalThis.fetch }) {
+export function createControlCall({ layout, port, die, running, fetch: doFetch = freshFetch }) {
   const controlDir = controlPaths(layout).controlDir;
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 

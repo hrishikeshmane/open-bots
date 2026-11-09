@@ -72,18 +72,31 @@ export function sweepShortBotTmps({ parent = shortTmpParent(), uid = process.get
   for (const name of names) {
     if (!new RegExp(`^o${uid}-[0-9a-f]{6}$`).test(name)) continue;
     const dir = path.join(parent, name);
-    try {
-      const st = fs.lstatSync(dir);
-      if (!st.isDirectory() || st.uid !== uid) continue;
-      const root = fs.readFileSync(path.join(dir, TMP_OWNER_MARKER), "utf8").trim();
-      if (!path.isAbsolute(root) || fs.existsSync(root)) continue;
-      fs.rmSync(dir, { recursive: true, force: true });
-      removed.push(dir);
-    } catch {
-      // no marker, gone, or not ours to read: left
-    }
+    const root = shortTmpOwner(dir, uid);
+    if (root === null || fs.existsSync(root)) continue;
+    fs.rmSync(dir, { recursive: true, force: true });
+    removed.push(dir);
   }
   return removed;
+}
+
+/** The state root a short temp root names in its marker, when it is a real folder of `uid`; else null (no marker, gone, or not ours). */
+function shortTmpOwner(dir, uid = process.getuid?.()) {
+  try {
+    const st = fs.lstatSync(dir);
+    if (!st.isDirectory() || st.uid !== uid) return null;
+    const root = fs.readFileSync(path.join(dir, TMP_OWNER_MARKER), "utf8").trim();
+    return path.isAbsolute(root) ? root : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This state root's short temp root outside it (botTmpRoot on macOS), when it is there and ours; else null. */
+export function ownShortBotTmp(layout) {
+  const dir = layout.botTmpDir;
+  if (typeof dir !== "string" || path.dirname(dir) !== shortTmpParent()) return null;
+  return shortTmpOwner(dir) === path.resolve(layout.root) ? dir : null;
 }
 
 /**

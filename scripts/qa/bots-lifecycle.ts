@@ -3,7 +3,7 @@
 // fake provider. Drives the real UI (scripts/qa/browser.mjs, headless, throwaway profile) and
 // checks T3, the Bot folders and the launcher's BotState between steps:
 //
-//   1. create from the Chief of Staff template (Customize on its tile; the tile itself creates in one tap)
+//   1. create from the Chief of Staff template (Customize in its preview, which the row opens)
 //      → project on <state>/projects/<slug>, pinned Supervised home thread with auto-settle off,
 //        3 routines paused in it, bot.json + CLAUDE.md/AGENTS.md/SOUL.md/IDENTITY.md/USER.md/
 //        MEMORY.md written, BotState in <state>/bots-state/<slug> (none in the folder)
@@ -17,7 +17,7 @@
 //      routine or state, and frees the name
 //   7b. bot.json changed outside open-bots (a memory sentinel put into its rules): Duplicate,
 //      Export and a blind Save refuse it, in the pages and in ~/lib/bots; nothing is copied
-//   8. delete all three (typed confirmation) → projects, threads and routines (by recorded id),
+//   8. delete all three (routines paused, no apps: no slug to type) → projects, threads and routines (by recorded id),
 //      folders, state gone
 //
 // Everything it creates is removed again, also on failure (unless --keep).
@@ -161,6 +161,10 @@ const shot = (name: string): ReadonlyArray<Step> => (values.shots ? [{ screensho
 const leave = (from: string): Step => ({
   eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname !== ${JSON.stringify(from)} || Date.now() - t0 > 25000 ? resolve(location.pathname) : setTimeout(tick, 200)); tick(); })`,
 });
+/** The delete's closing toast ("Deleted …", or "Couldn't delete …"), or null after 30 s: the delete runs in the page after the dialog closes. */
+const deleteToast: Step = {
+  eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const text = [...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((node) => node.textContent ?? '').find((text) => /Deleted|Couldn't delete/.test(text)); if (text || Date.now() - t0 > 30000) resolve(text ?? null); else setTimeout(tick, 200); }; tick(); })`,
+};
 const selectText = (selector: string): Step => ({ eval: `(document.querySelector(${JSON.stringify(selector)}).select(), "selected")` });
 /** Base UI's Select opens on pointer events, not a bare click(). */
 const press = (target: string) =>
@@ -255,10 +259,10 @@ try {
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-gallery]" },
     ...shot("gallery"),
-    // A row creates in one tap; Customize, in its "⋯", opens the form (simplify-v04 change 8).
-    { click: "[data-testid=template-more-chief-of-staff]" },
-    { waitFor: "[data-testid=template-customize-chief-of-staff]" },
-    { click: "[data-testid=template-customize-chief-of-staff]" },
+    // A row opens its preview; the preview's Customize opens the form (the row has no "⋯").
+    { click: "[data-testid=template-create-chief-of-staff]" },
+    { waitFor: "[data-testid=template-preview-customize]" },
+    { click: "[data-testid=template-preview-customize]" },
     { waitFor: "[data-testid=new-bot-form]" },
     { sleep: 1200 },
     selectText("[data-testid=bot-name]"),
@@ -507,18 +511,22 @@ try {
   for (const target of [importedSlug, duplicateSlug, slug]) {
     deletions.push(
       { goto: `${web}/bots/${target}/delete` },
-      { waitFor: "[data-testid=delete-confirm-input]" },
+      { click: "[data-testid=delete-details-toggle]" },
+      { waitFor: "[data-testid=delete-summary]" },
       { sleep: 800 },
       ...(target === slug ? shot("delete-confirm") : []),
-      { eval: "document.querySelector('[data-testid=confirm-delete]').disabled" },
-      { type: ["[data-testid=delete-confirm-input]", target] },
+      { eval: "JSON.stringify({ asked: !!document.querySelector('[data-testid=delete-confirm-input]'), disabled: document.querySelector('[data-testid=confirm-delete]').disabled })" },
       { click: "[data-testid=confirm-delete]" },
       leave(`/bots/${target}/delete`),
+      deleteToast,
     );
   }
   const evals3 = browser(deletions);
-  check(evals3.filter((value) => value === true).length === 3, "delete stays disabled until the slug is typed");
-  check(evals3.filter((value) => value === "/").length === 3, "each delete lands on /");
+  check(evals3.filter((value) => value === JSON.stringify({ asked: false, disabled: false })).length === 3, "with its routines paused and no apps, Delete asks for no slug and is enabled at once (the slug guards only a Bot with work under way)");
+  const landed = evals3.filter((value): value is string => typeof value === "string" && value.startsWith("/"));
+  const deleted = [importedSlug, duplicateSlug, slug];
+  check(landed.length === 3 && landed.every((where, index) => where === "/" || (where.startsWith("/bots/") && where.split("/")[2] !== deleted[index])), `each delete leaves at once for the next Bot's chat, or / when none is left (${landed.join(", ")})`);
+  check(evals3.filter((value) => typeof value === "string" && value.startsWith("Deleted")).length === 3, "each delete ends with its Deleted toast");
   const threadsAfter = new Set((await listThreads()).map((thread) => thread.id));
   const tasksAfter = new Set((await listTasks()).map((task) => task.id));
   for (const target of [importedSlug, duplicateSlug, slug]) {

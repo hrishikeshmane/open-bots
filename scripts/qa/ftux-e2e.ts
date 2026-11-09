@@ -7,7 +7,8 @@
 //   1. the first visit after pairing lands in OpenBot's chat (made then), not Home; the sidebar lists it;
 //   2. hello and "What should I call you?" with a field, paced; nothing sent to the model;
 //   3. reload: it resumes at the same question;
-//   4. a name + Enter: USER.md's Name line says it; "Nice to meet you, <name>…" with the field prefilled OpenBot;
+//   4. a name + Enter: USER.md's Name line says it; "Nice to meet you, <name>…" offering OpenBot as row A (one tap
+//      keeps it; Grok's lettered choice), the field below it empty for something else;
 //      then "A little about me" with its bullets, the Connect line and the Gmail and Google Calendar cards;
 //   5. a new name + Enter renames the Bot (bot.json, the chat header's name); BotState.firstRun is done;
 //   6. Connect on the Gmail card opens the Connect apps dialog;
@@ -118,7 +119,7 @@ steps.push(
   probe("c.focus", `document.activeElement?.dataset?.testid ?? document.activeElement?.tagName`),
   probe("c.answer", answerIn("ask-name")),
   probe("c.askBot.text", bubbleText("ask-bot-name")),
-  probe("c.prefill", `${q(fieldIn("ask-bot-name"))}?.value ?? null`),
+  probe("c.prefill", `({ suggestion: ${q("[data-testid=first-run][data-bubble=ask-bot-name] [data-testid=first-run-suggestion]")}?.textContent ?? null, value: ${q(fieldIn("ask-bot-name"))}?.value ?? null, placeholder: ${q(fieldIn("ask-bot-name"))}?.placeholder ?? null })`),
   until("c.apps", `${bubbles}.includes('apps')`, 8000),
   probe("c.about", bubbleText("about")),
   probe("c.connect", bubbleText("connect")),
@@ -260,11 +261,12 @@ try {
   check("no error saving the name", json("c.error") === "[]", [got("c.error"), got("c.focus")]);
   check("the name is shown as saved", got("c.answer") === OWNER, got("c.answer"));
   check("bubble 3 greets by name", got("c.askBot.text") !== null && String(got("c.askBot.text")).startsWith(FIRST_RUN_COPY.askBotName(OWNER)), got("c.askBot.text"));
-  check("bubble 3's field is prefilled OpenBot", got("c.prefill") === "OpenBot", got("c.prefill"));
+  const prefill = got("c.prefill") as { suggestion: string | null; value: string | null; placeholder: string | null } | undefined;
+  check('bubble 3 offers "A OpenBot" (one tap keeps it), its field empty, "Something else"', prefill?.suggestion === "AOpenBot" && prefill.value === "" && prefill.placeholder === "Something else", prefill);
   check("bubble 4: a little about me, two bullets", String(got("c.about")).includes(FIRST_RUN_COPY.about) && FIRST_RUN_COPY.aboutBullets.every((line) => String(got("c.about")).includes(line)), got("c.about"));
   check("then the Connect line", got("c.connect") === FIRST_RUN_COPY.connect, got("c.connect"));
   const cards = (got("c.cards") as Array<string> | undefined) ?? [];
-  check("bubble 5: Gmail and Google Calendar cards", cards.length === 2 && cards[0]!.startsWith("gmail:Gmail") && cards[1]!.startsWith("google-calendar:Google Calendar"), cards);
+  check("bubble 5: Gmail and Google Calendar cards", cards.length === 2 && /^gmail:(\S )?Gmail\b/.test(cards[0]!) && /^google-calendar:(\S )?Google Calendar\b/.test(cards[1]!), cards);
   check("the name is in USER.md", /^- Name: Ada$/m.test(String(got("c.user"))), String(got("c.user")).slice(0, 200));
   check("BotState.firstRun is at the Bot's name", json("c.state") === JSON.stringify({ script: "openbot", step: "bot-name", ownerName: OWNER }), got("c.state"));
   check("the rename shows as saved", got("d.answer") === true);

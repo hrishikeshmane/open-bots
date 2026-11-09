@@ -10,15 +10,16 @@
  *   groupChats(chats, routines)        the owner's own chats, one group per routine's runs, one of handoffs
  *   handoffChatThreads(records, bot)   the chats the ledger says a handoff (or an answer) ran in
  *   chatTitleProblem(title)            why a name can't be a chat's, or null
- *   nextChatTitle(existing)            "New chat", "New chat 2", …
- *   isDefaultChatTitle(title)          one of those: OpenBots named it, not the owner
- *   chatTitleFromMessage(text)         a short title from a message's first line (no model call)
+ *   nextChatTitle(existing)            "New chat", "New chat 2", … (stored; shown as "Chat, 1:20 PM")
+ *   isDefaultChatTitle(title)          one of those, or how it shows: OpenBots named it, not the owner
+ *   chatTitleFromMessage(text)         a short title from a message's first line (no model call; never a /command or JSON)
  *   firstMessageTitle(input)           the title a new side chat takes from its first message, or null
  *   routineChatLinks(chats)            the home chat's chips for routine runs in a fresh chat
  *   chatPathSegment(id) / chatIdOfSegment(segment)   a chat's id in its URL, and back
  */
 import type { ThreadSummary } from "@open-bots/t3-adapter/types";
 
+import { formatClock } from "../chat/format.ts";
 import { splitFileTrailers } from "../files/index.ts";
 import { summarizeMessage } from "../roster/status.ts";
 import { findHiddenChars, stripHiddenChars } from "./hidden.ts";
@@ -91,9 +92,7 @@ function chatOf(thread: ThreadSummary, home: boolean, archived: boolean, routine
   // `chatThreadIds`) is never one, whatever its name.
   const known = runRoutines.get(thread.id);
   const routineId = home || made.has(thread.id) || handoffId !== null || channel !== null ? null : known !== undefined ? known : (routineByTitle(thread, routines)?.id ?? null);
-  // A thread's title is any text the server took: drawn without hidden characters, on one line.
-  const title = stripHiddenChars(thread.title).replace(/\s+/g, " ").trim() || "Untitled chat";
-  return { threadId: thread.id, title, home, archived, routineId, handoffId, ...(channel !== null ? { channel } : {}), activityAt: activityOf(thread), thread };
+  return { threadId: thread.id, title: chatName(thread), home, archived, routineId, handoffId, ...(channel !== null ? { channel } : {}), activityAt: activityOf(thread), thread };
 }
 
 /** `chatOf`, marking an earlier home chat (it ran no routine of its own: never a run's chat). */
@@ -232,7 +231,7 @@ export function chatTitleProblem(title: string): string | null {
   return null;
 }
 
-/** A new chat's name, distinct from the Bot's other chats': "New chat", "New chat 2", … */
+/** A new chat's stored name, distinct from the Bot's other chats': "New chat", "New chat 2", … (it shows as "Chat, 1:20 PM": `chatName`). */
 export function nextChatTitle(existing: ReadonlyArray<string>): string {
   const taken = new Set(existing.map((title) => title.trim().toLowerCase()));
   if (!taken.has("new chat")) return "New chat";
@@ -240,9 +239,18 @@ export function nextChatTitle(existing: ReadonlyArray<string>): string {
   return "New chat";
 }
 
-/** "New chat", "New chat 2", …: a name OpenBots gave (`nextChatTitle`), not one the owner chose. */
+/** `nextChatTitle`'s names. */
+const NEW_CHAT = /^New chat(?: [1-9]\d{0,2})?$/u;
+/** How such a chat shows until its first message names it (`chatName`): "Chat, 1:20 PM" in any clock style, or "Chat". */
+const UNTITLED = /^Chat(?:, \D{0,4}\d{1,2}[:.h]\d{2}\D{0,6})?$/u;
+
+/**
+ * A name OpenBots gave, not one the owner chose: "New chat", "New chat 2", … (`nextChatTitle`), or
+ * how one shows ("Chat, 1:20 PM": the chat list hands that title on).
+ */
 export function isDefaultChatTitle(title: string): boolean {
-  return /^New chat(?: [1-9]\d{0,2})?$/u.test(title.trim());
+  const clean = title.trim();
+  return NEW_CHAT.test(clean) || UNTITLED.test(clean);
 }
 
 /** About how long a title from a message is (it ends on a word, with "…" when cut). */
@@ -269,8 +277,26 @@ function decodeEntities(line: string): string {
   });
 }
 
-/** Lines that are never a title: table rows, link and footnote definitions, quotes, code fences. */
-const NOT_A_TITLE = [/^\s*\|.*\|\s*$/, /^\s*\[\^?[^\]\n]{1,200}\]:/, /^\s*>/, /^\s*(?:```|~~~)/];
+/** A slash command at a line's start ("/script {…}", "/approve send it"); a path ("/Users/me/notes.md") is none. */
+const COMMAND = /^\s*\/[A-Za-z][\w-]*(?:\s|$)/u;
+/** A line that opens JSON: `{"`, `{}`, `["`, `[{`, `[]`, or a lone `{` or `[`. */
+const JSON_OPEN = /^\s*(?:\{\s*(?:["}]|$)|\[\s*(?:["{\]]|$))/u;
+
+/** Lines that are never a title: table rows, link and footnote definitions, quotes, code fences, JSON (its opener, a `"key":` line, closers). */
+const NOT_A_TITLE = [/^\s*\|.*\|\s*$/, /^\s*\[\^?[^\]\n]{1,200}\]:/, /^\s*>/, /^\s*(?:```|~~~)/, JSON_OPEN, /^\s*"[^"\n]*"\s*:/, /^\s*[\]}][\]},\s]*$/];
+
+/**
+ * The name a chat shows: its title (any text the server took) without hidden characters, on one
+ * line. A title nobody would call a name (OpenBots' "New chat" before the first message names it,
+ * a /command or JSON an older build took from a first message, nothing) shows when the chat began
+ * instead: "Chat, 1:20 PM" (FLOW-WALK-2 N8: never "New chat" over the New chat action).
+ */
+function chatName(thread: ThreadSummary): string {
+  const title = stripHiddenChars(thread.title).replace(/\s+/gu, " ").trim();
+  if (title !== "" && !NEW_CHAT.test(title) && !COMMAND.test(title) && !JSON_OPEN.test(title)) return title;
+  const clock = formatClock(thread.createdAt);
+  return clock === null ? "Chat" : `Chat, ${clock.replace(/\s+/gu, " ")}`;
+}
 
 /** One line as plain words (`summarizeMessage` plus what it leaves: reference links, footnote markers, entities, escapes). */
 function plainLine(raw: string): string {
@@ -295,9 +321,11 @@ function graphemes(text: string): ReadonlyArray<string> {
  * footnote markers, entities, escapes, hidden characters and file lines off; a message of files
  * only is named by its first file), cut to about `max` characters (graphemes, within the 80-code-point
  * name limit) on a word boundary with "…", without a trailing period or comma, its case as typed.
- * Null when nothing readable is left (an image only).
+ * Null when nothing readable is left (an image only, JSON only) and for a command ("/script {…}"):
+ * the chat keeps its name.
  */
 export function chatTitleFromMessage(text: string, max = MESSAGE_TITLE_LENGTH): string | null {
+  if (COMMAND.test(text)) return null;
   let line = "";
   let firstFile: string | null = null;
   let at = 0;

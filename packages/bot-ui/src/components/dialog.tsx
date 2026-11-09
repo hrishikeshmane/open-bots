@@ -1,5 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/dialog.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
-// Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
+// Adapted from T3 Code apps/web/src/components/ui/dialog.tsx @ 9e09926d97 (see ../../SYNC.md).
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import { type ComponentProps, createContext, type ReactNode, use, useState } from "react";
@@ -15,6 +14,12 @@ import {
 import { ScrollArea } from "./scroll-area";
 
 const ControlledOpenContext = createContext<boolean | undefined>(undefined);
+
+/**
+ * OpenBots' one close button: 36px, round, on the control fill (the Bot panel's, every dialog's and
+ * every route modal's). `sm:size-9`, or the icon size's `sm:size-8` wins at 640px and up.
+ */
+const CLOSE_BUTTON_CLASS = "size-9 rounded-full bg-control text-muted-foreground hover:text-foreground sm:size-9";
 
 function RetainedWhileClosed({ open, children }: { open: boolean; children: ReactNode }) {
   const controlledOpen = use(ControlledOpenContext);
@@ -122,7 +127,7 @@ function DialogPopup({
           {showCloseButton && (
             <DialogPrimitive.Close
               aria-label="Close"
-              className="absolute end-2 top-2"
+              className={cn("absolute end-3 top-3", CLOSE_BUTTON_CLASS)}
               render={<Button size="icon" variant="ghost" />}
             >
               <XIcon />
@@ -208,6 +213,7 @@ function DialogPanel({
 }
 
 export {
+  CLOSE_BUTTON_CLASS,
   ControlledOpenContext,
   renderRetainedPopup,
   Dialog,

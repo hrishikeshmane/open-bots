@@ -196,9 +196,15 @@ export const KEY_HINT_CLASS = "max-sm:hidden pointer-coarse:hidden";
 export interface ShortcutBinding<T> {
   readonly value: T;
   readonly chords: ReadonlyArray<Chord>;
-  /** false: never while typing, even a mod/alt chord (Command.whileTyping). */
+  /** false: never while typing in a field with text, even a mod/alt chord (Command.whileTyping). */
   readonly whileTyping?: boolean;
 }
+
+/**
+ * Where the key was pressed: on the page, in an empty text field (a chat's message box takes the
+ * focus when it opens, so ⌘1…9 and ⌥↑ must still work from it), or in a field with text in it.
+ */
+export type KeyTarget = "page" | "empty-field" | "field";
 
 export type ShortcutOutcome<T> = { readonly kind: "run"; readonly value: T } | { readonly kind: "pending" } | null;
 
@@ -207,14 +213,16 @@ const MODIFIER_KEYS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "F
 /**
  * The key → shortcut state machine (pure, so tests drive it with plain events). Single chords
  * win at once; a sequence's first key arms it and each next key must follow within
- * SEQUENCE_TIMEOUT_MS (any other key disarms it). Plain-key chords never fire while typing;
- * `enabled` is the command's `when`. "pending": the key started or continued a sequence.
+ * SEQUENCE_TIMEOUT_MS (any other key disarms it). Plain keys and sequences fire only on the page,
+ * never in a field; a `whileTyping: false` chord not in a field with text; `enabled` is the
+ * command's `when`. "pending": the key started or continued a sequence; `cancel()` disarms it.
  */
 export function createShortcutMatcher<T>(bindings: ReadonlyArray<ShortcutBinding<T>>, mac?: boolean) {
   let pending: { readonly step: number; readonly candidates: ReadonlyArray<ShortcutBinding<T>>; readonly at: number } | null = null;
   const matches = (event: KeyEventLike, chord: Chord) => matchesChord(event, chord, mac);
-  return (event: KeyEventLike & { readonly timeStamp: number }, typing: boolean, enabled: (value: T) => boolean = () => true): ShortcutOutcome<T> => {
+  const match = (event: KeyEventLike & { readonly timeStamp: number }, target: KeyTarget, enabled: (value: T) => boolean = () => true): ShortcutOutcome<T> => {
     if (MODIFIER_KEYS.has(event.key)) return null;
+    const typing = target !== "page";
     if (pending !== null && event.timeStamp - pending.at <= SEQUENCE_TIMEOUT_MS && !typing) {
       const { step } = pending;
       const next = pending.candidates.filter((binding) => matches(event, binding.chords[step]!));
@@ -231,7 +239,8 @@ export function createShortcutMatcher<T>(bindings: ReadonlyArray<ShortcutBinding
     for (const binding of bindings) {
       const chord = binding.chords[0]!;
       if (binding.chords.length !== 1 || !matches(event, chord)) continue;
-      if (typing && ((!chord.mod && !chord.ctrl && !chord.alt) || binding.whileTyping === false)) continue;
+      if (typing && !chord.mod && !chord.ctrl && !chord.alt) continue;
+      if (target === "field" && binding.whileTyping === false) continue;
       if (!enabled(binding.value)) continue;
       return { kind: "run", value: binding.value };
     }
@@ -241,4 +250,5 @@ export function createShortcutMatcher<T>(bindings: ReadonlyArray<ShortcutBinding
     pending = { step: 1, candidates: starts, at: event.timeStamp };
     return { kind: "pending" };
   };
+  return Object.assign(match, { cancel: () => void (pending = null) });
 }

@@ -69,7 +69,7 @@ describe("RoomRouter", () => {
       const start = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx);
       expect(reply(start.router, handoff(to), 2).wake?.slug, to).toBe("writer");
     }
-    for (const [to, reason] of [["inbox-concierge", /isn't in this room/], ["Researcher", /itself/]] as const) {
+    for (const [to, reason] of [["inbox-concierge", /isn't in this group chat/], ["Researcher", /itself/]] as const) {
       const start = onOwnerMessage(newRouter(ctx.today), { id: id(1), text: "x", mentions: [] }, ctx);
       const step = reply(start.router, handoff(to), 2);
       expect(step.wake, to).toBeNull();
@@ -208,7 +208,7 @@ describe("RoomRouter", () => {
     expect(sent.refused).toBeUndefined();
     expect(sent.wake).toBeNull();
     expect(sent.log.map((line) => line.event?.code ?? line.kind)).toEqual(["owner", "budget"]);
-    expect(sent.log[1]).toMatchObject({ causation: { rootId: id(3) }, text: "This room used its 5k tokens for today." });
+    expect(sent.log[1]).toMatchObject({ causation: { rootId: id(3) }, text: "This group chat used its 5k tokens for today." });
     expect(sent.router).toMatchObject({ state: "paused", pausedReason: "budget", queue: [{ id: id(3), mentions: ["writer"] }] });
     expect(onResume(sent.router, lowered).refused).toMatch(/Raise its budget/);
     const raised = onResume(sent.router, { ...ctx, budget: 20_000 });
@@ -235,7 +235,7 @@ describe("RoomRouter", () => {
     expect(ended.log.some((line) => line.event?.code === "budget")).toBe(true);
     expect(ended.router.chain?.rootId ?? ended.router.queue[0]?.id).toBe(id(7));
     // Closed or short of Bots still refuses outright.
-    expect(onOwnerMessage({ ...step.router, state: "archived" }, { id: id(4), text: "x", mentions: [] }, lowered).refused).toBe("This room is closed.");
+    expect(onOwnerMessage({ ...step.router, state: "archived" }, { id: id(4), text: "x", mentions: [] }, lowered).refused).toBe("This group chat is closed.");
   });
 
   it("pauses as soon as a message's last turn reaches the budget, not on the next send (v0.5 QA bug 6)", () => {
@@ -270,7 +270,7 @@ describe("RoomRouter", () => {
     expect(next.router).toMatchObject({ state: "active", chain: null, queue: [], budget: { day: "2026-10-19", spent: 0 } });
     expect(next.router.pausedReason).toBeUndefined();
     expect(next.wake).toBeNull();
-    expect(next.log).toEqual([expect.objectContaining({ event: { code: "resumed" }, text: "A new day: this room's budget starts again. What waited didn't go: write again to go on." })]);
+    expect(next.log).toEqual([expect.objectContaining({ event: { code: "resumed" }, text: "A new day: this group chat's budget starts again. What waited didn't go, so write again to go on." })]);
     // A stop isn't lifted by the day.
     const stopped = { ...step.router, pausedReason: "stopped" as const };
     expect(onNewDay(stopped, { ...small, today: "2026-10-19" }).router).toBe(stopped);
@@ -301,8 +301,8 @@ describe("RoomRouter", () => {
     step = reply(step.router, "d", 5, { tokens: null }, three);
     expect(step.router).toMatchObject({ state: "paused", pausedReason: "usage" });
     expect(step.wake).toBeNull();
-    expect(step.log.at(-1)).toMatchObject({ event: { code: "usage" }, text: "OpenBots couldn't read what this room spent, so it paused." });
-    expect(onOwnerMessage(step.router, { id: id(9), text: "more", mentions: [] }, three).refused).toMatch(/couldn't read what this room spent/);
+    expect(step.log.at(-1)).toMatchObject({ event: { code: "usage" }, text: "Couldn't read what this group chat used, so it paused." });
+    expect(onOwnerMessage(step.router, { id: id(9), text: "more", mentions: [] }, three).refused).toMatch(/Couldn't read what this group chat used/);
     const resumed = onResume(step.router, three);
     expect(resumed.router.state).toBe("active");
     expect(resumed.router.budget?.estimatedInRow).toBe(0);
@@ -323,7 +323,7 @@ describe("RoomRouter", () => {
     const bad = reply(start.router, ["Here.", "```openbots-handoff", "{not json", "```"].join("\n"), 2);
     expect(bad.log.at(-1)).toMatchObject({ event: { code: "refused" }, text: "Writer Bot wanted to hand this on, but OpenBots couldn't read who to ask, so nobody else was asked." });
     const stranger = reply(start.router, handoff("Nobody"), 2);
-    expect(stranger.log.at(-1)?.text).toBe("Writer Bot wanted to hand this on, but the Bot it named isn't in this room, so nobody else was asked.");
+    expect(stranger.log.at(-1)?.text).toBe("Writer Bot wanted to hand this on, but the Bot it named isn't in this group chat, so nobody else was asked.");
   });
 
   it("a partial turn (stopped, failed, timed out) counts the larger of its lower bound and the estimate, and doesn't count toward the pause (round-4 review)", () => {

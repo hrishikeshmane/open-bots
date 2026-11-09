@@ -27,7 +27,7 @@ const FINAL_LINE = /(?:^|\r?\n[ \t]*\r?\n)<openbots-budget day="\d{4}-\d{2}-\d{2
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 const number = (count: number) => Math.round(count).toLocaleString("en-US");
 /** A zone name as an attribute-free text: letters, digits, `/`, `_`, `+`, `-` (IANA names) only. */
-const safeZone = (zone: string) => (/^[A-Za-z0-9/_+-]{1,64}$/u.test(zone) ? zone : "the launcher's clock");
+const safeZone = (zone: string) => (/^[A-Za-z0-9/_+-]{1,64}$/u.test(zone) ? zone : "your computer's clock");
 
 /**
  * The line for this turn, or null when the numbers aren't the launcher's live count (its worker
@@ -96,8 +96,8 @@ export function stripBudgetLine(text: string): string {
   return text.replace(FINAL_LINE, "");
 }
 
-/** The opening of the line in a flattened text (T3's snippets join lines with spaces). */
-const OPENING = /(?:^|\s)<openbots-budget day="\d{4}-\d{2}-\d{2}">[^<>]*(?:<\/openbots-budget>)?\s*…?\s*$/u;
+/** The opening of the line in a flattened text (T3's snippets join lines with spaces), its closing tag whole or cut ("</openbots-budg…", FLOW-WALK A6). */
+const OPENING = /(?:^|\s)<openbots-budget day="\d{4}-\d{2}-\d{2}">[^<>]*(?:<\/[a-z-]*>?)?\s*…?\s*$/u;
 const OPENING_CUT = /\s*<openbots-budget(?:\s[^<>]*)?$/u;
 const CLOSING_ONLY = /^…?[^<>]*<\/openbots-budget>\s*$/u;
 

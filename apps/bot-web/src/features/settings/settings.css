@@ -1,18 +1,44 @@
 /*
  * Settings in Grok's shape (docs/design/grok-visual-gap.md §0, §8), for what the page holds from
- * other features too (channels, the runtime panels): pill buttons, and switches in system blue
- * with a white thumb. Only inside the Settings page (`[data-settings-scroll]`, ./SettingsNav.tsx).
+ * other features too (channels, the runtime panels): pill buttons. Only inside the Settings frame
+ * (`[data-settings-scroll]` and its footer, ./SettingsNav.tsx). Switches are system blue everywhere (theme.css).
  */
 [data-settings-scroll] [data-slot="button"],
-[data-settings-scroll] [data-slot="button"]::before {
+[data-settings-scroll] [data-slot="button"]::before,
+[data-slot="settings-footer"] [data-slot="button"],
+[data-slot="settings-footer"] [data-slot="button"]::before {
   border-radius: 9999px;
 }
 
-[data-settings-scroll] [data-slot="switch"][data-checked] {
-  background-color: var(--info);
+/*
+ * Other features' sections inside the frame (a Bot's settings pages are the Bot panel's sections
+ * and the profile form, on T3's SettingsSection and SettingsGroup copies, which stay verbatim):
+ * Grok's look too. The section's heading is a small muted label, its card the surface step with
+ * no border in dark and no hairlines between rows, a row's title 14px and its line 13px.
+ */
+[data-settings-scroll] [data-settings-scroll-target] h2 {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted-foreground);
 }
-[data-settings-scroll] [data-slot="switch"][data-checked] [data-slot="switch-thumb"] {
-  background-color: var(--color-white);
+[data-settings-scroll] [data-slot="settings-group"] {
+  border-radius: 16px;
+}
+.dark [data-settings-scroll] [data-slot="settings-group"] {
+  border-color: transparent;
+  background-color: var(--surface);
+  box-shadow: none;
+}
+.dark [data-settings-scroll] [data-slot="settings-group"] > * + * {
+  border-top-color: transparent;
+}
+[data-settings-scroll] [data-slot="settings-row"] h3 {
+  font-size: 14px;
+  font-weight: 400;
+}
+[data-settings-scroll] [data-slot="settings-row"] h3 ~ p,
+[data-settings-scroll] [data-slot="settings-row"] div:has(> h3) ~ p {
+  font-size: 13px;
 }
 
 /*

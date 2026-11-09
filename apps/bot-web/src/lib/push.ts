@@ -112,7 +112,7 @@ export function usePush(): PushState {
   return pushState(resource);
 }
 
-const missing = { ok: false, status: 0, error: "This browser has no launcher token: pair with a link from the pair command." } as const;
+const missing = { ok: false, status: 0, error: "Connect this browser again with a new link." } as const;
 
 /** One write at a time, in order. */
 let queue: Promise<unknown> = Promise.resolve();

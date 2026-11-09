@@ -1,9 +1,11 @@
-/** Pure glue between the Bot directory's records and bot-kit's roster (no client, no React). */
+/** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, knownNames.ts). */
 import { firstRunLastLine } from "@open-bots/bot-kit/bots";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { withCodexRunFailure, type ProjectSummary, type ThreadPreview, type ThreadSummary } from "@open-bots/t3-adapter";
+
+import { knownName, rememberName } from "./knownNames";
 
 /** The parts of a Bot directory record (`~/lib/bots` `BotRecord`) the roster reads. */
 export interface RosterRecord {
@@ -23,14 +25,16 @@ export interface RosterRecord {
  * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
  * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's).
  * `primary`: it is the one primary Bot (`~/lib/bots` primarySlugOf: the star).
+ * Until its bot.json is read, a Bot goes by the name this browser last showed for it, else its slug.
  */
 export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null, primary = false): RosterBotInput {
   const placement = record.state?.placement;
   const thread = record.homeThread;
   const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun) : null;
+  if (record.spec) rememberName(record.slug, record.spec.name);
   return {
     slug: record.slug,
-    name: record.spec?.name ?? record.slug,
+    name: record.spec?.name ?? knownName(record.slug) ?? record.slug,
     label: placement?.label ?? null,
     avatar: record.spec ? { shape: record.spec.avatar.shape, color: record.spec.avatar.color, glyph: record.spec.avatar.glyph ?? null } : null,
     placement: { section: placement?.section ?? null, pinned: placement?.pinned ?? false, hidden: placement?.hidden ?? false },
@@ -93,7 +97,7 @@ export function stopNotice(input: {
   if (input.stopped.length === 0 && input.pauseProblem !== null) return { title: `Couldn't stop the handoffs: ${input.pauseProblem}`, description: null, tone: "error", turnBackOn: false };
   // Stop all with no Bot working: the same pause line as the banner it leaves (QA v0.5).
   const stopped =
-    input.stopped.length === 0 ? (input.rooms === true ? "Stopped your rooms" : "Stopped the handoffs") : input.stopped.length === 1 ? `Stopped ${input.stopped[0]!}` : `Stopped ${input.stopped.length} Bots`;
+    input.stopped.length === 0 ? (input.rooms === true ? "Stopped your group chats" : "Stopped the handoffs") : input.stopped.length === 1 ? `Stopped ${input.stopped[0]!}` : `Stopped ${input.stopped.length} Bots`;
   if (input.pauseProblem !== null) return { title: `${stopped}, but OpenBots couldn't pause handoffs (${input.pauseProblem}).`, description: null, tone: "error", turnBackOn: false };
   return { title: stopped, description: paused, tone: "info", turnBackOn: !input.phone };
 }

@@ -13,6 +13,9 @@ const reads: Array<string> = [];
 let openAnswer: () => ReadonlyArray<HandoffRecord> = () => [];
 const settings = { paused: false, pausedBy: null, caps: { sentPerBot: 10, receivedPerBot: 10, perPair: 6 } };
 vi.mock("../connection/control", () => ({
+  // No launcher record for the stream: these reads are the beat an older launcher gets.
+  readLauncherControl: () => null,
+  useLauncherControl: () => null,
   launcherControlClient: () => ({
     handoffs: {
       list: async (slug: string) => {

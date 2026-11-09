@@ -1,40 +1,66 @@
 /**
- * How an avatar moves, as data. Each state is a held expression plus loops; a loop is WAAPI
- * keyframes for one wrapper layer, and only `transform` ever moves, so every frame is composited
- * (smooth while a reply streams). Translations are percentages of the avatar, so one clip fits
- * every size. A Bot's `Tempo` (from its id) shifts phase, rate and lean, so Bots never move in sync.
+ * How an avatar moves, as data. Only `transform` and `opacity` move, on HTML wrapper layers, so
+ * every frame is composited. Translations are percentages of the avatar, so one clip fits every size.
+ *
+ * A state is a held face, clips and beats:
+ * - clips play as the state begins, each from wherever its layer is (done's hop, a held pose);
+ *   only `working` has a clip without end, its busy rhythm;
+ * - beats are short gestures (a blink, a glance, a lean) with a seeded rest between them, during
+ *   which nothing runs at all.
+ *
+ * What it costs (measured in Chrome 1217 traces): while any `transform` animation runs and the
+ * page has any IntersectionObserver (the app always has several), Chrome renders a main-thread
+ * frame every vsync and restyles every animated layer, however composited. `opacity` doesn't.
+ * So a resting avatar runs nothing, and a row avatar's idle (the sidebar's many) is opacity only:
+ * its blink crossfades the lit eyes into `shut` ones.
  *
  * Layers, outside in: `react` (one-shot reactions), `sway` (tilt about the base), `body`
- * (breath, bob, hop), `limb` (antenna, sprout, ears: follow-through), `gaze` (where the eyes look)
- * and `lids` (blinks: scaleY about the eye line).
+ * (breath, bob, hop), `limb` (antenna, sprout, ears: follow-through), `gaze` (where the eyes look),
+ * `lids` (the eyes; a full blink is scaleY about the eye line) and `shut` (closed eyes, shown
+ * only through a row blink). A Bot's `Tempo` (from its id) sets its rests, picks, rate and lean,
+ * so Bots never move in sync.
  */
 import { lookHash } from "@open-bots/bot-kit/bots";
 
 import type { ExpressionName } from "./face";
+import { framePct } from "./shapes";
 
-export const AVATAR_STATES = ["idle", "working", "needs-you", "done", "asleep"] as const;
+export const AVATAR_STATES = ["idle", "working", "needs-you", "done", "asleep", "failed"] as const;
 export type AvatarState = (typeof AVATAR_STATES)[number];
 
-export type MotionLayer = "sway" | "body" | "limb" | "gaze" | "lids";
+export type MotionLayer = "sway" | "body" | "limb" | "gaze" | "lids" | "shut";
 
-export interface Loop {
+/** `row`: 20–47px (sidebar rows, the chat header): blinks, nothing else at rest. `full`: 48px and up. */
+export type Tier = "row" | "full";
+
+export interface Clip {
   readonly layer: MotionLayer;
   readonly keyframes: ReadonlyArray<Keyframe>;
   readonly duration: number;
-  /** Infinity by default. A finite loop holds its last frame (a pose), so the avatar can settle. */
+  /** 1 by default; Infinity loops. */
   readonly iterations?: number;
-  /** Start at the Bot's own phase (first mount only; a state change starts every loop from 0). */
+  /** A loop's offset (0..1) on the page clock, on a mount: Bots differ, a remount continues. */
   readonly phased?: number;
+  /** Keeps its last frame: a pose the state holds. */
+  readonly holds?: boolean;
+}
+
+export interface Beats {
+  /** The rest after each beat, in ms (times the Bot's rate). */
+  readonly gap: readonly [number, number];
+  /** The next beat's clips, on layers the state neither loops nor holds; `since`: ms in the state. */
+  readonly next: (tempo: Tempo, since: number) => ReadonlyArray<Clip>;
 }
 
 export interface StateMotion {
   readonly expression: ExpressionName;
-  readonly loops: (tempo: Tempo, compact: boolean) => ReadonlyArray<Loop>;
+  readonly clips?: (tempo: Tempo, tier: Tier) => ReadonlyArray<Clip>;
+  readonly beats?: (tier: Tier) => Beats;
   /** A passing state: after `ms` it shows `then`. */
   readonly hold?: { readonly ms: number; readonly then: AvatarState };
 }
 
-/** theme.css --ease-out and --ease-in-out (WAAPI cannot read CSS variables), plus a sine for breath. */
+/** theme.css --ease-out and --ease-in-out (WAAPI cannot read CSS variables), a sine, and gravity. */
 export const EASE = {
   out: "cubic-bezier(0.23, 1, 0.32, 1)",
   inOut: "cubic-bezier(0.77, 0, 0.175, 1)",
@@ -42,12 +68,15 @@ export const EASE = {
   fall: "cubic-bezier(0.55, 0, 1, 0.45)",
 } as const;
 
-/** A Bot's own timing: where its loops start, how fast they run, which way it leans. */
+/** A state change: every layer glides from where it is to the new state's start, ease-out. */
+export const MORPH = 280;
+
+/** A Bot's own timing: how fast it moves, which way it leans, and its stream of picks. */
 export interface Tempo {
   readonly phase: number;
   readonly rate: number;
   readonly side: 1 | -1;
-  /** A deterministic stream of numbers in [0, 1) for the blink schedule. */
+  /** A deterministic stream of numbers in [0, 1). */
   readonly random: () => number;
 }
 
@@ -66,106 +95,174 @@ export function tempoFor(seed: string): Tempo {
   return { phase, rate, side, random };
 }
 
-const BLINK = { close: 70, shut: 50, open: 150, double: 0.18 } as const;
+const deg = (value: number) => `${value.toFixed(2)}deg`;
+const pick = <T>(tempo: Tempo, weighted: ReadonlyArray<readonly [number, T]>): T => {
+  let roll = tempo.random() * weighted.reduce((sum, [weight]) => sum + weight, 0);
+  for (const [weight, value] of weighted) {
+    roll -= weight;
+    if (roll < 0) return value;
+  }
+  return weighted.at(-1)![1];
+};
 
-/**
- * One long, irregular blink loop for this Bot: blinks `gap` ms apart (a random pick in the range),
- * sometimes a double. The cycle is long enough that nobody sees it repeat, and costs no timers.
- */
-export function blinkLoop(tempo: Tempo, gap: readonly [number, number], count = 6): Loop {
-  const marks: Array<number> = [];
-  let at = 0;
-  for (let index = 0; index < count; index += 1) {
-    at += gap[0] + tempo.random() * (gap[1] - gap[0]);
-    marks.push(at);
-    if (tempo.random() < BLINK.double) {
-      at += BLINK.close + BLINK.shut + BLINK.open + 90;
-      marks.push(at);
-    }
-  }
-  const total = at + gap[0];
-  const keyframes: Array<Keyframe> = [{ offset: 0, transform: "scaleY(1)" }];
-  for (const mark of marks) {
-    keyframes.push(
-      { offset: mark / total, transform: "scaleY(1)", easing: "ease-in" },
-      { offset: (mark + BLINK.close) / total, transform: "scaleY(0.1)" },
-      { offset: (mark + BLINK.close + BLINK.shut) / total, transform: "scaleY(0.1)", easing: EASE.out },
-      { offset: (mark + BLINK.close + BLINK.shut + BLINK.open) / total, transform: "scaleY(1)" },
-    );
-  }
-  keyframes.push({ offset: 1, transform: "scaleY(1)" });
-  return { layer: "lids", keyframes, duration: total };
+/** A blink: shut in 75ms, held 30ms, open past full (1.06) and settle; 260ms in all. */
+export const BLINK = { duration: 260, overshoot: 1.06, gap: 90 } as const;
+
+export function blink(double = false): Clip {
+  const total = double ? BLINK.duration * 2 + BLINK.gap : BLINK.duration;
+  const shape = (at: number): Array<Keyframe> => [
+    { offset: at / total, transform: "scaleY(1)", easing: EASE.fall },
+    { offset: (at + 75) / total, transform: "scaleY(0.1)" },
+    { offset: (at + 105) / total, transform: "scaleY(0.1)", easing: EASE.out },
+    { offset: (at + 205) / total, transform: `scaleY(${BLINK.overshoot})`, easing: EASE.sine },
+    { offset: (at + BLINK.duration) / total, transform: "scaleY(1)" },
+  ];
+  return { layer: "lids", duration: total, keyframes: double ? [...shape(0), ...shape(BLINK.duration + BLINK.gap)] : shape(0) };
 }
 
-const deg = (value: number) => `${value.toFixed(2)}deg`;
-const pose = (layer: MotionLayer, transform: string, duration = 520): Loop => ({ layer, keyframes: [{ transform }], duration, iterations: 1 });
+const blinks = (tempo: Tempo, double: number): Clip => blink(tempo.random() < double);
+
+/** A row blink, on opacity alone: the lit eyes fade into shut ones and back, on the same beats. */
+export function rowBlink(double = false): ReadonlyArray<Clip> {
+  const total = double ? BLINK.duration * 2 + BLINK.gap : BLINK.duration;
+  const shape = (at: number, open: number, shut: number): Array<Keyframe> => [
+    { offset: at / total, opacity: open, easing: EASE.fall },
+    { offset: (at + 75) / total, opacity: shut },
+    { offset: (at + 105) / total, opacity: shut, easing: EASE.out },
+    { offset: (at + BLINK.duration) / total, opacity: open },
+  ];
+  const frames = (open: number, shut: number) => (double ? [...shape(0, open, shut), ...shape(BLINK.duration + BLINK.gap, open, shut)] : shape(0, open, shut));
+  return [
+    { layer: "lids", duration: total, keyframes: frames(1, 0) },
+    { layer: "shut", duration: total, keyframes: frames(0, 1) },
+  ];
+}
+
+/** This tier's blink: opacity in a row, a squash with overshoot at full size. */
+const blinkFor = (tier: Tier, tempo: Tempo, double: number): ReadonlyArray<Clip> => {
+  const twice = tempo.random() < double;
+  return tier === "row" ? rowBlink(twice) : [blink(twice)];
+};
+
+/** Leans to one side about the base and back: `angle` degrees, a short hold at the far end. */
+const lean = (tempo: Tempo, angle: number, duration: number): Clip => {
+  const side = tempo.random() < 0.65 ? tempo.side : -tempo.side;
+  return {
+    layer: "sway",
+    duration,
+    keyframes: [
+      { offset: 0, transform: "rotate(0deg)", easing: EASE.sine },
+      { offset: 0.4, transform: `rotate(${deg(angle * side)})` },
+      { offset: 0.6, transform: `rotate(${deg(angle * side)})`, easing: EASE.sine },
+      { offset: 1, transform: "rotate(0deg)" },
+    ],
+  };
+};
+
+/** The limb trails a lean the other way, a beat late. */
+const trail = (tempo: Tempo, angle: number, duration: number): Clip => ({
+  layer: "limb",
+  duration,
+  keyframes: [
+    { offset: 0, transform: "rotate(0deg)" },
+    { offset: 0.12, transform: "rotate(0deg)", easing: EASE.sine },
+    { offset: 0.5, transform: `rotate(${deg(-angle * tempo.side)})`, easing: EASE.sine },
+    { offset: 0.78, transform: `rotate(${deg(angle * 0.4 * tempo.side)})`, easing: EASE.sine },
+    { offset: 1, transform: "rotate(0deg)" },
+  ],
+});
+
+/** The eyes go somewhere (sideways, or up), stay, and come back; often with a blink on the way. */
+const glance = (tempo: Tempo): Clip => {
+  const [x, y] = pick(tempo, [
+    [2, [7 * tempo.side, -1]],
+    [2, [-6 * tempo.side, -1.5]],
+    [1, [2 * tempo.side, -5]],
+  ] as const);
+  const duration = 1100 + tempo.random() * 700;
+  return {
+    layer: "gaze",
+    duration,
+    keyframes: [
+      { offset: 0, transform: "translate(0%, 0%)", easing: EASE.out },
+      { offset: 160 / duration, transform: `translate(${x}%, ${y}%)` },
+      { offset: 1 - 260 / duration, transform: `translate(${x}%, ${y}%)`, easing: EASE.inOut },
+      { offset: 1, transform: "translate(0%, 0%)" },
+    ],
+  };
+};
+
+/** One slow breath. */
+const breath = (rate: number): Clip => ({
+  layer: "body",
+  duration: 3000 * rate,
+  keyframes: [
+    { offset: 0, transform: "translateY(0%) scale(1, 1)", easing: EASE.sine },
+    { offset: 0.45, transform: "translateY(-1%) scale(0.985, 1.02)", easing: EASE.sine },
+    { offset: 1, transform: "translateY(0%) scale(1, 1)" },
+  ],
+});
+
+/** A small hop that says "over here" (needs you): body up and a tilt, `lift` percent high. */
+const hey = (tempo: Tempo, lift: number, tilt: number): ReadonlyArray<Clip> => [
+  {
+    layer: "body",
+    duration: 1300,
+    keyframes: [
+      { offset: 0, transform: "translateY(0%) scale(1, 1)", easing: EASE.out },
+      { offset: 0.1, transform: "translateY(1%) scale(1.03, 0.97)", easing: EASE.out },
+      { offset: 0.32, transform: `translateY(-${lift}%) scale(0.97, 1.04)`, easing: EASE.fall },
+      { offset: 0.52, transform: "translateY(0%) scale(1.03, 0.97)", easing: EASE.out },
+      { offset: 0.72, transform: "translateY(0%) scale(1, 1)" },
+      { offset: 1, transform: "translateY(0%) scale(1, 1)" },
+    ],
+  },
+  {
+    layer: "sway",
+    duration: 1300,
+    keyframes: [
+      { offset: 0, transform: "rotate(0deg)" },
+      { offset: 0.16, transform: "rotate(0deg)", easing: EASE.out },
+      { offset: 0.34, transform: `rotate(${deg(tilt * tempo.side)})`, easing: EASE.inOut },
+      { offset: 0.6, transform: `rotate(${deg(-tilt * 0.5 * tempo.side)})`, easing: EASE.inOut },
+      { offset: 0.84, transform: "rotate(0deg)" },
+      { offset: 1, transform: "rotate(0deg)" },
+    ],
+  },
+];
+
+/** How long a Bot that needs you keeps hopping for attention before it only blinks. */
+export const NAG_FOR = 120_000;
+
+const pose = (layer: MotionLayer, transform: string): Clip => ({ layer, keyframes: [{ transform }], duration: MORPH, holds: true });
 
 export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
   idle: {
     expression: "neutral",
-    loops: (t, compact) => {
-      const breathe: Loop = {
-        layer: "body",
-        duration: 3600 * t.rate,
-        phased: t.phase,
-        keyframes: [
-          { transform: "translateY(0%) scale(1, 1)", easing: EASE.sine },
-          { offset: 0.5, transform: "translateY(-1.2%) scale(0.985, 1.02)", easing: EASE.sine },
-          { transform: "translateY(0%) scale(1, 1)" },
-        ],
-      };
-      const blink = blinkLoop(t, [2600, 5400]);
-      if (compact) return [breathe, blink];
-      return [
-        breathe,
-        blink,
-        {
-          layer: "sway",
-          duration: 7400 * t.rate,
-          phased: t.phase,
-          keyframes: [
-            { transform: "rotate(0deg)", easing: EASE.sine },
-            { offset: 0.25, transform: `rotate(${deg(2 * t.side)})`, easing: EASE.sine },
-            { offset: 0.75, transform: `rotate(${deg(-2 * t.side)})`, easing: EASE.sine },
-            { transform: "rotate(0deg)" },
-          ],
-        },
-        {
-          layer: "limb",
-          duration: 3600 * t.rate,
-          phased: (t.phase + 0.12) % 1,
-          keyframes: [
-            { transform: `rotate(${deg(3 * t.side)})`, easing: EASE.sine },
-            { offset: 0.5, transform: `rotate(${deg(-4 * t.side)})`, easing: EASE.sine },
-            { transform: `rotate(${deg(3 * t.side)})` },
-          ],
-        },
-        {
-          layer: "gaze",
-          duration: 12000 * t.rate,
-          phased: t.phase,
-          keyframes: [
-            { offset: 0, transform: "translate(0%, 0%)" },
-            { offset: 0.3, transform: "translate(0%, 0%)", easing: EASE.out },
-            { offset: 0.33, transform: `translate(${7 * t.side}%, -1%)` },
-            { offset: 0.45, transform: `translate(${7 * t.side}%, -1%)`, easing: EASE.inOut },
-            { offset: 0.49, transform: "translate(0%, 0%)" },
-            { offset: 0.72, transform: "translate(0%, 0%)", easing: EASE.out },
-            { offset: 0.75, transform: `translate(${-5 * t.side}%, -4%)` },
-            { offset: 0.82, transform: `translate(${-5 * t.side}%, -4%)`, easing: EASE.inOut },
-            { offset: 0.86, transform: "translate(0%, 0%)" },
-            { offset: 1, transform: "translate(0%, 0%)" },
-          ],
-        },
-      ];
-    },
+    beats: (tier) =>
+      tier === "row"
+        ? {
+            gap: [2600, 5200],
+            next: (t) => blinkFor("row", t, 0.15),
+          }
+        : {
+            gap: [1500, 3400],
+            next: (t) => pick(t, [
+              [36, () => [blink()]],
+              [10, () => [blink(true)]],
+              [24, () => (t.random() < 0.5 ? [glance(t), blink()] : [glance(t)])],
+              [18, () => [lean(t, 3, 2400 * t.rate), trail(t, 7, 2400 * t.rate)]],
+              [12, () => [breath(t.rate), blinks(t, 0.2)]],
+            ] as const)(),
+          },
   },
   working: {
     expression: "focused",
-    loops: (t, compact) => {
-      const bob: Loop = {
+    clips: (t, tier) => {
+      const bob: Clip = {
         layer: "body",
         duration: 820 * t.rate,
+        iterations: Number.POSITIVE_INFINITY,
         phased: t.phase,
         keyframes: [
           { offset: 0, transform: "translateY(0%) scale(1, 1)", easing: EASE.out },
@@ -174,14 +271,13 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
           { offset: 1, transform: "translateY(0%) scale(1, 1)" },
         ],
       };
-      const blink = blinkLoop(t, [3600, 6400]);
-      if (compact) return [bob, blink];
+      if (tier === "row") return [bob];
       return [
         bob,
-        blink,
         {
           layer: "sway",
           duration: 1640 * t.rate,
+          iterations: Number.POSITIVE_INFINITY,
           phased: t.phase,
           keyframes: [
             { transform: `rotate(${deg(-2 * t.side)})`, easing: EASE.sine },
@@ -192,6 +288,7 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
         {
           layer: "limb",
           duration: 820 * t.rate,
+          iterations: Number.POSITIVE_INFINITY,
           phased: (t.phase + 0.1) % 1,
           keyframes: [
             { offset: 0, transform: "rotate(0deg)", easing: EASE.sine },
@@ -203,6 +300,7 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
         {
           layer: "gaze",
           duration: 2200 * t.rate,
+          iterations: Number.POSITIVE_INFINITY,
           keyframes: [
             { offset: 0, transform: "translate(-5%, 1.5%)", easing: EASE.inOut },
             { offset: 0.62, transform: "translate(5%, 1.5%)" },
@@ -213,64 +311,24 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
         },
       ];
     },
+    beats: (tier) => ({ gap: [3200, 6000], next: (t) => blinkFor(tier, t, 0.1) }),
   },
   "needs-you": {
     expression: "attentive",
-    loops: (t, compact) => {
-      const hey: Loop = {
-        layer: "body",
-        duration: 3200 * t.rate,
-        keyframes: [
-          { offset: 0, transform: "translateY(0%) scale(1, 1)", easing: EASE.out },
-          { offset: 0.08, transform: "translateY(1%) scale(1.03, 0.97)", easing: EASE.out },
-          { offset: 0.22, transform: "translateY(-6%) scale(0.97, 1.04)", easing: EASE.fall },
-          { offset: 0.36, transform: "translateY(0%) scale(1.03, 0.97)", easing: EASE.out },
-          { offset: 0.48, transform: "translateY(0%) scale(1, 1)" },
-          { offset: 1, transform: "translateY(0%) scale(1, 1)" },
-        ],
-      };
-      const tilt: Loop = {
-        layer: "sway",
-        duration: 3200 * t.rate,
-        keyframes: [
-          { offset: 0, transform: "rotate(0deg)" },
-          { offset: 0.2, transform: "rotate(0deg)", easing: EASE.out },
-          { offset: 0.3, transform: `rotate(${deg(5 * t.side)})`, easing: EASE.inOut },
-          { offset: 0.42, transform: `rotate(${deg(-3 * t.side)})`, easing: EASE.inOut },
-          { offset: 0.54, transform: "rotate(0deg)" },
-          { offset: 1, transform: "rotate(0deg)" },
-        ],
-      };
-      const blink = blinkLoop(t, [2400, 4800]);
-      if (compact) return [hey, tilt, blink];
-      return [
-        hey,
-        tilt,
-        blink,
-        pose("gaze", "translate(0%, -5%)"),
-        {
-          layer: "limb",
-          duration: 3200 * t.rate,
-          keyframes: [
-            { offset: 0, transform: "rotate(0deg)" },
-            { offset: 0.22, transform: "rotate(0deg)", easing: EASE.out },
-            { offset: 0.32, transform: `rotate(${deg(-10 * t.side)})`, easing: EASE.inOut },
-            { offset: 0.46, transform: `rotate(${deg(6 * t.side)})`, easing: EASE.inOut },
-            { offset: 0.6, transform: "rotate(0deg)" },
-            { offset: 1, transform: "rotate(0deg)" },
-          ],
-        },
-      ];
-    },
+    clips: (_t, tier) => (tier === "row" ? [] : [pose("gaze", "translate(0%, -5%)")]),
+    beats: (tier) => ({
+      gap: tier === "row" ? [2400, 4800] : [1600, 3200],
+      // It calls for you now and then, then calms down (a card can wait for days): blinks only.
+      next: (t, since) => (since < NAG_FOR && t.random() < (tier === "row" ? 0.18 : 0.3) ? hey(t, tier === "row" ? 5 : 6, tier === "row" ? 4 : 5) : blinkFor(tier, t, 0.15)),
+    }),
   },
   done: {
     expression: "happy",
     hold: { ms: 1800, then: "idle" },
-    loops: (t, compact) => {
-      const hop: Loop = {
+    clips: (t, tier) => {
+      const hop: Clip = {
         layer: "body",
         duration: 1000,
-        iterations: 1,
         keyframes: [
           { offset: 0, transform: "translateY(0%) scale(1, 1)", easing: EASE.out },
           { offset: 0.14, transform: "translateY(2%) scale(1.07, 0.92)", easing: EASE.out },
@@ -281,10 +339,9 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
           { offset: 1, transform: "translateY(0%) scale(1, 1)" },
         ],
       };
-      const twirl: Loop = {
+      const twirl: Clip = {
         layer: "sway",
         duration: 1000,
-        iterations: 1,
         keyframes: [
           { offset: 0, transform: "rotate(0deg)" },
           { offset: 0.14, transform: "rotate(0deg)", easing: EASE.out },
@@ -293,16 +350,14 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
           { offset: 1, transform: "rotate(0deg)" },
         ],
       };
-      if (compact) return [hop, twirl, pose("lids", "scaleY(1)", 200)];
+      if (tier === "row") return [hop, twirl];
       return [
         hop,
         twirl,
-        pose("lids", "scaleY(1)", 200),
-        pose("gaze", "translate(0%, -2%)", 300),
+        pose("gaze", "translate(0%, -2%)"),
         {
           layer: "limb",
           duration: 1000,
-          iterations: 1,
           keyframes: [
             { offset: 0, transform: "rotate(0deg)" },
             { offset: 0.3, transform: `rotate(${deg(10 * t.side)})`, easing: EASE.inOut },
@@ -314,10 +369,21 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
       ];
     },
   },
+  failed: {
+    // Something went wrong and it stays that way until the app says otherwise: a slump to one side,
+    // eyes a little down, and slow blinks. Calm, not alarming; `needs-you` is the one that calls.
+    expression: "sad",
+    clips: (t, tier) => {
+      const slump = { ...pose("sway", `rotate(${deg(3 * t.side)})`), duration: 700 };
+      if (tier === "row") return [slump];
+      return [slump, { ...pose("gaze", "translate(0%, 3%)"), duration: 700 }, { ...pose("limb", `rotate(${deg(-8 * t.side)})`), duration: 700 }];
+    },
+    beats: (tier) => ({ gap: [3000, 6000], next: (t) => blinkFor(tier, t, 0.1) }),
+  },
   asleep: {
     expression: "sleepy",
-    loops: (t, compact) => {
-      const breathe: Loop = {
+    clips: (t, tier) => {
+      const breathe: Clip = {
         layer: "body",
         duration: 5600 * t.rate,
         iterations: 3,
@@ -327,12 +393,16 @@ export const STATE_MOTION: Readonly<Record<AvatarState, StateMotion>> = {
           { transform: "translateY(0%) scale(1, 1)" },
         ],
       };
-      const lean = pose("sway", `rotate(${deg(6 * t.side)})`, 900);
-      if (compact) return [breathe, lean, pose("lids", "scaleY(1)", 200)];
-      return [breathe, lean, pose("lids", "scaleY(1)", 200), pose("gaze", "translate(0%, 3%)", 900), pose("limb", `rotate(${deg(-14 * t.side)})`, 900)];
+      const slump = { ...pose("sway", `rotate(${deg(6 * t.side)})`), duration: 900 };
+      if (tier === "row") return [breathe, slump];
+      return [breathe, slump, { ...pose("gaze", "translate(0%, 3%)"), duration: 900 }, { ...pose("limb", `rotate(${deg(-14 * t.side)})`), duration: 900 }];
     },
   },
 };
+
+/** Where the `react` layer pivots, in grid units: the base, so a pop or a nod squashes on the ground. */
+export const REACT_PIVOT = [24, 42] as const;
+const SPIN_LIFT = +(framePct(REACT_PIVOT[1]) - framePct(24)).toFixed(2);
 
 /** One-shot gestures on the `react` layer; the face shows `face` while it plays. */
 export const REACTIONS = {
@@ -383,13 +453,16 @@ export const REACTIONS = {
   spin: {
     face: "wink",
     duration: 760,
-    // The react layer pivots at the base; the turn is about the centre (37.5% above it).
+    // The react layer pivots at the base (REACT_PIVOT); the turn is about the centre, lifting a little.
     keyframes: [
-      { offset: 0, transform: "translateY(-37.5%) rotate(0deg) translateY(37.5%)", easing: EASE.inOut },
-      { offset: 0.5, transform: "translateY(-45.5%) rotate(180deg) translateY(37.5%)", easing: EASE.inOut },
-      { offset: 1, transform: "translateY(-37.5%) rotate(360deg) translateY(37.5%)" },
+      { offset: 0, transform: `translateY(-${SPIN_LIFT}%) rotate(0deg) translateY(${SPIN_LIFT}%)`, easing: EASE.inOut },
+      { offset: 0.5, transform: `translateY(-${SPIN_LIFT + 8}%) rotate(180deg) translateY(${SPIN_LIFT}%)`, easing: EASE.inOut },
+      { offset: 1, transform: `translateY(-${SPIN_LIFT}%) rotate(360deg) translateY(${SPIN_LIFT}%)` },
     ],
   },
 } as const satisfies Readonly<Record<string, { readonly face: ExpressionName; readonly duration: number; readonly keyframes: ReadonlyArray<Keyframe> }>>;
 
 export type AvatarReaction = keyof typeof REACTIONS;
+
+/** What a click on a large avatar plays, in turn: mostly a hop or a nod, now and then a spin. */
+export const POKES: ReadonlyArray<AvatarReaction> = ["hop", "nod", "hop", "spin"];

@@ -1,7 +1,7 @@
 /**
- * Files in the Bot panel (under More, on T3's settings markup): the newest files the Bot made (out/) and what you sent it (inbox/),
- * three each, with a preview and, for a made file, the Library's "Open in chat" (the same rows and links,
- * useFileMessages); "View all" opens the Files page.
+ * Files in the Bot panel's Library (on T3's settings markup): the newest files the Bot made (out/)
+ * and what you sent it (inbox/), three each, with a preview and, for a made file, "Open in chat"
+ * (the same rows and links, useFileMessages); "View all" opens the Files page, the one full list.
  */
 import { Link } from "@tanstack/react-router";
 
@@ -44,7 +44,7 @@ function Files(props: { readonly bot: DetailsBot }) {
   const closeSheet = () => {
     if (shell.mode !== "desktop") shell.setDetailsOpen(false);
   };
-  // A page of Bot settings now (shell design §5), so it says when there is nothing yet instead of going blank.
+  // It says when there is nothing yet instead of going blank.
   return (
     <PaneSection
       data-testid="details-files"

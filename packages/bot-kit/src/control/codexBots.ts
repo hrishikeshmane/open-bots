@@ -184,7 +184,7 @@ export function normalizeCodexApprovalCheck(raw: unknown): CodexApprovalCheckRes
   const verdict = str(value.verdict, "unknown");
   return {
     verdict: verdict === "" ? "unknown" : verdict,
-    reason: str(value.reason, "the launcher gave no reason"),
+    reason: str(value.reason, "OpenBots gave no reason"),
     ...(Array.isArray(value.paths) ? { paths: strs(value.paths) } : {}),
     sessionAllowed: value.sessionAllowed === true,
   };

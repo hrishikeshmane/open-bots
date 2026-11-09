@@ -1110,6 +1110,18 @@ runtime.
 - Off Linux, a phone's write into a folder gets `no_fd_check`; the computer's keeps the path write
   with its checks (a Bot racing the computer's own save there is a pre-existing macOS limit).
 - `GET /v1/bots/:bot/folder` (the delete dialog's walk, by path) is the computer's now (`admin`).
+
+**macOS host (wave 2): a phone reads inside folders again.** macOS has no /proc, but its open(2)
+takes `O_NOFOLLOW_ANY` (0x20000000, macOS 11+, in place of O_NOFOLLOW: both at once is EINVAL),
+which refuses a link anywhere on the path inside the kernel, one lookup per component. fsguard's
+reads (`readManaged`, `statManaged`, `readManagedDir`) and files.mjs's opens use it on the root's
+real path plus the segments, so a folder swapped for a link at any moment is refused at the open
+(403) and the fd needs no re-walk. `readManagedDir` still reads names by path there, so a name is
+only a candidate until it is opened (listMemory and the out/ listing open every entry they return).
+The phone's out/ listing and downloads and its memory inside folders work on macOS; writes into a
+folder (memory saves, inbox uploads) still need Linux's open folders (`fdWritesAvailable`), so a
+phone gets `no_fd_check` for those there. Tested with a second process swapping `memory/a` for a
+link in a tight loop while strict reads, stats and lists run (fsguard.test.mjs).
 - The memory list says `truncated` when a folder is cut at the cap too.
 
 **The macOS limitation, in plain words:** on a Mac running the launcher, a phone can't send or open

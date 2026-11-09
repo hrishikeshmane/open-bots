@@ -92,6 +92,25 @@ describe("message actions", () => {
     );
   const within = (key: string) => element.querySelector<HTMLElement>(`[data-row-key="${key}"]`)!;
   const click = (target: Element | null) => act(async () => (target as HTMLElement).click());
+  /** The pointer comes to a message: its tray (React, Reply, ⋯) mounts. */
+  const hover = async (key: string) => {
+    await act(async () => void within(key).querySelector("[data-message-target]")!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
+    return within(key);
+  };
+  /** Base UI's menus open and close over a few ticks. */
+  const ticks = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+  /** A message's "⋯" opened: its time and the rest of its actions. */
+  const more = async (key: string) => {
+    await ticks();
+    await click((await hover(key)).querySelector("[data-testid=message-more]"));
+    await ticks();
+    // The open one: a menu that just closed can still be mounted while it goes.
+    return document.querySelector<HTMLElement>("[data-testid=message-menu][data-open]")!;
+  };
+  const closeMenu = async () => {
+    await act(async () => void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    await ticks();
+  };
 
   beforeEach(() => {
     window.localStorage.clear();
@@ -105,23 +124,43 @@ describe("message actions", () => {
     element.remove();
   });
 
-  it("each message has a toolbar with its time; Send again on yours, Edit on your last only", async () => {
+  it("each message's tray is React, Reply and ⋯ (its time inside); Send again on yours, Edit on your last only", async () => {
     await render([user("1", "First"), reply("2", "Answer one"), user("3", "Second")]);
-    const first = within("user:1");
-    const last = within("user:3");
-    const answer = within("assistant:2");
+    // No tray until the pointer or the focus comes (a long chat built one per message on open).
+    expect(element.querySelector("[data-testid=message-toolbar]")).toBeNull();
+    const tray = await hover("user:1");
+    expect([...tray.querySelectorAll("[data-testid=message-toolbar] button")].map((button) => button.getAttribute("aria-label"))).toEqual(["React", "Reply", "More actions"]);
+    // Out of the tab order: the arrow keys reach them from the message.
+    expect([...tray.querySelectorAll<HTMLElement>("[data-testid=message-toolbar] button")].every((button) => button.tabIndex === -1)).toBe(true);
+    const first = await more("user:1");
     expect(first.querySelector("[data-testid=message-time]")?.textContent).toMatch(/\d{1,2}:\d{2}/u);
-    expect(first.querySelector("[data-testid=message-send-again]")).not.toBeNull();
     expect(first.querySelector("[data-testid=message-edit]")).toBeNull();
-    expect(last.querySelector("[data-testid=message-edit]")).not.toBeNull();
-    expect(answer.querySelector("[data-testid=message-send-again]")).toBeNull();
-    expect(answer.querySelector("[data-testid=message-quote]")).not.toBeNull();
     await click(first.querySelector("[data-testid=message-send-again]"));
     expect(calls.again).toHaveBeenCalledWith("First");
-    await click(last.querySelector("[data-testid=message-edit]"));
+    await click((await more("user:3")).querySelector("[data-testid=message-edit]"));
     expect(calls.edit).toHaveBeenCalledWith({ text: "Second", quote: null });
-    await click(answer.querySelector("[data-testid=message-quote]"));
+    const answer = await more("assistant:2");
+    expect(answer.querySelector("[data-testid=message-send-again]")).toBeNull();
+    await closeMenu();
+    await click(within("assistant:2").querySelector("[data-testid=message-quote]"));
     expect(calls.quote).toHaveBeenCalledWith({ text: "Answer one", author: "Chief of Staff" });
+  });
+
+  it("moves between messages with ↑ and ↓ (one in the tab order), → into its tray and Esc back (FLOW-WALK A14)", async () => {
+    await render([user("1", "First"), reply("2", "Answer one"), user("3", "Second")]);
+    const rows = [...element.querySelectorAll<HTMLElement>("[data-message-row]")];
+    expect(rows.map((row) => row.tabIndex)).toEqual([-1, -1, 0]);
+    const key = (target: Element, name: string) => act(async () => void target.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
+    await act(async () => rows[2]!.focus());
+    await key(rows[2]!, "ArrowUp");
+    expect(document.activeElement).toBe(rows[1]);
+    expect(rows.map((row) => row.tabIndex)).toEqual([-1, 0, -1]);
+    await key(rows[1]!, "ArrowRight");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("React");
+    await key(document.activeElement!, "ArrowRight");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Reply");
+    await key(document.activeElement!, "Escape");
+    expect(document.activeElement).toBe(rows[1]);
   });
 
   it("the Bot's 👍 on your message: a pill on the bubble naming the Bot, not a button, no bubble of its own", async () => {
@@ -139,7 +178,7 @@ describe("message actions", () => {
     expect(pill.className).toMatch(/\bend-2\.5\b/u);
     // History: it was there when the row mounted, so it doesn't pop.
     expect(pill.hasAttribute("data-pop")).toBe(false);
-    expect(pill.className).not.toContain("reaction-pop");
+    expect(pill.className).not.toContain("chip-pop");
     // The chat's find skips it.
     expect(pill.hasAttribute("data-find-skip")).toBe(true);
   });
@@ -159,7 +198,7 @@ describe("message actions", () => {
     await render([{ ...user("8", "Send it."), reaction: { emoji: "👍", by: "i2", at: "2026-10-16T14:14:05.000Z" } } as BotFeedRow]);
     const pill = within("user:8").querySelector<HTMLElement>("[data-testid=bot-reaction]")!;
     expect(pill.getAttribute("data-pop")).toBe("true");
-    expect(pill.className).toContain("reaction-pop");
+    expect(pill.className).toContain("chip-pop");
   });
 
   it("\"Messages from …\" renders as a caption, and the reply after it names those Bots in their colour", async () => {
@@ -233,10 +272,15 @@ describe("message actions", () => {
     const withImage = { ...user("1", "Look at this"), attachments: [{ id: "a", type: "image", name: "x.png", mimeType: "image/png", sizeBytes: 1 }] } as BotFeedRow;
     const fromAgent = { ...user("2", "From elsewhere"), attribution: "Sent by another agent", sender: "agent" } as BotFeedRow;
     await render([withImage, fromAgent, user("3", "Mine")]);
-    expect(within("user:1").querySelector("[data-testid=message-send-again]")).toBeNull();
-    expect(within("user:2").querySelector("[data-testid=message-send-again]")).toBeNull();
-    expect(within("user:3").querySelector("[data-testid=message-send-again]")).not.toBeNull();
-    expect(within("user:3").querySelector("[data-testid=message-edit]")).not.toBeNull();
+    for (const key of ["user:1", "user:2"]) {
+      expect((await more(key)).querySelector("[data-testid=message-send-again]")).toBeNull();
+      // Its ⋯ again closes it: after the test above, Esc stops closing a menu under jsdom (it does in the app).
+      await click(within(key).querySelector("[data-testid=message-more]"));
+      await ticks();
+    }
+    const mine = await more("user:3");
+    expect(mine.querySelector("[data-testid=message-send-again]")).not.toBeNull();
+    expect(mine.querySelector("[data-testid=message-edit]")).not.toBeNull();
   });
 
   it("quotes another agent's or the server's message under their name, never as yours (research 29 WP12)", async () => {
@@ -245,7 +289,7 @@ describe("message actions", () => {
     await render([user("1", "Mine"), fromAgent, fromServer]);
     for (const [key, author] of [["user:1", "You"], ["user:2", "Another agent"], ["user:4", "The server"]] as const) {
       calls.quote.mockClear();
-      await click(within(key).querySelector("[data-testid=message-quote]"));
+      await click((await hover(key)).querySelector("[data-testid=message-quote]"));
       expect(calls.quote).toHaveBeenCalledWith(expect.objectContaining({ author }));
     }
     // Another agent's whole message, never its envelope's tags (review r1 #2: not just the first line).
@@ -254,7 +298,7 @@ describe("message actions", () => {
     expect(calls.quote).toHaveBeenCalledWith(expect.objectContaining({ text: "From elsewhere Draft it" }));
     const writes: string[] = [];
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void writes.push(text) } });
-    await click(within("user:2").querySelector("[data-testid=message-copy]"));
+    await click((await more("user:2")).querySelector("[data-testid=message-copy]"));
     expect(writes).toEqual(["From elsewhere\nDraft it"]);
   });
 
@@ -300,14 +344,15 @@ describe("message actions", () => {
 
   it("offers no Send again or Edit while the chat can't send", async () => {
     await render([user("1", "First")], messageActions({ canSend: false }));
-    expect(within("user:1").querySelector("[data-testid=message-send-again]")).toBeNull();
-    expect(within("user:1").querySelector("[data-testid=message-edit]")).toBeNull();
-    expect(within("user:1").querySelector("[data-testid=message-quote]")).not.toBeNull();
+    expect((await hover("user:1")).querySelector("[data-testid=message-quote]")).not.toBeNull();
+    const menu = await more("user:1");
+    expect(menu.querySelector("[data-testid=message-send-again]")).toBeNull();
+    expect(menu.querySelector("[data-testid=message-edit]")).toBeNull();
   });
 
   it("keeps a reaction in this browser, one per message; a tap on it takes it back", async () => {
     await render([reply("2", "Answer one")]);
-    const answer = within("assistant:2");
+    const answer = await hover("assistant:2");
     await click(answer.querySelector("[data-testid=message-react]"));
     // The picker takes the focus (the first emoji, nothing picked yet), and gives it back to React.
     expect(document.activeElement?.getAttribute("data-testid")).toBe("reaction-pick");
@@ -322,7 +367,7 @@ describe("message actions", () => {
     await render([reply("2", "Answer one")]);
     expect(within("assistant:2").querySelector("[data-testid=reaction-pill]")?.hasAttribute("data-pop")).toBe(false);
     // Reopened, the picker focuses your reaction.
-    await click(within("assistant:2").querySelector("[data-testid=message-react]"));
+    await click((await hover("assistant:2")).querySelector("[data-testid=message-react]"));
     expect(document.activeElement?.textContent).toBe("👍");
     expect(document.activeElement?.getAttribute("aria-pressed")).toBe("true");
     await act(async () => {
@@ -345,7 +390,7 @@ describe("message actions", () => {
     await click(quote);
     expect(calls.open).toHaveBeenCalledWith("The offsite is in **Lisbon**.", "user:3");
     // Edit puts the quote back above the composer and the text in the field.
-    await click(bubble.querySelector("[data-testid=message-edit]"));
+    await click((await more("user:3")).querySelector("[data-testid=message-edit]"));
     expect(calls.edit).toHaveBeenCalledWith({ text: "Book flights?", quote: "The offsite is in **Lisbon**." });
   });
 
@@ -359,12 +404,13 @@ describe("message actions", () => {
     expect(within("user:1").dataset.messageId).toBe("1");
     expect(within("assistant:2").dataset.messageId).toBe("msg-a2");
     expect(within("assistant:3").dataset.messageId).toBe("3");
-    await click(within("user:1").querySelector("[data-testid=message-copy-link]"));
-    await click(within("assistant:2").querySelector("[data-testid=message-copy-link]"));
+    await click((await more("user:1")).querySelector("[data-testid=message-copy-link]"));
+    await click((await more("assistant:2")).querySelector("[data-testid=message-copy-link]"));
     expect(writes).toEqual([`${window.location.origin}/bots/chief#message=1`, `${window.location.origin}/bots/chief#message=msg-a2`]);
     // Without a Bot address (a raw thread) there is no Copy link.
     await render([user("1", "First")]);
-    expect(within("user:1").querySelector("[data-testid=message-copy-link]")).toBeNull();
+    expect((await more("user:1")).querySelector("[data-testid=message-copy-link]")).toBeNull();
+    await closeMenu();
   });
 
   it("on a phone there is no toolbar; every message is armed for a finger's long press", async () => {
@@ -377,7 +423,7 @@ describe("message actions", () => {
   it("a desktop is armed for a pen or a finger too (a touch tablet), and keeps its toolbar", async () => {
     await render([reply("2", "Answer")]);
     expect(within("assistant:2").querySelector("[data-hold]")).not.toBeNull();
-    expect(within("assistant:2").querySelector("[data-testid=message-toolbar]")).not.toBeNull();
+    expect((await hover("assistant:2")).querySelector("[data-testid=message-toolbar]")).not.toBeNull();
   });
 
   it("folds a long older reply with Show more, never the newest", async () => {
@@ -425,18 +471,23 @@ describe("message actions", () => {
     scope.SpeechSynthesisUtterance = Utterance;
     try {
       await render([user("1", "Hi"), reply("2", "**Sure.** Here is the plan.")], messageActions({ voice: { name: "Samantha", lang: "en-US" } }));
-      expect(within("user:1").querySelector("[data-testid=message-read-aloud]")).toBeNull();
-      const button = () => within("assistant:2").querySelector("[data-testid=message-read-aloud]")!;
-      expect(button().getAttribute("aria-label")).toBe("Read aloud");
-      await click(button());
+      expect((await more("user:1")).querySelector("[data-testid=message-read-aloud]")).toBeNull();
+      await closeMenu();
+      const item = async () => (await more("assistant:2")).querySelector<HTMLElement>("[data-testid=message-read-aloud]")!;
+      const read = await item();
+      expect(read.textContent?.trim()).toBe("Read aloud");
+      await click(read);
       expect(spoken.map((entry) => entry.text).join(" ")).toBe("Sure. Here is the plan.");
       expect(spoken.every((entry) => entry.voice === "Samantha")).toBe(true);
-      expect(button().getAttribute("aria-pressed")).toBe("true");
-      expect(button().getAttribute("aria-label")).toBe("Stop reading");
+      // While it reads, the tray stays and "⋯" says Stop reading.
+      expect(within("assistant:2").querySelector("[data-testid=message-toolbar]")?.className).toContain("opacity-100");
+      const stop = await item();
+      expect(stop.textContent?.trim()).toBe("Stop reading");
       const before = cancels;
-      await click(button());
+      await click(stop);
       expect(cancels).toBe(before + 1);
-      expect(button().getAttribute("aria-pressed")).toBe("false");
+      expect((await item()).textContent?.trim()).toBe("Read aloud");
+      await closeMenu();
     } finally {
       delete scope.speechSynthesis;
       delete scope.SpeechSynthesisUtterance;
@@ -445,6 +496,7 @@ describe("message actions", () => {
 
   it("has no Read aloud where the browser can't speak", async () => {
     await render([reply("2", "Answer")]);
-    expect(within("assistant:2").querySelector("[data-testid=message-read-aloud]")).toBeNull();
+    expect((await more("assistant:2")).querySelector("[data-testid=message-read-aloud]")).toBeNull();
+    await closeMenu();
   });
 });

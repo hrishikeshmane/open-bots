@@ -57,7 +57,7 @@ import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
 import { routinesAttention } from "./routinesAttention";
-import { browserZone, PaneNote, PaneSection, PanelGroup, RowButton, RowList, useMinuteNow } from "./ui";
+import { browserZone, PANEL_ROW, PaneNote, PaneSection, PanelGroup, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
 
@@ -269,7 +269,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           <PaneNote data-testid="routines-empty">No routines yet. Add one on your computer.</PaneNote>
         ) : (
           // The heading's "+" adds one: this line only says there are none (simplify §0, a second "New routine" was the same control).
-          <PaneNote data-testid="routines-empty">No routines yet.</PaneNote>
+          <PaneNote data-testid="routines-empty">No routines yet. Ask {bot.name} to set one up for you.</PaneNote>
         )
       ) : (
         <RowList variant={panel ? "plain" : "divided"} {...(panel ? { className: "mx-0 gap-0" } : {})}>
@@ -294,7 +294,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const madeBy = routine.createdBy === "agent" ? `Made by ${bot.name}` : null;
             const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}${madeBy !== null ? ` ${madeBy}.` : ""}`;
             if (panel) {
-              // The panel's row (shell design §5, T3's SidebarThreadRow): 44px in its card, a clock in the Bot's colour,
+              // The panel's row (shell design §5, T3's SidebarThreadRow): a PANEL_ROW in its card, a clock in the Bot's colour,
               // the name, the when on the right; today's marker takes the when's place while it applies.
               // The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"): its column grows
               // to the whole name, the when keeps at least 4.5rem and is cut instead (the row's title says it in full).
@@ -302,7 +302,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
               const shown = PANEL_MARKERS.has(marker.kind) || modelMissing;
               return (
                 <button
-                  className={cn("grid h-11 w-full items-center gap-2.5 px-3.5 text-start outline-none hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn(PANEL_ROW, "grid gap-2.5", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
@@ -313,7 +313,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
                   type="button"
                 >
                   <ClockIcon aria-hidden="true" className="size-4 shrink-0 text-bot" />
-                  <span className="min-w-0 truncate text-sm text-foreground" data-testid="routine-name">
+                  <span className="min-w-0 truncate text-[15px] text-foreground" data-testid="routine-name">
                     {routineTitle(routine.title)}
                   </span>
                   {modelMissing ? (
@@ -404,13 +404,13 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           data-worker={limits.worker.state}
           title={
             limits.problem
-              ? `The launcher stopped counting and pausing: ${limits.problem}`
+              ? `OpenBots stopped counting and pausing: ${limits.problem}`
               : limits.worker.state === "running"
-                ? "Counted by the launcher: routine fires (not your Run now), per day on its clock. At the cap it pauses this Bot's routines until midnight; your own messages always go through."
-                : `The launcher isn't counting right now, so nothing is paused for this cap.${limits.worker.error ? ` ${limits.worker.error}` : ""}`
+                ? "Counted on your computer: routine runs (not your Run now), per day on its clock. At the cap it pauses this Bot's routines until midnight; your own messages always go through."
+                : `OpenBots isn't counting right now, so nothing is paused for this cap.${limits.worker.error ? ` ${limits.worker.error}` : ""}`
           }
         >
-          {limits.problem ? "The launcher's limits file is damaged: nothing is counted or paused" : usageLine(limits)}
+          {limits.problem ? "The limits file is damaged: nothing is counted or paused" : usageLine(limits)}
           {limits.problem || limits.worker.state === "running" ? null : " · not enforced right now"}
         </p>
       ) : null}
@@ -498,7 +498,8 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
         {newRoutine}
         </span>
       }
-      title="Routines"
+      // Bot settings › Routines titles the page: the header keeps only its actions.
+      title={<span className="sr-only">Routines</span>}
     >
       {body}
       {dialogs}

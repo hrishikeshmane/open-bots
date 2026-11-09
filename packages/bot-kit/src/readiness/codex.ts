@@ -60,17 +60,17 @@ export function codexReadinessChecks(input: CodexReadinessInput): ReadonlyArray<
   if (!input.connected) return [instance, login, sandbox, approvals].map((base) => check({ ...base, status: "off", summary: "Known once connected." }));
   if (probe.state === "missing") {
     return [
-      check({ ...instance, status: "off", summary: "Codex Bots need the launcher control API (pair with the launcher)." }),
+      check({ ...instance, status: "off", summary: "Codex Bots need this browser to be connected again." }),
       check({ ...login, status: "off", summary: "Checked once Codex Bots are set up." }),
-      check({ ...sandbox, status: "off", summary: "Checked by the launcher." }),
-      check({ ...approvals, status: "off", summary: "Checked by the launcher." }),
+      check({ ...sandbox, status: "off", summary: "Checked by OpenBots." }),
+      check({ ...approvals, status: "off", summary: "Checked by OpenBots." }),
     ];
   }
-  if (probe.state === "checking") return [instance, login, sandbox, approvals].map((base) => check({ ...base, status: "pending", summary: "Asking the launcher…" }));
+  if (probe.state === "checking") return [instance, login, sandbox, approvals].map((base) => check({ ...base, status: "pending", summary: "Checking…" }));
   if (probe.state === "error") {
     return [
       check({ ...instance, status: "error", summary: probe.error }),
-      ...[login, sandbox, approvals].map((base) => check({ ...base, status: "off", summary: "Checked once the launcher answers." })),
+      ...[login, sandbox, approvals].map((base) => check({ ...base, status: "off", summary: "Checked once your computer answers." })),
     ];
   }
 

@@ -8,9 +8,10 @@
  *   pinnedShown / pinnedMore
  *             the phone home's grid with `phonePinLimit` cells: past the limit the last cell is
  *             a "+N" More tile standing for the rest (Fable's pins decision)
- *   recent    phone home's list: every visible unpinned Bot by recency (no sections); pins past
- *             the grid are never repeated here
  *   order     keyboard order (⌥↑ / ⌥↓): the sections flattened
+ *
+ * One order on every device: the phone home lists the same sections (`phoneSections`), the rail
+ * and the phone's keys put the pins first (`railRows`, `phoneOrder`).
  *
  * Hidden Bots are left out (the lifecycle feature lists them). Input is plain data so the Bot
  * directory, scripts and tests can all feed it.
@@ -130,7 +131,6 @@ export interface RosterView {
   readonly pinnedShown: ReadonlyArray<RosterRow>;
   /** The More tile when there are more pins than `phonePinLimit` cells, else null. */
   readonly pinnedMore: RosterPinsMore | null;
-  readonly recent: ReadonlyArray<RosterRow>;
   readonly order: ReadonlyArray<RosterRow>;
   /** Named sections in display order (the "Move to section" list). */
   readonly sectionNames: ReadonlyArray<string>;
@@ -308,7 +308,6 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
     pinned,
     pinnedShown: capped ? pinned.slice(0, limit - 1) : pinned,
     pinnedMore,
-    recent: visible.filter((row) => !row.pinned).toSorted(byActivity),
     order: sections.flatMap((section) => section.rows),
     sectionNames,
     hiddenCount: bots.length - visible.length,
@@ -322,6 +321,20 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
  */
 export function railRows(view: Pick<RosterView, "pinned" | "order">): ReadonlyArray<RosterRow> {
   return [...view.pinned, ...view.order.filter((row) => !row.pinned)];
+}
+
+/**
+ * The phone home's list under its pin grid: the sidebar's sections in its order, without the pins
+ * the grid shows (from two pins on; a lone pin stays a row), so a Bot sits in the same place on both.
+ */
+export function phoneSections(view: Pick<RosterView, "sections" | "pinnedShown">): ReadonlyArray<RosterSectionView> {
+  if (view.pinnedShown.length < 2) return view.sections;
+  return view.sections.map((section) => ({ ...section, rows: section.rows.filter((row) => !row.pinned) })).filter((section) => section.rows.length > 0);
+}
+
+/** ⌥↑ / ⌥↓ and ⌘1…9 on a phone, top to bottom as its home shows them: the grid's pins, then the list. */
+export function phoneOrder(view: Pick<RosterView, "order" | "pinned" | "pinnedShown">): ReadonlyArray<RosterRow> {
+  return view.pinnedShown.length < 2 ? view.order : railRows(view);
 }
 
 /**

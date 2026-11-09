@@ -99,7 +99,7 @@ function BotApps(props: { readonly slug: string }) {
       {children}
     </PaneSection>
   );
-  if (directory.status === "no-control") return section(<PaneNote>Pair with the launcher to see this Bot's apps.</PaneNote>);
+  if (directory.status === "no-control") return section(<PaneNote>Connect this browser again to see this Bot's apps.</PaneNote>);
   // Its record or the server's providers aren't read yet (an offline load, the computer asleep):
   // nothing is known about its provider, so no "Pick a provider…" (QA pass 2, shot 85).
   if (record === null || info === null) {

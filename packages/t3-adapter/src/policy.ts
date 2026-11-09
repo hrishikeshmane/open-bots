@@ -476,6 +476,9 @@ export function safePermissionForm(questions: ReadonlyArray<ChatQuestion>): Safe
 
 // ------------------------------------------------------------ what a thread waits on
 
+/** Which call an approval asks for, so asks for the same call in one run count together: a tool by name, else its kind. */
+const callKey = (tool: ApprovalTarget): string => (tool.kind === "tool" ? `tool:${tool.toolSource?.key ?? ""}:${tool.toolName ?? ""}` : tool.kind);
+
 /**
  * The pending request a thread waits on (the one named, else the first approval, else the first
  * question) with the call it is about, linked the way the chat's card links it: an approval to its
@@ -487,10 +490,14 @@ export function pendingApprovalTarget(chat: Pick<ThreadChatView, "pending" | "it
   const { approvals, questions } = chat.pending;
   const approval = approvals.find((candidate) => candidate.requestId === requestId) ?? (questions.some((candidate) => candidate.requestId === requestId) ? undefined : approvals[0]);
   if (approval) {
-    const item = chat.items.find((candidate) => candidate.kind === "approval" && candidate.requestId === approval.requestId) ?? null;
-    const link = linkApprovalTool(approval, chat.items, item);
-    const web = webCallOf(approval, chat.items, item)?.kind ?? null;
-    return { requestId: approval.requestId, requestKind: approval.requestKind, appName: approval.appName, tool: link?.tool ?? null, web };
+    const itemOf = (pending: (typeof approvals)[number]) => chat.items.find((candidate) => candidate.kind === "approval" && candidate.requestId === pending.requestId) ?? null;
+    const toolOf = (pending: (typeof approvals)[number]) => linkApprovalTool(pending, chat.items, itemOf(pending))?.tool ?? null;
+    const tool = toolOf(approval);
+    const web = webCallOf(approval, chat.items, itemOf(approval))?.kind ?? null;
+    // The same call asked more than once in its run (the chat's batch card: "Send 2 emails?"), each call once.
+    const sameRun = approvals.filter((other) => other.runId === approval.runId).map(toolOf);
+    const alike = tool === null ? 1 : new Set(sameRun.flatMap((other) => (other !== null && callKey(other) === callKey(tool) ? [other.id] : []))).size;
+    return { requestId: approval.requestId, requestKind: approval.requestKind, appName: approval.appName, tool, web, alike };
   }
   const question = questions.find((candidate) => candidate.requestId === requestId) ?? questions[0];
   if (!question) return null;

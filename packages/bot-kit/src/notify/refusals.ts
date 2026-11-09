@@ -26,7 +26,7 @@ const NTFY_STATUS: Readonly<Record<string, string>> = {
 /** The launcher's message as a sentence: capital first, "; refusing" and "server: " dropped, a full stop. */
 function asSentence(message: string): string {
   const text = message.replace(/^(?:server|topic|token): /, "").replace(/;\s*refusing$/, "").trim();
-  if (text === "") return "The launcher refused that.";
+  if (text === "") return "OpenBots refused that.";
   const capital = `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
   return /[.!?]$/.test(capital) ? capital : `${capital}.`;
 }
@@ -48,7 +48,7 @@ export function pushRefusalText(refusal: { readonly code?: string | null; readon
         case "metadata":
           return { field: "server", text: "That address is a cloud metadata service: not allowed." };
         case "launcher_port":
-          return { field: "server", text: "That port is OpenBots' own (its server, the launcher or the web app). Use your ntfy server's address." };
+          return { field: "server", text: "That port is OpenBots' own. Use your ntfy server's address." };
         case "user_t3_port":
           return { field: "server", text: "That port belongs to another app on this machine (3773 and 3774 are kept free for it). Use your ntfy server's address." };
         default:

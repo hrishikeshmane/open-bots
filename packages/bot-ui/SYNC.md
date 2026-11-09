@@ -43,17 +43,17 @@ bump reaches that commit.
 | `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `9e09926d97` |
 | `src/components/anchoredCopyToast.ts` | `apps/web/src/components/ui/anchoredCopyToast.ts` | copy | `9e09926d97` |
 | `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `9e09926d97` |
-| `src/components/AppRouteModal.tsx` | `apps/web/src/components/AppRouteModal.tsx` | adapted | `29f33af7d7` | post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px)
+| `src/components/AppRouteModal.tsx` | `apps/web/src/components/AppRouteModal.tsx` | adapted | `29f33af7d7` | post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px), closing gives the focus back to what had it when it opened (not a menu's item)
 | `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `9e09926d97` |
-| `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | copy | `9e09926d97` |
-| `src/components/button.tsx` | `apps/web/src/components/ui/button.tsx` | copy | `9e09926d97` |
+| `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | adapted | `9e09926d97` | as upstream; the caller's className is cn's last argument instead of folded into badgeVariants, so a caller's size wins at every width (lib/utils.ts cn)
+| `src/components/button.tsx` | `apps/web/src/components/ui/button.tsx` | adapted | `9e09926d97` | as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css "Primitives"
 | `src/components/checkbox.tsx` | `apps/web/src/components/ui/checkbox.tsx` | copy | `9e09926d97` |
 | `src/components/collapsible-section-header.tsx` | `apps/web/src/components/ui/collapsible-section-header.tsx` | copy | `9e09926d97` |
 | `src/components/collapsible.tsx` | `apps/web/src/components/ui/collapsible.tsx` | copy | `9e09926d97` |
 | `src/components/combobox.tsx` | `apps/web/src/components/ui/combobox.tsx` | copy | `9e09926d97` |
-| `src/components/command.tsx` | `apps/web/src/components/ui/command.tsx` | copy | `9e09926d97` |
+| `src/components/command.tsx` | `apps/web/src/components/ui/command.tsx` | adapted | `9e09926d97` | as upstream; CommandGroupLabel sits 12px over its first row in regular weight (Grok's palette, GROK-PARITY §9), as cn's first argument so a caller's className still wins
 | `src/components/dialog-styles.ts` | `apps/web/src/components/ui/dialog-styles.ts` | copy | `9e09926d97` |
-| `src/components/dialog.tsx` | `apps/web/src/components/ui/dialog.tsx` | copy | `9e09926d97` |
+| `src/components/dialog.tsx` | `apps/web/src/components/ui/dialog.tsx` | adapted | `9e09926d97` | as upstream; the popup's close is OpenBots' one close button (CLOSE_BUTTON_CLASS, exported: 36px, round, bg-control) at end-3 top-3 instead of a ghost icon at end-2 top-2 (FLOW-WALK Polish 1)
 | `src/components/DiffPanelShell.tsx` | `apps/web/src/components/DiffPanelShell.tsx` | copy | `9e09926d97` |
 | `src/components/draft-input.tsx` | `apps/web/src/components/ui/draft-input.tsx` | copy | `9e09926d97` |
 | `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `9e09926d97` |
@@ -84,7 +84,7 @@ bump reaches that commit.
 | `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `9e09926d97` |
 | `src/components/sidebar.tsx` | `apps/web/src/components/ui/sidebar.tsx` | adapted | `9e09926d97` | SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)
 | `src/components/SidebarSearchHeader.tsx` | `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` | adapted | `9e09926d97` | the search field and "+" as upstream, in OpenBots' words (Search Bots and messages, Clear search, New Bot) with a PlusIcon; no projects; result ids take a prefix; the "+" takes a test id and is left out without onNew (G1, shell design §1)
-| `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | copy | `9e09926d97` |
+| `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | adapted | `9e09926d97` | as upstream (variants, the stepped breath, data-slot); the breath pauses off screen and in a hidden tab through lib/visibleAnimation.ts, as T3's Spinner does (theme.css visible-animate-skeleton); no ref prop (the observer takes it)
 | `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `9e09926d97` |
 | `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `9e09926d97` |
 | `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `9e09926d97` |
@@ -93,7 +93,7 @@ bump reaches that commit.
 | `src/components/toast.tsx` | `apps/web/src/components/ui/toast.tsx` | adapted | `9e09926d97` | as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons
 | `src/components/toastHelpers.ts` | `apps/web/src/components/ui/toastHelpers.ts` | copy | `9e09926d97` |
 | `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `9e09926d97` |
-| `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | copy | `9e09926d97` |
+| `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | adapted | `9e09926d97` | as upstream; the caller's className is cn's last argument instead of folded into toggleVariants, so a caller's size wins at every width (lib/utils.ts cn)
 | `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `9e09926d97` |
 | `src/components/WebhookDeliveriesDialog.tsx` | `apps/web/src/components/settings/ScheduledTasksSettings.tsx` | adapted | `88d104a35f` | WebhookDeliveriesDialog, DeliveryBlock, DELIVERY_OUTCOME_LABELS and deliveryOutcomeVariant only, markup and classes as upstream; the environment queries and every word are props (T3's words the defaults); the rest of the file (the task list and editor) not taken
 | `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `9e09926d97` |

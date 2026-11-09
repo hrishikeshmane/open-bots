@@ -37,7 +37,7 @@ export function useBotEvents(slug: string): ReadonlyMap<string, EventTriggerView
 
 export const refreshBotEvents = (slug: string): Promise<void> => refreshTopic(botEventsTopic, slug);
 
-const NO_CLIENT = { ok: false as const, error: "Pair with this computer's launcher to make event routines." };
+const NO_CLIENT = { ok: false as const, error: "Connect this browser again to make event routines." };
 
 export async function saveEventRoutine(slug: string, input: EventRoutineInput): Promise<EventsResult<SavedEventRoutine>> {
   const client = launcherControlClient();

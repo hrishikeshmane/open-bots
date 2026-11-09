@@ -75,8 +75,8 @@ export function BotAppsPage() {
       />
       <PageBody>
         {directory.status === "no-control" ? (
-          <Notice testId="apps-needs-control" title="Pair with the launcher">
-            A Bot's apps are set through the OpenBots launcher. Open a fresh pairing link, then come back.
+          <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect again</Button>} testId="apps-needs-control" title="Connect this browser again">
+            Connect this browser again to see this Bot's apps.
           </Notice>
         ) : record === null ? (
           directory.status === "loading" ? (
@@ -398,8 +398,8 @@ function GrantEditor(props: {
             </span>
           ) : result?.kind === "saved" ? (
             <span data-testid="grant-saved">
-              Saved: {result.value?.tools.read ?? 0} read tool{result.value?.tools.read === 1 ? "" : "s"}, {result.value?.tools.ask ?? 0} that ask. New conversations get them. A
-              conversation already running stops using apps at once and gets the new ones when its session restarts (after 30 idle minutes, or a server restart).
+              Saved: {result.value?.tools.read ?? 0} read tool{result.value?.tools.read === 1 ? "" : "s"}, {result.value?.tools.ask ?? 0} that ask. New chats get them. A chat
+              already running stops using apps at once and gets the new ones after 30 idle minutes, or when OpenBots restarts.
             </span>
           ) : result?.kind === "revoked" ? (
             <span data-testid="grant-revoked">Revoked. New conversations get no apps; one already running is refused from its next call.</span>
@@ -484,7 +484,7 @@ export function GrantCard(props: {
         <div className="min-w-0">
           <div className="truncate text-[14px] font-semibold text-strong max-md:text-[15.5px]">{name}</div>
           <div className="truncate text-[12px] text-muted-foreground">
-            {app === null ? "Not added yet" : app.state === "connected" ? `${app.tools.length} tools` : "Not connected yet"}
+            {app === null ? "Not added yet" : app.state === "connected" ? `${app.tools.length} ${app.tools.length === 1 ? "tool" : "tools"}` : "Not connected yet"}
             {props.saved ? null : " · not saved"}
           </div>
         </div>

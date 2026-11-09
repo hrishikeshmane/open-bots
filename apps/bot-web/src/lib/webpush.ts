@@ -127,7 +127,7 @@ export type DeviceResult = { readonly ok: true } | { readonly ok: false; readonl
 export async function enableDevicePush(): Promise<DeviceResult> {
   const control = readLauncherControl();
   const client = launcherControlClient(control);
-  if (control === null || client === null) return { ok: false, error: "Pair this browser with the launcher first." };
+  if (control === null || client === null) return { ok: false, error: "Connect this browser again first." };
   if (typeof Notification === "undefined") return { ok: false, error: "This browser has no notifications." };
   const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
   if (permission !== "granted") return { ok: false, error: permission === "denied" ? "The browser blocked notifications for this site: allow them in its site settings." : "Notifications weren't allowed." };
@@ -175,7 +175,7 @@ export async function disableDevicePush(): Promise<DeviceResult> {
 /** Revokes one device's pushes (another phone or browser): its next push goes nowhere. */
 export async function removeDevice(id: string): Promise<DeviceResult> {
   const client = launcherControlClient();
-  if (client === null) return { ok: false, error: "Pair this browser with the launcher first." };
+  if (client === null) return { ok: false, error: "Connect this browser again first." };
   const removed = await client.unsubscribeWebPush(id);
   if (!removed.ok && removed.status !== 404) return { ok: false, error: removed.error };
   const control = readLauncherControl();
@@ -187,7 +187,7 @@ export async function removeDevice(id: string): Promise<DeviceResult> {
 /** One test push to this browser. */
 export async function testDevicePush(id: string): Promise<DeviceResult> {
   const client = launcherControlClient();
-  if (client === null) return { ok: false, error: "Pair this browser with the launcher first." };
+  if (client === null) return { ok: false, error: "Connect this browser again first." };
   const result = await client.testWebPush(id);
   await refreshPush();
   return result.ok ? { ok: true } : { ok: false, error: result.error, ...(result.code ? { code: result.code } : {}) };

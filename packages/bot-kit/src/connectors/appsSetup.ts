@@ -6,7 +6,8 @@
  * (executorApps.mjs) and decides alone. Words a person reads never say "Executor" (only the
  * sign-in page is named for what it is).
  */
-import type { ExecutorStatus } from "../control/index.ts";
+import type { AppIcon, ExecutorStatus } from "../control/index.ts";
+import type { AppPreset } from "./appsCatalog.ts";
 import { urlErrorLine } from "./appsCopy.ts";
 
 /** The safety model in one line, wherever apps are introduced. */
@@ -17,6 +18,9 @@ export const noAppLine = (query: string) => `No app called “${query.trim()}”
 /** Where sign-ins live, said once (the trust line's tooltip). */
 export const SIGN_INS_LINE = "Sign-ins stay on your computer; OpenBots and your Bots never see a password or token.";
 
+/** An icon file of Executor's catalog (content-hashed, so it never changes), as the launcher serves it. */
+const catalogIcon = (file: string, theme: AppIcon["theme"] = null): AppIcon => ({ url: `/v1/executor/icons/${file}`, theme });
+
 /**
  * One-tap custom apps (review r-m10 finding 2): remote MCP servers the vendor itself runs, signed
  * in with OAuth that registers its client by itself, so Executor's MCP import and its OAuth do the
@@ -26,14 +30,26 @@ export const SIGN_INS_LINE = "Sign-ins stay on your computer; OpenBots and your 
  * GitHub (https://api.githubcopilot.com/mcp/ needs a GitHub App or OAuth App per host:
  * github.com/github/github-mcp-server), Gmail and Google Calendar (developer preview servers that
  * need your own Google Cloud OAuth client: developers.google.com/workspace/guides/configure-mcp-servers).
+ * Their logos and categories are the catalog's own (catalog.executor.sh/index.json, 2026-11-08),
+ * so a card looks the same before apps are set up as after. The catalog has no Atlassian mark or
+ * entry: its card shows Jira's mark under Work. `formerly`: names its app was added under before.
  */
-export const MCP_PRESETS: ReadonlyArray<{ readonly id: string; readonly name: string; readonly url: string; readonly source: string }> = [
+export const MCP_PRESETS: ReadonlyArray<AppPreset & { readonly source: string }> = [
   // "Streamable HTTP (recommended): https://mcp.notion.com/mcp"; dynamic client registration per developers.notion.com/guides/mcp/build-mcp-client.
-  { id: "notion", name: "Notion", url: "https://mcp.notion.com/mcp", source: "https://developers.notion.com/guides/mcp/get-started-with-mcp" },
+  { id: "notion", name: "Notion", line: "Pages and databases", category: "notes", url: "https://mcp.notion.com/mcp", source: "https://developers.notion.com/guides/mcp/get-started-with-mcp", icons: [catalogIcon("4177bc284eafc7d3.svg", "light"), catalogIcon("44dadc391ac58875.svg", "dark")] },
   // "use the primary Streamable HTTP endpoint at https://mcp.linear.app/mcp"; "OAuth 2.1 with dynamic client registration".
-  { id: "linear", name: "Linear", url: "https://mcp.linear.app/mcp", source: "https://linear.app/docs/mcp" },
+  { id: "linear", name: "Linear", line: "Issues and projects", category: "project management", url: "https://mcp.linear.app/mcp", source: "https://linear.app/docs/mcp", icons: [catalogIcon("7ee1395971f3b713.svg", "light"), catalogIcon("7ee1395971f3b713.svg", "dark")] },
   // "Other MCP-compatible clients: https://mcp.atlassian.com/v2/mcp"; "powered by secure OAuth 2.1 authorization".
-  { id: "atlassian", name: "Atlassian (Jira, Confluence)", url: "https://mcp.atlassian.com/v2/mcp", source: "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/" },
+  {
+    id: "atlassian",
+    name: "Atlassian",
+    line: "Jira and Confluence",
+    category: "project management",
+    url: "https://mcp.atlassian.com/v2/mcp",
+    source: "https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/",
+    icons: [catalogIcon("b0786f0a0dd72a52.svg")],
+    formerly: ["Atlassian (Jira, Confluence)"],
+  },
 ];
 /** Codex Bots and apps, said plainly. */
 export const CODEX_NO_APPS = "Apps work with Claude Bots. Codex Bots can't use apps yet.";

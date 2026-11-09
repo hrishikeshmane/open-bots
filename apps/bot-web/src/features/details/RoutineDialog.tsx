@@ -419,7 +419,7 @@ export function RoutineDialog(props: {
             <DialogTitle className="text-lg">{routine ? routineTitle(routine.title) : "New routine"}</DialogTitle>
             <DialogDescription className="text-[13px]">
               {draft.runsIn === "fresh-chat" ? "Runs in a fresh chat each time" : `Runs in ${bot.name}'s chat`}
-              {model ? `, on ${model}` : ""}, and asks before it acts.
+              {model ? `, on ${model}` : ""}.
             </DialogDescription>
           </DialogHeader>
           <DialogPanel className="space-y-4">

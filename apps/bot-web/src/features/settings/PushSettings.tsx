@@ -29,9 +29,9 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useBotDirectory } from "../../lib/bots";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
-import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { PHONE_HIT, PHONE_INPUT } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
-import { Fold, Row, SELECT, Section, SwitchRow } from "./rows";
+import { Fold, NEEDS_CONTROLS, NEEDS_UPDATE, PILL, Row, SECONDARY, SELECT, Section, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
 
@@ -76,7 +76,7 @@ const ago = (iso: string, now: number) => {
   if (!Number.isFinite(minutes) || minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 24 ? `${hours} h ago` : `${Math.round(hours / 24)} d ago`;
+  return hours < 24 ? `${hours} hr ago` : `${Math.round(hours / 24)} ${Math.round(hours / 24) === 1 ? "day" : "days"} ago`;
 };
 
 /** One line about delivery: what the worker does, the last push, the day's counts. */
@@ -87,7 +87,7 @@ function statusLine(info: NotificationsInfo, now: number): { readonly text: stri
   if (info.worker.state === "unavailable") return { text: `Not sending: ${info.worker.detail ?? "the notifier can't run"}`, tone: "warn" };
   if (last && !last.ok) return { text: `The last ${last.test ? "test" : "push"} failed ${ago(last.at, now)}: ${last.error ?? "unknown error"}`, tone: "warn" };
   if (info.worker.state === "reconnecting") return { text: `Reconnecting to the server…${counts}`, tone: "warn" };
-  if (info.worker.state === "not-managed") return { text: "Saved. This control API (a QA sidecar) sends no pushes; the launcher's own does.", tone: "muted" };
+  if (info.worker.state === "not-managed") return { text: "Saved. This test setup sends no pushes; your computer's OpenBots does.", tone: "muted" };
   const lastText = last ? ` · last ${last.test ? "test" : "push"} ${ago(last.at, now)}` : "";
   return { text: `${info.worker.state === "running" ? "On: watching your Bots" : "Starting…"}${lastText}${counts}`, tone: "ok" };
 }
@@ -217,7 +217,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
               Saving this server removes the saved token (it was for {serverOrigin(config.server) ?? "the old server"}). Enter one here if the new server needs it.
             </span>
           ) : tokenSet ? (
-            "A token is saved. The launcher keeps it out of Bots' reach and never shows it again."
+            "A token is saved. OpenBots keeps it out of Bots' reach and never shows it again."
           ) : (
             "For a protected topic or your own server (ntfy: Account › Access tokens)."
           )
@@ -275,10 +275,10 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
         </span>
       </label>
       <div className="flex flex-wrap items-center gap-2">
-        <Button className={PHONE_TAP} data-testid="push-save" disabled={!dirty || busy !== null} onClick={() => void save()} size="xs">
+        <Button className={PILL} data-testid="push-save" disabled={!dirty || busy !== null} onClick={() => void save()} size="xs">
           {busy === "save" ? "Saving…" : "Save"}
         </Button>
-        <Button className={PHONE_TAP} data-testid="push-test" disabled={busy !== null || (config.topic === "" && topic.trim() === "")} onClick={() => void test()} size="xs" variant="outline">
+        <Button className={SECONDARY} data-testid="push-test" disabled={busy !== null || (config.topic === "" && topic.trim() === "")} onClick={() => void test()} size="xs" variant="ghost">
           <SendIcon />
           {busy === "test" ? "Sending…" : "Send test"}
         </Button>
@@ -358,6 +358,7 @@ function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save:
           ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
           : "Hold pushes overnight, then send one."
       }
+      inline
       testId="push-quiet-row"
       title="Quiet hours"
     >
@@ -388,7 +389,7 @@ export function PushSettings() {
   if (push.status === "no-control") {
     return (
       <Section id="push" title="Push to your phone">
-        <Row description="Pair this browser with the launcher (a link from the pair command) to set up push." testId="push-no-control" title="Launcher control API" />
+        <Row description={NEEDS_CONTROLS} testId="push-no-control" title="Not on this browser" />
       </Section>
     );
   }
@@ -396,7 +397,7 @@ export function PushSettings() {
     const old = push.status === "error" && push.httpStatus === 404;
     return (
       <Section id="push" title="Push to your phone">
-        <Row description={push.status === "error" ? (old ? "This launcher is older than push notifications: restart it from a current checkout." : push.error) : "Checking the launcher…"} title="Push" />
+        <Row description={push.status === "error" ? (old ? NEEDS_UPDATE : push.error) : "Checking…"} title="Push" />
       </Section>
     );
   }
@@ -531,11 +532,11 @@ function ClickOriginRow(props: { readonly info: NotificationsInfo; readonly save
     <Row
       control={
         differs ? (
-          <Button className={PHONE_TAP} data-testid="push-click-here" onClick={() => props.save({ clickOrigin: here })} size="xs" variant="outline">
+          <Button className={SECONDARY} data-testid="push-click-here" onClick={() => props.save({ clickOrigin: here })} size="xs" variant="ghost">
             Use this address
           </Button>
         ) : props.info.config.clickOrigin !== null ? (
-          <Button className={PHONE_TAP} onClick={() => props.save({ clickOrigin: null })} size="xs" variant="ghost">
+          <Button className={SECONDARY} onClick={() => props.save({ clickOrigin: null })} size="xs" variant="ghost">
             Reset
           </Button>
         ) : null

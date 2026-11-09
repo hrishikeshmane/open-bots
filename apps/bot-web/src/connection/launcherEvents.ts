@@ -8,9 +8,12 @@
  *                                     and argument, watching its topic while it has readers
  *   useLauncherTopic(family, arg)     that atom for the active launcher
  *   applyTopic / refreshTopic / peekTopic   a write's answer, a read now, the value outside React
+ *   followTopic(topic, onResult, fallback)   a store with its own shape (handoffs, rooms) fed by the stream
  *
- * One hub per launcher (its control record) holds the watched topics and the one stream; when the
- * stream can't connect (an older launcher) one slow poll reads every watched topic instead.
+ * One hub per launcher (its control record) holds the watched topics and the one stream. While the
+ * stream is down (a 503, the network, a silent stream) every watched topic is read with a plain GET
+ * at each try, so a screen always gets an answer; an older launcher with no stream (404) gets one
+ * slow poll instead, and a store following a topic falls back to its own beat there.
  */
 import { useAtomValue } from "@effect/atom-react";
 import type { ControlResult } from "@open-bots/bot-kit/control";
@@ -20,7 +23,6 @@ import { launcherControlClient, readLauncherControl, useLauncherControl, type La
 
 /** A topic's answer on the wire: the GET's result. */
 export type TopicResult = { readonly ok: true; readonly value: unknown } | Extract<ControlResult<never>, { ok: false }>;
-type Failure = Extract<TopicResult, { ok: false }>;
 
 /** A topic's latest answer and its last good value (what stays true while the launcher doesn't answer). */
 export interface TopicEntry {
@@ -39,7 +41,7 @@ export interface EventsState {
 export type LauncherEvent =
   | { readonly type: "snapshot"; readonly seq: number; readonly topics: Readonly<Record<string, TopicResult>> }
   | { readonly type: "change"; readonly seq: number; readonly topic: string; readonly result: TopicResult }
-  | { readonly type: "lost"; readonly failure: Failure; readonly status?: "lost" | "fallback" }
+  | { readonly type: "lost"; readonly status?: "lost" | "fallback" }
   | { readonly type: "local"; readonly topic: string; readonly result: TopicResult };
 
 export const INITIAL_EVENTS: EventsState = { status: "connecting", seq: 0, topics: new Map() };
@@ -67,7 +69,7 @@ export function reduceEvents(state: EventsState, event: LauncherEvent): { readon
       withResult(topics, event.topic, event.result);
       return { state: { ...state, seq: event.seq, topics }, resync: false };
     case "lost":
-      for (const topic of topics.keys()) withResult(topics, topic, event.failure);
+      // Each topic keeps its answer until its own read says otherwise (the stream is only the carrier).
       return { state: { status: event.status ?? "lost", seq: 0, topics }, resync: false };
     case "local":
       withResult(topics, event.topic, event.result);
@@ -87,7 +89,6 @@ const SILENCE_MS = 50_000;
 const LINGER_MS = 2_000;
 /** Topics added within this long open one stream together (a page mounting its parts). */
 const GATHER_MS = 50;
-const UNREACHABLE: Failure = { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
 
 const keyOf = (control: LauncherControl) => `${control.environmentId} ${control.url} ${control.token}`;
 
@@ -167,16 +168,14 @@ function makeHub(control: LauncherControl): Hub {
     try {
       const opened = await launcherControlClient(control)!.stream(topics, { signal: mine.signal });
       if (!opened.ok) {
-        if (opened.status === 0) throw new Error(opened.error);
         // An older launcher has no stream: read the topics with plain GETs, slowly.
         if (opened.status === 404 || opened.status === 405) {
-          dispatch({ type: "lost", failure: opened, status: "fallback" });
+          if (abort !== mine) return;
+          dispatch({ type: "lost", status: "fallback" });
           pollAll();
           return;
         }
-        dispatch({ type: "lost", failure: opened });
-        later(FALLBACK_POLL_MS, reconnect);
-        return;
+        throw new Error(opened.error);
       }
       heard();
       failures = 0;
@@ -195,14 +194,16 @@ function makeHub(control: LauncherControl): Hub {
         }
       }
     } catch {
-      // offline, the launcher restarting, or a silent stream: try again below
+      // offline, the launcher restarting or refusing the stream (a 503, a token it no longer takes), or a silent stream
     } finally {
       if (silence !== null) clearTimeout(silence);
     }
     if (abort !== mine) return;
     abort = null;
     streaming = "";
-    dispatch({ type: "lost", failure: UNREACHABLE });
+    dispatch({ type: "lost" });
+    // Meanwhile each topic is read on its own: its value, or the GET's own failure (unreachable, a refused token).
+    for (const topic of wanted.keys()) void read(topic);
     // A hidden tab waits to be seen again (`wake`), so a phone in a pocket doesn't keep dialling.
     if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const delay = RETRY_MS[Math.min(failures, RETRY_MS.length - 1)]!;
@@ -351,6 +352,55 @@ export function applyTopic<Arg, A>(family: TopicFamily<Arg, A>, arg: Arg, value:
 /** Reads the topic now with a plain GET (after a change the launcher can't see, e.g. one made in T3). */
 export function refreshTopic<Arg, A>(family: TopicFamily<Arg, A>, arg: Arg, control: LauncherControl | null = readLauncherControl()): Promise<void> {
   return control === null ? Promise.resolve() : hubFor(control).read(family.def.path(arg));
+}
+
+export interface TopicFollow {
+  /** Whether the answers come from the stream (false until the first one, and from an older launcher). */
+  readonly streamed: () => boolean;
+  readonly stop: () => void;
+}
+
+/**
+ * One topic for a store outside React with its own shape (handoffs, rooms): `onResult` gets the
+ * answer the stream holds now and every change after it. When the launcher can't stream it (an
+ * older one has no stream, or answers `not_watchable` for this topic) or there is no launcher
+ * token, `fallback()` runs once and the store reads the topic its own way, on its own beat.
+ */
+export function followTopic(topic: string, onResult: (result: TopicResult) => void, fallback: () => void, control: LauncherControl | null = readLauncherControl()): TopicFollow {
+  let streamed = false;
+  let fellBack = false;
+  let off: (() => void) | null = null;
+  const stop = () => {
+    off?.();
+    off = null;
+  };
+  const fallBack = () => {
+    streamed = false;
+    if (fellBack) return;
+    fellBack = true;
+    // The store reads it from now on: the hub stops reading it too.
+    stop();
+    fallback();
+  };
+  if (control === null) {
+    fallBack();
+    return { streamed: () => false, stop };
+  }
+  const hub = hubFor(control);
+  let delivered: TopicEntry | undefined;
+  const deliver = () => {
+    if (fellBack) return;
+    if (hub.status() === "fallback") return fallBack();
+    const entry = hub.entry(topic);
+    if (entry === undefined || entry === delivered) return;
+    delivered = entry;
+    if (!entry.result.ok && entry.result.code === "not_watchable") return fallBack();
+    streamed = true;
+    onResult(entry.result);
+  };
+  off = hub.watch(topic, deliver);
+  deliver();
+  return { streamed: () => streamed, stop };
 }
 
 /** Whether the launcher's stream is up for `control` (tests, the details pane). */

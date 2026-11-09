@@ -89,7 +89,6 @@ const FORBIDDEN = [
   "control/server.mjs",
   "control/devices.mjs",
   "control/token.mjs",
-  "control/freshStart.mjs",
   "control/chatsApi.mjs",
   "limits/service.mjs",
   "limits/api.mjs",

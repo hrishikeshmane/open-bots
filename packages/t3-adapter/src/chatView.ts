@@ -215,6 +215,7 @@ export function toChatItem(row: Row): ChatItem {
         scheduledTaskId: item.scheduledTaskId ?? null,
         senderThreadId: item.senderThreadId ?? null,
         ...idleCompactionField(item, record),
+        ...(item.freshContext === true ? { freshContext: true as const } : {}),
       };
     case "assistant_message":
       return { ...common, kind: "assistant", messageId: item.messageId, text: item.text, streaming: item.streaming, attachments: attachments(item.attachments) };

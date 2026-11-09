@@ -38,7 +38,7 @@ export const MIN_ROOM_BOTS = 2;
 export const MAX_ROOMS = 8;
 /** Turns in a row whose tokens couldn't be read before the room pauses (security review M3). */
 export const MAX_ESTIMATED_IN_ROW = 2;
-export const USAGE_PAUSE_TEXT = "OpenBots couldn't read what this room spent, so it paused.";
+export const USAGE_PAUSE_TEXT = "Couldn't read what this group chat used, so it paused.";
 export const MAX_QUEUED_MESSAGES = 20;
 export const ROOM_ROUNDS = 2;
 
@@ -154,7 +154,7 @@ function startChain(rootId: string, mentions: ReadonlyArray<string>, ctx: Router
   };
 }
 
-const budgetPauseText = (ctx: RouterContext) => `This room used its ${Math.round(ctx.budget / 1000)}k tokens for today.`;
+const budgetPauseText = (ctx: RouterContext) => `This group chat used its ${Math.round(ctx.budget / 1000)}k tokens for today.`;
 const budgetRefusal = (ctx: RouterContext) => `${budgetPauseText(ctx)} Raise its budget to keep going.`;
 
 /**
@@ -196,13 +196,13 @@ function advance(router: RouterState, ctx: RouterContext, log: Array<LogDraft>):
 
 /** Whether an owner message can be taken now, and if not, why (the composer's line). */
 export function ownerRefusal(router: RouterState, ctx: RouterContext): string | null {
-  if (router.state === "archived") return "This room is closed.";
-  if (router.state === "paused" && router.pausedReason === "members") return "Add a Bot to keep this room going.";
-  if (router.state === "paused" && router.pausedReason === "store") return "OpenBots couldn't read this room's spending, so it paused.";
-  if (router.state === "paused" && router.pausedReason === "usage") return `${USAGE_PAUSE_TEXT} Resume it from the room's menu.`;
+  if (router.state === "archived") return "This group chat is closed.";
+  if (router.state === "paused" && router.pausedReason === "members") return "Add a Bot to keep this group chat going.";
+  if (router.state === "paused" && router.pausedReason === "store") return USAGE_PAUSE_TEXT;
+  if (router.state === "paused" && router.pausedReason === "usage") return `${USAGE_PAUSE_TEXT} Resume it from the group chat's menu.`;
   if (overBudget(router, ctx)) return budgetRefusal(ctx);
-  if (ctx.members.length < MIN_ROOM_BOTS) return "Add a Bot to keep this room going.";
-  if (router.queue.length >= MAX_QUEUED_MESSAGES) return "Too many messages are waiting: let the room catch up.";
+  if (ctx.members.length < MIN_ROOM_BOTS) return "Add a Bot to keep this group chat going.";
+  if (router.queue.length >= MAX_QUEUED_MESSAGES) return "Too many messages are waiting. Let the group chat catch up.";
   return null;
 }
 
@@ -279,7 +279,7 @@ export function onTurnFinished(
   if (turn.stopped === true) {
     if (outcome.kind === "replied" && quietReply(outcome.text) === null && outcome.text.trim() !== "") {
       log.push({ id: outcome.replyId, kind: "reply", author: { kind: "bot", slug: turn.slug }, text: outcome.text, causation, ...(source ? { source } : {}) });
-      log.push(ran(event("late", `${name}'s reply arrived after you stopped the room, so it went to no one.`, causation, turn.slug)));
+      log.push(ran(event("late", `${name}'s reply arrived after you stopped the group chat, so it went to no one.`, causation, turn.slug)));
     }
     // A message the owner wrote after the stop waited for this turn to end: it goes now.
     const step = advance({ ...router, budget, chain: null }, ctx, log);
@@ -302,7 +302,7 @@ export function onTurnFinished(
       if (block !== null) {
         if (turn.round >= ROOM_ROUNDS) refuse(`${name} wanted to hand this on. Each message gets two rounds, so write again to keep going.`, "rounds");
         else if (!block.ok && block.code === "nested") refuse(`${name}'s reply quoted a handoff, so nobody else was asked.`);
-        else if (!block.ok) refuse(`${name} wanted to hand this on, but ${block.code === "files" ? "files can't be handed over in a room yet" : block.code === "unknown-bot" ? "the Bot it named isn't in this room" : block.code === "self" ? "it named itself" : "OpenBots couldn't read who to ask"}, so nobody else was asked.`);
+        else if (!block.ok) refuse(`${name} wanted to hand this on, but ${block.code === "files" ? "files can't be handed over in a group chat yet" : block.code === "unknown-bot" ? "the Bot it named isn't in this group chat" : block.code === "self" ? "it named itself" : "OpenBots couldn't read who to ask"}, so nobody else was asked.`);
         else if (ctx.handoffsPaused === true) refuse(`${name} wanted to ask ${toName}, but handoffs are paused, so nobody else was asked.`);
         else if (next.handoffs >= ctx.maxHandoffs) refuse(`${name} wanted to ask ${toName} too, but this message already asked ${ctx.maxHandoffs === 1 ? "one Bot" : `${ctx.maxHandoffs === 2 ? "two" : ctx.maxHandoffs} Bots`}.`);
         else if (next.handedTo.includes(block.to as RoomTurn["slug"])) refuse(`${toName} was already asked about this message.`);
@@ -367,14 +367,14 @@ function stoppedText(ctx: RouterContext, slugs: ReadonlyArray<string>, queued: n
 /** Resume (the details' Resume, or after the budget was raised): refused while over budget or short of Bots. */
 export function onResume(router: RouterState, ctx: RouterContext): RouterStep {
   if (router.state !== "paused") return { router, log: [], wake: null, interrupt: null };
-  if (router.pausedReason === "members" && ctx.members.length < MIN_ROOM_BOTS) return { router, log: [], wake: null, interrupt: null, refused: "Add a Bot to keep this room going." };
+  if (router.pausedReason === "members" && ctx.members.length < MIN_ROOM_BOTS) return { router, log: [], wake: null, interrupt: null, refused: "Add a Bot to keep this group chat going." };
   if (overBudget(router, ctx)) return { router, log: [], wake: null, interrupt: null, refused: budgetRefusal(ctx) };
   const { pausedReason: _reason, ...paused } = router;
   // A resume after a usage pause starts the count again.
   const rest = router.pausedReason === "usage" && paused.budget ? { ...paused, budget: { ...paused.budget, estimatedInRow: 0 } } : paused;
   const log: Array<LogDraft> = [];
   const rootId = router.chain?.rootId ?? null;
-  if (rootId !== null) log.push(event("resumed", "The room is going again.", { rootId, round: 0 }));
+  if (rootId !== null) log.push(event("resumed", "The group chat is going again.", { rootId, round: 0 }));
   const step = advance({ ...rest, state: "active" }, ctx, log);
   return { router: step.router, log, wake: step.wake, interrupt: null };
 }
@@ -392,7 +392,7 @@ export function onNewDay(router: RouterState, ctx: RouterContext): RouterStep {
   const rootId = router.chain?.rootId ?? router.queue[0]?.id ?? null;
   const held = (router.chain?.pending.length ?? 0) > 0 || router.queue.length > 0;
   const log: Array<LogDraft> =
-    rootId === null ? [] : [event("resumed", held ? "A new day: this room's budget starts again. What waited didn't go: write again to go on." : "A new day: this room's budget starts again.", { rootId, round: 0 })];
+    rootId === null ? [] : [event("resumed", held ? "A new day: this group chat's budget starts again. What waited didn't go, so write again to go on." : "A new day: this group chat's budget starts again.", { rootId, round: 0 })];
   return { router: { ...paused, state: "active", chain: null, queue: [], budget: budgetToday(router.budget, ctx.today) }, log, wake: null, interrupt: null };
 }
 

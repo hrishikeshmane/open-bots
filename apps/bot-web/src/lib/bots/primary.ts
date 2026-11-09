@@ -22,7 +22,7 @@ export { lookAheadRoutineId, lookAheadToggles, primarySlugOf } from "./primaryCo
 export async function setPrimary(slug: string, primary: boolean): Promise<ActionResult> {
   try {
     const control = launcherControlClient();
-    if (control === null) return { ok: false, error: "This browser has no launcher token; pair again to change Bots." };
+    if (control === null) return { ok: false, error: "Connect this browser again to change Bots." };
     const environmentId: EnvironmentId | null = lastBotRecord(slug)?.environmentId ?? null;
     const result = await setPrimaryBySlug(control, slug, primary);
     if (!result.ok) return result;
@@ -45,7 +45,7 @@ export async function setPrimary(slug: string, primary: boolean): Promise<Action
 export async function markOffer(slug: string, offer: string, outcome: BotOfferMark["outcome"]): Promise<ActionResult> {
   try {
     const control = launcherControlClient();
-    if (control === null) return { ok: false, error: "This browser has no launcher token; pair again." };
+    if (control === null) return { ok: false, error: "Connect this browser again." };
     return await markOfferBySlug(control, slug, offer, outcome);
   } catch (cause) {
     return { ok: false, error: String(cause) };

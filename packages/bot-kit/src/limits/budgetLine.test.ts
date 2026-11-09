@@ -41,7 +41,7 @@ describe("budgetLine", () => {
   });
 
   it("never puts a tag-shaped zone in the line", () => {
-    expect(budgetLine(status({ timeZone: 'X"><openbots-budget' }))).toContain("(the launcher's clock)");
+    expect(budgetLine(status({ timeZone: 'X"><openbots-budget' }))).toContain("(your computer's clock)");
   });
 });
 
@@ -89,6 +89,8 @@ describe("stripBudgetSnippet (search snippets, previews)", () => {
     expect(stripBudgetSnippet(`…the flights for Lisbon ${LINE}`)).toBe("…the flights for Lisbon");
     expect(stripBudgetSnippet(`…the flights <openbots-budget day="2026-10-21">Automatic work today: 3 of 48 runs…`)).toBe("…the flights");
     expect(stripBudgetSnippet("…the flights <openbots-budget da")).toBe("…the flights");
+    // Cut inside the closing tag (a palette result, FLOW-WALK A6).
+    expect(stripBudgetSnippet(`You: …tasting for the offsite. <openbots-budget day="2026-11-08">Automatic work today: 0 of 48 runs…</openbots-budg…`)).toBe("You: …tasting for the offsite.");
   });
 
   it("a snippet that starts inside the line is all line", () => {

@@ -141,10 +141,11 @@ describe("the docked approval", () => {
     const onAlwaysAllow = vi.fn(async () => null);
     const { host } = await render({ alwaysAllow: { ...offer, onAlwaysAllow } });
     const visible = [...host.querySelectorAll("[data-decision]")].map((element) => [element.getAttribute("data-decision"), element.textContent]);
+    // One decision row (FLOW-WALK A9): Deny, the site's rule, Allow once (the primary) last.
     expect(visible).toEqual([
       ["decline", "Deny"],
-      ["accept", "Allow once"],
       ["always", "Allow for this site"],
+      ["accept", "Allow once"],
     ]);
     expect(host.querySelector("[data-testid=approval-always-exact]")?.textContent).toContain("Allow for this site saves a rule for exactly news.test");
     const button = host.querySelector<HTMLElement>("[data-testid=approval-site-allow]")!;

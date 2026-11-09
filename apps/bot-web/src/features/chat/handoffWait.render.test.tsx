@@ -22,6 +22,9 @@ let ledger: ReadonlyArray<HandoffRecord> = [];
 const reads: Array<number> = [];
 vi.mock("../../connection/control", () => ({
   useIsPhoneCredential: () => false,
+  // No launcher record for the stream: the ledger is read on the beat an older launcher gets.
+  readLauncherControl: () => null,
+  useLauncherControl: () => null,
   launcherControlClient: () => ({
     handoffs: {
       list: async () => {

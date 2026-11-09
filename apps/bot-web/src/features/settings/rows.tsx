@@ -6,23 +6,38 @@
  * under the text below 32rem, except a switch's.
  * A block with an `id` is a deep-link target (./sections): focusable, and lit up when a link lands.
  */
+import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@open-bots/bot-ui/components/alert-dialog";
+import { Button } from "@open-bots/bot-ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useLocation } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
-import { Children, useState, type ReactNode } from "react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
+import { Children, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { PHONE_HIT } from "../connection/ui";
+import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { settingsSearch, settingsTarget, type SettingsTarget } from "./sections";
 
 /** Grok's grouped card: the surface step, no border in dark (a hairline keeps it off the light canvas). */
 const CARD = "min-w-0 rounded-2xl border border-border-soft bg-surface text-foreground dark:border-transparent";
-const LABEL = "px-4 pb-2 text-[13.5px] font-normal text-muted-foreground";
-const TITLE = "text-[15px] leading-5 text-foreground";
-const DESCRIPTION = "max-w-2xl text-balance text-[13.5px] leading-[1.35] text-muted-foreground";
-/** A row's select (with `variant="ghost"`): Grok's plain "Follow System ⌄", sized to its value. */
-export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground max-md:min-h-11";
+const LABEL = "px-4 pb-2 text-[13px] font-normal text-muted-foreground";
+const TITLE = "text-[14px] leading-5 text-foreground [overflow-wrap:anywhere]";
+const DESCRIPTION = "max-w-2xl text-balance text-[13px] leading-[1.35] text-muted-foreground [overflow-wrap:anywhere]";
+/**
+ * A row's button: Grok's 32px pill ("Add account", "Update"; add `bg-control` to a ghost one). The `sm:` sizes
+ * repeat the plain ones because bot-ui's Button sizes set `sm:h-7`/`sm:text-sm`, which would win
+ * from 640px; a phone keeps PHONE_TAP's 44px.
+ */
+export const PILL = "h-8 rounded-full px-3.5 text-[13.5px] sm:h-8 sm:text-[13.5px] max-md:h-11 max-md:min-w-11 max-md:px-4 max-md:text-[15px]";
+/** Said wherever a setting needs the computer's controls, and this browser was paired without them. */
+export const NEEDS_CONTROLS = "Connect this browser again from your computer to change this.";
+/** Said where OpenBots on the computer is older than a setting. */
+export const NEEDS_UPDATE = "OpenBots on your computer is older than this. Update it, then try again.";
+
+/** Settings' one secondary button: the pill on the control tone (with `variant="ghost"`); disabled, it dims. */
+export const SECONDARY = cn(PILL, "bg-control");
+/** A row's select (with `variant="ghost"`): Grok's plain "Follow system ⌄", sized to its value; under the text (a narrow row) its value lines up with the title. */
+export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5";
 
 /** A section: its label, then one card of rows. `data-settings-section`: QA counts the card's rows. */
 export function Section(props: { readonly id: string; readonly title: string; readonly children: ReactNode }) {
@@ -51,7 +66,7 @@ export function Row(props: {
   const below = Children.toArray(props.children).length > 0;
   return (
     <div
-      className={cn("@container/settings-row min-w-0 scroll-mt-4 px-4 outline-none", below ? "pt-3.5 pb-2" : "py-3.5", props.className)}
+      className={cn("@container/settings-row min-w-0 scroll-mt-4 px-4 outline-none", below ? "pt-2.5 pb-2" : props.description ? "py-[9px]" : "py-2.5", props.className)}
       data-slot="settings-row"
       data-testid={props.testId}
       id={props.id}
@@ -59,15 +74,16 @@ export function Row(props: {
     >
       <div
         className={cn(
-          "min-h-7",
+          // Grok's rows: 50px with a label alone, ~57 with a line under it.
+          "min-h-[30px]",
           props.inline
             ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4"
             : "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
         )}
       >
         <div className="min-w-0 space-y-0.5">
-          <h3 className={TITLE}>{props.title}</h3>
-          {props.description ? <p className={DESCRIPTION}>{props.description}</p> : null}
+          <h3 className={TITLE} dir="auto">{props.title}</h3>
+          {props.description ? <p className={DESCRIPTION} dir="auto">{props.description}</p> : null}
         </div>
         {props.control ? <div className="flex min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:justify-end">{props.control}</div> : null}
       </div>
@@ -80,7 +96,7 @@ export function Row(props: {
 export function SwitchRow(props: {
   readonly id?: string;
   readonly title: string;
-  readonly description: ReactNode;
+  readonly description?: ReactNode;
   readonly checked: boolean;
   readonly onCheckedChange: (checked: boolean) => void;
   readonly disabled?: boolean;
@@ -136,10 +152,10 @@ export function Fold(props: {
     <section className="min-w-0 scroll-mt-4 outline-none" data-open={open || undefined} data-testid={`fold-${props.id}`} id={props.id} tabIndex={-1}>
       <Collapsible onOpenChange={setOpen} open={open} render={<div className={CARD} data-slot="settings-group" />}>
         <div className="flex items-center gap-4 pe-4">
-          <CollapsibleTrigger className="flex min-h-14 min-w-0 flex-1 items-center gap-2.5 rounded-2xl ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
-            <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-150 ease-out motion-reduce:transition-none", open && "rotate-90")} />
+          <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-2xl ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={cn("shrink-0", TITLE)}>{props.title}</span>
-            {props.summary ? <span className="min-w-0 flex-1 truncate text-[13.5px] text-muted-foreground">{props.summary}</span> : null}
+            <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{props.summary}</span>
+            <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />
           </CollapsibleTrigger>
           {props.control ? <div className="flex shrink-0 items-center">{props.control}</div> : null}
         </div>
@@ -171,4 +187,64 @@ export function useSettingsTarget(): SettingsTarget {
 /** The address points at this row, group or fold (`?row=<id>`, or the older `#<id>`). */
 export function useTargeted(id: string): boolean {
   return useSettingsTarget().row === id;
+}
+
+/** Pills in a dialog (it portals outside the Settings page, so settings.css's rounding misses it). */
+const DIALOG_PILL = "rounded-full before:rounded-full";
+
+/**
+ * A destructive action's confirm (Grok's red "Reset"): what goes and what it costs, Cancel, and the
+ * action as a red pill. Controlled, so a list shares one dialog; keep its copy while it fades out.
+ */
+export function ConfirmDialog(props: {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly title: string;
+  readonly description: ReactNode;
+  readonly confirm: string;
+  readonly onConfirm: () => void;
+  readonly busy?: boolean;
+  readonly testId?: string;
+}) {
+  return (
+    <AlertDialog onOpenChange={props.onOpenChange} open={props.open}>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{props.title}</AlertDialogTitle>
+          <AlertDialogDescription>{props.description}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button className={cn(DIALOG_PILL, PHONE_TAP)} variant="ghost" />}>Cancel</AlertDialogClose>
+          <Button className={cn(DIALOG_PILL, PHONE_TAP)} data-testid={props.testId} disabled={props.busy === true} onClick={props.onConfirm} variant="destructive">
+            {props.confirm}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
+const SAVED_MS = 1_600;
+
+/** A text field's quiet "saved": `flash()` after a save shows the check for a moment (no toast). */
+export function useSavedFlash(): readonly [boolean, () => void] {
+  const [shown, setShown] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const flash = useCallback(() => {
+    window.clearTimeout(timer.current);
+    setShown(true);
+    timer.current = window.setTimeout(() => setShown(false), SAVED_MS);
+  }, []);
+  return [shown, flash];
+}
+
+/** The check itself: its slot is always there, so the row never moves; only its opacity changes. */
+export function SavedMark(props: { readonly shown: boolean; readonly testId?: string; readonly className?: string }) {
+  return (
+    <span aria-live="polite" className={cn("grid size-4 shrink-0 place-items-center", props.className)} data-testid={props.testId}>
+      <CheckIcon aria-hidden className={cn("size-4 text-success transition-opacity duration-(--duration-enter) ease-(--ease-out)", props.shown ? "opacity-100" : "opacity-0")} />
+      <span className="sr-only">{props.shown ? "Saved" : ""}</span>
+    </span>
+  );
 }

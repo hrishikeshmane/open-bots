@@ -61,6 +61,14 @@ describe("feed spacing", () => {
     expect(rowSpacing(row("assistant", true), row("worked", false))).toBe("mt-0 max-md:mt-1");
     expect(rowSpacing(row("draft", true), row("assistant", true))).toBe("mt-3");
     expect(rowSpacing(row("assistant", false), row("chip"))).toBe("mt-5 max-md:mt-4");
+    // Your messages in a row stack like a turn's replies.
+    expect(rowSpacing(row("user"), row("user"))).toBe("mt-1");
+  });
+
+  it("stacks OpenBot's first-run lines like a turn's replies, and its app cards as cards", () => {
+    const line = (id: string, apps?: ReadonlyArray<string>) => ({ kind: "first-run", key: `first-run:${id}`, header: null, continues: id !== "hello", bubble: { id, text: "", ...(apps ? { apps } : {}) } }) as never;
+    expect(rowSpacing(line("ask-name"), line("hello"))).toBe("mt-1");
+    expect(rowSpacing(line("apps", ["gmail"]), line("connect"))).toBe("mt-3");
   });
 });
 

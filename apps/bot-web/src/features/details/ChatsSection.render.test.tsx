@@ -15,7 +15,6 @@ vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => false }
 vi.mock("../../lib/bots", () => ({ archiveBotChat: async () => ({ ok: true }), canTidyUp: () => false, deleteBotChat: async () => ({ ok: true }), renameBotChat: async () => ({ ok: true }), startBotChat: async () => ({ ok: true }), tidyUpChat: async () => ({ ok: true }), useBotChats: () => null }));
 vi.mock("../../connection/hooks", () => ({ useServerInfo: () => null }));
 vi.mock("../connection/launcher", () => ({ launcherInfo: () => null, useLauncher: () => ({ state: "none" }) }));
-vi.mock("../chat/FreshStart", () => ({ useFreshStart: () => ({ open: null, dialog: null }) }));
 vi.mock("../../lib/presence", () => ({ botChatOfPath: () => null }));
 vi.mock("./useSelectedBot", () => ({ useSelectedBot: () => ({ status: "loading" }) }));
 

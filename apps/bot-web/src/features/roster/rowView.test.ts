@@ -5,7 +5,7 @@
 import { toRosterRow, type RosterRow } from "@open-bots/bot-kit/roster";
 import { describe, expect, it } from "vite-plus/test";
 
-import { avatarBadge, rowLabel, rowTooltip } from "./rowView";
+import { avatarBadge, rowLabel, rowTooltip, sameRow } from "./rowView";
 
 const row = (overrides: Partial<RosterRow> = {}): RosterRow => ({
   ...toRosterRow({ slug: "ana", name: "Ana", label: null, avatar: null, placement: { section: null, pinned: false, hidden: false }, thread: null }),
@@ -42,5 +42,19 @@ describe("what the row says", () => {
   it("keeps the time for the tooltip", () => {
     expect(rowTooltip(row({ status: "needs-you", statusWord: "Approval", label: "Ops" }), "6:17 PM", "Can access: Gmail (read)")).toBe("Ana · Approval · Ops · 6:17 PM · Can access: Gmail (read)");
     expect(rowTooltip(row(), null)).toBe("Ana");
+  });
+});
+
+describe("sameRow (a row draws again only when it reads differently)", () => {
+  it("matches a rebuilt row with a new avatar object of the same look", () => {
+    const a = row({ avatar: { shape: "blob", color: "#e2477a", glyph: null } });
+    expect(sameRow(a, { ...a, avatar: { shape: "blob", color: "#e2477a", glyph: null } })).toBe(true);
+  });
+
+  it("tells apart a row whose line, state or face changed", () => {
+    const a = row({ avatar: { shape: "blob", color: "#e2477a", glyph: null } });
+    expect(sameRow(a, { ...a, statusLine: "Wants to run a command" })).toBe(false);
+    expect(sameRow(a, { ...a, status: "working" })).toBe(false);
+    expect(sameRow(a, { ...a, avatar: { shape: "blob", color: "#7c6cf2", glyph: null } })).toBe(false);
   });
 });

@@ -12,11 +12,9 @@
 //     auto-compaction) then shows as "Tidied up" and the popover says "Summarised once";
 //   - T3's resume question ("… Compact it before continuing?") shows in OpenBots' words (Tidy up /
 //     Keep everything); on a routine's run the launcher answers Keep everything by itself;
-//   - Start fresh (ring popover → confirm): a new, empty home chat, pinned; the old one unpinned and
-//     renamed "Before <day>", kept, its delete refused; the home-bound routines moved (a paused one
-//     still paused), the fresh-chat one left alone; memory kept; `/recall` in the new chat shows
-//     nothing of before;
-//   - the route itself: the same request again is the same result.
+//   - Start fresh (ring popover): the feed's last line says the next message starts fresh; that
+//     message goes out with T3's freshContext in the same home chat, the line above it then reads
+//     "Started fresh", and `/recall` shows nothing of before; routines and memory untouched.
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/fresh-start-e2e.ts --t3-port 4701 --control-port 4702 --web-port 5101 [--out /tmp/changelog-wave1-shots/fresh-start]
@@ -136,8 +134,8 @@ try {
   const routine = (title: string, prompt: string, enabled: boolean, threadId: string | null) =>
     withT3Script(t3(), (client) => client.upsertRoutine({ title, prompt, enabled, schedule: { type: "interval", everyMs: 6 * 3_600_000 }, projectId: projectId as never, threadId: threadId as never, model: FAKE }));
   const resumeRoutine = await routine("Resume check", resumeScript("routine"), false, oldHome);
-  const pausedRoutine = await routine("Paused brief", "Brief me.", false, oldHome);
-  const freshRoutine = await routine("Fresh-chat sweep", "Sweep the inbox.", false, null);
+  await routine("Paused brief", "Brief me.", false, oldHome);
+  await routine("Fresh-chat sweep", "Sweep the inbox.", false, null);
 
   // T3's resume question on a routine's run: nobody taps, the launcher answers Keep everything.
   await withT3Script(t3(), (client) => client.runRoutineNow(resumeRoutine.id));
@@ -294,6 +292,8 @@ try {
   check("T3 got exactly /compact as a message of its own", afterTidy.messages.some((message) => message.role === "user" && message.text === "/compact"));
 
   // ---- 2. Start fresh -------------------------------------------------------------------------------
+  // T3's freshContext: the same home chat, its next message starts a new agent conversation.
+  const routinesBefore = await withT3Script(t3(), (client) => client.listScheduledTasks);
   const third = await runBrowser("start-fresh", [
     { goto: pairLink() },
     { waitFor: "[data-testid=app-shell]" },
@@ -305,78 +305,33 @@ try {
     { sleep: 800 },
     ...openRing,
     { click: "[data-testid=context-start-fresh]" },
-    { waitFor: "[data-testid=fresh-start-dialog]" },
+    { waitFor: "[data-testid=context-boundary][data-next]" },
     { sleep: 600 },
-    { screenshot: path.join(out, "08-fresh-start-dialog-390-light.png") },
+    json("armed", "return document.querySelector('[data-testid=context-boundary][data-next]')?.textContent ?? null;"),
+    { screenshot: path.join(out, "08-fresh-start-armed-390-light.png") },
     { viewport: [1440, 900] },
     ...theme(true),
-    { sleep: 600 },
-    json("dialog", "return document.querySelector('[data-testid=fresh-start-dialog]')?.textContent ?? null;"),
-    { screenshot: path.join(out, "09-fresh-start-dialog-1440-dark.png") },
-    { click: "[data-testid=fresh-start-confirm]" },
-    waitFor("document.querySelector('[data-testid=fresh-start-hint]') !== null", 30_000),
-    { sleep: 1_200 },
-    json("new-home", "return { hint: document.querySelector('[data-testid=fresh-start-hint]')?.textContent ?? null, empty: document.querySelector('[data-testid=chat-empty]') !== null, ring: document.querySelector('[data-testid=context-ring]') !== null, path: location.pathname };"),
-    { screenshot: path.join(out, "10-new-home-1440-dark.png") },
-    // Bot settings › Chats (Chats left the panel, shell design §5): the home chat's menu, the
-    // earlier one "Before <day>" with no Delete.
-    { goto: `${web}/bots/${slug}/edit?section=chats` },
-    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
-    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]').length >= 2"),
-    { sleep: 1_000 },
-    { eval: "document.querySelector('[data-testid=bot-settings] [data-testid=details-chats]')?.scrollIntoView({ block: 'center' }), 'noop'" },
-    json("chats", "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]')].map((row) => ({ home: row.hasAttribute('data-home'), thread: row.getAttribute('data-thread'), text: row.textContent }));"),
-    { click: "[data-testid=bot-settings] [data-testid=home-chat-menu]" },
-    { sleep: 500 },
-    json("home-menu", "return [...document.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim());"),
-    { screenshot: path.join(out, "11-chats-home-menu-1440-dark.png") },
-    { press: "Escape" },
-    ...theme(false),
-    { sleep: 400 },
-    { eval: "[...document.querySelectorAll('[data-testid=bot-settings] [data-testid=details-chats] [data-testid=chat-row]')].find((row) => /Before/.test(row.textContent))?.querySelector('[data-testid=chat-menu]')?.click(), 'noop'" },
-    { sleep: 500 },
-    json("earlier-menu", "return [...document.querySelectorAll('[role=menuitem]')].map((item) => item.textContent.trim());"),
-    { screenshot: path.join(out, "12-chats-earlier-menu-1440-light.png") },
+    { type: ["[data-testid=composer-input]", "/recall"] },
+    { click: "[data-testid=composer-send]" },
+    waitFor("document.querySelector('[data-testid=context-boundary]:not([data-next])') !== null", 30_000),
+    { sleep: 1_500 },
+    json("sent", "return { boundaries: [...document.querySelectorAll('[data-testid=context-boundary]')].map((node) => node.textContent), path: location.pathname };"),
+    { screenshot: path.join(out, "09-fresh-start-sent-1440-dark.png") },
   ]);
-  const dialogText = String(third.get("dialog") ?? "");
-  check("the confirm says what stays and what's new, calmly", /Start fresh with Tofu\?/.test(dialogText) && /new, empty chat/.test(dialogText) && /memory, routines and apps all stay/.test(dialogText) && /“Before \d{1,2} [A-Z][a-z]{2}”/.test(dialogText) && /Nothing is deleted/.test(dialogText) && !/compact|thread/i.test(dialogText), dialogText);
-  const newHome = third.get("new-home") as { hint: string | null; empty: boolean; ring: boolean; path: string } | undefined;
-  check("the new home chat opens empty and says where the earlier one went", newHome?.empty === true && /earlier chat is in Chats/.test(newHome.hint ?? "") && newHome.path === `/bots/${slug}`, newHome);
-
+  check("Start fresh arms the next message: one line at the end says so, with Undo", /^Your next message starts fresh/.test(String(third.get("armed") ?? "")) && /Undo$/.test(String(third.get("armed") ?? "")), third.get("armed"));
+  const sentView = third.get("sent") as { boundaries: Array<string>; path: string } | undefined;
+  check("after the send the line reads Started fresh, in the same home chat", (sentView?.boundaries ?? []).length === 1 && /^Started fresh/.test(sentView?.boundaries[0] ?? "") && sentView?.path === `/bots/${slug}`, sentView);
   const stored = await control.botState(slug);
-  const after = stored.ok ? (stored.value as { homeThreadId: string; previousThreadIds: Array<string> }) : null;
-  const newHomeId = after?.homeThreadId ?? "";
-  check("the state names the new home and keeps the old one as earlier", after !== null && newHomeId !== oldHome && after.previousThreadIds.includes(oldHome), after && { home: after.homeThreadId, previous: after.previousThreadIds });
-  const threads = await withT3Script(t3(), (client) => client.listThreads);
-  const oldRow = threads.find((thread) => String(thread.id) === oldHome);
-  const newRow = threads.find((thread) => String(thread.id) === newHomeId);
-  check("the old chat is kept, unpinned and renamed Before <day>", oldRow !== undefined && oldRow.pinnedAt === null && /^Before \d{1,2} [A-Z][a-z]{2}$/.test(oldRow.title), oldRow && { title: oldRow.title, pinnedAt: oldRow.pinnedAt });
-  check("the new chat is the Bot's, pinned", newRow !== undefined && newRow.projectId === projectId && newRow.pinnedAt !== null, newRow && { project: newRow.projectId, pinnedAt: newRow.pinnedAt });
-  const chatsListed = (third.get("chats") as Array<{ home: boolean; thread: string; text: string }> | undefined) ?? [];
-  check("Bot settings › Chats lists the new home and the earlier one", chatsListed.some((row) => row.home && row.thread === newHomeId) && chatsListed.some((row) => row.thread === oldHome && /Before/.test(row.text)), chatsListed);
-  const homeMenu = (third.get("home-menu") as Array<string> | undefined) ?? [];
-  check("the home chat's menu has Tidy up and Start fresh…", homeMenu.includes("Tidy up") && homeMenu.includes("Start fresh…"), homeMenu);
-  const earlierMenu = (third.get("earlier-menu") as Array<string> | undefined) ?? [];
-  check("the earlier chat's menu has no Delete", earlierMenu.length > 0 && !earlierMenu.some((item) => /Delete/.test(item)), earlierMenu);
-  const deleteOld = await control.deleteBotChat(slug, oldHome);
-  check("the launcher refuses to delete the earlier chat", !deleteOld.ok && deleteOld.status === 409, deleteOld);
-
-  const routines = await withT3Script(t3(), (client) => client.listScheduledTasks);
-  const byId = (id: string) => routines.find((candidate) => candidate.id === id);
-  check("home-bound routines now run in the new home chat, a paused one still paused", byId(resumeRoutine.id)?.threadId === newHomeId && byId(pausedRoutine.id)?.threadId === newHomeId && byId(pausedRoutine.id)?.enabled === false, routines.map((candidate) => [candidate.title, candidate.threadId, candidate.enabled]));
-  check("the fresh-chat routine is left alone", byId(freshRoutine.id)?.threadId === null, byId(freshRoutine.id)?.threadId);
+  const after = stored.ok ? (stored.value as { homeThreadId: string }) : null;
+  check("the home chat stays the same chat", after?.homeThreadId === oldHome, after?.homeThreadId);
+  const home = await idle(oldHome, (view) => view.messages.findLast((message) => message.role === "user")?.text === "/recall" && view.messages.at(-1)?.role === "assistant");
+  check("the new conversation starts clean (/recall shows nothing of before)", lastAssistant(home).includes("nothing came before"), lastAssistant(home).slice(0, 200));
+  const routinesAfter = await withT3Script(t3(), (client) => client.listScheduledTasks);
+  check("routines are untouched", JSON.stringify(routinesAfter.map((task) => [task.id, task.threadId, task.enabled])) === JSON.stringify(routinesBefore.map((task) => [task.id, task.threadId, task.enabled])));
   const memoryAfter = await control.memoryFile(slug, "MEMORY.md");
   check("memory stays", memoryAfter.ok && memoryAfter.value.contents === memory);
-  const recallNew = lastAssistant(await send(newHomeId, "/recall"));
-  check("the new home chat starts clean (/recall shows nothing of before)", recallNew.includes("nothing came before"), recallNew.slice(0, 200));
-  const persona = lastAssistant(await send(newHomeId, "/persona"));
-  check("…and its session reads who the Bot is again", /AGENTS\.md|CLAUDE\.md/.test(persona), persona.slice(0, 200));
-
-  // The route itself: the same request again is the same result (a lost answer, a retry).
-  const again = await control.freshStart(slug, { expectHome: oldHome, newThreadId: newHomeId });
-  check("the same Start fresh request again is the same result", again.ok && again.value.homeThreadId === newHomeId && again.value.alreadyDone === true, again);
-  const stale = await control.freshStart(slug, { expectHome: oldHome, newThreadId: "f2b9f1a2-0000-4000-8000-000000000001" });
-  check("a second switch from a tab that still shows the old home is refused (409)", !stale.ok && stale.status === 409, stale);
+  const persona = lastAssistant(await send(oldHome, "/persona"));
+  check("…and the new session reads who the Bot is again", /AGENTS\.md|CLAUDE\.md/.test(persona), persona.slice(0, 200));
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

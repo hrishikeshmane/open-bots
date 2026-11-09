@@ -96,14 +96,19 @@ describe("which attachment goes where", () => {
     expect(attachmentRoute(file("blank.png", "image/png", 0), bot)).toEqual({ kind: "refused", reason: "blank.png is empty." });
   });
 
-  it("hands a PDF to T3 with the message where the server keeps files (Claude reads it as a document)", () => {
+  it("keeps a Bot's PDF in its inbox where the server keeps files too (docs/hld/files.md: its own folder, every provider, the Library)", () => {
     const kept = { ...bot, fileAttachmentBytes: 50 * MB };
-    expect(attachmentRoute(file("Q3 report.pdf", "application/pdf", 40 * MB), kept)).toEqual({ kind: "attachment", thumbnail: null });
-    expect(attachmentRoute(file("Q3 report.pdf", "", 3 * MB), kept)).toEqual({ kind: "attachment", thumbnail: null });
-    expect(attachmentRoute(file("huge.pdf", "application/pdf", 51 * MB), kept)).toEqual({ kind: "refused", reason: "huge.pdf is over 50 MB." });
-    // Anything else in a Bot's chat still lands in its folder, where its tools can open it.
+    expect(attachmentRoute(file("Q3 report.pdf", "application/pdf", 3 * MB), kept)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("Q3 report.pdf", "", 3 * MB), kept)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("big.pdf", "application/pdf", 26 * MB), kept)).toEqual({ kind: "refused", reason: "big.pdf is over 25 MB." });
     expect(attachmentRoute(file("rows.csv", "text/csv"), kept)).toEqual({ kind: "inbox", thumbnail: null });
     expect(attachmentRoute(file("a.png", "image/png"), kept)).toEqual({ kind: "image", mimeType: "image/png" });
+  });
+
+  it("outside a Bot's chat hands a PDF to T3 with the message (Claude reads it as a document)", () => {
+    const raw = { canAttachImages: true, canUpload: false, imageBytesHeld: 0, fileAttachmentBytes: 50 * MB };
+    expect(attachmentRoute(file("Q3 report.pdf", "application/pdf", 40 * MB), raw)).toEqual({ kind: "attachment", thumbnail: null });
+    expect(attachmentRoute(file("huge.pdf", "application/pdf", 51 * MB), raw)).toEqual({ kind: "refused", reason: "huge.pdf is over 50 MB." });
   });
 
   it("outside a Bot's chat hands any file to T3 when the server keeps files", () => {

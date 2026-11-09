@@ -10,6 +10,7 @@
  * (`notifyRulesChanged`). Nothing works without a paired launcher, and nothing is offered then.
  */
 import type { BotRulesView, CardCloser, ControlClient, RuleOffer, RuleUse } from "@open-bots/bot-kit/control";
+import { isLevelRuleId } from "@open-bots/bot-kit/permissions";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -168,6 +169,8 @@ export async function suspendRuleThatBeatDeny(
   if (!result.ok) return { use: null, uses: [] };
   const use = result.value.find((entry) => entry.requestId === requestId) ?? null;
   if (use === null) return { use: null, uses: result.value };
+  // The Bot's permission level answered it: there is no rule to stop, the feed says the Deny came late.
+  if (isLevelRuleId(use.ruleId)) return { use, uses: result.value };
   const suspended = await control.suspend(botSlug, use.ruleId, { reason: "deny-race", requestId });
   return { use: suspended.ok ? use : null, uses: result.value };
 }
@@ -237,6 +240,8 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   // A dev launcher's QA may offer on the fake agent's cards too (offers only).
   const instance = chat?.model.instanceId ?? null;
   const active = control !== null && botSlug !== null && instance !== null && (instance === RULES_INSTANCE_ID || devInstances.includes(instance));
+  // Any Bot's chat: its permission level answers cards on every instance, and those answers read as uses.
+  const answered = control !== null && botSlug !== null && instance !== null;
   // A phone never saves a rule (the launcher's admin scope), so a card it can't answer offers nothing there.
   const phone = useIsPhoneCredential();
   const [offers, setOffers] = useState<ReadonlyMap<string, RuleOffer>>(NO_OFFERS);
@@ -259,7 +264,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   // The uses already seen in this chat: a new one means a rule was used, so its Rules lists are stale.
   const seenUses = useRef<{ readonly key: string; readonly ids: ReadonlySet<string> } | null>(null);
   const refreshUses = useCallback(async () => {
-    if (!active) return;
+    if (!answered) return;
     const result = await control.rules.uses(botSlug, threadId);
     if (!result.ok) return;
     setUses(Object.fromEntries(result.value.map((use) => [use.requestId, use])));
@@ -268,7 +273,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
     const before = seenUses.current?.key === key ? seenUses.current.ids : null;
     seenUses.current = { key, ids };
     if (before !== null && [...ids].some((id) => !before.has(id))) notifyRulesChanged(botSlug, "used");
-  }, [active, control, botSlug, threadId]);
+  }, [answered, control, botSlug, threadId]);
 
   // A rule made, revoked, suspended or resumed (here or elsewhere in this tab): the cards that can't
   // be answered are asked about again, so "Allow next time" and "Rule saved" stay true.
@@ -287,8 +292,8 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
 
   // Each card is asked about once, and again when it can't be answered any more (the offer becomes "Allow next time").
   useEffect(() => {
-    if (!active) return;
-    for (const { requestId, state } of cardsToAsk(listed, { phone })) {
+    if (!answered) return;
+    for (const { requestId, state } of active ? cardsToAsk(listed, { phone }) : []) {
       const key = `${requestId}|${state}`;
       if (asked.current.has(key)) continue;
       asked.current.add(key);
@@ -307,7 +312,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
     // When cards close or are allowed (a rule may have answered one), the uses are read again.
     void refreshUses();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, openKey, allowedKey, recheck, phone, threadId, botSlug]);
+  }, [active, answered, openKey, allowedKey, recheck, phone, threadId, botSlug]);
 
   // The cards of this chat the Bot's rules were made from (their `origin`), read when the chat
   // opens and whenever a rule changes in this tab: "Always allowed", not "Allowed once" (QA pass 2).
@@ -338,7 +343,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
 
   const alwaysAllow = useCallback(
     async (requestId: string) => {
-      if (!active) return "Pair with the launcher to save rules";
+      if (!active) return "Connect this browser again to save rules";
       // The bytes the card showed go back: the launcher refuses unless the rule is for exactly them.
       const offer = offers.get(requestId);
       const exact = offer?.exact ?? null;
@@ -363,7 +368,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
 
   const afterUserAnswer = useCallback(
     async (requestId: string, decision: string) => {
-      if (!active || (decision !== "decline" && decision !== "cancel")) return;
+      if (!answered || (decision !== "decline" && decision !== "cancel")) return;
       // The owner said no: whether the answer landed or bounced (a Stop closed it first), it never offers "Allow next time".
       rememberOwnerNo(threadId, requestId);
       for (const key of [...asked.current]) if (key.startsWith(`${requestId}|`) && !key.endsWith("|live")) asked.current.delete(key);
@@ -381,14 +386,15 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
       // The user's Deny lost the race to a rule: the rule stops until the user decides.
       notifyRulesChanged(botSlug);
       setDenyLost((current) => new Set(current).add(requestId));
+      if (isLevelRuleId(use.ruleId)) return;
       setSuspended((current) => [...current.filter((entry) => entry.ruleId !== use.ruleId), { ruleId: use.ruleId, requestId, summary: use.summary }]);
     },
-    [active, control, botSlug, threadId],
+    [answered, control, botSlug, threadId],
   );
 
   const revokeRule = useCallback(
     async (ruleId: string) => {
-      if (!active) return "Pair with the launcher";
+      if (!active) return "Connect this browser again";
       const result = await control.rules.revoke(botSlug, ruleId);
       if (!result.ok) return result.error;
       setSuspended((current) => current.filter((entry) => entry.ruleId !== ruleId));
@@ -399,7 +405,7 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   );
   const resumeRule = useCallback(
     async (ruleId: string) => {
-      if (!active) return "Pair with the launcher";
+      if (!active) return "Connect this browser again";
       const result = await control.rules.resume(botSlug, ruleId);
       if (!result.ok) return result.error;
       setSuspended((current) => current.filter((entry) => entry.ruleId !== ruleId));
@@ -412,10 +418,10 @@ export function useThreadRules(threadId: string, chat: ThreadChatView | null, bo
   return {
     offers: active ? offers : NO_OFFERS,
     webTools: active ? webTools : NO_TOOLS,
-    uses: active ? uses : NO_USES,
+    uses: answered ? uses : NO_USES,
     savedFrom: active ? savedFrom : NO_IDS,
     savedSites: active ? savedSites : NO_SITES,
-    denyLost: active ? denyLost : NO_IDS,
+    denyLost: answered ? denyLost : NO_IDS,
     alwaysAllow,
     afterUserAnswer,
     suspendedByDeny: active ? suspended : [],
@@ -471,7 +477,7 @@ export function useBotRules(slug: string | null): BotRulesState {
   useEffect(() => (slug === null ? undefined : onRulesChanged((changed) => changed === slug && refresh())), [slug, refresh]);
   const revoke = useCallback(
     async (ruleId: string) => {
-      if (control === null || slug === null) return "Pair with the launcher";
+      if (control === null || slug === null) return "Connect this browser again";
       const result = await control.rules.revoke(slug, ruleId);
       notifyRulesChanged(slug);
       return result.ok ? null : result.error;
@@ -480,7 +486,7 @@ export function useBotRules(slug: string | null): BotRulesState {
   );
   const resume = useCallback(
     async (ruleId: string) => {
-      if (control === null || slug === null) return "Pair with the launcher";
+      if (control === null || slug === null) return "Connect this browser again";
       const result = await control.rules.resume(slug, ruleId);
       notifyRulesChanged(slug);
       return result.ok ? null : result.error;

@@ -5,7 +5,7 @@
  * token (it can't connect apps) shows none of it. The connector reads are stubbed; the line's
  * words are bot-kit's (`appsNeedingYou`, `appsNeedingYouLine`, tested there).
  */
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -41,6 +41,7 @@ vi.mock("../../connection/client", () => ({ t3: {} }));
 vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => ({ report: { ready: true, checks: [] }, environment: null }) }));
 
 const { AccountFooterRow } = await import("./AccountEntry");
+const { AccountSheetButton } = await import("./AccountSheet");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
@@ -54,11 +55,11 @@ afterEach(async () => {
   Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1 });
   document.body.innerHTML = "";
 });
-async function render() {
+async function render(element: ReactElement = createElement(AccountFooterRow)) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  await act(async () => root!.render(createElement(AccountFooterRow)));
+  await act(async () => root!.render(element));
   return host;
 }
 
@@ -123,15 +124,47 @@ describe("the footer before and after an app is connected", () => {
   });
 });
 
+const ids = (rows: Iterable<Element>) => [...rows].map((row) => row.getAttribute("data-testid"));
+
 describe("the account menu", () => {
-  it("lists one-line rows: Usage with the share used, mobile, Support, Settings, Forget this browser", async () => {
+  it("lists one-line rows: Usage with the share used, mobile, Support, Settings, Disconnect this browser", async () => {
     state.signedOut = false;
     const view = await render();
     await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-button]")!.click());
     const popup = document.querySelector("[data-testid=account-popover]")!;
     const rows = [...popup.querySelectorAll("[data-slot=menu-item], [data-slot=menu-sub-trigger]")].map((row) => row.textContent);
     // Settings ends with its shortcut, which reads per platform (⌘, or Ctrl+,).
-    expect(rows.map((row) => row?.replace(/^Settings.*$/, "Settings"))).toEqual(["Usage38% used", "Get OpenBots for mobile", "Support", "Settings", "Forget this browser"]);
+    expect(rows.map((row) => row?.replace(/^Settings.*$/, "Settings"))).toEqual(["Usage38% used", "Get OpenBots for mobile", "Support", "Settings", "Disconnect this browser"]);
+  });
+});
+
+describe("the phone's account sheet", () => {
+  it("shows the menu's rows, in its order, with the usage figure in its row and no submenus", async () => {
+    state.signedOut = false;
+    const view = await render(createElement(AccountSheetButton, { mode: "phone" }));
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-sheet-button]")!.click());
+    const sheet = document.querySelector("[data-testid=account-sheet-rows]")!;
+    const rows = sheet.querySelectorAll("a, button");
+    expect(ids(rows)).toEqual(["account-usage", "account-phone", "account-version", "account-settings", "account-forget"]);
+    expect(rows[0]!.textContent).toMatch(/^Max.*38% used$/);
+    expect(rows[0]!.textContent).toContain("Resets");
+    expect(rows[4]!.textContent).toBe("Disconnect this browser");
+    // A phone has no ⌘, to press.
+    expect(rows[3]!.textContent).toBe("Settings");
+    expect(document.querySelector("[data-testid=account-panel]")).toBeNull();
+  });
+
+  it("closes when a row is tapped", async () => {
+    const view = await render(createElement(AccountSheetButton, { mode: "phone" }));
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-sheet-button]")!.click());
+    await act(async () => document.querySelector<HTMLElement>("[data-testid=account-settings]")!.click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 400)));
+    expect(document.querySelector("[data-testid=account-sheet-rows]")).toBeNull();
+  });
+
+  it("isn't drawn off the phone", async () => {
+    const view = await render(createElement(AccountSheetButton, { mode: "desktop" }));
+    expect(view.querySelector("[data-testid=account-sheet-button]")).toBeNull();
   });
 });
 

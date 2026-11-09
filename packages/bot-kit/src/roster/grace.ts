@@ -1,45 +1,83 @@
 /**
- * The 2 s Working grace (T3 #24760, research 29 #25): a Bot that stops working keeps reading as
- * working for a moment, so a run that ends just before its continuation starts (a chained run, a
- * queued message) doesn't flicker its row, its badge or the announcer's "is done". Only what the
- * row shows is held (the status, its word and line, unread); a card, a failure or the Stop target
- * stay the live ones: a Bot that needs you or failed shows it at once.
+ * What a roster row may hold back for a moment, so it never flickers (bot-kit, pure):
  *
- *   holdWorking(memory, rows, now)    the rows to show, the memory for the next call, and when to call again
- *   withHeldRows(view, rows)          the view with those rows in every list (and its counts)
+ *   Working (2 s, T3 #24760, research 29 #25)  a Bot that stops working keeps reading as working,
+ *       so a run that ends just before its continuation starts (a chained run, a queued message)
+ *       doesn't flicker its row, its badge or the announcer's "is done".
+ *   A new card (SELF_ANSWER_GRACE_MS, the chat's own hold: chat/selfAnswer.ts)  the row keeps what
+ *       it showed before the card, as the chat keeps it out of sight: the Bot's level answers most
+ *       cards itself by then, and the row must not flash "Wants to run a command" for one that
+ *       was never the owner's. A card already there when the roster first sees the Bot shows at once.
+ *
+ * Only what the row shows is held (the status, its word and line, unread, the quiet ring); the
+ * card, the failure and the Stop target stay the live ones. A failure shows at once.
+ *
+ *   holdRows(memory, rows, now)    the rows to show, the memory for the next call, and when to call again
+ *   withHeldRows(view, rows)       the view with those rows in every list (and its counts)
  */
+import { SELF_ANSWER_GRACE_MS } from "../chat/selfAnswer.ts";
 import type { RosterStatus } from "./status.ts";
 import type { RosterRow, RosterView } from "./view.ts";
 
 /** How long a Bot that stopped working keeps reading as working (T3's WORKING_EXIT_GRACE_MS). */
 export const WORKING_EXIT_GRACE_MS = 2_000;
 
-/** Per Bot: its last row while working, and when the grace ends (null while it works). */
-export type WorkingGraceMemory = ReadonlyMap<string, { readonly row: RosterRow; readonly deadline: number | null }>;
+interface RowGrace {
+  /** The row as it last showed, held or live: a card waiting out of sight keeps showing it. */
+  readonly shown: RosterRow;
+  /** Its last row while working, and when it stopped (null while it works); null when it wasn't. */
+  readonly working: { readonly row: RosterRow; readonly stoppedAt: number | null } | null;
+  /** The card it shows or holds, and when that card arrived. */
+  readonly card: { readonly id: string; readonly at: number } | null;
+}
 
-const ACTIONABLE: ReadonlySet<RosterStatus> = new Set(["needs-you", "error"]);
+/** Per Bot, what `holdRows` saw last. */
+export type RowGraceMemory = ReadonlyMap<string, RowGrace>;
 
-export function holdWorking(
-  previous: WorkingGraceMemory | null,
+/** `row` showing `look`'s state, with its own card, failure and Stop target. */
+const showing = (row: RosterRow, look: RosterRow): RosterRow => ({
+  ...row,
+  status: look.status,
+  statusWord: look.statusWord,
+  statusLine: look.statusLine,
+  unread: look.unread,
+  waitingOnYou: look.waitingOnYou,
+});
+
+export function holdRows(
+  previous: RowGraceMemory | null,
   rows: ReadonlyArray<RosterRow>,
   now: number,
-): { readonly rows: ReadonlyArray<RosterRow>; readonly memory: WorkingGraceMemory; readonly nextDeadline: number | null } {
-  const memory = new Map<string, { readonly row: RosterRow; readonly deadline: number | null }>();
+): { readonly rows: ReadonlyArray<RosterRow>; readonly memory: RowGraceMemory; readonly nextDeadline: number | null } {
+  const memory = new Map<string, RowGrace>();
   let nextDeadline: number | null = null;
+  const until = (deadline: number) => {
+    nextDeadline = nextDeadline === null ? deadline : Math.min(nextDeadline, deadline);
+  };
   let changed = false;
   const shown = rows.map((row) => {
-    if (row.status === "working") {
-      memory.set(row.slug, { row, deadline: null });
-      return row;
-    }
     const before = previous?.get(row.slug);
-    if (before === undefined || ACTIONABLE.has(row.status)) return row;
-    const deadline = before.deadline ?? now + WORKING_EXIT_GRACE_MS;
-    if (deadline <= now) return row;
-    memory.set(row.slug, { row: before.row, deadline });
-    nextDeadline = nextDeadline === null ? deadline : Math.min(nextDeadline, deadline);
-    changed = true;
-    return { ...row, status: "working" as const, statusWord: before.row.statusWord, statusLine: before.row.statusLine, unread: before.row.unread };
+    let grace: RowGrace = { shown: row, working: row.status === "working" ? { row, stoppedAt: null } : null, card: null };
+    if (row.status === "needs-you") {
+      const id = row.pendingRequestId ?? "";
+      // First seen with its card: it was there before the roster was, so it shows at once.
+      const card = before === undefined ? { id, at: Number.NEGATIVE_INFINITY } : before.card?.id === id ? before.card : { id, at: now };
+      const deadline = card.at + SELF_ANSWER_GRACE_MS;
+      if (before !== undefined && deadline > now) {
+        grace = { shown: showing(row, before.shown), working: before.working, card };
+        until(deadline);
+      } else grace = { ...grace, card };
+    } else if (before?.working && row.status !== "working" && row.status !== "error") {
+      const stoppedAt = before.working.stoppedAt ?? now;
+      const deadline = stoppedAt + WORKING_EXIT_GRACE_MS;
+      if (deadline > now) {
+        grace = { shown: showing(row, before.working.row), working: { row: before.working.row, stoppedAt }, card: null };
+        until(deadline);
+      }
+    }
+    memory.set(row.slug, grace);
+    if (grace.shown !== row) changed = true;
+    return grace.shown;
   });
   return { rows: changed ? shown : rows, memory, nextDeadline };
 }
@@ -58,7 +96,6 @@ export function withHeldRows(view: RosterView, rows: ReadonlyArray<RosterRow>): 
     pinned: swap(view.pinned),
     pinnedShown: swap(view.pinnedShown),
     pinnedMore: view.pinnedMore === null ? null : { ...view.pinnedMore, rows: swap(view.pinnedMore.rows) },
-    recent: swap(view.recent),
     order,
     counts,
   };

@@ -447,7 +447,25 @@ describe("control API over remote access", () => {
     }
   });
 
-  it("off Linux (no fd paths) a phone gets no files and only root-level memory (round 3)", async () => {
+  it("on macOS a phone reads out/ and memory inside folders (O_NOFOLLOW_ANY), and still adds nothing to inbox/", { skip: process.platform !== "darwin" && "macOS's open flags" }, async () => {
+    const { controlToken } = await pairPhone("macreal");
+    const bearer = { authorization: `Bearer ${controlToken}` };
+    const folder = path.join(box.paths.projectsDir, "macreal");
+    fs.mkdirSync(path.join(folder, "memory", "people"), { recursive: true });
+    fs.mkdirSync(path.join(folder, "out", "q3"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "bot.json"), "{}");
+    fs.writeFileSync(path.join(folder, "memory", "people", "ana.md"), "Ana");
+    fs.writeFileSync(path.join(folder, "out", "q3", "r.txt"), "report");
+    const listed = await request(port, { url: "/v1/bots/macreal/files/out", headers: { ...remote(), ...bearer } });
+    assert.deepEqual(listed.json.files.map((file) => file.path), ["out/q3/r.txt"]);
+    const file = await request(port, { url: "/v1/bots/macreal/files/out/q3/r.txt", headers: { ...remote(), ...bearer } });
+    assert.equal(file.status, 200);
+    assert.equal((await request(port, { url: "/v1/bots/macreal/memory/memory/people/ana.md", headers: { ...remote(), ...bearer } })).json.contents, "Ana");
+    const upload = await request(port, { method: "PUT", url: "/v1/bots/macreal/files/inbox/a.txt", headers: { ...remote(), ...bearer, "content-type": "application/octet-stream" }, body: "x" });
+    assert.equal(upload.json.code, "no_fd_check", "a write into a folder still goes by path on macOS");
+  });
+
+  it("on a host with neither /proc nor O_NOFOLLOW_ANY a phone gets no files and only root-level memory (round 3)", async () => {
     const { controlToken } = await pairPhone("mac");
     const bearer = { authorization: `Bearer ${controlToken}` };
     const folder = path.join(box.paths.projectsDir, "macbot");
@@ -458,8 +476,8 @@ describe("control API over remote access", () => {
     fs.writeFileSync(path.join(folder, "memory", "a.md"), "nested");
     fs.writeFileSync(path.join(folder, "out", "r.txt"), "out");
     const real = Object.getOwnPropertyDescriptor(process, "platform");
-    Object.defineProperty(process, "platform", { value: "darwin", configurable: true });
-    // No /proc either, as on macOS.
+    Object.defineProperty(process, "platform", { value: "freebsd", configurable: true });
+    // No /proc either.
     const cjsFs = createRequire(import.meta.url)("node:fs");
     const readlink = cjsFs.readlinkSync;
     cjsFs.readlinkSync = (file, ...rest) => {

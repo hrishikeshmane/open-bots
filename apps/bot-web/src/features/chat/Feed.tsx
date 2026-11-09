@@ -3,10 +3,10 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, waitingSince, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
-import { AssistantBody, DayCaption, EventChip, PeerCaption, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -26,6 +26,7 @@ import { ChatLinkRow } from "./ChatLinkRow";
 import { ComputerShot } from "./ComputerShot";
 import { ChatFilesProvider } from "./FileCards";
 import { MessageActionsProvider, ReplyMessage, UserMessage, type MessageActions } from "./MessageRows";
+import { roveMessages, seatRovingRow } from "./messageRoving";
 import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
 import { ProposalRow, type ProposalContext } from "./ProposalRow";
 import { AppRequestRow } from "./AppRequestRow";
@@ -49,8 +50,10 @@ const WORKING_HOLD_MS = 30_000;
 const FOLLOW_MS = 1_500;
 /** A chat that just went live settles this long (the composer and the dock measure, a late re-measure on a phone) before the view glides. */
 const OPEN_SETTLE_MS = 500;
-/** A composer change this small while you type in it is your own new line: the view keeps still. */
-const TYPING_INSET_PX = 64;
+/** A card left the decisions dock (DecisionDock): the dock's shrink that follows is held for the reply. */
+export const DOCK_LEFT_EVENT = "openbots:dock-card-left";
+/** How soon after a card left the dock's shrink still counts as its leaving (the composer re-measures a frame or two later). */
+const DOCK_LEFT_MS = 500;
 
 /**
  * The keys of the messages sent from this device: still sending from this composer, or a steer
@@ -69,7 +72,9 @@ export function ownSendKeys(rows: ReadonlyArray<BotFeedRow>, sentHere: ReadonlyS
 /** How tall the rows are without any held min-height (layout values: entrances don't count). */
 function naturalHeight(root: HTMLElement): number {
   const last = root.lastElementChild as HTMLElement | null;
-  return last ? last.offsetTop + last.offsetHeight - root.offsetTop : 0;
+  if (!last) return 0;
+  // The root's will-change makes it the rows' offsetParent, so their offsets already start at its top.
+  return last.offsetTop + last.offsetHeight - (last.offsetParent === root ? 0 : root.offsetTop);
 }
 const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -111,13 +116,15 @@ export interface DraftDestinationContext {
 
 type DraftFeedRow = Extract<BotFeedRow, { kind: "draft" }>;
 /** Every row's commands: stable for the life of the chat, so a row never re-renders for them. */
-/** The minute, for "Waiting since" (re-renders once every 30 s, only the cards that show it). */
-function useMinute(): number {
+/** Now, and again at `next(now)` (null: never): "Waiting since" re-renders only when it would read differently. */
+function useNowUntil(next: (now: number) => number | null): number {
   const [now, setNow] = useState(() => Date.now());
+  const at = next(now);
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, []);
+    if (at === null) return;
+    const timer = window.setTimeout(() => setNow(Math.max(Date.now(), at)), Math.max(1_000, at - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [at]);
   return now;
 }
 
@@ -133,23 +140,26 @@ export function CardWaiting(props: { readonly createdAt: string | null | undefin
 }
 
 function WaitingLine(props: { readonly createdAt: string | null | undefined; readonly inline?: boolean | undefined }) {
-  const now = useMinute();
   const clock = useRoutineClock();
   const info = "value" in clock ? clock.value : null;
   const zone = installZone(info);
-  // Not before the launcher's clock is read (it would show this browser's time, then move).
-  const since = clock.status === "loading" && info === null ? null : waitingSince(props.createdAt, now, { timeZone: zone });
+  const now = useNowUntil((at) => waitingSinceChangesAt(props.createdAt, at, { timeZone: zone }));
+  // Until the launcher's clock is read the line keeps its room unseen (this browser's time would
+  // show, then move): a card that already waits is its full height in the chat's first frame, and
+  // nothing shifts when the clock comes (MOTION-REVIEW-2 N13: the dock grew 16px a moment later).
+  const reading = clock.status === "loading" && info === null;
+  const since = waitingSince(props.createdAt, now, { timeZone: zone });
   const text = since === null ? null : zone === browserTimeZone() ? since : `${since} (${zone})`;
   if (text === null) return null;
   return (
-    <p className={cn("flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13px]", !props.inline && "mt-1.5")} data-testid="card-waiting">
+    <p aria-hidden={reading || undefined} className={cn("flex items-center gap-1.5 text-[12px] text-muted-foreground max-md:text-[13px]", !props.inline && "mt-1.5", reading && "invisible")} data-testid="card-waiting">
       <HourglassIcon aria-hidden className="size-3 shrink-0" />
       {text}
     </p>
   );
 }
 
-export type RowController = Pick<ChatController, "respond" | "respondEdited" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "loadWork" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow">;
+export type RowController = Pick<ChatController, "respond" | "respondEdited" | "answer" | "dismiss" | "answerSecret" | "toggleRun" | "loadWork" | "retryLocal" | "discardLocal" | "retryFullInput" | "stop" | "alwaysAllow" | "undoFresh">;
 type FullFetch = ChatController["fullFetch"];
 export const NO_FETCH: FullFetch = new Map();
 
@@ -317,6 +327,8 @@ export const FeedRowView = memo(function FeedRowView(props: {
   switch (row.kind) {
     case "caption":
       return <DayCaption text={row.text} />;
+    case "boundary":
+      return <ContextBoundary next={row.next} note={row.note} onUndo={row.next ? controller.undoFresh : undefined} text={row.text} />;
     case "peers":
       return <PeerCaption senders={row.senders.map((sender) => ({ ...(props.actions.handoffs?.identityOf(sender.id) ?? { shape: null, color: null }), name: sender.name }))} />;
     case "first-run":
@@ -517,6 +529,8 @@ export function Feed(props: {
   readonly actions: FeedActions;
   /** Space reserved under the last row for the floating composer. */
   readonly bottomInset: number;
+  /** Of bottomInset, the px that are the composer's own field lines beyond the first (ComposerHandle.fieldGrowth). */
+  readonly fieldGrowth?: number;
   readonly empty: ReactNode;
   /** A Bot's account and send history for its draft cards; null in a raw thread. */
   readonly drafts?: DraftDestinationContext | null | undefined;
@@ -544,10 +558,10 @@ export function Feed(props: {
       return true;
     });
   }, [sourceRows, apps]);
-  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, ruleOffers } = controller;
+  const { respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, sentAt, sentHere, fullFetch, retryFullInput, stop, alwaysAllow, undoFresh, ruleOffers } = controller;
   const handlers = useMemo(
-    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow }),
-    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow],
+    () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh }),
+    [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh],
   );
   const approvalInputs = useMemo(() => [fullFetch, ruleOffers] as const, [fullFetch, ruleOffers]);
   // One element per row object (rowElements.ts): a streamed update makes only the changed row's.
@@ -582,7 +596,15 @@ export function Feed(props: {
                 ? openReply(row.key)
                 : null,
     (row, above) => (
-      <div className={cn("flex flex-col", rowSpacing(row, above))} data-message-id={linkIdOf(row) ?? undefined} data-row={row.kind} data-row-key={row.key} key={row.key}>
+      <div
+        className={cn("flex flex-col", rowSpacing(row, above))}
+        // A reply right under another of the same turn, or your message under yours: the two bubbles join (theme.css, Grok's run).
+        data-joined={(row.kind === "assistant" && above?.kind === "assistant" && row.continues) || (row.kind === "user" && above?.kind === "user") || undefined}
+        data-message-id={linkIdOf(row) ?? undefined}
+        data-row={row.kind}
+        data-row-key={row.key}
+        key={row.key}
+      >
         <FeedRowView
           actions={props.actions}
           bot={props.bot}
@@ -621,13 +643,16 @@ export function Feed(props: {
   // row leaves; WORKING_HOLD_MS at most), else HOLD_MS; any other tail shrink just for this
   // frame. Whatever clamp is left then glides (--duration-enter, --ease-out; under reduced motion
   // it is instant). Closing a fold or a quiet chip is instant (plan 003): nothing is held.
+  // `height` is the rows' own height (or the room already held), never a short chat stretched to
+  // fill the view: holding that would scroll the chat away once the composer grows (adversary F1).
   const measured = useRef<{ readonly height: number; readonly top: number } | null>(null);
-  const hold = useRef<{ readonly timer: number; readonly height: number; readonly working: boolean } | null>(null);
+  // `endedAt`: the room a finished run's working line left, kept until a row comes after this last one.
+  const hold = useRef<{ readonly timer: number; readonly height: number; readonly working: boolean; readonly endedAt?: string | null } | null>(null);
   const remember = useCallback(() => {
     const element = scroller.current;
     const root = content.current;
     // Not on a send's way down: that position is a moment of a glide, not where the reader rests.
-    if (element && root && atBottom.current && following.current <= performance.now()) measured.current = { height: root.getBoundingClientRect().height, top: element.scrollTop };
+    if (element && root && atBottom.current && following.current <= performance.now()) measured.current = { height: Math.max(naturalHeight(root), hold.current?.height ?? 0), top: element.scrollTop };
   }, []);
   // Every move the feed makes for you while anchored is instant in layout and glides on screen: the
   // content root is drawn where it was and eases home (transform only, --duration-enter,
@@ -651,7 +676,30 @@ export function Feed(props: {
    * the view would no longer read as at the bottom (the jump pill showed mid-stream). A faster
    * stream lands that excess at once.
    */
-  const glideFrom = useCallback((offset: number) => {
+  // The working line (the pending row, always last) under a reply that grows: the glide draws the
+  // whole content where it was, so the line would dip by every streamed line and rise back. When
+  // the growth is above it (`pin`), it is drawn against the glide on the same timing and holds
+  // still; a move for anything else (the composer, a card docking) carries it along. Where no glide
+  // runs (a chat shorter than the screen), followTail eases it from where it was instead.
+  const tail = useRef<number | null>(null);
+  const tailAnim = useRef<{ readonly animation: Animation; readonly from: number } | null>(null);
+  const tailFrame = useRef<number | null>(null);
+  /** The working line's own ease so far (px), and its row. */
+  const tailNow = (): { readonly node: HTMLElement | null; readonly current: number } => {
+    const node = content.current?.querySelector<HTMLElement>('[data-row-key="pending"]') ?? null;
+    const running = tailAnim.current;
+    if (node === null || running === null || running.animation.playState !== "running") return { node, current: 0 };
+    const transform = running.animation.pending ? null : getComputedStyle(node).transform;
+    return { node, current: transform === null ? running.from : transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42 };
+  };
+  const easeTail = (node: HTMLElement, from: number, motion: ReturnType<typeof readRowMotion>) => {
+    tailAnim.current?.animation.cancel();
+    tailAnim.current = null;
+    if (Math.abs(from) < 0.5 || Math.abs(from) > (scroller.current?.clientHeight ?? 0)) return;
+    tailAnim.current = { animation: node.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut }), from };
+  };
+  /** `pinned`: the growth was above the working line, and this is how far the content was still drawn from its place (the glide carried over). */
+  const glideFrom = useCallback((offset: number, pinned: number | null = null) => {
     const root = content.current;
     const element = scroller.current;
     if (!root || !element || typeof root.animate !== "function") return;
@@ -660,10 +708,42 @@ export function Feed(props: {
     const motion = readRowMotion(root);
     if (motion.reduced) return;
     glideAnim.current = { animation: root.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut }), from };
+    // Created in the same call, so both start on the same frame and cancel out exactly: the line is
+    // drawn where it was (its ease so far, plus the content's) less the content's new start.
+    const { node, current } = tailNow();
+    // A move for anything else carries it, its own ease restarted alongside so the two stay in step.
+    if (node !== null && tail.current !== null && (pinned !== null || tailAnim.current !== null)) {
+      easeTail(node, pinned === null ? current : current + pinned - from, motion);
+      tailFrame.current = document.timeline.currentTime as number | null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  /** Where the working line sits in the content now (box to box, its own ease left out); eases it there where no glide did. */
+  const followTail = useCallback(() => {
+    const root = content.current;
+    const { node, current } = tailNow();
+    if (root === null || node === null) {
+      tail.current = null;
+      return;
+    }
+    const offset = node.getBoundingClientRect().top - root.getBoundingClientRect().top - current;
+    const before = tail.current;
+    tail.current = offset;
+    // A glide this frame already placed it, or one will: an anchored chat that scrolls follows its
+    // growth with a glide (the observer, after this commit), and that glide pins the line.
+    if (tailFrame.current !== null && tailFrame.current === document.timeline.currentTime) return;
+    const element = scroller.current;
+    const scrolls = element !== null && element.scrollHeight > element.clientHeight + 1 && hold.current === null;
+    const shift = before === null ? 0 : offset - before;
+    if (Math.abs(shift) < 0.5 || scrolls || !atBottom.current || !settled() || typeof node.animate !== "function") return;
+    const motion = readRowMotion(root);
+    if (!motion.reduced) easeTail(node, current - shift, motion);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   // From the first live commit, OPEN_SETTLE_MS before anything glides: opening a chat stays still.
   const liveSince = useRef<number | null>(null);
   const settled = () => liveSince.current !== null && performance.now() - liveSince.current >= OPEN_SETTLE_MS;
+
   const release = useCallback(() => {
     const element = scroller.current;
     const root = content.current;
@@ -682,20 +762,21 @@ export function Feed(props: {
     () => () => {
       if (hold.current !== null) window.clearTimeout(hold.current.timer);
       glideAnim.current?.animation.cancel();
+      tailAnim.current?.animation.cancel();
     },
     [],
   );
 
   // Glide only when the latest is close (≤ 1.5 screens); from far up, jump there at once. While a
   // send's glide runs, rows that grow under it retarget it instead of cutting it short.
-  // `glide`: an anchored move made for you (P1 above); never during a send's glide or a held footprint.
-  const scrollToBottom = useCallback((smooth: boolean, glide = false) => {
+  // `glide`: an anchored move made for you (P1 above); never during a send's glide.
+  const scrollToBottom = useCallback((smooth: boolean, glide = false, pin = false) => {
     const element = scroller.current;
     if (!element) return;
     const sending = following.current > performance.now();
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
     const smoothly = (smooth || sending) && !prefersReducedMotion() && distance <= element.clientHeight * 1.5;
-    if (smoothly || !glide || sending || hold.current !== null) {
+    if (smoothly || !glide || sending) {
       element.scrollTo({ top: element.scrollHeight, behavior: smoothly ? "smooth" : "auto" });
       return;
     }
@@ -703,8 +784,10 @@ export function Feed(props: {
     const before = measured.current?.top ?? element.scrollTop;
     const carried = takeGlide();
     element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
-    glideFrom(carried + element.scrollTop - before);
-  }, [takeGlide, glideFrom]);
+    glideFrom(carried + element.scrollTop - before, pin ? carried : null);
+    // A second move in this commit (the composer's, below) starts from here, its glide carried.
+    remember();
+  }, [takeGlide, glideFrom, remember]);
 
   // The pill never covers a card's buttons (design review r1, 390 wide): while a control of the
   // feed is under it, it steps aside (fades, takes no taps) until the next scroll moves it clear.
@@ -774,13 +857,25 @@ export function Feed(props: {
     if (element !== null && before !== null && atBottom.current) {
       const gone = departures(previous, next);
       const working = next.keys.has("pending");
+      // The run ended: its working line goes a moment after the reply's last rows came (T3 says the
+      // turn is over in a later message), and the chat would glide up for the reply, then back down
+      // for the line. Its room stays instead, until the next rows fill it (the next send).
+      const ended = previous.keys.has("pending") && !working && !gone.card;
       if (gone.any && !gone.disclosure) {
         root.style.minHeight = `max(100%, ${before.height}px)`;
         element.scrollTop = before.top;
         if (gone.card) {
           if (hold.current !== null) window.clearTimeout(hold.current.timer);
           hold.current = { timer: window.setTimeout(release, working ? WORKING_HOLD_MS : HOLD_MS), height: before.height, working };
+        } else if (ended) {
+          if (hold.current !== null) window.clearTimeout(hold.current.timer);
+          hold.current = { timer: 0, height: before.height, working: false, endedAt: lastKey };
         } else if (hold.current === null || (hold.current.working && !working)) release();
+      }
+      // The run is going again under a held room (the answer to a card went in): it waits for the reply.
+      if (working && hold.current !== null && !hold.current.working && hold.current.endedAt === undefined) {
+        window.clearTimeout(hold.current.timer);
+        hold.current = { timer: window.setTimeout(release, WORKING_HOLD_MS), height: hold.current.height, working: true };
       }
     }
     const entering = enteringRows(rows, previous, atBottom.current);
@@ -825,41 +920,103 @@ export function Feed(props: {
   // the top change the count, not the last key, and never badge.)
   const seenLastKey = useRef(lastKey);
   useLayoutEffect(() => {
-    if (atBottom.current) scrollToBottom(false, settled());
+    // New rows take the room a finished run left; what they don't fill stays held for the reply
+    // (a send never glides the chat down first), until the rows fill it or WORKING_HOLD_MS.
+    const room = hold.current;
+    if (room?.endedAt !== undefined && room.endedAt !== lastKey) {
+      window.clearTimeout(room.timer);
+      if (content.current === null || naturalHeight(content.current) >= room.height - 0.5) release();
+      else hold.current = { timer: window.setTimeout(release, WORKING_HOLD_MS), height: room.height, working: true };
+    }
+    if (atBottom.current) scrollToBottom(false, settled(), true);
     else if (seenLastKey.current !== null && lastKey !== seenLastKey.current) setUnseen(true);
     seenLastKey.current = lastKey;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastKey, rows.length, scrollToBottom]);
 
-  // The floating composer grew or shrank (a card docking or leaving, the queue tray, multi-line
-  // text): stay anchored. A new line you type moves the view at once; a card docking while you type glides.
+  // The floating composer grew or shrank (a card docking or leaving, the queue tray, a note):
+  // stay anchored, whatever else runs (a held room, a send's glide). Taller: the composer takes
+  // the room held under the last row first (the working line's, the last card's), and the chat
+  // glides up by the rest, only as far as it overflows (a short chat stays in view). Shorter
+  // because a card left (DOCK_LEFT_EVENT): its room is held like a card's in the feed, so the reply
+  // lands in it and nothing moves down and back up; shorter otherwise (a card folded): the chat
+  // glides down with it. The composer's own lines never move the view (you typing, pasting,
+  // deleting: ComposerHandle.fieldGrowth): it floats over the space under the last row.
   const shownInset = useRef(props.bottomInset);
+  const shownGrowth = useRef(props.fieldGrowth ?? 0);
+  const cardLeftAt = useRef(Number.NEGATIVE_INFINITY);
+  useEffect(() => {
+    const onLeft = () => {
+      cardLeftAt.current = performance.now();
+    };
+    window.addEventListener(DOCK_LEFT_EVENT, onLeft);
+    return () => window.removeEventListener(DOCK_LEFT_EVENT, onLeft);
+  }, []);
   useLayoutEffect(() => {
     const change = props.bottomInset - shownInset.current;
+    const own = (props.fieldGrowth ?? 0) - shownGrowth.current;
     shownInset.current = props.bottomInset;
-    if (!atBottom.current) return;
-    const typing = document.activeElement?.closest("[data-testid=composer]") != null && Math.abs(change) < TYPING_INSET_PX;
-    scrollToBottom(false, settled() && !typing);
+    shownGrowth.current = props.fieldGrowth ?? 0;
+    const element = scroller.current;
+    const root = content.current;
+    if (change === 0 || element === null || root === null || !atBottom.current) return;
+    if (Math.abs(change - own) <= 1) return;
+    if (!settled()) {
+      element.scrollTo({ top: element.scrollHeight });
+      return;
+    }
+    const before = measured.current?.top ?? element.scrollTop;
+    const carried = takeGlide();
+    const natural = naturalHeight(root);
+    const room = hold.current;
+    if (change < 0 && performance.now() - cardLeftAt.current < DOCK_LEFT_MS) {
+      if (room !== null) window.clearTimeout(room.timer);
+      const working = known.current?.keys.has("pending") === true;
+      const height = Math.max(natural, room?.height ?? 0) - change;
+      hold.current = { timer: window.setTimeout(release, working ? WORKING_HOLD_MS : HOLD_MS), height, working };
+      root.style.minHeight = `max(100%, ${height}px)`;
+    } else if (change > 0 && room !== null) {
+      const left = room.height - change;
+      if (left > natural + 0.5) {
+        hold.current = { ...room, height: left };
+        root.style.minHeight = `max(100%, ${left}px)`;
+      } else {
+        window.clearTimeout(room.timer);
+        hold.current = null;
+        root.style.minHeight = "";
+      }
+    }
+    element.scrollTo({ top: element.scrollHeight });
+    glideFrom(carried + element.scrollTop - before);
+    remember();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.bottomInset, scrollToBottom]);
+  }, [props.bottomInset, props.fieldGrowth, takeGlide, glideFrom, remember, release]);
 
   // Streaming growth (same rows, taller content). A held footprint the rows have grown past is
-  // let go (nothing clamps then).
+  // let go (nothing clamps then). The view itself getting shorter (a phone keyboard, a rotation)
+  // keeps the latest in sight in the same frame, without a glide: border-box, so the composer's
+  // padding is left to the effect above. Only growth of the rows pins the working line.
   useEffect(() => {
     const element = content.current;
     if (!element) return;
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver((entries) => {
+      const viewResized = entries.some((entry) => entry.target === scroller.current);
       if (hold.current !== null && naturalHeight(element) >= hold.current.height - 0.5) release();
-      if (atBottom.current) scrollToBottom(false, settled());
+      if (atBottom.current) scrollToBottom(false, settled() && !viewResized, !viewResized);
+      followTail();
       remember();
     });
     observer.observe(element);
+    if (scroller.current) observer.observe(scroller.current, { box: "border-box" });
     return () => observer.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scrollToBottom, release, remember]);
+  }, [scrollToBottom, release, remember, followTail]);
 
   // Where the content ended after this commit, for the next one's tail-shrink check.
-  useLayoutEffect(() => remember());
+  useLayoutEffect(() => {
+    followTail();
+    remember();
+  });
 
   // Older pages for the find bar: like the sentinel's, the reader's place is kept.
   useImperativeHandle(
@@ -905,25 +1062,34 @@ export function Feed(props: {
     return () => observer.disconnect();
   }, [hasMore, controller, firstKey]);
 
+  // One message in the tab order, the arrow keys between them (messageRoving).
+  useLayoutEffect(() => {
+    if (scroller.current) seatRovingRow(scroller.current);
+  }, [rows]);
+
   return (
     <ChatFilesProvider rows={rows} slug={props.filesSlug ?? null}>
     <MessageActionsProvider value={props.messageActions ?? null}>
-    <div className="relative min-h-0 flex-1">
+    <div className="relative min-h-0 flex-1" onKeyDown={(event) => scroller.current !== null && roveMessages(event.nativeEvent, scroller.current)}>
       <div
         aria-busy={historyLoading || undefined}
         aria-label="Conversation"
         // Under T3's header row on desktop (shell design §3); the phone header floats, with its solid canvas.
-        className="h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
+        className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
         data-testid="chat-feed"
         onScroll={onScroll}
         ref={scroller}
         role="log"
-        style={{ paddingBottom: props.bottomInset }}
+        // The composer sits above the home indicator (theme.css --safe-bottom; 0 off phones).
+        style={{ paddingBottom: `calc(${props.bottomInset}px + var(--safe-bottom, 0px))` }}
         tabIndex={-1}
       >
-        <div className="mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col" ref={content}>
+        {/* Its own layer for good: the anchored glide (transform) no longer repaints the whole feed as it starts and ends (frame-budget: paint -42% while streaming). */}
+        <div className="mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col will-change-transform" ref={content}>
           {/* Room for the reach banner on phones (ReachBanner's --reach-banner-h): inside the rows, so the bottom stays anchored when it comes and goes. */}
           <div aria-hidden="true" className="hidden shrink-0 max-md:block max-md:h-[var(--reach-banner-h,0px)]" />
+          {/* Room for the find bar while it is open (FindBar): it covers no message at the top. */}
+          <div aria-hidden="true" className="hidden h-12 shrink-0 in-data-[finding]:block max-md:h-16" />
           <div ref={sentinel} />
           {hasMore || historyLoading || chat?.history.error ? (
             <div className="mb-4 flex justify-center text-xs text-faint">
@@ -947,14 +1113,16 @@ export function Feed(props: {
         </div>
       </div>
       {showJump ? (
-        // The wrapper rises in, the button presses (one motion primitive per element). Centred
-        // with auto margins, which also holds in RTL.
+        // The wrapper rises in, the inner one fades aside, the button presses (one motion
+        // primitive per element: a transition-opacity beside enter-rise-lg replaced its rise,
+        // MOTION-REVIEW F16). Centred with auto margins, which also holds in RTL.
         <div
-          className={cn("absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg transition-opacity duration-150 ease-out", jumpAside && "pointer-events-none opacity-0")}
+          className="absolute inset-x-0 z-10 mx-auto w-fit enter-rise-lg"
           data-aside={jumpAside || undefined}
           ref={jumpPill}
-          style={{ bottom: props.bottomInset + 12 }}
+          style={{ bottom: `calc(${props.bottomInset + 12}px + var(--safe-bottom, 0px))` }}
         >
+          <div className={cn("transition-opacity duration-(--duration-color) ease-(--ease-out)", jumpAside && "pointer-events-none opacity-0")}>
           <button
             className="press inline-flex h-8 items-center gap-1.5 rounded-full bg-surface ps-2.5 pe-3 text-[12.5px] font-medium text-foreground shadow-float max-md:h-11 max-md:text-sm"
             data-testid="jump-to-latest"
@@ -968,6 +1136,7 @@ export function Feed(props: {
             <ArrowDownIcon aria-hidden="true" className="size-3.5" />
             {unseen ? "New messages" : "Jump to latest"}
           </button>
+          </div>
         </div>
       ) : null}
     </div>

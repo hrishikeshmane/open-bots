@@ -14,11 +14,12 @@ import {
 } from "@open-bots/bot-ui/components/command";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { parsePaletteQuery } from "@open-bots/bot-kit/search";
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
 import { registry } from "../../features";
 import { commandForKey, listedCommands, paletteGroups, type PaletteGroup, type PaletteItem } from "./paletteFilter";
 import type { PaletteSource, Command as RegistryCommand } from "../registry/types";
+import { composerField } from "./composerFocus";
 import { useShell } from "./ShellContext";
 import { formatChord } from "./shortcuts";
 
@@ -79,10 +80,26 @@ export function CommandPalette() {
 
   // Enter on the highlighted item is handled by the Autocomplete (it clicks
   // the item), so commands only ever run from CommandItem's onClick.
-  const execute = (command: RegistryCommand) => {
-    shell.setPaletteOpen(false);
-    setQuery("");
-    void command.run(shell.commandContext);
+  const { setPaletteOpen, commandContext } = shell;
+  const execute = useCallback(
+    (command: RegistryCommand) => {
+      setPaletteOpen(false);
+      setQuery("");
+      void command.run(commandContext);
+    },
+    [setPaletteOpen, commandContext],
+  );
+  // What had the focus as it opened (the message box under ⌘K): closed, the focus goes back there,
+  // else to the open chat's message box, as every other overlay does. Never the page body.
+  const opener = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!shell.paletteOpen) return;
+    const active = document.activeElement;
+    opener.current = active instanceof HTMLElement && active !== document.body && active.closest("[data-testid=command-palette]") === null ? active : null;
+  }, [shell.paletteOpen]);
+  const focusAfter = () => {
+    const before = opener.current;
+    return (before?.isConnected && before.closest("[inert]") === null ? before : composerField()) ?? true;
   };
 
   return (
@@ -95,7 +112,7 @@ export function CommandPalette() {
     >
       {/* Taller than the T3 default (max-h-105) so the empty palette shows its Bots, actions and settings.
           Opened all day: no motion at all (theme.css, OPPORTUNITIES.md K1). */}
-      <CommandDialogPopup aria-label="Command palette" className="max-h-[min(38rem,85dvh)] max-w-[640px] rounded-[22px] bg-surface" data-testid="command-palette">
+      <CommandDialogPopup aria-label="Command palette" className="max-h-[min(38rem,85dvh)] max-w-[640px] rounded-palette bg-surface" data-testid="command-palette" finalFocus={focusAfter}>
         <PaletteBody execute={execute} query={query} setQuery={setQuery} />
       </CommandDialogPopup>
     </CommandDialog>
@@ -139,49 +156,16 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
       <CommandPanel className="max-h-[min(32rem,74dvh)]">
         {groups.length === 0 ? (
           <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="palette-empty">
-            {statuses[0] ?? (parsed.messagesOnly ? "No matching messages." : "No matching commands.")}
+            {statuses[0] ?? (parsed.messagesOnly ? `No messages match “${parsed.text.trim()}”.` : `No results for “${parsed.text.trim()}”.`)}
           </div>
         ) : (
-          <CommandList>
+          // Grok's palette list: rows 10px in from the edges, 2px apart (a 58px pitch).
+          <CommandList className="not-empty:p-2.5">
             {groups.map((group) => (
               <CommandGroup items={group.items as Array<PaletteItem>} key={group.value}>
                 <CommandGroupLabel>{group.value}</CommandGroupLabel>
                 <CommandCollection>
-                  {(item: PaletteItem) => (
-                    <CommandItem
-                      className="min-h-14 gap-3 rounded-[14px] px-3"
-                      key={item.value}
-                      onClick={() => execute(item.command)}
-                      onMouseDown={(event) => event.preventDefault()}
-                      value={item}
-                    >
-                      {item.command.icon ? (
-                        // A source's entry (namespaced "<source>:<id>": a Bot's face) as it is; a command's glyph in a round control (Grok).
-                        <span
-                          className={cn(
-                            "flex size-7 shrink-0 items-center justify-center",
-                            item.command.id.includes(":") ? null : "rounded-full bg-control text-muted-foreground [&_svg]:size-4",
-                          )}
-                        >
-                          {item.command.icon}
-                        </span>
-                      ) : null}
-                      {item.command.description ? (
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[15px] text-foreground">{item.command.title}</span>
-                          <span className="mt-0.5 block truncate text-[14px] leading-snug text-muted-foreground">{item.command.description}</span>
-                        </span>
-                      ) : (
-                        <span className="min-w-0 flex-1 truncate text-[15px] text-foreground">{item.command.title}</span>
-                      )}
-                      {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
-                      {item.command.shortcut ? (
-                        <CommandShortcut className="inline-flex h-6 items-center rounded-[6px] bg-control px-1.5 text-[12.5px] tracking-normal text-muted-foreground">
-                          {formatChord(item.command.shortcut)}
-                        </CommandShortcut>
-                      ) : null}
-                    </CommandItem>
-                  )}
+                  {(item: PaletteItem) => <PaletteRow execute={execute} item={item} key={item.value} />}
                 </CommandCollection>
               </CommandGroup>
             ))}
@@ -200,3 +184,53 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
     </div>
   );
 }
+
+/**
+ * One palette row. Typing re-filters every keystroke; a row whose command is the same draws once
+ * (its Base UI item tracks its own highlight).
+ */
+const PaletteRow = memo(
+  function PaletteRow(props: { readonly item: PaletteItem; readonly execute: (command: RegistryCommand) => void }) {
+    const { item, execute } = props;
+    return (
+      <CommandItem
+        // Every row 56px, one line or two (Grok); sm: too, over the item's own sm:min-h-7. A face's
+        // badge ring is cut from the row's own fill (RosterAvatar's --row-surface).
+        className="min-h-14 gap-3 rounded-2xl px-3 not-first:mt-0.5 [--row-surface:var(--surface)] data-highlighted:[--row-surface:color-mix(in_oklab,var(--foreground)_9%,var(--surface))] sm:min-h-14"
+        onClick={() => execute(item.command)}
+        onMouseDown={(event) => event.preventDefault()}
+        value={item}
+      >
+        {item.command.icon ? (
+          // A source's entry (namespaced "<source>:<id>": a Bot's face) as it is; a command's glyph in a round control (Grok).
+          <span className={cn("flex size-7 shrink-0 items-center justify-center", item.command.id.includes(":") ? null : "rounded-full bg-control text-muted-foreground [&_svg]:size-4")}>
+            {item.command.icon}
+          </span>
+        ) : null}
+        {item.command.description ? (
+          // Grok's two lines, as in the sidebar: the name 14/20, the line under it 13/18.
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] leading-5 text-foreground" dir="auto">
+              {item.command.title}
+            </span>
+            <span className="block truncate text-[13px] leading-[18px] text-muted-foreground" dir="auto">
+              {item.command.description}
+            </span>
+          </span>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-[14px] leading-5 text-foreground" dir="auto">
+            {item.command.title}
+          </span>
+        )}
+        {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
+        {item.command.shortcut ? (
+          // Grok's keycap: 18px, 11px text, a step lighter than the row it sits on.
+          <CommandShortcut className="inline-flex h-[18px] min-w-7 items-center justify-center rounded-[5px] bg-control px-[5px] text-[11px] tracking-normal text-muted-foreground tabular-nums dark:in-data-highlighted:bg-foreground/[0.05]">
+            {formatChord(item.command.shortcut)}
+          </CommandShortcut>
+        ) : null}
+      </CommandItem>
+    );
+  },
+  (a, b) => a.item.value === b.item.value && a.item.command === b.item.command && a.execute === b.execute,
+);

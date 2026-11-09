@@ -1,5 +1,9 @@
 /**
- * `/bots/new`: a tap on a template previews what it makes, Create there makes it (v0.7 §0); Customize opens the form.
+ * New Bot: a route modal over the page that opened it, like Settings (app/shell/appModal; opened
+ * cold it is over Home). Esc, the X and the backdrop close it there. A tap on a template previews
+ * what it makes, Create there makes it (v0.7 §0); Customize opens the form. The frame is the
+ * `/bots/new` layout route, so it stays mounted (no second open animation) while the step under it
+ * changes:
  *
  *   /bots/new              the gallery: a search and category chips over the template rows (a tile
  *                          previews; 1–9 move to a row while the gallery has focus, / searches; New room
@@ -24,23 +28,27 @@ import {
   type BotDraft,
   type BotTemplate,
 } from "@open-bots/bot-kit/bots";
+import { LOCAL_ONLY_MESSAGE } from "@open-bots/bot-kit/control";
+import { AppRouteModal, AppRouteModalClose } from "@open-bots/bot-ui/components/AppRouteModal";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { SettingsSection } from "@open-bots/bot-ui/components/settingsLayout";
-import { WorkspacePageContainer } from "@open-bots/bot-ui/components/WorkspacePageContainer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
+import { CLOSE_BUTTON_CLASS } from "@open-bots/bot-ui/components/dialog";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID } from "@open-bots/t3-adapter";
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, Outlet, useNavigate, useParams, useRouter } from "@tanstack/react-router";
 import { MIN_ROOM_BOTS } from "@open-bots/bot-kit/rooms";
 import { ArrowLeftIcon, ChevronRightIcon, FileUpIcon, PlusIcon, SparklesIcon, UsersIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { PageHeader } from "../../app/shell/PageHeader";
+import { closeAppModal, modalMayClose } from "../../app/shell/appModal";
 import { SearchField } from "../../app/shell/SearchField";
+import { useShell } from "../../app/shell/ShellContext";
 import { CREATED_WITH } from "../../app/version";
-import { launcherControlClient } from "../../connection/control";
+import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { usePrefs } from "../../lib/prefs";
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { BotForm, FormRow, FormSection } from "./BotForm";
@@ -52,35 +60,92 @@ import { sameModel, useBotProviderChoices } from "./providers";
 import { templateStartsLine } from "./templateCopy";
 import { errorSentence } from "../../lib/errorSentence";
 
-export function NewBotPage() {
-  const { template: start } = useParams({ strict: false }) as { template?: string };
+/** The step's quiet crumb after "New Bot": none over the gallery. */
+function stepCrumb(start: string | undefined): string | undefined {
+  if (start === "describe") return "Describe it";
+  if (start === "blank") return "Blank";
   const template = findTemplate(start);
+  return template ? `From the ${template.name} template` : undefined;
+}
+
+/**
+ * `/bots/new`'s frame: Settings' modal (features/settings/SettingsNav `SettingsModalFrame`: the
+ * canvas surface, 22px corners, 665px tall, the 19px title and the round close; a phone's full screen
+ * with a 64px header) in one column 704px wide, so its content is Settings' own 640px measure. A
+ * phone's token can't make Bots: the line says so inside the frame (features/connection/LocalOnly).
+ */
+export function NewBotModal() {
+  const router = useRouter();
+  const phone = useShell().mode === "phone";
+  const phoneCredential = useIsPhoneCredential();
   const directory = useBotDirectory();
-  const describing = start === "describe";
-  const showForm = template !== undefined || start === "blank";
+  const { template: start } = useParams({ strict: false }) as { template?: string };
+  const crumb = stepCrumb(start);
+  const importButton = phoneCredential ? null : (
+    <Button
+      className={cn("text-muted-foreground hover:text-foreground", phone ? PHONE_TAP : "h-9 self-start rounded-full px-3 sm:h-9")}
+      data-testid="new-bot-import"
+      render={<Link to="/bots/import" />}
+      size="sm"
+      variant="ghost"
+    >
+      <FileUpIcon /> Import
+    </Button>
+  );
   return (
-    <>
-      <PageHeader
-        actions={
-          <Button className={PHONE_TAP} render={<Link to="/bots/import" />} size="sm" variant="ghost">
-            <FileUpIcon /> Import
-          </Button>
-        }
-        noDetailsToggle
-        subtitle={showForm ? (template ? `From the ${template.name} template` : "Blank") : describing ? "Describe it" : undefined}
-        title="New Bot"
-      />
-      {/* T3's page container (WorkspacePageContainer), scrolling under the header. */}
-      <div className="topbar-scroll-fade min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <WorkspacePageContainer>
-          <DirectoryGate directory={directory}>
-            {describing ? <DescribeBot /> : showForm ? <NewBotForm key={template?.id ?? "blank"} template={template} /> : <TemplateGallery />}
-          </DirectoryGate>
-        </WorkspacePageContainer>
+    <AppRouteModal
+      className="bg-canvas md:h-[min(665px,88vh)] md:max-h-none md:w-[min(704px,92vw)] md:max-w-none md:rounded-[14px] md:border-border-soft"
+      label="New Bot"
+      onBeforeClose={modalMayClose}
+      onClose={() => closeAppModal(router)}
+    >
+      {phone ? (
+        <header className="flex h-16 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
+          <h1 className="min-w-0 flex-1 truncate text-[17px] font-medium text-strong">New Bot</h1>
+          {importButton}
+          <AppRouteModalClose className="size-11! rounded-full bg-surface" />
+        </header>
+      ) : (
+        <header className="flex shrink-0 items-center gap-1.5 ps-8 pe-3 pt-3" data-slot="page-header">
+          <h1 className="min-w-0 flex-1 truncate pt-4 pb-1 text-[19px] font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
+            New Bot
+            {crumb ? (
+              <span className="ms-2.5 text-[15px] font-normal tracking-normal text-muted-foreground" data-testid="new-bot-crumb">
+                {crumb}
+              </span>
+            ) : null}
+          </h1>
+          {importButton}
+          <AppRouteModalClose className={cn("self-start", CLOSE_BUTTON_CLASS)} />
+        </header>
+      )}
+      {/* Settings' scroller: its labels, cards and pills (settings.css), so New Bot reads as the same app. */}
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-settings-scroll="">
+        <div className="min-w-0 px-8 pt-5 pb-10 max-md:px-4 max-md:pt-1" data-testid="new-bot">
+          {phoneCredential ? (
+            <EmptyState data-testid="local-only-page" line={`${LOCAL_ONLY_MESSAGE} A phone can chat with your Bots and answer them, not change what they can do.`} />
+          ) : (
+            <DirectoryGate directory={directory}>
+              <Outlet />
+            </DirectoryGate>
+          )}
+        </div>
       </div>
-    </>
+    </AppRouteModal>
   );
 }
+
+/** The step under the frame: the gallery, Describe, or the form (a template's or blank). */
+export function NewBotStep() {
+  const { template: start } = useParams({ strict: false }) as { template?: string };
+  const template = findTemplate(start);
+  if (start === "describe") return <DescribeBot />;
+  if (template !== undefined || start === "blank") return <NewBotForm key={template?.id ?? "blank"} template={template} />;
+  return <TemplateGallery />;
+}
+
+/** A category chip, as Connect apps draws them (Grok's pills: grey, the chosen one white). */
+const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-[14px] font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground md:h-7 md:min-w-0 md:px-3 md:text-[13.5px]";
 
 /** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
 function TemplateGallery() {
@@ -96,7 +161,8 @@ function TemplateGallery() {
       if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
+      // A dialog over New Bot (a template's preview, the palette) has the key; New Bot itself is one.
+      if (document.querySelector("[role=dialog]:not([data-app-modal]),[role=alertdialog]") !== null) return;
       event.preventDefault();
       search.current?.focus();
     };
@@ -111,9 +177,10 @@ function TemplateGallery() {
         <div className="grid min-w-0 gap-3">
           {/* Connect apps' search (T3's InputGroup) and the routine dialog's chips (T3's ToggleGroup). */}
           <SearchField label="Search templates" onValueChange={setQuery} ref={search} testId="template-search" value={query} />
+          {/* Connect apps' pills: one row that scrolls sideways on a phone, never a second line. */}
           <ToggleGroup
             aria-label="Category"
-            className="flex-wrap"
+            className="-mx-1 min-w-0 max-w-[calc(100%+0.5rem)] flex-nowrap gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]"
             data-testid="template-categories"
             onValueChange={(value) => {
               const next = value[0];
@@ -123,28 +190,22 @@ function TemplateGallery() {
             variant="default"
           >
             {(["all", ...catalogCategories()] as const).map((chip) => (
-              <Toggle className="h-7 rounded-full px-3 text-xs max-md:h-9 max-md:px-3.5" data-testid={`template-category-${chip}`} key={chip} value={chip}>
+              <Toggle className={CHIP} data-testid={`template-category-${chip}`} key={chip} value={chip}>
                 {chip === "all" ? "All" : chip}
               </Toggle>
             ))}
           </ToggleGroup>
           <TemplateTiles autoFocus keys templates={shown} />
-          {shown.length === 0 ? (
-            <p className="px-3 text-sm text-muted-foreground sm:px-4" data-testid="template-none">
-              No template matches.{" "}
-              <Link className="font-medium text-foreground underline underline-offset-2" data-testid="template-none-describe" to="/bots/new/describe">
-                Describe the Bot you want
-              </Link>
-            </p>
-          ) : null}
+          {/* "Describe the Bot you want" is the row just below: no second link to it here. */}
+          {shown.length === 0 ? <EmptyState data-testid="template-none" line={query.trim() ? `No templates match “${query.trim()}”.` : "No templates here yet."} variant="inline" /> : null}
         </div>
       </SettingsSection>
       <SettingsSection title="Or start your own">
-        <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" to="/bots/new/blank" />
+        <OwnRow description="Name, instructions and model. Nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" to="/bots/new/blank" />
         {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
             something, and only once there are Bots enough for one. Nothing on the resting screens. */}
         {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to six of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New group chat" to="/rooms/new" /> : null}
-        <OwnRow description="Say what it should do; you check the draft before it's created." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" to="/bots/new/describe" />
+        <OwnRow description="Say what it should do. You check the draft before it's made." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" to="/bots/new/describe" />
       </SettingsSection>
     </div>
   );
@@ -154,12 +215,12 @@ function TemplateGallery() {
 function OwnRow(props: { readonly title: string; readonly description: string; readonly icon: ReactNode; readonly testId: string; readonly to: string; readonly titleHint?: string }) {
   return (
     <Link
-      className="flex min-w-0 items-center gap-3 px-3 py-3 text-left outline-none transition-colors first:rounded-t-xl last:rounded-b-xl hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-4"
+      className="flex min-w-0 items-center gap-3 px-3 py-3 text-left outline-none transition-colors duration-(--duration-press) first:rounded-t-xl last:rounded-b-xl hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring active:bg-accent/60 sm:px-4"
       data-testid={props.testId}
       title={props.titleHint}
       to={props.to}
     >
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-control text-muted-foreground [&_svg]:size-4">{props.icon}</span>
+      <span className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-control text-muted-foreground [&_svg]:size-4">{props.icon}</span>
       <span className="min-w-0 flex-1 space-y-1">
         <span className="block text-sm font-medium text-foreground">{props.title}</span>
         <span className="block text-xs leading-normal text-muted-foreground/80">{props.description}</span>
@@ -239,7 +300,9 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
   };
 
   return (
+    // Fades in under the closing preview (or over the gallery it replaces), so Customize is no hard cut.
     <form
+      className="enter-fade"
       data-testid="new-bot-form"
       onKeyDown={(event) => {
         if (isSubmitChord(event)) {
@@ -288,7 +351,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
         </p>
       ) : null}
       <ActionBar
-        className="-mx-5 px-5 sm:-mx-6 sm:px-6"
+        className="-mx-8 px-8 max-md:-mx-4 max-md:px-4"
         error={error}
         start={
           <Button className={PHONE_TAP} render={<Link to="/bots/new" />} size="sm" variant="ghost">

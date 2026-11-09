@@ -144,7 +144,7 @@
       "local": "src/components/AppRouteModal.tsx",
       "mode": "adapted",
       "commit": "29f33af7d7e81ced8d0c3098ea0fe0ff1895d6a7",
-      "note": "post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px)"
+      "note": "post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px), closing gives the focus back to what had it when it opened (not a menu's item)"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
@@ -155,14 +155,16 @@
     {
       "upstream": "components/ui/badge.tsx",
       "local": "src/components/badge.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream; the caller's className is cn's last argument instead of folded into badgeVariants, so a caller's size wins at every width (lib/utils.ts cn)"
     },
     {
       "upstream": "components/ui/button.tsx",
       "local": "src/components/button.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css \"Primitives\""
     },
     {
       "upstream": "components/ui/checkbox.tsx",
@@ -191,8 +193,9 @@
     {
       "upstream": "components/ui/command.tsx",
       "local": "src/components/command.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream; CommandGroupLabel sits 12px over its first row in regular weight (Grok's palette, GROK-PARITY §9), as cn's first argument so a caller's className still wins"
     },
     {
       "upstream": "components/ui/dialog-styles.ts",
@@ -203,8 +206,9 @@
     {
       "upstream": "components/ui/dialog.tsx",
       "local": "src/components/dialog.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream; the popup's close is OpenBots' one close button (CLOSE_BUTTON_CLASS, exported: 36px, round, bg-control) at end-3 top-3 instead of a ghost icon at end-2 top-2 (FLOW-WALK Polish 1)"
     },
     {
       "upstream": "components/DiffPanelShell.tsx",
@@ -396,8 +400,9 @@
     {
       "upstream": "components/ui/skeleton.tsx",
       "local": "src/components/skeleton.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream (variants, the stepped breath, data-slot); the breath pauses off screen and in a hidden tab through lib/visibleAnimation.ts, as T3's Spinner does (theme.css visible-animate-skeleton); no ref prop (the observer takes it)"
     },
     {
       "upstream": "components/ui/spinner.tsx",
@@ -452,8 +457,9 @@
     {
       "upstream": "components/ui/toggle.tsx",
       "local": "src/components/toggle.tsx",
-      "mode": "copy",
-      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+      "mode": "adapted",
+      "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
+      "note": "as upstream; the caller's className is cn's last argument instead of folded into toggleVariants, so a caller's size wins at every width (lib/utils.ts cn)"
     },
     {
       "upstream": "components/ui/tooltip.tsx",

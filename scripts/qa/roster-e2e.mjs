@@ -13,7 +13,7 @@
 //   node scripts/qa/roster-e2e.mjs [--t3-port 4881 --control-port 4882 --web-port 5281] [--keep]
 //
 // Synthetic key events reach the page even for chords a browser tab keeps (⌘1…9): this checks
-// our handling, not the browser's (see the shortcut sheet's note).
+// our handling, not the browser's (see the shortcut sheet's note). `Mod` is ⌘ on macOS, Ctrl elsewhere.
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -116,14 +116,16 @@ try {
     check("desktop sections in the user's order", `[...document.querySelectorAll("[data-testid=roster-section]")].map((s) => s.dataset.section).filter((s) => ["Daily", "Projects", "Personal"].includes(s))`, ["Daily", "Projects", "Personal"]),
     check("pinned first in Daily, in pin order", `mine(document.querySelectorAll('[data-section="Daily"] [data-testid=roster-row]')).map((r) => r.dataset.slug)`, [chief, slug("inbox-triage"), slug("expense-manager")]),
     check("rows keep their height while a status line loads", `(() => { const heights = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => Math.round(r.getBoundingClientRect().height)); return heights.every((h) => h === heights[0]) && heights[0] >= 52; })()`, true),
+    // Grok's one rhythm (its stylesheet: 54px rows 4px apart): no extra gap between sections or before the rooms.
+    check("one 58px pitch down the roster, across sections", `(() => { const tops = [...document.querySelectorAll("[data-testid=roster-row], [data-testid=room-row]")].map((r) => r.getBoundingClientRect().top); const pitches = tops.slice(1).map((top, at) => Math.round(top - tops[at])); return pitches.every((pitch) => pitch === 58) || pitches; })()`, true),
     check("needs you / working / idle states", `await until(() => row("${chief}").dataset.status === "needs-you" && row("${slug("talent-scout")}").dataset.status === "working" && row("${slug("meal-planner")}").dataset.status === "idle") && [row("${chief}").dataset.status, row("${slug("talent-scout")}").dataset.status, row("${slug("meal-planner")}").dataset.status]`, ["needs-you", "working", "idle"]),
-    // calm-ui §1.1: no status word, time or dot at rest; the state is a badge on the face (needs you,
-    // working), unread is the name in bold, and the word stays in the row's tooltip and accessible name.
+    // calm-ui §1.1: no status word or time at rest; the state is a badge on the face (needs you,
+    // working), unread Grok's dot at the row's end, and the word stays in the row's tooltip and accessible name.
     check(
-      "the state is the face's badge (needs you, working), unread in bold, no status word or dot at rest",
-      `["${chief}", "${slug("talent-scout")}", "${slug("apartment-hunter")}", "${slug("meal-planner")}"].map((s, at) => [row(s).querySelector("[data-badge]")?.dataset.badge ?? null, at < 2 ? "badged" : row(s).querySelector("[data-unread]") ? "unread" : null, row(s).querySelector("[data-testid=roster-status-word], [data-status-dot]") !== null])`,
+      "the state is the face's badge (needs you, working), unread Grok's dot at the row's end, no status word at rest",
+      `["${chief}", "${slug("talent-scout")}", "${slug("apartment-hunter")}", "${slug("meal-planner")}"].map((s, at) => [row(s).querySelector("[data-badge]")?.dataset.badge ?? null, at < 2 ? "badged" : row(s).querySelector("[data-unread]") ? "unread" : null, row(s).querySelector("[data-testid=roster-status-word], [data-status-dot]")?.dataset.statusDot ?? null])`,
       // A badged row may be unread too (its name bold); the unread one without a badge says so in bold only.
-      [["needs-you", "badged", false], ["working", "badged", false], [null, "unread", false], [null, null, false]],
+      [["needs-you", "badged", null], ["working", "badged", null], [null, "unread", "unread"], [null, null, null]],
     ),
     check(
       "the state in words: the badge's row says it in its tooltip and accessible name",
@@ -137,13 +139,13 @@ try {
     check("⌥↓ opens the next Bot", `await until(() => path() === "/bots/${slug("inbox-triage")}")`, true),
     press("ArrowUp", "Alt"),
     check("⌥↑ goes back", `await until(() => path() === "/bots/${chief}")`, true),
-    press("3", "Control"),
+    press("3", "Mod"),
     check("⌘3 opens the third pinned Bot", `await until(() => path() === "/bots/${slug("expense-manager")}")`, true),
     // In the composer the keys belong to the field: no navigation, the draft stays.
     { waitFor: "[data-testid=main-pane] textarea" },
     { type: ["[data-testid=main-pane] textarea", "a draft"] },
     press("ArrowDown", "Alt"),
-    press("1", "Control"),
+    press("1", "Mod"),
     sleep(600),
     check("⌥↓ and ⌘1 do nothing while typing in the composer", `path() === "/bots/${slug("expense-manager")}" && document.querySelector("[data-testid=main-pane] textarea").value === "a draft"`, true),
     { eval: `(() => { const box = document.querySelector("[data-testid=main-pane] textarea"); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set; set.call(box, ""); box.dispatchEvent(new Event("input", { bubbles: true })); return "cleared"; })()` },
@@ -151,9 +153,9 @@ try {
     press("g"),
     press("h"),
     check("G then H goes home", `await until(() => path() === "/")`, true),
-    press("?", "Shift"),
-    check("? opens the shortcut sheet", `!!(await until(() => document.querySelector("[data-testid=shortcut-sheet]")))`, true),
-    check("the sheet lists G then H and the pinned series", `(() => { const text = document.querySelector("[data-testid=shortcut-sheet]").textContent; return text.includes("then") && text.includes("Open pinned Bot") && text.includes("1–9"); })()`, true),
+    press("/", "Mod"),
+    check("⌘/ opens the shortcut sheet", `!!(await until(() => document.querySelector("[data-testid=shortcut-sheet]")))`, true),
+    check("the sheet lists G then H and the Go to Bot 1–9 series", `(() => { const text = document.querySelector("[data-testid=shortcut-sheet]").textContent; return text.includes("then") && text.includes("Go to Bot") && text.includes("1–9"); })()`, true),
     press("Escape"),
     sleep(400),
     { goto: `${web}/bots/${chief}` },
@@ -161,24 +163,26 @@ try {
     sleep(600),
     // The Bot panel is closed at rest (simplify-v04 change 1); ⌘\ opens it and closes it again.
     check("details pane closed at rest", `!document.querySelector("[data-testid=details-pane]")`, true),
-    press("\\", "Control"),
+    press("\\", "Mod"),
     check("⌘\\ opens the details pane", `!!(await until(() => document.querySelector("[data-testid=details-pane]")))`, true),
-    press("\\", "Control"),
+    press("\\", "Mod"),
     check("⌘\\ closes the details pane", `await until(() => !document.querySelector("[data-testid=details-pane]"))`, true),
-    press("b", "Control"),
+    press("b", "Mod"),
     // ⌘B folds the open roster to the rail (64px of avatars; shell design §4, G1) and opens it again.
     check("⌘B folds the roster to the rail", `await until(() => !!document.querySelector("[data-testid=sidebar] [data-testid=rail]") && !document.querySelector("[data-testid=sidebar] [data-testid=roster-row]"))`, true),
     press("ArrowDown", "Alt"),
     check("⌥↓ still works on the rail", `await until(() => path() === "/bots/${slug("inbox-triage")}")`, true),
-    press("b", "Control"),
+    press("b", "Mod"),
     check("⌘B opens it again", `await until(() => !document.querySelector("[data-testid=sidebar] [data-testid=rail]") && !!document.querySelector("[data-testid=sidebar] [data-testid=roster-row]"))`, true),
-    press("k", "Control"),
+    press("k", "Mod"),
     { waitFor: "[data-testid=command-palette]" },
     sleep(400),
+    // Grok's short list until you type: every Bot (the sidebar's order, ⌘1…9 on the first nine), then
+    // the actions (New Bot first; Stop all while something runs), then Settings.
     check(
-      "the empty palette shows at most 5 Bot jumps, then Stop all and New Bot without scrolling",
-      `(() => { const pop = document.querySelector("[data-testid=command-palette]"); const groups = [...pop.querySelectorAll("[role=group]")].map((g) => [g.firstElementChild?.textContent, g.querySelectorAll("[role=option]").length]); const jump = groups.find(([l]) => l === "Jump to"); const limit = pop.getBoundingClientRect().bottom - 40; const seen = (title) => { const option = [...pop.querySelectorAll("[role=option]")].find((o) => o.textContent.startsWith(title)); return !!option && option.getBoundingClientRect().bottom <= limit; }; return !!jump && jump[1] <= 5 && groups[0]?.[0] === "Jump to" && seen("Stop all running Bots") && seen("New Bot"); })()`,
-      true,
+      "the empty palette lists every Bot, then Actions (New Bot first, Stop all while Bots run), then Settings",
+      `(() => { const pop = document.querySelector("[data-testid=command-palette]"); const groups = [...pop.querySelectorAll("[role=group]")]; const label = (g) => g.firstElementChild?.textContent; const titles = (name) => [...(groups.find((g) => label(g) === name)?.querySelectorAll("[role=option]") ?? [])].map((o) => o.textContent); const names = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => r.querySelector("[data-testid=roster-name]")?.textContent); const bots = titles("Bots"); const actions = titles("Actions"); return [groups.map(label), bots.length === names.length && names.every((name) => bots.some((t) => t.startsWith(name))), actions[0]?.startsWith("New Bot") ?? false, actions.some((t) => t.startsWith("Stop all running Bots"))]; })()`,
+      [["Bots", "Actions", "Settings"], true, true, true],
     ),
     { type: ["[data-testid=command-palette] input", "talsc"] },
     sleep(400),
@@ -205,7 +209,7 @@ try {
     { goto: `${web}/bots/${slug("meal-planner")}` },
     { waitFor: "[data-testid=roster-row]" },
     sleep(600),
-    press("k", "Control"),
+    press("k", "Mod"),
     { waitFor: "[data-testid=command-palette]" },
     { type: ["[data-testid=command-palette] input", "new section"] },
     sleep(300),
@@ -214,14 +218,14 @@ try {
     { type: ["[data-testid=section-name] input, input[data-testid=section-name]", "Errands"] },
     { click: "[data-testid=section-save]" },
     check("the Bot moves to the new section, which goes last", `await until(() => [...document.querySelectorAll("[data-testid=roster-section]")].map((s) => s.dataset.section).includes("Errands") && document.querySelector('[data-section="Errands"] [data-slug="${slug("meal-planner")}"]') !== null)`, true),
-    press("k", "Control"),
+    press("k", "Mod"),
     { waitFor: "[data-testid=command-palette]" },
     { type: ["[data-testid=command-palette] input", "move meal personal"] },
     sleep(300),
     press("Enter"),
     check("and back to Personal", `await until(() => document.querySelector('[data-section="Personal"] [data-slug="${slug("meal-planner")}"]') !== null)`, true),
     // Tag… (BotState placement.label) from the palette; the chip by the name shows it (QA-004).
-    press("k", "Control"),
+    press("k", "Mod"),
     { waitFor: "[data-testid=command-palette]" },
     { type: ["[data-testid=command-palette] input", "tag meal"] },
     sleep(300),
@@ -242,7 +246,7 @@ try {
       `(await until(() => mine(document.querySelectorAll('[data-testid=roster-row][data-status=working]')).length >= 2, 15000)) || rows().map((s) => s + ":" + row(s).dataset.status)`,
       true,
     ),
-    press("k", "Control"),
+    press("k", "Mod"),
     { waitFor: "[data-testid=command-palette]" },
     { type: ["[data-testid=command-palette] input", "stop all"] },
     sleep(300),
@@ -278,7 +282,7 @@ try {
     { waitFor: "[data-testid=rail-row]" },
     sleep(600),
     check("tablet shows the rail and main, no details column", `document.querySelector("[data-testid=app-shell]").dataset.layout === "tablet" && !!document.querySelector("[data-testid=sidebar] [data-testid=rail]") && !document.querySelector("[data-testid=details-pane]")`, true),
-    press("\\", "Control"),
+    press("\\", "Mod"),
     check("⌘\\ opens the details drawer on tablet", `!!(await until(() => document.querySelector("[data-testid=details-drawer]")))`, true),
     press("Escape"),
     sleep(400),

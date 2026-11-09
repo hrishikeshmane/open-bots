@@ -31,8 +31,11 @@ type ListingState =
   | { readonly status: "idle" }
   | { readonly status: "loading"; readonly previous: BotsListing | null }
   | { readonly status: "ready"; readonly listing: BotsListing; readonly at: number }
-  /** `unreachable`: the launcher didn't answer at all (offline, asleep): it is read again by itself. */
-  | { readonly status: "error"; readonly error: string; readonly unreachable: boolean; readonly previous: BotsListing | null; readonly at: number };
+  /**
+   * `unreachable`: the launcher didn't answer at all (offline, asleep): it is read again by itself.
+   * `refused`: it no longer takes this browser's token (401): the browser must connect again.
+   */
+  | { readonly status: "error"; readonly error: string; readonly unreachable: boolean; readonly refused: boolean; readonly previous: BotsListing | null; readonly at: number };
 
 /** What the Bot list says while the launcher doesn't answer (never the browser's own "TypeError: Failed to fetch"). */
 export const LAUNCHER_UNREACHABLE = "Can't reach your computer right now.";
@@ -77,9 +80,10 @@ export function refreshBotDirectory(
         : unreachable
           ? LAUNCHER_UNREACHABLE
           : result.status === 404
-            ? `This launcher is older than the web app (no /v1/bots). Restart it with \`${launcherCli().cli} restart\`, then pair again.`
+            ? `OpenBots on your computer is older than this app. Restart it with \`${launcherCli().cli} restart\`, then connect again.`
             : result.error;
-      setListing(environmentId, result.ok ? { status: "ready", listing: result.value, at: Date.now() } : { status: "error", error, unreachable, previous, at: Date.now() });
+      const refused = !result.ok && result.status === 401;
+      setListing(environmentId, result.ok ? { status: "ready", listing: result.value, at: Date.now() } : { status: "error", error, unreachable, refused, previous, at: Date.now() });
       if (unreachable) scheduleRetry(control, environmentId);
       else clearRetry(environmentId);
     })
@@ -282,8 +286,19 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
     let next: DirectoryCore;
     if (listing === null || !shell.loaded) {
       const failed = state.status === "error" && listing === null;
+      // A token the launcher refuses is no token: every screen says "connect again", not the 401's words.
+      const refused = failed && state.refused;
       next = {
-        directory: { status: failed ? "error" : "loading", error: failed ? state.error : null, environmentId, root: null, roots: NO_ROOTS, taken: taken.value, records: EMPTY, destinationSalt: null },
+        directory: {
+          status: refused ? "no-control" : failed ? "error" : "loading",
+          error: failed && !refused ? state.error : null,
+          environmentId,
+          root: null,
+          roots: NO_ROOTS,
+          taken: taken.value,
+          records: EMPTY,
+          destinationSalt: null,
+        },
         pendingRoots: NO_READS,
         folderKey: null,
       };

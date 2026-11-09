@@ -2,8 +2,10 @@
  * Settings › Usage & providers, after T3's Providers settings (settings.providers.tsx, ProviderSettingsPanel):
  * one row per provider the Bots run on, T3's list row (bot-ui `ProviderRow`: icon, name, status dot,
  * "Signed in · Amazon Bedrock") with the one action that moves it on, and what it opens to: its
- * readiness checks (they left Advanced › Diagnostics). Each provider has its own usage card: its
- * account's plan meter (or that it isn't reported) and its Bots' tokens over 7 days. The server's own Claude and Codex (always off here) are the last fold.
+ * readiness checks (they left Advanced › Diagnostics). Over them, Usage: the figure the account
+ * menu shows (its plan, the share used, when it resets) and the Bots' tokens over 7 days. A signed-in
+ * provider whose account isn't that one has its own usage under its row. The server's own Claude
+ * and Codex (always off here) are the last fold.
  */
 import { useAtomValue } from "@effect/atom-react";
 import { builtinProviderChecks, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
@@ -15,12 +17,14 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { t3 } from "../../connection/client";
-import { ProviderUsage } from "../account/PlanCard";
+import { PlanCard, ProviderUsage } from "../account/PlanCard";
+import { usePlan } from "../account/usePlan";
 import { launcherInfo } from "../connection/launcher";
-import { PHONE_TAP } from "../connection/ui";
 import { ActionButton, CheckRow } from "../onboarding/ReadinessChecklist";
 import { useReadiness } from "../onboarding/useReadiness";
-import { Fold, Section, useTargeted } from "./rows";
+import { Fold, PILL, Section, useTargeted } from "./rows";
+
+const instanceOf = (provider: ProviderRowModel["id"]) => (provider === "codex" ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID);
 
 function RowAction(props: { readonly row: ProviderRowModel; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const { row } = props;
@@ -28,7 +32,7 @@ function RowAction(props: { readonly row: ProviderRowModel; readonly environment
   // Sign in is the setup wizard's sign-in step: the command to copy, and it moves on by itself.
   if (row.action === "sign-in") {
     return (
-      <Button className={PHONE_TAP} data-testid={`provider-${row.id}-sign-in`} render={<Link to="/welcome" />} size="xs">
+      <Button className={PILL} data-testid={`provider-${row.id}-sign-in`} render={<Link to="/welcome" />} size="xs">
         Sign in
       </Button>
     );
@@ -75,10 +79,20 @@ function ProviderEntry(props: {
       </ProviderRow>
       {props.usage && props.environmentId !== null ? (
         <div className="px-3 pb-3.5 sm:px-4">
-          <ProviderUsage environmentId={props.environmentId} provider={{ id: row.id, instanceId: row.id === "codex" ? CODEX_BOTS_INSTANCE_ID : BOTS_PROVIDER_INSTANCE_ID }} />
+          <ProviderUsage environmentId={props.environmentId} provider={{ id: row.id, instanceId: instanceOf(row.id) }} />
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** Usage & providers' first section: the account menu's figure (its "Usage · 38% used"), here whole. */
+export function PlanUsageSection() {
+  const { environment } = useReadiness();
+  return (
+    <Section id="plan-usage" title="Usage">
+      <PlanCard className="rounded-none border-0" environmentId={environment?.environmentId ?? null} showRecent />
+    </Section>
   );
 }
 
@@ -91,6 +105,8 @@ export function ProvidersSettings() {
   const rows = providerRows(report, { claude, codex });
   const info = launcherInfo(probe);
   const targeted = { claude: useTargeted("claude"), codex: useTargeted("codex") };
+  // The account Usage shows above; another provider's own usage goes under its row.
+  const shownInstance = usePlan(environmentId).meter?.account.instanceId ?? BOTS_PROVIDER_INSTANCE_ID;
   const builtins = builtinProviderChecks(report);
   const allOff = builtins.length > 0 && builtins.every((item) => item.status === "off");
   return (
@@ -106,8 +122,8 @@ export function ProvidersSettings() {
             row={row}
             targeted={targeted[row.id]}
             // Usage once the provider is signed in: before that there is nothing to read (review S1).
-            // Each provider shows its own account and its own Bots' tokens (CP-08).
-            usage={environmentId !== null && row.headline.startsWith("Signed in")}
+            // Each provider shows its own account and its own Bots' tokens (CP-08), once.
+            usage={environmentId !== null && row.headline.startsWith("Signed in") && instanceOf(row.id) !== shownInstance}
           />
         ))}
       </Section>

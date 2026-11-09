@@ -105,7 +105,7 @@ steps.push(
   probe("a.chipped", rows),
   { type: ["[data-testid=template-search]", "zzzz"] },
   { sleep: 400 },
-  probe("a.none", `!!${q("[data-testid=template-none-describe]")}`),
+  probe("a.none", `({ line: ${q("[data-testid=template-none]")}?.textContent ?? null, describe: !!${q("[data-testid=template-describe]")} })`),
   { click: "[data-testid=template-describe]" },
   until("b.path", `location.pathname === '/bots/new/describe' && !!${q("[data-testid=describe-text]")}`),
 );
@@ -214,7 +214,7 @@ try {
   check("searching 'trip' leaves the travel planner", JSON.stringify(got("a.searched")) === JSON.stringify(["travel-planner"]), got("a.searched"));
   check("Escape clears the search", got("a.cleared") === 14, got("a.cleared"));
   check("the Sales & support chip leaves its two", JSON.stringify(got("a.chipped")) === JSON.stringify(["sales-follow-ups", "support-drafts"]), got("a.chipped"));
-  check("no match offers Describe", got("a.none") === true);
+  check("no match says so in one line, and Describe stays below", JSON.stringify(got("a.none")) === JSON.stringify({ line: "No templates match “zzzz”.", describe: true }), got("a.none"));
   check("the Describe row opens Describe", got("b.path") === true);
   check("more than 20,000 characters: Draft it is off and the page says why", got("b.overDisabled") === true && got("b.overSaid") === true, [got("b.overDisabled"), got("b.overSaid")]);
   check("a draft lands in the preview, said to be a draft", got("b.preview") === true && got("b.notice") === DRAFT_NOTICE, got("b.notice"));

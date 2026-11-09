@@ -99,13 +99,21 @@ list and a channel chat's messages, devices and remote access (Settings › Devi
 computer, a Bot's limits, its event triggers and the event sources, and a sign-in's connection
 (Connect apps).
 
+Stores with their own shape follow a topic with `followTopic(topic, onResult, fallback)` instead
+of an atom: the handoff ledger (`/v1/handoffs?bot=…`, `/v1/handoffs?open=1`,
+`/v1/handoffs/settings`, `lib/handoffs`), the rooms list (`/v1/rooms`, `lib/rooms`) and
+Executor's status (`/v1/executor`, `lib/connectors`; its own changes re-read it at once). An
+older launcher answers `not_watchable` for a topic its table lacks; the store then reads it on its
+old beat. An idle tab then sends only its presence report (`PUT /v1/presence`, every 30 s) besides
+the stream (measured with `scripts/qa/frame-budget.mjs --only idle`: 34 requests a minute before, 2 after).
+
 ## Not covered
 
 - The computer's frames stay a long-poll: they are bytes at up to 2 a second, not state.
 - Connect apps' sign-in waits on `/v1/executor/connections/:id` as a topic; the Executor live
   feed (`/v1/executor/live`) stays as it is.
 - Clocks that only re-render relative times ("3 minutes ago") are not network polls and stay.
-- Still polled, outside this change: the sign-in probe on the setup wizard's sign-in step (an
-  action that asks T3 to probe the Bots' login, 12 s), presence (`PUT /v1/presence`, a write),
-  reachability (`lib/reach`), the Executor status and audit pages (`lib/connectors`), and a phone's
-  token renewal (6 h).
+- Still polled: the sign-in probe on the setup wizard's sign-in step (an action that asks T3 to
+  probe the Bots' login, 12 s), presence (`PUT /v1/presence`, a write, every 30 s: the launcher
+  forgets a report after 45 s), reachability (`lib/reach`), a Bot's connector audit page
+  (`lib/connectors`), an open room's page and log (1.5 s), and a phone's token renewal (6 h).

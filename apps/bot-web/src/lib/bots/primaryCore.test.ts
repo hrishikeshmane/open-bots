@@ -24,7 +24,7 @@ describe("the primary Bot in bot-web", () => {
     expect(lookAheadRoutineId(null, "ada")).toBeNull();
   });
 
-  it("Remove primary turns the Look ahead routine off (setEnabled, never a delete); starring turns nothing on", () => {
+  it("Remove as primary turns the Look ahead routine off (setEnabled, never a delete); starring turns nothing on", () => {
     expect(lookAheadToggles(info, ["ada"])).toEqual([{ id: "task-ada", enabled: false }]);
     expect(lookAheadToggles(info, [])).toEqual([]);
     // A Bot with no Look ahead routine: nothing to turn (its chat offers one instead).

@@ -407,9 +407,11 @@ try {
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=chat-header]" },
     { sleep: 2000 },
-    // The visible toggle (the phone header's may be in the DOM too, hidden at 1440); the second pass finds the panel open.
-    { eval: "(() => { const toggle = [...document.querySelectorAll('[aria-label=\"Toggle details\"]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] [data-testid=details-safety]')) toggle.click(); return null; })()" },
-    { waitFor: "[data-testid=details-pane] [data-testid=details-safety]" },
+    // The visible panel toggle (the home chat's pill; a side chat's or the phone header's toggle may be in
+    // the DOM too, hidden at 1440); the second pass finds the panel open. Its safety line, or the
+    // Permissions row that replaces it, shows once the panel is open.
+    { eval: "(() => { const toggle = [...document.querySelectorAll('[data-testid=chat-pill-toggle], [data-testid=details-toggle]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])')) toggle.click(); return null; })()" },
+    { waitFor: "[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])" },
     { sleep: 3000 },
     // Its usage moved to "{Name} settings" › Notifications and usage (G2): that page asks for no summary either.
     { goto: `${web}/bots/${slug}/edit?section=usage` },

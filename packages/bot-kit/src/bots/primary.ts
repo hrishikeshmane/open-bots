@@ -147,5 +147,5 @@ export function showsLookAheadOffer(input: {
  * automatic work paused this Bot's routines today (limits `LimitPause`), and nothing skips it.
  */
 export function lookAheadCapBlock(pause: { readonly cap: number } | null): string | null {
-  return pause === null ? null : `This Bot reached its cap of ${pause.cap} runs today, so its routines are paused. Turn this on after midnight, or raise the cap in its details.`;
+  return pause === null ? null : `This Bot reached its cap of ${pause.cap} ${pause.cap === 1 ? "run" : "runs"} today, so its routines are paused. Turn this on after midnight, or raise the cap in its details.`;
 }

@@ -36,16 +36,16 @@ describe("sidebarForm (shell design §4's width table)", () => {
     preference,
     override: null,
   });
-  it("is open from 1100px, beside the open panel too (Grok narrows the chat), the rail below, the home on phones", () => {
+  it("is open while the chat keeps 424px beside it, beside the open panel too (Grok narrows the chat), the rail below, the home on phones", () => {
     expect(sidebarForm(at(1440))).toBe("open");
     expect(sidebarForm(at(1100))).toBe("open");
     expect(sidebarForm(at(1100, true))).toBe("open");
     expect(sidebarForm(at(1440, true))).toBe("open");
     expect(sidebarForm(at(1920, true))).toBe("open");
     expect(sidebarForm(at(1920, true, false))).toBe("rail");
-    expect(sidebarForm(at(1099))).toBe("rail");
+    expect(sidebarForm(at(961))).toBe("open");
+    expect(sidebarForm(at(900))).toBe("open");
     expect(sidebarForm(at(1024, true))).toBe("rail");
-    expect(sidebarForm(at(900))).toBe("rail");
     expect(sidebarForm(at(390))).toBe("home");
     // The stored "open when there's room" said no.
     expect(sidebarForm(at(1440, false, false))).toBe("rail");
@@ -54,17 +54,16 @@ describe("sidebarForm (shell design §4's width table)", () => {
   it("⌘B stores the choice where there's room, and holds a switch elsewhere only while that room lasts", () => {
     expect(toggleSidebarForm(at(1440))).toEqual({ preference: false, override: null });
     expect(toggleSidebarForm(at(1440, false, false))).toEqual({ preference: true, override: null });
-    const narrow = toggleSidebarForm(at(1024));
-    expect(narrow).toEqual({ preference: true, override: { form: "open", room: "false:false" } });
+    // The panel open at 1024 (no room beside it): ⌘B opens the sidebar for this room only.
+    const narrow = toggleSidebarForm(at(1024, true));
+    expect(narrow).toEqual({ preference: true, override: { form: "open", room: "true:true" } });
+    expect(sidebarForm({ ...at(1024, true), override: narrow.override })).toBe("open");
+    // Another room (the panel closed, or a wider window) drops it.
     expect(sidebarForm({ ...at(1024), override: narrow.override })).toBe("open");
-    // Another room (the panel opened, or a wider window) drops it.
-    expect(sidebarForm({ ...at(1024, true), override: narrow.override })).toBe("rail");
-    expect(sidebarForm({ ...at(1440), override: narrow.override })).toBe("open");
-    // The panel open at 1050 (no room): ⌘B opens the sidebar beside it, until the panel closes.
-    const beside = toggleSidebarForm(at(1050, true));
-    expect(sidebarForm({ ...at(1050, true), override: beside.override })).toBe("open");
-    expect(sidebarForm({ ...at(1050, true), override: toggleSidebarForm({ ...at(1050, true), override: beside.override }).override })).toBe("rail");
-    expect(sidebarForm({ ...at(1050), override: beside.override })).toBe("rail");
+    expect(sidebarForm({ ...at(1100, true), override: narrow.override })).toBe("open");
+    // Toggled again in the same room: the rail, until the panel closes.
+    expect(sidebarForm({ ...at(1024, true), override: toggleSidebarForm({ ...at(1024, true), override: narrow.override }).override })).toBe("rail");
+    expect(sidebarForm({ ...at(1024), override: toggleSidebarForm({ ...at(1024, true), override: narrow.override }).override })).toBe("open");
     expect(toggleSidebarForm(at(390))).toEqual({ preference: true, override: null });
   });
 });
@@ -180,13 +179,13 @@ describe("shortcut matcher", () => {
 
   it("runs chords at once and plain keys only outside inputs", () => {
     const match = createShortcutMatcher(bind("mod+k", "?", "alt+arrowdown"), true);
-    expect(match(key("KeyK", 0, { metaKey: true }), true)).toEqual({ kind: "run", value: "mod+k" });
-    expect(match(key("Slash", 1, { shiftKey: true, key: "?" }), false)).toEqual({ kind: "run", value: "?" });
-    expect(match(key("Slash", 2, { shiftKey: true, key: "?" }), true)).toBeNull();
-    expect(match(key("ArrowDown", 3, { altKey: true, key: "ArrowDown" }), true)).toEqual({ kind: "run", value: "alt+arrowdown" });
+    expect(match(key("KeyK", 0, { metaKey: true }), "field")).toEqual({ kind: "run", value: "mod+k" });
+    expect(match(key("Slash", 1, { shiftKey: true, key: "?" }), "page")).toEqual({ kind: "run", value: "?" });
+    expect(match(key("Slash", 2, { shiftKey: true, key: "?" }), "field")).toBeNull();
+    expect(match(key("ArrowDown", 3, { altKey: true, key: "ArrowDown" }), "field")).toEqual({ kind: "run", value: "alt+arrowdown" });
   });
 
-  it("keeps whileTyping: false chords out of text fields, mod/alt included", () => {
+  it("keeps whileTyping: false chords out of text fields with text, mod/alt included", () => {
     const match = createShortcutMatcher(
       [
         { value: "next", chords: parseShortcut("alt+arrowdown"), whileTyping: false },
@@ -194,35 +193,50 @@ describe("shortcut matcher", () => {
       ],
       true,
     );
-    expect(match(key("ArrowDown", 0, { altKey: true, key: "ArrowDown" }), true)).toBeNull();
-    expect(match(key("ArrowDown", 1, { altKey: true, key: "ArrowDown" }), false)).toEqual({ kind: "run", value: "next" });
-    expect(match(key("KeyK", 2, { metaKey: true }), true)).toEqual({ kind: "run", value: "palette" });
+    expect(match(key("ArrowDown", 0, { altKey: true, key: "ArrowDown" }), "field")).toBeNull();
+    expect(match(key("ArrowDown", 1, { altKey: true, key: "ArrowDown" }), "page")).toEqual({ kind: "run", value: "next" });
+    expect(match(key("KeyK", 2, { metaKey: true }), "field")).toEqual({ kind: "run", value: "palette" });
+  });
+
+  it("runs whileTyping: false chords from an empty field, but never a plain key or a sequence there", () => {
+    const match = createShortcutMatcher(
+      [
+        { value: "bot 2", chords: parseShortcut("mod+2"), whileTyping: false },
+        { value: "sheet", chords: parseShortcut("?") },
+        { value: "home", chords: parseShortcut("g h") },
+      ],
+      true,
+    );
+    expect(match(key("Digit2", 0, { metaKey: true }), "empty-field")).toEqual({ kind: "run", value: "bot 2" });
+    expect(match(key("Slash", 1, { shiftKey: true, key: "?" }), "empty-field")).toBeNull();
+    expect(match(key("KeyG", 2), "empty-field")).toBeNull();
+    expect(match(key("KeyH", 3), "empty-field")).toBeNull();
   });
 
   it("runs a sequence when the next key follows in time", () => {
     const match = createShortcutMatcher(bind("g h", "g s"), true);
-    expect(match(key("KeyG", 0), false)).toEqual({ kind: "pending" });
+    expect(match(key("KeyG", 0), "page")).toEqual({ kind: "pending" });
     // Holding Shift in between does not break the sequence.
-    expect(match(key("ShiftLeft", 100, { key: "Shift", shiftKey: true }), false)).toBeNull();
-    expect(match(key("KeyH", 400), false)).toEqual({ kind: "run", value: "g h" });
-    expect(match(key("KeyH", 500), false)).toBeNull();
+    expect(match(key("ShiftLeft", 100, { key: "Shift", shiftKey: true }), "page")).toBeNull();
+    expect(match(key("KeyH", 400), "page")).toEqual({ kind: "run", value: "g h" });
+    expect(match(key("KeyH", 500), "page")).toBeNull();
   });
 
   it("drops a sequence on a timeout, another key, typing, or a disabled command", () => {
     const match = createShortcutMatcher(bind("g h", "?"), true);
-    match(key("KeyG", 0), false);
-    expect(match(key("KeyH", SEQUENCE_TIMEOUT_MS + 1), false)).toBeNull();
-    match(key("KeyG", 5_000), false);
-    expect(match(key("KeyX", 5_100), false)).toBeNull();
-    expect(match(key("KeyH", 5_200), false)).toBeNull();
-    match(key("KeyG", 9_000), false);
-    expect(match(key("KeyH", 9_100), true)).toBeNull();
-    expect(match(key("KeyG", 9_200), true)).toBeNull();
-    match(key("KeyG", 12_000), false);
-    expect(match(key("KeyH", 12_100), false, () => false)).toBeNull();
+    match(key("KeyG", 0), "page");
+    expect(match(key("KeyH", SEQUENCE_TIMEOUT_MS + 1), "page")).toBeNull();
+    match(key("KeyG", 5_000), "page");
+    expect(match(key("KeyX", 5_100), "page")).toBeNull();
+    expect(match(key("KeyH", 5_200), "page")).toBeNull();
+    match(key("KeyG", 9_000), "page");
+    expect(match(key("KeyH", 9_100), "field")).toBeNull();
+    expect(match(key("KeyG", 9_200), "field")).toBeNull();
+    match(key("KeyG", 12_000), "page");
+    expect(match(key("KeyH", 12_100), "page", () => false)).toBeNull();
     // A key that ends a sequence attempt can still be its own shortcut.
-    match(key("KeyG", 15_000), false);
-    expect(match(key("Slash", 15_100, { shiftKey: true, key: "?" }), false)).toEqual({ kind: "run", value: "?" });
+    match(key("KeyG", 15_000), "page");
+    expect(match(key("Slash", 15_100, { shiftKey: true, key: "?" }), "page")).toEqual({ kind: "run", value: "?" });
   });
 });
 
@@ -233,7 +247,7 @@ describe("filterCommands", () => {
     shell: { openPalette: () => {}, toggleDetails: () => {}, setDetailsOpen: () => {}, toggleSidebar: () => {} },
   } satisfies CommandContext;
   const commands: Array<Command> = [
-    { id: "a", title: "Toggle light / dark", group: "Appearance", keywords: ["theme"], run: () => {} },
+    { id: "a", title: "Switch between light and dark", group: "Appearance", keywords: ["theme"], run: () => {} },
     { id: "b", title: "Open settings", group: "Navigation", run: () => {} },
     { id: "c", title: "Hidden", when: () => false, run: () => {} },
   ];

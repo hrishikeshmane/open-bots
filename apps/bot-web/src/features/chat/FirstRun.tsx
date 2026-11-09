@@ -88,7 +88,7 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
       const { record: bot, current: now } = latest.current;
       if (bot === null || now === null) return "This chat isn't ready yet.";
       const control = launcherControlClient();
-      if (control === null) return "Pair with the launcher again to save this.";
+      if (control === null) return "Connect this browser again to save this.";
       if (bubble === "ask-name") {
         const next = answerOwnerName(now, text);
         if (!next.ok) return next.error;
@@ -183,12 +183,13 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
   return { rows, active: current !== null && bubbles.length > 0, waiting: firstRunWaiting(current), skip, context, dialog };
 }
 
-/** Grok's bot bubble: OpenBots' own words, on the surface colour (the owner's are `bg-message`). */
+/** The reply bubble itself (MessageRows' Grok bubble and bot-ui's reply type): OpenBots' first words read like the Bot's own. */
 function Bubble(props: { readonly children: ReactNode; readonly id: string; readonly className?: string | undefined }) {
   return (
     <div
-      className={cn("w-fit max-w-[min(100%,34rem)] rounded-2xl border border-border-soft bg-surface px-4 py-3 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]", props.className)}
+      className={cn("w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] text-[15px] leading-[22px] text-foreground max-md:max-w-[88%] max-md:text-[16px] max-md:leading-[1.45]", props.className)}
       data-bubble={props.id}
+      data-message-target=""
       data-testid="first-run"
     >
       {props.children}
@@ -204,7 +205,7 @@ export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly c
     const apps = offer === undefined ? bubble.apps : (offer?.apps ?? []);
     if (apps.length === 0) return null;
     return (
-      <div className="grid w-full max-w-[min(100%,34rem)] gap-2" data-bubble={bubble.id} data-testid="first-run">
+      <div className="grid w-full max-w-[min(80%,35rem)] gap-2 max-md:max-w-full" data-bubble={bubble.id} data-testid="first-run">
         {apps.map((slug, index) => (
           <FirstRunApp card={offer?.cards.get(slug) ?? null} context={context} key={slug} last={index === apps.length - 1} slug={slug} />
         ))}
@@ -231,57 +232,86 @@ export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly c
   );
 }
 
+/** A lettered keycap (Grok's question rows): the letter, or ✓ once answered. */
+function Keycap(props: { readonly children: ReactNode; readonly chosen?: boolean }) {
+  return (
+    <span aria-hidden="true" className={cn("grid size-6 shrink-0 place-items-center rounded-[6px] text-[13px] font-medium", props.chosen ? "bg-primary text-primary-foreground" : "bg-control text-muted-foreground")}>
+      {props.children}
+    </span>
+  );
+}
+
+/**
+ * A name question as Grok asks it: the name it would pick as a lettered row (one tap keeps it),
+ * then a field for something else. Answered, it folds to the one chosen row.
+ */
 function FirstRunFieldView(props: { readonly id: "ask-name" | "ask-bot-name"; readonly field: FirstRunField; readonly context: FirstRunContext | null }) {
   const { field, context } = props;
-  const [value, setValue] = useState(field.initial);
-  const [busy, setBusy] = useState(false);
+  const suggestion = field.initial.trim().length > 0 ? field.initial.trim() : null;
+  const [value, setValue] = useState(suggestion === null ? field.initial : "");
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   if (field.answer !== null) {
     return (
-      <div className="mt-2.5 flex h-10 items-center gap-2 rounded-xl bg-control px-3 text-sm text-strong max-md:h-11 max-md:text-[15px]" data-testid="first-run-answer">
+      <div className="mt-3 flex min-h-10 items-center gap-3 px-1 text-[15px] text-strong" data-testid="first-run-answer">
+        <Keycap chosen>
+          <CheckIcon aria-label="Saved" className="size-3.5" />
+        </Keycap>
         <span className="min-w-0 flex-1 truncate">{field.answer}</span>
-        <CheckIcon aria-label="Saved" className="size-4 shrink-0 text-success" />
       </div>
     );
   }
-  const save = async () => {
-    if (context === null || busy) return;
-    setBusy(true);
+  const save = async (text: string) => {
+    if (context === null || busy !== null) return;
+    setBusy(text);
     setError(null);
-    const problem = await context.answer(props.id, value);
-    setBusy(false);
+    const problem = await context.answer(props.id, text);
+    setBusy(null);
     if (problem !== null) setError(problem);
   };
   return (
     <form
-      className="mt-2.5 grid gap-1.5"
+      className="mt-3 grid gap-1.5"
       onSubmit={(event) => {
         event.preventDefault();
-        void save();
+        void save(value.trim().length === 0 && suggestion !== null ? suggestion : value);
       }}
     >
+      {suggestion !== null ? (
+        <button
+          className="press -mx-1 flex h-10 items-center gap-3 rounded-xl px-1 text-start text-[15px] text-strong hover:bg-row-hover disabled:opacity-60 max-md:h-11"
+          data-testid="first-run-suggestion"
+          disabled={busy !== null || context === null}
+          onClick={() => void save(suggestion)}
+          type="button"
+        >
+          <Keycap>A</Keycap>
+          <span className="min-w-0 flex-1 truncate">{suggestion}</span>
+          {busy === suggestion ? <Spinner className="size-3.5 text-muted-foreground" /> : null}
+        </button>
+      ) : null}
       <InputGroup className="rounded-xl">
         <InputGroupInput
-          aria-label={field.label}
+          aria-label={suggestion === null ? field.label : `${field.label}: something else`}
           autoComplete={props.id === "ask-name" ? "given-name" : "off"}
           // A new bubble's field takes the keyboard on a computer (the composer is still a click away).
           autoFocus={context?.autoFocus === true}
           data-testid="first-run-field"
-          disabled={busy || context === null}
+          disabled={busy !== null || context === null}
           maxLength={FIRST_RUN_NAME_MAX}
           onChange={(event) => setValue(event.currentTarget.value)}
           onKeyDown={(event) => {
-            // Enter saves (an IME's Enter only picks the word).
+            // Enter saves (an IME's Enter only picks the word); on an empty field it keeps the suggestion.
             if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
             event.preventDefault();
-            void save();
+            void save(value.trim().length === 0 && suggestion !== null ? suggestion : value);
           }}
-          placeholder={field.label}
+          placeholder={suggestion === null ? field.label : "Something else"}
           value={value}
         />
         <InputGroupAddon align="inline-end">
-          <Button aria-label="Save" className="rounded-lg" data-testid="first-run-save" disabled={busy || context === null} size="icon-xs" type="submit" variant="ghost">
-            {busy ? <Spinner className="size-3.5" /> : <ArrowUpIcon />}
+          <Button aria-label="Save" className="rounded-lg" data-testid="first-run-save" disabled={busy !== null || context === null || (value.trim().length === 0 && suggestion === null)} size="icon-xs" type="submit" variant="ghost">
+            {busy !== null && busy === value ? <Spinner className="size-3.5" /> : <ArrowUpIcon />}
           </Button>
         </InputGroupAddon>
       </InputGroup>

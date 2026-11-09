@@ -230,6 +230,31 @@ describe("a snippet as plain text (QA RQ-05)", () => {
     expect(plainSnippet("Total: - 5")).toBe("Total: - 5");
     expect(plainSnippet("It fell. - 5 points since Monday")).toBe("It fell. - 5 points since Monday");
   });
+
+  it("reads a table, typed \\n breaks and HTML tags as plain words, the match marked where the sidebar shows it (FLOW-WALK-2 N2)", () => {
+    // OpenBot's message as T3 cut it for "Lisbon": a Markdown table and a <details> fold, its line breaks typed as \n.
+    const snippet = String.raw`…--- | --- |\n| Lisbon | 40 | $18,400 | Terrace, free Nov 12 to 14 |\n| Porto | 35 | $15,200 | Backup dates Nov 19 to 21 |\n\n<details>\n<summary>How I priced it</summary>\n\nQuotes from three vendors, taxes included.\n\n</details>…`;
+    const plain = plainSnippet(snippet, "Lisbon");
+    expect(plain).toBe("…Lisbon · 40 · $18,400 · Terrace, free Nov 12 to 14 · Porto · 35 · $15,200 · Backup dates Nov 19 to 21 How I priced it Quotes from three vendors, taxes included. …");
+    const shown = snippetWindow(plain, "Lisbon", 16);
+    expect(highlightSegments(shown, "Lisbon").slice(0, 3)).toEqual([
+      { text: "…", match: false },
+      { text: "Lisbon", match: true },
+      { text: " · 40 · $18,400 · Terrace, free Nov 12 to 14 · Porto · 35 · $15,200 · Backup dates Nov 19 to 21 How I priced it Quotes from three vendors, taxes included. …", match: false },
+    ]);
+    // A whole flattened table: its header, rule and rows as cells.
+    expect(plainSnippet("| Venue | Seats | | --- | :---: | | Lisbon | 40 |")).toBe("Venue · Seats · Lisbon · 40");
+    // The match deep in a row: the sidebar's window opens on a cell, never on a separator.
+    const deep = plainSnippet("| Venue | Seats | Price | Notes | | --- | --- | --- | --- | | Lisbon | 40 |…", "Lisbon");
+    expect(snippetWindow(deep, "Lisbon", 16)).toBe("…Notes · Lisbon · 40…");
+  });
+
+  it("keeps pipes, backslashes and angle brackets that aren't a table, a break or HTML", () => {
+    expect(plainSnippet("ls | grep x | wc -l")).toBe("ls | grep x | wc -l");
+    expect(plainSnippet("use the <Button> component when a < b")).toBe("use the <Button> component when a < b");
+    expect(plainSnippet(String.raw`C:\new\notes and split on \n please`)).toBe(String.raw`C:\new\notes and split on \n please`);
+    expect(plainSnippet(String.raw`a literal \\n stays`)).toBe(String.raw`a literal \n stays`);
+  });
 });
 
 describe("a handed-over message's snippet (QA v0.4 bug 9)", () => {

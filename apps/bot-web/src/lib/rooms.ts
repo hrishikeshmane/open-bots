@@ -4,24 +4,27 @@
  * author come from `GET /v1/rooms…` (bot-kit control `rooms`), never from a chat's text. A room's
  * page reads its room and new log lines often while it is open, and what it reads updates the
  * sidebar's row too; the sidebar reads the list again whenever a member's seat chat changes in T3's
- * live shell (the chat's own updates: a run starting or ending, a card), else now and then. Fail
- * closed: no launcher, no rooms (the routes are the launcher's).
+ * live shell (the chat's own updates: a run starting or ending, a card), and otherwise follows the
+ * list on the launcher's stream (an older launcher: now and then). Fail closed: no launcher, no
+ * rooms (the routes are the launcher's).
  */
 import type { RoomLine, RoomView } from "@open-bots/bot-kit/control";
 import { MAX_ROOM_BOTS, roomWakes } from "@open-bots/bot-kit/rooms";
-import { newRoomMessageId, roomAsShown } from "@open-bots/bot-kit/control";
+import { newRoomMessageId, roomAsShown, roomsListOf, type ControlResult, type RoomsListValue } from "@open-bots/bot-kit/control";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import { launcherControlClient } from "~/connection/control";
+import { followTopic, type TopicFollow } from "~/connection/launcherEvents";
 import { useShellState } from "~/connection/hooks";
 
 export type { RoomLine, RoomMemberView, RoomView } from "@open-bots/bot-kit/control";
 
 /**
- * An open room is read this often (its member's turn is seconds), the list this often, and as
- * often as an open room while a member of one works (QA v0.5: from Home a row said "working" ~6 s
- * after its room went quiet, when the room host's log came after the seat chat's last update).
+ * An open room is read this often (its member's turn is seconds). From an older launcher (no
+ * stream for the list) the list is read this often, and as often as an open room while a member
+ * of one works (QA v0.5: from Home a row said "working" ~6 s after its room went quiet, when the
+ * room host's log came after the seat chat's last update).
  */
 const ROOM_POLL_MS = 1_500;
 const LIST_POLL_MS = 15_000;
@@ -56,6 +59,9 @@ let listTimer: number | null = null;
 /** The delay `listTimer` was set with. */
 let listTimerMs = LIST_POLL_MS;
 let listInflight: Promise<void> | null = null;
+/** The list on the launcher's stream (null: nobody reads it). */
+let listFollow: TopicFollow | null = null;
+const ROOMS_TOPIC = "/v1/rooms";
 
 /**
  * The list's next read: soon while a member of some room is at work (not waiting on the owner's
@@ -82,6 +88,10 @@ function publishList(next: RoomsList) {
   }
 }
 
+function publishListResult(result: ControlResult<RoomsListValue>) {
+  publishList(result.ok ? { status: "ready", rooms: result.value.rooms.map(roomAsShown), max: result.value.max, maxBots: result.value.maxBots, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error });
+}
+
 /** Reads the list again now (after a create, a delete, a stop). */
 export function refreshRooms(): Promise<void> {
   if (listInflight !== null) return listInflight;
@@ -92,7 +102,7 @@ export function refreshRooms(): Promise<void> {
   }
   listInflight = control.rooms
     .list()
-    .then((result) => publishList(result.ok ? { status: "ready", rooms: result.value.rooms.map(roomAsShown), max: result.value.max, maxBots: result.value.maxBots, problem: null } : { ...list, status: list.status === "ready" ? "ready" : "error", problem: result.error }))
+    .then(publishListResult)
     .finally(() => {
       listInflight = null;
     });
@@ -100,7 +110,7 @@ export function refreshRooms(): Promise<void> {
 }
 
 function scheduleList() {
-  if (listTimer !== null || listListeners.size === 0) return;
+  if (listTimer !== null || listListeners.size === 0 || listFollow?.streamed()) return;
   listTimerMs = listDelay();
   listTimer = window.setTimeout(() => {
     listTimer = null;
@@ -111,13 +121,18 @@ function scheduleList() {
 
 function subscribeList(listener: () => void): () => void {
   listListeners.add(listener);
-  void refreshRooms().finally(scheduleList);
-  const onFocus = () => void refreshRooms();
+  listFollow ??= followTopic(ROOMS_TOPIC, (result) => publishListResult(roomsListOf(result)), () => void refreshRooms().finally(scheduleList));
+  const onFocus = () => {
+    if (!listFollow?.streamed()) void refreshRooms();
+  };
   window.addEventListener("focus", onFocus);
   return () => {
     listListeners.delete(listener);
     window.removeEventListener("focus", onFocus);
-    if (listListeners.size === 0 && listTimer !== null) {
+    if (listListeners.size > 0) return;
+    listFollow?.stop();
+    listFollow = null;
+    if (listTimer !== null) {
       window.clearTimeout(listTimer);
       listTimer = null;
     }
@@ -257,7 +272,7 @@ export function useRoomsLive(environmentId: EnvironmentId | null, rooms: Readonl
 // ---- what the owner does ---------------------------------------------------------------------------
 
 type Outcome<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
-const noLauncher = { ok: false, error: "Pair with the launcher to use rooms." } as const;
+const noLauncher = { ok: false, error: "Connect this browser again to use group chats." } as const;
 
 /** A fresh message id (the browser's, so a retry is the same message). */
 export const roomMessageId = (): string => newRoomMessageId(Date.now(), (count) => crypto.getRandomValues(new Uint8Array(count)));

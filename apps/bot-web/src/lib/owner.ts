@@ -7,16 +7,54 @@
  *   saveOwnerName(name)          PUT it; every subscriber re-renders with the saved value
  *   ownerDisplayName(name, env)  the name, else the short environment label
  *   ownerInitials(name)          up to two letters from the name's words (null: none)
+ *
+ * The last name the launcher gave is kept per server in this browser, so the app shows the same
+ * person from its first frame and while the launcher can't answer (asleep, a refused token).
  */
 import { useEffect, useSyncExternalStore } from "react";
 
-import { launcherControlClient, readLauncherControl, useLauncherControl } from "../connection/control";
+import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "../connection/control";
 import { shortHostLabel } from "../features/connection/health";
 
 export type OwnerNameState = { readonly name: string | null; readonly status: "loading" | "ready" | "unavailable" };
 
 const LOADING: OwnerNameState = { name: null, status: "loading" };
 const UNAVAILABLE: OwnerNameState = { name: null, status: "unavailable" };
+
+/** `{ [environmentId]: name }`: the launcher's last answer, per server. */
+const REMEMBERED_KEY = "openbots:owner-name:v1";
+
+function rememberedNames(): Record<string, string | null> {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(REMEMBERED_KEY) ?? "{}") as unknown;
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string | null>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const rememberedName = (environmentId: string): string | null => {
+  const name = rememberedNames()[environmentId];
+  return typeof name === "string" ? name : null;
+};
+
+function rememberName(environmentId: string, name: string | null): void {
+  try {
+    window.localStorage.setItem(REMEMBERED_KEY, JSON.stringify({ ...rememberedNames(), [environmentId]: name }));
+  } catch {
+    // private mode: the name is read from the launcher each time instead
+  }
+}
+
+/** One object per remembered name: useSyncExternalStore needs a stable snapshot. */
+const loadingStates = new Map<string, OwnerNameState>();
+function loadingFor(control: LauncherControl): OwnerNameState {
+  const name = rememberedName(control.environmentId);
+  if (name === null) return LOADING;
+  let loading = loadingStates.get(name);
+  if (loading === undefined) loadingStates.set(name, (loading = { name, status: "loading" }));
+  return loading;
+}
 
 let state: OwnerNameState = LOADING;
 /** Whose name `state` is: the launcher control's environment and URL. */
@@ -36,19 +74,21 @@ const keyOf = (control: ReturnType<typeof readLauncherControl>) => (control === 
 function load(control: ReturnType<typeof readLauncherControl>): Promise<void> {
   const client = launcherControlClient(control);
   const key = keyOf(control);
-  if (client === null || key === null) {
+  if (client === null || key === null || control === null) {
     owner = null;
     set(UNAVAILABLE);
     return Promise.resolve();
   }
   if (owner === key && (inflight !== null || state.status === "ready")) return inflight ?? Promise.resolve();
-  if (owner !== key) set(LOADING);
+  if (owner !== key) set(loadingFor(control));
   owner = key;
   const previous = state.name;
   const started = saves;
   const promise = client.owner.get().then((result) => {
     if (owner !== key || saves !== started) return;
-    // An older launcher (no route) or one that can't be reached: the app falls back to the computer's name.
+    if (result.ok) rememberName(control.environmentId, result.value.name);
+    // An older launcher (no route), one that can't be reached or refuses this browser: the name it
+    // gave last, else the app falls back to the computer's name.
     set(result.ok ? { name: result.value.name, status: "ready" } : { name: previous, status: "unavailable" });
   });
   inflight = promise.finally(() => {
@@ -66,7 +106,7 @@ export function useOwnerName(): OwnerNameState {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => (key === null ? UNAVAILABLE : owner === key ? state : LOADING),
+    () => (control === null ? UNAVAILABLE : owner === key ? state : loadingFor(control)),
   );
   useEffect(() => {
     void load(control);
@@ -80,9 +120,10 @@ export async function saveOwnerName(name: string | null): Promise<{ readonly ok:
   const control = readLauncherControl();
   const client = launcherControlClient(control);
   const key = keyOf(control);
-  if (client === null || key === null) return { ok: false, error: "This browser has no launcher token: pair with a link from the pair command." };
+  if (client === null || key === null || control === null) return { ok: false, error: "Connect this browser again with a new link." };
   const result = await client.owner.set(name);
   if (!result.ok) return { ok: false, error: result.error };
+  rememberName(control.environmentId, result.value.name);
   saves += 1;
   owner = key;
   set({ name: result.value.name, status: "ready" });

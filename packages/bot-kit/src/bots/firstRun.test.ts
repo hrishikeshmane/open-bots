@@ -43,7 +43,7 @@ describe("OpenBot's first run, as a state machine", () => {
     expect(bubbles[1]!.field?.answer).toBe("Ada");
     expect(bubbles[2]).toEqual({ id: "ask-bot-name", text: "Nice to meet you, Ada. What would you like to call me?", field: { answer: null, initial: "OpenBot", label: "My name" } });
     expect(bubbles[3]).toEqual({ id: "about", text: "A little about me:", bullets: ["I keep working while you're away, on your own computer.", "I connect to your apps, like email and calendar, and use them like you do."] });
-    expect(bubbles[4]!.text).toBe("Connect your email and I'll find something I can take care of right away. Nothing gets sent without your approval. Or tell me what you need help with.");
+    expect(bubbles[4]!.text).toBe("Connect your email and I'll find something I can take care of right away. Or tell me what you need help with.");
     expect(bubbles[5]!.apps).toEqual(["gmail", "google-calendar"]);
   });
 

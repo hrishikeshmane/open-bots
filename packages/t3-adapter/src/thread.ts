@@ -516,7 +516,9 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
         // Required by the type, not sent on this path (research 14 §3.2); setRuntimeMode changes it.
         runtimeMode: toT3RuntimeMode(RUNTIME_MODES.supervised),
         interactionMode: "default" as const,
-        dispatchMode: DISPATCH[input.dispatchMode ?? "auto"],
+        // A fresh start never steers into the old conversation: it waits for the run, as T3's composer does.
+        dispatchMode: input.freshContext === true && input.dispatchMode !== "start" ? "queue" : DISPATCH[input.dispatchMode ?? "auto"],
+        ...(input.freshContext === true ? { freshContext: true } : {}),
       },
     }),
     (_result, input) => ({ messageId: input.messageId }),

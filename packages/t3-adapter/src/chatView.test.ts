@@ -257,6 +257,13 @@ describe("toChatItem for real-provider-only items", () => {
     expect(map({ ...message, text: "please /compact", createdBy: "agent", creationSource: "server", idleCompaction: "onReturn" })).not.toHaveProperty("idleCompaction");
   });
 
+  it("marks a message sent with Start fresh (T3's freshContext), and only that", () => {
+    const message = { type: "user_message", messageId: "m", text: "Hi again", attachments: [], inputIntent: "turn_start", createdBy: "user", creationSource: "web" };
+    expect(map({ ...message, freshContext: true })).toMatchObject({ kind: "user", freshContext: true });
+    expect(map(message)).not.toHaveProperty("freshContext");
+    expect(map({ ...message, freshContext: false })).not.toHaveProperty("freshContext");
+  });
+
   it("maps a collapsed work group's anchor (R7, #26240)", () => {
     const tool = { type: "dynamic_tool", toolName: "read_file", input: {}, toolSource: null };
     const anchor = map({ ...tool, deferredWork: { cursor: "c1", itemCount: 212, lastOrdinal: 400 } });

@@ -11,7 +11,8 @@ import { UsersIcon } from "lucide-react";
 import { defineFeature, type CommandContext } from "../../app/registry/types";
 import { isPhoneCredential } from "../../connection/control";
 import { stopRoom } from "../../lib/rooms";
-import { RoomMembersSection, RoomSafetySection } from "./RoomPanel";
+import { RoomPanelSection } from "./RoomPanel";
+import { validateRoomSettingsSearch } from "./roomSettings";
 import { RoomsSection } from "./RoomsSection";
 
 const inRoom = ({ selection }: CommandContext) => selection.kind === "room";
@@ -26,19 +27,17 @@ export default defineFeature({
       component: lazyRouteComponent(() => import("./NewRoomPage"), "NewRoomPage"),
       staticData: { modal: { behind: () => ({ path: "/", params: {} }) } },
     }),
-    // "{Room} settings": the panel's gear, a modal over the room (shell design §5).
+    // "{Room} settings": the panel's last row, a modal over the room on Settings' frame.
     createRoute({
       getParentRoute: () => shell,
       path: "/rooms/$slug/settings",
-      component: lazyRouteComponent(() => import("./RoomPanel"), "RoomSettingsPage"),
+      component: lazyRouteComponent(() => import("./RoomSettingsPage"), "RoomSettingsPage"),
       staticData: { modal: { behind: (params) => ({ path: "/rooms/$slug", params: { slug: params.slug ?? "" } }) } },
+      validateSearch: validateRoomSettingsSearch,
     }),
   ],
-  // A room's panel: its Members, then the safety foot.
-  details: [
-    { id: "rooms.members", order: 30, title: "Members", bare: true, when: (selection) => selection.kind === "room", component: RoomMembersSection },
-    { id: "rooms.safety", order: 900, title: "Safety", bare: true, when: (selection) => selection.kind === "room", component: RoomSafetySection },
-  ],
+  // A room's panel, the Bot panel's shape: its faces and name, Members, its settings, the safety foot.
+  details: [{ id: "rooms.panel", order: 10, title: "Group chat", bare: true, when: (selection) => selection.kind === "room", component: RoomPanelSection }],
   sidebar: [{ id: "rooms.list", order: 110, slot: "main", component: RoomsSection }],
   commands: [
     {

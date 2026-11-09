@@ -95,15 +95,15 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
       <ErrorCard
         actions={
           <>
+            {action?.botSlug ? (
+              <ChatCardButton data-testid="model-pick" render={<Link params={{ slug: action.botSlug }} to="/bots/$slug/edit" />} tone="ghost">
+                Pick another
+              </ChatCardButton>
+            ) : null}
             {fresh ? (
               <ChatCardButton data-testid="model-start-fresh" disabled={busy} onClick={() => void start(fresh.slug)} tone="primary">
                 {busy ? <Spinner className="size-3.5" /> : null}
                 Start fresh on {fresh.name}
-              </ChatCardButton>
-            ) : null}
-            {action?.botSlug ? (
-              <ChatCardButton data-testid="model-pick" render={<Link params={{ slug: action.botSlug }} to="/bots/$slug/edit" />} tone="ghost">
-                Pick another
               </ChatCardButton>
             ) : null}
           </>
@@ -137,15 +137,15 @@ export function ModelUnavailableCard(props: { readonly row: ErrorRow; readonly a
     ) : null
   ) : (
     <>
+      {action?.botSlug ? (
+        <ChatCardButton data-testid="model-pick" render={<Link params={{ slug: action.botSlug }} to="/bots/$slug/edit" />} tone="ghost">
+          Pick another
+        </ChatCardButton>
+      ) : null}
       {target ? (
         <ChatCardButton data-testid="model-switch" disabled={busy} onClick={() => void switchTo(target.slug)} tone="primary">
           {busy ? <Spinner className="size-3.5" /> : null}
           Switch to {target.name}
-        </ChatCardButton>
-      ) : null}
-      {action?.botSlug ? (
-        <ChatCardButton data-testid="model-pick" render={<Link params={{ slug: action.botSlug }} to="/bots/$slug/edit" />} tone="ghost">
-          Pick another
         </ChatCardButton>
       ) : null}
     </>
@@ -189,7 +189,9 @@ export function ModelBlockedCard(props: { readonly modelName: string; readonly b
   const next = target ? (target.proven ? ` ${target.name} has worked here.` : "") : action?.botSlug ? "" : " Pick another model below.";
   return (
     <div
-      className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-border-soft bg-surface px-3.5 py-3 text-[13px] shadow-float max-md:flex-col max-md:text-[15px]"
+      // It rises in like the status slot's other lines (the queue, the edit chip), only once the chat
+      // has rendered: a chat that opens on it just shows it.
+      className="mx-auto flex w-full items-start gap-3 rounded-2xl surface-edge bg-surface px-3.5 py-3 text-[13px] shadow-float max-md:flex-col max-md:text-[15px] in-data-[chat-ready]:enter-rise"
       data-model={action?.current ?? undefined}
       data-testid="model-blocked"
       role="status"

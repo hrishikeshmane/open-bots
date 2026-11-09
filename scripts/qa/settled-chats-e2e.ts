@@ -10,7 +10,7 @@
 //     them (BotState chatThreadIds before they exist), each a real chat in its project with one
 //     fake-agent turn, then all 30 settled (`thread.settle`, back-dated one second apart: #01 oldest);
 //   - Bot B has no side chats;
-//   - at 1440x900: (a) both Bots on Home, (b) Bot A's Chats list (Bot settings › Chats) and how many side
+//   - at 1440x900: (a) both Bots on Home, (b) Bot A's Chats list (the Bot panel's Library) and how many side
 //     chats it shows, (c) ⌘K for the oldest side chat's title (and its message), (d) the oldest side
 //     chat opened by its URL; plus the opted-in shell's own view (`olderSettled`) through the API.
 // The Bots-on-Home and home-chat checks must pass; the side-chat count is asserted as observed.
@@ -82,7 +82,7 @@ const until = (expression: string, ms = 20_000): Step => ({
 });
 const json = (label: string, body: string): Step => ({ eval: `JSON.stringify({ label: ${JSON.stringify(label)}, value: (() => { ${body} })() })` });
 const dark = [{ dark: true }, { eval: "document.documentElement.classList.toggle('dark', true), 'noop'" }];
-const palette: Step = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', ctrlKey: true, bubbles: true })), 'noop'" };
+const palette: Step = { eval: "window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', code: 'KeyK', metaKey: /mac/i.test(navigator.platform), ctrlKey: !/mac/i.test(navigator.platform), bubbles: true })), 'noop'" };
 const clearPalette: Step = { eval: "(() => { const input = document.querySelector('[data-testid=command-palette] input'); if (input) { const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ''); input.dispatchEvent(new Event('input', { bubbles: true })); } return 'noop'; })()" };
 const paletteState = (label: string) =>
   json(
@@ -93,6 +93,8 @@ const paletteState = (label: string) =>
   );
 /** Waits for the palette's search to finish (a result naming `text`, an empty state, or the timeout). */
 const paletteSettles = (text: string, ms = 15_000) => until(`(() => { const p = document.querySelector('[data-testid=command-palette]'); return !!p && (p.textContent.includes(${JSON.stringify(text)}) && !p.querySelector('[data-testid=palette-status]')?.textContent?.match(/Searching/i)); })()`, ms);
+/** The Chats list in the Bot panel's Library, where the old "{Name} settings › Chats" link (All chats…) opens it. */
+const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]";
 /** Bot A's Chats list: every row, and the "Show all N" button. */
 const chatsState = json(
   "chats",
@@ -243,9 +245,9 @@ try {
     { sleep: 800 },
     json("home", "return [...document.querySelectorAll('[data-testid=roster-row]')].map((row) => row.getAttribute('data-slug'));"),
     { screenshot: path.join(out, "00-home-1440-dark.png") },
-    // (b) Bot A's Chats list (Bot settings › Chats), then every row (Show all).
+    // (b) Bot A's Chats list (the panel's Library), then every row (Show all).
     { goto: `${web}/bots/${botA.slug}/edit?section=chats` },
-    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
+    { waitFor: LIBRARY_CHATS },
     ...dark,
     { sleep: 1_500 },
     chatsState,
@@ -258,7 +260,7 @@ try {
     { screenshot: path.join(out, "02-chats-show-all-1440-dark.png") },
     // Bot B's Chats: the home chat alone.
     { goto: `${web}/bots/${botB.slug}/edit?section=chats` },
-    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
+    { waitFor: LIBRARY_CHATS },
     { sleep: 1_000 },
     json("chats-b", "return [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].map((row) => ({ home: row.hasAttribute('data-home') }));"),
     // (c) ⌘K: the oldest side chat's title, then its message.
@@ -352,11 +354,11 @@ try {
   const openedOldest = desktop.get("search-open-oldest") as { path: string; title: string | null; missing: string | null } | undefined;
   check("(c) its result opens it on the Bot's side-chat page, not \"wasn't found\"", openedOldest?.title === titleOf(1) && openedOldest.missing === null && openedOldest.path.startsWith(`/bots/${botA.slug}/chats/`), openedOldest);
 
-  // 390: the Chats list in Bot settings › Chats.
+  // 390: the Chats list in the panel's Library (a sheet).
   const phone = await browse("phone", [
     { viewport: [390, 844] },
     { goto: `${web}/bots/${botA.slug}/edit?section=chats` },
-    { waitFor: "[data-testid=bot-settings][data-section=chats] [data-testid=details-chats]" },
+    { waitFor: LIBRARY_CHATS },
     ...dark,
     { sleep: 1_000 },
     { sleep: 700 },
@@ -366,7 +368,7 @@ try {
     { screenshot: path.join(out, "06-chats-390-dark.png") },
   ]);
   const phoneChats = phone.get("chats") as { rows: Array<{ home: boolean }>; showAll: string | null } | undefined;
-  check("at 390 Bot settings › Chats lists the home chat first", phoneChats?.rows[0]?.home === true, phoneChats?.rows[0]);
+  check("at 390 the panel's Library › Chats lists the home chat first", phoneChats?.rows[0]?.home === true, phoneChats?.rows[0]);
   observe("at 390 the Show all button", phoneChats?.showAll ?? null);
   fs.writeFileSync(path.join(out, "observed.json"), JSON.stringify(observed, null, 2));
   say(`screenshots and observed.json in ${out}`);

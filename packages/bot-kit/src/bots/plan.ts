@@ -297,8 +297,8 @@ const DRAFT_TEXT: ReadonlyArray<readonly [field: DraftField, label: string, get:
   ["role", "Role", (draft) => draft.role],
   ["description", "What it does", (draft) => draft.description],
   ["avatar", "Avatar", (draft) => draft.avatar.glyph ?? ""],
-  ["rules", "Operating rules", (draft) => draft.rules],
-  ["soul", "Soul", (draft) => draft.soul],
+  ["rules", "Rules", (draft) => draft.rules],
+  ["soul", "Personality", (draft) => draft.soul],
   ["section", "Section", (draft) => draft.section],
   ["tag", "Tag", (draft) => draft.tag],
 ];

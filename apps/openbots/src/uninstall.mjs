@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { appPaths, readInstall, removeShim, removeTree, shimOwner, writeInstall } from "./install.mjs";
-import { canonicalPath, hasStateMarker, liveInstallDirs } from "./paths.mjs";
+import { canonicalPath, hasStateMarker, liveInstallDirs, ownShortBotTmp } from "./paths.mjs";
 
 /** OpenBots' own download cache: exactly `<XDG_CACHE_HOME or ~/.cache>/openbots` (never OPEN_BOTS_CACHE_DIR as given). */
 export const defaultCacheDir = (env = process.env, home = os.homedir()) => path.join(env.XDG_CACHE_HOME ? path.resolve(env.XDG_CACHE_HOME) : path.join(home, ".cache"), "openbots");
@@ -30,9 +30,12 @@ export function uninstallPlan(layout, { purge = false, binFile = null, env = pro
   const kept = [];
   if (purge) {
     const cache = defaultCacheDir(env, home);
+    // macOS: the Bots' temp root outside the state dir (paths.mjs botTmpRoot), when its marker names this state dir.
+    const shortTmp = ownShortBotTmp(layout);
     for (const [dir, ours] of [
       [layout.root, hasStateMarker(layout.root)],
       [cache, true],
+      ...(shortTmp === null ? [] : [[shortTmp, true]]),
     ]) {
       if (!fs.existsSync(dir)) continue;
       const why = ours ? purgeRefusal(dir, { home, env }) : `${dir} doesn't carry OpenBots' state marker, so it wasn't made by OpenBots`;
@@ -87,7 +90,7 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   if (plan.service) say(`  the ${plan.service.kind} service ${plan.service.name} (stopping OpenBots first)`);
   if (plan.command) say(`  the command ${plan.command}`);
   if (plan.app) say(`  every installed version under ${plan.app}`);
-  for (const dir of plan.purge) say(`  ${dir}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : ""}`);
+  for (const dir of plan.purge) say(`  ${dir}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
   for (const { dir, why } of plan.kept ?? []) say(`It keeps ${dir}: ${why}.`);
   if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots, chats, the Bots' sign-ins and settings under ${layout.root} are kept. \`openbots uninstall --purge\` removes them too.`);
   if (!(await confirm())) {

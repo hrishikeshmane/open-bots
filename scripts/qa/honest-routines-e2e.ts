@@ -255,7 +255,7 @@ try {
     { waitFor: "[data-chip=limit]" },
     { sleep: 800 },
     ...shots("phone-chat"),
-    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     { waitFor: `${DRAWER} [data-testid=limit-card]` },
     { sleep: 800 },
     toRoutines,

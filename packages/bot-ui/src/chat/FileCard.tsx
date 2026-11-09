@@ -7,6 +7,7 @@ import { DownloadIcon, EyeIcon, FileArchiveIcon, FileIcon, FileImageIcon, FileSp
 import type { ReactNode } from "react";
 
 import { Spinner } from "../components/spinner";
+import { FileName } from "./FileName";
 import { cn } from "../lib/utils";
 
 export type FileCardIcon = "image" | "video" | "pdf" | "text" | "table" | "archive" | "file";
@@ -68,7 +69,7 @@ export function FileCard(props: {
   return (
     <div
       className={cn(
-        "group/file flex w-72 max-w-full min-w-0 items-center gap-2.5 rounded-xl border border-border-soft bg-surface py-1.5 ps-1.5 pe-1 text-start max-md:w-full",
+        "group/file flex w-72 max-w-full min-w-0 items-center gap-2.5 rounded-xl surface-edge bg-surface py-1.5 ps-1.5 pe-1 text-start max-md:w-full",
         props.problem && "border-dashed",
         props.className,
       )}
@@ -87,9 +88,7 @@ export function FileCard(props: {
           {props.busy ? <Spinner className="size-4" /> : <Icon aria-hidden="true" />}
         </span>
         <span className="grid min-w-0 gap-px">
-          <span className="truncate text-[13px] font-medium text-strong max-md:text-sm" data-testid="file-card-name" dir="auto">
-            {props.name}
-          </span>
+          <FileName className="text-[13px] font-medium text-strong max-md:text-sm" name={props.name} testId="file-card-name" />
           <span className={cn("truncate text-[11.5px] max-md:text-[12.5px]", props.problem ? "text-warning-foreground" : "text-faint")} data-testid="file-card-meta">
             {props.problem ?? props.meta ?? " "}
           </span>

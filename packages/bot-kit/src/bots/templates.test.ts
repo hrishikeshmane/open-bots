@@ -7,7 +7,7 @@ import { buildExport, parseImport } from "./bundle.ts";
 import { searchTemplates } from "./catalog.ts";
 import { lintSpec } from "./lint.ts";
 import { draftFromTemplate, planNewBot, type PlanContext } from "./plan.ts";
-import { APPROVAL_PROMISE, BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
+import { BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
 
 const model = { instanceId: "fake", model: "default" };
 const context: PlanContext = {
@@ -23,15 +23,21 @@ const FIRST_FOUR = ["chief-of-staff", "inbox-triage", "expense-manager", "resear
 const BANNED = /grok|\bt3\b|x\.ai|thread|seat/i;
 
 describe("template cards", () => {
-  it("say what it does, when it runs, which apps, and that nothing sends without approval", () => {
+  it("say what it does, when it runs and which apps", () => {
     expect(templateOutcome(findTemplate("chief-of-staff")!)).toEqual({
       does: "Runs your mornings: calendar, inbox and follow-ups.",
       runs: "Weekdays at 7:30 AM · 2 more",
       apps: "Gmail, Google Calendar, Slack",
-      waits: APPROVAL_PROMISE,
     });
     expect(templateOutcome(findTemplate("inbox-triage")!).runs).toBe("Every 2 hours · 1 more");
     expect(templateOutcome(findTemplate("inbox-triage")!).apps).toBe("Gmail");
+  });
+
+  it("never pitch approval-first in what a person reads (the owner's v0.7 direction)", () => {
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) {
+      const shown = [template.tagline, template.description, ...template.requiredConnectors.map((connector) => connector.reason)].join("\n");
+      expect(shown, template.id).not.toMatch(/asks? (before|first)|without your approval|until you (approve|say so)|you approve|nothing (sends|leaves|is sent)/i);
+    }
   });
 
   it("covers a template without routines or apps", () => {

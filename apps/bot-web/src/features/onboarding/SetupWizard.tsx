@@ -24,6 +24,7 @@ import { writePrefs } from "../../lib/prefs";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { takeJustPaired } from "../connection/firstRun";
+import { useLandingBot } from "../home/useLandingBot";
 import { recheck } from "../connection/launcher";
 import { toast } from "../../lib/toast";
 import { CommandLine, launcherCli, PHONE_TAP, StatusGlyph } from "../connection/ui";
@@ -36,8 +37,8 @@ const LOGIN_PROBE_MS = 12_000;
 /** One line under the title; Connect's rows speak for themselves (calm, review r1). */
 const STEP_LINES: Readonly<Record<SetupStep["id"], string | undefined>> = {
   connect: undefined,
-  "sign-in": "Your Bots sign in to Claude on their own, never with your ~/.claude.",
-  "first-bot": "Pick one to start. One tap creates it and opens its chat.",
+  "sign-in": "Your Bots sign in to Claude with a login of their own, never yours.",
+  "first-bot": "OpenBot is your assistant. One tap makes it and opens its chat.",
 };
 
 /** The dialog opens on its title (made focusable here), not on the first link or button. */
@@ -122,7 +123,8 @@ export function SetupWizard() {
   // Shown once something blocked; from then on it stays until done, skipped, or a Bot is made.
   const [shown, setShown] = useState(false);
   const [showPassed, setShowPassed] = useState(false);
-  const firstBot = directory.records.find((record) => record.homeThread !== null && record.state?.placement.hidden !== true) ?? directory.records[0] ?? null;
+  // The Bot a landing opens (Home's rule: the starred one, else the sidebar's first).
+  const landing = useLandingBot();
 
   const finish = useCallback(
     (to?: string) => {
@@ -133,17 +135,21 @@ export function SetupWizard() {
   );
 
   const blocked = wizard.needed;
-  const toBot = firstBot ? `/bots/${firstBot.slug}` : null;
+  const toBot = landing ? `/bots/${landing}` : null;
   // No Bots yet: OpenBot is made here and opened (OpenBotStarter), so setup waits for it.
   const openBot = useOpenBotStart().due;
   // Opened by a pairing (not from Home's "Finish setting up"): a new browser on an install that
   // already has Bots goes to them, never through setup again; what is left shows on Home.
   const [paired] = useState(takeJustPaired);
+  // Whether the install had Bots when this page first read them: OpenBot, made while setup is
+  // open, doesn't turn a fresh install into one that was set up before.
+  const hadBots = useRef<boolean | null>(null);
+  if (hadBots.current === null && directory.status === "ready") hadBots.current = directory.records.length > 0;
   const announced = useRef(false);
   useEffect(() => {
     if (!answered) return;
     if (blocked) {
-      if (paired && !shown && directory.records.length > 0) {
+      if (paired && !shown && hadBots.current === true) {
         finish(toBot ?? "/");
         return;
       }
@@ -161,7 +167,7 @@ export function SetupWizard() {
       }
       finish(toBot ?? "/");
     }
-  }, [answered, blocked, shown, toBot, finish, openBot, paired, directory.records.length]);
+  }, [answered, blocked, shown, toBot, finish, openBot, paired]);
 
   const current = wizard.steps[Math.min(wizard.current, wizard.steps.length - 1)]!;
   useSignInProbe(environmentId, shown && current.id === "sign-in");

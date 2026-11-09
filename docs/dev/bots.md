@@ -125,8 +125,11 @@ again (or the toast's Retry), so a refusal never loops.
 `features/bots/OpenBotStarter.tsx`, `features/chat/FirstRun.tsx`): the first time a computer's browser
 lands on `/` or `/welcome` with the directory read, no Bots and a default model, it makes OpenBot
 (template `openbot`: a general assistant, no apps required, no routines; not in the New Bot gallery)
-and opens its chat; once per browser (prefs `welcome.openBotAt`), so a deleted OpenBot is not made
-again. Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its
+and opens its chat; once per browser (prefs `welcome.openBotAt`), and only while the launcher has no
+owner name (`GET /v1/owner`: OpenBot's first question saves it). So once someone gave a name, a
+deleted OpenBot is not made again by itself in any browser. The launcher keeps no record that a Bot
+was ever made, so one deleted before anyone gave a name comes back in a browser that never made it.
+Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its
 first messages are OpenBots' own feed rows (`first-run`, before the thread's rows), paced 600 ms
 (`FIRST_RUN_PACE_MS`): hello → "What should I call you?" (Enter writes USER.md's `- Name:` line,
 `withOwnerName`) → "Nice to meet you, <name>…" with a field prefilled OpenBot (Enter renames it

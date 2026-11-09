@@ -9,7 +9,6 @@
 import { botsUsingApp, cardLine, CLASS_ORDER, connectorSupport, revocationLine, toolSwitches, type AppCard } from "@open-bots/bot-kit/connectors";
 import type { CatalogAccount, CatalogApp, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
-import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
@@ -28,7 +27,7 @@ import { disconnectAccount, renameAccount, setAppToolsOff, useConnectorsOverview
 import { connectCard } from "./AppCard";
 import { RemoveAppDialog } from "./ConnectAppsPage";
 import { closeConnectApps } from "./dialogStore";
-import { AppMark, PHONE_TAP, SmallButton } from "./parts";
+import { AppMark, Crossfade, PHONE_TAP, SmallButton } from "./parts";
 import { ToolSwitches } from "./ToolSwitches";
 import { resetConnectFlow, startAppConnect, useConnectFlow } from "./useConnectFlow";
 
@@ -72,23 +71,28 @@ export function AppDetailView(props: { readonly card: AppCard; readonly status: 
   const many = requirement?.cardinality !== "one";
   return (
     <div className="grid gap-6" data-card={card.key} data-testid="app-detail">
-      <div className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3.5">
-        <AppMark className="rounded-xl" icons={card.icons} size={48} slug={card.tile} />
+      {/* The card's row, larger: the same states in place (Connect, Connecting…, Connected in words). */}
+      <div className="grid grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3">
+        <AppMark className="rounded-[12px]" icons={card.icons} size={48} slug={card.tile} />
         <div className="min-w-0">
-          <h3 className="truncate text-base font-semibold text-strong">{card.name}</h3>
-          <p className="truncate text-xs text-muted-foreground" title={card.description}>
-            {flow.status === "waiting" ? "Finish in the window that opened" : flow.status === "failed" ? flow.error : cardLine(card)}
-          </p>
+          <h3 className="truncate text-[16px] font-medium leading-6 text-strong">{card.name}</h3>
+          <Crossfade className="min-w-0 text-[14px] leading-5" face={flow.status === "waiting" || flow.status === "failed" ? flow.status : "line"} faceClassName="min-w-0 truncate">
+            <p className={cn("truncate", flow.status === "failed" && !flow.quiet ? "text-destructive-foreground" : "text-muted-foreground")} title={card.description}>
+              {flow.status === "waiting" ? "Finish in the window that opened" : flow.status === "failed" ? flow.error : cardLine(card)}
+            </p>
+          </Crossfade>
         </div>
-        {connected ? (
-          <Badge data-testid="app-connected" size="sm" variant="outline">
-            Connected
-          </Badge>
-        ) : card.state === "down" || card.state === "unavailable" ? null : (
-          <SmallButton className="rounded-full" data-testid="detail-connect" disabled={working} onClick={() => void connect()} variant="secondary">
-            {working ? <Spinner className="size-3.5" /> : null} {working ? "Connecting…" : card.state === "signed_out" ? "Sign in again" : card.state === "add" ? "Add" : "Connect"}
-          </SmallButton>
-        )}
+        <Crossfade className="justify-items-end" face={connected || flow.status === "done" ? "connected" : working ? "working" : "connect"}>
+          {connected || flow.status === "done" ? (
+            <span className="px-1 text-[13px] text-success-foreground" data-testid="app-connected">
+              Connected
+            </span>
+          ) : card.state === "down" || card.state === "unavailable" ? null : (
+            <SmallButton className="h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal sm:h-[26px] sm:text-[13px]" data-testid="detail-connect" disabled={working} onClick={() => void connect()} variant="ghost">
+              {working ? <Spinner className="size-3.5" /> : null} {working ? "Connecting…" : card.state === "signed_out" ? "Sign in again" : card.state === "add" ? "Add" : "Connect"}
+            </SmallButton>
+          )}
+        </Crossfade>
       </div>
       {error ? (
         <p className="text-xs text-destructive-foreground" role="alert">

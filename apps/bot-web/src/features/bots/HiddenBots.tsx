@@ -6,7 +6,7 @@ import type { BotRecord } from "@open-bots/bot-kit/bots";
 import { EyeOffIcon } from "lucide-react";
 
 import { useBotDirectory } from "../../lib/bots";
-import { AccountMenuLink } from "../account/AccountPanel";
+import { AccountMenuLink } from "../account/AccountMenu";
 
 export const hiddenBots = (records: ReadonlyArray<BotRecord>) => records.filter((record) => record.state?.placement.hidden === true && record.spec !== null);
 

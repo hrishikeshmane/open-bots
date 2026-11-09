@@ -1,9 +1,9 @@
 /**
- * Memory in the pane (mockup: three facts, each with its file, "learned today" with an amber
- * dot; "View all" opens the Memory page with every file, search and editing).
+ * Memory in the panel's Library (mockup: three facts, "learned today" with an amber dot). Each fact
+ * and "View all" open the Memory page, the one place with every entry, search and editing.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { featuredEntries, memoryWritesFromItems } from "@open-bots/bot-kit/memory";
+import { featuredEntries, memoryFileLabel, memoryWritesFromItems } from "@open-bots/bot-kit/memory";
 import { Link } from "@tanstack/react-router";
 import { useMemo } from "react";
 
@@ -33,6 +33,10 @@ function Memory(props: { readonly bot: DetailsBot }) {
   const memory = useMemory(useMemoryTarget(bot), writes);
   const entries = useMemo(() => memory.files.flatMap((file) => file.entries), [memory.files]);
   const featured = featuredEntries(entries, memory.ledger, { nowMs, timeZone: browserZone() });
+  // On a phone or a tablet the panel is a sheet over the chat: it closes as the page opens.
+  const closeSheet = () => {
+    if (shell.mode !== "desktop") shell.setDetailsOpen(false);
+  };
   return (
     <PaneSection
       data-testid="details-memory"
@@ -40,9 +44,7 @@ function Memory(props: { readonly bot: DetailsBot }) {
         <Link
           className="text-xs text-muted-foreground hover:text-foreground max-md:-my-2 max-md:inline-flex max-md:min-h-11 max-md:items-center"
           data-testid="memory-view-all"
-          onClick={() => {
-            if (shell.mode !== "desktop") shell.setDetailsOpen(false);
-          }}
+          onClick={closeSheet}
           params={{ slug: bot.slug }}
           to="/bots/$slug/memory"
         >
@@ -56,17 +58,24 @@ function Memory(props: { readonly bot: DetailsBot }) {
       ) : memory.status === "error" && memory.files.length === 0 ? (
         <PaneNote className="text-error-foreground">Couldn't read memory: {memory.error}</PaneNote>
       ) : featured.length === 0 ? (
-        <PaneNote data-testid="memory-empty">Nothing remembered yet.</PaneNote>
+        <PaneNote data-testid="memory-empty">Nothing remembered yet. Tell {bot.name} what to remember.</PaneNote>
       ) : (
         <ul className="grid [&>*+*]:border-t [&>*+*]:border-border/50" data-testid="memory-featured">
           {featured.map((entry) => (
-            <li className="space-y-1 px-3 py-3 sm:px-4" data-learned={entry.learnedToday || undefined} data-testid="memory-entry" key={`${entry.path}:${entry.line}`}>
-              <div className="line-clamp-3 text-sm text-foreground">{entry.text}</div>
-              <small className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                {entry.learnedToday ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
-                <span className="truncate font-mono">{entry.path}</span>
-                {entry.learnedToday ? <span className="shrink-0">· learned today</span> : null}
-              </small>
+            <li data-learned={entry.learnedToday || undefined} data-testid="memory-entry" key={`${entry.path}:${entry.line}`}>
+              <Link
+                className="block space-y-1 px-3 py-3 outline-none hover:bg-[var(--panel-row-hover,var(--row-hover))] transition-[background-color] duration-(--duration-color) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset sm:px-4"
+                onClick={closeSheet}
+                params={{ slug: bot.slug }}
+                to="/bots/$slug/memory"
+              >
+                <span className="line-clamp-3 text-sm text-foreground">{entry.text}</span>
+                <small className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  {entry.learnedToday ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-warning" /> : null}
+                  <span className="truncate">{memoryFileLabel(entry.path)}</span>
+                  {entry.learnedToday ? <span className="shrink-0">· learned today</span> : null}
+                </small>
+              </Link>
             </li>
           ))}
         </ul>

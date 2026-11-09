@@ -18,7 +18,7 @@ export interface ChannelsState {
 
 const NO_CONTROL: ChannelsState = { status: "no-control", list: null, error: null };
 const LOADING: ChannelsState = { status: "loading", list: null, error: null };
-const UNSUPPORTED: ChannelsState = { status: "unsupported", list: null, error: "This launcher is older than channels: restart it from a current checkout." };
+const UNSUPPORTED: ChannelsState = { status: "unsupported", list: null, error: "OpenBots on your computer is too old for channels. Update it, then try again." };
 
 function channelsState(resource: Resource<ChannelsList>): ChannelsState {
   switch (resource.status) {

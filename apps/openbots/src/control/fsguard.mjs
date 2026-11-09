@@ -8,7 +8,9 @@
 // replaces a planted symlink itself, never its target), and the result is re-checked
 // with realpath after the rename and before a recursive delete. A component
 // swapped for a symlink between those steps (a TOCTOU race by someone who can
-// already write our managed dirs) is narrowed, not ruled out.
+// already write our managed dirs) is narrowed, not ruled out. Reads are not
+// raced: Linux checks the open fd's own path (/proc/self/fd), and macOS opens
+// with O_NOFOLLOW_ANY, which refuses a link anywhere on the path in the kernel.
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
@@ -89,6 +91,25 @@ export function resolveManaged(root, segments, { create = false, allowDot = fals
   return { path: current, exists: final !== null };
 }
 
+/** macOS 11+ (sys/fcntl.h): open(2) refuses a symlink anywhere on the path, not only at the name. Node has no constant for it. */
+const O_NOFOLLOW_ANY = 0x20000000;
+/** Linux: an open fd's path can be read back (/proc/self/fd). */
+const procFds = () => process.platform === "linux" && fs.existsSync("/proc/self/fd");
+/** macOS: an open of the root's real path plus the segments with O_NOFOLLOW_ANY went through no link. */
+const noLinkOpens = () => process.platform === "darwin";
+/** Open flags that refuse a link anywhere on a (real, absolute) path on macOS: O_NOFOLLOW_ANY in place of O_NOFOLLOW (both at once is EINVAL). Elsewhere `flags` as given. */
+export const noLinkFlags = (flags) => (noLinkOpens() ? (flags & ~fs.constants.O_NOFOLLOW) | O_NOFOLLOW_ANY : flags);
+
+/**
+ * Opens root + segments: on macOS the root's real path plus the segments with O_NOFOLLOW_ANY
+ * (`proved`: no link anywhere on the way, the kernel checked each component as it went); elsewhere
+ * the walked `target`, O_NOFOLLOW at the name only, for assertFdIs to check.
+ */
+function openInside(rootReal, target, segments, flags) {
+  if (noLinkOpens()) return { fd: fs.openSync(path.join(rootReal, ...segments), noLinkFlags(flags)), proved: true };
+  return { fd: fs.openSync(target, flags), proved: false };
+}
+
 /** Linux: an open fd's path, from /proc (null where there is none). */
 function fdPath(fd) {
   try {
@@ -99,12 +120,18 @@ function fdPath(fd) {
 }
 
 /**
- * Whether this host can tell where an open fd is (Linux /proc/self/fd): the only check that holds
- * against a folder swapped mid-read. Elsewhere (macOS) a read inside a folder can be raced, so
- * requests that must not be (`strictFolders`: a phone's) read only root-level files there.
+ * Whether a read inside a folder holds against a folder swapped mid-read on this host: Linux
+ * checks where the open fd is (/proc/self/fd), macOS opens with O_NOFOLLOW_ANY. Elsewhere a read
+ * inside a folder can be raced, so requests that must not be (`strictFolders`: a phone's) read
+ * only root-level files there. Writes go through open folders on Linux only (writeManaged).
  */
 export function fdChecksAvailable() {
-  return process.platform === "linux" && fs.existsSync("/proc/self/fd");
+  return procFds() || noLinkOpens();
+}
+
+/** Whether a write into a folder holds against a folder swapped mid-write: Linux only (writeThroughFds). */
+export function fdWritesAvailable() {
+  return procFds();
 }
 
 /** `/proc/self/fd/<N>` and the names after it, as an fs error spells a path reached through an open folder. */
@@ -157,6 +184,7 @@ const NO_FD_CHECK = "this computer can't check a file inside a folder safely for
  * The fd is what the walk named: root + segments, through no link (security review of phase C,
  * rounds 2 and 3). The walk lstat()s each component, but only the last is opened O_NOFOLLOW, so a
  * folder on the way swapped for a symlink between the walk and the open would be followed.
+ *   - macOS (`proved`, openInside): O_NOFOLLOW_ANY already refused a link anywhere on the way.
  *   - Linux: the fd's own path (/proc/self/fd) must be exactly the root's real path plus the
  *     segments; a failed readlink fails closed (409), never falls back.
  *   - Elsewhere: a re-walk can itself be raced (a folder swapped back and forth between its
@@ -165,7 +193,7 @@ const NO_FD_CHECK = "this computer can't check a file inside a folder safely for
  *     computer's own requests) the walk is redone and its last component must be the fd's file.
  * `rootReal`: the root's real path, taken before the open (a root swapped meanwhile fails too).
  */
-function assertFdIs(fd, root, segments, rootReal, { strictFolders = false } = {}) {
+function assertFdIs(fd, root, segments, rootReal, { strictFolders = false, proved = false } = {}) {
   let nowReal;
   try {
     nowReal = fs.realpathSync(root);
@@ -173,6 +201,7 @@ function assertFdIs(fd, root, segments, rootReal, { strictFolders = false } = {}
     throw changedError();
   }
   if (nowReal !== rootReal) throw changedError();
+  if (proved) return;
   const expected = path.join(rootReal, ...segments);
   const opened = fdPath(fd);
   if (opened !== null) {
@@ -203,17 +232,18 @@ export function readManaged(root, segments, { maxBytes, head = null, allowDot = 
   if (!target.exists) return null;
   const rootReal = fs.realpathSync(root);
   let fd;
+  let proved;
   try {
     // O_NONBLOCK: a FIFO planted at the name must not hang the (synchronous) control API;
     // it opens at once and is refused below as not a regular file.
-    fd = fs.openSync(target.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    ({ fd, proved } = openInside(rootReal, target.path, segments, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK));
   } catch (error) {
     if (error.code === "ELOOP") throw new GuardError(403, "refusing to read through a symlink");
     if (error.code === "ENOENT") return null;
     throw error;
   }
   try {
-    assertFdIs(fd, root, segments, rootReal, { strictFolders });
+    assertFdIs(fd, root, segments, rootReal, { strictFolders, proved });
     const stat = fs.fstatSync(fd);
     if (!stat.isFile()) throw new GuardError(409, "not a regular file");
     if (singleLink && stat.nlink > 1) throw new GuardError(409, "the file has other hard links; refusing");
@@ -247,7 +277,7 @@ export function readManaged(root, segments, { maxBytes, head = null, allowDot = 
  */
 export function writeManaged(root, segments, data, { mode = 0o600, allowDot = false, tempDirs, verify = false, strictFolders = false } = {}) {
   // Linux: the whole write goes through open folders (security review of phase C, round 4).
-  if (fdChecksAvailable()) return writeThroughFds(root, segments, data, { mode, allowDot, tempDirs, verify });
+  if (fdWritesAvailable()) return writeThroughFds(root, segments, data, { mode, allowDot, tempDirs, verify });
   // Elsewhere a folder on the way could be swapped between the checks below and the rename: a
   // phone's write (strictFolders) may not go into a folder there; the computer's keeps this path.
   if (strictFolders && segments.length > 1) throw new GuardError(409, NO_FD_CHECK, "no_fd_check");
@@ -454,15 +484,16 @@ export function statManaged(root, segments, { strictFolders = false } = {}) {
   if (!target.exists) return null;
   const rootReal = fs.realpathSync(root);
   let fd;
+  let proved;
   try {
-    fd = fs.openSync(target.path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    ({ fd, proved } = openInside(rootReal, target.path, segments, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK));
   } catch (error) {
     if (error.code === "ELOOP") throw new GuardError(403, "refusing to read through a symlink");
     if (error.code === "ENOENT") return null;
     throw error;
   }
   try {
-    assertFdIs(fd, root, segments, rootReal, { strictFolders });
+    assertFdIs(fd, root, segments, rootReal, { strictFolders, proved });
     const stat = fs.fstatSync(fd);
     return stat.isFile() ? { size: stat.size, nlink: stat.nlink } : null;
   } finally {
@@ -475,28 +506,32 @@ export function statManaged(root, segments, { strictFolders = false } = {}) {
  * checked like readManaged's (assertFdIs). On Linux the listing is read through the fd itself
  * (/proc/self/fd), streamed (opendir) and bounded: at most `maxEntries`, and each entry read takes
  * one from `budget.left` (shared across a walk), so a folder of a million names never holds the
- * launcher. Elsewhere the listing can only be read by path, which a swap can redirect: with
- * `strictFolders` (a phone's request) it is refused (409); the computer's own get the path,
- * checked against the fd again afterwards. `[]` when missing.
+ * launcher. Elsewhere the listing can only be read by path, which a swap can redirect. On macOS
+ * the folder was opened through no link (O_NOFOLLOW_ANY), but its names are read by path again:
+ * a name is only a candidate until it is opened here (readManaged, statManaged, this), which
+ * refuses one that isn't really inside. Other hosts refuse it with `strictFolders` (a phone's
+ * request, 409); the computer's own get the path, checked against the fd again afterwards. `[]`
+ * when missing.
  */
 export function readManagedDir(root, segments, { maxEntries = 500, budget = { left: 5000 }, strictFolders = false } = {}) {
   const target = resolveManaged(root, segments);
   if (!target.exists) return [];
   const rootReal = fs.realpathSync(root);
   let fd;
+  let proved;
   try {
-    fd = fs.openSync(target.path, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW);
+    ({ fd, proved } = openInside(rootReal, target.path, segments, fs.constants.O_RDONLY | fs.constants.O_DIRECTORY | fs.constants.O_NOFOLLOW));
   } catch (error) {
     if (error.code === "ELOOP" || error.code === "ENOTDIR") throw new GuardError(403, "refusing to list through a symlink");
     if (error.code === "ENOENT") return [];
     throw error;
   }
   try {
-    assertFdIs(fd, root, segments, rootReal, { strictFolders });
+    assertFdIs(fd, root, segments, rootReal, { strictFolders, proved });
     const viaFd = fdPath(fd) !== null;
-    if (!viaFd && strictFolders) throw new GuardError(409, NO_FD_CHECK, "no_fd_check");
+    if (!viaFd && !proved && strictFolders) throw new GuardError(409, NO_FD_CHECK, "no_fd_check");
     const entries = [];
-    const handle = fs.opendirSync(viaFd ? `/proc/self/fd/${fd}` : target.path, { bufferSize: 64 });
+    const handle = fs.opendirSync(viaFd ? `/proc/self/fd/${fd}` : proved ? path.join(rootReal, ...segments) : target.path, { bufferSize: 64 });
     try {
       while (entries.length < maxEntries && budget.left > 0) {
         const entry = handle.readSync();
@@ -507,7 +542,7 @@ export function readManagedDir(root, segments, { maxEntries = 500, budget = { le
     } finally {
       handle.closeSync();
     }
-    if (!viaFd) assertFdIs(fd, root, segments, rootReal);
+    if (!viaFd) assertFdIs(fd, root, segments, rootReal, { proved });
     return entries.toSorted((a, b) => a.name.localeCompare(b.name));
   } finally {
     fs.closeSync(fd);

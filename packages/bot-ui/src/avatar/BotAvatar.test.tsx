@@ -34,4 +34,25 @@ describe("BotAvatar", () => {
     expect(tiny).not.toBe(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={16} />));
     expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={20} state="working" />)).toContain('data-avatar-state="working"');
   });
+
+  it("idles unasked from 48px (panel, onboarding), and stays still below unless asked", () => {
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} />)).toContain('data-avatar-state="idle"');
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={47} />)).toContain('data-avatar-state="still"');
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} state="working" />)).toContain('data-avatar-state="working"');
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} state={null} />)).toContain('data-avatar-state="still"');
+  });
+
+  it("lights each open eye at its top left, on both eyes alike, and leaves shut eyes unlit", () => {
+    const open = renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape="cub" size={16} state="idle" />);
+    const sparks = open.match(/<path d="M-2\.3-1\.6[^"]*"[^>]*>/g) ?? [];
+    expect(sparks).toHaveLength(2);
+    for (const spark of sparks) expect(spark).not.toContain("scale(-1 1)");
+    expect(open).toContain("scale(-1 1)");
+    expect(renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape="cub" size={16} state="asleep" />)).not.toContain("M-2.3-1.6");
+  });
+
+  it("wears the refreshed palette for a first-palette color stored on disk", () => {
+    expect(renderToStaticMarkup(<BotAvatar color="#f2763f" shape="cub" />)).toContain("#eb7038");
+    expect(renderToStaticMarkup(<BotAvatar color="#123456" shape="cub" />)).toContain("#123456");
+  });
 });

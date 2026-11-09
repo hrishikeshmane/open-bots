@@ -46,3 +46,35 @@ describe("roster lines for recorded fake-agent approvals (QA-005)", () => {
     expect(linesWhilePending("approval.allow")).toEqual(["Wants to use Notes", "Wants to run a command"]);
   });
 });
+
+describe("roster line for a batch the chat shows as one card", () => {
+  const send = (n: number, to: string) => ({
+    tool: { kind: "tool", id: `tool-${n}`, type: "dynamic_tool", status: "waiting", runId: "run-1", nativeId: `call-${n}`, toolName: "connectors.gmail_users_messages_send", toolSource: null, input: { kind: "object", value: { to, subject: "Re: plans", body: "Hi" } } },
+    approval: { requestId: `r${n}`, requestKind: "command", createdAt: "2026-11-08T09:00:00.000Z", prompt: null, appName: null, options: null, nativeId: `call-${n}`, providerTurnId: null, runId: "run-1", live: true },
+  });
+  const lineWhileWaiting = (sends: ReadonlyArray<ReturnType<typeof send>>, named: string) => {
+    const chat = { items: sends.map((entry) => entry.tool), pending: { approvals: sends.map((entry) => entry.approval), questions: [] } } as never;
+    return statusLine({
+      id: "t",
+      updatedAt: "",
+      status: "running",
+      pendingRuntimeRequest: { id: named, kind: "command" },
+      lastError: null,
+      latestRunCompletedAt: null,
+      lastVisitedAt: null,
+      activityRunStatus: "running",
+      pendingDetail: pendingApprovalTarget(chat, named),
+    });
+  };
+  const lilet = send(1, "Lilet Park <lilet.park@northwind.example>");
+  const omar = send(2, "Omar Haddad <omar@contoso.example>");
+
+  it("counts two emails waiting together instead of naming one recipient", () => {
+    expect(lineWhileWaiting([lilet, omar], "r1")).toBe("Wants to send 2 emails");
+    expect(lineWhileWaiting([lilet, omar], "r2")).toBe("Wants to send 2 emails");
+  });
+
+  it("names the recipient again once one email is left", () => {
+    expect(lineWhileWaiting([omar], "r2")).toBe("Wants to send an email to Omar Haddad");
+  });
+});

@@ -46,7 +46,7 @@ import { gatedRespond } from "./approvalGate.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { pendingApprovalTarget } from "./policy.ts";
 import { toProviderView } from "./providers.ts";
-import { toRoutineView, toRoutineWebhook, toUpsertInput, toWebhookDelivery, toWebhookDeliverySummary, toWebhookUpsertInput, withThread } from "./routineMapping.ts";
+import { toRoutineView, toRoutineWebhook, toUpsertInput, toWebhookDelivery, toWebhookDeliverySummary, toWebhookUpsertInput } from "./routineMapping.ts";
 import { toRoutineRuns } from "./routineRuns.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts";
@@ -286,8 +286,6 @@ function makeClient(options: ScriptOptions) {
         }),
       /** Pins a thread (a Bot's home thread is its pinned thread). */
       pinThread: (threadId: string) => dispatch({ type: "thread.pin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
-      /** Unpins one (Start fresh: the earlier home chat stays, unpinned). */
-      unpinThread: (threadId: string) => dispatch({ type: "thread.unpin", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Settles a thread (`thread.settle`), at `settledAtMs` if given (QA). */
       settleThread: (threadId: string, settledAtMs?: number) => dispatch(settleThreadCommand(threadId, settledAtMs)),
       /**
@@ -310,42 +308,6 @@ function makeClient(options: ScriptOptions) {
       ),
       /** A home chat never settles away on its own (`thread.auto-settle.set`). */
       setAutoSettle: (threadId: string, enabled: boolean) => dispatch({ type: "thread.auto-settle.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), enabled }),
-      /** Renames a thread (`thread.metadata.update`): Start fresh's "Before 21 Oct". */
-      renameThread: (threadId: string, title: string) => dispatch({ type: "thread.metadata.update", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), title }),
-      /**
-       * Creates an empty thread with this id (`thread.create`, no message, no title generation),
-       * Supervised, like bot-web's home chat (t3.bots.createWorkspace). Start fresh's new home.
-       */
-      createThread: Effect.fn("createThread")(function* (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) {
-          const runtimeMode = yield* Effect.try({ try: () => toT3RuntimeMode(RUNTIME_MODES.supervised), catch: scriptError });
-          yield* dispatch({
-            type: "thread.create",
-            // The owner's tap, made by the launcher on its behalf (like a handoff's delivery).
-            createdBy: "user",
-            creationSource: "server",
-            commandId: CommandId.make(newId()),
-            threadId: ThreadId.make(input.threadId),
-            projectId: ProjectId.make(input.projectId),
-            title: input.title,
-            modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
-            runtimeMode,
-            interactionMode: "default",
-            branch: null,
-            worktreePath: null,
-          });
-        }),
-      /** Moves one routine to another thread (routineMapping `withThread`: everything else as stored). */
-      setRoutineThread: (id: string, threadId: string) =>
-        scheduledTasks.pipe(
-          Effect.flatMap(({ tasks }) => {
-            const task = tasks.find((candidate) => candidate.id === id);
-            if (task === undefined) return Effect.fail(new T3ScriptError({ message: `no routine ${id}` }));
-            return rpc["scheduledTasks.upsert"](withThread(task, threadId)).pipe(
-              Effect.map((result) => toRoutineView(result.task)),
-              Effect.mapError(scriptError),
-            );
-          }),
-        ),
       /** Moves a thread to another model (QA: a chat's earlier turn on the fake agent, the next on a real one). */
       setThreadModel: (threadId: string, model: ModelRef) =>
         dispatch({ type: "thread.model-selection.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model } }),
@@ -921,18 +883,10 @@ export interface RoutinesSession {
    * with a `DraftTurnError` (its `draft`: the ids, for the caller's transcript cleanup).
    */
   readonly draftTurn: (input: DraftTurnInput) => Promise<DraftTurnResult>;
-  /**
-   * Start fresh (the launcher's POST /v1/bots/:bot/fresh-start, control/freshStart.mjs): a thread's
-   * chat read model (is it busy), an empty thread with a chosen id, pin and unpin, auto-settle,
-   * a rename, and a routine moved to another thread.
-   */
+  /** A thread's chat read model (is it busy, what it asks), pinning one, and its auto-settle. */
   readonly threadChat: (threadId: string) => Promise<ThreadChatView>;
-  readonly createThread: (input: { readonly threadId: string; readonly projectId: string; readonly title: string; readonly model: ModelRef }) => Promise<void>;
   readonly pinThread: (threadId: string) => Promise<void>;
-  readonly unpinThread: (threadId: string) => Promise<void>;
   readonly setAutoSettle: (threadId: string, enabled: boolean) => Promise<void>;
-  readonly renameThread: (threadId: string, title: string) => Promise<void>;
-  readonly setRoutineThread: (id: string, threadId: string) => Promise<RoutineView>;
   /**
    * The launcher's event triggers (apps/openbots/src/events/): every routine's webhook endpoint,
    * a signed webhook routine made or changed (Supervised), and a routine's received requests.
@@ -1073,12 +1027,8 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
               input,
             ),
           threadChat: (threadId) => Effect.runPromise(client.threadChat(threadId)),
-          createThread: (input) => Effect.runPromise(client.createThread(input)),
           pinThread: (threadId) => Effect.runPromise(client.pinThread(threadId)),
-          unpinThread: (threadId) => Effect.runPromise(client.unpinThread(threadId)),
           setAutoSettle: (threadId, enabled) => Effect.runPromise(client.setAutoSettle(threadId, enabled)),
-          renameThread: (threadId, title) => Effect.runPromise(client.renameThread(threadId, title)),
-          setRoutineThread: (id, threadId) => Effect.runPromise(client.setRoutineThread(id, threadId)),
           listRoutineWebhooks: () => Effect.runPromise(client.listRoutineWebhooks),
           upsertWebhookRoutine: (input) => Effect.runPromise(client.upsertWebhookRoutine(input)),
           webhookDeliveries: (id) => Effect.runPromise(client.webhookDeliveries(id)),

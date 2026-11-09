@@ -127,7 +127,7 @@ const changedElsewhere = (status: number, error: string) =>
   status === 412
     ? "This Bot changed in another window or tab since this page loaded it. Reload and try again."
     : status === 428
-      ? "The launcher only changes a Bot's state over the revision it was read at, and this page has none. Reload and try again."
+      ? "This page is out of date. Reload and try again."
       : error;
 
 export function makeLifecycle(deps: LifecycleDeps) {
@@ -346,7 +346,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       const stored = await storeState(control, record, input.voice === undefined ? edited : withVoice(edited, input.voice, deps.now()));
       if (!stored.ok) {
         await deps.refresh(control);
-        return failed(`The persona was saved, but not the placement: ${changedElsewhere(stored.status, stored.error)}`);
+        return failed(`The instructions were saved, but not its place in the sidebar: ${changedElsewhere(stored.status, stored.error)}`);
       }
     }
     await deps.refresh(control);

@@ -9,7 +9,10 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+const toastSpy = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/toast", () => ({ toast: toastSpy }));
 const { DecisionDock, DOCK_SETTLE_MS } = await import("./DecisionDock");
+const { DOCK_LEFT_EVENT } = await import("./Feed");
 
 class Observer {
   observe() {}
@@ -80,6 +83,7 @@ const controller = {
   retryFullInput: () => {},
   stop: noop,
   alwaysAllow: noop,
+  undoFresh: noop,
   fullFetch: new Map(),
   ruleOffers: new Map(),
 };
@@ -103,6 +107,36 @@ const frontKeys = (element: HTMLElement) => [...element.querySelectorAll("[data-
 const alsoText = (element: HTMLElement) => element.querySelector("[data-testid=dock-also-waiting-text]")?.textContent ?? null;
 
 describe("the decisions dock", () => {
+  it("a card that leaves tells the feed its room is wanted for the reply; a card that comes does not", async () => {
+    const left = vi.fn();
+    window.addEventListener(DOCK_LEFT_EVENT, left);
+    try {
+      await render([approval("a", "Run a command?")]);
+      await rerender([approval("a", "Run a command?"), approval("b", "Edit notes.md?")]);
+      expect(left).not.toHaveBeenCalled();
+      await rerender([approval("b", "Edit notes.md?")]);
+      expect(left).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener(DOCK_LEFT_EVENT, left);
+    }
+  });
+
+  it("an answer that fails brings the card back, said once in plain words (never the transport's own text)", async () => {
+    toastSpy.mockClear();
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const failing = { ...controller, respond: async () => "All fibers interrupted without error" };
+    const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: failing as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows: [approval("a", "Run a command?")], threadId: "t1" };
+    await act(async () => root!.render(createElement(DecisionDock, props)));
+    const allow = [...host.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
+    await act(async () => allow.click());
+    expect(frontKeys(host)).toEqual(["request:a"]);
+    expect(toastSpy).toHaveBeenCalledTimes(1);
+    expect(toastSpy).toHaveBeenCalledWith({ type: "error", title: "Couldn't send your answer. Try again." });
+    expect(host.textContent).not.toContain("fibers");
+  });
+
   it("one waiting: its card in T3's attached frame, no Also waiting line, no peek", async () => {
     const element = await render([approval("a", "Run a command?")]);
     expect(frontKeys(element)).toEqual(["request:a"]);

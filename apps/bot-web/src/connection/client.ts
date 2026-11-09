@@ -51,7 +51,7 @@ export const t3 = makeT3Client(browserHost, {
   codexApprovalCheck: async (input) => {
     const { launcherControlClient } = await import("./control");
     const control = launcherControlClient();
-    if (control === null) throw new Error("Pair with the launcher to approve a Codex Bot's commands and file changes");
+    if (control === null) throw new Error("Connect this browser again to approve a Codex Bot's commands and file changes");
     const result = await control.codexApprovalCheck(input);
     if (!result.ok) throw new Error(result.error);
     return result.value;

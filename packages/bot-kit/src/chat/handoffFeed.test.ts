@@ -127,10 +127,10 @@ describe("cards in a handoff run", () => {
     expect(withoutOnceOnly(card.note)).toBe("Asked in Launch crew.");
   });
 
-  it("fails closed when nobody can tell who started the run (the ledger can't be read)", () => {
+  it("fails closed when nobody can tell who started the run (the ledger can't be read), and says nothing of it (FLOW-WALK A9)", () => {
     const card = only(derive(view(), { handoffs: handoffs([], () => "unknown") }), "approval")[0]!;
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
-    expect(card.note).toBe("OpenBots can't tell what started this, so each card is answered on its own.");
+    expect(card.note).toBeNull();
   });
 
   it("keeps Allow this session in the owner's own run", () => {

@@ -133,3 +133,33 @@ describe("the ink on a Bot's colour (your bubble with Colored bubbles on)", () =
     expect(ink(hexRgb("#f2785c"))).toEqual([0, 0, 0]);
   });
 });
+
+/** The tinted bubble's luminance cap (theme.css `calc(y * min(1, CAP / y))`): white reads on it. */
+const BUBBLE_CAP = Number(/calc\(y \* min\(1, ([\d.]+) \/ y\)\)/.exec(css)?.[1]);
+/** A colour scaled in linear light (what scaling XYZ does) until its luminance is at most the cap. */
+const tintedFill = (rgb: [number, number, number]): [number, number, number] => {
+  const linear = rgb.map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4));
+  const scale = Math.min(1, BUBBLE_CAP / Math.max(luminance(rgb), 1e-9));
+  return linear.map((channel) => channel * scale).map((channel) => (channel <= 0.0031308 ? 12.92 * channel : 1.055 * channel ** (1 / 2.4) - 0.055)) as [number, number, number];
+};
+
+describe("your bubble in a Bot's colour (Colored bubbles on): white ink on the colour, darkened only as needed", () => {
+  it("reads the cap from theme.css, under the 4.5:1 point for white (luminance 0.1833)", () => {
+    expect(BUBBLE_CAP).toBeGreaterThan(0.1);
+    expect(BUBBLE_CAP).toBeLessThan(0.1833);
+  });
+
+  for (const bot of BOT_COLORS) {
+    it(`white reads at 4.5:1 or more on ${bot.name} (${bot.hex})`, () => {
+      expect(contrast([1, 1, 1], tintedFill(hexRgb(bot.hex)))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+
+  it("white reads at 4.5:1 or more on any custom colour (an sRGB grid), and a dark one keeps its own fill", () => {
+    const steps = Array.from({ length: 17 }, (_, index) => index / 16);
+    let worst = Number.POSITIVE_INFINITY;
+    for (const r of steps) for (const g of steps) for (const b of steps) worst = Math.min(worst, contrast([1, 1, 1], tintedFill([r, g, b])));
+    expect(worst).toBeGreaterThanOrEqual(4.5);
+    expect(tintedFill(hexRgb("#1a237e")).map((channel) => Math.round(channel * 255))).toEqual([0x1a, 0x23, 0x7e]);
+  });
+});

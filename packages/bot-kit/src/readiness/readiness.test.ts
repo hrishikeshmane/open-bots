@@ -57,7 +57,7 @@ describe("connectionHealth", () => {
     const revoked = connection({ phase: "blocked", ready: false, error: "Session revoked", errorReason: "authentication" });
     expect(connectionHealth({ hasServer: true, connection: revoked }).state).toBe("unauthorized");
     expect(connectionHealth({ hasServer: true, connection: { ...revoked, errorReason: "permission" } }).state).toBe("unauthorized");
-    expect(connectionHealth({ hasServer: true, connection: { ...revoked, errorReason: "unsupported" } })).toMatchObject({ state: "blocked", rawDetail: "Session revoked", detail: "The server no longer accepts this browser's session (revoked or expired). Pair again with a new link." });
+    expect(connectionHealth({ hasServer: true, connection: { ...revoked, errorReason: "unsupported" } })).toMatchObject({ state: "blocked", rawDetail: "Session revoked", detail: "The server no longer accepts this browser's session (revoked or expired). Connect again with a new link." });
   });
 
   it("covers none, connecting, syncing, connected and offline", () => {
@@ -77,10 +77,10 @@ describe("humanizeConnectionError", () => {
       "Failed to fetch remote environment endpoint http://127.0.0.1:4873/.well-known/t3/environment (HttpClientError: Transport error (GET http://127.0.0.1:4873/.well-known/t3/environment))";
     expect(humanizeConnectionError(raw)).toBe("The server did not answer: it is down, or not reachable from this browser.");
     expect(humanizeConnectionError("Request timed out after 15s")).toBe("The server did not answer in time.");
-    expect(humanizeConnectionError("invalid_credential")).toBe("The server no longer accepts this browser's session (revoked or expired). Pair again with a new link.");
+    expect(humanizeConnectionError("invalid_credential")).toBe("The server no longer accepts this browser's session (revoked or expired). Connect again with a new link.");
     // T3's own wording for a revoked session (the saved-servers list, QA-029).
-    expect(humanizeConnectionError("The environment credential is invalid.")).toBe("The server no longer accepts this browser's session (revoked or expired). Pair again with a new link.");
-    expect(humanizeConnectionError("The environment credential does not grant the required access.")).toContain("Pair again");
+    expect(humanizeConnectionError("The environment credential is invalid.")).toBe("The server no longer accepts this browser's session (revoked or expired). Connect again with a new link.");
+    expect(humanizeConnectionError("The environment credential does not grant the required access.")).toContain("Connect again");
     expect(humanizeConnectionError("Unsupported protocol 3 (SchemaError: bad (x))")).toBe("Unsupported protocol 3");
     expect(humanizeConnectionError("  ")).toBeNull();
   });
@@ -90,9 +90,9 @@ describe("humanizePairingError", () => {
   it("says a wrong or expired code is one, and how to get a new one (QA-029)", () => {
     const pairCommand = "npm run t3 -- pair --web-port 5177";
     expect(humanizePairingError("The environment credential is invalid.", { pairCommand })).toBe(
-      "That pairing code is wrong, expired (they last 15 minutes) or already used. Print a new one on the server with npm run t3 -- pair --web-port 5177.",
+      "That code is wrong, expired (they last 15 minutes) or already used. Make a new one on your computer with npm run t3 -- pair --web-port 5177.",
     );
-    expect(humanizePairingError("invalid_grant", { pairCommand, kind: "link" })).toMatch(/^That pairing link is wrong/);
+    expect(humanizePairingError("invalid_grant", { pairCommand, kind: "link" })).toMatch(/^That link is wrong/);
     expect(humanizePairingError("Failed to fetch (HttpClientError: Transport error (POST http://x/oauth/token))", { pairCommand })).toBe(
       "The server did not answer: it is down, or not reachable from this browser.",
     );
@@ -100,7 +100,7 @@ describe("humanizePairingError", () => {
     expect(humanizePairingError("Port 3773 belongs to your own T3; pair with the OpenBots server instead.", { pairCommand })).toBe(
       "Port 3773 belongs to your own T3; pair with the OpenBots server instead.",
     );
-    expect(humanizePairingError("", { pairCommand })).toBe("Pairing failed.");
+    expect(humanizePairingError("", { pairCommand })).toBe("Couldn't connect.");
   });
 });
 
@@ -265,8 +265,8 @@ describe("readinessReport", () => {
     const flaw = "Your sandbox tool has a known flaw; run `openbots tools install` (bwrap 0.11.0 is older than 0.12.0, which fixed CVE-2026-87766)";
     const refused = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [flaw], required: true, reported: true } })) }));
     expect(byId(refused, "sandbox")).toMatchObject({ status: "error", blocking: true });
-    expect(byId(refused, "sandbox")?.summary).toBe("Bot sessions refuse to start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
-    expect(byId(refused, "sandbox")?.hint).toContain("Run this on the server host");
+    expect(byId(refused, "sandbox")?.summary).toBe("Bots can't start: your sandbox tool has a known flaw (bubblewrap older than 0.12.0, CVE-2026-87766).");
+    expect(byId(refused, "sandbox")?.hint).toContain("Run this on the computer your Bots live on");
     expect(byId(refused, "sandbox")?.commands.at(0)).toMatch(/ tools install$/);
     // The missing tools: something to copy (simplify review r1), the pinned prebuilt pair first.
     const missing = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: ["bwrap", "socat"], required: true, reported: true } })) }));
@@ -583,7 +583,7 @@ describe("MCP and settings warnings", () => {
     expect(warnings.map((warning) => [warning.severity, warning.title, warning.permanent])).toEqual([
       ["error", "settings.json statusLine dropped permanently", true],
       ["warning", "The last ensure reported a problem", false],
-      ["info", "Settings keys the launcher cannot check", false],
+      ["info", "Settings OpenBots can't check", false],
     ]);
     expect(warnings[0]?.detail).toContain("restore a valid value by hand");
     expect(warnings[1]?.detail).toBe("launcher state reset (unreadable)");
@@ -845,7 +845,7 @@ describe("executorCheck (connectors)", () => {
     const codex = run({ state: "ok", status: status({ findings: [{ id: "codex_instances", level: "warn", message: "Codex is enabled next to the Executor vault." }] }) });
     expect(codex.status).toBe("warning");
     expect(codex.hint).toMatch(/Codex Bots can read Executor's vault/);
-    expect(run({ state: "error", status: 404, error: "not found" })).toMatchObject({ status: "off", summary: "This launcher is older than connectors." });
+    expect(run({ state: "error", status: 404, error: "not found" })).toMatchObject({ status: "off", summary: "This version of OpenBots is too old for apps." });
   });
 
   it("without the sandbox apps are read-only, with the remedy that fits: install the tools, or require the sandbox again (review F5 round 2)", () => {
@@ -854,10 +854,15 @@ describe("executorCheck (connectors)", () => {
     const installed = normalizeBotsProviderInfo({ options: { sandbox: "optional" }, sandbox: { available: true, missing: [], required: false } });
     const off = executorCheck({ executor: ok, cli: "openbots" }, missing);
     expect(off).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37 · apps are read-only: Bash runs without the sandbox" });
-    expect(off.hint).toMatch(/Install bwrap and socat on the server host/);
+    expect(off.hint).toMatch(/Install bwrap and socat on the computer your Bots live on/);
+    // macOS: Seatbelt is part of the OS, so there is nothing to install; where it fails its check, OpenBots runs inside another sandbox.
+    const mac = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: false, missing: ["sandbox-exec (fails the sandbox trial: Seatbelt can't apply a profile here)"], required: true } });
+    const macHint = executorCheck({ executor: ok, cli: "openbots" }, mac).hint ?? "";
+    expect(macHint).toMatch(/Start OpenBots from a plain Terminal or its service/);
+    expect(macHint).not.toMatch(/Install|bubblewrap|bwrap|socat/);
     const optional = executorCheck({ executor: ok, cli: "openbots" }, installed);
     expect(optional.summary).toMatch(/apps are read-only: the sandbox is not required$/);
-    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Computer › Bot's computer\)/);
+    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Computer › Sandbox and tools\)/);
     expect(optional.hint).not.toMatch(/Install/);
     // Settings that run commands outside the sandbox: the remedy is removing them.
     const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
@@ -891,7 +896,7 @@ describe("the 80% plan-window warning", () => {
 });
 
 describe("run failures a readiness blocker explains (QA-045)", () => {
-  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.";
+  const SANDBOX = "The sandbox isn't available, so Bots can't start. See Settings › Computer › Sandbox and tools.";
 
   const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
   const SINCE = "2026-10-14T18:50:00.000Z";
@@ -899,7 +904,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
 
   it("names the missing sandbox, the reason a Bot session refused to start", () => {
     const report = readinessReport(input({ control: okControl(devInfo()) }));
-    expect(botRunBlocker(report, { sandbox: SINCE })).toEqual({ checkId: "sandbox", title: "Bash sandbox unavailable", message: SANDBOX, action: "sandbox", since: SINCE });
+    expect(botRunBlocker(report, { sandbox: SINCE })).toEqual({ checkId: "sandbox", title: "Sandbox unavailable", message: SANDBOX, action: "sandbox", since: SINCE });
     // T3 reported the refused start as a login failure: on the bots instance it reads as the blocker.
     expect(explainRunFailure(auth("2026-10-14T18:55:00.000Z"), botRunBlocker(report, { sandbox: SINCE }), "claude-bots")?.message).toBe(SANDBOX);
   });

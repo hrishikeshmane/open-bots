@@ -7,17 +7,21 @@
  *                                         active match (Next / Previous wrap with `nextFindIndex`)
  *   chatMarkdown(transcript, names)       the export's text: a title, then each message in order
  *   exportChat(environmentId, threadId, names)   the transcript read now, as that text (or why not)
+ *   chatFileName(title)                  `<title>.md`, safe on every file system
+ *   saveChatExport(environmentId, threadId, names)   downloads the export; null when saved, else why not
  *
- * Wiring (the chat's own files): a find bar scrolls to `match.entryId` (the timeline entry id) and
- * marks its `occurrence`th match; Export saves `exportChat`'s text as `<title>.md`.
+ * Wiring (the chat's own files): the find bar (features/chat/find) scrolls to `match.entryId` (the
+ * message id) and marks its `occurrence`th match; the chat menu's Export chat is `saveChatExport`.
  */
 import { useAtomValue } from "@effect/atom-react";
+import { stripBudgetLine } from "@open-bots/bot-kit/limits";
 import type { ChatFindState, ChatTranscript, EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useState } from "react";
 
 import { t3 } from "../connection/client";
 import { useActiveEnvironment } from "../connection/hooks";
 import { runCommand } from "./commands";
+import { saveBytes } from "./files";
 
 export const CHAT_FIND_DEBOUNCE_MS = 200;
 
@@ -38,13 +42,26 @@ export function nextFindIndex(current: number, total: number, step: 1 | -1): num
   return total <= 0 ? 0 : (((current + step) % total) + total) % total;
 }
 
-/** A transcript as Markdown: the chat's title, then each message under who said it. */
+/** A transcript as Markdown: the chat's title, then each message under who said it (as the chat shows it: no budget line). */
 export function chatMarkdown(transcript: ChatTranscript, names: { readonly you: string; readonly bot: string }): string {
-  const blocks = transcript.messages.map((message) => `**${message.role === "user" ? names.you : names.bot}**${message.at ? ` · ${message.at.slice(0, 16).replace("T", " ")}` : ""}\n\n${message.text.trim()}`);
+  const blocks = transcript.messages.map((message) => `**${message.role === "user" ? names.you : names.bot}**${message.at ? ` · ${message.at.slice(0, 16).replace("T", " ")}` : ""}\n\n${stripBudgetLine(message.text).trim()}`);
   return `# ${transcript.title || names.bot}\n\n${blocks.join("\n\n---\n\n")}\n`;
 }
 
-export async function exportChat(environmentId: EnvironmentId, threadId: string, names: { readonly you: string; readonly bot: string }): Promise<{ readonly ok: true; readonly text: string } | { readonly ok: false; readonly error: string }> {
+export async function exportChat(environmentId: EnvironmentId, threadId: string, names: { readonly you: string; readonly bot: string }): Promise<{ readonly ok: true; readonly text: string; readonly title: string } | { readonly ok: false; readonly error: string }> {
   const read = await runCommand(t3.search.transcript, { environmentId, threadId });
-  return read.ok ? { ok: true, text: chatMarkdown(read.value, names) } : { ok: false, error: read.error };
+  return read.ok ? { ok: true, text: chatMarkdown(read.value, names), title: read.value.title || names.bot } : { ok: false, error: read.error };
+}
+
+/** The export's file name: the title without characters a file system refuses, at most 80 of them. */
+export function chatFileName(title: string): string {
+  const base = title.replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ").replace(/\s+/g, " ").replace(/^[.\s]+|[.\s]+$/g, "").slice(0, 80).trim();
+  return `${base || "Chat"}.md`;
+}
+
+export async function saveChatExport(environmentId: EnvironmentId, threadId: string, names: { readonly you: string; readonly bot: string }): Promise<string | null> {
+  const read = await exportChat(environmentId, threadId, names);
+  if (!read.ok) return read.error;
+  saveBytes(new TextEncoder().encode(read.text), chatFileName(read.title));
+  return null;
 }

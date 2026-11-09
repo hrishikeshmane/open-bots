@@ -65,6 +65,8 @@ export interface StepOptions {
   readonly result?: string | null;
   /** A browser call that failed because the Bot's computer was off (computer.ts computerCallWhileOff). */
   readonly computerOff?: boolean;
+  /** Its approval waits on you (the card is in the dock): "Waiting for you", not a spinner (FLOW-WALK A9). */
+  readonly waiting?: boolean;
 }
 
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting", "idle"]);
@@ -198,9 +200,12 @@ export function stepFor(item: ChatItem, options: StepOptions = {}): StepRow | nu
   // does a call that never ran (declined, or stopped while it asked).
   const timed = item.kind !== "approval" && item.kind !== "question" && !options.declined;
   if (body === null) return null;
+  const key = `step:${item.id}`;
+  // Nothing runs while it asks: the card says what, the line says who it waits on.
+  if (options.waiting && body.status === "running") return { key, itemId: item.id, icon: "approval", label: "Waiting for you", mono: null, detail: body.detail, markdown: body.markdown, status: "neutral", app: null, durationMs: null };
   // A no (or a Stop while it asked) is the user's choice, never a failure: never red.
   const status = options.declined ? "neutral" : body.status;
-  return { key: `step:${item.id}`, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}) };
+  return { key, itemId: item.id, ...body, status, durationMs: timed ? durationOf(item) : null, ...(item.deferredWork ? { deferred: item.deferredWork } : {}) };
 }
 
 function stepBody(item: ChatItem, options: StepOptions): StepBody | null {

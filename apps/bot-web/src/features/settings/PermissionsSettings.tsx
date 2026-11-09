@@ -4,52 +4,29 @@
  * (`GET`/`PUT /v1/permissions`). The saved rules list follows on the same page (RulesSettings).
  * Shown only with a paired launcher; a phone sees the levels but can't change them.
  */
-import type { ControlClient } from "@open-bots/bot-kit/control";
-import { levelOf, PERMISSION_LEVEL_COPY, PERMISSION_LEVELS, type PermissionLevel, type PermissionsView } from "@open-bots/bot-kit/permissions";
+import { PERMISSION_LEVEL_COPY, PERMISSION_LEVELS, type PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots/directory";
+import { usePermissions } from "../../lib/permissions";
 import { Row, SELECT, Section } from "./rows";
 
 const DEFAULT_CHOICE = "default";
-
-function usePermissions(control: ControlClient | null) {
-  const [view, setView] = useState<PermissionsView | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (control === null) return;
-    let live = true;
-    void control.permissions.get().then((result) => {
-      if (!live) return;
-      if (result.ok) setView(result.value);
-      else setError(result.error);
-    });
-    return () => {
-      live = false;
-    };
-  }, [control]);
-  const save = useCallback(async (change: Promise<{ readonly ok: true; readonly value: PermissionsView } | { readonly ok: false; readonly error: string }>) => {
-    const result = await change;
-    if (result.ok) {
-      setView(result.value);
-      setError(null);
-    } else setError(result.error);
-  }, []);
-  return { view, error, save };
-}
+/** A Bot that follows the default says so: the level keeps one name, on the default's row above. */
+const SAME_AS_DEFAULT = "Same as default";
 
 function LevelSelect(props: {
   readonly label: string;
   readonly value: string;
   readonly testId: string;
   readonly disabled: boolean;
-  /** "Use default (…)" as the first choice, for a Bot. */
-  readonly defaultLevel?: PermissionLevel;
+  /** "Same as default" as the first choice, for a Bot. */
+  readonly offerDefault?: boolean;
   readonly onChange: (value: string) => void;
 }) {
-  const title = (value: string) => (value === DEFAULT_CHOICE && props.defaultLevel ? `Default (${PERMISSION_LEVEL_COPY[props.defaultLevel].title})` : (PERMISSION_LEVEL_COPY[value as PermissionLevel]?.title ?? value));
+  const title = (value: string) => (value === DEFAULT_CHOICE ? SAME_AS_DEFAULT : (PERMISSION_LEVEL_COPY[value as PermissionLevel]?.line ?? value));
   return (
     <Select
       disabled={props.disabled}
@@ -62,10 +39,10 @@ function LevelSelect(props: {
         <SelectValue>{(current: string) => title(current)}</SelectValue>
       </SelectTrigger>
       <SelectPopup align="end" alignItemWithTrigger={false}>
-        {props.defaultLevel ? <SelectItem value={DEFAULT_CHOICE}>{title(DEFAULT_CHOICE)}</SelectItem> : null}
+        {props.offerDefault ? <SelectItem value={DEFAULT_CHOICE}>{SAME_AS_DEFAULT}</SelectItem> : null}
         {PERMISSION_LEVELS.map((level) => (
           <SelectItem key={level} value={level}>
-            {PERMISSION_LEVEL_COPY[level].title}
+            {PERMISSION_LEVEL_COPY[level].line}
           </SelectItem>
         ))}
       </SelectPopup>
@@ -81,12 +58,12 @@ export function PermissionsSettings() {
     () => directory.records.filter((record) => record.state !== null).map((record) => ({ slug: record.slug, name: typeof record.spec?.name === "string" && record.spec.name.trim() !== "" ? record.spec.name : record.slug })),
     [directory.records],
   );
-  const { view, error, save } = usePermissions(control);
+  const { view, error, save } = usePermissions();
   if (control === null) return null;
   const locked = phone || view === null;
   return (
     <>
-      <Section id="default-permissions" title="Default">
+      <Section id="default-permissions" title="All Bots">
         <Row
           control={
             <LevelSelect
@@ -115,12 +92,11 @@ export function PermissionsSettings() {
         <Section id="bot-permissions" title="Each Bot">
           {bots.map((bot) => {
             const own = view !== null && Object.hasOwn(view.bots, bot.slug) ? view.bots[bot.slug]! : null;
-            const level = view === null ? null : levelOf(view, bot.slug);
             return (
               <Row
                 control={
                   <LevelSelect
-                    defaultLevel={view?.defaultLevel ?? "important"}
+                    offerDefault
                     disabled={locked}
                     label={`Permissions for ${bot.name}`}
                     onChange={(next) => void save(control.permissions.setBot(bot.slug, next === DEFAULT_CHOICE ? null : (next as PermissionLevel)))}
@@ -128,7 +104,6 @@ export function PermissionsSettings() {
                     value={own ?? DEFAULT_CHOICE}
                   />
                 }
-                description={level === null ? null : PERMISSION_LEVEL_COPY[level].line}
                 key={bot.slug}
                 testId={`permissions-bot-row-${bot.slug}`}
                 title={bot.name}

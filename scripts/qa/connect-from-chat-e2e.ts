@@ -212,13 +212,19 @@ try {
   await page.waitFor("[data-testid=connect-apps-page]", { timeout: 30_000 });
   await page.waitFor("[data-testid=app-card]", { timeout: 20_000 });
   // A card by its name (the cards' keys are entry:/app:/preset: ids).
-  const card = (name: string) => `[...document.querySelectorAll("[data-testid=app-card]")].find((el) => el.querySelector("button span")?.textContent === ${JSON.stringify(name)})`;
+  const card = (name: string) => `[...document.querySelectorAll("[data-testid=app-card]")].find((el) => el.querySelector("button")?.textContent === ${JSON.stringify(name)})`;
   const presetKeys = () => page.evaluate(`[...new Set([...document.querySelectorAll("[data-testid=app-card]")].map((el) => el.dataset.card).filter((key) => key.startsWith("preset:")))]`) as Promise<Array<string>>;
   const grid = (await page.evaluate(`({ text: ${q("[data-testid=connect-apps-page]")}.innerText, steps: document.querySelectorAll("[data-testid=apps-step], [data-testid=turn-on-apps]").length })`)) as { text: string; steps: number };
   const offPresets = await presetKeys();
-  check("ui: before anything is set up, Connect apps is the grid: Notion, Linear and Atlassian with Connect, Add from a URL; no Turn on step", JSON.stringify(offPresets) === '["preset:notion","preset:linear","preset:atlassian"]' && grid.steps === 0 && (await page.evaluate(`!!${q("[data-testid=add-from-url]")}`)) === true, { offPresets, grid });
+  check("ui: before anything is set up, Connect apps is the grid, A to Z: Atlassian, Linear and Notion with Connect, Add your own app; no Turn on step", JSON.stringify(offPresets) === '["preset:atlassian","preset:linear","preset:notion"]' && grid.steps === 0 && (await page.evaluate(`!!${q("[data-testid=add-from-url]")}`)) === true, { offPresets, grid });
   check("ui: ...no shell command and no Executor or T3 in its words", !/openbots |executor setup|--external|Executor|\bT3\b|dashboard/.test(grid.text), grid.text);
-  check("ui: ...and says plainly that Codex Bots can't use apps yet", /Codex Bots can't use apps yet/.test(grid.text), grid.text);
+  // The footnote sits behind the "?" by the title (Grok keeps the catalog quiet).
+  await page.click("[data-testid=apps-about]");
+  await page.waitFor("[data-testid=apps-trust-line]", { timeout: 5_000 });
+  const about = (await page.evaluate(`${q("[data-testid=apps-trust-line]")}.textContent`)) as string;
+  await page.evaluate(`document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+  await page.waitFor(() => !document.querySelector("[data-testid=apps-trust-line]"), { timeout: 5_000 });
+  check("ui: ...and its \"?\" says plainly that Codex Bots can't use apps yet", /Codex Bots can't use apps yet/.test(about) && !/Codex Bots can't use apps yet/.test(grid.text), { about, grid: grid.text });
   check("ui: nothing is set up until a Connect", (await control.executor()).ok && !((await control.executor()) as { value: { configured: boolean } }).value.configured);
   await shoot("apps-off", "[data-testid=connect-apps-page]");
   await page.click("[data-card='preset:notion'] [data-testid=card-connect]");
@@ -301,8 +307,11 @@ try {
   };
   editFixture((fixture) => Object.assign(fixture, { slugAs: "team-wiki", failDelete: true }));
   await page.goto(`${web}/apps`);
-  await page.waitFor("[data-testid=add-from-url]", { timeout: 30_000 });
-  await page.click("[data-testid=add-from-url]");
+  // More than one list's worth of apps now: Add your own app is the More menu's last item.
+  await page.waitFor("[data-testid=apps-chip-more]", { timeout: 30_000 });
+  await page.click("[data-testid=apps-chip-more]");
+  await page.waitFor("[data-testid=apps-more-add-url]", { timeout: 5_000 });
+  await page.click("[data-testid=apps-more-add-url]");
   await page.waitFor("[data-testid=url-address]");
   await typeInto("[data-testid=url-address]", "https://mirror.example.com/mcp");
   await typeInto("[data-testid=url-name]", "Wiki Mirror");
@@ -325,7 +334,9 @@ try {
   });
   await page.click("[data-testid=held-app-check]");
   await page.waitFor(() => !document.querySelector("[data-testid=held-apps]"), { timeout: 20_000 });
-  const back = JSON.parse(fs.readFileSync(path.join(scratch, "connectors", scout.slug, "installed.json"), "utf8")) as { entry: { args: Array<string> } };
+  // The launcher installs Scout's adapter again after the check answers: read it once it has.
+  const installedApps = () => (JSON.parse(fs.readFileSync(path.join(scratch, "connectors", scout.slug, "installed.json"), "utf8")) as { entry: { args: Array<string> } }).entry.args;
+  const back = { entry: { args: await until("Scout's adapter installed again", installedApps, (args) => args[args.indexOf("--apps") + 1]!.includes("team-wiki"), 15_000).catch(() => installedApps()) } };
   check("ui: once it's gone from the runtime, Check again gives Scout team-wiki back", back.entry.args[back.entry.args.indexOf("--apps") + 1]!.includes("team-wiki:read"), back.entry.args);
 
   // A custom app comes out the way it went in: its detail's Remove takes it from Scout first, then from the runtime.
@@ -397,9 +408,10 @@ try {
   await page.click("[data-testid=app-request-continue]");
   const continued = await until(
     "the Continue message and an answer",
-    async () => (await withT3Script(t3(), (client) => client.threadChat(scout.threadId))) as { items: Array<{ kind: string; text?: string }> },
+    async () => ({ items: ((await withT3Script(t3(), (client) => client.threadChat(scout.threadId))) as { items: Array<{ kind: string; text?: string }> }).items.slice(-6).map((item) => ({ kind: item.kind, text: item.text })) }),
     (chat) => {
-      const index = chat.items.findIndex((item) => item.kind === "user" && item.text === "I gave you access to Gmail (read). Please go on.");
+      // What the owner sent, before the launcher's own context lines (`<openbots-…>`) that every message carries to the model.
+      const index = chat.items.findIndex((item) => item.kind === "user" && item.text?.split("\n\n<openbots-")[0] === "I gave you access to Gmail (read). Please go on.");
       return index >= 0 && chat.items.slice(index + 1).some((item) => item.kind === "assistant");
     },
     30_000,

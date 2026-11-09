@@ -1,22 +1,25 @@
 /**
  * Settings › Computer's "Your computer" and "Manage devices" (docs/hld/phone-loop.md §7.7, §7.8;
- * Grok's Settings › Computer). On the computer: remote access's state (on with its address, or off
- * and why; turned on only with `openbots url` on the computer, turned off here) under "Your
- * computer", then Pair a phone (a one-time code as a QR code and in letters, 10 minutes) and every
- * device signed in to this server: T3's own access stream (t3-adapter `access`), so a browser
- * paired with a link shows up too, named by its device, with Sign out, and "Sign out all other
- * devices". A phone paired through remote access is signed out through the launcher (that also
- * stops its pushes). On a phone: this phone, and Sign out this phone.
+ * Grok's Settings › Computer). On the computer: remote access as a switch under "Your computer"
+ * (on with its address; turning it on asks for `openbots url` on the computer, the only way it
+ * turns on, and the switch follows the launcher's live state; off is a confirm here), then Pair a
+ * phone (a one-time code as a QR code and in letters, 10 minutes) and every device signed in to
+ * this server: T3's own access stream (t3-adapter `access`), so a browser paired with a link shows
+ * up too, named by its device, with Sign out, and "Sign out others". A browser's sign-in is its own
+ * row: T3 names a browser only by its browser and OS, so a name can't tell two computers apart. A
+ * phone paired through remote access is one row however many sessions it renewed into, signed out
+ * through the launcher (that also stops its pushes). On a phone: this phone, and Sign out this phone.
  */
 import { useAtomValue } from "@effect/atom-react";
 import type { DeviceCode, DeviceView, RemoteStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import type { AccessClientView } from "@open-bots/t3-adapter";
+import type { AccessClientView, EnvironmentId } from "@open-bots/t3-adapter";
 import { QrCode } from "@open-bots/t3-adapter/shared/qrCode";
 import { useNavigate } from "@tanstack/react-router";
 import { MonitorIcon, SmartphoneIcon, TabletIcon } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
 import { t3 } from "../../connection/client";
@@ -25,8 +28,8 @@ import { devicesTopic, remoteTopic } from "../../connection/launcherTopics";
 import { setActiveEnvironment, useActiveEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { forgetDeviceSelf, useDeviceSelf } from "../../lib/devices";
-import { CommandLine, launcherCli, PHONE_TAP } from "../connection/ui";
-import { Row, Section } from "./rows";
+import { CommandLine, launcherCli, PHONE_HIT } from "../connection/ui";
+import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
 
 const ago = (iso: string | null | undefined, now: number): string | null => {
   const at = Date.parse(iso ?? "");
@@ -35,7 +38,7 @@ const ago = (iso: string | null | undefined, now: number): string | null => {
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
+  if (hours < 24) return `${hours} hr ago`;
   return new Date(at).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 };
 
@@ -57,7 +60,7 @@ const QrSvg = memo(function QrSvg(props: { readonly value: string; readonly size
     }
   }
   return (
-    <svg aria-label="QR code for pairing a phone" className="rounded-lg" height={props.size} role="img" shapeRendering="crispEdges" viewBox={`0 0 ${box} ${box}`} width={props.size}>
+    <svg aria-label="QR code to connect a phone" className="rounded-lg" height={props.size} role="img" shapeRendering="crispEdges" viewBox={`0 0 ${box} ${box}`} width={props.size}>
       <rect fill="#fff" height={box} width={box} />
       <path d={path.join("")} fill="#0a0a0a" />
     </svg>
@@ -82,7 +85,7 @@ function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () =
   const expired = left === 0;
   return (
     <div className="grid justify-items-center gap-3 px-3 py-5 text-center enter-rise sm:px-4" data-testid="add-phone-panel">
-      <div className={cn("rounded-xl border border-border-soft bg-white p-2 transition-opacity", expired && "opacity-30")}>
+      <div className={cn("rounded-xl border border-border-soft bg-white p-2 transition-opacity duration-(--duration-color) ease-(--ease-out)", expired && "opacity-30")}>
         <QrSvg size={176} value={props.code.link} />
       </div>
       <p className="max-w-xs text-sm text-muted-foreground">Scan it with your phone's camera. In the installed app, enter the code instead.</p>
@@ -92,45 +95,71 @@ function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () =
       <p className={cn("text-xs tabular-nums", expired ? "text-warning-foreground" : "text-faint")} data-testid="add-phone-expires" role="status">
         {expired ? "This code ran out. Make a new one." : `One use · expires in ${minutes}:${String(seconds).padStart(2, "0")}`}
       </p>
-      <Button className={PHONE_TAP} onClick={props.onDone} size="xs" variant="outline">
+      <Button className={SECONDARY} onClick={props.onDone} size="xs" variant="ghost">
         Done
       </Button>
     </div>
   );
 }
 
+/**
+ * Remote access as Grok's switch: on shows its address; turning it on shows the one command that
+ * turns it on (the CLI sets up Tailscale and proves the address), and the switch follows the
+ * launcher's live state once it has; turning it off asks first (`onOff`).
+ */
 function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error: string | null; readonly onOff: () => void; readonly busy: boolean }) {
   const { remote } = props;
-  const cli = launcherCli();
-  if (remote === null) return <Row description={props.error ?? "Checking…"} id="remote-access" title="Remote access" />;
-  if (remote.state === "on" && remote.urls !== null) {
-    return (
-      <Row
-        control={
-          <Button className={PHONE_TAP} data-testid="remote-off" disabled={props.busy} onClick={props.onOff} size="xs" variant="outline">
-            Turn off
-          </Button>
-        }
-        description={
-          <>
-            On, for your devices on your tailnet: <span className="font-mono text-xs" data-testid="remote-address">{remote.urls.web}</span>
-          </>
-        }
-        id="remote-access"
-        testId="remote-status"
-        title="Remote access"
-      />
+  const [asked, setAsked] = useState(false);
+  const on = remote?.state === "on" && remote.urls !== null;
+  const pending = remote?.state === "pending";
+  // Once it is on, the ask is done: off again later shows the plain off line.
+  if ((on || pending) && asked) setAsked(false);
+  const description =
+    remote === null ? (
+      (props.error ?? "Checking…")
+    ) : on ? (
+      <>
+        On for your devices on your tailnet: <span className="tabular-nums" data-testid="remote-address">{remote.urls!.web}</span>
+      </>
+    ) : pending ? (
+      "Turning on…"
+    ) : asked ? (
+      "To finish, run this on this computer. It turns on here once it's done."
+    ) : remote.off?.reason ? (
+      `Off: ${remote.off.reason}`
+    ) : (
+      "Reach OpenBots from your phone over Tailscale."
     );
-  }
   return (
-    <Row description={remote.off?.reason ? `Off: ${remote.off.reason}` : "Off. To reach OpenBots from your phone over Tailscale, run this here."} id="remote-access" testId="remote-status" title="Remote access">
-      <CommandLine command={cli.phoneUrlCommand} />
+    <Row
+      control={
+        <Switch
+          aria-label="Remote access"
+          checked={on || pending || asked}
+          className={PHONE_HIT}
+          data-testid="remote-switch"
+          disabled={remote === null || props.busy}
+          onCheckedChange={(next) => {
+            if (next) setAsked(true);
+            else if (on || pending) props.onOff();
+            else setAsked(false);
+          }}
+        />
+      }
+      description={description}
+      id="remote-access"
+      inline
+      testId="remote-status"
+      title="Remote access"
+    >
+      {asked && !on && !pending ? <CommandLine className="enter-fade" command={launcherCli().phoneUrlCommand} /> : null}
     </Row>
   );
 }
 
 const KIND_ICONS = { desktop: MonitorIcon, mobile: SmartphoneIcon, tablet: TabletIcon, unknown: MonitorIcon } as const;
-const KIND_NAMES = { desktop: "Computer", mobile: "Phone", tablet: "Tablet", unknown: "Browser" } as const;
+/** What a person calls each kind: a session from a desktop is a browser there, not the computer. */
+const KIND_NAMES = { desktop: "Browser", mobile: "Phone", tablet: "Tablet", unknown: "Browser" } as const;
 
 /** One signed-in device: T3's session, or a paired phone the launcher knows with no live session. */
 interface DeviceItem {
@@ -141,88 +170,164 @@ interface DeviceItem {
   readonly connected: boolean;
   readonly lastSeenAt: string | null;
   readonly signedInAt: string | null;
-  /** Sign out through T3 (a browser) … */
-  readonly sessionId: string | null;
+  /** Sign out through T3 (a browser: each of its sign-ins) … */
+  readonly sessionIds: ReadonlyArray<string>;
   /** … or through the launcher (a phone: its pushes stop too). */
   readonly phone: DeviceView | null;
 }
 
-/** T3's sessions joined with the launcher's phones: a phone shows once, with its own name (pure). */
-export function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>): ReadonlyArray<DeviceItem> {
+const later = (a: string | null, b: string | null): string | null => ((Date.parse(b ?? "") || 0) > (Date.parse(a ?? "") || 0) ? b : a);
+
+/**
+ * T3's sessions joined with the launcher's phones, one row per device this data can tell apart
+ * (pure). A phone is its launcher device: one row however many sessions it renewed into, named by
+ * the launcher, online when any session is. A browser is its sign-in: T3 knows only its browser
+ * and OS, so a name never joins two rows, and each row's Sign out reaches that device alone.
+ */
+function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>): ReadonlyArray<DeviceItem> {
   const byId = new Map(phones.map((phone) => [phone.id, phone]));
-  const seen = new Set<string>();
+  const atDevice = new Map<string, number>();
   const items: Array<DeviceItem> = [];
   for (const client of clients) {
-    const phone = client.launcherDeviceId === null ? null : (byId.get(client.launcherDeviceId) ?? null);
-    if (client.launcherDeviceId !== null) {
-      // One row per phone, however many sessions it renewed into.
-      if (seen.has(client.launcherDeviceId)) continue;
-      seen.add(client.launcherDeviceId);
+    const deviceId = client.launcherDeviceId;
+    const phone = deviceId === null ? null : (byId.get(deviceId) ?? null);
+    // A phone the launcher lists signs out there; one it doesn't list yet, session by session.
+    const sessionIds = phone === null ? [client.sessionId] : [];
+    const at = deviceId === null ? undefined : atDevice.get(deviceId);
+    if (at !== undefined) {
+      const kept = items[at]!;
+      items[at] = {
+        ...kept,
+        current: kept.current || client.current,
+        connected: kept.connected || client.connected,
+        lastSeenAt: later(kept.lastSeenAt, client.lastSeenAt),
+        sessionIds: [...kept.sessionIds, ...sessionIds],
+      };
+      continue;
     }
+    if (deviceId !== null) atDevice.set(deviceId, items.length);
     items.push({
-      key: client.sessionId,
+      key: deviceId ?? client.sessionId,
       name: phone?.label ?? client.name,
       kind: client.kind,
       current: client.current,
       connected: client.connected,
       lastSeenAt: client.lastSeenAt,
       signedInAt: phone?.createdAt ?? client.signedInAt,
-      sessionId: phone === null ? client.sessionId : null,
+      sessionIds,
       phone,
     });
   }
   for (const phone of phones) {
-    if (seen.has(phone.id)) continue;
-    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, sessionId: null, phone });
+    if (atDevice.has(phone.id)) continue;
+    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, sessionIds: [], phone });
   }
   return items;
 }
 
-function DeviceRow(props: { readonly item: DeviceItem; readonly now: number; readonly onSignOut: (item: DeviceItem) => void; readonly busy: boolean }) {
+/** How many devices the list shows before "Show all": the ones you'd look for (Grok lists a few). */
+export const DEVICES_SHOWN = 5;
+
+const seenAt = (item: DeviceItem): number => Date.parse(item.lastSeenAt ?? item.signedInAt ?? "") || 0;
+
+/**
+ * The list's order (pure): this device, then the online ones, then the most recently seen. Only the
+ * first DEVICES_SHOWN render until "Show all": a server that paired many browsers (every QA run,
+ * every old link) listed them all at once, a 150-row render on each open and on every push.
+ */
+function orderedDevices(items: ReadonlyArray<DeviceItem>): ReadonlyArray<DeviceItem> {
+  const rank = (item: DeviceItem) => (item.current ? 0 : item.connected ? 1 : 2);
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => rank(a.item) - rank(b.item) || seenAt(b.item) - seenAt(a.item) || a.index - b.index)
+    .map(({ item }) => item);
+}
+
+/** The rows Manage devices lists, in its order (pure). */
+export function deviceRows(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>): ReadonlyArray<DeviceItem> {
+  return orderedDevices(deviceItems(clients, phones));
+}
+
+/** One device: its kind, name and "● Browser · Online now" (Grok's Manage devices row). Memo: the access stream pushes often. */
+export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceItem; readonly now: number; readonly onSignOut: (item: DeviceItem) => void }) {
   const { item } = props;
-  const [confirm, setConfirm] = useState(false);
   const Icon = KIND_ICONS[item.kind];
   const online = item.current || item.connected;
   const seen = online ? "Online now" : `Last seen ${ago(item.lastSeenAt, props.now) ?? "never"}`;
-  const since = ago(item.signedInAt, props.now);
+  const signIns = item.sessionIds.length > 1 ? ` · ${item.sessionIds.length} sign-ins` : "";
   return (
-    <div className="flex min-h-15 items-center gap-3.5 px-4 py-3" data-current={item.current ? "" : undefined} data-testid="device-row">
-      <Icon aria-hidden className="size-[18px] shrink-0 text-muted-foreground" strokeWidth={1.75} />
+    <div className="flex min-h-[50px] items-center gap-3.5 px-4 py-2.5" data-current={item.current ? "" : undefined} data-testid="device-row">
+      <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" strokeWidth={1.75} />
       <div className="min-w-0 flex-1">
-        <p className="flex min-w-0 items-center gap-2 text-[15px] text-foreground">
-          <span className="truncate">{item.name}</span>
-          {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-0.5 text-[11.5px] text-muted-foreground">This device</span> : null}
+        <p className="flex min-w-0 items-center gap-2 text-[14px] leading-5 text-foreground">
+          <span className="truncate" dir="auto" title={item.name}>{item.name}</span>
+          {item.current ? <span className="shrink-0 rounded-full bg-control px-2 py-px text-[11.5px] text-muted-foreground">This device</span> : null}
         </p>
-        <p className="flex min-w-0 items-center gap-1.5 text-[13.5px] text-muted-foreground">
-          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
-          <span className="truncate">
+        <p className="flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
+          <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
+          <span className="min-w-0">
             {KIND_NAMES[item.kind]} · {seen}
-            {since ? ` · signed in ${since}` : ""}
+            {signIns}
           </span>
         </p>
       </div>
-      {item.current ? null : confirm ? (
-        <div className="flex gap-1.5">
-          <Button className={PHONE_TAP} onClick={() => setConfirm(false)} size="xs" variant="ghost">
-            Keep
-          </Button>
-          <Button className={PHONE_TAP} data-testid="device-sign-out-confirm" disabled={props.busy} onClick={() => props.onSignOut(item)} size="xs" variant="destructive-outline">
-            Sign out
-          </Button>
-        </div>
-      ) : (
-        <Button className={PHONE_TAP} data-testid="device-sign-out" onClick={() => setConfirm(true)} size="xs" variant="outline">
+      {item.current ? null : (
+        <Button className={SECONDARY} data-testid="device-sign-out" onClick={() => props.onSignOut(item)} size="xs" variant="ghost">
           Sign out
         </Button>
       )}
     </div>
   );
+}, (before, after) => before.now === after.now && before.onSignOut === after.onSignOut && sameDevice(before.item, after.item));
+
+function sameDevice(a: DeviceItem, b: DeviceItem): boolean {
+  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.sessionIds.length === b.sessionIds.length;
+}
+
+/** What a confirm dialog is about to sign out or turn off (one dialog for the whole list). */
+type Pending = { readonly kind: "device"; readonly item: DeviceItem } | { readonly kind: "others"; readonly count: number } | { readonly kind: "remote-off" };
+
+function pendingCopy(pending: Pending): { readonly title: string; readonly description: string; readonly confirm: string } {
+  switch (pending.kind) {
+    case "device":
+      return {
+        title: `Sign out ${pending.item.name}?`,
+        description:
+          pending.item.phone !== null
+            ? "It needs a new code to come back, and it stops getting notifications."
+            : pending.item.sessionIds.length > 1
+              ? `Signs out all ${pending.item.sessionIds.length} of its sign-ins. Each needs a new link or code to come back.`
+              : "It needs a new link or code to come back.",
+        confirm: "Sign out",
+      };
+    case "others":
+      return {
+        title: pending.count === 1 ? "Sign out the other device?" : `Sign out all ${pending.count} other devices?`,
+        description: "They need a new link or code to come back, and phones stop getting notifications. This device stays signed in.",
+        confirm: pending.count === 1 ? "Sign out" : `Sign out ${pending.count}`,
+      };
+    case "remote-off":
+      return {
+        title: "Turn off remote access?",
+        description: "Your phone and your other devices can't reach OpenBots until you turn it on again.",
+        confirm: "Turn off",
+      };
+  }
 }
 
 const NO_PHONES: ReadonlyArray<DeviceView> = [];
 
-/** The computer's view: remote access (after `execution`), Pair a phone, every signed-in device. */
-function ComputerDevices(props: { readonly execution: ReactNode }) {
+/** Signs out each of a browser's sign-ins through the server: null, or what went wrong. */
+async function revokeSessions(environmentId: EnvironmentId, sessionIds: ReadonlyArray<string>): Promise<string | null> {
+  for (const sessionId of sessionIds) {
+    const result = await runCommand(t3.access.revokeClient, { environmentId, sessionId });
+    if (!result.ok) return result.error;
+  }
+  return null;
+}
+
+/** The computer's view: remote access, Pair a phone, every signed-in device. */
+function ComputerDevices() {
   const control = useLauncherControl();
   const now = useNow(30_000);
   const [message, setMessage] = useState<string | null>(null);
@@ -231,31 +336,35 @@ function ComputerDevices(props: { readonly execution: ReactNode }) {
   const access = useAtomValue(t3.access.atom(environment?.environmentId ?? null));
 
   const [busy, setBusy] = useState(false);
-  const [confirmAll, setConfirmAll] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  // The dialog keeps its last target while it fades out.
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const ask = useCallback((next: Pending) => {
+    setPending(next);
+    setConfirmOpen(true);
+  }, []);
+  const askDevice = useCallback((item: DeviceItem) => ask({ kind: "device", item }), [ask]);
   // Remote access and the phones, live on the launcher's stream.
   const remoteNow = useLauncherTopic(remoteTopic, true, control);
   const devicesNow = useLauncherTopic(devicesTopic, true, control);
   const remote = remoteNow.status === "ready" || remoteNow.status === "error" ? remoteNow.value : null;
-  const error = remoteNow.status !== "error" ? null : remoteNow.httpStatus === 404 ? "This launcher is older than remote access: restart it from a current checkout." : remoteNow.error;
+  const error = remoteNow.status !== "error" ? null : remoteNow.httpStatus === 404 ? NEEDS_UPDATE : remoteNow.error;
   const phones = (devicesNow.status === "ready" || devicesNow.status === "error" ? devicesNow.value?.devices : null) ?? NO_PHONES;
+  const items = useMemo(() => deviceRows(access.clients, phones), [access.clients, phones]);
   // The open code was used: the phone it paired names it (`codeId`); another code's phone doesn't count.
   useEffect(() => {
     if (code?.id === undefined) return;
     const added = phones.find((device) => device.codeId === code.id);
     if (added === undefined) return;
     setCode(null);
-    setMessage(`${added.label} is paired.`);
+    setMessage(`${added.label} is connected.`);
   }, [phones, code]);
   if (control === null) {
     return (
-      <>
-        <Section id="this-computer" title="Your computer">
-          {props.execution}
-        </Section>
-        <Section id="devices" title="Manage devices">
-          <Row description="Pair this browser with the launcher (a link from the pair command) to add a phone." title="Devices" />
-        </Section>
-      </>
+      <Section id="devices" title="Manage devices">
+        <Row description={NEEDS_CONTROLS} title="Devices" />
+      </Section>
     );
   }
   const client = launcherControlClient(control);
@@ -268,101 +377,111 @@ function ComputerDevices(props: { readonly execution: ReactNode }) {
     if (minted?.ok) setCode(minted.value);
     else setMessage(minted?.error ?? "Couldn't make a code.");
   };
-  const items = deviceItems(access.clients, phones);
   const others = items.filter((item) => !item.current);
+  const shown = showAll ? items : items.slice(0, DEVICES_SHOWN);
   const signOut = async (item: DeviceItem) => {
-    setBusy(true);
     if (item.phone !== null) {
       const result = await client?.devices.revoke(item.phone.id);
       setMessage(result?.ok ? `${item.name} is signed out${result.value.sessionsProblem ? `, but its server session wasn't revoked (${result.value.sessionsProblem})` : ""}.` : (result?.error ?? "Couldn't sign it out."));
-    } else if (item.sessionId !== null && environment !== null) {
-      const result = await runCommand(t3.access.revokeClient, { environmentId: environment.environmentId, sessionId: item.sessionId });
-      setMessage(result.ok ? `${item.name} is signed out.` : result.error);
+    } else if (environment !== null) {
+      const failed = await revokeSessions(environment.environmentId, item.sessionIds);
+      setMessage(failed === null ? `${item.name} is signed out.` : failed);
     }
-    setBusy(false);
   };
   const signOutOthers = async () => {
-    setBusy(true);
     const failed: Array<string> = [];
-    // Browsers through T3, one by one: T3's own "revoke others" would sign the launcher out too.
+    // Browsers through the server, one by one: its own "revoke others" would sign the launcher out too.
     for (const item of others) {
-      if (item.sessionId === null || environment === null) continue;
-      const result = await runCommand(t3.access.revokeClient, { environmentId: environment.environmentId, sessionId: item.sessionId });
-      if (!result.ok) failed.push(item.name);
+      if (item.sessionIds.length === 0 || environment === null) continue;
+      if ((await revokeSessions(environment.environmentId, item.sessionIds)) !== null) failed.push(item.name);
     }
     // Phones through the launcher, which also voids open codes and stops their pushes.
     if (others.some((item) => item.phone !== null)) {
       const result = await client?.devices.revokeAll();
       if (!result?.ok) failed.push("your phones");
     }
-    setBusy(false);
-    setConfirmAll(false);
     setCode(null);
+    setShowAll(false);
     setMessage(failed.length === 0 ? "Every other device is signed out." : `Couldn't sign out ${failed.join(", ")}. Try again.`);
   };
   const turnOff = async () => {
-    setBusy(true);
     const result = await client?.remote.off();
-    setBusy(false);
     setCode(null);
     if (result?.ok) applyTopic(remoteTopic, true, result.value, control);
     else setMessage(result?.error ?? "Couldn't turn it off.");
   };
+  const confirm = async () => {
+    if (pending === null) return;
+    setBusy(true);
+    if (pending.kind === "device") await signOut(pending.item);
+    else if (pending.kind === "others") await signOutOthers();
+    else await turnOff();
+    setBusy(false);
+    setConfirmOpen(false);
+  };
+  const copy = pending === null ? null : pendingCopy(pending);
   return (
     <>
       <Section id="this-computer" title="Your computer">
-        {props.execution}
-        <RemoteRow busy={busy} error={error} onOff={() => void turnOff()} remote={remote} />
+        <RemoteRow busy={busy} error={error} onOff={() => ask({ kind: "remote-off" })} remote={remote} />
       </Section>
       <Section id="devices" title="Manage devices">
         {code !== null ? (
-          <AddPhonePanel
-            code={code}
-            onDone={() => setCode(null)}
-          />
+          <AddPhonePanel code={code} onDone={() => setCode(null)} />
         ) : (
           <Row
             control={
-              <Button className={PHONE_TAP} data-testid="add-phone" disabled={!on || busy} onClick={() => void addPhone()} size="xs">
+              <Button className={SECONDARY} data-testid="add-phone" disabled={!on || busy} onClick={() => void addPhone()} size="xs" variant="ghost">
                 Add a phone
               </Button>
             }
-            description={on ? "A QR code that works once, for 10 minutes." : "Turn on remote access first."}
-            title="Pair a phone"
+            description={on ? "Shows a QR code that works once, for 10 minutes." : "Turn on remote access first."}
+            title="Phone"
           />
         )}
         {access.status === "error" ? <Row description={access.error ?? "Couldn't list them."} title="Signed in" /> : null}
-        {items.map((item) => (
-          <DeviceRow busy={busy} item={item} key={item.key} now={now} onSignOut={(target) => void signOut(target)} />
+        {shown.map((item) => (
+          <DeviceRow item={item} key={item.key} now={now} onSignOut={askDevice} />
         ))}
+        {items.length > shown.length ? (
+          <Row
+            control={
+              <Button className={SECONDARY} data-testid="devices-show-all" onClick={() => setShowAll(true)} size="xs" variant="ghost">
+                Show all
+              </Button>
+            }
+            description="Seen less recently."
+            testId="devices-more"
+            title={`${items.length - shown.length} more`}
+          />
+        ) : null}
         {others.length > 0 ? (
           <Row
             control={
-              confirmAll ? (
-                <div className="flex gap-1.5">
-                  <Button className={PHONE_TAP} onClick={() => setConfirmAll(false)} size="xs" variant="ghost">
-                    Keep them
-                  </Button>
-                  <Button className={PHONE_TAP} data-testid="devices-sign-out-others-confirm" disabled={busy} onClick={() => void signOutOthers()} size="xs" variant="destructive-outline">
-                    Sign out {others.length}
-                  </Button>
-                </div>
-              ) : (
-                <Button className={PHONE_TAP} data-testid="devices-sign-out-others" onClick={() => setConfirmAll(true)} size="xs" variant="outline">
-                  Sign out all other devices
-                </Button>
-              )
+              <Button className={SECONDARY} data-testid="devices-sign-out-others" onClick={() => ask({ kind: "others", count: others.length })} size="xs" variant="ghost">
+                Sign out others
+              </Button>
             }
-            description="They need a new link or code to come back. Phones stop getting notifications."
+            description="Every device but this one needs a new link or code to come back."
             title="Don't recognize one?"
           />
         ) : null}
         {message ? (
-          <p className="px-3 py-2.5 text-xs text-muted-foreground sm:px-4" data-testid="devices-message" role="status">
+          <p className="enter-fade px-4 pt-1 pb-3 text-[13px] text-muted-foreground" data-testid="devices-message" role="status">
             {message}
           </p>
         ) : null}
       </Section>
+      <ConfirmDialog
+        busy={busy}
+        confirm={copy?.confirm ?? ""}
+        description={copy?.description ?? ""}
+        onConfirm={() => void confirm()}
+        onOpenChange={setConfirmOpen}
+        open={confirmOpen}
+        testId={pending?.kind === "others" ? "devices-sign-out-others-confirm" : pending?.kind === "remote-off" ? "remote-off-confirm" : "device-sign-out-confirm"}
+        title={copy?.title ?? ""}
+      />
     </>
   );
 }
@@ -373,13 +492,19 @@ function ThisPhone() {
   const control = useLauncherControl();
   const navigate = useNavigate();
   const now = useNow(60_000);
-  const [confirm, setConfirm] = useState(false);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const device = self?.status === "ok" ? self.value.device : null;
   const signOut = async () => {
     if (control === null) return;
+    setBusy(true);
     const result = await launcherControlClient(control)?.devices.signOut();
-    if (result && !result.ok && result.status !== 401) return setError(result.error);
+    if (result && !result.ok && result.status !== 401) {
+      setBusy(false);
+      setConfirmOpen(false);
+      return setError(result.error);
+    }
     forgetDeviceSelf();
     setLauncherControl(control.environmentId, null);
     await runCommand(t3.servers.remove, control.environmentId as never);
@@ -389,42 +514,41 @@ function ThisPhone() {
   return (
     <>
       <Row
-        description={device ? `Paired ${ago(device.createdAt, now)}. What Bots may do is set on your computer.` : self?.status === "error" ? self.error : "Checking…"}
+        description={device ? `Connected ${ago(device.createdAt, now)}. What Bots may do is set on your computer.` : self?.status === "error" ? self.error : "Checking…"}
         testId="this-phone"
         title={device?.label ?? "This phone"}
       />
       <Row
         control={
-          confirm ? (
-            <div className="flex gap-1.5">
-              <Button className={PHONE_TAP} onClick={() => setConfirm(false)} size="xs" variant="ghost">
-                Keep
-              </Button>
-              <Button className={PHONE_TAP} data-testid="phone-sign-out-confirm" onClick={() => void signOut()} size="xs" variant="destructive-outline">
-                Sign out
-              </Button>
-            </div>
-          ) : (
-            <Button className={PHONE_TAP} data-testid="phone-sign-out" onClick={() => setConfirm(true)} size="xs" variant="outline">
-              Sign out this phone
-            </Button>
-          )
+          <Button className={SECONDARY} data-testid="phone-sign-out" onClick={() => setConfirmOpen(true)} size="xs" variant="ghost">
+            Sign out
+          </Button>
         }
-        description={error ?? "Signs this phone out and stops its pushes."}
-        title="Sign out"
+        description={error ?? "Signs this phone out and stops its notifications."}
+        title="Sign out this phone"
+      />
+      <ConfirmDialog
+        busy={busy}
+        confirm="Sign out"
+        description="To come back, connect it again with a code from your computer."
+        onConfirm={() => void signOut()}
+        onOpenChange={setConfirmOpen}
+        open={confirmOpen}
+        testId="phone-sign-out-confirm"
+        title="Sign out this phone?"
       />
     </>
   );
 }
 
-/** Settings › Computer's devices; `execution` is the first row of "Your computer" (the computer's view only). */
-export function DevicesSettings(props: { readonly execution: ReactNode }) {
+/** Settings › Computer's devices: the computer's view, or this phone's. */
+export function DevicesSettings() {
   const phone = useIsPhoneCredential();
   return phone ? (
     <Section id="devices" title="This phone">
       <ThisPhone />
     </Section>
   ) : (
-    <ComputerDevices execution={props.execution} />
+    <ComputerDevices />
   );
 }

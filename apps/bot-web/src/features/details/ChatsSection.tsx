@@ -29,7 +29,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveIcon, ArchiveRestoreIcon, ArrowLeftRightIcon, ChevronRightIcon, HistoryIcon, HouseIcon, MessageCircleIcon, Minimize2Icon, MoreHorizontalIcon, PencilIcon, PlusIcon, Repeat2Icon, RotateCcwIcon, Trash2Icon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
@@ -41,7 +41,7 @@ import { SURFACE_NAMES } from "../channels/copy";
 import { SURFACE_ICONS } from "../channels/surfaceIcon";
 import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, tidyUpChat, useBotChats } from "../../lib/bots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
-import { useFreshStart } from "../chat/FreshStart";
+import { armFresh } from "../chat/freshArms";
 import { useBotHandoffs } from "../../lib/handoffs";
 import { useHandoffBots } from "../chat/handoffChat";
 import { useLongPress } from "../../lib/hold";
@@ -49,7 +49,7 @@ import { botChatOfPath } from "../../lib/presence";
 import { runHeadings } from "./runWhen";
 import { useNewChat } from "./useNewChat";
 import { useSelectedBot } from "./useSelectedBot";
-import { RowBody, RowList, useMinuteNow } from "./ui";
+import { PanelTypeContext, RowBody, RowList, useMinuteNow } from "./ui";
 
 /** The owner's side chats shown before "Show all". */
 const FIRST_CHATS = 6;
@@ -118,6 +118,7 @@ export function ChatRow(props: {
   readonly expanded?: boolean;
 }) {
   const { chat, actions } = props;
+  const panel = useContext(PanelTypeContext);
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(chat.title);
   const [busy, setBusy] = useState(false);
@@ -195,7 +196,8 @@ export function ChatRow(props: {
           </Button>
         </form>
       ) : (
-        <div className={cn("relative rounded-lg", props.current ? "bg-row-active shadow-row" : "hover:bg-row-hover active:bg-row-hover")}>
+        // In the Bot panel the rows sit on its grey card: they mark and hover a step off it (ui.tsx PanelGroup).
+        <div className={cn("relative rounded-lg", panel ? (props.current ? "bg-(--panel-row-press)" : "hover:bg-(--panel-row-hover) active:bg-(--panel-row-press)") : props.current ? "bg-row-active shadow-row" : "hover:bg-row-hover active:bg-row-hover")}>
           <button
             aria-current={props.current ? "page" : undefined}
             aria-expanded={props.expanded}
@@ -299,7 +301,7 @@ function RoutineGroup(props: {
   // The whole row unfolds the runs (the home chat's chip opens the newest); the chevron only shows it.
   const chevron = single ? null : (
     <span aria-hidden="true" className="pointer-events-none grid size-7 place-items-center text-muted-foreground max-md:size-11" data-testid="chat-group-toggle">
-      <ChevronRightIcon className={cn("size-3.5 transition-transform duration-150 ease-out motion-reduce:transition-none", unfolded && "rotate-90")} />
+      <ChevronRightIcon className={cn("size-3.5 transition-transform ease-(--ease-out) motion-reduce:transition-none", unfolded ? "rotate-90 duration-(--duration-enter)" : "duration-(--duration-exit)")} />
     </span>
   );
   return (
@@ -337,13 +339,17 @@ function RoutineGroup(props: {
   );
 }
 
-/** The home chat's ⋯: Tidy up (T3's own `/compact`, when its model offers it) and Start fresh…. */
-function HomeChatMenu(props: { readonly chat: BotChat; readonly environmentId: EnvironmentId | null; readonly onStartFresh: (() => void) | null; readonly onNote: (text: string) => void }) {
+/**
+ * The home chat's ⋯: Tidy up (T3's own `/compact`, when its model offers it) and Start fresh (the
+ * home chat opens with its next message armed to start a new conversation: T3's freshContext).
+ */
+function HomeChatMenu(props: { readonly chat: BotChat; readonly environmentId: EnvironmentId | null; readonly onStartFresh: () => void; readonly onNote: (text: string) => void }) {
   const info = useServerInfo(props.environmentId);
   const devInstances = launcherInfo(useLauncher())?.devCompactInstances;
   const provider = info?.providers.find((candidate) => candidate.instanceId === props.chat.thread.model.instanceId) ?? null;
   const canTidy = canTidyUp(provider, devInstances) && props.environmentId !== null;
-  if (!canTidy && props.onStartFresh === null) return null;
+  const canFresh = info?.freshContext === true;
+  if (!canTidy && !canFresh) return null;
   const tidy = async () => {
     if (props.environmentId === null) return;
     const done = await tidyUpChat(props.environmentId, props.chat.threadId);
@@ -365,9 +371,9 @@ function HomeChatMenu(props: { readonly chat: BotChat; readonly environmentId: E
             <Minimize2Icon /> Tidy up
           </MenuItem>
         ) : null}
-        {props.onStartFresh !== null ? (
+        {canFresh ? (
           <MenuItem data-testid="home-chat-start-fresh" onClick={props.onStartFresh}>
-            <RotateCcwIcon /> Start fresh…
+            <RotateCcwIcon /> Start fresh
           </MenuItem>
         ) : null}
       </MenuPopup>
@@ -397,7 +403,6 @@ export function ChatsSection(props: DetailsSectionProps) {
   const [showKept, setShowKept] = useState(false);
   const [confirm, setConfirm] = useState<BotChat | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const freshStart = useFreshStart({ slug, name: botName });
   // A chat just made opens once the server lists it (useNewChat); on small screens the sheet closes first.
   const closeSheet = useCallback(() => {
     if (mode !== "desktop") setDetailsOpen(false);
@@ -475,7 +480,10 @@ export function ChatsSection(props: DetailsSectionProps) {
           actions={null}
           chat={home}
           current={currentId === home.threadId}
-          extra={<HomeChatMenu chat={home} environmentId={chats.environmentId} onNote={(text) => setNote({ text, tone: "error" })} onStartFresh={freshStart.open} />}
+          extra={<HomeChatMenu chat={home} environmentId={chats.environmentId} onNote={(text) => setNote({ text, tone: "error" })} onStartFresh={() => {
+                armFresh(home.threadId);
+                open(home);
+              }} />}
           heading="Home chat"
           nowMs={nowMs}
           onOpen={() => open(home)}
@@ -513,8 +521,8 @@ export function ChatsSection(props: DetailsSectionProps) {
             onClick={() => setShowArchived(!showArchived)}
             type="button"
           >
-            <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform duration-150 ease-out motion-reduce:transition-none", showArchived && "rotate-90")} />
             Archived ({grouped.archived.length})
+            <ChevronRightIcon aria-hidden="true" className={cn("size-3 transition-transform ease-(--ease-out) motion-reduce:transition-none", showArchived ? "rotate-90 duration-(--duration-enter)" : "duration-(--duration-exit)")} />
           </button>
           {showArchived ? <RowList className="mx-0" label="Archived chats">{grouped.archived.map(row)}</RowList> : null}
         </div>
@@ -549,7 +557,6 @@ export function ChatsSection(props: DetailsSectionProps) {
           ) : null}
         </div>
       ) : null}
-      {freshStart.dialog}
       <AlertDialog onOpenChange={(next) => (next ? undefined : setConfirm(null))} open={confirm !== null}>
         <AlertDialogPopup>
           <AlertDialogHeader>

@@ -15,7 +15,7 @@ import { useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { Row, Section, useTargeted } from "../settings/rows";
+import { NEEDS_CONTROLS, Row, SECONDARY, Section, useTargeted } from "../settings/rows";
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { ConnectSheet, type ConnectStep } from "./ConnectSheet";
 import { channelErrorText, disconnectedText, slackStatusLine, SURFACE_NAMES, telegramStatusLine, WHATSAPP_LINE } from "./copy";
@@ -79,7 +79,7 @@ function SlackRow(props: { readonly view: SlackView | null; readonly phone: bool
   const text = <RowText line={line} testId="channels-slack-status" title="Slack" />;
   const control =
     view?.gateway.state === "stood-down" && !props.phone ? (
-      <Button className={PHONE_TAP} data-testid="channels-takeover" disabled={busy} onClick={() => void takeover()} size="xs" variant="outline">
+      <Button className={SECONDARY} data-testid="channels-takeover" disabled={busy} onClick={() => void takeover()} size="xs" variant="ghost">
         Use this computer
       </Button>
     ) : paired ? (
@@ -133,7 +133,7 @@ function TelegramRow(props: { readonly view: TelegramView | null; readonly phone
   const text = <RowText line={telegramStatusLine(view)} testId="channels-telegram-status" title="Telegram" />;
   const control =
     view?.gateway.state === "stood-down" && !props.phone ? (
-      <Button className={PHONE_TAP} data-testid="channels-telegram-takeover" disabled={busy || client === null} onClick={() => client && void run(() => client.channels.takeover("telegram"))} size="xs" variant="outline">
+      <Button className={SECONDARY} data-testid="channels-telegram-takeover" disabled={busy || client === null} onClick={() => client && void run(() => client.channels.takeover("telegram"))} size="xs" variant="ghost">
         Use this computer
       </Button>
     ) : paired ? (
@@ -186,7 +186,7 @@ function DisconnectedPanel(props: { readonly result: ChannelDisconnected; readon
           </ol>
         </>
       ) : null}
-      <Button className={cn("justify-self-start", PHONE_TAP)} onClick={props.onDone} size="xs" variant="outline">
+      <Button className={cn(SECONDARY, "justify-self-start")} onClick={props.onDone} size="xs" variant="ghost">
         Done
       </Button>
     </div>
@@ -219,7 +219,7 @@ export function ChannelsSettings() {
   if (channels.status === "no-control") {
     return (
       <Section id="channels" title="Channels">
-        <Row description="Pair this browser with the launcher (a link from the pair command) to set up channels." title="Channels" />
+        <Row description={NEEDS_CONTROLS} title="Not on this browser" />
       </Section>
     );
   }

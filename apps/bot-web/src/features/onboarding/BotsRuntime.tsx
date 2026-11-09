@@ -40,7 +40,7 @@ function Chip(props: { readonly children: string; readonly tone?: "allowed" | "d
       {props.children}
       {props.onRemove ? (
         <button
-          aria-label={`Opt out ${props.children}`}
+          aria-label={`Remove ${props.children}`}
           className="-me-1.5 grid size-5 place-items-center rounded text-muted-foreground hover:text-foreground max-md:-me-2 max-md:size-11"
           onClick={props.onRemove}
           type="button"
@@ -103,7 +103,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  if (info === null) return <p className="text-sm text-muted-foreground">Needs the launcher control API.</p>;
+  if (info === null) return <p className="text-sm text-muted-foreground">Connect this browser again to see this.</p>;
   const state = sandboxState(info);
   const required = info.sandbox.required;
   const apply = async (sandbox: "required" | "optional") => {
@@ -116,9 +116,9 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
   return (
     <div className="grid gap-3" data-sandbox={state} data-testid="sandbox-panel">
       <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground max-md:text-[14px]">
-        <span className="font-medium text-strong">On the server host:</span>
+        <span className="font-medium text-strong">On your computer:</span>
         {!info.sandbox.reported ? (
-          <Badge variant="secondary">not reported by this launcher</Badge>
+          <Badge variant="secondary">not reported by this version of OpenBots</Badge>
         ) : info.sandbox.available ? (
           <Badge variant="secondary">bwrap and socat found</Badge>
         ) : (
@@ -134,10 +134,10 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
           <span className="block text-[13px] font-medium text-strong max-md:text-[15px]">Require the sandbox</span>
           <span className="block text-[12.5px] text-muted-foreground max-md:text-[13.5px]">
             {required
-              ? "Bot sessions refuse to start where Bash cannot be sandboxed."
+              ? "Bots won't start where the sandbox can't run."
               : info.sandbox.available
-                ? "Off, but the sandbox is available here, so Bash still runs sandboxed."
-                : "Off: Bash runs unsandboxed on this host. Deny and ask rules still apply; the sandbox's file-system and network limits do not."}
+                ? "Off, but the sandbox works here, so commands still run in it."
+                : "Off: commands run outside the sandbox here. Their permissions still apply; the sandbox's file and network limits don't."}
           </span>
         </span>
         <span className="grid shrink-0 place-items-center max-md:size-11">
@@ -162,11 +162,11 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
       <AlertDialog onOpenChange={setConfirm} open={confirm}>
         <AlertDialogPopup data-testid="sandbox-confirm">
           <AlertDialogHeader>
-            <AlertDialogTitle>Let Bots run without the Bash sandbox?</AlertDialogTitle>
+            <AlertDialogTitle>Let Bots run without the sandbox?</AlertDialogTitle>
             <AlertDialogDescription>
               {info.sandbox.available
-                ? "The sandbox is available on this host, so Bash keeps running sandboxed; Bots would also start on hosts where it is not."
-                : `Claude's sandbox cannot run here (missing ${info.sandbox.missing.join(", ") || "its tools"}). Bot shell commands would run with your user's full file-system and network access, limited only by the deny and ask rules. Commands that change anything still ask you first; read-only ones such as ls or cat run without a card, unconfined.`}
+                ? "The sandbox works on this computer, so commands stay in it. Bots would also start on computers where it doesn't."
+                : `The sandbox can't run here (missing ${info.sandbox.missing.join(", ") || "its tools"}). Without it, Bots' commands run with your full access to files and the network, limited only by their permissions.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -180,7 +180,7 @@ export function SandboxPanel(props: { readonly info: BotsProviderInfo | null }) 
               }}
               variant="destructive"
             >
-              Run unsandboxed
+              Run without it
             </Button>
           </AlertDialogFooter>
         </AlertDialogPopup>
@@ -198,11 +198,11 @@ function OptInConfirm(props: { readonly review: OptInReview | null; readonly bus
       <AlertDialogPopup data-testid="mcp-optin-confirm">
         <AlertDialogHeader>
           <AlertDialogTitle>
-            Opt every Bot in to {review?.added.length === 1 ? review.added[0]?.name : `${review?.added.length ?? 0} MCP servers`}?
+            Let every Bot use {review?.added.length === 1 ? review.added[0]?.name : `${review?.added.length ?? 0} tool servers`}?
           </AlertDialogTitle>
           <AlertDialogDescription>
             Every Bot session will be able to connect to {review?.added.length === 1 ? "it" : "them"} and call {review?.added.length === 1 ? "its" : "their"} tools
-            with whatever access the server has. Only connector tools on the ask list wait for your approval; other MCP tools run without asking. Opt in only
+            with whatever access the server has. Its tools run without asking. Add only
             servers you would trust with every Bot's data.
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -222,13 +222,13 @@ function OptInConfirm(props: { readonly review: OptInReview | null; readonly bus
             </li>
           ))}
           {review && review.removed.length > 0 ? (
-            <li className="text-[12px] text-muted-foreground">Opting out (denied again): {review.removed.join(", ")}</li>
+            <li className="text-[12px] text-muted-foreground">Removing (denied again): {review.removed.join(", ")}</li>
           ) : null}
         </ul>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Cancel</AlertDialogClose>
           <Button className={PHONE_TAP} data-testid="mcp-optin-confirm-save" disabled={props.busy} onClick={props.onConfirm} variant={flagged ? "destructive" : "default"}>
-            {props.busy ? "Saving…" : "Opt in"}
+            {props.busy ? "Saving…" : "Add"}
           </Button>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -267,9 +267,9 @@ function OptInEditor(props: { readonly info: BotsProviderInfo }) {
           size="xs"
           variant="outline"
         >
-          {current.length > 0 ? "Edit opt-ins" : "Opt in a server…"}
+          {current.length > 0 ? "Edit servers" : "Add a server…"}
         </Button>
-        <span className="text-xs text-muted-foreground">For super users: a server you opt in reaches every Bot session.</span>
+        <span className="text-xs text-muted-foreground">For experts: a server you add reaches every Bot.</span>
       </div>
     );
   }
@@ -288,7 +288,7 @@ function OptInEditor(props: { readonly info: BotsProviderInfo }) {
       }}
     >
       <label className="text-[13px] font-medium text-strong" htmlFor="mcp-optins">
-        MCP servers Bots may use
+        Tool servers Bots may use
       </label>
       <Input autoFocus className={PHONE_INPUT} id="mcp-optins" onChange={(event) => setText(event.target.value)} placeholder="weather, my-server" spellCheck={false} value={text} />
       <p className="text-xs text-muted-foreground">
@@ -327,7 +327,7 @@ function OptInEditor(props: { readonly info: BotsProviderInfo }) {
 export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
   const { info } = props;
   const [error, setError] = useState<string | null>(null);
-  if (info === null) return <p className="text-sm text-muted-foreground">Needs the launcher control API.</p>;
+  if (info === null) return <p className="text-sm text-muted-foreground">Connect this browser again to see this.</p>;
   const optIns = info.options.userMcpServers;
   const remove = async (name: string) => {
     setError(null);
@@ -374,8 +374,8 @@ export function McpPanel(props: { readonly info: BotsProviderInfo | null }) {
       ) : null}
       <p className="flex items-center gap-1.5 text-[11.5px] text-faint">
         <CircleAlertIcon className="size-3" />
-        {info.mcpServers.auditedAt ? `Bot transcripts last audited ${new Date(info.mcpServers.auditedAt).toLocaleString()}.` : "No transcript audit yet."} A running
-        session keeps what it connected until it restarts.
+        {info.mcpServers.auditedAt ? `Bots' chats last checked ${new Date(info.mcpServers.auditedAt).toLocaleString()}.` : "Not checked yet."} A chat
+        already running keeps what it connected until it restarts.
       </p>
     </div>
   );

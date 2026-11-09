@@ -112,11 +112,11 @@ export async function redeemPairingTicket(
   try {
     response = await fetchImpl(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/redeem`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket }) });
   } catch (error) {
-    return { ok: false, status: 0, error: `The launcher isn't reachable (${String(error)}).` };
+    return { ok: false, status: 0, error: `OpenBots on your computer didn't answer (${String(error)}).` };
   }
   const body = (await response.json().catch(() => null)) as { controlToken?: unknown; error?: string; code?: string } | null;
   if (!response.ok || typeof body?.controlToken !== "string") {
-    return { ok: false, status: response.status, error: body?.error ?? `the launcher refused the link (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
+    return { ok: false, status: response.status, error: body?.error ?? `OpenBots refused the link (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   }
   return { ok: true, token: body.controlToken };
 }
@@ -139,6 +139,6 @@ export async function claimDevice(
     return { ok: false, status: 0, error: `Your computer isn't reachable (${String(error)}).` };
   }
   const body = (await response.json().catch(() => null)) as (DeviceClaim & { error?: string; code?: string }) | null;
-  if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `pairing failed (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
+  if (!response.ok || body === null) return { ok: false, status: response.status, error: body?.error ?? `couldn't connect (${response.status})`, ...(typeof body?.code === "string" ? { code: body.code } : {}) };
   return { ok: true, value: body };
 }

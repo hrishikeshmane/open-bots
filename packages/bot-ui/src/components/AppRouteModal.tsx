@@ -3,11 +3,12 @@
 // layout uses env() safe areas (we have no `pt-safe` utility) and switches at `md` (our phone layout,
 // < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, Esc is ignored
 // while another layer (a palette, a dialog) is open above it, it mounts closed and opens before
-// paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), and a
-// page may size the popup.
+// paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), a
+// page may size the popup, closing gives the focus back to where it was when it opened, and one
+// Esc on the focused X closes its tooltip and the modal together.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
 import { cn } from "../lib/utils";
 import { Button } from "./button";
@@ -26,6 +27,9 @@ function layerAbove(popup: HTMLElement | null): HTMLElement | null {
   );
   return layers.at(-1) ?? null;
 }
+
+/** Route modals on screen: one taking another's place (New Bot → Import) is already open, never a second entrance. */
+let mounted = 0;
 
 /**
  * Large modal for the Settings and Usage routes. Esc, the close button, or a press on the
@@ -49,12 +53,36 @@ export function AppRouteModal({
 }) {
   // Base UI doesn't animate a dialog that mounts open: mount it closed and open it before paint, so
   // its starting style runs. theme.css moves it only after a pointer (⌘,, Esc, a page load: at once).
-  const [open, setOpen] = useState(false);
-  useLayoutEffect(() => setOpen(true), []);
+  // In place of another route modal it mounts open: the backdrop stays, nothing fades in again.
+  const [open, setOpen] = useState(() => mounted > 0);
+  useLayoutEffect(() => {
+    mounted += 1;
+    return () => {
+      mounted -= 1;
+    };
+  }, []);
+  // What had the focus as it opened (the composer under ⌘,), before the popup takes it. A menu's
+  // item (the account menu's Settings) is gone by then: nothing to give back.
+  const returnFocus = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    returnFocus.current = active instanceof HTMLElement && active !== document.body && active.closest("[role=menu]") === null ? active : null;
+    setOpen(true);
+  }, []);
+  // Closed (Esc, the X, the backdrop, Back), the focus that went with the popup goes back: Esc and
+  // you type on. After the commit, so the page behind is no longer inert.
+  useEffect(
+    () => () => {
+      const target = returnFocus.current;
+      const lost = document.activeElement === null || document.activeElement === document.body;
+      if (lost && target?.isConnected && target.closest("[inert]") === null) target.focus({ preventScroll: true });
+    },
+    [],
+  );
   // Text selection that ends on the backdrop is not a dismissal.
   const backdropPressRef = useRef(false);
-  // Focus the surface, not its first control: no stray focus ring, no phone keyboard.
-  // On close, leave focus alone; returning it to the opener paints a focus ring.
+  // Focus the surface, not its first control: no stray focus ring, no phone keyboard. On close
+  // Base UI leaves the focus alone (its opener, a menu's item, would paint a ring): see returnFocus.
   const popupRef = useRef<HTMLDivElement>(null);
   // The Esc handed to a layer above comes back here as it bubbles: it is never ours either.
   const forwarding = useRef(false);
@@ -123,7 +151,12 @@ export function AppRouteModal({
 
 export function AppRouteModalClose({ className }: { className?: string } = {}) {
   return (
-    <Tooltip>
+    // Focused, the X shows its tooltip; Esc then closes the tooltip and the modal together (one Esc, not two).
+    <Tooltip
+      onOpenChange={(open, details) => {
+        if (!open && details.reason === "escape-key") details.allowPropagation();
+      }}
+    >
       <TooltipTrigger
         render={
           <DialogPrimitive.Close

@@ -152,7 +152,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
   /** Sends one input straight to the launcher (not the stream's queue): null, or why it was refused. */
   const post = async (input: ComputerStreamInput | ComputerOwnerInput): Promise<string | null> => {
     const control = launcherControlClient();
-    if (control === null) return "Pair with this computer's launcher first.";
+    if (control === null) return "Connect this browser again first.";
     const result = await control.computer.input(bot.slug, input);
     computer.refresh();
     if (result.ok) return null;
@@ -191,13 +191,13 @@ function Computer(props: { readonly bot: DetailsBot }) {
   );
   const saveDownload = async (id: string): Promise<SaveAnswer> => {
     const control = launcherControlClient();
-    if (control === null) return { ok: false, error: "Pair with this computer's launcher first." };
+    if (control === null) return { ok: false, error: "Connect this browser again first." };
     const result = await control.computer.saveDownload(bot.slug, id);
     return result.ok ? { ok: true, saved: result.value.saved } : { ok: false, error: result.error };
   };
   const deleteDownload = async (id: string): Promise<string | null> => {
     const control = launcherControlClient();
-    if (control === null) return "Pair with this computer's launcher first.";
+    if (control === null) return "Connect this browser again first.";
     const result = await control.computer.deleteDownload(bot.slug, id);
     computer.refresh();
     return result.ok ? null : result.error;
@@ -370,7 +370,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
               data-testid="computer-take"
               disabled={taking || starting || !canOperate}
               onClick={() => void takeOver()}
-              title={canOperate ? undefined : "Pair this phone again to take over."}
+              title={canOperate ? undefined : "Connect this phone again to take over."}
               type="button"
             >
               <HandIcon className="size-4" />
@@ -441,7 +441,7 @@ export function ComputerPage() {
   if (state.status !== "ready") {
     return (
       <section className="fixed inset-0 z-60 grid place-items-center bg-computer-bg text-[13.5px] text-computer-muted" data-testid="computer-view">
-        {state.status === "loading" ? "Loading…" : state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Pair with this server's launcher first." : `There is no Bot called “${slug}” on this server.`}
+        {state.status === "loading" ? "Loading…" : state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Connect this browser again first." : `There is no Bot called “${slug}” on this server.`}
       </section>
     );
   }

@@ -6,17 +6,17 @@
  * The model it will run on is a chip above the rows (the Settings default, else the server's), one
  * tap to change; the Bot and its intro run on what the chip showed (QA alpha.13 P2).
  */
-import { APPROVAL_PROMISE, BOT_TEMPLATES, describeSchedule, draftFromTemplate, freeBotName, appName, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
+import { BOT_TEMPLATES, describeSchedule, draftFromTemplate, freeBotName, appName, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
-import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
-import { ChevronDownIcon, EllipsisIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
+import { ChevronDownIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CREATED_WITH } from "../../app/version";
@@ -161,29 +161,22 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
   );
 }
 
-/** How many templates the compact rows show (Home, the phone home, the setup wizard): the first four. */
-export const COMPACT_TEMPLATES = 4;
-
 /**
  * The templates as rows on T3's settings markup (SettingsGroup; a row's title `text-sm
  * font-medium`, lines `text-xs`): the Bot's face, its name, what it does, when it runs and its apps;
- * the whole row opens its preview (Create is there) and Customize is its "⋯". The approval
- * promise is said once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the New Bot page; the
- * tooltip says so). `templates`: the rows to show (New Bot's search and chips); `compact` (Home, the
- * phone home, the setup wizard): the first four.
+ * the whole row opens its preview, where Create and Customize are. The approval promise is said
+ * once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the tooltip says
+ * so). `templates`: the rows to show (New Bot's search and chips), every template by default.
  */
 export function TemplateTiles(props: {
   readonly keys?: boolean;
-  readonly compact?: boolean;
   readonly templates?: ReadonlyArray<BotTemplate>;
-  readonly onCreated?: (slug: string) => void;
   readonly autoFocus?: boolean;
 }) {
   const oneTap = useOneTapCreate();
-  const templates = props.templates ?? (props.compact ? BOT_TEMPLATES.slice(0, COMPACT_TEMPLATES) : BOT_TEMPLATES);
+  const templates = props.templates ?? BOT_TEMPLATES;
   const count = templates.length;
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const onCreated = props.onCreated;
   // The template whose preview is open (a tap shows what it makes before anything is made).
   const [preview, setPreview] = useState<BotTemplate | null>(null);
   const intro = usePrefs().newBotIntro;
@@ -196,7 +189,8 @@ export function TemplateTiles(props: {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
+      // A dialog over the gallery (a preview, the palette) has the key; New Bot's own modal is no such dialog.
+      if (document.querySelector("[role=dialog]:not([data-app-modal]),[role=alertdialog]") !== null) return;
       // Only while the gallery has focus (a tile, a chip): a digit pressed anywhere else on the page does nothing.
       if (target === null || target.closest("[data-testid=template-gallery], [data-testid=template-tiles]") === null) return;
       const index = Number(event.key) - 1;
@@ -219,7 +213,6 @@ export function TemplateTiles(props: {
   const disabled = oneTap.busy !== null || !oneTap.ready;
   // A tap can't create yet: the rows say so by looking it, and one line says what to do.
   const unavailable = oneTap.signedOut || oneTap.noProvider;
-  const onSetup = useRouterState({ select: (state) => state.location.pathname === "/welcome" });
   // Creating is the computer's (the New Bot pages are computer-only, LocalOnly.tsx).
   if (useIsPhoneCredential()) {
     return (
@@ -235,15 +228,11 @@ export function TemplateTiles(props: {
       {unavailable ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4" data-testid="no-provider">
           {oneTap.noProvider ? "No provider can run Bots here yet: sign your Bots in to Claude first." : "Your Bots aren't signed in yet, so a tap can't make one."}
-          {onSetup ? null : (
-            <>
-              {" "}
-              {/* Inline in the line; on a phone its padding makes a 44px tap without a taller line. */}
-              <Link className="font-medium text-foreground underline underline-offset-2 max-md:-mx-1.5 max-md:-my-3.5 max-md:px-1.5 max-md:inline-block max-md:py-3.5 max-md:leading-4" data-testid="no-provider-sign-in" to="/welcome">
-                Sign in
-              </Link>
-            </>
-          )}
+          {" "}
+          {/* Inline in the line; on a phone its padding makes a 44px tap without a taller line. */}
+          <Link className="font-medium text-foreground underline underline-offset-2 max-md:-mx-1.5 max-md:-my-3.5 max-md:px-1.5 max-md:inline-block max-md:py-3.5 max-md:leading-4" data-testid="no-provider-sign-in" to="/welcome">
+            Sign in
+          </Link>
         </p>
       ) : null}
       {unavailable || oneTap.model === null || count === 0 ? null : <ModelChip choices={oneTap.choices} disabled={oneTap.busy !== null} model={oneTap.model} onPick={oneTap.pick} />}
@@ -253,12 +242,12 @@ export function TemplateTiles(props: {
           const busy = oneTap.busy === template.id;
           const outcome = templateOutcome(template);
           return (
-            // The whole row is Create (design review r2): a tap makes the Bot; Customize waits in its "⋯".
-            <div className="relative flex min-w-0 items-center" data-busy={busy || undefined} data-slot="settings-row" data-testid={`template-${template.id}`} key={template.id}>
+            // The whole row opens its preview (v0.7 §0): Create and Customize are there, nothing else on the row.
+            <div className="flex min-w-0 items-center" data-busy={busy || undefined} data-slot="settings-row" data-testid={`template-${template.id}`} key={template.id}>
               <button
                 aria-haspopup="dialog"
                 aria-label={`${template.name}: ${outcome.does} When: ${outcome.runs}. Apps: ${outcome.apps}.`}
-                className={cn("flex min-w-0 flex-1 items-center gap-3 py-3 ps-3 pe-12 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed sm:ps-4", unavailable && "opacity-50")}
+                className={cn("flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-start outline-none transition-colors duration-(--duration-press) hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-accent/60 disabled:cursor-not-allowed sm:px-4", unavailable && "opacity-50")}
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
                 disabled={disabled}
@@ -284,20 +273,6 @@ export function TemplateTiles(props: {
                 </span>
                 {busy ? <Spinner className="size-4 shrink-0" /> : null}
               </button>
-              <Menu>
-                <MenuTrigger
-                  render={
-                    <Button aria-label={`More for ${template.name}`} className="absolute end-2 sm:end-3" data-testid={`template-more-${template.id}`} size="icon-sm" variant="ghost">
-                      <EllipsisIcon />
-                    </Button>
-                  }
-                />
-                <MenuPopup align="end">
-                  <MenuItem data-testid={`template-customize-${template.id}`} render={<Link to={`/bots/new/${template.id}`} />}>
-                    <SlidersHorizontalIcon /> Customize
-                  </MenuItem>
-                </MenuPopup>
-              </Menu>
             </div>
           );
         })}
@@ -315,15 +290,15 @@ export function TemplateTiles(props: {
         intro={intro}
         modelName={oneTap.model === null ? null : modelName(oneTap.choices, oneTap.model)}
         onClose={() => setPreview(null)}
-        onCreate={(template) => void oneTap.create(template, { onCreated: (slug) => { setPreview(null); onCreated?.(slug); } })}
+        onCreate={(template) => void oneTap.create(template, { onCreated: () => setPreview(null) })}
         template={preview}
       />
-      {/* The promise, once: true of every Bot, so not on every row. */}
-      {unavailable ? null : (
+      {/* The promise, once: true of every Bot, so not on every row (and not over an empty search). */}
+      {unavailable || count === 0 ? null : (
         <p className="flex items-start gap-1.5 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-promise">
           <ShieldCheckIcon aria-hidden className="mt-px size-3.5 shrink-0" />
           <span>
-            <span data-testid="template-waits">{APPROVAL_PROMISE}</span> Routines start paused, with no apps until you give some.
+            Routines start paused. Add apps whenever you like.
           </span>
         </p>
       )}
@@ -392,7 +367,7 @@ function TemplatePreview(props: {
                 ) : null}
                 <li className="flex gap-2.5">
                   <PlugIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <span>{apps.length === 0 ? "No apps. You can give it some later." : `Works best with ${apps.join(", ")}. Nothing is connected until you say so.`}</span>
+                  <span>{apps.length === 0 ? "No apps. You can give it some later." : `Works best with ${apps.join(", ")}. Connect them when you're ready.`}</span>
                 </li>
                 {props.intro ? (
                   <li className="flex gap-2.5">

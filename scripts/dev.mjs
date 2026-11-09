@@ -11,31 +11,14 @@ import { spawn } from "node:child_process";
 import * as path from "node:path";
 
 import { compatEnv } from "./lib/compat.mjs";
-import { capture, fail, log, repoRoot, run, sanitizedEnv } from "./lib/common.mjs";
+import { capture, fail, repoRoot, run, sanitizedEnv } from "./lib/common.mjs";
 
 const node = process.execPath;
 const launcher = path.join(repoRoot, "apps", "openbots", "bin", "openbots.mjs");
 
-/** The launcher's own view: whether the dev stack runs, and the web port it recorded at its start. */
-function devStack() {
-  try {
-    const status = JSON.parse(capture(node, [launcher, "--dev", "status", "--json"], { allowFailure: true }));
-    return { running: status.running === true, webPort: status.ports?.web, recordedWebPort: status.ports?.recorded?.web ?? null };
-  } catch {
-    return { running: false };
-  }
-}
-
-const stack = devStack();
-if (stack.running && stack.recordedWebPort !== null && stack.recordedWebPort !== stack.webPort) {
-  // `start` refuses a web port that differs from the running stack's, even with --no-web. A
-  // worktree's own Vite needs nothing from `start` here: the server is already up.
-  log(`dev server already running (its web port is :${stack.recordedWebPort}); this Vite uses :${stack.webPort}`);
-  log(`pair a browser with it: npm run openbots -- pair --web-port ${stack.webPort}`);
-} else {
-  const started = await run(node, [launcher, "start", "--dev", "--no-web"]);
-  if (started !== 0) fail("could not start the dev server (see above)");
-}
+// A running stack is left as it is (its web port may differ: this Vite's); start pairs a browser with this one.
+const started = await run(node, [launcher, "start", "--dev", "--no-web"]);
+if (started !== 0) fail("could not start the dev server (see above)");
 
 /** Every live descendant of `root`, read from one `ps` snapshot (ppid links break once a parent exits). */
 function descendants(root) {

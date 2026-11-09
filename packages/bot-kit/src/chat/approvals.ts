@@ -51,7 +51,8 @@ export function sessionLabel(requestKind: string | undefined): string {
 const TONE: Readonly<Record<ApprovalDecision, ApprovalAction["tone"]>> = {
   accept: "primary",
   acceptForSession: "secondary",
-  decline: "ghost",
+  // Deny is as easy as Allow: a pill of its own, never text only (FLOW-WALK A9).
+  decline: "secondary",
   cancel: "ghost",
 };
 

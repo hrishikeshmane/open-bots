@@ -188,7 +188,7 @@ try {
     { waitFor: "[data-testid=title-menu] [data-testid=title-menu-new]" },
     { sleep: 400 },
     press("document.querySelector('[data-testid=title-menu-new]')"),
-    until("s.open", "location.pathname.includes('/chats/') && document.querySelector('[data-testid=side-chat-title]')?.textContent === 'New chat'"),
+    until("s.open", "location.pathname.includes('/chats/') && /^Chat(?:, .+)?$/.test(document.querySelector('[data-testid=side-chat-title]')?.textContent ?? '')"),
     { sleep: 800 },
     ...compose("side first"),
     until("s", replied("side first")),

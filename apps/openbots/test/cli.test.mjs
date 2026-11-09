@@ -600,7 +600,10 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
     const env = { OPEN_BOTS_HOME: state, OPEN_BOTS_DEV: "", OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
     const stopped = cli(["status"], env);
     assert.equal(stopped.status, 1);
-    assert.match(stopped.stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\)/);
+    assert.match(stopped.stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\);/);
+    // A port asked for is never shown as the recorded one.
+    const asked = cli(["status", "--web-port", "5292"], env);
+    assert.match(asked.stdout, /not running \(server :4891, web app :5291, launcher API :4892 \(as recorded by its last start\); asked for web app :5292 \(--web-port\);/);
     // A supervisor of this state is alive (a stand-in whose command line names run/supervisor.json, as the real one's does).
     const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
     try {
@@ -614,6 +617,30 @@ describe("openbots uses the ports its last start recorded (fresh-install QA FI-0
       assert.match(viaEnv.stderr, /server :4773 \(OPEN_BOTS_T3_PORT\), but this install's is :4891/);
       const viaNewName = cli(["status"], { ...env, OPEN_BOTS_SERVER_PORT: "4773" });
       assert.match(viaNewName.stderr, /server :4773 \(OPEN_BOTS_SERVER_PORT\), but this install's is :4891/);
+    } finally {
+      standIn.kill();
+    }
+    fs.rmSync(path.dirname(state), { recursive: true, force: true });
+  });
+
+  it("a running dev stack takes `start --no-web` from a worktree's own web port (its Vite), never another server port", async () => {
+    const state = path.join(scratchDir("openbots-cli-"), "state");
+    const runDir = path.join(state, "run");
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.writeFileSync(path.join(runDir, "ports.json"), JSON.stringify({ t3: 4891, web: 5291, control: 4892 }));
+    const env = { OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: "", OPEN_BOTS_T3_PORT: "", OPEN_BOTS_WEB_PORT: "", OPEN_BOTS_CONTROL_PORT: "" };
+    const standIn = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)", path.join(runDir, "supervisor.json")], { stdio: "ignore" });
+    try {
+      fs.writeFileSync(path.join(runDir, "supervisor.pid"), `${standIn.pid}\n`);
+      for (const args of [["start", "--dev", "--port", "4893"], ["start", "--dev", "--web-port", "5292"], ["start", "--dev", "--no-web", "--control-port", "4894"]]) {
+        assert.match(cli(args, env).stderr, /PORT_CONFLICT/, args.join(" "));
+      }
+      // Past the port check, it waits for the running stack (here a stand-in that never answers: it goes after a second).
+      const started = cliAsync(["start", "--dev", "--no-web", "--print"], { ...process.env, ...env, OPEN_BOTS_WEB_PORT: "5292" });
+      setTimeout(() => standIn.kill(), 1_000);
+      const result = await started;
+      assert.doesNotMatch(result.stderr, /PORT_CONFLICT/);
+      assert.match(result.stderr, new RegExp(`supervisor ${standIn.pid} is running but the server is not healthy`));
     } finally {
       standIn.kill();
     }

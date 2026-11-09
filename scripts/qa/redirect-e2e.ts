@@ -3,10 +3,11 @@
 // launcher, a scratch state, its own ports; never 3773/3774, the shared 4773/4779/5174 or the test
 // installs), in headless Chrome against the production build (`node scripts/ws.mjs build @open-bots/bot-web`).
 //
-// Default: the fake agent (no model call). A Bot waits on an approval; the composer says "Deny and
-// redirect <Bot>…" and its send button "Deny and send"; Enter denies the card ("Denied" in the feed)
-// and the message reaches the Bot. Then a second card, and ⌘↵ queues behind it as before ("Sent. It
-// reads this after you answer.", the card still docked). Shots at 1440 and 390, dark and light.
+// Default: the fake agent (no model call). A Bot waits on an approval; the composer still says
+// "Message <Bot>" and its send button "Deny and send"; Enter denies the card (the run's line says
+// "Declined a command") and the message reaches the Bot. Then a second card (a send, which the
+// default permission level asks about), and ⌘↵ queues behind it as before ("Sent. It reads this
+// after you answer.", the card still docked). Shots at 1440 and 390, dark and light.
 //
 // --real: the release blocker's check of the steer-after-decline race. ONE real Claude Bot (Haiku) and
 // ONE real Codex Bot (openai.gpt-5.6-luna), at most 2 turns each (the prompt that raises a card, then
@@ -124,6 +125,7 @@ const composerState = `(() => {
     note: document.querySelector('[data-testid=dock-sent-note]')?.textContent ?? null,
     phoneHint: document.querySelector('[data-testid=composer-redirect-hint]')?.textContent ?? null,
     outcomes: feed ? [...feed.querySelectorAll('[data-row=outcome]')].map(text) : [],
+    lines: feed ? [...feed.querySelectorAll('[data-row]:not([data-row=user]):not([data-row=assistant])')].map(text) : [],
     bubbles: feed ? [...feed.querySelectorAll('[data-row=user]')].map(text) : [],
     toast: document.querySelector('[data-slot=toast-viewport] [data-slot=toast-title]')?.textContent ?? null,
   };
@@ -156,7 +158,7 @@ function browse(label: string, steps: ReadonlyArray<Step>, timeoutMs = 90_000): 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-type Composer = { phoneHint: string | null; placeholder: string | null; placeholderFits: boolean | null; sendLabel: string | null; dispatch: string | null; hint: string | null; overflow: number | null; right: number | null; width: number; dock: { count: number; cards: Array<string> } | null; note: string | null; outcomes: Array<string>; bubbles: Array<string>; toast: string | null };
+type Composer = { phoneHint: string | null; placeholder: string | null; placeholderFits: boolean | null; sendLabel: string | null; dispatch: string | null; hint: string | null; overflow: number | null; right: number | null; width: number; dock: { count: number; cards: Array<string> } | null; note: string | null; outcomes: Array<string>; lines: Array<string>; bubbles: Array<string>; toast: string | null };
 const read = (seen: Map<string, unknown>, name: string) => (seen.get(name) ?? null) as Composer | null;
 
 let exit = 1;
@@ -251,12 +253,12 @@ try {
     const typed = read(redirect, "typed-1440");
     const phone = read(redirect, "typed-390");
     const phoneEmpty = read(redirect, "empty-390");
-    check("waiting: the composer says Deny and redirect Research Scout…", empty?.placeholder === "Deny and redirect Research Scout…", empty?.placeholder);
+    check("waiting: the composer still says Message Research Scout (the send button carries the deny)", empty?.placeholder === "Message Research Scout", empty?.placeholder);
     check("waiting: the send button says Deny and send (the steer glyph), the hint says ⌘↵ queues", typed?.sendLabel === "Deny and send" && typed.dispatch === "redirect" && /↵ deny and send · \S+↵ queue/.test(typed.hint ?? ""), typed && { label: typed.sendLabel, dispatch: typed.dispatch, hint: typed.hint });
-    check("390: the hint is cut for the phone and fits on one line; no hint row; nothing wider than the screen", phoneEmpty?.placeholder === "Deny and redirect Research Sc…" && phoneEmpty.placeholderFits === true && phone?.hint === null && (phone?.overflow ?? 1) <= 0 && (phone?.right ?? 999) <= 390, phoneEmpty && { placeholder: phoneEmpty.placeholder, fits: phoneEmpty.placeholderFits, hint: phone?.hint, overflow: phone?.overflow, right: phone?.right });
+    check("390: the hint is cut for the phone and fits on one line; no hint row; nothing wider than the screen", phoneEmpty?.placeholder === "Message Research Sc…" && phoneEmpty.placeholderFits === true && phone?.hint === null && (phone?.overflow ?? 1) <= 0 && (phone?.right ?? 999) <= 390, phoneEmpty && { placeholder: phoneEmpty.placeholder, fits: phoneEmpty.placeholderFits, hint: phone?.hint, overflow: phone?.overflow, right: phone?.right });
     check("390: once words are typed, a line says Sending denies the waiting request (none on a desktop)", phone?.phoneHint === "Sending denies the waiting request" && typed?.phoneHint === null, { phone: phone?.phoneHint, desktop: typed?.phoneHint });
     const after = read(redirect, "after-1440");
-    check("Enter: the card left the dock, the feed says Denied, and the message is in the chat", redirect.get("cleared") === true && (after?.outcomes ?? []).some((line) => line.startsWith("Denied")) && (after?.bubbles ?? []).some((line) => line.includes(message)), after && { outcomes: after.outcomes, bubbles: after.bubbles, toast: after.toast });
+    check("Enter: the card left the dock, the run's line says Declined a command (one line, no second Denied), and the message is in the chat", redirect.get("cleared") === true && (after?.lines ?? []).some((line) => line.includes("Declined a command")) && !(after?.outcomes ?? []).some((line) => line.startsWith("Denied")) && (after?.bubbles ?? []).some((line) => line.includes(message)), after && { lines: after.lines, outcomes: after.outcomes, bubbles: after.bubbles, toast: after.toast });
     const served = await chatOf(threadId);
     const request = served.requests.find((entry) => entry.id === first.requestId);
     check("server: the card was answered decline (never an allow), and the message reached the Bot", request?.decision === "decline" && served.items.some((item) => item.kind === "user" && item.text.includes(message)), { request, runs: served.runs.map((run) => run.status) });
@@ -264,7 +266,8 @@ try {
 
     // ---- ⌘↵ still queues behind the card ---------------------------------------------------------------
     for (let tries = 0; tries < 60 && (await chatOf(threadId)).activity.working; tries += 1) await sleep(500);
-    await withT3Script(t3(), (client) => client.send(threadId, "/approve archive the notes"));
+    // A send: the default level asks for it (a notes edit it would just run, rulesLevel.mjs fakeCard).
+    await withT3Script(t3(), (client) => client.send(threadId, "/approve publish the summary"));
     const second = await liveCard(threadId, 30_000, new Set([first.requestId]));
     check("setup: a second card waits", second !== null);
     const queued = "Then send me the list";

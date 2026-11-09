@@ -1,16 +1,19 @@
 import { Button } from "@open-bots/bot-ui/components/button";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Link } from "@tanstack/react-router";
 
+/** An address nothing lives at, inside the shell (the sidebar stays): one centred line and Go home. */
 export function NotFound() {
   return (
-    <div className="grid h-full place-items-center p-8 text-center">
-      <div>
-        <p className="text-sm font-medium text-strong">Page not found</p>
-        <p className="mt-1 text-sm text-muted-foreground">Nothing lives at this address.</p>
-        <Button className="mt-4" render={<Link to="/" />} size="sm" variant="outline">
+    <EmptyState
+      action={
+        <Button className="rounded-full px-4" render={<Link to="/" />} size="sm">
           Go home
         </Button>
-      </div>
-    </div>
+      }
+      data-testid="not-found"
+      line="Nothing lives at this address."
+      title="Page not found"
+    />
   );
 }

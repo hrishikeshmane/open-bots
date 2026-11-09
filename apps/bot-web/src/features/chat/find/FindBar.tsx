@@ -1,6 +1,8 @@
 /**
- * The chat's find bar (⌘F): a field, "2 of 7" counted from the newest, older / newer and close.
- * Enter or ↑ goes older, Shift+Enter or ↓ newer, Esc closes. It floats under the chat's header.
+ * The chat's find bar (⌘F): a field, "2 of 7" (every match in the chat, counted from the newest),
+ * older / newer and close.
+ * Enter or ↑ goes older, Shift+Enter or ↓ newer, Esc closes. It sits under the chat's header at
+ * the end of the chat's column (FLOW-WALK A21), and the feed makes room for it at the top (Feed).
  */
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -9,13 +11,13 @@ import { useEffect, useRef } from "react";
 
 import type { ChatFind } from "./useChatFind";
 
-/** "2 of 7", "No matches", "Searching earlier messages…". */
-export function findCountLabel(find: Pick<ChatFind, "query" | "total" | "position" | "searching" | "more" | "note">): string {
+/** "2 of 7", "No matches", "Searching…". */
+export function findCountLabel(find: Pick<ChatFind, "query" | "total" | "position" | "searching" | "note">): string {
   if (find.query.trim() === "") return "";
-  if (find.searching && find.total === 0) return "Searching earlier messages…";
+  if (find.searching && find.total === 0) return "Searching…";
   if (find.total === 0) return find.note ?? "No matches";
-  const count = `${find.position} of ${find.total}${find.more ? "+" : ""}`;
-  return find.note ? `${count} · ${find.note}` : find.searching ? `${count} · searching earlier…` : count;
+  const count = `${find.position} of ${find.total}`;
+  return find.note ? `${count} · ${find.note}` : count;
 }
 
 export function FindBar(props: { readonly find: ChatFind; readonly phone: boolean }) {
@@ -43,11 +45,11 @@ export function FindBar(props: { readonly find: ChatFind; readonly phone: boolea
     "grid shrink-0 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-row-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-40",
     phone ? "size-11 rounded-full" : "size-7",
   );
-  return (
+  const bar = (
     <div
       className={cn(
-        "absolute z-20 flex items-center gap-1 rounded-xl bg-surface shadow-float enter-drop",
-        phone ? "inset-x-3 top-[calc(env(safe-area-inset-top)+96px)] h-13 ps-3 pe-1" : "end-5 top-[60px] h-10 w-[min(26rem,calc(100%-2.5rem))] ps-2.5 pe-1",
+        "flex items-center gap-1 rounded-xl bg-surface shadow-float enter-drop",
+        phone ? "absolute inset-x-3 top-[calc(env(safe-area-inset-top)+96px)] z-20 h-13 ps-3 pe-1" : "pointer-events-auto h-10 w-[min(26rem,100%)] ps-2.5 pe-1",
       )}
       // Drops in from a search result you clicked; from ⌘F it is there at once (theme.css).
       data-pointer-motion=""
@@ -84,8 +86,7 @@ export function FindBar(props: { readonly find: ChatFind; readonly phone: boolea
           {label}
         </span>
       ) : null}
-      {/* With no match yet but older history left, ↑ looks further back (a search stops after its pages). */}
-      <button aria-label="Older match" className={button} data-testid="chat-find-older" disabled={find.total === 0 && !(find.more && find.query.trim() !== "")} onClick={find.older} title="Older (Enter)" type="button">
+      <button aria-label="Older match" className={button} data-testid="chat-find-older" disabled={find.total === 0} onClick={find.older} title="Older (Enter)" type="button">
         <ChevronUpIcon className="size-4" />
       </button>
       <button aria-label="Newer match" className={button} data-testid="chat-find-newer" disabled={find.total === 0} onClick={find.newer} title="Newer (Shift+Enter)" type="button">
@@ -94,6 +95,13 @@ export function FindBar(props: { readonly find: ChatFind; readonly phone: boolea
       <button aria-label="Close find" className={button} data-testid="chat-find-close" onClick={close} title="Close (Esc)" type="button">
         <XIcon className="size-4" />
       </button>
+    </div>
+  );
+  if (phone) return bar;
+  // The chat's column (Feed's padding and --chat-max-width), its end edge.
+  return (
+    <div className="pointer-events-none absolute inset-x-0 top-[60px] z-20 px-6">
+      <div className="mx-auto flex max-w-(--chat-max-width) justify-end">{bar}</div>
     </div>
   );
 }

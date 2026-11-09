@@ -48,7 +48,9 @@ export function ActivityPage() {
       />
       <PageBody>
         {audit.status === "no-control" ? (
-          <Notice title="Pair with the launcher">The activity log is read through the OpenBots launcher.</Notice>
+          <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect again</Button>} title="Connect this browser again">
+            Connect this browser again to see its app activity.
+          </Notice>
         ) : page === null ? (
           audit.status === "error" ? (
             <p className="px-1 text-[13px] text-destructive-foreground">{audit.error}</p>

@@ -70,7 +70,7 @@ export function ReachBanner() {
   return (
     <div className="pointer-events-none fixed inset-x-0 top-[60px] z-40 flex justify-center px-3 max-md:top-[calc(env(safe-area-inset-top)+4rem)]">
       <div
-        className={cn("pointer-events-auto grid w-full max-w-md grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl border border-border-soft bg-surface p-3.5 shadow-float enter-drop", waiting !== null && "border-warning/40")}
+        className={cn("pointer-events-auto grid w-full max-w-md grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl border border-border-soft bg-surface p-3.5 shadow-float", waiting !== null && "border-warning/40")}
         data-state={state}
         data-testid="reach-banner"
         ref={bannerRef}

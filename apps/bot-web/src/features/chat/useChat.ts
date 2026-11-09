@@ -70,6 +70,7 @@ import { handoffFeedOption } from "./handoffChat";
 import { ownerAttended, runOrigin, type RunOrigin } from "@open-bots/bot-kit/handoffs";
 import type { BotHandoffs } from "../../lib/handoffs";
 import { useFrameAtomValue } from "./useFrameValue";
+import { armFresh, disarmFresh, readFreshArm, useFreshArmed } from "./freshArms";
 
 export interface SendOptions {
   /** ⌘↵: the other dispatch (queue instead of steer, or the reverse). */
@@ -91,6 +92,8 @@ interface FailedSend {
   readonly commandId: string;
   readonly dispatch: "start" | "steer" | "queue";
   readonly failure: SendFailure;
+  /** It was the Start fresh message: a Retry starts the new conversation too. */
+  readonly freshContext: boolean;
 }
 
 /** What "Deny and send" needs from the view (research 29 WP7). */
@@ -210,6 +213,8 @@ export function useChat(
   const deriver = useMemo(() => createBotFeedDeriver(), [threadId]);
   const [disclosure, dispatchDisclosure] = useReducer(feedDisclosureReducer, INITIAL_DISCLOSURE);
   const [localMessages, setLocalMessages] = useState<ReadonlyArray<LocalMessage>>([]);
+  const freshArmed = useFreshArmed(threadId);
+  const undoFresh = useCallback(() => disarmFresh(threadId), [threadId]);
   // New messages that failed, by message id: what Retry sends again, the same message (`retryLocal`).
   // Until it goes through or T3's copy arrives.
   const failedSends = useRef(new Map<string, FailedSend>());
@@ -263,10 +268,11 @@ export function useChat(
   const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
   const events = useMemo(
     () => [
-      ...routineFeedEvents(chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), threadId, undefined, routineZone, chatCreatedAt),
+      // The chat: a chip made before the Bot's hello sits after it (FLOW-WALK-2 P9).
+      ...routineFeedEvents(chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), threadId, undefined, routineZone, chatCreatedAt, chat),
       ...extraEvents,
     ],
-    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt, clockEntries],
+    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt, clockEntries, chat],
   );
   const runTitles = routineLog.runTitles;
   const rows: ReadonlyArray<BotFeedRow> = useMemo(
@@ -276,6 +282,7 @@ export function useChat(
         : deriver(chat, {
             expandedRunIds: disclosure.expandedRunIds,
             localMessages,
+            freshArmed,
             now: Date.now(),
             routineTitles,
             runTitles,
@@ -305,7 +312,7 @@ export function useChat(
             computerOffSince,
             modelNames,
           }),
-    [modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
+    [modelNames, computerPendingSummary, computerOffSince, chat, deriver, disclosure.expandedRunIds, localMessages, freshArmed, routineTitles, runTitles, routineZone, fullInputs, events, connectorCatalog, editedRequests, ownerEdits, runBlocker, serverStartedAt, approvalGate, codexCalls, editGrant.autoAllowed, threadRules.uses, threadRules.denyLost, awayDeclined, threadRules.savedFrom, threadRules.savedSites, threadRules.webTools, chatLinks, handoffs, channel, signInTo],
   );
 
   // Drop optimistic rows the server echoed (or queued).
@@ -395,8 +402,15 @@ export function useChat(
       if (isBot && botSlug !== null && current?.model.instanceId === BOTS_PROVIDER_INSTANCE_ID && claudeSessionMayBeStale(current, BOTS_PROVIDER_INSTANCE_ID)) {
         await launcherControlClient()?.repairClaudeSession(botSlug, threadId);
       }
-      const dispatch =
-        options.dispatch ?? resolveDispatch({ running: current?.activity.working === true, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true });
+      // Start fresh: this message begins a new conversation (T3's freshContext). Read once and
+      // cleared now, so an arm made while it is on its way belongs to the next message. Never a
+      // Tidy up: compacting the old conversation is not the new one.
+      const freshArm = isMaintenanceCommand(trimmed) ? undefined : readFreshArm(threadId);
+      const fresh = freshArm !== undefined;
+      if (fresh) disarmFresh(threadId, freshArm);
+      const running = current?.activity.working === true;
+      // A fresh start never steers into the old conversation: it waits for the reply, as T3's composer does.
+      const dispatch = fresh && options.dispatch === undefined ? (running ? "queue" : "start") : (options.dispatch ?? resolveDispatch({ running, alternate: options.alternate === true, canSteer: current?.capabilities.steer === true }));
       const messageId = options.editOf ? draftEditMessageId(options.editOf, newId()) : newId();
       sentHere.current.add(messageId);
       const optimistic = dispatch === "start";
@@ -406,7 +420,7 @@ export function useChat(
         const createdAt = new Date().toISOString();
         const at = Date.now();
         startTransition(() => {
-          setLocalMessages((current) => [...current, { messageId, text: trimmed, createdAt, status: "sending" }]);
+          setLocalMessages((current) => [...current, { messageId, text: trimmed, createdAt, status: "sending", ...(fresh ? { freshContext: true } : {}) }]);
           setSentAt(at);
         });
       }
@@ -428,12 +442,13 @@ export function useChat(
           dispatchMode: mode,
           ...(options.images?.length ? { images: options.images } : {}),
           ...(options.files?.length ? { files: options.files } : {}),
+          ...(fresh ? { freshContext: true } : {}),
         });
       const commandId = newId();
       const result = await dispatchAs(dispatch, messageId, commandId);
       if (result.ok) return true;
       if (optimistic) {
-        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
+        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown", freshContext: fresh });
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
         return false;
       }
@@ -463,7 +478,8 @@ export function useChat(
         }
         reason = queued.error;
       }
-      // Never silent: the composer gives the text back, this says why.
+      // Never silent: the composer gives the text back, this says why (and its next send still starts fresh).
+      if (fresh) armFresh(threadId);
       toast({ type: "error", title: `Couldn't ${dispatch === "queue" ? "queue" : "send"} it: ${reason}` });
       return false;
     },
@@ -498,6 +514,7 @@ export function useChat(
         dispatchMode: failed.dispatch,
         ...(failed.images.length > 0 ? { images: failed.images } : {}),
         ...(failed.files.length > 0 ? { files: failed.files } : {}),
+        ...(failed.freshContext ? { freshContext: true } : {}),
       })
         .then((result) => {
           if (result.ok) {
@@ -821,6 +838,9 @@ export function useChat(
     rulesSuspendedByDeny: threadRules.suspendedByDeny,
     revokeRule: threadRules.revokeRule,
     resumeRule: threadRules.resumeRule,
+    /** Start fresh is armed here (the next message starts a new conversation), and its Undo. */
+    freshArmed,
+    undoFresh,
   };
 }
 

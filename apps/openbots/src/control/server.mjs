@@ -147,7 +147,7 @@ import { createExecutorLive, EventStream, liveStream } from "./executorLive.mjs"
 import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
-import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
+import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
 import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
 import * as Memory from "./memory.mjs";
@@ -164,7 +164,6 @@ import { chatsRoutes } from "./chatsApi.mjs";
 import { computerRoutes } from "./computerApi.mjs";
 import { draftsRoutes } from "./draftsApi.mjs";
 import { draftEditRoutes } from "./draftEdits.mjs";
-import { freshStartRoutes } from "./freshStart.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
@@ -194,10 +193,11 @@ export const RECONCILE_AFTER_REVOKE_MS = Object.freeze([5_000, 30_000, 120_000, 
 /** Devices unseen for 60 days are dropped at start and this often. */
 const PRUNE_EVERY_MS = 6 * 3_600_000;
 /** POST /v1/devices/claim, in total (every remote peer is loopback). */
-const NO_FD_CHECKS_FOR_PHONES = "This computer can't check files inside a Bot's folder safely for a phone (it has no /proc): open them on the computer.";
-/** Refuses a phone's files request on a host without fd paths (fsguard fdChecksAvailable); undefined otherwise. */
-function phoneNeedsFdChecks(context) {
-  if (context.device !== null && !fdChecksAvailable()) throw new GuardError(409, NO_FD_CHECKS_FOR_PHONES, "no_fd_check");
+const NO_FD_CHECKS_FOR_PHONES = "This computer can't check files inside a Bot's folder safely for a phone: open them on the computer.";
+const NO_FD_WRITES_FOR_PHONES = "This computer can't add files to a Bot's folder safely for a phone: add them on the computer.";
+/** Refuses a phone's files request where a folder swap could redirect it (fsguard fdChecksAvailable, fdWritesAvailable for a write); undefined otherwise. */
+function phoneNeedsFdChecks(context, { write = false } = {}) {
+  if (context.device !== null && !(write ? fdWritesAvailable() : fdChecksAvailable())) throw new GuardError(409, write ? NO_FD_WRITES_FOR_PHONES : NO_FD_CHECKS_FOR_PHONES, "no_fd_check");
   return undefined;
 }
 const CLAIMS_PER_MINUTE = 10;
@@ -933,11 +933,11 @@ export async function startControlServer({
       };
       return Memory.writeMemory(paths, params.bot, params.path, await readJson(request, Memory.MAX_MEMORY_BODY_BYTES), conditions, Bots.Reply);
     }],
-    // Files in and out (files.mjs; phone scopes: Files.FILE_ROUTE_SCOPES). Off Linux files.mjs
-    // reaches inside a folder by path, which a swap could redirect, so a phone gets none of them
-    // there (security review of phase C, round 3).
+    // Files in and out (files.mjs; phone scopes: Files.FILE_ROUTE_SCOPES). Where files.mjs would
+    // reach inside a folder by a path a swap could redirect, a phone gets none of them (security
+    // review of phase C, round 3): reads need Linux's fd paths or macOS's O_NOFOLLOW_ANY, an upload Linux's.
     ["PUT", ["v1", "bots", ":bot", "files", "inbox", ":name"], async (request, params, context) => {
-      phoneNeedsFdChecks(context);
+      phoneNeedsFdChecks(context, { write: true });
       Memory.botRoot(paths, params.bot);
       return Files.uploadFile(paths, params.bot, params.name, await readBytes(request, Files.MAX_UPLOAD_BYTES));
     }],
@@ -961,7 +961,6 @@ export async function startControlServer({
     ...draftsRoutes({ paths, connect: t3Connect, readJson, schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log }),
     // The status and waiting digest (`openbots status --bots`), through the launcher's own session.
     ...statusRoutes({ paths, connect: t3Connect, limits }),
-    ...freshStartRoutes({ paths, connect: t3Connect, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone, log: (message) => onError(new Error(message)) }),
     // A draft's text edited in place, handed over before its Allow (draftEdits.mjs).
     ...draftEditRoutes({ paths, readJson }),
     // Event triggers (../events/api.mjs): routines that run when something happens in a connected app.

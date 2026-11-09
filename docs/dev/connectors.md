@@ -77,16 +77,17 @@ BotState `knownDestinations` (16-hex SHA-256 of the launcher's per-install salt,
 One dialog for the
 whole app (`features/connectors/dialogStore.ts` `openConnectApps(view)`: the sidebar pill, OpenBot's first-run
 cards, the palette, a sign-in that needs a key; the connectors feature's overlay mounts it); `/apps` is the same
-body as a page, its height fixed so a pill or a search never resizes it. Views: the grid (search over apps and your
+body as a page. The dialog takes its content's height and never gets shorter while it is open (`useHeldHeight`),
+so a search, a pill or Back never resizes it. Views: the grid (search over apps and your
 skills, a pasted URL → Add from a URL; category pills from the feed's categories, bot-kit `appsCatalog` `appGroup`,
 only those with apps; the catalog as sections, `features/connectors/catalog.ts` `catalogSections`: "Recommended for
-you" ≤ 6, then one section per category in pill order, 4 apps and View all (which picks the pill), every app under
+you" ≤ 6 (bot-kit `recommendedCards`), then one section per category in pill order, 4 apps and View all (which picks the pill), every app under
 one heading only; ≤ 8 apps is one "All apps" list; a pill or a search is one list, 40 per scroll), Manage ("Manage
 apps and skills": Installed with `installedLine` "alex@example.com · 12 actions", Show all past 6, Your skills from
 the server's providers, OpenBots' own `openbots-*` left out), an app's
 detail (`AppDetail.tsx`), Add from a URL (MCP; OpenAPI/GraphQL "soon"), the key form and the sign-in key card
 (`SignInViews.tsx`). Cards are bot-kit `buildAppCards` over the feed, the added apps and `MCP_PRESETS` (a preset
-stands in for its namesake); icons are the apps' own (`AppMark icons`); an app without one is bot-ui `AppTile`'s monogram on its colour
+stands in for its namesake); icons are the apps' own (`AppMark icons`). An app without one is bot-ui `AppTile`'s monogram on its colour
 (OpenBots draws no copy of any brand's logo). In a chat: `ChatAppCard.tsx` (OpenBot's first run) on bot-ui
 `AppConnectCard` (44px logo, a verified mark for catalog and one-tap apps, Connect or Manage, a chip per account,
 "+ Add another account" when the app's requirement takes more than one, the caption in the Bot's permission level's
@@ -94,8 +95,8 @@ words, `appsCaption`); `AppRequestRow` passes the same logo to `AppRequestCard`.
 (`data-state`), `first-run-connect`, `first-run-app-manage`, `first-run-add-account`, `app-accounts`,
 `app-account-chip`, `app-connect-caption`, `app-verified`, `app-card-subtitle`. Signing in (`useConnectFlow.ts`): a
 520×680 popup opened during the click, the service's page, back to `/apps/callback`, which completes it and tells
-the dialog over `BroadcastChannel("openbots:apps")` and closes after 1.5 s; the live feed and a poll are the
-fallbacks, 10 minutes the limit; a blocked popup sends the tab itself (`openbots.apps.return`). Nothing of the
+the dialog over `BroadcastChannel("openbots:apps")` and closes after 1.5 s; the connection's topic on the launcher's
+stream is the fallback, 10 minutes the limit; a blocked popup sends the tab itself (`openbots.apps.return`). Nothing of the
 runtime shows (no address, version, dashboard or its words) and no diagnostics (the keys file, the launcher's
 findings: parts.tsx `appsProblems`): Settings › Advanced › Apps runtime (`#apps-runtime`, also `#apps`; test id
 `settings-apps`) and Sign-in keys have them (`AppsRuntime.tsx`), errors are bot-kit `appsCopy` lines. A Google or

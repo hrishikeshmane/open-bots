@@ -75,5 +75,5 @@ export {
 } from "./lifecycle";
 export { lookAheadRoutineId, lookAheadToggles, markOffer, primarySlugOf, setPrimary } from "./primary";
 export { pendingSessionRestarts, restartBotSessions, restartSessionsForEdit, SessionRestarter } from "./sessions";
-export { canTidyUp, startFresh, tidyUpChat, tidyUpUnavailable } from "./freshStart";
+export { canTidyUp, tidyUpChat, tidyUpUnavailable } from "./tidyUp";
 export { archiveBotChat, deleteBotChat, refreshBotChatArchive, renameBotChat, startBotChat, titleChatFromFirstMessage, useBotChats, type BotChats } from "./chats";

@@ -15,6 +15,7 @@ vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "phone
 vi.mock("../../connection/hooks", () => ({ useServerInfo: () => null }));
 vi.mock("../../lib/connectors", () => ({ revealDetailsSection: reveal, useBotAccess: () => ({ state: "apps", line: "Can access: Gmail", apps: ["Gmail"] }) }));
 vi.mock("../../lib/savedRules", () => ({ useBotRules: () => ({ status: "ok", view: { status: "ok", rules } }) }));
+vi.mock("../../lib/permissions", () => ({ useBotPermissionLevel: () => null }));
 vi.mock("./useSelectedBot", () => ({
   DetailsLoading: () => null,
   useSelectedBot: () => ({ status: "ready", bot: { slug: "inbox", name: "Inbox Triage", color: null, shape: null, role: "Triage", model: null, description: null, environmentId: "env" } }),

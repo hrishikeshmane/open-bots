@@ -176,11 +176,9 @@
   --app-scrollbar-thumb: rgb(217 217 217);
   --app-scrollbar-thumb-hover: rgb(191 191 191);
 
-  /* ---- app layout (docs/hld/mockup.html) ---- */
-  --roster-width: 264px;
+  /* ---- app layout (docs/hld/mockup.html; the panes' widths are bot-web's app/shell/layout.ts) ---- */
   /* The sidebar collapsed to avatars (shell design §4): a 36px face and its badge in a 48px square. */
   --rail-width: 64px;
-  --details-width: 280px;
   --drawer-width: 340px;
   --topbar-height: 52px;
   /* T3's name for the top bar's height. Our chat has none (its pill floats, 12px down, 36px tall),
@@ -188,7 +186,25 @@
   --workspace-topbar-height: 52px;
   --chat-max-width: 46rem;
 
-  /* ---- motion (docs/design/motion) ---- */
+  /* ---- motion (docs/design/motion) ----
+     One scale. bot-ui and bot-web read these (or the utilities below); no raw ms or curves.
+     Frequency decides amplitude: a keyboard open or close and anything seen 100+ times a day gets
+     none (<html data-modality>, "Primitives" below); tens a day get a press and quick reveals;
+     occasional surfaces get the standard enter and exit; the spring is for rare "it worked" pops.
+
+       press    140  :active scale (--motion-press)     popover  180  an anchored popup in
+       release  160  a long press let go                 exit     150  anything leaving, popups to dialogs
+       hold     480  a long press's shrink (linear)      enter    200  dialogs, mounts, rises, a height
+       color    150  colour riding a change; a switch    panel    300 / 220 out  tablet sheet, drawer
+       reveal   150  a small reveal under its trigger    sheet    420 / 280 out  phone sheet
+       toast    400 / 200 out                            spring   440  --ease-spring's settle
+       highlight 1200, attention 1600: one-shot "here it is" fades
+
+     Curves (@theme static below): --ease-out enters, exits and presses (the default for every
+     untyped transition); --ease-shift a size or position change on screen (a height, a restack);
+     --ease-in-out a deliberate move; --ease-drawer sheets and drawers; --ease-spring pops only.
+     Distances: rise 4px / rise-lg 8px, press .97 / press-deep .95, pop-from .8, popup-from .98
+     (menus, selects, popovers, tooltips), dialog-from .985 (modals, centred). */
   --duration-press: 140ms;
   /* A long press: the held shrink runs this long, linear, and the press fires as it ends
      (roster useLongPress reads it, through bot-web's readCssDuration: minified, this is `.48s`);
@@ -198,7 +214,8 @@
   --duration-popover: 180ms;
   --duration-enter: 200ms;
   --duration-exit: 150ms;
-  /* Colour and background changes that ride along a press or a state change. */
+  /* Colour and background changes that ride along a press or a state change; a switch's knob and
+     track move on it together. */
   --duration-color: 150ms;
   /* A revealed log, the Stop glyph: small reveals under their trigger. */
   --duration-reveal: 150ms;
@@ -217,6 +234,8 @@
   --motion-press: 0.97;
   --motion-press-deep: 0.95;
   --motion-pop-from: 0.8;
+  --motion-popup-from: 0.98;
+  --motion-dialog-from: 0.985;
 
   /* Reduced motion: fewer and gentler, not none. Fades stay; travel and scale go. */
   @media (prefers-reduced-motion: reduce) {
@@ -225,11 +244,8 @@
     --motion-press: 1;
     --motion-press-deep: 1;
     --motion-pop-from: 1;
-  }
-
-  /* Tablet: a wider roster, details as a 340px drawer. */
-  @media (max-width: 1179px) {
-    --roster-width: 280px;
+    --motion-popup-from: 1;
+    --motion-dialog-from: 1;
   }
 
   /* Phone: the chat's header is the safe area, 10px, and the 44px pill and back button. */
@@ -247,7 +263,8 @@
   --surface: #1f1f1f;
   --sidebar: #0e0e0e;
   --row-hover: #1a1a1a;
-  --row-active: #232323;
+  /* Grok's selected sidebar row (GROK-PARITY): #202020. */
+  --row-active: #202020;
   --border: rgb(255 255 255 / 8%);
   --border-soft: rgb(255 255 255 / 6%);
   --sidebar-border: var(--border);
@@ -264,6 +281,8 @@
   --success: #4ade80;
   --warning: #ffb900;
   --scrim: rgb(0 0 0 / 55%);
+  /* Behind a dialog or the palette (dialog-backdrop): measured from Grok, 18 → 5. */
+  --scrim-modal: rgb(0 0 0 / 72%);
   --shadow-row: 0 0 0 1px rgb(255 255 255 / 4%);
   --shadow-card: none;
   --shadow-float: 0 0 0 1px rgb(255 255 255 / 6%);
@@ -336,6 +355,10 @@
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
   /* sheets and drawers (iOS curve; T3's own token) */
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  /* a size or position change on screen (Material's standard curve): a height that opens, a toast
+     stack that restacks. Softer at the start than --ease-out, so what sits below glides instead of
+     jumping most of the way in the first two frames. */
+  --ease-shift: cubic-bezier(0.2, 0, 0, 1);
   /* Untyped transitions (`transition-colors`, T3's Button press, popovers, tooltips) start fast
      too, instead of Tailwind's slow-start cubic-bezier(0.4, 0, 0.2, 1). */
   --default-transition-timing-function: var(--ease-out);
@@ -472,6 +495,8 @@
   --radius-xl: calc(var(--radius) + 4px);
   --radius-2xl: calc(var(--radius) + 8px);
   --radius-3xl: calc(var(--radius) + 12px);
+  /* The ⌘K palette's frame (`rounded-palette`): Grok's --sand-command-palette-radius, 12px. */
+  --radius-palette: 12px;
 
   /* T3's duty-cycled status pulse (apps/web/src/index.css): long holds with stepped ramps, so
      the compositor updates a few discrete frames instead of every vsync. Use it behind
@@ -512,18 +537,8 @@
 }
 
 /* Utilities T3's primitives use (ported from apps/web/src/index.css). */
-/* T3's surface grain (vendor apps/web/src/index.css, `--surface-grain` and `@utility surface-grain`,
-   copied verbatim): a 3.5% SVG noise over the canvas and the sidebar, much of T3's soft look
-   (calm-ui §0). Layered over the element's background-color, so it composes with bg-* utilities. */
-:root {
-  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
-  --surface-grain-size: 256px 256px;
-}
-@utility surface-grain {
-  background-image: var(--surface-grain);
-  background-repeat: repeat;
-  background-size: var(--surface-grain-size);
-}
+/* T3's surface grain (`@utility surface-grain`) is gone: Grok's surfaces are flat, and the shell and
+   sidebar dropped it in UX wave 3 (grok-parity-2 item 7). */
 
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
@@ -531,19 +546,38 @@
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
 }
 
+/* A surface's edge (cards, bubbles, file cards: grok-visual-gap.md §0): a hairline in light, where
+   white sits on near-white; none in dark, where the grey step is the edge; a real line again for
+   prefers-contrast: more. Toned cards (warning, error) keep their own coloured border instead. */
+@utility surface-edge {
+  border: 1px solid var(--border-soft);
+
+  @variant dark {
+    border-color: transparent;
+    @media (prefers-contrast: more) {
+      border-color: var(--border);
+    }
+  }
+}
+
 /* Dialog and AlertDialog popups and their backdrop (components/dialog-styles.ts, command.tsx). */
 @utility dialog-glass {
-  background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
+  /* The surface step (#1f1f1f in dark), not the canvas: with no hairline in dark, tone is the edge. */
+  background: color-mix(in srgb, var(--popover) var(--glass-opacity), transparent);
   -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
   border-color: color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
   box-shadow: 0 24px 64px -24px rgb(0 0 0 / 65%);
 
+  /* Dark: no hairline (grok-visual-gap.md §0); the line comes back for prefers-contrast: more. */
   @variant dark {
-    border-color: color-mix(in srgb, var(--color-white) 8%, transparent);
+    border-color: transparent;
     box-shadow:
       inset 0 1px rgb(255 255 255 / 4%),
       0 24px 72px -20px rgb(0 0 0 / 90%);
+    @media (prefers-contrast: more) {
+      border-color: var(--border);
+    }
   }
 
   @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
@@ -556,8 +590,13 @@
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 
+  /* Dark: Grok's flat dim behind a modal and the palette (the owner's shots 9afa, 15a0: the canvas
+     #121212 goes to #050505, the sidebar #0e0e0e to #040404, edges behind stay sharp), so no blur:
+     a canvas-coloured veil over a dark canvas only blurred, and the blur was the costliest fade. */
   @variant dark {
-    background: color-mix(in srgb, var(--background) 64%, transparent);
+    background: var(--scrim-modal);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   /* Phones (the app's < 768px): the sheets' solid scrim and no blur. Fading a full-screen
@@ -573,23 +612,26 @@
   }
 }
 
-/* Popover, Select and Menu popups (components/popover.tsx, select.tsx, menu.tsx). */
+/* Popover, Select and Menu popups (components/popover.tsx, select.tsx, menu.tsx): opaque in both
+   themes, as Grok's menus are (the owner's account-menu shot, 3acf). The light glass let what was
+   under a menu show through it (FLOW-WALK Polish 4: the pink bubble behind the title menu), and
+   its blur ran on every open. */
 @utility dropdown-glass {
-  background: color-mix(in srgb, var(--popover) 18%, color-mix(in srgb, var(--popover) var(--glass-opacity), transparent));
-  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
-  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturation));
+  background: var(--popover);
   border: 1px solid color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
 
-  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
-    background: var(--popover) !important;
-  }
-
-  /* Phones: solid. Over the decisions dock (itself on a blurred layer) the glass blurred nothing and
-     the white Allow once showed through "Always allow…" (QA v0.4 B11); a blur is costly there too. */
-  @media (max-width: 767px) {
-    background: var(--popover);
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+  /* Dark: an edge one device pixel wide at #333 on all four sides (ours was two device pixels).
+     Browsers snap a 0.5px border to 1px, so the edge is a 0.5px inset ring, which composes with the
+     popups' own drop-shadow utility (Tailwind's --tw-inset-ring-shadow slot). prefers-contrast:
+     more: the full 1px line. */
+  @variant dark {
+    border-color: transparent;
+    border-width: 0;
+    --tw-inset-ring-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--contrast-foreground) 10%, transparent);
+    @media (prefers-contrast: more) {
+      border-width: 1px;
+      border-color: var(--border);
+    }
   }
 }
 
@@ -622,6 +664,13 @@
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
+}
+
+/* The skeleton's breath (components/skeleton.tsx), paused off screen the same way. Opacity in
+   stepped holds, so it composites a few frames a cycle and needs no layer of its own. */
+@utility visible-animate-skeleton {
+  animation: var(--animate-skeleton);
+  animation-play-state: var(--visible-animation-state, paused);
 }
 
 @layer base {
@@ -691,9 +740,12 @@
       font-size: max(16px, 1em);
     }
   }
+  /* Keyboard focus only (:focus-visible: a pointer press never paints it), in --ring, 2px, drawn
+     inside the element like the T3 copies' inset rings (T3 index.css: -2px), so a scroller's edge
+     never clips it. It never animates: the copies' ring transitions are dropped under "Primitives". */
   :focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
   * {
     scrollbar-width: thin;
@@ -767,9 +819,10 @@
    colour transitions, so use it INSTEAD of transition-colors on that element. Uses the
    individual `scale` property, so it composes with Tailwind translate-* classes. */
 @utility press {
-  transition-property: scale, color, background-color, border-color, opacity, box-shadow;
-  transition-duration: var(--duration-press), var(--duration-color), var(--duration-color), var(--duration-color), var(--duration-color), var(--duration-color);
-  transition-timing-function: var(--ease-out), ease, ease, ease, ease, ease;
+  /* No box-shadow: a focus ring comes from a key, and keyboard actions never animate. */
+  transition-property: scale, color, background-color, border-color, opacity;
+  transition-duration: var(--duration-press), var(--duration-color), var(--duration-color), var(--duration-color), var(--duration-color);
+  transition-timing-function: var(--ease-out), ease, ease, ease, ease;
   /* Pointer presses only: Space on a keyboard-focused button sets :active too, and keyboard
      actions never animate. */
   &:active:not(:disabled, [aria-disabled="true"], [data-disabled], :focus-visible) {
@@ -778,7 +831,7 @@
   /* Reduced motion: the travel and scale tokens are 0/1 there, but against a resting `none` they
      would still run invisible transitions: leave them out. */
   @media (prefers-reduced-motion: reduce) {
-    transition-property: color, background-color, border-color, opacity, box-shadow;
+    transition-property: color, background-color, border-color, opacity;
     transition-duration: var(--duration-color);
     transition-timing-function: ease;
   }
@@ -886,22 +939,6 @@
   --bot: var(--user-accent-fg);
 }
 
-/* The Bot's 👍 landing on your message (DESIGN §6, chat/FeedRows BotReactionPill): a quick pop from
-   --motion-pop-from with its fade, both --duration-release on --ease-out. Reduced motion: the
-   fade only. */
-@utility reaction-pop {
-  transition-property: opacity, scale;
-  transition-duration: var(--duration-release);
-  transition-timing-function: var(--ease-out);
-  @starting-style {
-    opacity: 0;
-    scale: var(--motion-pop-from);
-  }
-  @media (prefers-reduced-motion: reduce) {
-    transition-property: opacity;
-  }
-}
-
 /* One-time "here it is" highlight for a row that just appeared. Opacity only, so it also runs
    under reduced motion. In-flow elements only (it sets position: relative). */
 @keyframes fresh-highlight {
@@ -955,12 +992,101 @@
    them with inherits: false itself, drawer/popup/DrawerPopup.js:36-72, so a drag restyles the
    popup, not every row inside it.) */
 
-/* T3 copies that enter with Tailwind's ease-in-out: keep a fast start now that --ease-in-out
-   is the strong on-screen curve. (The ⌘K popup shares these classes but does not move: below.) */
-[data-slot="dialog-popup"],
-[data-slot="alert-dialog-popup"],
-[data-slot="sheet-popup"] {
+/* ==== Primitives (../components): the motion every surface inherits ====
+   The T3 copies stay verbatim (SYNC.md), so their motion is retimed here, unlayered, which beats
+   their utilities. Every primitive in every state: /dev/components (bot-web components-gallery).
+   Two selectors read a class only a copy carries (T3's Button base, the switch knob);
+   theme.test.ts fails if a T3 bump renames either. */
+
+/* Buttons: T3's Button in every variant (and T3's composer control), also when it renders a menu,
+   popover or dialog trigger (the trigger renames its data-slot, so it is matched by the copies'
+   own press class). A pointer press scales to --motion-press on --duration-press and lets go the
+   same way, menu and dialog triggers included (the copy left out aria-haspopup). No caller passes
+   Button a transition of its own, so this one press holds everywhere.
+   The copy's box-shadow transition goes: a focus ring or the inset press shadow snaps. A keyboard
+   press (Space on a focused button) never scales. Reduced motion: nothing transitions. */
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"] {
+  transition-property: scale;
+  transition-duration: var(--duration-press);
   transition-timing-function: var(--ease-out);
+}
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:active:not(:disabled, [aria-disabled="true"], [data-disabled]) {
+  scale: var(--motion-press);
+}
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:active:focus-visible {
+  scale: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"] {
+    transition-property: none;
+  }
+}
+
+/* Switches (switch.tsx and menu.tsx's switch item share the knob's class): the knob slides and the
+   track colours together on --duration-color, --ease-out; a press held past --duration-press
+   stretches the knob (a tap never does). Transform only: the knob's corners step once instead of
+   repainting every frame, and the focus ring snaps. On is system blue with a white knob (Grok,
+   grok-visual-gap.md §0; Settings already drew it so), in both themes. Reduced motion: the colour
+   still changes, the knob jumps and never stretches. */
+:is([data-slot="switch"], :has(> [class~="[transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s]"])) {
+  transition-property: background-color;
+  transition-duration: var(--duration-color);
+  transition-timing-function: var(--ease-out);
+  &[data-checked] {
+    background-color: var(--info);
+  }
+}
+[class~="[transition:translate_.15s,border-radius_.15s,scale_.1s_.1s,transform-origin_.15s]"] {
+  transition-property: translate, scale, transform-origin;
+  transition-duration: var(--duration-color), var(--duration-press), var(--duration-color);
+  transition-delay: 0s, var(--duration-press), 0s;
+  transition-timing-function: var(--ease-out);
+  [data-checked] > & {
+    background-color: var(--color-white);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: none;
+    scale: none;
+  }
+}
+
+/* Checkboxes, radios and select triggers: the mark and the value change at once (T3); the copies'
+   only transition was their focus ring's box-shadow, which now snaps. */
+[data-slot="checkbox"],
+[data-slot="radio"] {
+  transition: none;
+}
+[data-slot="select-trigger"] {
+  transition-property: color, background-color;
+}
+
+/* Anchored popups (WAVE-2 P6): menus, selects, popovers, tooltips, preview cards and the anchored
+   "Copied" toast grow from their trigger (--transform-origin, from Base UI) out of
+   --motion-popup-from with a fade: in --duration-popover, out --duration-exit, --ease-out.
+   Popovers and tooltips keep their copies' width and height morph (content that changes while
+   open) on the same clock. Instant: a keyboard open or close (data-modality, below) and Base UI's
+   [data-instant] (a keyboard click, an Esc dismiss, a tooltip's neighbour, a focus). Combobox and
+   autocomplete open while you type: left instant. Reduced motion: the fade only. */
+:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="toast-popup"]) {
+  transition-property: opacity, scale;
+}
+:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"], [data-slot="tooltip-popup"], [data-slot="preview-card-popup"], [data-slot="toast-popup"]) {
+  transform-origin: var(--transform-origin);
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-out);
+  &:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    scale: var(--motion-popup-from);
+  }
+  &[data-ending-style] {
+    transition-duration: var(--duration-exit);
+  }
+  &[data-instant] {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
 }
 
 /* ⌘K is keyboard-initiated and opened 100+ times a day: no animation, open or close, backdrop
@@ -978,71 +1104,81 @@
   opacity: 1;
 }
 
-/* Dialogs and alert dialogs (occasional, D1): T3's centred scale-98 + fade on the tokens. In
-   200 ms, out faster in 150 ms, both --ease-out; the backdrop only fades (the copy transitions
-   `all`, over a 4px backdrop blur). Modals stay centred: no transform-origin. */
+/* Dialogs and alert dialogs (occasional, D1): centred (modals take no origin), out of
+   --motion-dialog-from with a fade, in --duration-enter and out faster in --duration-exit, both
+   --ease-out (the copy's ease-in-out started slow); the backdrop only fades (the copy transitions
+   `all`, over a 4px backdrop blur). The route modal (AppRouteModal, data-app-modal) brings its
+   own 0.985 and its phone rise. Reduced motion: they crossfade in place. */
 [data-slot="dialog-popup"],
 [data-slot="alert-dialog-popup"],
 [data-slot="dialog-backdrop"],
 [data-slot="alert-dialog-backdrop"] {
   transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-out);
+  &[data-ending-style] {
+    transition-duration: var(--duration-exit);
+  }
 }
 [data-slot="dialog-backdrop"],
 [data-slot="alert-dialog-backdrop"] {
   transition-property: opacity;
-  transition-timing-function: var(--ease-out);
 }
-[data-slot="dialog-popup"][data-ending-style],
-[data-slot="alert-dialog-popup"][data-ending-style],
-[data-slot="dialog-backdrop"][data-ending-style],
-[data-slot="alert-dialog-backdrop"][data-ending-style] {
-  transition-duration: var(--duration-exit);
+:is([data-slot="dialog-popup"]:not([data-app-modal]), [data-slot="alert-dialog-popup"]):is([data-starting-style], [data-ending-style]) {
+  scale: var(--motion-dialog-from);
 }
-/* Reduced motion: they crossfade in place (the 98% scale and the phone layout's 16px rise go).
-   `1` and `0` equal the resting computed values, so no zero-distance transition is created. */
+/* Reduced motion: only the opacity transitions (a scale of 1 is not the resting `none`, so
+   overriding the values still ran zero-distance scale and translate transitions). */
 @media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-popup"]:is([data-starting-style], [data-ending-style]),
-  [data-slot="alert-dialog-popup"]:is([data-starting-style], [data-ending-style]) {
-    scale: 1;
-    translate: 0;
+  [data-slot="dialog-popup"],
+  [data-slot="alert-dialog-popup"] {
+    transition-property: opacity;
   }
 }
 
-/* Anchored popups (WAVE-2 P6): menus and selects join the popovers, growing from their trigger
-   (--transform-origin, set by the copies). In --duration-popover, out --duration-exit, both
-   --ease-out, from 98%. A keyboard open or close is instant (below; Base UI's [data-instant] also
-   marks a programmatic close). Combobox and autocomplete open while typing: left instant. Reduced
-   motion: opacity only. */
-[data-slot="menu-popup"],
-[data-slot="select-popup"] {
-  transition-property: opacity, scale;
-  transition-duration: var(--duration-popover);
-  transition-timing-function: var(--ease-out);
-}
-[data-slot="popover-popup"] {
-  transition-duration: var(--duration-popover);
-  transition-timing-function: var(--ease-out);
-}
-:is([data-slot="menu-popup"], [data-slot="select-popup"]):is([data-starting-style], [data-ending-style]) {
-  opacity: 0;
-  scale: 0.98;
-}
-:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"])[data-ending-style] {
-  transition-duration: var(--duration-exit);
-}
-:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"])[data-instant] {
-  transition: none;
-}
-@media (prefers-reduced-motion: reduce) {
-  :is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):is([data-starting-style], [data-ending-style]) {
-    scale: 1;
+/* The tablet panel's sheet (T3 sheet.tsx, through RightPanelSheet) moves like every sheet and
+   drawer: --ease-drawer, in --duration-panel and out --duration-panel-exit unless its owner passes
+   a duration (an inline style wins: AppShell passes both, and 0 from the keyboard). Its backdrop
+   fades only (the copy transitions `all`). */
+[data-slot="sheet-popup"],
+[data-slot="sheet-backdrop"] {
+  transition-duration: var(--duration-panel);
+  transition-timing-function: var(--ease-drawer);
+  &[data-ending-style] {
+    transition-duration: var(--duration-panel-exit);
   }
+}
+[data-slot="sheet-backdrop"] {
+  transition-property: opacity;
+}
+/* Dark: the side panels' edge is the grey step (grok-visual-gap.md §0; Grok's panel has no line),
+   the line comes back for prefers-contrast: more. */
+:is(.dark [data-slot="sheet-popup"], .dark [data-slot="drawer-popup"][data-side="end"]) {
+  border-color: transparent;
+  @media (prefers-contrast: more) {
+    border-color: var(--border);
+  }
+}
+
+/* Heights: Collapsible and AnimatedHeight (the accordion exception: the one layout property we
+   animate, so short; Emil's accordion recipe is the same height transition) open and close in
+   --duration-enter on --ease-shift, clipped while they move (overflow: clip, not hidden: no scroll
+   container, so nothing inside scrolls itself into view mid-move). From the keyboard a Collapsible
+   snaps (the modality rule below). Reduced motion: the copies cut. */
+[data-slot="collapsible-panel"] {
+  overflow: clip;
+  transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-shift);
+}
+[data-slot="animated-height"] {
+  transition-duration: var(--duration-enter);
+  transition-timing-function: var(--ease-shift);
 }
 
 /* Keyboard-driven opens and closes never animate (Emil's frequency rule): ⌘,, ?, Enter in ⌘K or
-   on a menu, Esc. lib/inputModality.ts marks <html data-modality> from the latest key or pointer
-   press; before the first input (a page load) it is unset, so those are instant too. Toasts and
-   tooltips are not ours to time: they come on their own or on hover. */
+   on a menu, Esc, ⌘\ on a tablet. lib/inputModality.ts marks <html data-modality> from the latest
+   key or pointer press; before the first input (a page load) it is unset, so those are instant
+   too. Toasts, tooltips and preview cards are not ours to time: they come on their own or on hover
+   (a focus open is Base UI's [data-instant], above). */
 :root:not([data-modality="pointer"])
   :is(
     [data-slot="dialog-popup"],
@@ -1052,18 +1188,23 @@
     [data-slot="menu-popup"],
     [data-slot="select-popup"],
     [data-slot="popover-popup"],
+    [data-slot="sheet-popup"],
+    [data-slot="sheet-backdrop"],
+    [data-slot="drawer-popup"],
+    [data-slot="drawer-backdrop"],
+    [data-slot="collapsible-panel"],
     [data-pointer-motion]
   ) {
   transition: none;
 }
 
 /* Toasts (T3 copy; WAVE-2 P7): in and restacking on --duration-toast, out faster on
-   --duration-toast-exit, --ease-out; the height on --duration-color as the copy has it. Base UI
+   --duration-toast-exit, --ease-out; a restack's height on --duration-color, --ease-shift. Base UI
    writes transition: none inline while a toast is swiped. Reduced motion: they fade (no travel). */
 [data-slot="toast-viewport"] > [data-position] {
   transition-property: transform, opacity, height;
   transition-duration: var(--duration-toast), var(--duration-toast), var(--duration-color);
-  transition-timing-function: var(--ease-out);
+  transition-timing-function: var(--ease-out), var(--ease-out), var(--ease-shift);
 }
 [data-slot="toast-viewport"] > [data-position][data-ending-style] {
   transition-duration: var(--duration-toast-exit), var(--duration-toast-exit), var(--duration-color);
@@ -1072,6 +1213,10 @@
   [data-slot="toast-viewport"] > [data-position] {
     transition-property: opacity;
     transition-duration: var(--duration-enter);
+  }
+  /* Its entrance is travel only; with the travel gone it would pop in, so it fades where it rests. */
+  [data-slot="toast-viewport"] > [data-position][data-starting-style] {
+    opacity: 0;
   }
 }
 
@@ -1085,3 +1230,137 @@
   animation-duration: 0s !important;
 }
 
+/* ---- phone worker (UX wave 3): the space under the composer ----
+   --safe-bottom is the home indicator's inset, except while an iOS keyboard takes room (bot-web
+   pwa/PhoneViewport sets data-keyboard on <html>): the indicator is under the keyboard then, so the
+   composer rests on the keyboard. The chat's composer frame and the feed's bottom padding both use
+   it, so the last message keeps its gap above the composer on a phone with a home indicator.
+   Phones only (the app's < 768px): elsewhere it is unset and its users fall back to 0. */
+@media (max-width: 767px) {
+  :root {
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  :root[data-keyboard] {
+    --safe-bottom: 0px;
+  }
+}
+
+/* ---- density (sidebar and ⌘K rows, UX wave 3) ----
+   Grok's palette sits on a flat dim with no blur (its scrim takes #121212 to #050505 in dark).
+   The blur also cost a full-window filter on the action opened 100+ times a day. */
+[data-slot="command-dialog-backdrop"] {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dark [data-slot="command-dialog-backdrop"] {
+  background: rgb(0 0 0 / 70%);
+}
+
+/* Composer (UX wave 3, composer worker): the right-hand controls swap in place (send, dictate,
+   stop), a crossfade of opacity and scale(0.9 → 1) on --ease-out; Grok's 120 ms "feedback" step.
+   Under reduced motion only the opacity runs (the callers drop scale). */
+:root {
+  --duration-swap: 120ms;
+}
+
+/* ── chat feed motion (UX wave 3, chatmotion) ─────────────────────────────────────────────────
+   A reaction chip landing (the Bot's 👍 on your message, your own reaction): Grok's pop, a spring
+   with a small overshoot. Scale rises from --motion-pop-chip on --ease-pop over --duration-pop and
+   peaks at 1.062 (Grok's reactionPop: 500 ms, peak 1.078; never over 1.08), opacity eases in over
+   --duration-enter. Rare, so it may have a little life. Reduced motion: the fade only. */
+:root {
+  --duration-pop: 500ms;
+  --motion-pop-chip: 0.5;
+  /* A spring (damping ratio 0.55, settled at 500 ms), sampled into 33 stops: peaks 1.125 at 31%. */
+  --ease-pop: linear(0, 0.066, 0.224, 0.422, 0.622, 0.799, 0.938, 1.037, 1.096, 1.123, 1.125, 1.111, 1.088, 1.063, 1.038, 1.018, 1.002, 0.992, 0.986, 0.984, 0.985, 0.987, 0.99, 0.993, 0.996, 0.999, 1, 1.001, 1.002, 1.002, 1.002, 1.001, 1);
+}
+@utility chip-pop {
+  transition-property: opacity, scale;
+  transition-duration: var(--duration-enter), var(--duration-pop);
+  transition-timing-function: var(--ease-out), var(--ease-pop);
+  @starting-style {
+    opacity: 0;
+    scale: var(--motion-pop-chip);
+  }
+  @supports not (transition-timing-function: linear(0, 1)) {
+    transition-timing-function: var(--ease-out);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition-property: opacity;
+  }
+}
+/* "Sending…" under your bubble: only once a send is slow (a quick one never flashes it). */
+@keyframes sending-late {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@utility sending-late {
+  animation: sending-late var(--duration-color) var(--ease-out) 600ms both;
+}
+/* Replies of one turn stack 4px apart (bot-web spacing.ts) and join with 6px corners on the
+   avatar side, as Grok's runs do. A reaction hanging under the upper one keeps its room. */
+[data-row="assistant"][data-joined] [data-message-target] {
+  border-start-start-radius: 6px;
+}
+[data-row="assistant"]:has(+ [data-joined]) [data-message-target] {
+  border-end-start-radius: 6px;
+}
+[data-row="assistant"]:has([data-testid="reaction-pill"]) + [data-joined] {
+  margin-top: 1rem;
+}
+
+/* ==== shellfix (UX wave 3, round 2) ====
+   One focus ring (A14): 2px of --ring inside the edge, as the base :focus-visible outline draws
+   it. Tailwind's ring utilities used two other looks (the custom controls' ring outside the edge,
+   which a scroller clips, and T3's Button's ring 1px in); unlayered, this turns both inward. */
+:focus-visible {
+  --tw-ring-inset: inset;
+  --tw-ring-offset-width: 0px;
+}
+/* One menu density (Polish 4): every menu row is 32px of 14px text, as the account menu's (Grok's
+   rows are 32px); the copy's 28px rows made the row, title and Share menus a second size. A
+   phone's touch rows keep their 40px. */
+@media (width >= 40rem) {
+  :is([data-slot="menu-item"], [data-slot="menu-checkbox-item"], [data-slot="menu-radio-item"], [data-slot="menu-sub-trigger"]):not([data-density="touch"]) {
+    min-height: 2rem;
+  }
+}
+
+/* chatfix (UX wave 3 round 2, FLOW-WALK Polish 18): your bubble in a Bot's colour reads in white,
+   as Grok's does. The fill is the Bot's colour darkened in linear light (XYZ scaled, so the hue
+   holds) just enough that its luminance is at most 0.175: white on it is 4.67:1 or more. A colour
+   already that dark is left as it is. Browsers without relative colours keep the black ink above. */
+@supports (color: color(from red xyz-d65 x y z)) {
+  [data-bot-scope][data-bubbles="tinted"] {
+    --user-accent: color(from var(--bot) xyz-d65 calc(x * min(1, 0.175 / y)) calc(y * min(1, 0.175 / y)) calc(z * min(1, 0.175 / y)));
+    --user-accent-fg: #ffffff;
+  }
+}
+
+/* chatfix (UX wave 3 round 2): your messages in a row (bot-web spacing.ts, 4px apart) join with
+   6px corners on your side, as a turn's replies do on the Bot's; a reaction under the upper one
+   keeps its room. */
+[data-row="user"][data-joined] [data-message-target] {
+  border-start-end-radius: 6px;
+}
+[data-row="user"]:has(+ [data-joined]) [data-message-target] {
+  border-end-end-radius: 6px;
+}
+[data-row="user"]:has([data-testid="reaction-pill"], [data-testid="bot-reaction"]) + [data-joined] {
+  margin-top: 1rem;
+}
+
+/* ==== chatfix2-sub (UX wave 3, round 4) ====
+   OpenBot's first-run lines (bot-web FirstRun.tsx) are reply bubbles 4px apart, so they join as a
+   turn's replies do: 6px corners on the avatar side. Feed marks no first-run row data-joined, so the
+   rows' order decides; the app cards after the last line are no bubble and leave its corner round. */
+[data-row="first-run"]:has([data-message-target]) + [data-row="first-run"] [data-message-target] {
+  border-start-start-radius: 6px;
+}
+[data-row="first-run"]:has(+ [data-row="first-run"] [data-message-target]) [data-message-target] {
+  border-end-start-radius: 6px;
+}

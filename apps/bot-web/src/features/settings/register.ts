@@ -1,14 +1,14 @@
 import { resolveTheme, readThemePreference, setThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { createRoute } from "@tanstack/react-router";
 import { createElement } from "react";
-import { SettingsIcon } from "lucide-react";
+import { Settings2Icon } from "lucide-react";
 
 import { defineFeature, type Command } from "../../app/registry/types";
 import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingsSearch } from "./sections";
 import { SettingsPage } from "./SettingsPage";
 import "./settings.css";
 
-const icon = createElement(SettingsIcon);
+const icon = createElement(Settings2Icon);
 
 /**
  * The palette's Settings entries: each section in the empty palette (Grok's few), and each titled
@@ -42,7 +42,7 @@ export default defineFeature({
     { id: "settings.open", title: "Open settings", group: "Navigation", shortcut: "mod+,", run: ({ navigate }) => navigate("/settings") },
     {
       id: "settings.toggle-theme",
-      title: "Toggle light / dark",
+      title: "Switch between light and dark",
       group: "Appearance",
       shortcut: "mod+shift+l",
       inModal: true,

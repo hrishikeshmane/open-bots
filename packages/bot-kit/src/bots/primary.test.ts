@@ -77,7 +77,7 @@ describe("the offer ledger", () => {
     expect(withPrimary(notNow, false, LATER).offers).toEqual(notNow.offers);
   });
 
-  it("offers it again when its routine is off (starred again after a Remove primary), never past a cap pause", () => {
+  it("offers it again when its routine is off (starred again after a Remove as primary), never past a cap pause", () => {
     const starred = withPrimary(state(), true, NOW);
     expect(showsLookAheadOffer({ state: starred, routine: "off" })).toBe(true);
     expect(showsLookAheadOffer({ state: withOfferMark(starred, LOOK_AHEAD_OFFER, "dismissed", NOW), routine: "off" })).toBe(false);

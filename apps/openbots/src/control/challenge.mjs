@@ -9,6 +9,8 @@
 // does not match. The CLI compares in constant time. The token never leaves the CLI.
 import * as crypto from "node:crypto";
 
+import { freshFetch } from "./freshFetch.mjs";
+
 export const CHALLENGE_PATH = "/v1/health/challenge";
 /** The nonce: 32 to 128 base64url characters (the CLI sends 43, 32 random bytes). */
 export const CHALLENGE_NONCE = /^[A-Za-z0-9_-]{32,128}$/;
@@ -35,7 +37,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * install, another program, or a launcher from before the challenge), or `{ answer: "none" }`
  * (nothing answered, after `attempts` tries `delayMs` apart: a launcher that is still starting).
  */
-export async function challengeControl(port, token, { fetchImpl = fetch, attempts = 10, delayMs = 500 } = {}) {
+export async function challengeControl(port, token, { fetchImpl = freshFetch, attempts = 10, delayMs = 500 } = {}) {
   for (let attempt = 0; attempt < attempts; attempt += 1) {
     const nonce = crypto.randomBytes(32).toString("base64url");
     let response;

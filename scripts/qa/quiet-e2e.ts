@@ -7,28 +7,30 @@
 //
 // Three Bots: Chief of Staff hands a task to Inbox Triage (a handoff card), Research Scout waits on
 // an approval, Inbox Triage has replied. It checks:
-//   1. the Bot panel is closed by default and exists only on Bot routes (Home, New Bot and Settings
-//      have neither the column nor its toggle); the header's toggle and ⌘\ open it, its Close closes
-//      it, a stored "open" survives a reload; on a tablet it is T3's right sheet, on a phone the bottom
-//      sheet; since the G2 header (shell design §3) the Bot's name is the title menu (its chats, New
-//      chat, All chats…), never the panel's toggle; the panel (§5) is Needs you, the screen, Routines
-//      and the safety foot, its gear opens "{Name} settings" (a route modal) where the rest now lives;
+//   1. the Bot panel is closed by default and exists only on Bot routes (New Bot and Settings have
+//      neither the column nor its toggle; on a computer Home opens a Bot); the home chat header's pill
+//      (Grok's: the face and name) and ⌘\ open it, its Close closes it, a stored "open" survives a
+//      reload; on a tablet it is T3's right sheet, on a phone the bottom sheet (the phone's toggle); the
+//      chats menu (its chats, New chat, All chats…) is the ⌄ by the Bot's name in the panel; the panel
+//      is Grok's agent panel (the face and name over Activity and Library), its settings row opens
+//      "{Name} settings" (a route modal) where the rest lives;
 //   2. nothing unbuilt is on screen: no Computer link, no mic, no "Idle", no approval-mode menu in a
 //      Bot's composer, no server card, no "N projects", no server version in the account panel, no
-//      theme button in the footer (the theme once, in the account menu), readiness at most once;
-//      Bot settings › Computer is built since computer use phase 1 (it says Off by default);
-//   3. "Asks first · <apps>" in every Bot chat's panel foot (home chats, a side chat; 1440 and 390),
-//      in words, counting saved rules, its tap opening Bot settings › Rules (the header shield is gone);
+//      theme in the footer or the account menu (once, Settings › General's select), readiness at most once;
+//      Bot settings › Computer where the launcher runs a Bot's computer (it says Off by default), else none;
+//   3. the Bot's permission level in words in every Bot chat's panel (v07's Permissions row, "Asks for
+//      important things"; home chats, a side chat; 1440 and 390), its saved rules counted in words in
+//      {Name} settings › Rules (the header shield is gone);
 //   4. the roster's state is the face's badge (calm-ui §1.1), said in words by the row's line and
 //      accessible name: no status word, time, tag or dot at rest; section headings only once sections
 //      exist; the footer is your avatar and the Connect apps pill; Hidden Bots only when it has
-//      something; the Home is an empty state; the phone home has no second search;
+//      something; on a computer Home opens a Bot (no picker); the phone home has no second search;
 // and the binding safety invariants (simplify §6, plan §5), each an explicit check:
 //   S1 a pending decision stays visible until it's answered (card, roster word, header word, title);
 //   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons);
 //   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage"), in "⋯"
 //      since M5 (simplify-v04 change 5; scripts/qa/dock-e2e.ts checks the dock itself);
-//   S4 "Asks first" is in every Bot chat's panel foot and Bot settings › Rules (in words, rules counted);
+//   S4 what a Bot may do without asking is in every Bot chat's panel (its level) and Bot settings › Rules (in words, rules counted);
 //   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
 //   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
 //   10. (wave 4 C) a long routine's cost line fits a phone: in Bot settings › Routines and the week
@@ -166,7 +168,7 @@ function settingsState() {
     modal: vis(document.querySelector("[data-app-modal]")),
     back: [...(document.querySelector("[data-app-modal]")?.querySelectorAll("a, button") ?? [])].some((element) => /^\s*back\s*$/i.test(element.textContent ?? "") || element.getAttribute("aria-label") === "Back"),
     roster: vis(document.querySelector("[data-testid=sidebar] [data-testid=roster]")),
-    theme: [...(page?.querySelectorAll("[data-testid=appearance-control]") ?? [])].length,
+    theme: [...(page?.querySelectorAll("[data-testid=theme-select]") ?? [])].length,
     readiness: [...(page?.querySelectorAll("[data-testid=fold-diagnostics], [data-testid=settings-readiness], [data-testid=readiness]") ?? [])].length,
     shortcuts: !!page?.querySelector("[data-testid=shortcut-list], #shortcuts"),
     runtimeRow: !!page?.querySelector("[data-testid=runtime-mode-locked]"),
@@ -212,12 +214,15 @@ function pageState() {
     pane: vis(q("[data-testid=details-pane]")),
     drawer: vis(q("[data-testid=details-drawer]")),
     // The panel's toggle: the chat header's (shell design §3: the name is the title menu, the toggle on the right).
-    toggles: all('[aria-label="Toggle details"]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
+    toggles: all('[aria-label="Toggle details"], [data-testid=chat-pill-toggle]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
     // The header (G2): the Bot's name is the title menu's button; no pill, no shield in a Bot's header.
     header: {
       name: text(q("[data-testid=chat-header-name]")) || null,
       titleLabel: q("[data-testid=chat-title]")?.getAttribute("aria-label") ?? null,
       titleInView: inView(q("[data-testid=chat-title]")),
+      // A desktop home chat (shell design §3, Grok): the face and name in a pill that opens the panel, Share at the end.
+      pillLabel: q("[data-testid=chat-header] [data-testid=chat-pill-toggle]")?.getAttribute("aria-label") ?? null,
+      share: vis(q("[data-testid=chat-header] [data-testid=chat-share]")),
       pill: !!q("[data-testid=chat-pill], [data-testid=bot-pill]"),
       access: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").filter(vis).length,
       sideHome: vis(q("[data-testid=side-chat-home]")) ? text(q("[data-testid=side-chat-home]")) : null,
@@ -238,7 +243,7 @@ function pageState() {
     panelSections: (() => {
       const pane = q("[data-testid=details-pane]");
       if (!pane) return null;
-      const ids = ["details-needs-you", "details-screen", "screen-frame", "details-routines", "details-safety", "details-more", "details-identity", "details-chats", "details-computer", "details-usage", "details-notifications", "details-memory", "details-rules", "details-what", "details-asks-first", "details-apps", "details-files"];
+      const ids = ["bot-panel-hero", "bot-panel-tabs", "details-needs-you", "details-suggested", "details-screen", "screen-frame", "details-routines", "details-recent", "details-voice", "details-permissions", "details-safety", "details-more", "details-identity", "details-chats", "details-computer", "details-usage", "details-notifications", "details-memory", "details-rules", "details-what", "details-asks-first", "details-apps", "details-files"];
       return ids.filter((id) => !!pane.querySelector(`[data-testid=${id}]`));
     })(),
     // The panel's screen (shell design §5 row 3): its state and caption while the launcher has a computer.
@@ -249,26 +254,21 @@ function pageState() {
       const pane = q("[data-testid=details-pane]");
       if (!pane || !vis(pane)) return null;
       const left = (element) => (element ? Math.round(element.getBoundingClientRect().left) : null);
-      const heading = pane.querySelector("[data-testid=routines-heading] h2");
-      const plus = pane.querySelector("[data-testid=routines-heading] [data-testid=routine-new]");
-      const mid = (element) => { const box = element.getBoundingClientRect(); return box.top + box.height / 2; };
-      const gear = q("[data-testid=details-settings]");
+      // The open tab's groups (Grok's agent panel): a quiet label over one card each.
+      const groups = [...pane.querySelectorAll("[data-testid=bot-panel-pane]:not([hidden]) section[aria-label]")].filter(vis);
+      const labels = groups.map((group) => group.querySelector(":scope > div h3")).filter((element) => vis(element));
+      const cards = groups.map((group) => group.querySelector(":scope > div:last-child")).filter((element) => vis(element));
+      const gear = q("[data-testid=bot-panel-settings-row]");
       return {
-        edges: {
-          frame: left(pane.querySelector("[data-testid=screen-frame]")),
-          heading: left(heading),
-          row: left(pane.querySelector("[data-testid=routine-row] svg")),
-          foot: left(pane.querySelector("[data-testid=details-safety] svg")),
-        },
-        headingSize: heading ? Number.parseFloat(getComputedStyle(heading).fontSize) : null,
-        headingWeight: heading ? Number(getComputedStyle(heading).fontWeight) : null,
-        plusOffset: heading && plus ? Math.round(Math.abs(mid(heading) - mid(plus))) : null,
+        edges: { labels: labels.map(left), cards: cards.map(left) },
+        headingSize: labels.length ? Math.max(...labels.map((label) => Number.parseFloat(getComputedStyle(label).fontSize))) : null,
+        headingWeight: labels.length ? Math.max(...labels.map((label) => Number(getComputedStyle(label).fontWeight))) : null,
         gearFocused: gear ? document.activeElement === gear : null,
         gearRing: gear ? getComputedStyle(gear).boxShadow : null,
       };
     })(),
     panelHeader: {
-      gear: all("[data-testid=details-settings]").filter(vis).map((element) => ({ label: element.getAttribute("aria-label"), href: element.getAttribute("href") })),
+      gear: all("[data-testid=bot-panel-settings-row]").filter(vis).map((element) => ({ label: (element.textContent ?? "").trim(), href: element.getAttribute("href") })),
       close: vis(q("[data-testid=details-close]")),
       done: vis(q("[data-testid=details-drawer] [data-testid=sheet-done]")) || vis(q("[data-testid=sheet-done]")),
       sheetName: vis(q("[data-testid=details-drawer]")) ? (q("[data-testid=details-drawer]").innerText ?? "").split("\n")[0].trim() : null,
@@ -295,11 +295,11 @@ function pageState() {
     homeEmpty: vis(q("[data-testid=home-empty]")) ? text(q("[data-testid=home-empty]")) : null,
     readiness: all("[data-testid=home-readiness], [data-testid=roster-readiness]").filter(vis).map(text),
     themeToggle: all("[data-testid=theme-toggle]").filter(vis).length,
-    appearance: all("[data-testid=appearance-control]").filter(vis).length,
+    appearance: all("[data-testid=appearance-control], [data-testid=theme-select]").filter(vis).length,
     accountReadiness: vis(q("[data-testid=account-readiness]")),
-    accountHost: vis(q("[data-testid=account-panel]")) ? text(q("[data-testid=account-panel] [data-slot=account-identity]")) : null,
-    accountPlanCard: !!q("[data-testid=account-panel] [data-testid=plan-card]"),
-    accountProviders: vis(q("[data-testid=account-providers]")) ? text(q("[data-testid=account-providers]")) : null,
+    accountHost: vis(q("[data-testid=account-sheet-rows], [data-testid=account-popover]")) ? text(q("[data-testid=account-sheet-rows], [data-testid=account-popover]")) : null,
+    accountPlanCard: !!q("[data-testid=account-sheet-rows] [data-testid=plan-card]"),
+    accountProviders: vis(q("[data-testid=account-usage]")) ? text(q("[data-testid=account-usage]")) : null,
     footer: all("[data-testid=sidebar] > div:last-child > *").filter(vis).map((element) => element.getAttribute("data-testid")),
     accountRow: vis(q("[data-testid=account-row]")),
     accountRowText: text(q("[data-testid=account-row]")),
@@ -321,15 +321,15 @@ function pageState() {
             // The face's badge (calm-ui §1.1), and the row's accessible name, which says the state in words.
             badge: row.querySelector("[data-badge]")?.getAttribute("data-badge") ?? null,
             label: row.querySelector("a")?.getAttribute("aria-label") ?? row.getAttribute("aria-label"),
-            // The time on the right is the row's one extra now (shell design §1, Grok's rows).
-            extras: row.querySelectorAll("[data-testid=roster-status-word], [data-testid=roster-label], [data-status-dot]").length,
+            // No word, tag or state dot on a row at rest (shell design §1, Grok's rows); unread is Grok's end dot.
+            extras: row.querySelectorAll("[data-testid=roster-status-word], [data-testid=roster-label], [data-status-dot]:not([data-status-dot=unread])").length,
           },
         ]),
     ),
     phoneSearchIcon: vis(q('[data-testid=home-bar] [aria-label="Search and commands"]')),
     phoneSearchEntry: vis(q("[data-testid=phone-search-entry]")),
-    // The safety line: the panel's foot since G2 (shell design §5), "Asks first · 2 rules · Gmail", in words.
-    safety: all("[data-testid=details-safety]").filter(vis).map((element) => ({ text: text(element), inView: inView(element), title: element.getAttribute("title"), label: element.getAttribute("aria-label"), tone: element.getAttribute("data-tone"), asksFirst: element.hasAttribute("data-asks-first"), inPane: !!element.closest("[data-testid=details-pane]") })),
+    // What the Bot may do without asking: its permission level, in words, the Bot panel's Permissions row (v07: Grok-style levels).
+    safety: all("[data-testid=permissions-row]").filter(vis).map((element) => ({ text: text(element), inView: inView(element), title: element.getAttribute("title"), level: element.getAttribute("data-level"), inPane: !!element.closest("[data-testid=details-pane]") })),
     // The phone header: the Bot's pill (the title menu's button) must sit in the solid part, above the 18px fade.
     phoneHeader: (() => {
       const header = q("[data-testid=chat-phone-header]");
@@ -512,19 +512,19 @@ try {
   const waitUntil = (expression: string, ms = 20_000): Step => ({
     eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { let ok = false; try { ok = Boolean(${expression}); } catch {} if (ok || Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
   });
-  const key = (code: string, keyName: string): Step => ({ eval: `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(keyName)}, code: ${JSON.stringify(code)}, ctrlKey: true, bubbles: true })), 'noop'` });
+  const key = (code: string, keyName: string): Step => ({ eval: `window.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(keyName)}, code: ${JSON.stringify(code)}, metaKey: /mac/i.test(navigator.platform), ctrlKey: !/mac/i.test(navigator.platform), bubbles: true })), 'noop'` });
   const dark: ReadonlyArray<Step> = [{ dark: true }, { eval: "document.documentElement.classList.toggle('dark', true), 'noop'" }];
   const light: ReadonlyArray<Step> = [{ dark: false }, { eval: "document.documentElement.classList.toggle('dark', false), 'noop'" }];
   const shots = (name: string): ReadonlyArray<Step> => [...dark, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-dark.png`) }, ...light, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-light.png`) }, ...dark];
   const rowsReady = `document.querySelectorAll('[data-testid=roster-row]').length >= 3 && [...document.querySelectorAll('[data-testid=roster-status-line]')].every((line) => line.textContent.trim() !== '') && [...document.querySelectorAll('[data-testid=roster-row]')].some((row) => row.getAttribute('data-status') === 'needs-you')`;
   const settle = (selector: string, ms = 1_500): ReadonlyArray<Step> => [{ waitFor: selector }, ...dark, { sleep: ms }];
   const screen = (label: string, url: string, selector: string, extra: ReadonlyArray<Step> = []): ReadonlyArray<Step> => [{ goto: url }, ...settle(selector), ...extra, count(`count:${label}`), state(label), ...shots(label)];
-  // The panel opened from the header's toggle and read (its safety foot: "Asks first" lives there since G2),
+  // The panel opened from the header's pill (a phone's toggle) and read (its Permissions row names the level),
   // then closed again, so the next resting screen opens with it closed. A phone's is the bottom sheet.
   const panelPeek = (label: string, phone: boolean): ReadonlyArray<Step> =>
     phone
-      ? [{ click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" }, { waitFor: "[data-testid=details-drawer] [data-testid=details-safety]" }, { sleep: 900 }, state(label), { click: "[data-testid=details-drawer] [data-testid=sheet-done]" }, { sleep: 700 }]
-      : [{ click: "[data-testid=chat-header] [data-testid=details-toggle]" }, { waitFor: "[data-testid=details-pane] [data-testid=details-safety]" }, { sleep: 700 }, state(label), { click: "[data-testid=chat-header] [data-testid=details-toggle]" }, { sleep: 600 }];
+      ? [{ click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" }, { waitFor: "[data-testid=details-drawer] [data-testid=permissions-row]" }, { sleep: 900 }, state(label), { click: "[data-testid=details-drawer] [data-testid=sheet-done]" }, { sleep: 700 }]
+      : [{ click: "[data-testid=chat-pill-toggle]" }, { waitFor: "[data-testid=details-pane] [data-testid=permissions-row]" }, { sleep: 700 }, state(label), { click: "[data-testid=chat-pill-toggle]" }, { sleep: 600 }];
 
   const browse = (label: string, steps: ReadonlyArray<Step>): Map<string, unknown> => {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
@@ -594,14 +594,14 @@ try {
     ...panelPeek("chat-approval-1440:panel", false),
     ...screen("chat-handoff-1440", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
     // The Bot panel, every element down its whole scroll (simplify §0's "Bot panel ~19"; since G2 only
-    // Needs you, the screen, Routines and the safety foot), then closed again.
-    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
-    { waitFor: "[data-testid=details-pane] [data-testid=details-safety]" },
+    // Needs you, the screen, Routines and the safety foot; since v07 Grok's hero and two tabs), then closed again.
+    { click: "[data-testid=chat-pill-toggle]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=permissions-row]" },
     { sleep: 1_200 },
     json("count:panel-full-1440", `return (${countAtoms.toString()})("[data-testid=details-pane]", true);`),
     state("chat-handoff-1440:panel"),
     ...shots("08b-panel-full-1440"),
-    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-pill-toggle]" },
     { sleep: 600 },
     { viewport: [390, 844] },
     { goto: `${web}/` },
@@ -632,9 +632,9 @@ try {
   type State = ReturnType<typeof pageState>;
   const at = (label: string) => (rest.get(label) ?? null) as State | null;
   const home = at("home-1440");
-  check("1: Home has no Bot panel and no panel toggle", home !== null && !home.pane && home.toggles.length === 0, home && { pane: home.pane, toggles: home.toggles });
+  check("1: Home on a computer opens a Bot's chat (no Home page), its panel closed, the pill unpressed", home !== null && home.path.startsWith("/bots/") && !home.pane && JSON.stringify(home.toggles) === '["false"]', home && { path: home.path, pane: home.pane, toggles: home.toggles });
   check("2: Home shows no server card, no project/chat counts, no plan line and no ⌘K hint", home !== null && !home.serverDetails && !home.homeCounts && !home.projectsText && !home.homePlan && !home.kbdHint, home && { server: home.serverDetails, counts: home.homeCounts, plan: home.homePlan, kbd: home.kbdHint });
-  check("4: Home is a quiet empty state with one action (T3's Empty)", (home?.homeEmpty ?? "").startsWith("Pick a Bot to chat with") && /New Bot/.test(home?.homeEmpty ?? ""), home?.homeEmpty);
+  check("4: Home opens a Bot when there are Bots: no picker and no empty state", home !== null && home.homeEmpty === null, home?.homeEmpty);
   check("2: the theme button is gone from the footer", home?.themeToggle === 0, home?.themeToggle);
   check("4: the footer is your avatar and name and the Connect apps plug (shell design §2: Settings is the avatar's menu; Hidden Bots has nothing to show)", home !== null && home.accountRow && home.connectApps && !home.settingsGear && !home.hiddenFooter, home && { footer: home.footer, gear: home.settingsGear, hidden: home.hiddenFooter, apps: home.connectApps });
   check("4: the account row is one line while all is well (no 'No plan meter', no green dot)", home !== null && !/No plan meter/.test(home.accountRowText) && !home.healthDot, home && { text: home.accountRowText, dot: home.healthDot });
@@ -652,12 +652,14 @@ try {
   const idleChat = at("chat-idle-1440");
   check("1: a Bot's chat opens with the Bot panel closed, the header's toggle (unpressed) opens it", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
   // G2 (shell design §3): the header is the Bot's face and name (the title menu's button) and the toggle; no pill, no shield.
-  const headerOk = (value: State | null, name: string) => value !== null && !value.header.pill && value.header.access === 0 && value.header.name === name && value.header.titleLabel === `${name} chats` && value.header.titleInView;
-  check("3: the header is the Bot's name as the title menu ('Inbox Triage chats'), no pill and no shield in it", headerOk(idleChat, "Inbox Triage"), idleChat?.header);
+  // Shell design §3 (Grok): a home chat's header is the Bot's face and name in a pill that opens its panel, and Share; no shield.
+  const headerOk = (value: State | null, name: string) => value !== null && !value.header.pill && value.header.access === 0 && value.header.name === name && value.header.pillLabel === `${name}: show panel` && value.header.share && value.header.titleLabel === null;
+  check("3: the header is the Bot's face and name in a pill that opens its panel ('Inbox Triage: show panel'), and Share; no shield", headerOk(idleChat, "Inbox Triage"), idleChat?.header);
   // shell design §5: the safety line is the panel's foot, in words while the Bot simply asks first too;
   // its tooltip and accessible name say what it means (the words count rules once one acts: S3/S4 below).
-  const footSafety = (value: State | null) => value?.safety.length === 1 && value.safety[0]!.inPane && value.safety[0]!.inView && value.safety[0]!.asksFirst && value.safety[0]!.tone === "default" && value.safety[0]!.text === "Asks first · No apps" && /^Asks first(?: · No apps)?\. Asks before it changes or sends anything/.test(value.safety[0]!.label ?? "") && /Asks before it changes or sends anything/.test(value.safety[0]!.title ?? "");
-  check("3/S4: Inbox Triage's panel foot says 'Asks first · No apps' in words (its tooltip and name too), in view", footSafety(at("chat-idle-1440:panel")), at("chat-idle-1440:panel")?.safety);
+  // v07 (permissions-v07.md): the panel's Permissions row says the Bot's level in words, what asks on hover.
+  const footSafety = (value: State | null) => value?.safety.length === 1 && value.safety[0]!.inPane && value.safety[0]!.level === "important" && value.safety[0]!.text === "Asks for important things" && /Sending, deleting, paying and commands outside its folder ask\./.test(value.safety[0]!.title ?? "");
+  check("3/S4: Inbox Triage's panel says its permission level in words ('Asks for important things'), what asks on hover", footSafety(at("chat-idle-1440:panel")), at("chat-idle-1440:panel")?.safety);
   check("2: at rest no status word, no 'Idle', no Computer link", idleChat !== null && idleChat.chatStatus.length === 0 && !idleChat.idleWord && idleChat.computerLinks === 0, idleChat && { status: idleChat.chatStatus, idle: idleChat.idleWord, computer: idleChat.computerLinks });
   check("2: the composer has no mic, no approval-mode menu and no model chip (a Bot's model is its own: calm-ui §1.6)", idleChat !== null && idleChat.mic === 0 && !idleChat.modeChip && !idleChat.modelChip, idleChat && { mic: idleChat.mic, mode: idleChat.modeChip, model: idleChat.modelChip });
   const approval = at("chat-approval-1440");
@@ -666,20 +668,20 @@ try {
   const denyOf = (value: State | null) => value?.approval[0]?.deny[0];
   check("S2: Deny is a visible button on the card, never in a menu (1440)", denyOf(approval)?.visible === true && denyOf(approval)?.inMenu === false && !denyOf(approval)?.disabled && approval!.approval[0]!.allow[0]?.visible === true, approval?.approval[0]);
   check("S3: no Always allow here without its exact scope", (approval?.approval[0]?.always ?? []).every((entry) => /^Saves a rule for exactly: ./.test(entry.title ?? "")), approval?.approval[0]?.always);
-  check("3/S4: …its panel foot says 'Asks first · No apps' too", footSafety(at("chat-approval-1440:panel")) && headerOk(approval, "Research Scout"), { safety: at("chat-approval-1440:panel")?.safety, header: approval?.header });
+  check("3/S4: …its panel says 'Asks for important things' too", footSafety(at("chat-approval-1440:panel")) && headerOk(approval, "Research Scout"), { safety: at("chat-approval-1440:panel")?.safety, header: approval?.header });
   const handoff = at("chat-handoff-1440");
   const card = handoff?.handoff.find((entry) => entry.state !== "done") ?? null;
   const action = (name: string) => card?.actions.find((entry) => entry.action === name) ?? null;
   check("S3: Always allow is no button beside Send once: it waits in \"⋯\" (its scoped label is checked below)", action("always") === null && card?.menus === 1, card && { actions: card.actions, menus: card.menus });
   check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true, card?.actions);
-  check("3/S4: Chief's panel foot says 'Asks first · No apps'", footSafety(at("chat-handoff-1440:panel")) && headerOk(handoff, "Chief of Staff"), { safety: at("chat-handoff-1440:panel")?.safety, header: handoff?.header });
+  check("3/S4: Chief's panel says 'Asks for important things'", footSafety(at("chat-handoff-1440:panel")) && headerOk(handoff, "Chief of Staff"), { safety: at("chat-handoff-1440:panel")?.safety, header: handoff?.header });
   check("S1: a handoff waiting on you badges Chief's header face 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
   // shell design §5: the panel is Needs you (only when something does), the screen (only with a launcher computer), Routines and the safety foot.
-  const MOVED = ["details-more", "details-identity", "details-chats", "details-computer", "details-usage", "details-notifications", "details-memory", "details-rules", "details-what", "details-asks-first", "details-apps", "details-files"];
+  const MOVED = ["details-more", "details-identity", "details-computer", "details-usage", "details-notifications", "details-rules", "details-what", "details-asks-first", "details-apps", "details-safety"];
   const chiefPanel = at("chat-handoff-1440:panel");
   check(
-    "1: the panel is the screen (a flat 'Computer is off' frame: the computer is off by default), Routines and the safety foot (no Profile, Chats, Usage, Memory, Rules, Apps, Files or More)",
-    chiefPanel !== null && chiefPanel.panelSections !== null && ["details-screen", "screen-frame", "details-routines", "details-safety"].every((id) => chiefPanel.panelSections!.includes(id)) && !chiefPanel.panelSections.some((id) => MOVED.includes(id)) && chiefPanel.screen?.state === "off" && /Computer is off/.test(chiefPanel.screen.text),
+    "1: the panel (Grok's agent panel) is the Bot's face and name over Activity (Permissions; the screen only where Bots have a computer, then a flat 'Computer is off' frame; no Routines group before a routine) and Library (Memory, Files, Chats); no Profile, Usage, Rules, Apps or More (they are its settings')",
+    chiefPanel !== null && chiefPanel.panelSections !== null && ["bot-panel-hero", "bot-panel-tabs", "details-permissions", "details-memory", "details-files", "details-chats"].every((id) => chiefPanel.panelSections!.includes(id)) && !chiefPanel.panelSections.some((id) => MOVED.includes(id)) && !chiefPanel.panelSections.includes("details-routines") && (chiefPanel.screen === null || (chiefPanel.screen.state === "off" && /Computer is off/.test(chiefPanel.screen.text))),
     { sections: chiefPanel?.panelSections, screen: chiefPanel?.screen },
   );
   check("1: …nothing needs you in Inbox Triage's panel, so no Needs you row", at("chat-idle-1440:panel")?.panelSections?.includes("details-needs-you") === false, at("chat-idle-1440:panel")?.panelSections);
@@ -688,7 +690,7 @@ try {
   check("4/S1: the phone home badges the Bots that need you, said in words by the row's name and line", Object.entries(phoneHome?.rows ?? {}).some(([slug]) => badged(phoneHome, slug, /needs you/i)) && Object.values(phoneHome?.rows ?? { none: { extras: 1 } }).every((row) => row.extras === 0), phoneHome?.rows);
   for (const label of ["chat-idle-390", "chat-approval-390", "chat-handoff-390"]) {
     const value = at(label);
-    check(`3/S4: ${label}: the phone's Bot sheet foot says 'Asks first · No apps', in view; the header is Back, the Bot's pill (its chats) and the toggle`, footSafety(at(`${label}:panel`)) && value !== null && value.header.back && value.header.titleInView && !value.header.pill && value.header.access === 0 && JSON.stringify(value.toggles) === '["false"]', { safety: at(`${label}:panel`)?.safety, header: value?.header, toggles: value?.toggles });
+    check(`3/S4: ${label}: the phone's Bot sheet says 'Asks for important things'; the header is Back, the Bot's pill (its chats) and the toggle`, footSafety(at(`${label}:panel`)) && value !== null && value.header.back && value.header.titleInView && !value.header.pill && value.header.access === 0 && JSON.stringify(value.toggles) === '["false"]', { safety: at(`${label}:panel`)?.safety, header: value?.header, toggles: value?.toggles });
     check(`2: ${label}: no mic, no Computer button`, value !== null && value.mic === 0 && value.computerLinks === 0, value && { mic: value.mic, computer: value.computerLinks });
   }
   const phoneApproval = at("chat-approval-390");
@@ -696,6 +698,11 @@ try {
 
   // ---- the panel: closed by default, Bot routes only, the toggle and ⌘\ ----------------------
   const backslash = key("Backslash", "\\");
+  // Bots have a computer only where the launcher runs one (503 "computer_off" otherwise). Right after a
+  // browser run a pooled socket can be dead once (status 0): ask again.
+  let computerStatus = await control.computer.status(INBOX);
+  for (let tries = 0; tries < 3 && !computerStatus.ok && computerStatus.status === 0; tries += 1) computerStatus = await control.computer.status(INBOX);
+  const computerHere = computerStatus.ok;
   const panel = browse("panel", [
     { goto: `${web}/bots/${INBOX}` },
     ...settle("[data-testid=composer-input]"),
@@ -703,7 +710,7 @@ try {
     // From the keyboard: Enter on the focused toggle opens it, and the focus moves to the panel's toggle; again closes it.
     // A keyboard activation is a click with detail 0 on the focused button, which element.click()
     // makes (browser.mjs's press sends Enter without a key code, so it activates nothing).
-    { eval: "document.querySelector('[data-testid=chat-header] [data-testid=details-toggle]')?.focus(), 'noop'" },
+    { eval: "document.querySelector('[data-testid=chat-pill-toggle]')?.focus(), 'noop'" },
     { eval: "document.activeElement?.click(), 'noop'" },
     { waitFor: "[data-testid=details-pane]" },
     { sleep: 500 },
@@ -711,8 +718,11 @@ try {
     { eval: "document.activeElement?.click(), 'noop'" },
     { sleep: 600 },
     state("panel-enter-closed"),
-    // Clicking the Bot's name opens the title menu, never the panel (G2: the toggle does that).
-    { click: "[data-testid=chat-header] [data-testid=chat-title]" },
+    // The chats menu is the ⌄ by the Bot's name in its panel (shell design §3: the header's pill opens the panel).
+    { click: "[data-testid=chat-pill-toggle]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=bot-panel-chats]" },
+    { sleep: 500 },
+    { click: "[data-testid=bot-panel-chats]" },
     { waitFor: "[data-testid=title-menu]" },
     { sleep: 500 },
     state("title-menu-1440"),
@@ -720,14 +730,14 @@ try {
     { press: "Escape" },
     { sleep: 500 },
     state("title-menu-closed"),
-    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { eval: "(() => { if (!document.querySelector('[data-testid=details-pane]')) document.querySelector('[data-testid=chat-pill-toggle]')?.click(); return 'noop'; })()" },
     { waitFor: "[data-testid=details-pane]" },
     { sleep: 900 },
     state("panel-open"),
     count("count:panel-open-1440"),
     ...shots("08-panel-open-1440"),
-    // The panel's gear: "{Name} settings" over the chat, at Profile; its close comes back to the chat.
-    { click: "[data-testid=details-settings]" },
+    // The panel's "{Name} settings" row: the modal over the chat, at Profile; its close comes back to the chat.
+    { click: "[data-testid=bot-panel-settings-row]" },
     { waitFor: "[data-testid=bot-settings]" },
     { sleep: 1_000 },
     state("bot-settings-1440"),
@@ -738,7 +748,7 @@ try {
     state("bot-settings-closed"),
     // What left the panel: Bot settings › Computer.
     { goto: `${web}/bots/${INBOX}/edit?section=computer` },
-    { waitFor: "[data-testid=bot-settings-computer]" },
+    computerHere ? { waitFor: "[data-testid=bot-settings-computer]" } : { waitFor: "[data-testid=bot-settings]" },
     { sleep: 1_000 },
     state("bot-settings-computer-1440"),
     { goto: `${web}/bots/${INBOX}` },
@@ -762,19 +772,19 @@ try {
     { goto: `${web}/` },
     ...settle("[data-testid=roster-row]", 1_000),
     state("panel-home"),
-    backslash,
-    { sleep: 500 },
-    state("panel-home-key"),
     { goto: `${web}/bots/new` },
     ...settle("[data-testid=main-pane]", 1_000),
     state("panel-new-bot"),
+    backslash,
+    { sleep: 500 },
+    state("panel-new-bot-key"),
     { goto: `${web}/settings` },
     ...settle("[data-testid=settings]", 1_000),
     state("panel-settings"),
     // A side chat: New chat in the title menu (G2; it was "+" in the panel's Chats), then its header.
     { goto: `${web}/bots/${INBOX}` },
-    ...settle("[data-testid=details-pane]", 1_200),
-    { click: "[data-testid=chat-header] [data-testid=chat-title]" },
+    ...settle("[data-testid=details-pane] [data-testid=bot-panel-chats]", 1_200),
+    { click: "[data-testid=bot-panel-chats]" },
     { waitFor: "[data-testid=title-menu-new]" },
     { sleep: 400 },
     { click: "[data-testid=title-menu-new]" },
@@ -803,7 +813,7 @@ try {
     state("tablet-done"),
     { touch: false },
     // Opened by a pointer: the sheet focuses the gear, with no ring until a key is pressed (review G2).
-    { click: "[data-testid=details-toggle]" },
+    { click: "[data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-drawer]" },
     { sleep: 900 },
     state("tablet-pointer"),
@@ -834,7 +844,7 @@ try {
     state("side-chat-390"),
     ...shots("12-side-chat-390"),
     { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
-    { waitFor: "[data-testid=details-drawer] [data-testid=details-safety]" },
+    { waitFor: "[data-testid=details-drawer] [data-testid=permissions-row]" },
     { sleep: 900 },
     state("side-chat-390:panel"),
     { click: "[data-testid=details-drawer] [data-testid=sheet-done]" },
@@ -843,7 +853,7 @@ try {
     { goto: `${web}/` },
     ...settle("[data-testid=account-sheet-button]", 1_000),
     { click: "[data-testid=account-sheet-button]" },
-    { waitFor: "[data-testid=account-panel]" },
+    { waitFor: "[data-testid=account-sheet-rows]" },
     { sleep: 800 },
     state("account-sheet-390"),
     ...shots("13-account-sheet-390"),
@@ -851,40 +861,44 @@ try {
     { goto: `${web}/` },
     ...settle("[data-testid=account-button]", 1_000),
     { click: "[data-testid=account-button]" },
-    { waitFor: "[data-testid=account-panel]" },
+    { waitFor: "[data-testid=account-popover]" },
     { sleep: 700 },
     state("account-popover-1440"),
     ...shots("14-account-popover-1440"),
   ]);
   const p = (label: string) => (panel.get(label) ?? null) as State | null;
-  check("1: the header's toggle opens the Bot panel (pressed); the panel's header is the gear and Close, no second toggle", p("panel-closed")?.pane === false && JSON.stringify(p("panel-closed")?.toggles) === '["false"]' && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true"]' && p("panel-open")?.panelHeader.close === true && p("panel-open")?.panelHeader.gear.length === 1 && p("panel-open")?.panelHeader.gear[0]?.label === "Bot settings", { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles, header: p("panel-open")?.panelHeader });
+  check("1: the header's toggle opens the Bot panel (pressed); the panel's header is the gear and Close, no second toggle", p("panel-closed")?.pane === false && JSON.stringify(p("panel-closed")?.toggles) === '["false"]' && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true"]' && p("panel-open")?.panelHeader.close === true && p("panel-open")?.panelHeader.gear.length === 1 && / settings$/.test(p("panel-open")?.panelHeader.gear[0]?.label ?? ""), { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles, header: p("panel-open")?.panelHeader });
   check(
-    "1: from the keyboard, Enter on the toggle opens the panel (the focus stays on the toggle, pressed); Enter again closes it",
-    p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Toggle details" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Toggle details" && p("panel-enter-closed")?.focusedPressed === "false",
+    "1: from the keyboard, Enter on the pill opens the panel (the focus stays on it, pressed, 'Inbox Triage: hide panel'); Enter again closes it",
+    p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Inbox Triage: hide panel" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Inbox Triage: show panel" && p("panel-enter-closed")?.focusedPressed === "false",
     { open: p("panel-enter-open") && { pane: p("panel-enter-open")!.pane, focused: p("panel-enter-open")!.focused, pressed: p("panel-enter-open")!.focusedPressed }, closed: p("panel-enter-closed") && { pane: p("panel-enter-closed")!.pane, focused: p("panel-enter-closed")!.focused, pressed: p("panel-enter-closed")!.focusedPressed } },
   );
   const menu = p("title-menu-1440")?.titleMenu ?? null;
   check(
-    "1/3: the Bot's name opens the title menu, not the panel: Home chat (current), New chat, All chats…",
-    p("title-menu-1440")?.pane === false && menu !== null && menu.chats[0]?.home === true && menu.chats[0]?.current === true && menu.newChat && menu.allChats && p("title-menu-closed")?.pane === false && p("title-menu-closed")?.titleMenu === null,
+    "1/3: the ⌄ by the Bot's name in its panel opens the chats menu: Home chat (current), New chat, All chats…; Esc closes the menu, not the panel",
+    p("title-menu-1440")?.pane === true && menu !== null && menu.chats[0]?.home === true && menu.chats[0]?.current === true && menu.newChat && menu.allChats && p("title-menu-closed")?.pane === true && p("title-menu-closed")?.titleMenu === null,
     { pane: p("title-menu-1440")?.pane, menu, after: p("title-menu-closed")?.pane },
   );
   const settingsOpen = p("bot-settings-1440")?.botSettings ?? null;
+  // Bots have a computer only where the launcher has one (v0.7 §0: nothing unbuilt on offer); not on every host.
+  say(`a Bot's computer on this host: ${computerHere ? "yes" : "no (no Computer page, title-menu place or screen)"}`);
   check(
-    "1: the panel's gear opens 'Inbox Triage settings', a modal over the chat at Profile (the edit form), its nav listing the pages",
-    settingsOpen !== null && settingsOpen.inModal && settingsOpen.section === "profile" && settingsOpen.editForm && ["profile", "rules", "apps", "computer", "routines", "memory", "files", "chats", "usage"].every((id) => settingsOpen.nav.includes(id)) && settingsOpen.close && p("bot-settings-1440")?.path === `/bots/${INBOX}/edit`,
+    "1: the panel's settings row opens 'Inbox Triage settings', a modal over the chat at Profile (the edit form), its nav Profile, Rules, Apps, (Computer,) Routines, Usage (Memory, Files and Chats are the panel's Library)",
+    settingsOpen !== null && settingsOpen.inModal && settingsOpen.section === "profile" && settingsOpen.editForm && JSON.stringify(settingsOpen.nav) === JSON.stringify(computerHere ? ["profile", "rules", "apps", "computer", "routines", "usage"] : ["profile", "rules", "apps", "routines", "usage"]) && settingsOpen.close && p("bot-settings-1440")?.path === `/bots/${INBOX}/edit`,
     { path: p("bot-settings-1440")?.path, settings: settingsOpen },
   );
   check("1: …its close comes back to the chat", p("bot-settings-closed")?.path === `/bots/${INBOX}` && p("bot-settings-closed")?.botSettings === null, { path: p("bot-settings-closed")?.path });
   check("1: the panel's Close closes it; ⌘\\ closes it too, and a stored 'open' survives a reload", p("panel-x-closed")?.pane === false && p("panel-key-closed")?.pane === false && p("panel-reloaded")?.pane === true, { x: p("panel-x-closed")?.pane, key: p("panel-key-closed")?.pane, reloaded: p("panel-reloaded")?.pane });
-  check("1: Home, New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-home-key", "panel-new-bot", "panel-settings"].map((label) => [label, p(label)?.pane, p(label)?.toggles]));
+  check("1: / opens a Bot's chat with the panel as stored (open); New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", p("panel-home")?.path.startsWith("/bots/") === true && p("panel-home")?.pane === true && ["panel-new-bot", "panel-new-bot-key", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-new-bot", "panel-new-bot-key", "panel-settings"].map((label) => [label, p(label)?.path, p(label)?.pane, p(label)?.toggles]));
   // Built since computer use phase 1: the row opens the Bot's own Computer page, off by default.
-  check("2: Bot settings › Computer is the launcher's, and says Off (a Bot's computer is off by default)", p("bot-settings-computer-1440")?.botSettings?.section === "computer" && typeof p("bot-settings-computer-1440")?.computerRow === "string" && /^Computer\s*Computer\s*Off/.test(p("bot-settings-computer-1440")!.computerRow!), p("bot-settings-computer-1440")?.computerRow);
+  if (computerHere) check("2: Bot settings › Computer is its own page, and says Off (a Bot's computer is off by default)", p("bot-settings-computer-1440")?.botSettings?.section === "computer" && typeof p("bot-settings-computer-1440")?.computerRow === "string" && /^Computer\s*Computer\s*Off/.test(p("bot-settings-computer-1440")!.computerRow!), p("bot-settings-computer-1440")?.computerRow);
+  else check("2: no computer here, so no Computer page is on offer (its address shows none)", p("bot-settings-computer-1440")?.computerRow == null && !(p("bot-settings-computer-1440")?.botSettings?.nav ?? []).includes("computer"), p("bot-settings-computer-1440")?.botSettings);
   const side = p("side-chat-1440");
   check("3: a side chat's header is a breadcrumb: the Bot's name (back to its home chat) › the chat's title (the title menu)", side?.path.includes("/chats/") === true && side.header.sideHome === "Inbox Triage" && side.header.sideTitle !== null && !side.header.pill && side.header.access === 0, { path: side?.path, header: side?.header });
-  check("3/S4: a side chat's panel foot says 'Asks first · No apps' (1440)", side?.path.includes("/chats/") === true && footSafety(side), { path: side?.path, safety: side?.safety });
+  check("3/S4: a side chat's panel says 'Asks for important things' (1440)", side?.path.includes("/chats/") === true && footSafety(side), { path: side?.path, safety: side?.safety });
   check("3/S4: …and on a phone (its Bot sheet)", p("side-chat-390")?.path.includes("/chats/") === true && p("side-chat-390")!.header.back && footSafety(p("side-chat-390:panel")), { path: p("side-chat-390")?.path, header: p("side-chat-390")?.header, safety: p("side-chat-390:panel")?.safety });
-  check("1: the title menu opens Memory, Files and Computer (desktop and phone)", JSON.stringify(menu?.places) === JSON.stringify(["memory", "files", "computer"]) && JSON.stringify(p("phone-title-menu")?.titleMenu?.places) === JSON.stringify(["memory", "files", "computer"]), { desktop: menu?.places, phone: p("phone-title-menu")?.titleMenu?.places });
+  const places = JSON.stringify(computerHere ? ["memory", "files", "computer"] : ["memory", "files"]);
+  check(`1: the chats menu opens ${computerHere ? "Memory, Files and Computer" : "Memory and Files (no computer here)"} (desktop and phone)`, JSON.stringify(menu?.places) === places && JSON.stringify(p("phone-title-menu")?.titleMenu?.places) === places, { desktop: menu?.places, phone: p("phone-title-menu")?.titleMenu?.places });
   check("1: a tablet opens the panel as T3's right sheet with ⌘\\, Done closes it; closed by default", p("tablet-closed")?.drawer === false && p("tablet-open")?.drawer === true && p("tablet-done")?.drawer === false && p("tablet-open")?.panelHeader.gear.length === 1, { closed: p("tablet-closed")?.drawer, open: p("tablet-open")?.drawer, done: p("tablet-done")?.drawer, gear: p("tablet-open")?.panelHeader.gear });
   {
     // A ring is a solid 0 0 0 Npx shadow (Tailwind's ring); the button's soft drop shadow isn't one.
@@ -902,9 +916,9 @@ try {
     check("look: a tablet sheet a pointer opened shows no focus ring on the gear", ringless(p("tablet-pointer")?.panelLook), p("tablet-pointer")?.panelLook);
     for (const [label, name] of [["1440", "panel-open"], ["390", "phone-sheet"]]) {
       const look = p(name)?.panelLook;
-      const edges = look ? Object.values(look.edges).filter((value) => value !== null) : [];
-      check(`look ${label}: the panel's frame, Routines heading, routine rows and foot share one left edge`, edges.length >= 3 && Math.max(...edges) - Math.min(...edges) <= 1, look?.edges);
-      check(`look ${label}: the panel's Routines heading is a quiet label (≤13px, not bold), its "+" on the same line`, (look?.headingSize ?? 99) <= 13 && (look?.headingWeight ?? 999) < 600 && (look?.plusOffset ?? 99) <= 2, look && { size: look.headingSize, weight: look.headingWeight, plus: look.plusOffset });
+      const spread = (values: ReadonlyArray<number>) => (values.length === 0 ? 99 : Math.max(...values) - Math.min(...values));
+      check(`look ${label}: the panel's groups share one left edge (their labels, and their cards)`, (look?.edges.labels.length ?? 0) >= 2 && spread(look!.edges.labels) <= 1 && spread(look!.edges.cards) <= 1, look?.edges);
+      check(`look ${label}: the panel's group labels are quiet (≤13.5px, not bold)`, (look?.headingSize ?? 99) <= 13.5 && (look?.headingWeight ?? 999) < 600, look && { size: look.headingSize, weight: look.headingWeight });
     }
   }
   check("1: a touch tablet's Done is a 44px target", (p("tablet-open")?.doneHeight ?? 0) >= 44, p("tablet-open")?.doneHeight);
@@ -912,9 +926,9 @@ try {
   check("1: a phone opens the Bot sheet from the toggle: the name, the gear and Done, the safety foot", p("phone-sheet")?.drawer === true && p("phone-sheet")?.panelHeader.sheetName === "Inbox Triage" && p("phone-sheet")?.panelHeader.gear.length === 1 && p("phone-sheet")?.panelHeader.done === true && footSafety(p("phone-sheet")), { drawer: p("phone-sheet")?.drawer, header: p("phone-sheet")?.panelHeader, safety: p("phone-sheet")?.safety });
   const sheet = p("account-sheet-390");
   const popover = p("account-popover-1440");
-  check("2: the account panel names the server without its version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
-  check("2: the account menu has no plan card; one Providers line opens Settings › Usage & providers", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Providers/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
-  check("2: the theme appears once in the account menu, nowhere at rest (1440 and 390)", popover?.appearance === 1 && popover.themeToggle === 0 && sheet?.appearance === 1, { popover: popover?.appearance, sheet: sheet?.appearance, toggle: popover?.themeToggle });
+  check("2: the account menu shows no server version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
+  check("2: the account menu has no plan card; one Usage row opens the usage figure", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Usage/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
+  check("2: no theme control in the account menu or sheet, nor at rest (it is Settings › General's, check 9)", popover?.appearance === 0 && popover.themeToggle === 0 && sheet?.appearance === 0 && sheet.themeToggle === 0 && home?.appearance === 0, { popover: popover?.appearance, sheet: sheet?.appearance, home: home?.appearance, toggle: popover?.themeToggle });
   check(
     "2/S5: readiness: the account menu lists it only while something needs you",
     sandboxRed === null ? false : popover?.accountReadiness === (home!.readiness.length > 0) && sheet?.accountReadiness === (home!.readiness.length > 0),
@@ -1004,13 +1018,14 @@ try {
     waitUntil("[...document.querySelectorAll('[data-testid=handoff-note]')].some((note) => note.textContent.startsWith('Sent by your rule'))", 20_000),
     state("rule-chief"),
     ...shots("15-rule-handoff-1440"),
-    // The panel's foot counts the pair's rule, and a tap opens what acts without asking: Bot settings › Rules.
-    { eval: "(() => { if (!document.querySelector('[data-testid=details-pane]')) document.querySelector('[data-testid=chat-header] [data-testid=details-toggle]')?.click(); return 'noop'; })()" },
-    { waitFor: "[data-testid=details-pane] [data-testid=details-safety]" },
-    waitUntil("document.querySelector('[data-testid=details-safety]')?.textContent.includes('rule')", 15_000),
+    // The panel names Chief's level (v07); what acts without asking, the pair's rule counted, is {Name} settings › Rules.
+    { eval: "(() => { if (!document.querySelector('[data-testid=details-pane]')) document.querySelector('[data-testid=chat-pill-toggle]')?.click(); return 'noop'; })()" },
+    { waitFor: "[data-testid=details-pane] [data-testid=permissions-row]" },
+    { sleep: 600 },
     state("rule-chief-line"),
-    { click: "[data-testid=details-safety]" },
+    { goto: `${web}/bots/${CHIEF}/edit?section=rules` },
     { waitFor: "[data-testid=bot-settings][data-section=rules]" },
+    waitUntil("document.querySelector('[data-testid=bot-settings-asks-first]')?.textContent.includes('rule')", 15_000),
     { sleep: 1_500 },
     state("rule-chief-opened"),
     ...shots("16-rules-from-line-1440"),
@@ -1033,16 +1048,12 @@ try {
   const inboxPeers = peerChats.flatMap((_, index) => ((rules.get(`rule-inbox-${index}`) ?? null) as State | null)?.peers ?? []);
   check("S6: provenance: Inbox Triage's chats label each handed-over message, visible, never folded", peerChats.length === 2 && inboxPeers.length >= 2 && inboxPeers.every((peer) => peer.labelVisible && peer.label !== "" && !peer.folded), { chats: peerChats.length, peers: inboxPeers });
   const chiefLine = (rules.get("rule-chief-line") ?? null) as State | null;
-  check(
-    "S3/S4: 'Asks first' never overclaims: Chief's panel foot counts its saved rule in visible words ('Asks first · 1 rule · No apps')",
-    chiefLine?.safety.length === 1 && chiefLine.safety[0]?.text === "Asks first · 1 rule · No apps" && chiefLine.safety[0]?.inPane === true && /except what 1 saved rule allows/.test(chiefLine.safety[0]?.title ?? ""),
-    chiefLine?.safety,
-  );
-  check("…and its accessible name says 'No apps' once", (chiefLine?.safety[0]?.label?.match(/No apps/g) ?? []).length === 1, chiefLine?.safety[0]?.label);
+  check("S3/S4: Chief's panel names its level in words ('Asks for important things'), never more than it allows", footSafety(chiefLine), chiefLine?.safety);
   const opened = (rules.get("rule-chief-opened") ?? null) as State | null;
+  check("S3/S4: 'Asks first' never overclaims: Chief of Staff settings › Rules counts its saved rule in visible words, 'No apps' once", (opened?.botSettings?.asksFirst?.text.match(/No apps/g) ?? []).length === 1, opened?.botSettings?.asksFirst);
   check(
-    "…the tap opened Chief of Staff settings › Rules: the same words on top, in view, then the saved rule",
-    opened?.path === `/bots/${CHIEF}/edit` && opened.botSettings?.section === "rules" && /section=rules/.test(opened.botSettings.search) && opened.botSettings.asksFirst?.text === "Asks first · 1 rule · No apps" && opened.botSettings.asksFirst.asksFirst && opened.botSettings.asksFirst.inView && opened.botSettings.rules,
+    "…Chief of Staff settings › Rules: 'Asks for important things · 1 rule · No apps' (its level, the rule counted) on top, in view, then the saved rule",
+    opened?.path === `/bots/${CHIEF}/edit` && opened.botSettings?.section === "rules" && /section=rules/.test(opened.botSettings.search) && opened.botSettings.asksFirst?.text === "Asks for important things · 1 rule · No apps" && opened.botSettings.asksFirst.asksFirst && opened.botSettings.asksFirst.inView && opened.botSettings.rules,
     opened && { path: opened.path, settings: opened.botSettings },
   );
   const scrolledFeed = rules.get("scrolled-390-feed") as { scrollTop: number; scrollable: boolean } | undefined;
@@ -1070,7 +1081,8 @@ try {
     wstate("wizard-1440"),
     countIn("count:setup-1440", "[data-testid=setup-wizard]"),
     ...shots("m5b-setup-1440"),
-    { click: "[data-testid=wizard-passed]" },
+    // Only a red sandbox shows the wizard (a green one goes straight to a Bot, checked below).
+    { eval: "document.querySelector('[data-testid=wizard-passed]')?.click(), 'noop'" },
     { sleep: 500 },
     ...shots("m5b-setup-passed-1440"),
     { viewport: [390, 844] },
@@ -1082,12 +1094,12 @@ try {
     countIn("count:setup-390", "[data-testid=setup-wizard]"),
     ...shots("m5b-setup-390"),
     { viewport: [1440, 900] },
-    // 8. New Bot: tiles, one tap each; Customize opens the short form.
+    // 8. New Bot: rows, each opening its preview (Create and Customize); Customize opens the short form.
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-tiles]" },
     ...dark,
     { sleep: 1_200 },
-    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, customize: document.querySelectorAll('[data-testid^=template-more-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length, search: !!document.querySelector('[data-testid=template-search]'), chips: document.querySelectorAll('[data-testid^=template-category-]').length, describe: !!document.querySelector('[data-testid=template-describe]') };"),
+    json("new-bot", "return { tiles: document.querySelectorAll('[data-testid^=template-create-]').length, more: document.querySelectorAll('[data-testid^=template-more-]').length, form: !!document.querySelector('[data-testid=new-bot-form]'), kbd: document.querySelectorAll('[data-testid=template-gallery] kbd').length, search: !!document.querySelector('[data-testid=template-search]'), chips: document.querySelectorAll('[data-testid^=template-category-]').length, describe: !!document.querySelector('[data-testid=template-describe]') };"),
     countIn("count:new-bot-1440", "[data-testid=main-pane]", true),
     ...shots("m5b-new-bot-1440"),
     // The catalog's search and chips filter the rows (bot-kit catalog.ts).
@@ -1099,6 +1111,10 @@ try {
     { click: "[data-testid=template-category-Learning]" },
     { sleep: 500 },
     json("new-bot-chip", "return [...document.querySelectorAll('[data-testid^=template-create-]')].map((b) => b.getAttribute('data-testid'));"),
+    { click: "[data-testid=template-create-research-analyst]" },
+    { waitFor: "[data-testid=template-preview-customize]" },
+    { sleep: 400 },
+    json("new-bot-preview", "return { customize: !!document.querySelector('[data-testid=template-preview] [data-testid=template-preview-customize]'), create: !!document.querySelector('[data-testid=template-preview] [data-testid=template-preview-create]'), path: location.pathname };"),
     { goto: `${web}/bots/new/inbox-triage` },
     { waitFor: "[data-testid=new-bot-form]" },
     ...dark,
@@ -1118,14 +1134,15 @@ try {
     { waitFor: "[data-testid=template-create-research-analyst]" },
     { sleep: 1_200 },
     { click: "[data-testid=template-create-research-analyst]" },
+    { click: "[data-testid=template-preview] [data-testid=template-preview-create]" },
     waitUntil("/^\\/bots\\/research-analyst/.test(location.pathname) && document.querySelector('[data-testid=composer-input]')", 40_000),
     { sleep: 800 },
     json("one-tap-toast", "return [...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((n) => n.textContent.replace(/\\s+/g, ' ').trim());"),
-    // "Asks first" is the panel's foot since G2: open the panel to read it.
-    { eval: "(() => { if (!document.querySelector('[data-testid=details-pane]')) document.querySelector('[data-testid=chat-header] [data-testid=details-toggle]')?.click(); return 'noop'; })()" },
-    waitUntil("document.querySelector('[data-testid=details-safety]')", 10_000),
+    // The Bot's permission level is its panel's Permissions row (v07): open the panel to read it.
+    { eval: "(() => { if (!document.querySelector('[data-testid=details-pane]')) document.querySelector('[data-testid=chat-pill-toggle]')?.click(); return 'noop'; })()" },
+    waitUntil("document.querySelector('[data-testid=details-pane] [data-testid=permissions-row]')", 10_000),
     { sleep: 500 },
-    json("one-tap", "return { path: location.pathname, composer: !!document.querySelector('[data-testid=composer-input]'), asks: document.querySelector('[data-testid=details-safety]')?.textContent?.trim() ?? null };"),
+    json("one-tap", "return { path: location.pathname, composer: !!document.querySelector('[data-testid=composer-input]'), asks: document.querySelector('[data-testid=details-pane] [data-testid=permissions-row]')?.textContent?.trim() ?? null };"),
     { eval: "document.querySelector('[data-testid=details-close]')?.click(), 'noop'" },
     { sleep: 500 },
     // Dogfood day one: the template's paused starter routine is offered in its chat (OpenBots' row, no
@@ -1149,11 +1166,12 @@ try {
     { sleep: 800 },
     json("digit", "return { path: location.pathname, focused: document.activeElement?.getAttribute('data-testid') ?? null };"),
     { click: "[data-testid=template-create-research-analyst]" },
+    { click: "[data-testid=template-preview] [data-testid=template-preview-create]" },
     waitUntil("/^\\/bots\\/research-analyst-2/.test(location.pathname) && document.querySelector('[data-slot=toast-action]')", 40_000),
     { sleep: 600 },
     json("second-tap", "return { path: location.pathname, toast: [...document.querySelectorAll('[data-slot=toast-viewport] > [data-position]')].map((n) => n.textContent.replace(/\\s+/g, ' ').trim()) };"),
     { click: "[data-slot=toast-action]" },
-    waitUntil("location.pathname === '/' && !document.querySelector('[data-testid=roster-row][data-slug=research-analyst-2]') && !!document.querySelector('[data-testid=roster-row][data-slug=research-analyst]')", 40_000),
+    waitUntil("!/research-analyst-2/.test(location.pathname) && !document.querySelector('[data-testid=roster-row][data-slug=research-analyst-2]') && !!document.querySelector('[data-testid=roster-row][data-slug=research-analyst]')", 40_000),
     { sleep: 800 },
     json("undone", "return { path: location.pathname, rows: [...document.querySelectorAll('[data-testid=roster-row]')].map((r) => r.getAttribute('data-slug')) };"),
     // …and Turn on saves it through the routine dialog's path: the row says it is on, with Open.
@@ -1161,6 +1179,7 @@ try {
     { waitFor: "[data-testid=template-create-deal-watcher]" },
     { sleep: 1_200 },
     { click: "[data-testid=template-create-deal-watcher]" },
+    { click: "[data-testid=template-preview] [data-testid=template-preview-create]" },
     waitUntil("/^\\/bots\\/deal-watcher/.test(location.pathname) && document.querySelector('[data-testid=starter-offer][data-state=offered] [data-testid=starter-offer-on]:not([disabled])')", 40_000),
     { sleep: 600 },
     { viewport: [390, 844] },
@@ -1209,10 +1228,11 @@ try {
   // promise. The owner asked for the "when · apps" line back (one per row); the counter takes it and
   // its two parts as three.
   // Re-baselined for the catalog (feat/bot-catalog; fourteen since parity-check): the rows, the search and the chips, and the Describe row.
-  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (fourteen template rows: face, name, two lines, Customize, Create; the search and seven chips; Start blank, New room, Describe; the promise once)`, (m5bCounts["new-bot-1440"]?.total ?? 999) <= 50, m5bCounts["new-bot-1440"]?.items);
+  check(`8: New Bot at 1440 has ${m5bCounts["new-bot-1440"]?.total} elements (fourteen template rows: face, name, two lines, one button that opens its preview; the search and seven chips; Start blank, New room, Describe; the promise once)`, (m5bCounts["new-bot-1440"]?.total ?? 999) <= 50, m5bCounts["new-bot-1440"]?.items);
   check(`8: the short form has ${m5bCounts["customize-1440"]?.total} elements (the full form was ~60 by hand)`, (m5bCounts["customize-1440"]?.total ?? 99) <= 24, m5bCounts["customize-1440"]?.items);
-  const gallery = m5b.get("new-bot") as { tiles: number; customize: number; form: boolean; kbd: number; search: boolean; chips: number; describe: boolean } | undefined;
-  check("8: New Bot shows fourteen one-tap rows, each with Customize in its ⋯, no form, no key hints", gallery?.tiles === 14 && gallery.customize === 14 && !gallery.form && gallery.kbd === 0, gallery);
+  const gallery = m5b.get("new-bot") as { tiles: number; more: number; form: boolean; kbd: number; search: boolean; chips: number; describe: boolean } | undefined;
+  const preview = m5b.get("new-bot-preview") as { customize: boolean; create: boolean; path: string } | undefined;
+  check("8: New Bot shows fourteen rows and no ⋯ on any: a row opens its preview, where Customize and Create are (nothing made yet); no form, no key hints", gallery?.tiles === 14 && gallery.more === 0 && preview?.customize === true && preview.create === true && preview.path.startsWith("/bots/new") && !gallery.form && gallery.kbd === 0, { gallery, preview });
   check("8: …under a search and category chips (All and six), with Describe the Bot you want at the end", gallery?.search === true && gallery.chips === 7 && gallery.describe === true, gallery);
   const searched = m5b.get("new-bot-search") as Array<string> | undefined;
   check("8: searching 'meeting' leaves Meeting Prep", searched?.includes("template-create-meeting-prep") === true && searched.length < 12, searched);
@@ -1220,10 +1240,10 @@ try {
   check("8: the Learning chip leaves Research Analyst and Study Buddy", JSON.stringify(chipped) === JSON.stringify(["template-create-research-analyst", "template-create-study-buddy"]), chipped);
   const form = m5b.get("form") as { fields: Array<string>; hidden: Array<string>; more: boolean; asks: string | null } | undefined;
   check("8: Customize: name, what it does, one avatar button and the model; the rest under More options", form?.fields.length === 4 && form.hidden.length === 0 && form.more, form);
-  check("8/S4: the form keeps its one 'asks before it acts' line", /asks before it acts/.test(form?.asks ?? ""), form?.asks);
+  check("8/S4: the form keeps its one line saying what asks first (the default level's: sending, deleting, paying, commands outside its folder)", /Sending, deleting, paying and commands outside its folder ask\./.test(form?.asks ?? ""), form?.asks);
   const oneTap = m5b.get("one-tap") as { path: string; composer: boolean; asks: string | null } | undefined;
   check("8: one tap on a tile made the Bot and opened its chat, not the Apps page", oneTap?.path === "/bots/research-analyst" && oneTap.composer, oneTap);
-  check("8/S4: …and its panel foot says Asks first", /^Asks first/.test(oneTap?.asks ?? ""), oneTap?.asks);
+  check("8/S4: …and its panel names its level, 'Asks for important things'", oneTap?.asks === "Asks for important things", oneTap?.asks);
   const oneTapToast = m5b.get("one-tap-toast") as Array<string> | undefined;
   check("8: the tap says 'Created Research Analyst' with Undo", oneTapToast?.some((text) => text.includes("Created Research Analyst") && text.includes("Undo")) === true, oneTapToast);
   const digit = m5b.get("digit") as { path: string; focused: string | null } | undefined;
@@ -1231,7 +1251,7 @@ try {
   const second = m5b.get("second-tap") as { path: string; toast: Array<string> } | undefined;
   check("8: a second tap on a taken name makes 'Research Analyst 2'", second?.path === "/bots/research-analyst-2" && second.toast.some((text) => text.includes("Created Research Analyst 2")), second);
   const undone = m5b.get("undone") as { path: string; rows: Array<string> } | undefined;
-  check("8: Undo removes it from the roster and lands Home; the first one stays", undone?.path === "/" && !undone.rows.includes("research-analyst-2") && undone.rows.includes("research-analyst"), undone);
+  check("8: Undo removes it from the roster and leaves its chat for Home, which opens a Bot (no picker); the first one stays", undone !== undefined && /^\/bots\/[a-z0-9-]+$/.test(undone.path) && undone.path !== "/bots/research-analyst-2" && !undone.rows.includes("research-analyst-2") && undone.rows.includes("research-analyst"), undone);
   const leftFolder = fs.existsSync(path.join(listing.ok ? listing.value.root : path.join(scratch, "projects"), "research-analyst-2"));
   const leftState = fs.existsSync(path.join(scratch, "bots-state", "research-analyst-2"));
   check("8: …and cleanly: no folder and no BotState left", !leftFolder && !leftState, { leftFolder, leftState });
@@ -1265,7 +1285,7 @@ try {
   check("9: at most 10 rows per section before a fold (1440 and 390)", [...sections1440, ...sections390].every((entry) => entry !== null && entry.rows <= 10), rowsTable);
   check("9: the theme appears once in Settings (General), readiness once (Advanced › Diagnostics)", sections1440.reduce((sum, entry) => sum + (entry?.theme ?? 0), 0) === 1 && sections1440[0]?.theme === 1 && sections1440.reduce((sum, entry) => sum + (entry?.readiness ?? 0), 0) === 1 && (sections1440[SECTION_IDS.indexOf("advanced")]?.readiness ?? 0) === 1, sections1440.map((entry) => entry && { theme: entry.theme, readiness: entry.readiness }));
   check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));
-  const safetySection = sections1440[SECTION_IDS.indexOf("safety")];
+  const safetySection = sections1440[SECTION_IDS.indexOf("permissions")];
   // It says what holds when rules exist too (QA v0.4 B13: "always" sat above a rule that sends without asking).
   check("9/S4: Permissions leads with the default level for your Bots", /Default for your Bots/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
   check(
@@ -1387,11 +1407,10 @@ try {
     const table = ["| Screen | Before | After |", "| --- | ---: | ---: |", ...Object.keys(counts).map((label) => `| ${label} | ${before[label]?.total ?? "?"} | ${counts[label]!.total} |`)].join("\n");
     fs.writeFileSync(path.join(out, "counts.md"), `${table}\n`);
     say(table);
-    const homeBefore = before["home-1440"]?.total ?? null;
-    check(`the desktop Home at rest goes from ${homeBefore ?? "?"} elements to ${counts["home-1440"]!.total} (target about 12)`, counts["home-1440"]!.total <= 14 && (homeBefore === null || counts["home-1440"]!.total * 2 <= homeBefore), { before: homeBefore, after: counts["home-1440"]!.total });
-  } else {
-    check(`the desktop Home at rest has ${counts["home-1440"]!.total} elements (target about 12)`, counts["home-1440"]!.total <= 14, counts["home-1440"]);
   }
+  // v07: a computer's Home is the landing Bot's chat, not a page of its own, so simplify §0's Home target
+  // (about 12) has no screen left to hold it to; the count above is that chat's, the sidebar included.
+  check(`the desktop Home at rest is a Bot's chat (${counts["home-1440"]?.total} elements, sidebar included), no Home page to count`, (rest.get("home-1440") as State | null)?.path.startsWith("/bots/") === true, counts["home-1440"]);
   say(`screenshots in ${shotsDir}`);
 } catch (error) {
   if ((error as { before?: boolean }).before !== true) {

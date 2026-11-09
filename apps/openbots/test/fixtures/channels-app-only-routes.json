@@ -76,7 +76,6 @@
  "POST /v1/bots/:bot/computer/downloads/:id/save",
  "POST /v1/bots/:bot/computer/input",
  "POST /v1/bots/:bot/folder",
- "POST /v1/bots/:bot/fresh-start",
  "POST /v1/bots/:bot/rules",
  "POST /v1/bots/:bot/rules/:rule/resume",
  "POST /v1/bots/:bot/rules/:rule/suspend",

@@ -14,15 +14,17 @@ import { LOOK_AHEAD_OFFER, lookAheadProposalJson, lookAheadSource, PRIMARY_OFFER
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotOfferMark } from "@open-bots/bot-kit/domain";
 import { displayName } from "@open-bots/bot-kit/roster";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { XIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { t3 } from "../../connection/client";
 import { lookAheadRoutineId, markOffer, primarySlugOf, useBotDirectory } from "../../lib/bots";
 import { useRoutineClock } from "../../lib/routineClock";
 import { toast } from "~/lib/toast";
 import { ProposalRow, type ProposalContext } from "./ProposalRow";
+import { leaveRow } from "./StarterOffer";
 
 export interface PrimaryOfferContext {
   readonly slug: string;
@@ -93,9 +95,23 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
 
 export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext | null; readonly proposals: ProposalContext | null; readonly environmentId: EnvironmentId }) {
   const { context } = props;
+  // Dismiss or Not now: the row steps out of the layout and fades while the rows under it glide up (StarterOffer's leaveRow).
+  const [leaving, setLeaving] = useState<BotOfferMark["outcome"] | null>(null);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const answer = context?.answer;
+  useEffect(() => {
+    if (leaving === null || answer === undefined) return;
+    return leaveRow(rowRef.current, () => answer(leaving));
+  }, [leaving, answer]);
   if (context === null) return null;
   return (
-    <div className="grid w-full max-w-[min(100%,34rem)] gap-2" data-testid="primary-offer">
+    <div
+      className={cn("grid w-full max-w-[min(100%,34rem)] gap-2", leaving !== null && "opacity-0 transition-opacity duration-(--duration-exit) ease-(--ease-out)")}
+      data-state={leaving !== null ? "leaving" : undefined}
+      data-testid="primary-offer"
+      inert={leaving !== null}
+      ref={rowRef}
+    >
       {/* Grok's bot bubble, as OpenBot's first run draws it: OpenBots' own words on the surface colour. */}
       <div className="flex w-fit max-w-full items-start gap-2 rounded-2xl border border-border-soft bg-surface py-3 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]" data-testid="primary-offer-bubble">
         <p className="min-w-0 flex-1" dir="auto">
@@ -106,7 +122,7 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
             aria-label={PRIMARY_OFFER_COPY.dismiss}
             className="press -my-1 grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-strong max-md:size-11"
             data-testid="primary-offer-dismiss"
-            onClick={() => context.answer("dismissed")}
+            onClick={() => setLeaving("dismissed")}
             title={PRIMARY_OFFER_COPY.dismiss}
             type="button"
           >
@@ -117,7 +133,7 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
       <ProposalRow
         context={props.proposals}
         environmentId={props.environmentId}
-        offer={{ source: context.source, onNotNow: () => context.answer("not-now") }}
+        offer={{ source: context.source, onNotNow: () => setLeaving("not-now") }}
         row={{ itemId: "primary-offer", index: 0, json: context.json, refused: null }}
       />
     </div>

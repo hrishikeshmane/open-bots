@@ -53,7 +53,7 @@ import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
 import type { CodexCallResult } from "../control/codexBots.ts";
 import { draftEditable, type DraftEditable } from "./draftEdit.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
-import { baseName, dayCaption, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
+import { baseName, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
 import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply, withoutClosingQuietStart, withoutClosingToken } from "../routines/outcome.ts";
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
@@ -68,6 +68,24 @@ import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { apiFailure, liveSignInRetry, modelUnavailable, providerErrorReply, retryCanHelp, signedOutMessage, signInProblem } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
+import { sinceText } from "./waiting.ts";
+import { isLevelRuleId } from "../permissions/index.ts";
+
+/** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
+export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
+
+/** A quiet spell this long between messages gets its own time caption (Grok's "3:42 PM"). */
+export const TIME_GAP_MS = 30 * 60_000;
+
+/**
+ * The caption over a new day or after a gap: a card's "Waiting since" words, capitalised (one
+ * formatter, FLOW-WALK A12): "3:42 PM" today, as Grok's; "Yesterday, 9:10 PM"; "Mon, 9:10 PM";
+ * "Oct 12, 8:05 AM".
+ */
+function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
+  const text = sinceText(epoch, options.now, { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) });
+  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+}
 
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
@@ -107,6 +125,17 @@ export type ChipIcon = "routine" | "routine-created" | "memory" | "notice" | "st
 
 export type BotFeedRow =
   | { readonly kind: "caption"; readonly key: string; readonly text: string }
+  | {
+      /**
+       * Start fresh (T3's `freshContext`): the line where the Bot's new conversation begins. Above it
+       * stays on screen, but the Bot no longer sees it. `next`: armed, before the message that starts it.
+       */
+      readonly kind: "boundary";
+      readonly key: string;
+      readonly text: string;
+      readonly note: string;
+      readonly next: boolean;
+    }
   | {
       /**
        * "Messages from A and B" (DESIGN §7): before a run of messages other Bots sent into this
@@ -463,7 +492,18 @@ export interface LocalMessage {
   readonly createdAt: string;
   readonly status: "sending" | "failed";
   readonly error?: string | null;
+  /** Sent with Start fresh: the boundary shows above it before the server's copy arrives. */
+  readonly freshContext?: boolean;
 }
+
+/** The Start fresh line's words: where the new conversation begins, and the one waiting for the next message. */
+export const FRESH_BOUNDARY = {
+  started: "Started fresh",
+  next: "Your next message starts fresh",
+  note: "It doesn't see the messages above. Memory, routines and files stay.",
+} as const;
+
+const freshBoundary = (messageId: string): Extract<BotFeedRow, { kind: "boundary" }> => ({ kind: "boundary", key: `boundary:${messageId}`, text: FRESH_BOUNDARY.started, note: FRESH_BOUNDARY.note, next: false });
 
 /** A run that did work and completed with no reply at all (no text, card or error). */
 export const NO_REPLY_TEXT = "The turn ended without a reply";
@@ -494,6 +534,8 @@ export function looksLikeChannelFrame(text: string): boolean {
 export interface FeedOptions {
   readonly expandedRunIds: ReadonlySet<string>;
   readonly localMessages?: ReadonlyArray<LocalMessage>;
+  /** Start fresh is armed: the next message starts a new conversation (a boundary waits at the end). */
+  readonly freshArmed?: boolean;
   /** Day captions are relative to this (epoch ms). */
   readonly now: number;
   readonly locale?: string;
@@ -543,9 +585,10 @@ export interface FeedOptions {
   readonly autoAllowedEdits?: Readonly<Record<string, ReadonlyArray<string>>>;
   /**
    * Cards the launcher's saved rules answered (request id -> the use: docs/hld/saved-rules.md):
-   * their line reads "Allowed by rule · <the rule's summary>".
+   * their line reads "Allowed by rule · <the rule's summary>"; one the Bot's permission level
+   * answered (`ruleId` "level:<level>") reads "Allowed by its permissions".
    */
-  readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null }>>;
+  readonly ruleAllowed?: Readonly<Record<string, { readonly summary: string | null; readonly ruleId?: string }>>;
   /** Of those, the ones the user denied too late (the rule won the race and is suspended now). */
   readonly ruleDenyLost?: ReadonlySet<string>;
   /**
@@ -659,16 +702,16 @@ export const withoutOnceOnly = (note: string | null): string | null => (note ===
 export const CHANNEL_NAMES: Readonly<Record<ChannelSurfaceName, string>> = { slack: "Slack", telegram: "Telegram" };
 
 /**
- * On a card asked during a handoff run: who handed it over (or that nobody can tell). In a Bot's
+ * On a card asked during a handoff run: who handed it over. In a Bot's
  * channel chat (`channel`: the launcher names it among the ledger's chats, so its runs are
  * handoff-class) it says where the request came from instead.
  */
 export function handoffCardNote(origin: RunOrigin, fromName: string | null, channel: ChannelSurfaceName | null = null): string | null {
   if (channel !== null && origin === "handoff") return `Asked from ${CHANNEL_NAMES[channel]}. ${ONCE_ONLY_NOTE}`;
   // A room seat's card: `fromName` is the room's name.
-  if (origin === "room") return `Asked in ${fromName ?? "a room"}. ${ONCE_ONLY_NOTE}`;
+  if (origin === "room") return `Asked in ${fromName ?? "a group chat"}. ${ONCE_ONLY_NOTE}`;
   if (origin === "handoff") return `Asked during a handoff${fromName ? ` from ${fromName}` : ""}. ${ONCE_ONLY_NOTE}`;
-  if (origin === "unknown") return "OpenBots can't tell what started this, so each card is answered on its own.";
+  // Nobody can tell (origin "unknown"): no line; the card says enough (FLOW-WALK A9).
   return null;
 }
 
@@ -685,7 +728,7 @@ const NO_LEDGER = { readable: true, delivered: new Set<string>() } as const;
 export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin): string | null {
   if (ownerAttended(origin)) return null;
   if (origin === "handoff") return kind === "proposal" ? "Bots can't add routines from a handoff." : "Bots can't ask for apps from a handoff.";
-  if (origin === "room") return kind === "proposal" ? "Bots can't add routines from a room." : "Bots can't ask for apps from a room.";
+  if (origin === "room") return kind === "proposal" ? "Bots can't add routines from a group chat." : "Bots can't ask for apps from a group chat.";
   return kind === "proposal" ? "OpenBots couldn't tell what started this, so it can't add a routine." : "OpenBots couldn't tell what started this, so it can't ask for an app.";
 }
 
@@ -931,6 +974,8 @@ export function createBotFeedDeriver() {
     const answeredAt = new Map<string, number>();
     // Approvals whose tool line already says "Declined …": no second "Denied" line.
     const foldedApprovals = new Set<string>();
+    // A Deny's outcome row, by its key, and the declined call's step key (`dropSaidDeclines`).
+    const declineOutcomes = new Map<string, string>();
     for (const item of items) {
       if (item.kind !== "approval" || pendingApprovals.has(item.requestId)) continue;
       const link = linkApprovalTool({ nativeId: item.nativeId, runId: item.runId }, items, item);
@@ -942,6 +987,18 @@ export function createBotFeedDeriver() {
       declined.set(link.tool.id, decision === "decline" ? "declined" : "stopped");
       foldedApprovals.add(item.id);
     }
+    // Tool calls whose approval still waits on you: "Waiting for you", never "Running" with a spinner.
+    const waitingTools = new Set<string>();
+    for (const pending of chat.pending.approvals) {
+      const asked = items.find((item) => item.kind === "approval" && item.requestId === pending.requestId) ?? null;
+      const link = linkApprovalTool({ nativeId: pending.nativeId, runId: pending.runId }, items, asked);
+      if (link) waitingTools.add(link.tool.id);
+    }
+    // An MCP approval sent as a form (codex-acp) waits as a question.
+    for (const pending of chat.pending.questions) {
+      const tool = mcpApprovalQuestion(pending, items)?.link?.tool;
+      if (tool) waitingTools.add(tool.id);
+    }
     // Gated browser navigates: "Asked to open …" until their confirm goes through (a later item decides).
     const navigateGates = computerNavigateGates(items);
     const step = (item: ChatItem) => {
@@ -949,10 +1006,11 @@ export function createBotFeedDeriver() {
       const navigateGate = navigateGates.get(item.id) ?? null;
       const result = item.kind === "command" && item.nativeId !== null ? codexCommandResult(codexCalls?.get(item.nativeId)) : null;
       const computerOff = computerCallWhileOff(item, options.computerOffSince);
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}`;
+      const waiting = waitingTools.has(item.id);
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}${waiting ? " waiting" : ""}`;
       const cached = stepCache.get(item);
       if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff });
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff, waiting });
       const answered = answeredAt.get(item.id);
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
@@ -1201,7 +1259,7 @@ export function createBotFeedDeriver() {
         actions: viaQuestion
           ? [
               ...(viaQuestion.allow ? [{ decision: "accept", label: "Allow once", tone: "primary", warning: null } as const] : []),
-              { decision: "decline", label: viaQuestion.deny ? "Deny" : "Deny and stop", tone: viaQuestion.allow ? "ghost" : "secondary", warning: viaQuestion.deny ? null : "Stops this reply" },
+              { decision: "decline", label: viaQuestion.deny ? "Deny" : "Deny and stop", tone: "secondary", warning: viaQuestion.deny ? null : "Stops this reply" },
             ]
           : gateRefusal !== null
             ? [{ decision: "decline", label: "Deny", tone: "secondary", warning: null } as const]
@@ -1389,6 +1447,7 @@ export function createBotFeedDeriver() {
             center(item, { kind: "chip", key: `chip:${item.id}`, icon: "compaction", text: "You tidied up this chat", strong: null, detail: formatClock(item.startedAt ?? item.updatedAt, options.locale, options.timeZone), tone: "default", more: null, tag: "tidy-up" });
             break;
           }
+          if (item.freshContext === true) center(item, freshBoundary(item.messageId));
           pre.push({
             bot: false,
             runId: item.runId,
@@ -1590,7 +1649,9 @@ export function createBotFeedDeriver() {
             const edited = !accepted && !ended && (editKeys.has(draftEditKey(item.requestId)) || options.editedRequests?.has(item.requestId) === true);
             const noun = draft.kind === "message" ? "post" : draft.kind === "email" ? "email" : "draft";
             // A send a saved destination rule allowed (the launcher answered it): says so.
-            const sentByRule = accepted && options.ruleAllowed?.[item.requestId] !== undefined ? (options.ruleDenyLost?.has(item.requestId) === true ? " by rule, before your Deny" : " by rule") : "";
+            const sentUse = accepted ? options.ruleAllowed?.[item.requestId] : undefined;
+            const sentBy = isLevelRuleId(sentUse?.ruleId) ? "by its permissions" : "by rule";
+            const sentByRule = sentUse !== undefined ? (options.ruleDenyLost?.has(item.requestId) === true ? ` ${sentBy}, before your Deny` : ` ${sentBy}`) : "";
             // Edited in place, then allowed: what went was the owner's text.
             const ownEdit = accepted ? options.ownerEdits?.get(item.requestId) : undefined;
             bot(item, item.runId, {
@@ -1623,9 +1684,12 @@ export function createBotFeedDeriver() {
             const auto = allowed ? (options.autoAllowedEdits?.[item.requestId] ?? null) : null;
             // A card a saved rule answered (Allow once, by the launcher): says so, with the rule's summary.
             const byRule = allowed ? (options.ruleAllowed?.[item.requestId] ?? null) : null;
-            const ruleText = byRule === null ? null : options.ruleDenyLost?.has(item.requestId) === true ? "Allowed by rule before your Deny" : "Allowed by rule";
+            const allowedBy = isLevelRuleId(byRule?.ruleId) ? ALLOWED_BY_LEVEL : "Allowed by rule";
+            const ruleText = byRule === null ? null : options.ruleDenyLost?.has(item.requestId) === true ? `${allowedBy} before your Deny` : allowedBy;
             // "Allow for this site" on a computer card: the site it may now open, not the card's question.
             const savedSite = allowed && decision === "accept" && byRule === null && options.ruleSavedFrom?.has(item.requestId) === true ? (options.ruleSavedSites?.[item.requestId] ?? null) : null;
+            // Your Deny of a call the log names in its own words ("Declined rm"): the fold may say it.
+            if (decision === "decline" && link !== null && foldedApprovals.has(item.id) && options.awayDeclined?.has(item.requestId) !== true) declineOutcomes.set(`outcome:${item.id}`, `step:${link.tool.id}`);
             bot(item, item.runId, {
               kind: "outcome",
               key: `outcome:${item.id}`,
@@ -1942,6 +2006,7 @@ export function createBotFeedDeriver() {
       if (echoed.has(local.messageId)) continue;
       // A Tidy up on its way: the run's own step says "Tidying up" (no "/compact" bubble).
       if (isTidyUpMessage(local.text) && local.status === "sending") continue;
+      if (local.freshContext === true) pre.push({ bot: false, runId: null, at: local.createdAt, row: freshBoundary(local.messageId) });
       pre.push({
         bot: false,
         runId: null,
@@ -1985,6 +2050,19 @@ export function createBotFeedDeriver() {
       const newer = row.at >= before.at ? row : before;
       pre[index - 1] = { bot: false, runId: null, at: newer.at, row: { ...before, threadId: newer.threadId, at: newer.at, status: newer.status, count: before.count + row.count } };
       pre.splice(index, 1);
+    }
+
+    // A Deny the fold line already says in the declined call's own words (its run's only work,
+    // "Worked for <1s · Declined a command"): not said again as "Denied" under it (FLOW-WALK A11).
+    if (declineOutcomes.size > 0) {
+      const workOf = new Map<string, Array<string>>();
+      for (const entry of pre) if ("step" in entry && entry.runId !== null && entry.step.icon !== "thought") workOf.set(entry.runId, [...(workOf.get(entry.runId) ?? []), entry.step.key]);
+      for (let index = pre.length - 1; index >= 0; index -= 1) {
+        const entry = pre[index]!;
+        const stepKey = "step" in entry || entry.runId === null ? undefined : declineOutcomes.get(entry.row.key);
+        const work = stepKey === undefined ? null : workOf.get(entry.runId!);
+        if (work?.length === 1 && work[0] === stepKey) pre.splice(index, 1);
+      }
     }
 
     // Runs: which have steps, which are settled, where the fold goes. A row that folds with its
@@ -2124,6 +2202,7 @@ export function createBotFeedDeriver() {
     let lastSpeaker: { bot: boolean; runId: string | null } | null = null;
     let previousWasBot = false;
     let captionDay: string | null = null;
+    let lastEpoch: number | null = null;
     // A turn's header shows when its first message or card arrived, so it does not change when
     // the fold appears above it at the end of the run.
     const headerAt = (index: number): string | null => {
@@ -2137,17 +2216,18 @@ export function createBotFeedDeriver() {
     };
     for (const [index, entry] of out.entries()) {
       const row = entry.row;
-      const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "peers" || row.kind === "pending";
+      const centered = row.kind === "chip" || row.kind === "caption" || row.kind === "peers" || row.kind === "pending" || row.kind === "boundary";
       const epoch = epochOf(entry.at);
       if (epoch !== null && !(entry.bot && previousWasBot)) {
         const day = dayKey(epoch, options.timeZone);
-        if (day !== captionDay) {
+        if (day !== captionDay || (lastEpoch !== null && epoch - lastEpoch > TIME_GAP_MS)) {
           captionDay = day;
-          rows.push({ kind: "caption", key: `caption:${day}`, text: dayCaption(epoch, options.now, options.locale, options.timeZone) });
+          rows.push({ kind: "caption", key: `caption:${row.key}`, text: timeCaption(epoch, options) });
           previousWasBot = false;
           lastSpeaker = null;
         }
       }
+      if (epoch !== null) lastEpoch = epoch;
       if (entry.bot) {
         const newTurn = lastSpeaker === null || !lastSpeaker.bot || lastSpeaker.runId !== entry.runId;
         const layout: BotRowLayout = {
@@ -2163,6 +2243,8 @@ export function createBotFeedDeriver() {
         previousWasBot = false;
       }
     }
+
+    if (options.freshArmed === true) rows.push({ kind: "boundary", key: "boundary:next", text: FRESH_BOUNDARY.next, note: FRESH_BOUNDARY.note, next: true });
 
     // Keep row identity for rows that did not change, so memoized components skip them.
     const nextByKey = new Map<string, BotFeedRow>();
@@ -2256,12 +2338,14 @@ const capitalize = (text: string) => (text ? text[0]!.toUpperCase() + text.slice
 /**
  * A finished turn's rows that fold behind its "Worked for" line with the tool steps (simplify-v04
  * change 6, Fable decision 3): your own one-time allow, your answer, a memory update and the
- * server's restart note. Never a deny, a failure, anything a rule or a session grant allowed
- * ("Allowed by rule", "Allowed (this session)", "Always allowed"), "Created routine", an injection
- * warning or provenance: those happened without you or against you, so they stay in the chat.
+ * server's restart note, and what the Bot's permission level let run (the level you chose: Grok's
+ * seamless default, the work log keeps it). Never a deny, a failure, anything a rule or a session
+ * grant allowed ("Allowed by rule", "Allowed (this session)", "Always allowed"), a level that beat
+ * your Deny, "Created routine", an injection warning or provenance: those happened without you or
+ * against you, so they stay in the chat.
  */
 export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: unknown; readonly text?: unknown; readonly tag?: unknown }): boolean {
-  if (row.kind === "outcome") return (row.icon === "allowed" && row.text === "Allowed once") || row.icon === "answered";
+  if (row.kind === "outcome") return (row.icon === "allowed" && (row.text === "Allowed once" || row.text === ALLOWED_BY_LEVEL)) || row.icon === "answered";
   if (row.kind === "chip") return row.icon === "memory" || row.tag === "server-note";
   return false;
 }

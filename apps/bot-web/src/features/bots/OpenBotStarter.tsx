@@ -1,9 +1,12 @@
 /**
- * OpenBot, the first Bot (first-run UX; bot-kit `OPENBOT_TEMPLATE`, `bots/firstRun.ts`): an
- * install with no Bots opens into OpenBot's chat, not an empty Home. Mounted once in the shell, it
- * makes OpenBot the first time this browser lands on Home or setup (`/`, `/welcome`) with the
- * directory read and no Bot in it, and opens its chat. Once per browser (prefs
- * `welcome.openBotAt`): a Bot deleted later is not made again by itself: Home then offers OpenBot on a tap (FirstBotOffer).
+ * OpenBot, the first Bot (first-run UX; bot-kit `OPENBOT_TEMPLATE`, `bots/firstRun.ts`): a fresh
+ * install opens into OpenBot's chat, not an empty Home. Mounted once in the shell, it makes OpenBot
+ * when a pairing lands on Home or setup (`/`, `/welcome`) with the directory read and no Bot in it
+ * (connection/firstRun.ts `openBotOffered`, once per page), this browser never made one (prefs
+ * `welcome.openBotAt`), and the launcher knows no owner's name. OpenBot's first question saves that
+ * name (FirstRun), so once someone answered it, a deleted OpenBot is not made again by itself in
+ * any browser: Home offers it on a tap (FirstBotOffer). The launcher keeps no record that a Bot was
+ * ever made, so one deleted before anyone gave a name comes back in a browser that never made it.
  * On the computer only (a phone can't create a Bot). Nothing is sent: OpenBot's first messages are
  * OpenBots' own scripted rows, and its first model turn is the owner's first message.
  */
@@ -16,23 +19,29 @@ import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { createBot, useBotDirectory } from "../../lib/bots";
 import { readPrefs, usePrefs, writePrefs } from "../../lib/prefs";
+import { openBotOffered, takeOpenBotOffer } from "../connection/firstRun";
 import { useBotProviderChoices } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
 
 /** Where a first visit lands: only there does OpenBot get made and opened. */
 const LANDINGS = new Set(["/", "/welcome"]);
 
-/** One attempt per page load: a second mount or tab render shares it; a failure is not retried by itself. */
+/**
+ * The automatic OpenBot in this page: not offered (no pairing landed here, or it was spent),
+ * offered by a pairing, being made, made (until the directory lists it), or failed (Home and setup
+ * stop waiting; Home then offers it on a tap). One attempt per page load: a second mount or tab
+ * render shares it; a failure is not retried by itself.
+ */
+type Phase = { readonly kind: "idle" | "making" | "failed" } | { readonly kind: "made"; readonly slug: string };
+let phase: Phase = { kind: "idle" };
 let attempt: Promise<string | null> | null = null;
-/** It failed in this page: Home and setup stop waiting (Home then offers the templates). */
-let failed = false;
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 };
-const markFailed = () => {
-  failed = true;
+const setPhase = (next: Phase) => {
+  phase = next;
   for (const listener of listeners) listener();
 };
 
@@ -46,9 +55,12 @@ export function useOpenBotStart(): { readonly due: boolean; readonly start: () =
   const directory = useBotDirectory();
   const prefs = usePrefs();
   const providers = useBotProviderChoices(directory.environmentId);
-  const gaveUp = useSyncExternalStore(subscribe, () => failed);
+  const now = useSyncExternalStore(subscribe, () => phase);
   const canStart = !phone && directory.status === "ready" && directory.records.length === 0 && directory.environmentId !== null && directory.root !== null && providers.defaultModel !== null;
-  const due = canStart && !gaveUp && prefs.welcome.openBotAt === null;
+  // Only on the landing a pairing opens, once per browser (`start` then asks the launcher whether
+  // the install was set up before); and until the made one shows in the directory, so no
+  // "No Bots yet" flashes between its creation and its listing.
+  const due = canStart && (now.kind === "making" || now.kind === "made" || (now.kind === "idle" && openBotOffered() && prefs.welcome.openBotAt === null));
   const make = async (): Promise<string | null> => {
     const control = launcherControlClient();
     const model = providers.defaultModel;
@@ -65,22 +77,29 @@ export function useOpenBotStart(): { readonly due: boolean; readonly start: () =
       const result = await createBot({ environmentId, control, plan, firstRun: true });
       if (!result.ok) {
         toast({ type: "error", title: "Couldn't set up OpenBot", description: result.error });
-        markFailed();
+        setPhase({ kind: "failed" });
         return null;
       }
       // Recorded once it exists: another tab or a reload never makes a second one.
       if (readPrefs().welcome.openBotAt === null) writePrefs({ welcome: { openBotAt: new Date().toISOString() } });
+      setPhase({ kind: "made", slug: result.value.slug });
       return result.value.slug;
     } catch (cause) {
       toast({ type: "error", title: "Couldn't set up OpenBot", description: errorSentence(cause) });
-      markFailed();
+      setPhase({ kind: "failed" });
       return null;
     }
   };
   const start = () => {
     if (attempt !== null) return attempt;
     if (!due) return Promise.resolve(null);
-    attempt = make();
+    takeOpenBotOffer();
+    setPhase({ kind: "making" });
+    attempt = setUpBefore().then((before) => {
+      if (!before) return make();
+      setPhase({ kind: "idle" });
+      return null;
+    });
     return attempt;
   };
   const startNow = () => {
@@ -93,21 +112,38 @@ export function useOpenBotStart(): { readonly due: boolean; readonly start: () =
   return { due, start, canStart, startNow };
 }
 
+/**
+ * Whether this install was set up before, as far as the launcher can say: it has the owner's name
+ * (OpenBot's first question saves it, so does Settings › General). An older launcher without the
+ * route, or one that doesn't answer, says nothing: a fresh install still opens into OpenBot.
+ */
+async function setUpBefore(): Promise<boolean> {
+  const owner = await launcherControlClient()?.owner.get();
+  return owner?.ok === true && owner.value.name !== null;
+}
+
 /** A tap's OpenBot while it is being made (a second tap waits on the same one). */
 let manual: Promise<string | null> | null = null;
 
-/** The shell overlay: makes OpenBot on a first landing and opens its chat. Renders nothing. */
+/** The shell overlay: makes OpenBot on a first landing and, from Home, opens its chat. Renders nothing. */
 export function OpenBotStarter() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const navigate = useNavigate();
   const router = useRouter();
   const { due, start } = useOpenBotStart();
   const landing = LANDINGS.has(pathname);
+  const records = useBotDirectory().records;
+  // Made and listed: from here an install without Bots is one whose Bots were deleted.
+  useEffect(() => {
+    const now = phase;
+    if (now.kind === "made" && records.some((record) => record.slug === now.slug)) setPhase({ kind: "idle" });
+  }, [records]);
   useEffect(() => {
     if (!due || !landing) return;
     void start().then((slug) => {
-      // Still on Home or setup (the owner didn't go elsewhere meanwhile): into its chat.
-      if (slug !== null && LANDINGS.has(router.state.location.pathname)) {
+      // Still on Home (the owner didn't go elsewhere meanwhile): into its chat. Setup opens it
+      // itself when it closes, so a setup on screen is never pulled away mid-step.
+      if (slug !== null && router.state.location.pathname === "/") {
         writePrefs({ welcome: { seenAt: readPrefs().welcome.seenAt ?? new Date().toISOString() } });
         void navigate({ to: `/bots/${slug}`, replace: true });
       }

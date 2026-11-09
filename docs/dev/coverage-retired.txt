@@ -1,0 +1,98 @@
+# Facts of the long AGENTS.md (23bf84d:AGENTS.md) that no longer hold as written, so
+# docs/dev/check-coverage.mjs does not report them. One "<kind>: <text>" line per fact, as the check
+# prints it, under a comment saying what changed and where the current truth lives.
+# A line that is no fact of the old file fails the check; the check's default old file is
+# 23bf84d:AGENTS.md, so this list stays right after the short AGENTS.md is committed.
+
+# Fresh start's own route is gone: control/freshStart.mjs, bot-kit planFreshStart and its dialog were deleted.
+# Start fresh now sends the next message with T3's freshContext in the same home chat.
+# Now: docs/dev/qa.md, Fresh start and the context ring (fresh-start-e2e has 26 checks).
+code: post /v1/bots/:bot/fresh-start
+code: { expecthome, newthreadid }
+code: freshstart.mjs
+code: planfreshstart
+code: newthreadid
+code: fresh-start-dialog
+code: fresh-start-copy
+code: fresh-start-confirm
+code: fresh-start-error
+sentence: `post /v1/bots/:bot/fresh-start` `{ expecthome, newthreadid }`
+sentence: start fresh (research 25 §6.2, `freshstart.mjs`, bot-kit `planfreshstart`): both chats must be the bot's and the home quiet (409), the new chat made empty, pinned, auto-settle off, the state written over the revision read (412), home-bound routines moved (a paused one stays paused), then the old chat unpinned and renamed before 21 oct;
+sentence: idempotent per `newthreadid` (a retry finishes what a failure left).
+sentence: scope `state` (a phone may)
+sentence: `node scripts/qa/fresh-start-e2e.ts [--t3-port 4701 --control-port 4702 --web-port 5101] [--out dir]` on a private stack (the fake agent's `usage` step reports 150k/200k): the ring and its popover, tidy up's `/compact` (a chip, never a bubble), t3's resume question in our words and answered keep everything on a routine's run (the launcher's rulesanswerer.mjs), start fresh (state, pins, before <day>, routines, memory, a clean `/recall`) and the route's idempotency;
+sentence: 35 checks, ~3 min.
+sentence: test ids `context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has `data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `fresh-start-dialog`, `fresh-start-copy`, `fresh-start-confirm`, `fresh-start-error`, `fresh-start-hint`, `home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`;
+
+# app/shell/ModalPage.tsx was deleted. Settings, a Bot's settings and a room's settings share
+# features/settings/SettingsNav SettingsModalFrame on bot-ui AppRouteModal.
+# Now: docs/dev/bot-web-features.md, Bot settings and Route modals.
+code: modalpage
+code: app/shell/modalpage
+sentence: (`botsettings`, shell design §5): {name} settings is the route modal at `/bots/$slug/edit?section=<id>` (`features/bots/botsettingspage.tsx`, on `modalpage`;
+sentence: its component renders `app/shell/modalpage` (bot-ui `approutemodal`, adapted from t3, `[data-app-modal]`): the sections' nav in the left column, the crumb header (settings › general) with the close;
+
+# The sidebar footer changed: no account.connect-apps row and no Settings gear. Connect apps is the
+# owner row's pill, Hidden Bots is an account-menu row (slot account), the theme is in Settings and the palette.
+# Now: docs/dev/bot-web-features.md, Sidebar sections.
+code: account.connect-apps
+code: account-settings-gear
+sentence: footer order (mockup): 100-119 hidden bots (bot lifecycle), 120 `account.connect-apps`, 900 `account.row` (host, the plan meter once reported, a settings gear `account-settings-gear`;
+sentence: opens the account popover).
+sentence: quiet at rest (simplify-v04 change 4): a footer row renders only when it has something (hidden bots once one is hidden, connect apps while an app needs attention), so the footer is usually the one account row.
+sentence: the theme is in the account menu and settings, not the footer.
+sentence: on phones the account sheet lists the other features' footer rows.
+
+# Shortcuts match through T3's matchesKeybindingShortcut, and ctrl+tab, mod+shift+i, mod+[ and mod+],
+# mod+i, mod+/ and mod+d were added. Now: docs/dev/bot-web-features.md, Commands.
+path: option/shift
+sentence: appear in the ⌘k palette and may declare one chord: `mod+k`, `mod+shift+l`, `alt+h`, `?`, `mod+\`.
+sentence: chords match the physical key (`keyboardevent.code`), so option/shift layers work;
+sentence: taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` details, `mod+,` settings, `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` previous/next bot, `mod+1`…`mod+9` pinned bots, `?` shortcut sheet, `mod+n` new bot (bots), `mod+f` find in chat (only while a chat is on screen, else the browser's find).
+sentence: browser tabs never deliver `mod+1`…`9`, `mod+n`, `mod+t`, `mod+w` (an app window does);
+
+# Palette sources changed: a Bot's row is its name (no Jump to), a source's shortcut works inside the
+# palette, and the empty palette is Grok's short list. Now: docs/dev/bot-web-features.md, Dynamic palette entries.
+sentence: jump to <bot> per bot or run <routine>.
+sentence: they cannot have shortcuts.
+sentence: `placement: top` lists them before the registered commands while nothing is typed (the roster's bot jumps) and `emptylimit` caps them until the user types (5 jumps);
+
+# Colored bubbles became Accent (bot-kit prefs accent; chat.tintedBubbles is no longer read).
+# Now: docs/dev/bot-web-features.md, the chat view and Settings.
+code: prefs.chat.tintedbubbles
+sentence: settings › appearance › colored bubbles (`prefs.chat.tintedbubbles`): the chat view is a `data-bot-scope`, where theme.css computes the bot-derived surfaces again (at :root they kept the default color).
+
+# scripts/qa/handoff-delivery-measure.ts was deleted (deliveries are T3's fresh-context send,
+# freshDelivery.mjs), and Settings › Safety is Settings › Permissions. Now: docs/dev/bot-web-features.md, handoffs.
+code: node scripts/qa/handoff-delivery-measure.ts
+sentence: bot-web: `~/lib/handoffs` (`usebothandoffs`, `taphandoff`, `savehandoffsettings`), `features/chat/handoffchat.tsx` (the card, the peer bubble, the answer row, the feed option), bot-ui `chat/handoffcard.tsx`, the queue tray's waiting for <a>'s handoff to start (or <b>'s answer to come in), handoff rules in rules and settings › safety, which also has handoffs (`#handoffs`: pause;
+sentence: the gating measurements: `node scripts/qa/handoff-delivery-measure.ts` (fake agent, private stack: what t3 does on a restart, a race, a reservation) and `node scripts/qa/handoff-session-allow-real.ts [--provider claude|codex|both] [--dry-run]` (real turns, at most 6: only when asked).
+
+# Connect apps' catalog changed: category pills, sections (Recommended for you, one per category),
+# search over apps and skills, Manage, new test ids. Now: docs/dev/connectors.md.
+sentence: views: the grid (search, a pasted url → add from a url;
+sentence: chips from the feed's categories, bot-kit `appscatalog` `appgroup`;
+sentence: recommended ≤ 6, `recommendedcards`;
+sentence: all apps a–z, 40 per scroll), your apps, an app's detail (`appdetail.tsx`), add from a url (mcp;
+sentence: test ids: `connect-apps-dialog` (`data-view`), `apps-search`, `apps-chip` (`data-group`), `apps-chip-more`, `apps-recommended`, `apps-all`, `app-card` (`data-card` `entry:<id>`/`app:<id>`/`preset:<id>`, `data-state`), `app-card-line`, `card-connect`, `card-add`, `card-sign-in-again`, `card-connecting`, `card-show-window`, `card-cancel`, `card-try-again`, `app-connected`, `apps-connected-summary`, `your-apps`, `apps-back`, `apps-url-row`, `add-from-url`, `url-address`, `url-name`, `url-kind-*`, `url-add`, `url-field-error`, `app-added`, `app-detail`, `detail-capability`, `detail-all-actions`, `detail-bots`, `detail-give`, `detail-accounts`, `detail-account` (`detail-account-more`, `-again`, `-rename`, `-disconnect`), `detail-add-account`, `detail-remove`, `rename-account-*`, `disconnect-dialog`, `disconnect-line`, `key-form` (`key-field` `data-field`, `key-form-connect`, `key-form-error`, `key-form-anyway`), `sign-in-key` (`sign-in-key-step` `data-step`, `sign-in-key-redirect`, `sign-in-key-copy`, `sign-in-key-client-id`, `sign-in-key-client-secret`, `sign-in-key-save`, `sign-in-key-mismatch`), `apps-callback` (`data-state`), `apps-stopped`, `apps-start`, `apps-runtime`, `sign-in-keys`.
+
+# A sign-in's connection is a topic on the launcher's stream, not a poll.
+# Now: docs/dev/control-api.md (GET /v1/executor/connections/:id) and docs/dev/connectors.md.
+sentence: a sign-in's connection (the fallback poll while the popup is open;
+sentence: the live feed and a poll are the fallbacks, 10 minutes the limit;
+
+# With no list file the private-word scan prints SKIPPED and passes; only --release fails on a missing list.
+# Now: docs/dev/commands.md, scan-private.
+sentence: a missing or empty list fails (`private_words_missing`).
+
+# New room is New group chat (the same new-room-* ids). Now: docs/dev/bots.md, rooms.
+sentence: new room's legend is `new-room-bots-legend`.
+
+# OpenBot is made only while the launcher has no owner name, so a deleted one can come back before
+# anyone gave a name. Now: docs/dev/bots.md, OpenBot, the first Bot (that paragraph's owner rewrote it).
+sentence: once per browser (prefs `welcome.openbotat`), so a deleted openbot is not made again.
+
+# The text moved to another guide, so "below" became a link; the facts hold.
+# Now: docs/dev/repo-layout.md and docs/dev/bot-web-features.md (the away decliner links routines.md).
+block: src/features/<id>/ one folder per feature; register.ts plugs it in (see below)
+sentence: the launcher's away decliner (below, declined while you were away) is the separate path for cards nobody is there to answer.

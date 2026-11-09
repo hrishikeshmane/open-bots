@@ -1,15 +1,16 @@
 /**
  * The roster in the sidebar's main slot (docs/hld/mockup.html):
- *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; headings once the user made one,
- *                   shown while the pointer is in the sidebar), rows with a big face (its one
+ *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; their labels once the user named
+ *                   one, else one flat list), rows with a big face (its one
  *                   badge carries the state: rowView `avatarBadge`), the name and the last line,
  *                   the time only in the tooltip (Grok, grok-visual-gap §1.2); right-click or the
  *                   hover "…" for row actions, Pin and More at the name line's end. Each
  *                   row is one tab stop: ←/→ reach its Pin and More buttons, Shift+F10 or the
  *                   context-menu key opens the actions. On a touch screen (pointer: coarse) the
  *                   "…" always shows and a long-press opens the action sheet
- *   phone (home)    pinned Bots as big avatars with badges, then every other Bot by recency, a
- *                   face, the name and one line; long-press opens the action sheet
+ *   phone (home)    pinned Bots as big avatars with badges, then the same sections in the same
+ *                   order as the desktop's, a face, the name and one line; long-press opens the
+ *                   action sheet
  *
  * Motion (docs/design/motion/PLANS/005): rows glide to a new order with T3's own FLIP (bot-ui
  * `Sidebar.motion`, never on mount; skipped under reduced motion); while the pointer is in the
@@ -22,37 +23,39 @@
  * each gets `dir="auto"` and the rows align with `text-start`, so a right-to-left line keeps its
  * start and puts the ellipsis at its end (B6).
  */
-import { rowTime, showsSectionHeadings, type RosterPinsMore, type RosterRow, type RosterSectionView } from "@open-bots/bot-kit/roster";
+import { phoneSections, rowTime, showsSectionHeadings, type RosterPinsMore, type RosterRow, type RosterSectionView } from "@open-bots/bot-kit/roster";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { ContextMenu, ContextMenuTrigger } from "@open-bots/bot-ui/components/context-menu";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { Button } from "@open-bots/bot-ui/components/button";
-import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon, PlusIcon } from "lucide-react";
+import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { ArrowDownIcon, ArrowUpIcon, ChevronRightIcon, EllipsisIcon, PinIcon, PinOffIcon } from "lucide-react";
 import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { SidebarSectionHeading } from "../../app/shell/Sidebar";
 import { useShell } from "../../app/shell/ShellContext";
 import { LAUNCHER_UNREACHABLE } from "../../lib/bots";
 import { useBotAccess } from "../../lib/connectors";
 import { useLongPress } from "../../lib/hold";
-import { useOnline } from "../connection/health";
+import { useActiveServer } from "../connection/health";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
 import { botPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
-import { BADGE, dotMotion, RosterAvatar } from "./parts";
+import { BADGE, RosterAvatar, useDotMotion } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
-import { FirstBotOffer } from "../bots/FirstBotOffer";
+import { NoBotsPage } from "../bots/FirstBotOffer";
+import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { RailRoster } from "./RailRow";
-import { RowBody, ROW_GRID, SurfaceMark } from "./RowBody";
-import { rowLabel, rowTooltip } from "./rowView";
+import { RowBody, ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, SurfaceMark } from "./RowBody";
+import { rowLabel, rowTooltip, sameRow } from "./rowView";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
@@ -96,41 +99,50 @@ export function useRowMotion(orderKey: string) {
 
 const orderKeyOf = (rows: ReadonlyArray<RosterRow>) => rows.map((row) => row.slug).join("\0");
 
+/**
+ * What the roster says in place of rows: the launcher token missing (or refused) with the way back,
+ * or the listing failing. Nothing while the server is out of reach (the connection notice says it:
+ * Home's page, the phone home's card), nothing for no Bots (Home's page; PhoneEmpty on a phone), and
+ * "Loading Bots…" only on the phone home, which has no other page to show meanwhile.
+ */
 function RosterNote(props: { readonly roster: Roster; readonly phone?: boolean }) {
   const { status, error } = props.roster;
-  const online = useOnline();
-  const text =
-    status === "loading"
-      ? "Loading Bots…"
-      : status === "no-control"
-        ? "This browser has no launcher token for this server. Pair again to see your Bots."
-        : status === "error"
-          ? // Unreachable: the directory reads it again by itself (backoff, at once when back online).
-            error === LAUNCHER_UNREACHABLE
-            ? online
-              ? `${LAUNCHER_UNREACHABLE} Trying again…`
-              : "Your Bots show again when you're back online."
-            : `Couldn't list Bots: ${error ?? "unknown error"}`
-          : null;
+  const { health } = useActiveServer();
+  const reachable = health.state === "connected" || health.state === "syncing" || health.state === "connecting";
+  const text = props.phone ? "text-[15px]" : "text-[12.5px]";
+  if (status === "no-control") {
+    return (
+      <div className={cn("px-2.5 py-1", props.phone && "px-3 py-3")} data-testid="roster-note">
+        <p className={cn("text-muted-foreground", text)}>This browser can't see your Bots right now.</p>
+        <Link className={cn("mt-0.5 inline-block text-strong underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring", text, props.phone && "min-h-11 py-2.5")} data-testid="roster-connect-again" to="/connect">
+          Connect this browser again
+        </Link>
+      </div>
+    );
+  }
+  const line = !reachable
+    ? null
+    : status === "loading"
+      ? props.phone
+        ? "Loading Bots…"
+        : null
+      : status === "error"
+        ? // Unreachable: the directory reads it again by itself (backoff, at once when back online).
+          error === LAUNCHER_UNREACHABLE
+          ? `${LAUNCHER_UNREACHABLE} Trying again…`
+          : `Couldn't list Bots: ${error ?? "unknown error"}`
+        : null;
+  if (line === null) return null;
   return (
     <div className={cn("px-2.5 py-1", props.phone && "px-3 py-3")} data-testid="roster-note">
-      {text ? (
-        <p className={cn("text-muted-foreground", props.phone ? "text-[15px]" : "text-[12.5px]")}>{text}</p>
-      ) : (
-        <p className={cn("text-muted-foreground", props.phone ? "text-[15px]" : "text-[12.5px]")}>
-          No Bots yet.{" "}
-          <Link className="font-medium text-foreground underline-offset-4 hover:underline" to="/bots/new">
-            Create one
-          </Link>
-        </p>
-      )}
+      <p className={cn("text-muted-foreground", text)}>{line}</p>
     </div>
   );
 }
 
 // ---- desktop / tablet ------------------------------------------------------------------------
 
-function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
+export function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
   const { selection } = useShell();
   const { view } = roster;
   const now = useMinute();
@@ -162,8 +174,7 @@ function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly re
     <div data-roster-ready={ready || undefined} data-testid="roster" onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
       <HandoffsPausedNote />
       {view.sections.map((section, index) => (
-        // Groups split by a 10px gap, no hairline (Grok; the section's name is its tooltip).
-        <div className="mt-2.5 first:mt-0" data-section={section.title} data-testid="roster-section" key={section.id}>
+        <div data-section={section.title} data-testid="roster-section" key={section.id}>
           {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} section={section} /> : null}
           <SectionRows current={current} environmentId={roster.environmentId} now={now} onLongPress={setSheetFor} rows={rowsOf(section)} sections={view.sectionNames} />
         </div>
@@ -184,30 +195,23 @@ function SectionRows(props: {
 }) {
   const attach = useRowMotion(orderKeyOf(props.rows));
   return (
-    <div className="relative grid gap-0.5" ref={attach}>
+    <div className={cn("relative grid", ROW_GAP)} ref={attach}>
       {props.rows.map((row) => (
-        <DesktopRow
-          active={row.slug === props.current}
-          environmentId={props.environmentId}
-          key={row.slug}
-          now={props.now}
-          onLongPress={() => props.onLongPress(row.slug)}
-          row={row}
-          sections={props.sections}
-        />
+        <DesktopRow active={row.slug === props.current} environmentId={props.environmentId} key={row.slug} now={props.now} onLongPress={props.onLongPress} row={row} sections={props.sections} />
       ))}
     </div>
   );
 }
 
-function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean }) {
+function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean; readonly phone?: boolean }) {
   const { section } = props;
   const heading = (
-    <SidebarSectionHeading first quiet title={section.title}>
+    <SidebarSectionHeading first={props.first} phone={props.phone === true}>
       <span dir="auto">{section.title}</span>
     </SidebarSectionHeading>
   );
-  if (section.name === null) return heading;
+  // On a phone a long press is the rows' action sheet: the section order is the computer's sidebar's.
+  if (section.name === null || props.phone) return heading;
   const name = section.name;
   return (
     <ContextMenu>
@@ -229,18 +233,24 @@ function SectionHeading(props: { readonly section: RosterSectionView; readonly f
 /** The row's controls in tab-and-arrow order: its link, then Pin and More. */
 const ROW_CONTROLS = "[data-row-control]";
 
-function DesktopRow(props: {
+interface DesktopRowProps {
   readonly row: RosterRow;
   readonly active: boolean;
   readonly sections: ReadonlyArray<string>;
   readonly environmentId: EnvironmentId | null;
   readonly now: number;
-  readonly onLongPress: () => void;
-}) {
+  readonly onLongPress: (slug: string) => void;
+}
+
+/** Every change rebuilds every row: a row draws again only when it reads differently (rowView `sameRow`). */
+const sameDesktopRow = (a: DesktopRowProps, b: DesktopRowProps) =>
+  a.active === b.active && a.now === b.now && a.environmentId === b.environmentId && a.onLongPress === b.onLongPress && a.sections.join("\0") === b.sections.join("\0") && sameRow(a.row, b.row);
+
+const DesktopRow = memo(function DesktopRow(props: DesktopRowProps) {
   const { row, active } = props;
   const time = rowTime(row.activityAt, props.now);
   const previewRef = usePreviewRequest(props.environmentId, row);
-  const press = useLongPress(props.onLongPress, { touchOnly: true });
+  const press = useLongPress(() => props.onLongPress(row.slug), { touchOnly: true });
   const [menuOpen, setMenuOpen] = useState(false);
   const linkRef = useRef<HTMLAnchorElement>(null);
   // The row's tooltip says what the Bot can reach ("Can access: Gmail (read) · Slack (read)").
@@ -280,7 +290,7 @@ function DesktopRow(props: {
             // else at rest. The state is the badge on the face (named by the line and the label).
             ROW_GRID,
             "outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
-            active ? "bg-row-active shadow-row" : "hover:bg-row-hover",
+            active ? ROW_ACTIVE : ROW_IDLE,
           )}
           data-access={access?.state}
           data-row-control=""
@@ -332,7 +342,7 @@ function DesktopRow(props: {
       <RowMenuPopup context finalFocus={linkRef} row={row} sections={props.sections} />
     </ContextMenu>
   );
-}
+}, sameDesktopRow);
 
 // ---- phone home ------------------------------------------------------------------------------
 
@@ -342,13 +352,14 @@ export function useMinute(): number {
   return Date.parse(`${useNowMinute()}:00.000Z`);
 }
 
-function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
+export function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
   const { view } = roster;
   const now = useMinute();
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const sheetRow = sheetFor === null ? null : (view.order.find((row) => row.slug === sheetFor) ?? null);
-  const listRows = view.pinnedShown.length === 1 ? [...view.pinnedShown, ...view.recent] : view.recent;
-  const recentMotion = useRowMotion(orderKeyOf(listRows));
+  // The sidebar's sections, in its order and with its labels (one order on every device).
+  const sections = useMemo(() => phoneSections(view), [view]);
+  const headings = showsSectionHeadings(view);
   if (view.order.length === 0) return roster.status === "ready" ? <PhoneEmpty /> : <RosterNote phone roster={roster} />;
   return (
     <div className="-mx-2" data-roster-ready={ready || undefined} data-testid="roster">
@@ -366,9 +377,12 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
           {view.pinnedMore ? <PinsMoreTile more={view.pinnedMore} /> : null}
         </div>
       ) : null}
-      <div className="relative flex flex-col" data-testid="roster-list" ref={recentMotion}>
-        {listRows.map((row) => (
-          <PhoneRow environmentId={roster.environmentId} key={row.slug} now={now} onActions={() => setSheetFor(row.slug)} row={row} />
+      <div data-testid="roster-list">
+        {sections.map((section, index) => (
+          <div data-section={section.title} data-testid="roster-section" key={section.id}>
+            {headings ? <SectionHeading first={index === 0 && view.pinnedShown.length < 2} last={index === sections.length - 1} phone section={section} /> : null}
+            <PhoneSectionRows environmentId={roster.environmentId} now={now} onActions={setSheetFor} rows={section.rows} />
+          </div>
         ))}
       </div>
       <RowSheet onClose={() => setSheetFor(null)} row={sheetRow} sections={view.sectionNames} />
@@ -376,10 +390,16 @@ function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly ready:
   );
 }
 
-/** Connected, and something keeps Bots from running here. */
-function useUnready(): boolean {
-  const { environment, health, report } = useReadiness();
-  return environment !== null && health.state === "connected" && !report.ready;
+/** One section's rows on the phone home, gliding to a new order (T3's FLIP, as SectionRows). */
+function PhoneSectionRows(props: { readonly rows: ReadonlyArray<RosterRow>; readonly now: number; readonly onActions: (slug: string) => void; readonly environmentId: EnvironmentId | null }) {
+  const attach = useRowMotion(orderKeyOf(props.rows));
+  return (
+    <div className="relative flex flex-col" ref={attach}>
+      {props.rows.map((row) => (
+        <PhoneRow environmentId={props.environmentId} key={row.slug} now={props.now} onActions={props.onActions} row={row} />
+      ))}
+    </div>
+  );
 }
 
 /**
@@ -408,32 +428,18 @@ function PhoneReadiness() {
 
 /**
  * The phone home with no Bots (QA-013): phones show the roster at "/", not the desktop Home, so
- * this carries what Home says: whether Bots can run here yet (the wizard's next step, to
- * /welcome), and a full-size "Create a Bot".
+ * this is Home's page: whether Bots can run here yet (the wizard's next step), then Home's one
+ * empty page (bots NoBotsPage), or OpenBot being made.
  */
 function PhoneEmpty() {
-  const unready = useUnready();
+  const openBot = useOpenBotStart();
   return (
     <div className="grid gap-4 px-1 pt-4" data-testid="roster-empty">
       <PhoneReadiness />
-      {unready ? (
-        <div className="flex flex-col items-center px-4 py-8 text-center">
-          <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
-          <p className="mt-1 max-w-xs text-[15px] text-muted-foreground">A Bot is a teammate with its own chat, memory and routines.</p>
-          <Button className="mt-5 h-11 px-5 text-[15px]" data-testid="roster-create" render={<Link to="/bots/new" />}>
-            <PlusIcon />
-            Create a Bot
-          </Button>
-        </div>
+      {openBot.due ? (
+        <EmptyState data-empty="openbot" line={<span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" /> Setting up OpenBot…</span>} />
       ) : (
-        // Bots can run: one path to a first Bot, OpenBot (v0.7 §0); the templates are under New Bot.
-        <div className="grid gap-3 px-1 pt-2">
-          <div className="px-1">
-            <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
-            <p className="text-[15px] text-muted-foreground">Start with OpenBot, your assistant.</p>
-          </div>
-          <FirstBotOffer className="px-1" />
-        </div>
+        <NoBotsPage />
       )}
     </div>
   );
@@ -488,6 +494,7 @@ function PinTile(props: { readonly row: RosterRow; readonly onActions: () => voi
 function PinsMoreTile(props: { readonly more: RosterPinsMore }) {
   const { more } = props;
   const tone = more.status ? BADGE[more.status] : null;
+  const badgeMotion = useDotMotion(tone);
   const label = `${more.count} more pinned Bots${more.status ? `, one ${STATUS_TEXT[more.status].toLowerCase()}` : ""}`;
   return (
     <Link aria-label={label} className={cn(PIN_TILE, "press")} data-status={more.status ?? undefined} data-testid="roster-pins-more" draggable={false} to="/bots/pinned">
@@ -497,7 +504,7 @@ function PinsMoreTile(props: { readonly more: RosterPinsMore }) {
         ))}
         <span
           aria-hidden="true"
-          className={cn("absolute end-1.5 bottom-1.5 block size-4 rounded-full shadow-[0_0_0_3px_var(--canvas)]", dotMotion(tone))}
+          className={cn("absolute end-1.5 bottom-1.5 block size-4 rounded-full shadow-[0_0_0_3px_var(--canvas)]", badgeMotion)}
           data-badge={more.status ?? undefined}
         />
       </span>
@@ -509,11 +516,20 @@ function PinsMoreTile(props: { readonly more: RosterPinsMore }) {
   );
 }
 
-export function PhoneRow(props: { readonly row: RosterRow; readonly now: number; readonly onActions: () => void; readonly environmentId: EnvironmentId | null }) {
+interface PhoneRowProps {
+  readonly row: RosterRow;
+  readonly now: number;
+  readonly onActions: (slug: string) => void;
+  readonly environmentId: EnvironmentId | null;
+}
+
+const samePhoneRow = (a: PhoneRowProps, b: PhoneRowProps) => a.now === b.now && a.environmentId === b.environmentId && a.onActions === b.onActions && sameRow(a.row, b.row);
+
+export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
   const { row } = props;
   const time = rowTime(row.activityAt, props.now);
   const previewRef = usePreviewRequest(props.environmentId, row);
-  const press = useLongPress(props.onActions);
+  const press = useLongPress(() => props.onActions(row.slug));
   return (
     <Link
       aria-label={time ? `${rowLabel(row)}, ${time}` : rowLabel(row)}
@@ -530,10 +546,10 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
     >
       <RosterAvatar badge="list" className="mx-px" row={row} size={46} />
       <span className="min-w-0">
-        {/* The name, its time on the right, and one line (Grok; shell design §8): no tag, word or
-            dot; unread reads bold, the time too. */}
+        {/* The name, its time on the right, and one line (Grok; shell design §8): no tag or word;
+            every name one weight and colour, unread shows in its time and line. */}
         <span className="flex min-w-0 items-center gap-1 text-[16px] leading-normal">
-          <span className={cn("min-w-0 truncate", row.unread ? "font-semibold text-strong" : "font-medium text-strong/78")} data-testid="roster-name" dir="auto">
+          <span className="min-w-0 truncate font-normal text-strong" data-testid="roster-name" dir="auto">
             {row.name}
           </span>
           <SurfaceMark slug={row.slug} />
@@ -555,4 +571,4 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
       </span>
     </Link>
   );
-}
+}, samePhoneRow);

@@ -3,7 +3,7 @@
  * adapted copy) over the adapter's port of T3's snapshot math. Its popover says how full the chat
  * is ("62% · 124k/200k"), what loads every turn (who the Bot is, its memory, the chat: bot-kit
  * `gaugeLines`, estimates marked "~"), how often it was summarised, and offers Tidy up (T3's own
- * `/compact`, a turn of its own) and Start fresh…. Nothing shows until the provider reports usage.
+ * `/compact`, a turn of its own) and Start fresh. Nothing shows until the provider reports usage.
  */
 import { gaugeLines, summarisedLine } from "@open-bots/bot-kit/chat";
 import { renderPersonaFiles, SESSION_START_FILES } from "@open-bots/bot-kit/bots";
@@ -59,7 +59,7 @@ export const ContextRing = memo(function ContextRing(props: {
   /** Tidy up: absent when the model doesn't offer it. */
   readonly onTidyUp?: (() => void) | undefined;
   readonly tidyUpReason: string | null;
-  /** Start fresh…: absent outside a Bot's home chat. */
+  /** Start fresh (the next message starts a new conversation): absent when the server can't, or the chat is empty. */
   readonly onStartFresh?: (() => void) | undefined;
 }) {
   const { context } = props;
@@ -67,7 +67,7 @@ export const ContextRing = memo(function ContextRing(props: {
   const persona = useMemo(() => personaBytes(props.spec), [props.spec]);
   const lines = gaugeLines({ personaBytes: persona, memoryBytes });
   const summarised = summarisedLine(context.compactions, context.lastCompactedAt, { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
-  // Start fresh… opens a dialog: the popover closes first.
+  // Start fresh arms the composer: the popover closes so the line in the feed shows.
   const [open, setOpen] = useState(false);
   const onStartFresh = props.onStartFresh;
   const startFresh = onStartFresh
@@ -87,7 +87,7 @@ export const ContextRing = memo(function ContextRing(props: {
         startFresh ? (
           <Button className="w-full justify-center" data-testid="context-start-fresh" onClick={startFresh} size="xs" variant="ghost">
             <RotateCcwIcon aria-hidden="true" />
-            Start fresh…
+            Start fresh
           </Button>
         ) : null
       }

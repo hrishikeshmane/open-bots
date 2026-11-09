@@ -86,14 +86,13 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
   const list = useAtomValue(t3.routines.listAtom(props.environmentId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Not now: the row fades (--duration-exit), then goes; the feed glides the gap closed (Feed).
+  // Not now: the row steps out of the layout and fades while the rows under it glide up (leaveRow).
   const [leaving, setLeaving] = useState(false);
   const rowRef = useRef<HTMLDivElement>(null);
   const notNow = context?.notNow;
   useEffect(() => {
     if (!leaving || notNow === undefined) return;
-    const timer = window.setTimeout(() => closeGap(rowRef.current, notNow), readCssDuration("--duration-exit", 150));
-    return () => window.clearTimeout(timer);
+    return leaveRow(rowRef.current, notNow);
   }, [leaving, notNow]);
   if (context === null) return null;
   const { offer } = context;
@@ -138,7 +137,7 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
           Keyed by its state: turned on, the new words cross in through a light blur and the check pops (rare, first time). */}
       <div
         className={cn(
-          "flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border-soft bg-surface py-2 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]",
+          "flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl surface-edge bg-surface py-2 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]",
           context.on && "transition-[opacity,filter] duration-(--duration-enter) ease-(--ease-out) starting:opacity-0 motion-safe:starting:blur-[2px]",
         )}
         key={context.on ? "on" : "offered"}
@@ -176,27 +175,41 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
 }
 
 /**
- * Removes the faded row and lets the rows under it glide up into its place (choreography: the gap
- * closes, it doesn't jump). Where they land is read on the next frame, after any glide the feed
- * itself starts (an anchored chat), so they move by what is left; nothing past the screen animates.
- * Reduced motion: they just move up.
+ * The row leaves (choreography: what leaves stops taking space at once): it steps out of the
+ * layout where it is drawn, fading (its own `leaving` style), while the rows under it glide up
+ * into its place; then `remove` takes it out after --duration-exit. Where they land is read on
+ * the next frame, after any glide the feed itself starts (an anchored chat), so they move by what
+ * is left; nothing past the screen animates. Reduced motion: they just move up.
  */
-function closeGap(row: HTMLElement | null, remove: () => void) {
+export function leaveRow(row: HTMLElement | null, remove: () => void): () => void {
   const wrapper = row?.closest<HTMLElement>("[data-row-key]") ?? null;
+  const exitMs = readCssDuration("--duration-exit", 150);
+  if (row === null || wrapper === null) {
+    const timer = window.setTimeout(remove, exitMs);
+    return () => window.clearTimeout(timer);
+  }
   const below: Array<{ readonly element: HTMLElement; readonly top: number }> = [];
-  for (let next = wrapper?.nextElementSibling ?? null; next instanceof HTMLElement; next = next.nextElementSibling) {
+  for (let next = wrapper.nextElementSibling; next instanceof HTMLElement; next = next.nextElementSibling) {
     const top = next.getBoundingClientRect().top;
     if (top > window.innerHeight) break;
     below.push({ element: next, top });
   }
-  flushSync(remove);
-  if (below.length === 0 || typeof below[0]!.element.animate !== "function") return;
-  requestAnimationFrame(() => {
-    const motion = readRowMotion(below[0]!.element);
+  const margin = Number.parseFloat(getComputedStyle(wrapper).marginTop) || 0;
+  Object.assign(wrapper.style, { height: "0px", marginTop: "0px", overflow: "visible" });
+  row.style.translate = `0 ${margin}px`;
+  const frame = requestAnimationFrame(() => {
+    const first = below[0]?.element;
+    if (first === undefined || typeof first.animate !== "function") return;
+    const motion = readRowMotion(first);
     if (motion.reduced) return;
     for (const { element, top } of below) {
       const offset = top - element.getBoundingClientRect().top;
       if (element.isConnected && Math.abs(offset) >= 0.5) element.animate([{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut });
     }
   });
+  const timer = window.setTimeout(() => flushSync(remove), exitMs);
+  return () => {
+    cancelAnimationFrame(frame);
+    window.clearTimeout(timer);
+  };
 }

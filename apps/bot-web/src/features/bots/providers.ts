@@ -43,7 +43,7 @@ export const anyBotProviderAllowed = devBotProvider;
 /** Why one of the user's own Codex instances can't run Bots (the provider select shows it disabled). */
 export const CODEX_LATER = "Not for Bots: only Bots (Codex), with its own locked-down Codex home, runs Bots";
 /** Why Bots (Codex) can't be picked yet: it isn't set up on this server. */
-export const CODEX_SET_UP = "Set up Bots (Codex) first: Settings › Computer › Bot's computer";
+export const CODEX_SET_UP = "Set up Bots (Codex) first: Settings › Computer › Sandbox and tools";
 
 function choiceOf(provider: ProviderView): ProviderChoice {
   const models = provider.models.length > 0 ? provider.models : [{ slug: "default", name: "Default", isDefault: true }];

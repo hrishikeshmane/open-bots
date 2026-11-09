@@ -26,7 +26,7 @@ import { useLauncherComputer } from "../../connection/launcherComputer";
 import { useComputerCanOperate } from "./canOperate";
 import { computerStatus } from "./computerStatus";
 import { screenHub } from "./screen";
-import { browserZone, useMinuteNow } from "./ui";
+import { browserZone, PANEL_ROW, useMinuteNow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 
@@ -130,7 +130,7 @@ function ScreenPreview(props: { readonly bot: DetailsBot }) {
   return (
     <button
       aria-label={`Open ${bot.name}'s computer`}
-      className="flex min-h-19 w-full items-center gap-3 py-2 ps-3.5 pe-2 text-start outline-none hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+      className={cn(PANEL_ROW, "min-h-19 pe-2")}
       data-testid="details-screen"
       onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })}
       type="button"

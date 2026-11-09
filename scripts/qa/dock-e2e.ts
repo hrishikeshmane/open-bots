@@ -14,7 +14,8 @@
 //   I3 Enter never means Always allow (nothing in the dock takes the focus, Enter in the composer
 //      answers nothing, Enter on "⋯" opens a menu and answers nothing);
 //   I4 Always allow names its exact scope in its label;
-//   I5 the "Asks first" line stays one glance away (since G2 the panel's foot, `details-safety`: the
+//   I5 the "Asks first" line stays one glance away (since G2 the panel's foot, `details-safety`, or
+//      the Permissions row `details-permissions` that replaces it, at Ask every time: the
 //      header shield is gone; opened beside a waiting decision, which stays in view at 1440);
 //   I6 decisions are never folded or auto-dismissed (out of the feed, in the dock, still there after
 //      the feed scrolls and time passes; gone only once answered);
@@ -33,6 +34,7 @@ import { parseArgs } from "node:util";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { PERMISSION_LEVEL_COPY } from "../../packages/bot-kit/src/permissions/index.ts";
 import type { HandoffRecord } from "../../packages/bot-kit/src/handoffs/record.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
@@ -82,9 +84,10 @@ function toastPlacement() {
   const toast = box(document.querySelector("[data-slot=toast-viewport] > [data-position]"));
   const dock = box(document.querySelector("[data-testid=decision-dock]"));
   const composer = box(document.querySelector("[data-testid=composer]"));
-  // G2: the header row (desktop) or the phone's floating title and toggle; the pill is gone.
+  // The header's controls: on a desktop the Bot's pill (it toggles the panel) and its chats ⌄, on a
+  // phone the floating Back, title and panel toggle.
   const visible = (element) => !!element && element.checkVisibility() && element.getBoundingClientRect().width > 1;
-  const controls = [...document.querySelectorAll("[data-testid=chat-title], [data-testid=details-toggle], [data-testid=chat-back]")].filter(visible).map(box);
+  const controls = [...document.querySelectorAll("[data-testid=chat-title], [data-testid=chat-pill-toggle], [data-testid=details-toggle], [data-testid=chat-back]")].filter(visible).map(box);
   const pill = controls.length === 0 ? null : { left: Math.min(...controls.map((r) => r.left)), top: Math.min(...controls.map((r) => r.top)), right: Math.max(...controls.map((r) => r.right)), bottom: Math.max(...controls.map((r) => r.bottom)) };
   return {
     text: document.querySelector("[data-slot=toast-viewport] [data-slot=toast-title]")?.textContent ?? null,
@@ -167,7 +170,7 @@ function dockState() {
       return first ? first.getAttribute("data-decision") ?? first.getAttribute("data-action") ?? first.getAttribute("data-testid") ?? first.getAttribute("aria-label") : null;
     })(),
     // The panel foot's line (G2): in the viewport (the header-aware inView is for what sits under it).
-    safety: all("[data-testid=details-safety]").filter(vis).map((element) => ({ text: text(element), asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    safety: all("[data-testid=details-safety], [data-testid=details-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "details-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
     // G2: no shield left in a Bot chat's header (raw chats keep theirs).
     headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     worked: all("[data-testid=worked-toggle]").filter(vis).map((element) => ({ text: text(element), expanded: element.getAttribute("aria-expanded") })),
@@ -226,7 +229,7 @@ function batchState() {
     also: text(document.querySelector("[data-testid=decision-dock] [data-testid=dock-also-waiting-text]")) || null,
     feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=draft-card], [data-testid=batch-card]", feed).length : null,
     focusInDock: !!dock && dock.contains(document.activeElement),
-    safety: all("[data-testid=details-safety]").filter(vis).map((element) => ({ text: text(element), asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    safety: all("[data-testid=details-safety], [data-testid=details-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "details-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
     // G2: no shield left in a Bot chat's header (raw chats keep theirs).
     headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     width: { inner: innerWidth, dockRight: dock ? Math.round(dock.getBoundingClientRect().right) : null },
@@ -252,6 +255,10 @@ try {
   const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  // The decisions under test wait for the owner: Settings › Permissions "Ask every time". The default
+  // ("Ask for important things") lets an edit in the Bot's own folder run without a card.
+  const level = await control.permissions.setDefault("ask");
+  if (!level.ok) throw new Error(`permissions: ${level.error}`);
 
   const homes: Record<string, string> = {};
   for (const [slug, name, color, description] of [
@@ -352,19 +359,20 @@ try {
   const light: ReadonlyArray<Step> = [{ dark: false }, { eval: "document.documentElement.classList.toggle('dark', false), 'noop'" }];
   const shots = (name: string): ReadonlyArray<Step> => [...dark, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-dark.png`) }, ...light, { sleep: 450 }, { screenshot: path.join(shotsDir, `${name}-light.png`) }, ...dark];
   const settle = (selector: string, ms = 1_500): ReadonlyArray<Step> => [{ waitFor: selector }, ...dark, { sleep: ms }];
+  const questionStep = (step: number) => `document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')?.dataset.step === '${step}'`;
   const dockOf = (count: number) => `document.querySelector('[data-testid=decision-dock]')?.getAttribute('data-count') === '${count}'`;
   const press = (key: string): Step => ({ eval: `(() => { const target = document.activeElement ?? document.body; for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return 'noop'; })()` });
   // I5 since G2: the safety line is the panel's foot (`details-safety`, DESIGN §5), no longer a header
   // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
   // state, shoot, and close it again so the rest of the run sees the chat at rest.
   const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
-    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=details-toggle]" },
-    waitUntil("document.querySelector('[data-testid=details-safety]')?.checkVisibility()", 10_000),
+    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
+    waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
     { sleep: 700 },
     read(label),
     ...shots(shot),
     phone ? { tap: "[data-testid=details-drawer] [data-testid=sheet-done]" } : { click: "[data-testid=details-close]" },
-    waitUntil("!document.querySelector('[data-testid=details-safety]')?.checkVisibility()", 10_000),
+    waitUntil("!document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
     { sleep: 500 },
   ];
 
@@ -391,6 +399,10 @@ try {
     return seen;
   };
   type State = ReturnType<typeof dockState>;
+  // The panel says the Bot asks first: the safety line ("Asks first · …", `data-asks-first`), or the
+  // Permissions row (`details-permissions`) naming this run's level, Ask every time.
+  const asksFirstRow = (row: State["safety"][number]) =>
+    row.permissions ? row.text.includes(PERMISSION_LEVEL_COPY.ask.line) : row.text.startsWith("Asks first") && row.asksFirst;
   type Card = State["cards"][number];
 
   if (!onlyQuestion) {
@@ -543,7 +555,7 @@ try {
     check(`I1 (${size}): the pending approval shows its target, Deny and Allow once without scrolling, in the dock`, scout?.dock?.count === 1 && shown(approvalIn(scout)), scout && { dock: scout.dock, card: approvalIn(scout) });
     check(`I6 (${size}): …and not in the feed`, scout?.feedDecisions === 0, scout?.feedDecisions);
     const scoutPanel = w(`scout-${size}-panel`);
-    check(`I5 (${size}): no shield in the chat header; opened beside the waiting decision, the panel's foot says "Asks first"${size === "1440" ? " and the approval stays shown in the dock" : ""}`, scout?.headerShield === 0 && scoutPanel?.safety.length === 1 && scoutPanel.safety[0]!.text.startsWith("Asks first") && scoutPanel.safety[0]!.asksFirst && scoutPanel.safety[0]!.inView && (size !== "1440" || shown(approvalIn(scoutPanel))), scoutPanel && { shield: scout?.headerShield, safety: scoutPanel.safety, card: size === "1440" ? approvalIn(scoutPanel) : undefined });
+    check(`I5 (${size}): no shield in the chat header; opened beside the waiting decision, the panel's foot says "Asks first"${size === "1440" ? " and the approval stays shown in the dock" : ""}`, scout?.headerShield === 0 && scoutPanel?.safety.length === 1 && asksFirstRow(scoutPanel.safety[0]!) && scoutPanel.safety[0]!.inView && (size !== "1440" || shown(approvalIn(scoutPanel))), scoutPanel && { shield: scout?.headerShield, safety: scoutPanel.safety, card: size === "1440" ? approvalIn(scoutPanel) : undefined });
     check(`I3 (${size}): nothing in the dock took the focus`, scout !== null && !scout.focusInDock, scout?.focusInDock);
     check(`I2 (${size}): Deny comes before Allow once in the tab order, Always allow is no button on the card`, scout?.firstTab === "decline" && approvalIn(scout)?.always.length === 0, scout && { first: scout.firstTab, always: approvalIn(scout)?.always });
     const chief = w(`chief-${size}`);
@@ -818,7 +830,7 @@ try {
     check(`batch (${size}): one card lists the three writes instead of three cards`, view?.dock?.count === 3 && view.dock.cards === 1 && view.cards.length === 1 && card?.count === 3 && card.rows.length === 3 && view.singles === 0, view && { dock: view.dock, cards: view.cards.map((entry) => entry.count), singles: view.singles });
     check(`batch I1 (${size}): every row's target in full and in view; Deny all and Allow all visible, neither in a menu`, card !== null && card.rows.every((row) => row.targetInView && /^notes\/(monday|tuesday|wednesday)\.md$/.test(row.target)) && card.deny?.inView === true && card.deny.inMenu === false && card.allow?.inView === true && card.allow.inMenu === false && card.deny.disabled === false && card.allow.disabled === false, card);
     const panelView = bs(`batch-${size}-panel`);
-    check(`batch I6/I3/I5 (${size}): nothing in the feed, nothing took the focus, "Asks first" stays (the panel's foot, opened beside the card)`, view?.feedDecisions === 0 && view.focusInDock === false && view.headerShield === 0 && panelView?.safety.length === 1 && panelView.safety[0]!.text.startsWith("Asks first") && panelView.safety[0]!.asksFirst && panelView.safety[0]!.inView && panelView.dock?.count === 3, view && { feed: view.feedDecisions, focus: view.focusInDock, shield: view.headerShield, safety: panelView?.safety, dock: panelView?.dock });
+    check(`batch I6/I3/I5 (${size}): nothing in the feed, nothing took the focus, "Asks first" stays (the panel's foot, opened beside the card)`, view?.feedDecisions === 0 && view.focusInDock === false && view.headerShield === 0 && panelView?.safety.length === 1 && asksFirstRow(panelView.safety[0]!) && panelView.safety[0]!.inView && panelView.dock?.count === 3, view && { feed: view.feedDecisions, focus: view.focusInDock, shield: view.headerShield, safety: panelView?.safety, dock: panelView?.dock });
     check(`batch I7 (${size}): the card stays inside the viewport`, view !== null && view.width.inner === Number(size) && view.width.dockRight !== null && view.width.dockRight <= view.width.inner, view?.width);
   }
   const batchEntered = bs("batch-390-enter");
@@ -882,9 +894,10 @@ try {
     ...shots("17-question-390x500"),
     { viewport: [1440, 900] },
     { sleep: 600 },
+    // One question at a time: the pick moves on by itself to the second ("Anything else?"), free text.
     { click: "[data-testid=decision-dock] [data-testid=question-option]" },
-    // The second question ("Anything else?") is free text: type its answer.
-    { type: ["[data-testid=decision-dock] fieldset:nth-of-type(2) [data-testid=question-custom]", "Avoid Nov 13 mornings"] },
+    waitUntil(questionStep(1), 5_000),
+    { type: ["[data-testid=decision-dock] [data-testid=question-custom]", "Avoid Nov 13 mornings"] },
     { sleep: 300 },
     json("question-before-submit", "const card = document.querySelector('[data-testid=decision-dock] [data-testid=question-card]'); const button = card?.querySelector('[data-testid=question-submit]'); const box = button?.getBoundingClientRect(); const hit = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) : null; return { disabled: button?.disabled ?? null, hit: hit === button || !!button?.contains(hit), checked: [...(card?.querySelectorAll('[aria-checked=true]') ?? [])].map((option) => option.textContent), custom: [...(card?.querySelectorAll('[data-testid=question-custom] input, input[data-testid=question-custom]') ?? [])].map((input) => input.value) };"),
     { click: "[data-testid=decision-dock] [data-testid=question-submit]" },
@@ -932,9 +945,12 @@ try {
   const answerThree: ReadonlyArray<Step> = [
     waitUntil(dockQuestion, 30_000),
     { sleep: 700 },
-    // Every first option in one go (as a quick double tap lands), then the free text.
-    { eval: "document.querySelectorAll('[data-testid=decision-dock] [data-testid=question-card] fieldset').forEach((set) => set.querySelector('[data-testid=question-option]')?.click()), 'noop'" },
-    { type: ["[data-testid=decision-dock] fieldset:nth-of-type(3) [data-testid=question-custom]", "Weekdays 9–5"] },
+    // One question at a time: each pick moves on by itself; the third is free text.
+    { click: "[data-testid=decision-dock] [data-testid=question-option]" },
+    waitUntil(questionStep(1), 5_000),
+    { click: "[data-testid=decision-dock] [data-testid=question-option]" },
+    waitUntil(questionStep(2), 5_000),
+    { type: ["[data-testid=decision-dock] [data-testid=question-custom]", "Weekdays 9–5"] },
     { sleep: 300 },
     json("three-submit", "const button = document.querySelector('[data-testid=decision-dock] [data-testid=question-submit]'); return button ? button.matches(':enabled') : null;"),
     { click: "[data-testid=decision-dock] [data-testid=question-submit]" },

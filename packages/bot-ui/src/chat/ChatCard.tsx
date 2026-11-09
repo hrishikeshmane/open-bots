@@ -11,7 +11,8 @@ export const DockedCard = createContext(false);
 
 /**
  * The inline card of the chat (mockup `.card`): drafts, approvals, questions, secrets, errors.
- * 14px radius, 1px border, surface fill; on phones 16px radius, 15px body, 42px full-width
+ * 14px radius, surface fill, its edge the theme's `surface-edge` (none in dark; an error card keeps
+ * its red line); on phones 16px radius, 15px body, 42px full-width
  * buttons.
  */
 export function ChatCard({ className, tone = "default", ...props }: ComponentProps<"section"> & { readonly tone?: "default" | "error" }) {
@@ -20,8 +21,8 @@ export function ChatCard({ className, tone = "default", ...props }: ComponentPro
     <section
       {...props}
       className={cn(
-        docked ? "-mx-2 -mt-1.5" : "rounded-[14px] border bg-surface shadow-card max-md:rounded-2xl",
-        docked ? null : tone === "error" ? "border-destructive/30" : "border-border",
+        docked ? "-mx-2 -mt-1.5" : "rounded-[14px] bg-surface shadow-card max-md:rounded-2xl",
+        docked ? null : tone === "error" ? "border border-destructive/30" : "surface-edge",
         className,
       )}
       data-docked={docked || undefined}
@@ -75,10 +76,11 @@ export function ChatCardMeta({ className, ...props }: ComponentProps<"div">) {
 }
 
 /**
- * Footer with actions. `stack` = the approval layout: on phones the primary button takes the
- * full row and the rest share the next one (mockup `.card-f.stack`).
+ * The decision row (FLOW-WALK A9): one look on every card. The buttons sit at the end, the primary
+ * last; `note` (a quiet line) and any text links take the start. `stack` = the approval layout: on
+ * phones the primary takes the full row, first, and the rest share the next one (mockup `.card-f.stack`).
  */
-export function ChatCardFooter({ className, stack = false, end, children, ...props }: ComponentProps<"div"> & { readonly stack?: boolean | undefined; readonly end?: ReactNode }) {
+export function ChatCardFooter({ className, stack = false, note, children, ...props }: ComponentProps<"div"> & { readonly stack?: boolean | undefined; readonly note?: ReactNode }) {
   // Docked, a tall card scrolls inside the dock: its actions stay pinned in view (review r1 MUST 3),
   // on the banner's own tinted surface.
   const docked = use(DockedCard);
@@ -86,24 +88,25 @@ export function ChatCardFooter({ className, stack = false, end, children, ...pro
     <div
       {...props}
       className={cn(
-        "flex flex-wrap items-center gap-2 px-3.5 py-3",
-        stack && "max-md:[&>[data-tone=primary]]:basis-full",
+        "flex flex-wrap items-center justify-end gap-2 px-3.5 py-3",
+        stack && "max-md:[&>[data-tone=primary]]:order-first max-md:[&>[data-tone=primary]]:basis-full",
         docked && "sticky bottom-0 z-10 [background:linear-gradient(var(--chat-composer-attached-tint,transparent),var(--chat-composer-attached-tint,transparent)),var(--surface)]",
         className,
       )}
       data-stack={stack || undefined}
     >
+      {note ? <div className="me-auto text-xs text-muted-foreground max-md:hidden">{note}</div> : null}
       {children}
-      {end ? <div className="ms-auto text-xs text-muted-foreground max-md:hidden">{end}</div> : null}
     </div>
   );
 }
 
 /**
- * A card action (mockup `.btn`): 30px, 8px radius, 13px medium. Phones: 42px, 12px radius,
- * 15px, sharing the row. `primary` is the filled one, `ghost` text only (bordered on phones).
- * A label longer than the row wraps inside the button (names are the owner's: QA v0.2 H2 saw
- * "Always allow A → B" run past a phone's edge), so the heights are floors.
+ * A card action: Grok's 32px pill (grok-visual-gap "Primary action"), 13.5px medium, as Settings'
+ * row pills. `primary` is the white pill, `secondary` the `bg-control` pill with no border, `ghost`
+ * text only until hovered (a pill on phones). Phones: 44px targets sharing the row. A label longer than the row wraps
+ * inside the button (names are the owner's: QA v0.2 H2 saw "Always allow A → B" run past a phone's
+ * edge), so the heights are floors. The `sm:` sizes repeat the plain ones (Button's `sm` size sets `sm:h-7`).
  */
 export function ChatCardButton({
   tone = "secondary",
@@ -115,18 +118,19 @@ export function ChatCardButton({
     <Button
       {...props}
       className={cn(
-        "rounded-lg px-3 text-[13px] font-medium shadow-none before:rounded-[7px] disabled:opacity-40 sm:text-[13px]",
-        icon ? "h-7.5 sm:h-7.5" : "h-auto min-h-7.5 max-w-full whitespace-normal py-1 text-center [overflow-wrap:anywhere] sm:h-auto sm:min-h-7.5",
-        // Phones: 44px targets (the mockup's 42px buttons, raised to the tap-target floor).
-        "max-md:flex-1 max-md:rounded-xl max-md:text-[15px] max-md:before:rounded-[11px]",
-        icon ? "max-md:h-11" : "max-md:min-h-11 max-md:py-2",
-        icon && "w-7.5 px-0 text-muted-foreground max-md:w-11 max-md:flex-none",
-        tone === "ghost" && "text-muted-foreground max-md:border-border max-md:bg-surface max-md:text-foreground",
+        "rounded-full px-3.5 text-[13.5px] font-medium shadow-none before:rounded-full disabled:opacity-40 sm:text-[13.5px]",
+        icon ? "size-8 sm:size-8" : "h-auto min-h-8 max-w-full whitespace-normal py-1 text-center [overflow-wrap:anywhere] sm:h-auto sm:min-h-8",
+        "max-md:flex-1 max-md:text-[15px]",
+        icon ? "max-md:size-11" : "max-md:min-h-11 max-md:py-2",
+        icon && "px-0 text-muted-foreground max-md:flex-none",
+        tone === "secondary" && "bg-control",
+        // A phone has no hover: there a ghost action is a pill like the rest.
+        tone === "ghost" && "text-muted-foreground max-md:bg-control max-md:text-foreground",
         className,
       )}
       data-tone={tone}
       size={icon ? "icon-sm" : "sm"}
-      variant={tone === "primary" ? "default" : tone === "ghost" ? "ghost" : "outline"}
+      variant={tone === "primary" ? "default" : "ghost"}
     />
   );
 }

@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { saveHandoffSettings, useHandoffSettings } from "../../lib/handoffs";
-import { Fold, Row, SELECT, Section, SwitchRow } from "./rows";
+import { Fold, Folds, Row, SELECT, Section, SwitchRow } from "./rows";
 
 const CHOICES = [1, 3, 5, 10, 20, 30, 50].filter((value) => value <= MAX_HANDOFF_CAP);
 const CAPS: ReadonlyArray<{ readonly key: keyof Settings["caps"]; readonly title: string; readonly description: string }> = [
@@ -78,7 +78,7 @@ export function HandoffSettings() {
           description={
             settings?.pausedBy === "stop"
               ? "Paused for all Bots when you stopped a Bot. Allowed handoffs wait until you turn this off."
-              : "Each handoff, and each answer back, waits for your OK. On: none go, and Bots in a room can't ask each other."
+              : "When on, Bots can't hand work to each other, in chats or group chats."
           }
           disabled={settings === null || phone}
           onCheckedChange={(paused) => void save({ paused })}
@@ -99,10 +99,13 @@ export function HandoffSettings() {
           </p>
         ) : null}
       </Section>
-      {/* The daily caps, folded (simplify-v04 change 9): Pause is the switch people reach for. */}
-      <Fold id="handoff-limits" summary={settings ? `${CAPS.map((cap) => settings.caps[cap.key]).join(" · ")} a day` : null} title="Handoff limits">
-        {caps}
-      </Fold>
+      {/* The daily caps, each its own labelled row (a folded "20 · 20 · 10 a day" said nothing), behind one
+          fold so Settings › Permissions stays under ten rows before a fold (quiet S-check). */}
+      <Folds id="handoff-limits" title="Handoff limits">
+        <Fold id="handoff-caps" title="Daily caps">
+          {caps}
+        </Fold>
+      </Folds>
     </>
   );
 }

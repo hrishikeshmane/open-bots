@@ -1,9 +1,9 @@
 /**
- * Add from a URL (docs/design/apps-v2.md §1.2), a view of Connect apps: the address (a pasted one
- * comes filled in), a name (from the address until you change it), and the kind. Executor imports
- * MCP servers only, so OpenAPI and GraphQL say "soon" (research 22 §11 step 8). Add app checks the
- * server; a refusal is one plain line under its field; an added app is highlighted on the grid,
- * and one that signs in opens on its detail with Connect.
+ * Add your own app (docs/design/apps-v2.md §1.2, "Add from a URL"), a view of Connect apps: the
+ * address (a pasted one comes filled in), a name (from the address until you change it), and the
+ * kind. Executor imports MCP servers only, so OpenAPI and GraphQL say "soon" (research 22 §11
+ * step 8). Add app checks the server; a refusal is one plain line under its field; an added app is
+ * highlighted on the grid, and one that signs in opens on its detail with Connect.
  */
 import { addAppErrorText, customAppUrlProblem, localOriginLine, urlErrorLine } from "@open-bots/bot-kit/connectors";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -83,7 +83,7 @@ export function AddFromUrlView(props: { readonly url: string }) {
         void submit();
       }}
     >
-      <h3 className="text-base font-semibold text-strong">Add from a URL</h3>
+      <h3 className="text-base font-semibold text-strong">Add your own app</h3>
       <Field error={error?.field === "url" ? error.line : touched || url.length > 8 ? urlProblem : null} hint="Use https://, or http:// for an app on this computer." label="Address">
         {(id) => (
           <Input

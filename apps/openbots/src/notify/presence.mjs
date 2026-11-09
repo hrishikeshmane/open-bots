@@ -6,7 +6,7 @@
 // Who may say so: a holder of the control API's bearer (that is the control); the route also
 // wants an Origin the CORS list allows, which keeps our own scripts out but stops no one who has
 // the token. Every report lapses after PRESENCE_TTL_MS unless the tab says it again (it does every
-// 20 s while visible). Fable r1: a spoofed signal could silence reminders, hence the short TTL.
+// 30 s while visible). Fable r1: a spoofed signal could silence reminders, hence the short TTL.
 //
 // Two strengths of evidence (security review of phase 2: a focused tab nobody uses must not
 // silence a card for good):

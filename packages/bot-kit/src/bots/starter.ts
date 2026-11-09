@@ -51,18 +51,20 @@ export function starterWhen(schedule: RoutineSpec["schedule"]): RoutineWhen | nu
 }
 
 /**
- * The starter routine to offer in a Bot's home chat, or null: the Bot came from a template, the
- * routine is marked `suggestEnable`, its task exists and is still paused, and the owner hasn't
- * answered its offer. The first in the template's order; one at a time.
+ * The starter routine to offer in a Bot's home chat, or null: the Bot came from a template, its
+ * creation intro isn't still waiting to go (the Bot says hello first: the offer then takes its place
+ * after the intro, FLOW-WALK A23), the routine is marked `suggestEnable`, its task exists and is
+ * still paused, and the owner hasn't answered its offer. The first in the template's order; one at
+ * a time.
  */
 export function starterOffer(input: {
   readonly spec: Pick<BotSpec, "starterRoutines">;
-  readonly state: Pick<BotState, "install" | "routines" | "offers">;
+  readonly state: Pick<BotState, "install" | "routines" | "offers" | "intro">;
   /** The Bot's tasks as T3 lists them now. */
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly enabled: boolean }>;
 }): StarterOffer | null {
   const { spec, state } = input;
-  if (state.install.source.kind !== "template") return null;
+  if (state.install.source.kind !== "template" || state.intro?.status === "pending") return null;
   for (const routine of spec.starterRoutines) {
     if (routine.suggestEnable !== true) continue;
     const taskId = state.routines[routine.id]?.scheduledTaskId;
@@ -97,7 +99,7 @@ export function starterTurnOnBlock(input: {
   if (input.modelProblem !== null) return input.modelProblem;
   if (input.clockProblem !== null) return input.clockProblem;
   if (input.limits === null) return "Reading this Bot's cap on automatic work…";
-  if (input.limits.paused) return `This Bot reached its cap of ${input.limits.cap} runs today, so its routines are paused. Turn this on after midnight, or raise the cap in its details.`;
+  if (input.limits.paused) return `This Bot reached its cap of ${input.limits.cap} ${input.limits.cap === 1 ? "run" : "runs"} today, so its routines are paused. Turn this on after midnight, or raise the cap in its details.`;
   if (input.perDay > input.limits.cap) return `It would run ${input.perDay} times a day, more than this Bot's cap of ${input.limits.cap}. Change it in its details, or raise the cap.`;
   return null;
 }

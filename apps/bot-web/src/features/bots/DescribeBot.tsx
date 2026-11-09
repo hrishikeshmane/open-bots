@@ -111,7 +111,7 @@ export function DescribeBot() {
         </Alert>
       ) : null}
       <ActionBar
-        className="-mx-5 px-5 sm:-mx-6 sm:px-6"
+        className="-mx-8 px-8 max-md:-mx-4 max-md:px-4"
         error={null}
         start={
           <Button className={PHONE_TAP} render={<Link to="/bots/new" />} size="sm" variant="ghost">
