@@ -5,6 +5,7 @@
  */
 import type { ApprovalAction } from "./approvals.ts";
 import type { BotFeedRow } from "./feed.ts";
+import type { HelperRow } from "./helperRows.ts";
 
 export type DockedRow = Extract<BotFeedRow, { readonly kind: "approval" | "draft" | "question" | "secret" | "handoff" | "handoff-answer" }>;
 
@@ -40,6 +41,18 @@ export function splitDecisions(rows: ReadonlyArray<BotFeedRow>, handoffWaits: Pa
   }
   return dock.length === 0 ? { feed: rows, dock } : { feed, dock };
 }
+
+/**
+ * The helper whose cards the dock shows (design B2): none while this chat's own cards wait (they
+ * hold its turn, and the dock shows one card at a time), else the first helper waiting on you. Its
+ * cards are answered in its own chat, under `helperDockNote`.
+ */
+export function helperInDock(parentWaiting: number, helpers: ReadonlyArray<HelperRow>): HelperRow | null {
+  return parentWaiting > 0 ? null : (helpers.find((helper) => helper.state === "needs-you") ?? null);
+}
+
+/** "Helper: Compare venues": whose card the dock shows when it is a helper's. */
+export const helperDockNote = (helper: Pick<HelperRow, "name">): string => `Helper: ${helper.name}`;
 
 /**
  * Whether Enter is "Deny and send" (research 29 WP7, T3 #21503): a run waits only on approvals or

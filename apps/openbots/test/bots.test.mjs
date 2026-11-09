@@ -625,6 +625,7 @@ describe("bots API", () => {
       // Empty but for the creation marker (the record's nonce), 0600, and the ensure's .claude/settings.json
       // (the other Bots' transcripts denied to this one, §11f).
       assert.deepEqual(fs.readdirSync(path.join(projects(), "fresh")).filter((name) => name !== ".claude"), [".openbots-creation"]);
+      assert.ok(fs.lstatSync(path.join(projects(), "fresh", ".claude")).isDirectory(), "its .claude, always (t3Guard/api.mjs folderHooksProblem)");
       assert.deepEqual(fs.existsSync(path.join(projects(), "fresh", ".claude")) ? fs.readdirSync(path.join(projects(), "fresh", ".claude")) : ["settings.json"], ["settings.json"]);
       const record = JSON.parse(fs.readFileSync(path.join(machine.paths.botsStateDir, "fresh", "folder.json"), "utf8"));
       assert.match(record.nonce, /^[0-9a-f]{64}$/);

@@ -17,6 +17,7 @@ import { COMPUTER_ROUTE_SCOPES } from "./computerApi.mjs";
 import { DRAFT_ROUTE_SCOPES } from "./draftsApi.mjs";
 import { DRAFT_EDIT_ROUTE_SCOPES } from "./draftEdits.mjs";
 import { FILE_ROUTE_SCOPES } from "./files.mjs";
+import { PAGE_ROUTE_SCOPES } from "./pages.mjs";
 import { FRESH_START_ROUTE_SCOPES } from "./freshStart.mjs";
 import { STATUS_ROUTE_SCOPES } from "./statusDigest.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
@@ -38,6 +39,8 @@ export const ROUTE_SCOPES = Object.freeze({
   // `out/` (`files`) and adds to `inbox/` (`upload`: what a message attachment would carry, under the
   // inbox's quota); listing, reading or removing `inbox/` stays on the computer (`admin`).
   ...FILE_ROUTE_SCOPES,
+  // A Bot's Pages (pages.mjs): what it rendered for you, like out/, so a phone reads them too.
+  ...PAGE_ROUTE_SCOPES,
   // Side chats (chatsApi.mjs CHAT_ROUTE_SCOPES): a phone starts, renames and archives one through
   // its own server session; deleting one, and listing a Bot's chats for its delete, stay on the computer.
   ...CHAT_ROUTE_SCOPES,

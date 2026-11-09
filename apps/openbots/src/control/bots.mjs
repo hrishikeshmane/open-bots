@@ -534,6 +534,9 @@ export function createBotFolder(paths, botId) {
       "transcripts_kept",
     );
   }
+  // Its own Claude settings dir, always: on Linux the sandbox's write deny on it binds only to a
+  // path that exists, so an absent one could be made by the Bot with hooks off (t3Guard/api.mjs folderHooksProblem).
+  fs.mkdirSync(path.join(folder, ".claude"), { mode: 0o755 });
   const removedAny = leftovers.removed > 0 || codexLeftovers.codexSessions > 0;
   return { created: true, path: folder, ...(removedAny ? { leftovers: { ...leftovers, codexSessions: codexLeftovers.codexSessions, bytes: leftovers.bytes + codexLeftovers.bytes } } : {}) };
 }

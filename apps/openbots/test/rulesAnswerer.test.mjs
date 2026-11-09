@@ -13,6 +13,7 @@ import { controlPaths } from "../src/control/config.mjs";
 import { createClaims } from "../src/control/ruleClaims.mjs";
 import { closedApproval, createRulesAnswerer, decideRule, destinationContext, devRuleOfferInstances, qualifyCard, ruleCard, ruleContext, withRawInput } from "../src/control/rulesAnswerer.mjs";
 import { RULE_DAILY_CAP, internalProblem, loadDestinationKit, qualifyDestination } from "../src/control/ruleDestination.mjs";
+import { updatePermissions } from "../src/control/permissions.mjs";
 import { onRuleEvent } from "../src/control/ruleEvents.mjs";
 import { addRule, readRuleAudit, readRules, recordRuleUse, ruleUses, suspendRule, usesSince } from "../src/control/rules.mjs";
 import { canonicalPath, resolveLayout } from "../src/paths.mjs";
@@ -825,5 +826,49 @@ describe("browser-site cards (computer phase 2): Allow for this site, made here,
     assert.equal(asked, 1, "only the offer asked the host");
     assert.deepEqual([made.ok, made.existing, made.answered, made.summary, made.rule.label], [true, true, true, "Use news.test in the browser", undefined]);
     assert.deepEqual(answers, [["thread-1", "req-c", "accept"]], "only the owner's Allow for this site answered it");
+  });
+});
+
+describe("a helper's card (B2): answered as the run of the parent that started the helper", () => {
+  const helperWatch = ({ helper, parent, onRespond }) => async (_options, { signal, onOpen, onItem }) => {
+    onOpen({ threadChat: async (id) => (id === "thread-2" ? helper : parent()), respond: async (...args) => onRespond(...args), pendingPreview: async () => null, runRoutineId: async () => null, routines: async () => [] });
+    onItem({
+      kind: "snapshot",
+      projects: [{ id: "project-1", title: "Scout", workspaceRoot: helper.root }],
+      threads: [
+        { id: "thread-1", projectId: "project-1", pendingRuntimeRequest: null },
+        { id: "thread-2", projectId: "project-1", helperOf: "thread-1", pendingRuntimeRequest: { id: "req-1", kind: "file_change_approval" } },
+      ],
+    });
+    await new Promise((resolve) => signal.addEventListener("abort", resolve));
+  };
+
+  it("answers a helper's in-folder edit by the Bot's level when the parent's run is the owner's, and leaves it to the owner otherwise", async () => {
+    const m = machine();
+    await updatePermissions(m.paths, { bot: "scout", level: "important" });
+    const target = path.join(m.folder, "notes", "a.md");
+    recordCall(m.paths, m.folder, "call-req-1", "Write", { file_path: target, content: "x" });
+    const base = chatOf({ file: target });
+    const helper = { ...base, root: m.folder, threadId: "thread-2", helperOf: "thread-1", items: base.items.map((item) => (item.kind === "user" ? { ...item, createdBy: "agent", creationSource: "mcp", senderThreadId: "thread-1" } : item)) };
+    const parentWith = (message) => ({
+      ...base,
+      threadId: "thread-1",
+      helperOf: null,
+      pending: { approvals: [], questions: [] },
+      runs: [{ ...base.runs[0], id: "p-run", userMessageId: "pm" }],
+      items: [{ kind: "user", id: "u-p", messageId: "pm", runId: "p-run", text: "look into it", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null, ...message }, { kind: "subagent", id: "sa-1", runId: "p-run", childThreadId: "thread-2", status: "running", prompt: "edit a.md", progress: null, result: null }],
+    });
+    const run = async (parent) => {
+      const answers = [];
+      const answerer = createRulesAnswerer({ paths: m.paths, t3Url: "http://127.0.0.1:4773", session: { token: () => "t", invalidate: () => {} }, claims: createClaims(), watch: helperWatch({ helper, parent, onRespond: (...args) => answers.push(args) }) });
+      answerer.start();
+      await settle();
+      answerer.stop();
+      return answers;
+    };
+    assert.deepEqual(await run(() => parentWith({})), [["thread-2", "req-1", "accept"]], "the owner's run: the level answers");
+    assert.deepEqual(await run(() => parentWith({ scheduledTaskId: "task-1" })), [["thread-2", "req-1", "accept"]], "a routine's run: the level answers");
+    assert.deepEqual(await run(() => parentWith({ createdBy: "agent", creationSource: "server" })), [], "a run nobody can attribute: the owner's");
+    assert.deepEqual(await run(() => Promise.reject(new Error("gone"))), [], "the parent can't be read: the owner's");
   });
 });

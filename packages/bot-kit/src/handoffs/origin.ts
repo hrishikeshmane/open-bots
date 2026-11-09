@@ -10,6 +10,12 @@
  *            into, whoever typed it (security review M1: that conversation holds another Bot's
  *            words, so the owner's own message there is no more trusted than the delivery);
  *   routine  T3's scheduled task sent it;
+ *   (helper) a helper's task (T3's `delegate_task` sends it into the child chat as the agent, from
+ *            the parent chat) is attributed as the parent run that delegated it, given the parent
+ *            chat: a helper does what its parent's run asked, no more trusted than that run. The
+ *            markers alone attribute nothing: the chat's lineage (`helperOf`, T3's own) and the
+ *            parent chat's subagent item for this chat must agree. One level only: the parent's
+ *            own parent is never read, so a helper's helper is unknown;
  *   owner    a person's message: no ledger delivery, no routine, and none of the server-made
  *            or agent-made markers (`creationSource: "server"`, `senderThreadId`, `createdBy:
  *            "agent"`), which any paired client can send and the UI never trusts for
@@ -20,6 +26,9 @@
  * Pure (plain adapter types).
  */
 import type { ThreadChatView } from "@open-bots/t3-adapter/types";
+
+/** A chat as `runOrigin` reads it: its runs and items, its id, and its parent when it is a helper (`helperOf`). */
+export type OriginChat = Pick<ThreadChatView, "runs" | "items"> & { readonly threadId?: string; readonly helperOf?: string | null };
 
 /**
  * `room`: a run in a room seat's chat (rooms phase 1, R6): never `runOrigin`'s answer (it reads a
@@ -36,19 +45,36 @@ export interface LedgerAttribution {
   readonly chats?: ReadonlySet<string>;
 }
 
-export function runOrigin(chat: (Pick<ThreadChatView, "runs" | "items"> & { readonly threadId?: string }) | null, runId: string | null | undefined, ledger: LedgerAttribution | null): RunOrigin {
+/** `parent`: the parent chat when `chat` is a helper's (its `helperOf`), so the helper's task can be attributed; null otherwise. */
+export function runOrigin(chat: OriginChat | null, runId: string | null | undefined, ledger: LedgerAttribution | null, parent: OriginChat | null = null): RunOrigin {
   if (ledger === null || !ledger.readable) return "unknown";
   if (chat === null || typeof runId !== "string" || runId === "") return "unknown";
   const run = chat.runs.find((candidate) => candidate.id === runId);
   if (run === undefined) return "unknown";
   if (ledger.delivered.has(run.userMessageId)) return "handoff";
   if (typeof chat.threadId === "string" && ledger.chats?.has(chat.threadId) === true) return "handoff";
-  if (typeof run.scheduledTaskId === "string" && run.scheduledTaskId !== "") return "routine";
   const message = chat.items.find((item) => item.kind === "user" && item.messageId === run.userMessageId);
+  // A routine a Bot saved itself: T3 sends its runs as the task's `createdBy: "agent"` (no owner's).
+  const botMade = message?.kind === "user" && message.createdBy === "agent";
+  if (typeof run.scheduledTaskId === "string" && run.scheduledTaskId !== "") return botMade ? "unknown" : "routine";
   if (message === undefined || message.kind !== "user") return "unknown";
-  if (message.scheduledTaskId !== null) return "routine";
+  if (message.scheduledTaskId !== null) return botMade ? "unknown" : "routine";
+  if (isHelperTask(chat, message)) return helperTaskOrigin(chat, parent, ledger);
   if (message.creationSource === "server" || message.senderThreadId !== null || message.createdBy === "agent") return "unknown";
   return "owner";
+}
+
+/** The message T3's `delegate_task` starts a helper with: the agent's, through T3's MCP, sent from the chat the helper belongs to. */
+function isHelperTask(chat: OriginChat, message: { readonly createdBy: string | null; readonly creationSource: string | null; readonly senderThreadId: string | null }): boolean {
+  return typeof chat.helperOf === "string" && chat.helperOf !== "" && message.createdBy === "agent" && message.creationSource === "mcp" && message.senderThreadId === chat.helperOf;
+}
+
+/** The origin of the parent run that started this helper (the parent chat's subagent item for it names that run), or unknown. */
+function helperTaskOrigin(chat: OriginChat, parent: OriginChat | null, ledger: LedgerAttribution): RunOrigin {
+  if (parent === null || typeof chat.threadId !== "string" || parent.threadId !== chat.helperOf) return "unknown";
+  const task = parent.items.find((item) => item.kind === "subagent" && item.childThreadId === chat.threadId);
+  if (task === undefined || task.runId === null) return "unknown";
+  return runOrigin(parent, task.runId, ledger);
 }
 
 /** Whether a run of this origin may have its cards answered by a saved rule, the edit grant, or "Allow this session". */

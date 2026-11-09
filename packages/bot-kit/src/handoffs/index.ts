@@ -16,3 +16,5 @@ export * from "./origin.ts";
 export * from "./policy.ts";
 export * from "./peerMarkdown.ts";
 export * from "./roster.ts";
+// A helper's task is held to a handoff's rule (the launcher's T3 guard, t3Guard/helpers.mjs).
+export { handoffTaskProblem } from "../chat/maintenance.ts";

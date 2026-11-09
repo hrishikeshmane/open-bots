@@ -34,7 +34,7 @@ function fakeMachine() {
 }
 
 /** An AGENTS.md an older OpenBots wrote: the same Bot, without the newest working rule. */
-const olderAgents = (agents) => agents.replace(/^- You can't schedule anything.*\n/m, "");
+const olderAgents = (agents) => agents.replace(/^- If you have the delegate_task tool.*\n/m, "");
 
 /**
  * A Bot as an older OpenBots saved it: bot.json and AGENTS.md (without the newest rule) on disk,
@@ -97,7 +97,7 @@ describe("the AGENTS.md refresh on ensure", () => {
       const result = refreshAgentsFiles(machine.paths, { kit, now: () => NOW });
       assert.deepEqual(result, { refreshed: [{ botId: bot.botId, projectId: `project-${bot.botId}`, threadIds: [HOME_THREAD, OLD_THREAD] }], kept: [], failed: [] });
       assert.equal(read(agentsOf(bot)), bot.current);
-      assert.match(read(agentsOf(bot)), /You can't schedule anything/);
+      assert.match(read(agentsOf(bot)), /If you have the delegate_task tool/);
       assert.equal(fs.statSync(agentsOf(bot)).mode & 0o777, 0o640, "its mode kept");
       const after = getBotState(machine.paths, bot.botId);
       assert.notEqual(after.headers.etag, before.headers.etag);
@@ -161,7 +161,7 @@ describe("the AGENTS.md refresh on ensure", () => {
       assert.equal(refreshAgentsFiles(machine.paths, { kit }).refreshed.length, 1);
       assert.equal(read(agentsOf(bot)), bot.current);
       assert.match(read(agentsOf(bot)), /## Soul/);
-      assert.match(read(agentsOf(bot)), /You can't schedule anything/);
+      assert.match(read(agentsOf(bot)), /If you have the delegate_task tool/);
     } finally {
       machine.cleanup();
     }

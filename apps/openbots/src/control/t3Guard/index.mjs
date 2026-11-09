@@ -14,6 +14,10 @@
 //   - a settings deny wins before any hook runs: a guarded tool stays denied unless the hook entry
 //     is written and its probe answered (botsSettings.mjs `t3Guard`).
 //
+// The guard holds only while Bot shells are sandboxed. With the bots settings' `sandbox: "optional"`
+// (botsSettings.mjs) Bash may run outside the sandbox: a Bot can then read the guard token and the
+// credential Claude holds for T3's MCP endpoint, and call T3 past the hook (security review F10).
+//
 // A group module (routines.mjs, helpers.mjs, pages.mjs, secrets.mjs; slices S1 to S4) exports:
 //
 //   TOOLS              readonly string[]: the bare T3 tool names it opens (no `mcp__t3-code__`).
@@ -25,13 +29,19 @@
 //                      `call` is `{ tool, input, toolUseId }` (bare name, Claude's tool_input).
 //                      `ctx` is context.mjs's GuardContext:
 //                        botId, folder (canonical Bot folder), projectId, threadId, runId,
-//                        origin ("owner" | "routine" | "handoff" | "channel" | "unknown"),
+//                        origin ("owner" | "routine" | "bot-routine" | "handoff" | "channel" |
+//                        "unknown"; "bot-routine": a run of a routine a Bot saved itself, which
+//                        is no owner's: no routine changes, helpers or secret cards there, and
+//                        the level answers as Ask every time),
 //                        subagent (the thread is a T3 delegated child), parentThreadId,
 //                        nativeAgent (the call came from a Claude subagent inside the session),
 //                        level, botFolders (every canonical Bot folder), paths,
-//                        t3: { routines(), threadChat(threadId), projection(threadId), projectThreads() }.
+//                        t3: { routines(), threadChat(threadId), projection(threadId), projectThreads() },
+//                        reserved(tool): this Bot's calls of `tool` the guard let through in the
+//                        last minute (api.mjs createReservations), this one aside: count them with
+//                        what T3 shows for a cap, since parallel calls all reach check first.
 //                      No writes. A throw, or anything but those two shapes, is a deny. An
-//                      `environmentId` at the top of `input` is denied before check runs.
+//                      `environmentId` anywhere in `input` is denied before check runs.
 //   VERIFY_CASES       readonly VerifyCase[], run by verify:bots-offline (c) against real Claude:
 //                        { id, tool, input, expect: "runs" | "blocked" | "card", level?, ctx?, why }
 //                      `input` may hold "__BOT__" (the Bot folder), "__OWN_PROJECT__" and
@@ -40,6 +50,9 @@
 //                      path needs a case that proves the cross-Bot call is "blocked".
 //   SANDBOX_ALLOW_READ readonly ((paths) => string | null)[]: dirs a sandboxed Bot shell may read
 //                      while the group's tools are open (S4: the delivered secret file's dir).
+//   CAPPED_TOOLS       optional readonly string[]: its tools under a count cap (S2: delegate_task).
+//                      Their checks run one at a time per Bot, and each call not denied is
+//                      reserved, so `ctx.reserved(tool)` sees the ones before it.
 import * as helpers from "./helpers.mjs";
 import * as pages from "./pages.mjs";
 import * as routines from "./routines.mjs";
@@ -72,6 +85,15 @@ export function groupOf(tool, groups = GROUPS) {
 }
 
 const deny = (reason) => ({ decision: "deny", reason });
+const MAX_INPUT_DEPTH = 32;
+
+/** Whether `value` holds an `environmentId` key at any depth (deeper than MAX_INPUT_DEPTH counts as one). */
+function namesEnvironment(value, depth = 0) {
+  if (value === null || typeof value !== "object") return false;
+  if (depth > MAX_INPUT_DEPTH) return true;
+  if (!Array.isArray(value) && Object.hasOwn(value, "environmentId")) return true;
+  return Object.values(value).some((child) => namesEnvironment(child, depth + 1));
+}
 
 /**
  * The verdict for one guarded call: `{ decision: "deny", reason }`, `{ decision: "ask", action }`
@@ -81,7 +103,7 @@ const deny = (reason) => ({ decision: "deny", reason });
 export async function decide(call, ctx, { permissions, groups = GROUPS }) {
   const group = groupOf(call.tool, groups);
   if (group === null) return deny(`${call.tool} is not open to Bots`);
-  if (Object.hasOwn(call.input, "environmentId")) return deny(`${call.tool}: a Bot can't reach another machine`);
+  if (namesEnvironment(call.input)) return deny(`${call.tool}: a Bot can't reach another machine`);
   let verdict;
   try {
     verdict = await group.check(call, ctx);
@@ -90,5 +112,7 @@ export async function decide(call, ctx, { permissions, groups = GROUPS }) {
   }
   if (typeof verdict?.deny === "string" && verdict.deny !== "") return deny(verdict.deny);
   if (!permissions.ACTION_CLASSES.includes(verdict?.action)) return deny(`${call.tool}: OpenBots couldn't check this call`);
-  return { decision: permissions.permissionVerdict(ctx.level, verdict.action) === "run" ? "none" : "ask", action: verdict.action };
+  // A Bot's own routine runs with nobody there, on instructions a Bot wrote: the strictest level answers.
+  const level = ctx.origin === "bot-routine" ? "ask" : ctx.level;
+  return { decision: permissions.permissionVerdict(level, verdict.action) === "run" ? "none" : "ask", action: verdict.action };
 }

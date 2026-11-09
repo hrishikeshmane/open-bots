@@ -10,7 +10,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { ensureBotsSettings, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS } from "../src/control/botsSettings.mjs";
+import { ensureBotsSettings, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_DENIED_TOOLS, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
 import * as Bots from "../src/control/bots.mjs";
 import { ensureCodexBotsConfig } from "../src/control/codexBotsConfig.mjs";
 import { controlPaths } from "../src/control/config.mjs";
@@ -418,7 +418,8 @@ describe("only the launcher reserves, releases and cancels (orchestrator conditi
     const driving = ["t3_thread_send", "t3_thread_send_attachments", "t3_thread_launch", "create_threads", "delegate_task", "t3_thread_interrupt", "t3_queue", "t3_pending_request", "t3_thread_transfer", "t3_thread_configure", "t3_workflow_stop"];
     for (const tool of driving) {
       const name = `mcp__t3-code__${tool}`;
-      assert.ok(T3_DENIED_TOOLS.includes(name), `${tool} is denied`);
+      // delegate_task opens only behind the T3 guard, which refuses it in a handoff's run (t3GuardHelpers.test.mjs).
+      assert.ok(T3_DENIED_TOOLS.includes(name) || (tool === "delegate_task" && T3_GUARDED_TOOLS.includes(name)), `${tool} is denied`);
       assert.ok(!T3_ASK_TOOLS.includes(name) && !T3_ALLOWED_TOOLS.includes(name), `${tool} is neither asked nor allowed`);
     }
     // T3's MCP surface has no tool for a reservation's release or a run's start: test/t3Tools.test.mjs classifies every pinned tool.

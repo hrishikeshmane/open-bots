@@ -19,6 +19,7 @@ export * from "./destination.ts";
 export * from "./punycode.ts";
 export * from "./disclosure.ts";
 export * from "./dock.ts";
+export * from "./helperRows.ts";
 export * from "./drafts.ts";
 export * from "./draftEdit.ts";
 export * from "./wordDiff.ts";

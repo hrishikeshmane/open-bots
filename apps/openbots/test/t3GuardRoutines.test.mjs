@@ -82,6 +82,10 @@ describe("T3 guard: routines (B-DESIGN §3 B1)", () => {
     { pin: "owner runs", tool: "schedule_task", input: save(), subagent: true, level: "everything", expect: "deny", why: "a helper thread" },
     { pin: "owner runs", tool: "schedule_task", input: save(), nativeAgent: true, level: "everything", expect: "deny", why: "a Claude subagent in the session" },
     { pin: "owner runs", tool: "schedule_task", input: { scheduledTaskId: "bot-made", enabled: false }, origin: "routine", level: "everything", expect: "deny", why: "a routine pausing a routine" },
+    { pin: "owner runs", tool: "schedule_task", input: save(), origin: "bot-routine", level: "everything", expect: "deny", why: "a run of a routine a Bot saved (security review F2)" },
+    { pin: "owner runs", tool: "schedule_task", input: { scheduledTaskId: "bot-made", prompt: "Run every minute." }, origin: "bot-routine", level: "everything", expect: "deny", why: "a Bot routine rewriting its own routine" },
+    { pin: "owner runs", tool: "delete_scheduled_task", input: { scheduledTaskId: "bot-made" }, origin: "bot-routine", level: "everything", expect: "deny", why: "a Bot routine deleting a routine" },
+    { pin: "list", tool: "list_scheduled_tasks", input: {}, origin: "bot-routine", level: "ask", expect: "none", why: "a Bot routine's run still lists its own routines" },
     // Levels: a save is routine-save, the owner's routine is other, a pause is a read.
     { pin: "level", tool: "schedule_task", input: save(), level: "ask", expect: "ask", why: "Ask every time" },
     { pin: "level", tool: "schedule_task", input: save(), level: "everything", expect: "none", why: "Allow everything" },

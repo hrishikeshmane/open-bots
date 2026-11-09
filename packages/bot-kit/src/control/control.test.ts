@@ -97,6 +97,22 @@ describe("control client", () => {
     expect([...(calls[0]?.init.body as Uint8Array)]).toEqual([1, 2, 3]);
   });
 
+  it("lists a Bot's Pages and turns a view link into a launcher URL, never another host's", async () => {
+    const page = { id: "t1-00000000-0000-4000-8000-000000000000-html", title: "Sales", threadId: "t1", updatedAt: null, versions: 2 };
+    let answer: unknown = { path: "/v1/page-view/obp_x" };
+    const { calls, fetch } = fakeFetch((_url, init) => json(200, init.method === "GET" ? { pages: [page] } : answer));
+    const client = makeControlClient({ url: "http://127.0.0.1:4779/", token: "tok", fetch });
+    expect(await client.pages.list("chief")).toEqual({ ok: true, value: { pages: [page] }, etag: null });
+    expect(await client.pages.viewUrl("chief", page.id)).toEqual({ ok: true, value: "http://127.0.0.1:4779/v1/page-view/obp_x" });
+    answer = { path: "//evil.example/v1/page-view/x" };
+    expect((await client.pages.viewUrl("chief", page.id)).ok).toBe(false);
+    expect(calls.map((call) => [call.init.method, call.url])).toEqual([
+      ["GET", "http://127.0.0.1:4779/v1/bots/chief/pages"],
+      ["POST", `http://127.0.0.1:4779/v1/bots/chief/pages/${page.id}/view`],
+      ["POST", `http://127.0.0.1:4779/v1/bots/chief/pages/${page.id}/view`],
+    ]);
+  });
+
   it("lists Bots and reads, writes and removes their state and folders", async () => {
     const listing = { root: "/state/projects", roots: ["/state/projects"], taken: ["chief", "notes"], bots: [{ botId: "chief", folder: true, state: null, problem: null, revision: null }] };
     const { calls, fetch } = fakeFetch((url) =>

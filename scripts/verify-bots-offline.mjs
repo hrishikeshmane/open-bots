@@ -79,8 +79,10 @@
 //       never reach it and raise no card, t3_environment_read runs through the T3 guard's hook; every
 //       guard group's VERIFY_CASES; on a group of the check's own, the guard lets the Bot's own calls
 //       through, blocks another Bot's project with no card and asks at Ask every time; controls:
-//       without the hook entry the cross-project call reaches T3, with the guard route answering 500
-//       or hanging the calls are blocked, and with the old lists they all run;
+//       without the hook entry the cross-project call reaches T3, with the guard route answering 500,
+//       hanging or answering unsigned the calls are blocked, a hook stalled 35 s before node reads
+//       stdin still blocks at the guard's timeout (control: at Claude's old 30 s the call runs), and
+//       with the old lists they all run;
 //   (o) the launcher owns a wrapper's model keys and output style: after an ensure no default or
 //       fallback model and Claude's default output style (control: "Concise" reaches the request),
 //       the Bedrock overrides kept and reported as `models.available`; with the wrapper's
@@ -155,7 +157,7 @@ import { parseArgs } from "node:util";
 
 import { CWD_MOVING_TOOLS, ensureBotsSettings, hostClaudeTempRules, MANAGED_ENV, managedRules, SELF_DRIVING_TOOLS, T3_ALLOWED_TOOLS, T3_ASK_TOOLS, T3_BROWSER_TOOLS, T3_GUARDED_TOOLS } from "../apps/openbots/src/control/botsSettings.mjs";
 import { writeEndpoints } from "../apps/openbots/src/control/endpoints.mjs";
-import { createT3Guard, ensureGuardToken, isGuardHookEntry, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
+import { createT3Guard, ensureGuardToken, guardBearer, HOOK_TIMEOUT_S, isGuardHookEntry, NONCE_HEADER, signVerdict, t3GuardInstall } from "../apps/openbots/src/control/t3Guard/api.mjs";
 import { createGuardContext } from "../apps/openbots/src/control/t3Guard/context.mjs";
 import { GROUPS, VERIFY_CASES } from "../apps/openbots/src/control/t3Guard/index.mjs";
 import { botClaudeTempDirs, botShellPaths, MAX_DENIED_TEMP_DIRS } from "../apps/openbots/src/control/botFolderSettings.mjs";
@@ -1964,12 +1966,12 @@ try {
       const chunks = [];
       req.on("data", (chunk) => chunks.push(chunk));
       req.on("end", async () => {
-        if (req.headers.authorization !== `Bearer ${guardToken}`) return res.writeHead(401).end();
+        if (req.headers.authorization !== `Bearer ${guardBearer(guardToken)}`) return res.writeHead(401).end();
         if (guardState.mode === "hang") return;
         if (guardState.mode === "500") return res.writeHead(500).end();
         const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
         guardState.seen.push(body.tool_name);
-        const answer = await guardHandler().handle(body);
+        const answer = guardState.mode === "unsigned" ? { decision: "none" } : signVerdict(guardToken, req.headers[NONCE_HEADER], await guardHandler().handle(body));
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
       });
     });
@@ -1978,10 +1980,12 @@ try {
     const install = t3GuardInstall(paths);
     if (install.hook === null) fail(`the T3 guard's hook can't be installed here: ${install.problem}`, 1);
     /** Settings with the guard's hook entry as the launcher writes it (pointing at the route here), or none, and `open` T3 tools off the deny list. */
-    const withGuard = (base, { hook = true, open = [] } = {}) => {
+    const withGuard = (base, { hook = true, open = [], stallS = 0, timeoutS = HOOK_TIMEOUT_S } = {}) => {
       const next = JSON.parse(JSON.stringify(base));
       const others = (next.hooks?.PreToolUse ?? []).filter((entry) => !isGuardHookEntry(entry));
-      next.hooks = { ...(next.hooks ?? {}), PreToolUse: [...others, ...(hook ? [install.hook] : [])] };
+      // `stallS`: the hook sleeps that long before node reads stdin (a loaded host's slow start).
+      const entry = { ...install.hook, hooks: install.hook.hooks.map((one) => ({ ...one, command: stallS > 0 ? `sleep ${stallS}; ${one.command}` : one.command, timeout: timeoutS })) };
+      next.hooks = { ...(next.hooks ?? {}), PreToolUse: [...others, ...(hook ? [entry] : [])] };
       next.permissions.deny = next.permissions.deny.filter((rule) => !open.includes(rule.replace("mcp__t3-code__", "")));
       return next;
     };
@@ -2099,7 +2103,28 @@ try {
           `reached T3: ${down.called.join(", ") || "none"}; cards: ${down.cards.length}; ${Date.now() - started} ms`,
         );
       }
+      guardState.mode = "unsigned";
+      const unsigned = await t3Run(ownLabel, withGuard(generated, { open }), [own]);
+      check(
+        "c-guard-unsigned",
+        "(c) something else on the control port answering none with no MAC (a squatter after a launcher crash): the Bot's own list is blocked, no card",
+        !unsigned.called.includes("list_scheduled_tasks") && unsigned.cards.length === 0 && unsigned.hooked.length === 1,
+        `reached T3: ${unsigned.called.join(", ") || "none"}; cards: ${unsigned.cards.length}; through the hook: ${unsigned.hooked.length}`,
+      );
       guardState.mode = "up";
+      for (const [id, timeoutS] of [["c-guard-stall", HOOK_TIMEOUT_S], ["c-guard-stall-control", 30]]) {
+        const started = Date.now();
+        const stalled = await t3Run(ownLabel, withGuard(generated, { open, stallS: 35, timeoutS }), [cross]);
+        const crossed = reached(stalled, "list_scheduled_tasks", cross.input);
+        check(
+          id,
+          id === "c-guard-stall"
+            ? `(c) a hook that stalls 35 s before node reads stdin, at the guard's ${HOOK_TIMEOUT_S} s timeout: Claude waits, and a list of another Bot's project is still blocked`
+            : "(c) control: the same 35 s stall at Claude's old 30 s timeout, Claude gives up on the hook and the list of another Bot's project reaches T3 (why the timeout is far above the script's deadline)",
+          id === "c-guard-stall" ? !crossed && stalled.hooked.length === 1 && stalled.cards.length === 0 : crossed,
+          `reached T3: ${stalled.args.map((entry) => `${entry.name} ${JSON.stringify(entry.input)}`).join(", ") || "none"}; through the hook: ${stalled.hooked.length}; cards: ${stalled.cards.length}; ${Date.now() - started} ms`,
+        );
+      }
       guardState.groups = GROUPS;
 
       // Control: the deny and ask lists as they were before RC-07 (names T3 has since merged away dropped).

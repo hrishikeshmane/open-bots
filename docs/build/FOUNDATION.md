@@ -520,7 +520,8 @@ are disabled in dev (Codex would also run thread-title generation).
     and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, the three
     tools whose host paths T3's SERVER reads, below, and since §11e every browser tool), `T3_ASK_TOOLS`
     (none since §11e) and `T3_ALLOWED_TOOLS` (1: `t3_environment_read`, read-only, the probe of
-    `verify:bots-permissions` (c)). `request_secret` was allowed until research 18 (bug 3): its value
+    `verify:bots-permissions` (c)). Since §11m the T3 guard's tools (`T3_GUARDED_TOOLS`: routines,
+    helpers, Pages) leave the deny list only while the guard is ready. `request_secret` was allowed until research 18 (bug 3): its value
     never reaches the model, but the one-use secretRef it returns is taken only by `schedule_task`,
     which is denied, so a Bot could ask for a secret nothing it runs can use; it is denied now. Nothing in bot-web,
     the intro or routines needs another (routines are T3 scheduled tasks bot-web creates through the
@@ -537,7 +538,8 @@ are disabled in dev (Codex would also run thread-title generation).
     rendered page may send what it inlined to a remote host). The read denies and the sandbox bind
     only the Bot's own tools, not T3's server. Cost: Claude Bots render no inline HTML pages (the
     chat still shows them for other drivers); an upstream ask for a T3 option that keeps inlining
-    inside the thread's workspace would let them back on ask. The remaining browser tools take no
+    inside the thread's workspace would let them back on ask. Since §11m both open through the T3
+    guard, which pins every image path to the Bot's own folder. The remaining browser tools take no
     host path (navigation is http(s) only, `packages/shared/src/preview.ts` `normalizePreviewUrl`;
     `preview_snapshot` `save` and `preview_recording_stop` write into T3's `browser-artifacts` under
     names T3 picks);
@@ -1754,6 +1756,83 @@ credential caches or runs another T3 build says so in the launcher's environment
   / `OPEN_BOTS_CLAUDE_NATIVE` resolved as hints (above: stale, the newest sibling version, what the
   wrapper runs, Claude's installer; said on stderr), then PATH (a `claude` that is a launcher script or binary not named
   as Claude's own is skipped) and Claude's own installer location (`~/.local/share/claude/versions`).
+
+#### 11m. The T3 guard: some T3 tools open to Claude Bots, checked per call (2026-11-08, docs/design/t3-tools-for-bots.md)
+- **What it is.** Claude's permission rules match tool names only, and the bots settings are one
+  file for every Bot, so no rule can say "this Bot's project only" or follow a Bot's level. The guard
+  is a `PreToolUse` hook on every `mcp__t3-code__*` call (`hooks` in the bots settings, written by
+  `buildBotsSettings`). It runs `src/control/t3GuardHook.mjs`, which posts the call to the launcher's
+  `POST /v1/t3-guard` (`src/control/t3Guard/api.mjs`). The route finds the Bot from the exact cwd, the
+  thread from Claude's `session_id`, and the run's origin and lineage (`t3Guard/context.mjs`). Then
+  the tool's group (`t3Guard/{routines,helpers,pages,secrets}.mjs`) applies its pins and bot-kit's
+  `PERMISSION_TABLE` gives the level's answer. The route says `deny` (one line the model reads),
+  `ask` (T3's own card goes to the owner) or `none` (T3's own `allowedTools` runs it). No allow rule
+  is ever written. Open now: routines (`schedule_task`, `list_scheduled_tasks`,
+  `delete_scheduled_task`), helpers (`delegate_task`, `task_status`, `task_cancel`,
+  `t3_background_wait`) and Pages (`html_render`, `html_preview`). Codex Bots get none of them:
+  Codex has no hooks, and `codexBotsConfig.mjs` keeps its own list (`t3_environment_read` only).
+  The persona says "if you have the tool" (bot-kit `OPEN_BOTS_RULES`), and the routine proposal block
+  stays the fallback.
+- **Fail-closed properties** (measured on Claude 2.1.302 and 2.1.319, `t3Guard/index.mjs` header):
+  - A hook that exits 1, prints garbage, times out or can't start is non-blocking, and the call runs.
+    So the command ends `|| exit 2`, clears `NODE_OPTIONS` and `NODE_PATH`, and the script exits 2 on
+    every path but a well-formed `ask` or `none`, at its own 3 s deadline. Claude's hook timeout is
+    600 s, so Claude is never the one that gives up on a loaded host.
+  - The route signs its answer. The hook presents a bearer derived from `<control>/t3-guard-token`
+    (0600, read-denied to Bots, scope `t3-guard` only, never a phone's), sends a fresh nonce, refuses
+    redirects, and believes only an answer whose HMAC covers the nonce, the decision and the reason.
+    A process squatting the control port after a crash learns no key, so every call is blocked.
+  - A hook `allow` does not override a settings `ask` rule, and a settings deny wins before any hook.
+    So a guarded tool sits on no rule while the guard is ready, and on the deny list otherwise.
+    "Ready" means the hook entry is written, the probe of exactly that command was answered by the
+    route itself, no managed setting (JSON, drop-ins, the macOS MDM plists,
+    `<claude-bots>/remote-settings.json`) has `disableAllHooks` or `allowManagedHooksOnly`, every Bot
+    and seat folder has a plain `.claude` dir with parseable settings and no `disableAllHooks`, and
+    `claude-bots` has no `launchArgs` or `binaryPath` of its own. Readiness says `t3Guard: ok` or
+    `missing` with the reason.
+  - Anything the context can't establish is a deny: an unknown or two-claimant session, a cwd that is
+    a link, a subfolder, a room seat or a worktree, a group that throws or answers another shape. An
+    `environmentId` at any depth of the input is denied before a group runs.
+  - A run of a routine a Bot saved itself is origin `bot-routine` (and `unknown` for bot-kit's
+    `runOrigin`). Nobody attended it and a Bot wrote its prompt, so no saved rule or level answers its
+    cards, the guard answers its calls at Ask every time, and it can't change routines, start helpers
+    or make Pages.
+  - Capped tools (`delegate_task`) are checked one at a time per Bot, and each call let through holds a
+    place for 60 s, so parallel calls in one message can't all pass a cap of 3.
+- **Residual risks:**
+  - **`sandbox: "optional"` voids it.** Bash may then run outside the sandbox, read the guard token
+    and the credential Claude holds for T3's MCP endpoint, and call T3 past the hook. The guard holds
+    only with the sandbox required.
+  - **Pages image TOCTOU.** The guard checks each absolute image path when the hook runs (a regular
+    file inside the Bot folder, one name, no `..`). T3's server reads it later, unsandboxed. A Bot
+    shell running in parallel can swap the file for a link in between, so T3 may inline an image or SVG
+    from elsewhere on the host into the page (and, for `html_preview`, into the model's screenshot).
+    T3's `isImageBytes` still refuses files that aren't images.
+  - **WebRTC.** The Library serves a Page with no network (`src/control/pages.mjs`: a frame CSP plus a
+    sandboxed page CSP). WebRTC is outside CSP unless the browser knows `webrtc 'block'`, so a page's
+    script may still reach a peer from a browser that doesn't. The chat's inline frame keeps T3's own
+    URL and policy, where page scripts may reach any host.
+  - **Owner-level settings that turn hooks off.** The guard re-checks the sources above at every
+    ensure. A setting added between ensures, or in a place the launcher doesn't read (a Windows
+    registry policy, a new Claude settings source), leaves the guarded tools open until the next
+    ensure finds it, or for good if it never does.
+  - **The checks were measured on the Claude CLI** (`verify:bots-offline` (c)). T3 launches Claude
+    through the Agent SDK. One real-T3 turn (`verify:bots-permissions`) still has to confirm the
+    in-bounds call runs, the cross-project one is blocked, and `ask` raises T3's card.
+- **Why secrets stay closed.** `request_secret` with `delivery: "file"` writes the answer to
+  `<T3 secretsDir>/files/<32 hex>` (`SecretRequests.saveToFile`, pin `a9e709f`). That dir is shared by
+  every thread of every Bot for 24 hours. A sandbox read re-allow is all a Bot's shell could get
+  there. Measured on Claude 2.1.302, macOS: `allowRead <files>` lets `ls` list every Bot's files and
+  `cat` read each one, and `allowRead <files>/*` hides the listing but still reads any file whose
+  name is known. Either way one Bot could read another Bot's keys. `t3Guard/secrets.mjs` keeps
+  `TOOLS` empty, with its pins ready (`delivery: "file"` only, no `value`, the owner's own chat, no
+  helper). Opening it needs a per-Bot delivery dir first. App keys belong in Executor anyway.
+- **Tests:** `test/t3Guard.test.mjs` (decision table, context, the hook script's exits),
+  `test/t3Guard{Routines,Helpers,Pages,Secrets}.test.mjs` (a deny test and an allow test per pin),
+  `test/t3Tools.test.mjs` (every T3 tool in exactly one list). `verify:bots-offline` (c) runs each
+  group's `VERIFY_CASES` against real Claude and a stub `t3-code`, with controls: with no hook entry a
+  cross-project call reaches T3; with the route answering 500, hanging or unsigned, every call is
+  blocked; a hook stalled 35 s before node reads stdin still blocks.
 
 ### 12. Bot details pane (F3): usage, memory, routines, computer
 

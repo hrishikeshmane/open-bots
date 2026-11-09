@@ -409,6 +409,17 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     }
     // Its own shell: without one, no env file is named (a Bot shell then has the hidden home, no worse).
     const shell = shells.get(folder) ?? null;
+    // The dir itself, always: on Linux the sandbox's write deny on it binds only to a path that exists (t3Guard/api.mjs folderHooksProblem).
+    if (dirStat === null) {
+      try {
+        fs.mkdirSync(dir, { mode: 0o755 });
+      } catch (error) {
+        if (error?.code !== "EEXIST") {
+          problems.push(`${dir} not made (${error.message}): the T3 guard stays off`);
+          continue;
+        }
+      }
+    }
     if (existing.value === null && denies.length === 0 && temp.sandboxDirs.length === 0 && seat.sandboxRead.length === 0 && shell === null) continue;
     const next = existing.value === null ? {} : structuredClone(existing.value);
     // A project's disableAllHooks turns the bots settings' T3 guard hook off (measured on 2.1.319): never here.
@@ -435,7 +446,6 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
     const text = `${JSON.stringify(next, null, 2)}\n`;
     if (existing.value !== null && `${JSON.stringify(existing.value, null, 2)}\n` === text) continue;
     try {
-      if (dirStat === null) fs.mkdirSync(dir, { mode: 0o755 });
       const tempFile = path.join(dir, `.${SETTINGS}.openbots-${process.pid}-${Date.now()}`);
       fs.writeFileSync(tempFile, text, { flag: "wx", mode: 0o644 });
       fs.renameSync(tempFile, file);

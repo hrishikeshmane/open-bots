@@ -148,5 +148,7 @@
  "GET /v1/permissions",
  "PUT /v1/permissions",
  "GET /v1/stream",
- "POST /v1/t3-guard"
+ "POST /v1/t3-guard",
+ "GET /v1/bots/:bot/pages",
+ "POST /v1/bots/:bot/pages/:page/view"
 ]

@@ -13,6 +13,7 @@
  *   - runtime and interaction modes are not applied by a send; change them first (setRuntimeMode);
  *   - model changes go through thread metadata (`updateMetadata({ modelSelection })`);
  *   - Stop is `run.interrupt` with `holdQueue: true`, so queued follow-ups wait for resumeQueue;
+ *     with helpers working it is `thread.stop`, which also ends every delegated task;
  *   - "Allow this session" is `acceptForSession`, never for connector tools, MCP elicitations or
  *     unlinked approvals (policy.ts); `acceptAlways` is never sent (Claude treats it as a deny);
  *   - secret values go to `secrets.answerRequest` only, and failures never echo them.
@@ -114,6 +115,33 @@ export function approvalsStopLeavesOpen(chat: Pick<ThreadChatView, "pending" | "
   const run = runId ?? chat.activity.interruptibleRunId ?? chat.activity.activeRunId;
   if (run === null) return [];
   return chat.pending.approvals.filter((approval) => approval.live && approval.runId === run).map((approval) => approval.requestId);
+}
+
+/** Turn item statuses of work still going (T3's own Stop reads the same three). */
+const LIVE_ITEM_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting"]);
+
+/** Whether a chat has a helper still working: a `delegate_task` child (a subagent item with its own chat) not yet done. */
+export function hasLiveHelpers(chat: Pick<ThreadChatView, "items"> | null): boolean {
+  return (chat?.items ?? []).some((item) => item.kind === "subagent" && item.childThreadId !== null && LIVE_ITEM_STATUSES.has(item.status));
+}
+
+/**
+ * What a Stop sends, from the chat when it is on screen, else from the shell row (roster Stop /
+ * Stop all, so stopping never opens a thread subscription): the run to name, and the approvals it
+ * leaves open (`approvalsStopLeavesOpen`). With helpers working (or, from the row, any background
+ * work) no run is named: T3's Stop is then `thread.stop`, which ends every delegated task under
+ * the thread even when the run that started them has finished. A `run.interrupt` of a run that
+ * can no longer be interrupted fails and leaves them running.
+ */
+export function stopPlan(
+  from: { readonly chat: Pick<ThreadChatView, "items" | "pending" | "activity"> | null } | { readonly row: Pick<ThreadSummary, "pendingRuntimeRequest" | "activeRunId" | "backgroundTasks"> | null },
+  runId: string | null | undefined,
+): { readonly runId: string | null; readonly open: ReadonlyArray<string> } {
+  if ("chat" in from) return { runId: hasLiveHelpers(from.chat) ? null : (runId ?? null), open: approvalsStopLeavesOpen(from.chat, runId) };
+  const { row } = from;
+  const request = row?.pendingRuntimeRequest ?? null;
+  const open = request && request.kind !== "user_input" && row?.activeRunId && (!runId || row.activeRunId === runId) ? [request.id] : [];
+  return { runId: (row?.backgroundTasks ?? 0) > 0 ? null : (runId ?? null), open };
 }
 
 /** What "Deny and send" denies before it steers the message in (`redirectPlan`). */
@@ -529,19 +557,12 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
   const interrupt: T3Command<{ readonly environmentId: EnvironmentId; readonly threadId: ThreadId; readonly runId?: string | null }, void> = {
     label: interruptRun.label,
     run: async (registry, input) => {
-      // From the chat when it is on screen (every live approval of the run); otherwise from the
-      // shell row (roster Stop / Stop all), so stopping never opens a thread subscription.
       const key = keyOf(input.environmentId, input.threadId);
-      let open: ReadonlyArray<string>;
-      if (registry.getNodes().has(chatFamily(key))) open = approvalsStopLeavesOpen(chatNow(registry, input.environmentId, input.threadId), input.runId);
-      else {
-        const row = registry.get(summaryFamily(key));
-        const request = row?.pendingRuntimeRequest ?? null;
-        open = request && request.kind !== "user_input" && row?.activeRunId && (!input.runId || row.activeRunId === input.runId) ? [request.id] : [];
-      }
+      const plan = stopPlan(registry.getNodes().has(chatFamily(key)) ? { chat: chatNow(registry, input.environmentId, input.threadId) } : { row: registry.get(summaryFamily(key)) }, input.runId);
       // Stop ends the thread's edit grant (editGrant.ts): later edits ask again.
       editGrants.revoke(key);
-      const result = await interruptRun.run(registry, input);
+      const result = await interruptRun.run(registry, { ...input, runId: plan.runId });
+      const open = plan.open;
       if (!result.ok) return result;
       for (const requestId of open) {
         await respondToApproval.run(registry, { environmentId: input.environmentId, threadId: input.threadId, requestId, decision: "cancel" });
@@ -596,7 +617,8 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
     send,
     /**
      * Stop: interrupts the active run and holds the queue (`holdQueue: true`), then cancels the
-     * approvals the stopped run still has open (see `interrupt` above).
+     * approvals the stopped run still has open (see `interrupt` above). With helpers working it
+     * stops the whole thread, helpers included (`thread.stop`).
      */
     interrupt,
     /** Releases queued messages a Stop held. */

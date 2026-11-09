@@ -246,6 +246,11 @@ export interface AttentionInput {
 export interface ThreadSummary extends AttentionInput {
   readonly id: ThreadId;
   readonly projectId: ProjectId;
+  /**
+   * The parent chat when this thread is a helper (a T3 subagent: threadView `helperParentOf`),
+   * else null. Helpers belong inside their parent's chat, never in a list. Optional for older fixtures.
+   */
+  readonly helperOf?: string | null;
   readonly title: string;
   readonly model: ModelRef;
   readonly providerInstanceId: string;
@@ -978,6 +983,8 @@ export interface ContextWindowView {
 export interface ThreadChatView {
   readonly threadId: ThreadId;
   readonly projectId: ProjectId;
+  /** The parent chat when this chat is a helper (threadView `helperParentOf`), else null. Optional for older fixtures. */
+  readonly helperOf?: string | null;
   readonly title: string;
   readonly model: ModelRef;
   readonly runtimeMode: string;

@@ -544,10 +544,13 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
    * attribute: a broken ledger, a server-made message the ledger doesn't name) gets no saved rule
    * and no level answer (docs/hld/handoffs-rooms.md §2.8, Fable r1 change 6).
    */
+  /** Another chat of the session (a helper's parent: ledgerAttribution), or null while not connected. */
+  const readChat = async (threadId) => (lookups === null ? null : lookups.threadChat(threadId));
+
   async function attendedRun(chat, runId, threadId, bot, requestId) {
     let attended = false;
     try {
-      attended = (await attribution(chat, runId, threadId)).attended === true;
+      attended = (await attribution(chat, runId, threadId, readChat)).attended === true;
     } catch (error) {
       log(`rules: ${bot.botId}: couldn't attribute the run of ${requestId} (${error?.message ?? error}); left to the user`);
       return false;
@@ -742,7 +745,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       const runId = read.approval.runId ?? (chat?.items ?? []).find((item) => item.kind === "approval" && item.requestId === requestId)?.runId ?? null;
       let attended = false;
       try {
-        attended = (await attribution(chat, runId, threadId)).attended === true;
+        attended = (await attribution(chat, runId, threadId, readChat)).attended === true;
       } catch {
         attended = false;
       }

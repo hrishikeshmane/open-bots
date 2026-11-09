@@ -1,8 +1,10 @@
 /**
  * Routines: a Bot's T3 scheduled tasks. Live list (`scheduledTasks.subscribe`),
- * create/update, enable/disable, delete and run now. Routines are created by
- * bot-web over RPC, never by the agent (its schedule_task tools are denied),
- * and always run Supervised in the Bot's home thread.
+ * create/update, enable/disable, delete and run now. The owner creates routines
+ * here, from bot-web over RPC. A Claude Bot can also save its own with T3's
+ * schedule_task when the launcher's T3 guard is ready (t3Guard/routines.mjs);
+ * T3 marks those `createdBy: "agent"`, and they list here like the owner's.
+ * Every routine runs Supervised in one of the Bot's chats.
  */
 import type { EnvironmentId } from "@t3tools/contracts";
 import { ScheduledTaskId } from "@t3tools/contracts";

@@ -144,7 +144,7 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
     let origin = "unknown";
     if (channel === null) {
       try {
-        origin = (await attribution(chat, runId, threadId)).origin;
+        origin = (await attribution(chat, runId, threadId, open.threadChat)).origin;
       } catch {
         origin = "unknown";
       }

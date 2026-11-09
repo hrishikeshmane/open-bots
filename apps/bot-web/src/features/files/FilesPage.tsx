@@ -1,5 +1,6 @@
 /**
- * `/bots/:slug/files`, the Library: every file the Bot made for you (its out/ folder, three folders
+ * `/bots/:slug/files`, the Library: the Pages the Bot rendered for you (PagesSection: the latest per
+ * title, opened with no network), every file the Bot made for you (its out/ folder, three folders
  * deep) and every file you sent it (its inbox/), by day, newest first (the chat's day captions on
  * this browser's clock), each with a preview and a download; a made file links to the reply that
  * made it ("Open in chat"); one search filters both by name; uploads can be removed here. Files
@@ -19,6 +20,7 @@ import { useBotFiles, type FilesList } from "../../lib/files";
 import { useMinuteNow } from "../details/ui";
 import { useDetailsBot, type DetailsBot } from "../details/useDetailsBot";
 import { FileRows, type FileMessageLink } from "./FileRows";
+import { filterPagesByTitle, PagesSection, useBotPages } from "./PagesSection";
 import { useFileMessages } from "./useFileMessages";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
@@ -138,6 +140,7 @@ export function FilesPage() {
   // What you sent (inbox/) is the computer's to list and open (files.mjs FILE_ROUTE_SCOPES): a phone sees out/.
   const phone = useIsPhoneCredential();
   const inbox = useBotFiles(slug, "inbox", { enabled: bot !== null && !phone });
+  const pages = useBotPages(slug, { enabled: bot !== null });
   const [query, setQuery] = useState("");
   const searching = query.trim() !== "";
   const listed = (list: FilesList) => (list.status === "ready" ? list.files : []);
@@ -145,9 +148,10 @@ export function FilesPage() {
   // Side chats are read for links only once there is a made file to link.
   const messages = useFileMessages(bot, { enabled: outFiles.length > 0 });
   const inboxFiles = phone ? [] : listed(inbox.list);
+  const pageEntries = pages.list.status === "ready" ? pages.list.pages : [];
   // Quiet at rest: no search box until there is a file to search.
-  const anyFiles = outFiles.length > 0 || inboxFiles.length > 0;
-  const noMatch = searching && filterFilesByName(outFiles, query).length === 0 && filterFilesByName(inboxFiles, query).length === 0;
+  const anyFiles = outFiles.length > 0 || inboxFiles.length > 0 || pageEntries.length > 0;
+  const noMatch = searching && filterFilesByName(outFiles, query).length === 0 && filterFilesByName(inboxFiles, query).length === 0 && filterPagesByTitle(pageEntries, query).length === 0;
   return (
     <>
       <Header
@@ -155,6 +159,7 @@ export function FilesPage() {
         onRefresh={() => {
           out.refresh();
           inbox.refresh();
+          pages.refresh();
         }}
         slug={slug}
       />
@@ -170,6 +175,7 @@ export function FilesPage() {
                 No files match “{query.trim()}”.
               </p>
             ) : null}
+            <PagesSection botName={bot.name} list={pages.list} query={query} slug={slug} />
             <Area area="out" empty={`Nothing yet. When ${bot.name} makes a file for you, it lands in out/ and shows here.`} hint="out/" list={out.list} messages={messages} query={query} slug={slug} title={`From ${bot.name}`} />
             {phone ? (
               searching ? null : (

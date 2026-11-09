@@ -5,7 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
-import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
+import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, helperInDock, TIDY_UP_COMMAND, knownDestinationCheck, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import { grantAccount } from "@open-bots/bot-kit/connectors";
 import { RECOMMENDED_BOT_MODEL, modelUnavailableHere, modelsRanInChat, restrictBotsModels, switchTargetModel } from "@open-bots/bot-kit/prefs";
@@ -41,6 +41,7 @@ import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
 import { useMessageLink } from "./MessageLink";
 import { DecisionDock } from "./DecisionDock";
+import { HelperDock, HelpersChip, useHelpers } from "./Helpers";
 import { Feed, type DraftDestinationContext, type FeedActions, type FeedHandle } from "./Feed";
 import { handoffCardView, useHandoffBots, useHandoffContext } from "./handoffChat";
 import { useBotHandoffs } from "../../lib/handoffs";
@@ -625,6 +626,8 @@ export function ChatView(props: {
     [handoffs],
   );
   const decisions = useMemo(() => splitDecisions(rows, handoffWaits), [rows, handoffWaits]);
+  const helpers = useHelpers(environmentId, chat, summary?.latestRunId ?? null);
+  const helperDocked = helperInDock(decisions.dock.length, helpers.rows);
   const firstRunRows = firstRun.rows;
   const primaryRows = primaryOffer.rows;
   const starterRows = starterOffer.rows;
@@ -739,6 +742,7 @@ export function ChatView(props: {
       );
     if (queue && (queue.held || queue.messages.length > 0))
       add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />);
+    if (helpers.chip !== null) add("helpers", <HelpersChip botName={bot.name} environmentId={environmentId} rows={helpers.rows} text={helpers.chip} threadId={threadId} />);
     if (introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null))
       add("intro", <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />);
     if (cardLink !== null) add("card-link", <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} />);
@@ -782,7 +786,7 @@ export function ChatView(props: {
         </p>,
       );
     return <StatusSlot entries={entries} />;
-  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting]);
+  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting, helpers, threadId]);
 
   // "Asks first" (simplify-v04 change 3): a Bot's chat says it at the panel's foot and in Bot
   // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
@@ -909,7 +913,12 @@ export function ChatView(props: {
             beforeSend={ring}
             dock={
               chat === null ? null : (
-                <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : phone && handoffNote !== null && !archived ? handoffNote : null} noteTestId={sentWhileWaiting || !phone || handoffNote === null ? undefined : "handoff-chat-note"} phone={phone} rows={decisions.dock} threadId={threadId} />
+                <>
+                  <DecisionDock actions={feedActions} bot={bot} controller={controller} drafts={drafts} environmentId={environmentId} note={sentWhileWaiting ? "Sent. It reads this after you answer." : phone && handoffNote !== null && !archived ? handoffNote : null} noteTestId={sentWhileWaiting || !phone || handoffNote === null ? undefined : "handoff-chat-note"} phone={phone} rows={decisions.dock} threadId={threadId} />
+                  {helperDocked === null ? null : (
+                    <HelperDock actions={feedActions} bot={bot} drafts={drafts} environmentId={environmentId} helper={helperDocked} key={helperDocked.threadId} options={{ connectorCatalog, ...(ruleOfferInstances ? { ruleOfferInstances } : {}), isBot: props.isBot, runBlocker, codexRunBlocker, botSlug: slugOfBot, serverStartedAt, handoffs: handoffOption }} phone={phone} />
+                  )}
+                </>
               )
             }
             botName={bot.name}

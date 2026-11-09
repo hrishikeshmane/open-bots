@@ -170,16 +170,18 @@ Rows marked **(UX)** belong to the *Chat Motion and Sidebar Spacing* thread, not
 
 ### B. Open what T3 already gives Bots (cheapest big wins)
 
-All five tools are denied today in `botsSettings.mjs`. Each opens behind a permission level and is
-checked with `verify:bots-offline`.
+Status (2026-11-08): B1, B2 and B3 are built for Claude Bots behind the launcher's T3 guard
+(`docs/design/t3-tools-for-bots.md` §6, FOUNDATION §11m). Each opens behind a permission level, only
+while the guard is ready, and is checked with `verify:bots-offline`. Codex Bots get none of them. B4
+is blocked and B5 waits on the owner.
 
 | # | Build | Grok | Reuse | Effort |
 |---|---|---|---|---|
-| B1 | **Bots schedule their own routines** with T3's `schedule_task`. The routine still shows in Routines with pause and delete, and the 48-run cap still counts it. "Saving its own routines isn't risky" (0.75.8) | 0.51, 0.75.8 | T3 `scheduledTasks/*` | S |
-| B2 | **Helpers.** A Bot fans work out to subagents in its own project with `delegate_task`. Stop cascades to them | 0.56, 0.57 (Projects) | T3 orchestrator toolkit with depth caps | S-M |
-| B3 | **Pages-lite.** The Bot renders an HTML report or dashboard with `html_render`. It lands in the Library as a Page, refreshed by a routine | 0.75.2 | T3 `htmlRender/*` (bot-web already copies the display) | S-M |
-| B4 | **Secret cards.** Bots ask for an API key with `request_secret`, a one-use card whose value never reaches the model. The 1Password provider supplies references | 0.54, 0.64 | T3 `secrets/*`, `secret-provider-onepassword` | S |
-| B5 | **A coding hand-off.** "Fix this bug in repo X" becomes a T3 coding thread on your host, with worktree, PR link and PR watch. The result comes back to the Bot's chat as a card | Cloud Agents, 0.31, 0.56, 0.77 | T3 `delegate_task` worktree isolation, `pullRequest/*`, `PullRequestWatchReactor` | M |
+| B1 | **Built (guarded).** **Bots schedule their own routines** with T3's `schedule_task`. The routine still shows in Routines with pause and delete, and the 48-run cap still counts it. "Saving its own routines isn't risky" (0.75.8) | 0.51, 0.75.8 | T3 `scheduledTasks/*` | S |
+| B2 | **Built (guarded).** **Helpers.** A Bot fans work out to subagents in its own project with `delegate_task`. Stop cascades to them | 0.56, 0.57 (Projects) | T3 orchestrator toolkit. T3 has no depth or fan-out cap (design `docs/design/t3-tools-for-bots.md`), so the launcher enforces one level and 3 live helpers | S-M |
+| B3 | **Built (guarded).** **Pages-lite.** The Bot renders an HTML report or dashboard with `html_render`. It lands in the Library as a Page, refreshed by a routine | 0.75.2 | T3 `htmlRender/*` (bot-web already copies the display) | S-M |
+| B4 | **Blocked.** T3 delivers every secret file into one dir shared by all Bots, so a sandbox re-allow would let one Bot read another's keys (design §1.4). Needs a per-Bot delivery dir. **Secret cards.** Bots ask for an API key with `request_secret`, a one-use card whose value never reaches the model. The 1Password provider supplies references | 0.54, 0.64 | T3 `secrets/*`, `secret-provider-onepassword` | S |
+| B5 | **Waits on the owner's credential decision** (design §3 B5). **A coding hand-off.** "Fix this bug in repo X" becomes a T3 coding thread on your host, with worktree, PR link and PR watch. The result comes back to the Bot's chat as a card | Cloud Agents, 0.31, 0.56, 0.77 | T3 `delegate_task` worktree isolation, `pullRequest/*`, `PullRequestWatchReactor` | M |
 | B6 | **Any T3 provider as a Bot engine** (Grok CLI, Cursor, OpenCode…), each behind a readiness check. Grok can't do this | n/a | T3 `builtInDrivers.ts` (refused today by `botProviderRefusal`) | M |
 | B7 | **Plan mode** for long jobs: a "plan first" card before the Bot starts | n/a | T3 `interactionMode: "plan"` | S |
 
@@ -214,6 +216,13 @@ checked with `verify:bots-offline`.
 | E1 | **A browser on the Mac.** Linux has the bwrap browser (research 24). The Mac needs either a Seatbelt-boxed Chromium with the same proxy denylist, or T3's server browser in an incognito profile behind that proxy. Decide with a spike. T3's tabs can reach loopback, and that's still the risk | 0.20-0.78 | T3 `preview/ServerBrowser*` (option b) or ours (option a) | L |
 | E2 | **Chat forms that fill the page** (sign-in, address, ZIP→city) instead of handing you the screen | 0.44, 0.64, 0.77 | Ours, on E1 | M |
 | E3 | **Signed-in browsing with your own cookies**, desktop only, per site, opt-in | n/a (Grok can't) | T3 desktop `browserImport` (10 browsers) | M |
+| E4 | **Computer use on the owner's Mac.** One Cua Driver service per Bot in `bounded` mode: only the apps the owner approved, a hard expiry, no coordinate input or clipboard. A fixed list can never be added (terminals, IDEs, T3, OpenBots, Executor, browsers, Finder, System Settings, Keychain, password managers). Spike first (S, about 3 days): prove a sandboxed Bot shell can't reach the service socket | 0.79.3 flags (§8) | Cua Driver (MIT), research 31 | S spike + M |
+
+**Driver review (research 31, `docs/research/31-computer-use-drivers.md`):**
+- **Cua Driver:** spike, then likely use it for E4 only, pinned to one version.
+- **vercel-labs/agent-desktop:** skip for now. It has no app allowlist or policy layer, and its macOS Accessibility grant lands on whatever app launched it.
+- **E1/E2:** neither tool fits, because neither confines the network (both can reach loopback, the LAN and cloud metadata). Keep the plan for a boxed Chromium behind our proxy denylist.
+- **Mac apps as tools:** scripted MCP servers added through Executor come first. Cua is the fallback for apps that can't be scripted.
 
 ### F. Voice
 

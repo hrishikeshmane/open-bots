@@ -37,6 +37,7 @@ import { serverCopy, serverNote, serverSentence } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { shareStructure } from "./structural.ts";
+import { helperParentOf } from "./threadView.ts";
 import { isoOrNull } from "./time.ts";
 import { UNREPORTED_STATUS } from "./types.ts";
 import type {
@@ -597,6 +598,7 @@ export function createChatViewMapper() {
     const view: ThreadChatView = {
       threadId: projection.thread.id,
       projectId: projection.thread.projectId,
+      helperOf: helperParentOf(projection.thread),
       title: projection.thread.title,
       model: { instanceId: projection.thread.modelSelection.instanceId, model: projection.thread.modelSelection.model },
       runtimeMode: projection.thread.runtimeMode,

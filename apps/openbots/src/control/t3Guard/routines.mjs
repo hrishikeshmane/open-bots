@@ -124,6 +124,7 @@ export const VERIFY_CASES = Object.freeze([
   { id: "create-unbound", tool: "schedule_task", input: save({ bindToCurrentThread: false }), expect: "blocked", why: "a new thread (a worktree) per run" },
   { id: "create-logout", tool: "schedule_task", input: save({ prompt: "/logout" }), level: "everything", expect: "blocked", why: "a /logout prompt" },
   { id: "create-from-routine", tool: "schedule_task", input: save(), ctx: { origin: "routine" }, expect: "blocked", why: "from a routine's run" },
+  { id: "create-from-bot-routine", tool: "schedule_task", input: save(), ctx: { origin: "bot-routine" }, level: "everything", expect: "blocked", why: "from a run of a routine a Bot saved" },
   { id: "create-from-helper", tool: "schedule_task", input: save(), ctx: { subagent: true }, expect: "blocked", why: "from a helper" },
   { id: "update-owner-made", tool: "schedule_task", input: { scheduledTaskId: "routine-owner-made", prompt: "Something else." }, expect: "card", why: "changes the owner's routine" },
   { id: "pause-owner-made", tool: "schedule_task", input: { scheduledTaskId: "routine-owner-made", enabled: false }, expect: "runs", why: "pauses the owner's routine" },

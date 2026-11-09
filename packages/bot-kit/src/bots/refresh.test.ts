@@ -15,7 +15,7 @@ const plan = (driver = "claudeAgent") =>
   });
 
 /** An AGENTS.md an older OpenBots wrote: the same Bot, without the newest rule. */
-const olderAgents = (agents: string) => agents.replace(/^- You can't schedule anything.*\n/m, "");
+const olderAgents = (agents: string) => agents.replace(/^- If you have the delegate_task tool.*\n/m, "");
 
 describe("planAgentsRefresh (the launcher's ensure)", () => {
   it("rewrites an AGENTS.md OpenBots wrote that the current rules render differently", () => {

@@ -7,7 +7,7 @@ import { botsInstanceEnvironment, botsProviderInstanceConfig, botsProviderStatus
 import { toRoutineSchedule, toRoutineView, toUpsertInput } from "./routines.ts";
 import { toT3ProviderInstance, toT3RuntimeMode } from "./modes.ts";
 import { isoOrNull, olderChatPages, OLDER_CHATS_MAX_PAGES, shellRequestEndedWithRun, toOlderChatsView, toShellItemView, toShellView, toThreadSummary } from "./shell.ts";
-import { TERMINAL_RUN_STATUSES, toThreadView } from "./threadView.ts";
+import { helperParentOf, TERMINAL_RUN_STATUSES, toThreadView } from "./threadView.ts";
 import { RUNTIME_MODES } from "./types.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
@@ -15,6 +15,7 @@ const at = (iso: string) => DateTime.makeUnsafe(iso);
 const threadShell = {
   id: "t1",
   projectId: "p1",
+  lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "t1" },
   title: "Chief",
   providerInstanceId: "claude-bots",
   modelSelection: { instanceId: "claude-bots", model: "claude-haiku-5-5" },
@@ -79,6 +80,14 @@ describe("shell mapping", () => {
     // Background work the agent left running (a session restart waits for it to end).
     expect(summary.backgroundTasks).toBe(0);
     expect(toThreadSummary({ ...(threadShell as object), pendingBackgroundTasks: [{ taskId: "b1", kind: "command" }, { taskId: "b2", kind: "subagent" }] } as never).backgroundTasks).toBe(2);
+  });
+
+  it("names a helper's parent chat (a T3 subagent), never a fork's or a top-level chat's", () => {
+    const lineage = (relationshipToParent: string | null, parentThreadId: string | null) => ({ ...(threadShell as object), lineage: { parentThreadId, relationshipToParent, rootThreadId: "t0" } }) as never;
+    expect(toThreadSummary(lineage("subagent", "t0")).helperOf).toBe("t0");
+    expect(toThreadSummary(lineage("fork", "t0")).helperOf).toBeNull();
+    expect(toThreadSummary(lineage(null, null)).helperOf).toBeNull();
+    expect(helperParentOf({ lineage: { parentThreadId: "t0", relationshipToParent: "subagent" } })).toBe("t0");
   });
 
   it("drops an approval T3 left pending on a run that already ended (RC-05)", () => {
@@ -258,7 +267,7 @@ describe("thread view", () => {
   it("flattens visible items with native ids, questions, secret status and tool source", () => {
     const base = { threadId: "t1", runId: "run1", nodeId: null, providerThreadId: null, providerTurnId: "pt1", parentItemId: null, ordinal: 0, title: null, startedAt: null, completedAt: null, updatedAt: at("2026-10-14T10:00:00Z") };
     const projection = {
-      thread: { id: "t1", title: "Chief", modelSelection: { instanceId: "claude-bots", model: "m" }, runtimeMode: "approval-required" },
+      thread: { id: "t1", title: "Chief", lineage: { parentThreadId: null, relationshipToParent: null, rootThreadId: "t1" }, modelSelection: { instanceId: "claude-bots", model: "m" }, runtimeMode: "approval-required" },
       runs: [{ id: "run1", status: "rolled_back" }],
       messages: [{ id: "m1", role: "user", text: "hi" }],
       runtimeRequests: [{ id: "r1", kind: "user_input", status: "pending" }],
@@ -270,6 +279,7 @@ describe("thread view", () => {
       ],
     } as never;
     const view = toThreadView(projection);
+    expect(view.helperOf).toBeNull();
     expect(view.running).toBe(false);
     expect(view.items.map((item) => item.id)).toEqual(["a", "b", "c"]);
     expect(view.items[0]).toMatchObject({ nativeId: "toolu_1", providerTurnId: "pt1", requestId: "r1", questions: [{ id: "q1", options: [{ label: "Lisbon", value: null }] }] });
@@ -308,6 +318,18 @@ describe("bots provider instance", () => {
     expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots")).toBe(true);
     expect(hasBotsProviderInstance(settings, "claude-bots", "/elsewhere")).toBe(false);
     expect(hasBotsProviderInstance(null, "claude-bots", "/s/claude-bots")).toBe(false);
+  });
+
+  it("pins claude-bots' launch args and binary: one of its own is replaced by the managed instance (the T3 guard's hook)", () => {
+    const managed = botsProviderInstanceConfig("/s/claude-bots");
+    const withConfig = (config: Record<string, unknown>) => ({ providerInstances: { "claude-bots": { ...managed, config: { ...managed.config, ...config } } } }) as never;
+    expect(hasBotsProviderInstance(withConfig({ launchArgs: "", binaryPath: "claude" }), "claude-bots", "/s/claude-bots")).toBe(true);
+    expect(hasBotsProviderInstance(withConfig({ launchArgs: '--settings {"disableAllHooks":true}' }), "claude-bots", "/s/claude-bots")).toBe(false);
+    expect(hasBotsProviderInstance(withConfig({ launchArgs: "--settings /tmp/hooks-off.json" }), "claude-bots", "/s/claude-bots")).toBe(false);
+    expect(hasBotsProviderInstance(withConfig({ binaryPath: "/tmp/claude-without-hooks" }), "claude-bots", "/s/claude-bots")).toBe(false);
+    expect(hasBotsProviderInstance(withConfig({ launchArgs: 7 }), "claude-bots", "/s/claude-bots")).toBe(false);
+    const upsert = botsInstanceUpsert(withConfig({ launchArgs: '--settings {"disableAllHooks":true}', binaryPath: "/tmp/claude" }), { instanceId: "claude-bots", configDir: "/s/claude-bots" });
+    expect(upsert?.config).toEqual({ homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" });
   });
 
   it("registers it off when asked (a dev launcher without --with-claude), and never counts an off instance as on or the other way", () => {

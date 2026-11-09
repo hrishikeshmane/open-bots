@@ -111,8 +111,10 @@ function instanceEnvironment(settings: ServerSettings | null, instanceId: string
 
 /**
  * True when the server's settings already hold this exact instance: its config dir, the
- * launcher's managed environment (`environment`: the Bots' built PATH) and on or off as asked
- * (`enabled`; off: a dev launcher without `--with-claude`).
+ * launcher's managed environment (`environment`: the Bots' built PATH), on or off as asked
+ * (`enabled`; off: a dev launcher without `--with-claude`), and no launch args or binary of its
+ * own: a `--settings {"disableAllHooks":true}` launch arg would turn the T3 guard's hook off for
+ * every Bot, and another binary bypasses the built PATH (as codex-bots: codexBotsInstanceProblem).
  */
 export function hasBotsProviderInstance(
   settings: ServerSettings | null,
@@ -123,11 +125,14 @@ export function hasBotsProviderInstance(
 ): boolean {
   const existing = settings?.providerInstances[ProviderInstanceId.make(instanceId)];
   if (!existing) return false;
-  const homePath = (existing.config as { homePath?: unknown } | undefined)?.homePath;
+  const { homePath, launchArgs, binaryPath } = (existing.config ?? {}) as { homePath?: unknown; launchArgs?: unknown; binaryPath?: unknown };
+  const unset = (value: unknown, ...defaults: ReadonlyArray<string>) => value === undefined || (typeof value === "string" && ["", ...defaults].includes(value.trim()));
   return (
     existing.driver === "claudeAgent" &&
     (existing.enabled !== false) === enabled &&
     homePath === configDir &&
+    unset(launchArgs) &&
+    unset(binaryPath, "claude") &&
     botsEnvironmentMatches(instanceEnvironment(settings, instanceId), environment)
   );
 }

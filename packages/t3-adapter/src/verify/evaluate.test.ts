@@ -27,6 +27,7 @@ const item = (overrides: Partial<ThreadItemView>): ThreadItemView => ({
 
 const view = (overrides: Partial<ThreadView>): ThreadView => ({
   threadId: "t",
+  helperOf: null,
   title: "verify",
   model: { instanceId: "claude-bots", model: "claude-haiku-5-5" },
   runtimeMode: "approval-required",

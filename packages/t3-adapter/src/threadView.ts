@@ -55,6 +55,8 @@ export interface ThreadItemView {
 
 export interface ThreadView {
   readonly threadId: string;
+  /** The parent chat when this thread is a helper (`helperParentOf`), else null. */
+  readonly helperOf: string | null;
   readonly title: string;
   readonly model: ModelRef;
   readonly runtimeMode: string;
@@ -66,6 +68,15 @@ export interface ThreadView {
   readonly messages: ReadonlyArray<{ readonly id: string; readonly role: string; readonly text: string }>;
   readonly requests: ReadonlyArray<{ readonly id: string; readonly kind: string; readonly status: string; readonly decision: string | null }>;
   readonly items: ReadonlyArray<ThreadItemView>;
+}
+
+/**
+ * The parent chat's id when a thread is a T3 subagent: a `delegate_task` helper, or a provider's
+ * own subagent. T3 keeps these inside their parent's view, never in thread lists (contracts
+ * `isListedThreadLineage`). Null for a top-level chat, a fork or a side chat.
+ */
+export function helperParentOf(thread: { readonly lineage: { readonly parentThreadId: string | null; readonly relationshipToParent: string | null } }): string | null {
+  return thread.lineage.relationshipToParent === "subagent" ? thread.lineage.parentThreadId : null;
 }
 
 const text = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -125,6 +136,7 @@ export function toThreadView(projection: OrchestrationV2ThreadProjection): Threa
   const runStatus = projection.runs.at(-1)?.status ?? null;
   return {
     threadId: projection.thread.id,
+    helperOf: helperParentOf(projection.thread),
     title: projection.thread.title,
     model: { instanceId: projection.thread.modelSelection.instanceId, model: projection.thread.modelSelection.model },
     runtimeMode: projection.thread.runtimeMode,

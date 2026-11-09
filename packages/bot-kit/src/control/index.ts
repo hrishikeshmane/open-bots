@@ -28,6 +28,18 @@ import type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestRe
 
 export type { NotificationsInfo, NotificationsSaved, PushConfigInput, PushTestResult, WebPushSubscribeInput, WebPushSubscriptionView } from "../notify/config.ts";
 
+/** One of a Bot's Pages (GET /v1/bots/:bot/pages, launcher control/pages.mjs): the latest html_render page with this title. */
+export interface PageEntry {
+  /** T3's attachment id of the page. */
+  readonly id: string;
+  readonly title: string;
+  /** The chat that rendered it. */
+  readonly threadId: string;
+  readonly updatedAt: string | null;
+  /** How many pages with this title the Bot's newest chats hold. */
+  readonly versions: number;
+}
+
 /** What POST /v1/bots/:bot/fresh-start answers. */
 export interface FreshStartResult {
   readonly homeThreadId: string;
@@ -1741,6 +1753,15 @@ export function makeControlClient(options: ControlClientOptions) {
       ),
     /** GET /v1/bots/:botId/files/<path>: the bytes and the type the launcher sniffed (`mime`). */
     downloadFile: (botId: string, path: string) => call<Uint8Array>("GET", `/v1/bots/${segment(botId)}/files/${path.split("/").map(segment).join("/")}`),
+    /** A Bot's Pages: the latest per title, and a short-lived link that shows one with no network. */
+    pages: {
+      list: (botId: string) => call<{ readonly pages: ReadonlyArray<PageEntry> }>("GET", `/v1/bots/${segment(botId)}/pages`),
+      viewUrl: async (botId: string, pageId: string): Promise<ControlResult<string>> => {
+        const result = await call<{ readonly path?: unknown }>("POST", `/v1/bots/${segment(botId)}/pages/${segment(pageId)}/view`, { json: {} });
+        if (!result.ok) return result;
+        return typeof result.value.path === "string" && result.value.path.startsWith("/v1/page-view/") ? { ok: true, value: `${base}${result.value.path}` } : { ok: false, status: 502, error: "The launcher's page link didn't read." };
+      },
+    },
     /** DELETE /v1/bots/:botId/files/inbox/:name. */
     removeUpload: (botId: string, name: string) => call<{ readonly removed: string }>("DELETE", `/v1/bots/${segment(botId)}/files/inbox/${segment(name)}`),
     /** Drops a deleted Bot's caps and counts (the delete flow), so a new Bot on its slug starts on the defaults. */

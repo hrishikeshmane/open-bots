@@ -138,12 +138,13 @@ export function botChats(input: {
   const made = new Set(input.madeThreadIds ?? []);
   const runRoutines = input.runRoutines ?? new Map<string, string | null>();
   const handoffs = input.handoffThreads ?? new Map<string, string>();
-  const mine = input.threads.filter((thread) => thread.projectId === input.projectId);
+  // A helper (a delegate_task child) lives inside its parent's chat, never in a list (design B2).
+  const mine = input.threads.filter((thread) => thread.projectId === input.projectId && !thread.helperOf);
   const homeThread = mine.find((thread) => thread.id === input.homeThreadId) ?? null;
   const newest = newestChatFirst;
   const chats = mine.filter((thread) => thread.id !== input.homeThreadId).map((thread) => withEarlier(chatOf(thread, false, false, routines, made, runRoutines, handoffs), earlier)).toSorted(newest);
   const archived = (input.archivedThreads ?? [])
-    .filter((thread) => thread.projectId === input.projectId && thread.id !== input.homeThreadId)
+    .filter((thread) => thread.projectId === input.projectId && thread.id !== input.homeThreadId && !thread.helperOf)
     .map((thread) => withEarlier(chatOf(thread, false, true, routines, made, runRoutines, handoffs), earlier))
     .toSorted(newest);
   return { home: homeThread === null ? null : chatOf(homeThread, true, false, routines, made, runRoutines, handoffs), chats, archived };

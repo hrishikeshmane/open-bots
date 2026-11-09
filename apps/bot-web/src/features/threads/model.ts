@@ -13,6 +13,7 @@ export function groupThreadsByProject(shell: Pick<ShellView, "projects" | "threa
   if (shell === null) return [];
   const byProject = new Map<string, Array<ShellView["threads"][number]>>();
   for (const thread of shell.threads) {
+    if (thread.helperOf) continue;
     byProject.set(thread.projectId, [...(byProject.get(thread.projectId) ?? []), thread]);
   }
   return shell.projects

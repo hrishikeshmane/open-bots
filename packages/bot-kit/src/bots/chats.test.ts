@@ -55,6 +55,13 @@ describe("botChats (docs/hld/side-chats.md)", () => {
     expect(listed.archived.map((chat) => [chat.threadId, chat.archived])).toEqual([["t-old", true]]);
   });
 
+  it("lists no helper: a delegate_task child lives inside its parent's chat (design B2)", () => {
+    const helper = thread("t-helper", { helperOf: "t-trip", createdAt: "2026-10-05T10:00:00.000Z" });
+    const listed = botChats({ projectId: "p-bot", homeThreadId: "t-home", threads: [home, trip, helper], archivedThreads: [thread("t-helper-old", { helperOf: "t-home", archivedAt: "2026-10-04T00:00:00.000Z" })] });
+    expect(listed.chats.map((chat) => chat.threadId)).toEqual(["t-trip"]);
+    expect(listed.archived).toEqual([]);
+  });
+
   it("chats active in the same minute (the list shows minutes) go by creation, newest first, then id (QA alpha.12 design note)", () => {
     // Made one after another in one minute, each with a reply a few seconds apart in another order.
     const made = [3, 1, 4, 2].map((n, index) => thread(`t-note-${n}`, { createdAt: `2026-10-29T05:39:0${n}.000Z`, latestUserMessageAt: `2026-10-29T05:39:${String(20 + index * 7).padStart(2, "0")}.000Z` }));

@@ -24,6 +24,20 @@ export const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9
 const MAX_CACHED_SESSIONS = 500;
 
 const unique = (values) => [...new Set(values)];
+
+/**
+ * Whether the run was sent by a routine nobody but a Bot made: its scheduled task is
+ * `createdBy: "agent"`, or no longer listed (security review F2). Such a run is no owner's.
+ */
+async function botRoutineRun(view, threadId, runId) {
+  const chat = await view.lookups.threadChat(threadId);
+  const run = (chat?.runs ?? []).find((candidate) => candidate.id === runId);
+  const message = (chat?.items ?? []).find((item) => item.kind === "user" && item.messageId === run?.userMessageId);
+  const taskId = run?.scheduledTaskId || message?.scheduledTaskId;
+  if (typeof taskId !== "string" || taskId === "") return false;
+  const task = (await view.lookups.routines()).find((candidate) => candidate.id === taskId);
+  return task?.createdBy !== "user";
+}
 const within = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
 
 /**
@@ -108,8 +122,9 @@ export function createGuardContext({ paths, shell, attribution = ledgerAttributi
     if (channelChats().some((entry) => entry.threadId === threadId)) origin = "channel";
     else {
       const chat = await view.lookups.threadChat(threadId);
-      origin = (await attribution(chat, runId, threadId)).origin;
+      origin = (await attribution(chat, runId, threadId, (id) => view.lookups.threadChat(id))).origin;
     }
+    if (origin !== "handoff" && (await botRoutineRun(view, threadId, runId))) origin = "bot-routine";
     const level = await levelOf(bot.botId);
     const projectThreads = () => [...view.threads.values()].filter((summary) => summary.projectId === projectId);
     return {

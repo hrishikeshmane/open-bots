@@ -333,16 +333,20 @@ export function readHandoffSettings(paths, { normalize }) {
 /**
  * Who started a run, by the ledger (bot-kit handoffs `runOrigin`): `{ origin, attended }`. `attended`
  * (owner or routine) is the only answer under which a saved rule or the edit grant may answer one of
- * its cards; a broken ledger says `unknown` for every run (Fable r1 change 6).
+ * its cards; a broken ledger says `unknown` for every run (Fable r1 change 6). `chatOf(threadId)`
+ * reads another chat (the session's `threadChat`): a helper's run is attributed as its parent's
+ * (B2), so without it, or when the parent can't be read, a helper's run is unknown.
  */
 export function ledgerAttribution(paths) {
-  return async (chat, runId, threadId = chat?.threadId) => {
+  return async (chat, runId, threadId = chat?.threadId, chatOf = null) => {
     const kit = await loadHandoffsKit();
     const read = readLedger(paths, { problemOf: kit.handoffRecordProblem });
     // A run in a chat a delivery went into is handoff-class, whoever typed it (security review M1).
     // So is a run in a channel's chat (channels/: the owner's message from Slack, docs/hld/channels.md §3.5).
     const named = [...namedChatIds(read), ...channelChatEntries(paths).map((entry) => entry.threadId)];
-    const origin = kit.runOrigin(chat === null ? null : { ...chat, threadId }, runId, kit.ledgerAttributionOf(read.records, read.status !== "broken", named));
+    const parentId = typeof chat?.helperOf === "string" && chat.helperOf !== "" ? chat.helperOf : null;
+    const parent = parentId === null || typeof chatOf !== "function" ? null : await chatOf(parentId).then((found) => (found ? { ...found, threadId: parentId } : null), () => null);
+    const origin = kit.runOrigin(chat === null ? null : { ...chat, threadId }, runId, kit.ledgerAttributionOf(read.records, read.status !== "broken", named), parent);
     return { origin, attended: kit.ownerAttended(origin) };
   };
 }

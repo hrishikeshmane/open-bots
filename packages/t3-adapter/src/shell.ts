@@ -9,6 +9,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { T3Runtime } from "./runtime.ts";
+import { helperParentOf } from "./threadView.ts";
 import { isoOrNull } from "./time.ts";
 import type { ArchivedShellView, AttentionInput, ModelRef, OlderChatsView, ProjectSummary, ShellItemView, ShellView, ThreadSummary } from "./types.ts";
 
@@ -88,6 +89,7 @@ export function toThreadSummary(thread: OrchestrationV2ThreadShell): ThreadSumma
     ...toAttentionInput(thread),
     id: thread.id,
     projectId: thread.projectId,
+    helperOf: helperParentOf(thread),
     title: thread.title,
     model: modelRef(thread.modelSelection),
     providerInstanceId: thread.providerInstanceId,

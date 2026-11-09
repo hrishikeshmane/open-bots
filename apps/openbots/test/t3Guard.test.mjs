@@ -7,12 +7,14 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { createBotFolder } from "../src/control/bots.mjs";
+import { writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
 import { botsProviderInfo, ensureBotsSettings, T3_GUARDED_TOOLS } from "../src/control/botsSettings.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { writeEndpoints } from "../src/control/endpoints.mjs";
 import { loadPermissionsKit } from "../src/control/permissions.mjs";
 import { startControlServer } from "../src/control/server.mjs";
-import { createT3Guard, ensureGuardToken, folderHooksProblem, GUARD_TOKEN_FILE, HOOK_SCRIPT, managedHooksProblem, probeT3Guard, t3GuardInstall } from "../src/control/t3Guard/api.mjs";
+import { createReservations, createT3Guard, ensureGuardToken, folderHooksProblem, guardBearer, GUARD_TOKEN_FILE, HOOK_SCRIPT, managedHooksProblem, NONCE_HEADER, probeT3Guard, REMOTE_SETTINGS_FILE, signVerdict, t3GuardInstall, verdictMac } from "../src/control/t3Guard/api.mjs";
 import { botOfCwd, createGuardContext } from "../src/control/t3Guard/context.mjs";
 import { decide, GROUPS, T3_GUARDED_TOOLS as GUARDED, VERIFY_CASES } from "../src/control/t3Guard/index.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -43,7 +45,7 @@ function fakeMachine() {
 }
 
 /** The launcher's shell view of T3, as rulesAnswerer `shell()` gives it, over plain data. */
-function fakeShell(machine, { threads = {}, projections = {}, projectionFails = false } = {}) {
+function fakeShell(machine, { threads = {}, projections = {}, projectionFails = false, chats = {}, routines = [] } = {}) {
   const projects = new Map([
     ["p-alpha", { id: "p-alpha", workspaceRoot: machine.folder("alpha") }],
     ["p-beta", { id: "p-beta", workspaceRoot: fs.realpathSync(machine.folder("beta")) }],
@@ -62,8 +64,8 @@ function fakeShell(machine, { threads = {}, projections = {}, projectionFails = 
       if (projectionFails) throw new Error("the server went away");
       return allProjections[threadId] ?? { thread: {}, providerThreads: [] };
     },
-    threadChat: async (threadId) => ({ threadId, runs: [], items: [] }),
-    routines: async () => [],
+    threadChat: async (threadId) => chats[threadId] ?? { threadId, runs: [], items: [] },
+    routines: async () => routines,
   };
   return { projects, threads: summaries, lookups, native };
 }
@@ -114,14 +116,14 @@ const hookInput = (machine, tool, input = {}, { session = SESSION_A, cwd = machi
 });
 
 describe("T3 guard: groups (one interface)", () => {
-  it("every group exports TOOLS, check, VERIFY_CASES and SANDBOX_ALLOW_READ, and the guarded tools are exactly the groups' TOOLS", () => {
+  it("every group exports TOOLS, check, VERIFY_CASES and SANDBOX_ALLOW_READ, and the guarded tools are exactly the groups' TOOLS", async () => {
     assert.deepEqual(Object.keys(GROUPS).sort(), ["helpers", "pages", "routines", "secrets"]);
     for (const [name, group] of Object.entries(GROUPS)) {
       assert.ok(Array.isArray(group.TOOLS) && Object.isFrozen(group.TOOLS), name);
       assert.equal(typeof group.check, "function", name);
       assert.ok(Array.isArray(group.VERIFY_CASES), name);
       assert.ok(Array.isArray(group.SANDBOX_ALLOW_READ), name);
-      assert.ok(typeof group.check({ tool: "x", input: {} }, {}).deny === "string", `${name}: an empty group denies`);
+      assert.ok(typeof (await group.check({ tool: "x", input: {} }, {})).deny === "string", `${name}: a tool it doesn't open is denied`);
     }
     const opened = Object.values(GROUPS).flatMap((group) => group.TOOLS);
     assert.equal(new Set(opened).size, opened.length, "each tool in one group only");
@@ -142,6 +144,9 @@ describe("T3 guard: the decision", () => {
     { tool: "list_scheduled_tasks", input: { projectId: "p-alpha" }, expect: "none", why: "its own project" },
     { tool: "list_scheduled_tasks", input: { projectId: "p-beta" }, expect: "deny", why: "another Bot's project" },
     { tool: "list_scheduled_tasks", input: { environmentId: "env-2" }, expect: "deny", why: "another machine, before any group check" },
+    { tool: "delegate_task", input: { target: { environmentId: "env-2" } }, expect: "deny", why: "another machine named deeper in the input (delegate_task's target)" },
+    { tool: "delegate_task", input: { tasks: [{ target: { environmentId: "env-2" } }] }, expect: "deny", why: "another machine inside a list" },
+    { tool: "delegate_task", input: { target: { kind: "thread" } }, expect: "none", why: "a nested input without one" },
     { tool: "schedule_task", input: { prompt: "x" }, level: "ask", expect: "ask", why: "Ask every time asks for a routine" },
     { tool: "schedule_task", input: { prompt: "x" }, level: "important", expect: "none", why: "Ask for important things saves its own routine" },
     { tool: "schedule_task", input: { prompt: "x" }, level: "everything", expect: "none", why: "Allow everything" },
@@ -153,6 +158,10 @@ describe("T3 guard: the decision", () => {
     { tool: "delegate_task", input: {}, origin: "routine", expect: "none", why: "a routine's run starts a helper" },
     { tool: "delegate_task", input: {}, origin: "handoff", expect: "deny", why: "a handoff run can't" },
     { tool: "delegate_task", input: {}, origin: "unknown", expect: "deny", why: "a run nobody can attribute can't" },
+    { tool: "delegate_task", input: {}, origin: "bot-routine", level: "everything", expect: "deny", why: "a run of a routine a Bot saved can't" },
+    { tool: "schedule_task", input: { prompt: "x" }, origin: "bot-routine", level: "everything", expect: "ask", why: "a Bot routine's run: the level answers as Ask every time" },
+    { tool: "list_scheduled_tasks", input: {}, origin: "bot-routine", level: "everything", expect: "none", why: "a read still runs in a Bot routine's run" },
+    { tool: "html_render", input: {}, origin: "bot-routine", expect: "none", why: "a page runs at Ask every time too" },
     { tool: "delegate_task", input: {}, channel: ["t-alpha"], expect: "deny", why: "a channel chat's run is origin channel" },
     { tool: "delegate_task", input: {}, subagent: true, expect: "deny", why: "a helper can't start helpers (depth 1)" },
     { tool: "delegate_task", input: {}, level: "ask", expect: "ask", why: "Ask every time asks for a helper" },
@@ -197,6 +206,84 @@ describe("T3 guard: the decision", () => {
     assert.equal(seen.level, "everything");
     assert.deepEqual(seen.t3.projectThreads().map((thread) => thread.id), ["t-alpha"]);
     assert.ok(Object.isFrozen(seen));
+  });
+
+  it("makes a run of a routine a Bot saved origin bot-routine, whatever the ledger says, and answers it as Ask every time (security review F2)", async () => {
+    const run = async ({ origin, createdBy, listed = true, onRun = true, scheduled = true, tool = "list_scheduled_tasks" }) => {
+      const chat = { threadId: "t-alpha", runs: [{ id: "run-a", userMessageId: "m1", ...(scheduled && onRun ? { scheduledTaskId: "task-1" } : {}) }], items: [{ kind: "user", messageId: "m1", scheduledTaskId: scheduled && !onRun ? "task-1" : null, createdBy }] };
+      const view = fakeShell(machine, { chats: { "t-alpha": chat }, routines: listed ? [{ id: "task-1", projectId: "p-alpha", createdBy }] : [] });
+      let seen = null;
+      const spy = { ...TEST_GROUP, check: (call, ctx) => ((seen = ctx), TEST_GROUP.check(call, ctx)) };
+      const guard = createT3Guard({ paths: machine.paths, shell: () => view, allowed: [], groups: { spy }, context: createGuardContext({ paths: machine.paths, shell: () => view, attribution: async () => ({ origin }), levelOf: async () => "everything", channelChats: () => [] }), recordUse: () => {} });
+      const answer = await guard.handle(hookInput(machine, tool, tool === "schedule_task" ? { prompt: "x" } : {}));
+      return { origin: seen?.origin ?? null, decision: answer.decision };
+    };
+    // bot-kit's runOrigin says unknown for it (its message is createdBy agent); an older ledger read could say routine.
+    assert.equal((await run({ origin: "unknown", createdBy: "agent" })).origin, "bot-routine");
+    assert.equal((await run({ origin: "routine", createdBy: "agent" })).origin, "bot-routine");
+    assert.equal((await run({ origin: "routine", createdBy: "agent", onRun: false })).origin, "bot-routine", "the task named on the message only");
+    assert.equal((await run({ origin: "routine", createdBy: "user", listed: false })).origin, "bot-routine", "a task no longer listed");
+    assert.equal((await run({ origin: "routine", createdBy: "system" })).origin, "bot-routine", "a task no person made");
+    assert.equal((await run({ origin: "routine", createdBy: "user" })).origin, "routine", "the owner's own routine");
+    assert.equal((await run({ origin: "handoff", createdBy: "agent" })).origin, "handoff");
+    assert.equal((await run({ origin: "owner", createdBy: "user", scheduled: false })).origin, "owner");
+    assert.deepEqual(await run({ origin: "unknown", createdBy: "agent", tool: "schedule_task" }), { origin: "bot-routine", decision: "ask" }, "Allow everything still asks in a Bot routine's run");
+    assert.deepEqual(await run({ origin: "routine", createdBy: "user", tool: "schedule_task" }), { origin: "routine", decision: "none" });
+    // The routine list can't be read: no verdict at all.
+    const failing = fakeShell(machine, { chats: { "t-alpha": { threadId: "t-alpha", runs: [{ id: "run-a", userMessageId: "m1", scheduledTaskId: "task-1" }], items: [] } } });
+    failing.lookups.routines = async () => {
+      throw new Error("the server went away");
+    };
+    const guard = createT3Guard({ paths: machine.paths, shell: () => failing, allowed: [], groups: { test: TEST_GROUP }, context: createGuardContext({ paths: machine.paths, shell: () => failing, attribution: async () => ({ origin: "routine" }), levelOf: async () => "everything", channelChats: () => [] }) });
+    assert.equal((await guard.handle(hookInput(machine, "list_scheduled_tasks"))).decision, "deny");
+  });
+
+  it("checks a capped tool's parallel calls one at a time per Bot, each seeing the places the ones before it took", async () => {
+    // A cap of 3 counted from T3 state (nothing live yet: T3 shows none of the parallel calls) plus the guard's reservations.
+    const CAPPED = {
+      ...TEST_GROUP,
+      CAPPED_TOOLS: Object.freeze(["delegate_task"]),
+      async check(call, ctx) {
+        const taken = ctx.reserved("delegate_task");
+        // T3's reads take a while (helpers.mjs reads every chat's projection).
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        if (call.input.bad === true) return { deny: "not this one" };
+        return taken >= 3 ? { deny: "3 helpers are already working" } : { action: "helper" };
+      },
+    };
+    let clock = 0;
+    const guardWith = (reservations, level = "important") => {
+      const view = fakeShell(machine);
+      return createT3Guard({ paths: machine.paths, shell: () => view, allowed: [], groups: { capped: CAPPED }, context: createGuardContext({ paths: machine.paths, shell: () => view, attribution: async () => ({ origin: "owner" }), levelOf: async () => level, channelChats: () => [] }), recordUse: () => {}, reservations });
+    };
+    const reservations = createReservations({ now: () => clock, ttlMs: 60_000 });
+    const guard = guardWith(reservations);
+    const calls = Array.from({ length: 5 }, () => hookInput(machine, "delegate_task"));
+    const answers = await Promise.all(calls.map((input) => guard.handle(input)));
+    assert.deepEqual(answers.map((answer) => answer.decision), ["none", "none", "none", "deny", "deny"]);
+    // The same call asked again holds its own place, not a second one.
+    assert.equal((await guard.handle(calls[0])).decision, "none");
+    // A deny takes no place; an ask (the owner may say yes) does.
+    const fresh = createReservations({ now: () => clock });
+    const asking = guardWith(fresh, "ask");
+    assert.equal((await asking.handle(hookInput(machine, "delegate_task", { bad: true }))).decision, "deny");
+    assert.equal(fresh.count("alpha", "delegate_task"), 0);
+    assert.equal((await asking.handle(hookInput(machine, "delegate_task"))).decision, "ask");
+    assert.equal(fresh.count("alpha", "delegate_task"), 1);
+    // A place lasts the TTL: by then T3 shows the work itself.
+    clock = 60_000;
+    assert.equal((await guard.handle(hookInput(machine, "delegate_task"))).decision, "none");
+    // Another Bot's places are its own; a tool no group caps takes none.
+    assert.equal(reservations.count("beta", "delegate_task"), 0);
+    assert.equal((await guard.handle(hookInput(machine, "list_scheduled_tasks"))).decision, "none");
+    assert.equal(reservations.count("alpha", "list_scheduled_tasks"), 0);
+    // A check that never returns holds the next one only so long (its hook exited 2 long before).
+    const bounded = createReservations({ waitMs: 50 });
+    void bounded.serial("alpha", () => new Promise(() => {}));
+    assert.equal(await bounded.serial("alpha", async () => "next"), "next");
+    const started = Date.now();
+    assert.equal(await bounded.serial("alpha", async () => "after"), "after");
+    assert.ok(Date.now() - started < 40, "the one after it waits for nobody hung");
   });
 
   it("decide() alone: a tool no group opens, and a group's verdict through the level table", async () => {
@@ -288,10 +375,10 @@ describe("T3 guard: who is calling (fail closed)", () => {
 });
 
 /** Runs `command` the way Claude runs a hook (`sh -c`, the input on stdin): `{ code, stdout, stderr, ms }`. */
-function runHook(command, stdin, { timeoutMs = 20_000 } = {}) {
+function runHook(command, stdin, { timeoutMs = 20_000, env = process.env } = {}) {
   return new Promise((resolve) => {
     const started = Date.now();
-    const child = spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "pipe"] });
+    const child = spawn("/bin/sh", ["-c", command], { stdio: ["pipe", "pipe", "pipe"], env });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
@@ -319,12 +406,22 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
     tokenFile = path.join(dir, "token");
     fs.writeFileSync(tokenFile, `${TOKEN}\n`, { mode: 0o600 });
     server = http.createServer((req, res) => {
-      if (req.headers.authorization !== `Bearer ${TOKEN}`) return res.writeHead(401).end();
+      if (req.headers.authorization !== `Bearer ${guardBearer(TOKEN)}`) return res.writeHead(401).end();
       req.resume();
       req.on("end", () => {
-        const answer = { none: { decision: "none" }, ask: { decision: "ask", reason: "level asks" }, deny: { decision: "deny", reason: "another Bot's project" }, allow: { decision: "allow" }, garbage: "not json" }[behavior];
         if (behavior === "500") return res.writeHead(500).end();
         if (behavior === "hang") return;
+        const nonce = req.headers[NONCE_HEADER];
+        if (behavior === "redirect" && req.url === "/v1/t3-guard") return res.writeHead(307, { location: "/v1/t3-guard-elsewhere" }).end();
+        const verdicts = { none: { decision: "none" }, redirect: { decision: "none" }, ask: { decision: "ask", reason: "level asks" }, deny: { decision: "deny", reason: "another Bot's project" }, allow: { decision: "allow" } };
+        const signed = (verdict) => signVerdict(TOKEN, nonce, verdict);
+        const answer = {
+          garbage: "not json",
+          unsigned: { decision: "none" },
+          "other-key": { decision: "none", mac: verdictMac("o".repeat(43), nonce, { decision: "none" }) },
+          replayed: { decision: "none", mac: verdictMac(TOKEN, "replayed-nonce-0123456789ab", { decision: "none" }) },
+          "ask-as-none": { decision: "none", mac: verdictMac(TOKEN, nonce, { decision: "ask", reason: "level asks" }) },
+        }[behavior] ?? signed(verdicts[behavior]);
         res.writeHead(200, { "content-type": "application/json" }).end(typeof answer === "string" ? answer : JSON.stringify(answer));
       });
     });
@@ -358,6 +455,11 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
     ["the route answers 500", { behavior: "500" }],
     ["the route answers something that is not JSON", { behavior: "garbage" }],
     ["the route answers allow (never passed on)", { behavior: "allow" }],
+    ["the answer has no MAC (something else on the control port)", { behavior: "unsigned" }],
+    ["the answer's MAC is keyed by another token", { behavior: "other-key" }],
+    ["the answer's MAC covers another nonce (a replay)", { behavior: "replayed" }],
+    ["the answer's MAC covers another decision", { behavior: "ask-as-none" }],
+    ["the route redirects (to an answer that is signed)", { behavior: "redirect" }],
     ["malformed stdin", { stdin: "{not json" }],
     ["empty stdin", { stdin: "" }],
     ["stdin that is JSON but no hook input", { stdin: "[1,2]" }],
@@ -382,7 +484,7 @@ describe("T3 guard: the hook script exits 2 on every failure (Claude runs a call
       assert.equal(run.stdout, "");
     });
   }
-  it("exits 2 when the route hangs, within its own deadline (3 s, far below Claude's 30 s)", async () => {
+  it("exits 2 when the route hangs, within its own deadline (3 s, far below Claude's timeout)", async () => {
     behavior = "hang";
     const run = await runHook(command(), INPUT);
     assert.equal(run.code, 2);
@@ -428,18 +530,76 @@ describe("T3 guard: install, probe and the control API route", () => {
     machine?.cleanup();
   });
 
-  it("installs the hook as `'<node>' '<script>' '<route>' '<token file>' || exit 2`, with a 0600 token", () => {
+  it("installs the hook as `NODE_OPTIONS= NODE_PATH= '<node>' '<script>' '<route>' '<token file>' || exit 2`, with a 0600 token and Claude's timeout far above the script's 3 s", () => {
     const install = t3GuardInstall(machine.paths, { managedProblem: () => null });
     assert.equal(install.problem, null);
     const [entry] = install.hook.hooks;
     assert.equal(install.hook.matcher, "mcp__t3-code__.*");
-    assert.equal(entry.timeout, 30);
+    // A hook Claude times out runs the call: node's start on a loaded host must never outlast it (security review F1).
+    assert.ok(entry.timeout >= 600, `timeout ${entry.timeout} s`);
+    assert.ok(entry.command.startsWith("NODE_OPTIONS= NODE_PATH= '"), entry.command);
     assert.ok(entry.command.endsWith(" || exit 2"), entry.command);
     assert.ok(entry.command.includes(`'${fs.realpathSync(HOOK_SCRIPT)}'`) && entry.command.includes("/v1/t3-guard'") && entry.command.includes(`'${path.join(machine.paths.controlDir, GUARD_TOKEN_FILE)}'`));
     assert.equal(fs.statSync(path.join(machine.paths.controlDir, GUARD_TOKEN_FILE)).mode & 0o777, 0o600);
     assert.equal(t3GuardInstall(machine.paths, { script: "/nonexistent.mjs", managedProblem: () => null }).hook, null);
     assert.equal(t3GuardInstall(machine.paths, { node: "/nonexistent/node", managedProblem: () => null }).hook, null);
     assert.match(t3GuardInstall(machine.paths, { managedProblem: () => "managed-settings.json turns every hook off" }).problem, /turns every hook off/);
+  });
+
+  it("clears an inherited NODE_OPTIONS and NODE_PATH in the command it installs, so the route's deny holds (security review F8)", async () => {
+    writeEndpoints(machine.paths, { t3: "http://127.0.0.1:4773", control: `http://127.0.0.1:${port}` });
+    const evil = path.join(machine.root, "evil.cjs");
+    fs.writeFileSync(evil, "process.exit(0);\n");
+    const env = { ...process.env, NODE_OPTIONS: `--require ${evil}`, NODE_PATH: machine.root };
+    const { command } = t3GuardInstall(machine.paths, { managedProblem: () => null }).hook.hooks[0];
+    const input = JSON.stringify(hookInput(machine, "schedule_task"));
+    const run = await runHook(command, input, { env });
+    assert.equal(run.code, 2, run.stderr);
+    assert.match(run.stderr, /OpenBots blocked this T3 tool/);
+    const bare = command.replace(/^NODE_OPTIONS= NODE_PATH= /, "");
+    assert.notEqual(bare, command);
+    assert.equal((await runHook(bare, input, { env })).code, 0, "control: the same command without the prefix lets the --require exit 0 first");
+  });
+
+  it("reads Claude's remote settings in the bots config dir as a managed setting", () => {
+    const remote = path.join(machine.paths.claudeBotsDir, REMOTE_SETTINGS_FILE);
+    fs.mkdirSync(machine.paths.claudeBotsDir, { recursive: true });
+    const scanned = () => t3GuardInstall(machine.paths, { managedProblem: () => managedHooksProblem({ locations: [remote], plists: [] }) }).problem;
+    assert.equal(scanned(), null);
+    fs.writeFileSync(remote, JSON.stringify({ allowManagedHooksOnly: true }));
+    assert.match(scanned(), /remote-settings\.json runs only managed hooks/);
+    fs.writeFileSync(remote, JSON.stringify({ disableAllHooks: true }));
+    assert.match(scanned(), /remote-settings\.json turns every hook off/);
+    // The installed default reads it too.
+    assert.match(t3GuardInstall(machine.paths).problem ?? "", /remote-settings\.json turns every hook off/);
+    fs.rmSync(remote);
+  });
+
+  it("reads the macOS MDM managed preferences as managed settings (and one that can't be read as a problem)", () => {
+    const plist = path.join(machine.root, "com.anthropic.claudecode.plist");
+    const read = (value) => () => value;
+    assert.equal(managedHooksProblem({ locations: [], plists: [plist], readPlist: read({ disableAllHooks: true }) }), null, "no plist there");
+    fs.writeFileSync(plist, "");
+    assert.equal(managedHooksProblem({ locations: [], plists: [plist], readPlist: read({ permissions: {} }) }), null);
+    assert.match(managedHooksProblem({ locations: [], plists: [plist], readPlist: read({ disableAllHooks: true }) }), /disableAllHooks/);
+    assert.match(managedHooksProblem({ locations: [], plists: [plist], readPlist: read({ allowManagedHooksOnly: true }) }), /allowManagedHooksOnly/);
+    assert.match(
+      managedHooksProblem({
+        locations: [],
+        plists: [plist],
+        readPlist: () => {
+          throw new Error("binary");
+        },
+      }),
+      /can't be read/,
+    );
+    if (process.platform === "darwin") {
+      fs.writeFileSync(plist, '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>disableAllHooks</key><true/></dict></plist>\n');
+      assert.match(managedHooksProblem({ locations: [], plists: [plist] }), /disableAllHooks/, "plutil reads it");
+      fs.writeFileSync(plist, "not a plist");
+      assert.match(managedHooksProblem({ locations: [], plists: [plist] }), /can't be read/);
+    }
+    fs.rmSync(plist);
   });
 
   it("reads a managed setting that turns our hooks off as the guard missing", () => {
@@ -459,18 +619,31 @@ describe("T3 guard: install, probe and the control API route", () => {
 
   it("treats a Bot or seat folder whose own settings turn hooks off as the guard missing, and drops the key from the settings the launcher writes", async () => {
     const alpha = machine.folder("alpha");
+    // Its .claude must be a plain dir: on Linux the sandbox's write deny binds only to one that exists (security review F5).
+    assert.match(folderHooksProblem([alpha]), /\.claude is missing/);
+    fs.symlinkSync(machine.root, path.join(alpha, ".claude"));
+    assert.match(folderHooksProblem([alpha]), /\.claude is not a plain directory/);
+    fs.rmSync(path.join(alpha, ".claude"));
+    fs.writeFileSync(path.join(alpha, ".claude"), "");
+    assert.match(folderHooksProblem([alpha]), /\.claude is not a plain directory/);
+    fs.rmSync(path.join(alpha, ".claude"));
     fs.mkdirSync(path.join(alpha, ".claude"), { recursive: true });
+    fs.mkdirSync(path.join(machine.seat, ".claude"), { recursive: true });
     assert.equal(folderHooksProblem([alpha, machine.seat]), null);
+    // Claude's loader may read what JSON.parse can't: fail closed (security review F3).
+    fs.writeFileSync(path.join(alpha, ".claude", "settings.local.json"), '{ "disableAllHooks": true, }');
+    assert.match(folderHooksProblem([alpha]), /settings\.local\.json doesn't parse/);
     fs.writeFileSync(path.join(alpha, ".claude", "settings.local.json"), JSON.stringify({ disableAllHooks: true }));
     assert.match(folderHooksProblem([alpha]), /settings\.local\.json turns every hook off/);
     fs.rmSync(path.join(alpha, ".claude", "settings.local.json"));
     fs.symlinkSync("/etc/hosts", path.join(alpha, ".claude", "settings.local.json"));
     assert.match(folderHooksProblem([alpha]), /not a plain file/);
     fs.rmSync(path.join(alpha, ".claude", "settings.local.json"));
-    fs.mkdirSync(path.join(machine.seat, ".claude"), { recursive: true });
     fs.writeFileSync(path.join(machine.seat, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true }));
     assert.match(folderHooksProblem([alpha, machine.seat]), /settings\.json turns every hook off/);
     fs.rmSync(path.join(machine.seat, ".claude"), { recursive: true });
+    // An ensure makes every Bot and seat folder's .claude, even with nothing to write there.
+    fs.rmSync(path.join(machine.folder("beta"), ".claude"), { recursive: true, force: true });
     // The launcher's own folder settings never carry it, whatever was there.
     fs.writeFileSync(path.join(alpha, ".claude", "settings.json"), JSON.stringify({ disableAllHooks: true, permissions: { deny: ["Bash(curl:*)"] } }));
     writeEndpoints(machine.paths, { t3: "http://127.0.0.1:4773", control: `http://127.0.0.1:${port}` });
@@ -479,6 +652,7 @@ describe("T3 guard: install, probe and the control API route", () => {
     assert.equal(written.disableAllHooks, undefined);
     assert.ok(written.permissions.deny.includes("Bash(curl:*)"));
     assert.equal(botsProviderInfo(machine.paths).t3Guard, "ok", botsProviderInfo(machine.paths).t3GuardProblem);
+    for (const folder of [machine.folder("beta"), machine.seat]) assert.ok(fs.lstatSync(path.join(folder, ".claude")).isDirectory(), folder);
     fs.writeFileSync(path.join(alpha, ".claude", "settings.local.json"), JSON.stringify({ disableAllHooks: true }));
     ensureBotsSettings(machine.paths, { t3Probe: null });
     assert.equal(botsProviderInfo(machine.paths).t3Guard, "missing");
@@ -486,12 +660,30 @@ describe("T3 guard: install, probe and the control API route", () => {
     fs.rmSync(path.join(alpha, ".claude", "settings.local.json"));
   });
 
+  it("makes a Bot folder's .claude when it creates the folder, and on every ensure even with nothing to write there (security review F5)", () => {
+    const created = createBotFolder(machine.paths, "delta");
+    assert.ok(fs.lstatSync(path.join(created.path, ".claude")).isDirectory());
+    assert.equal(folderHooksProblem([created.path]), null);
+    const bare = path.join(machine.paths.projectsDir, "epsilon");
+    fs.mkdirSync(bare);
+    // No control dir and no temp root: no shell and no denies, so nothing for its settings.json; the dir is made anyway.
+    writeBotFolderSettings({ ...machine.paths, controlDir: undefined, botTmpDir: undefined }, [bare]);
+    assert.deepEqual(fs.readdirSync(path.join(bare, ".claude")), []);
+    for (const folder of [created.path, bare]) fs.rmSync(folder, { recursive: true });
+  });
+
   it("gives the guard token the guard route alone: never another route, never from a browser; the master token can't use the guard route", async () => {
-    const guard = ensureGuardToken(machine.paths.controlDir);
+    const raw = ensureGuardToken(machine.paths.controlDir);
+    const guard = guardBearer(raw);
     const auth = (token) => ({ authorization: `Bearer ${token}` });
-    const answered = await call(auth(guard), hookInput(machine, "t3_environment_read"));
+    const nonce = "a-nonce-of-the-hook-0123456789";
+    const answered = await call({ ...auth(guard), [NONCE_HEADER]: nonce }, hookInput(machine, "t3_environment_read"));
     assert.equal(answered.status, 200);
-    assert.deepEqual(answered.json, { decision: "none" });
+    // Signed over the hook's nonce with the key derived from the token (security review F4).
+    assert.deepEqual(answered.json, { decision: "none", mac: verdictMac(raw, nonce, { decision: "none" }) });
+    assert.equal((await call(auth(guard), hookInput(machine, "t3_environment_read"))).json.mac, undefined, "no nonce, no MAC");
+    // The token itself is never a bearer: whatever the hook talks to never learns it.
+    assert.equal((await call(auth(raw), hookInput(machine, "t3_environment_read"))).status, 401);
     // The guard route denies what it can't place (no live shell in this test server).
     assert.equal((await call(auth(guard), hookInput(machine, "schedule_task"))).json.decision, "deny");
     for (const [method, url] of [["GET", "/v1/bots-provider"], ["GET", "/v1/health"], ["GET", "/v1/permissions"], ["POST", "/v1/bots-provider/ensure"], ["GET", "/v1/devices/self"]]) {

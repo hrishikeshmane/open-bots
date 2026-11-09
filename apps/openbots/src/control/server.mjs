@@ -8,7 +8,7 @@
 //                                                     a port is this install's without sending the token)
 //   GET    /v1/bots-provider                           BotsProviderInfo
 //   POST   /v1/t3-guard                                one T3 tool call of a Claude Bot session, from the T3 guard's
-//                                                     hook with its own token (t3Guard/api.mjs): { decision, reason }
+//                                                     hook with its own token (t3Guard/api.mjs): { decision, reason, mac }
 //   POST   /v1/bots-provider/ensure                    create the bots CLAUDE_CONFIG_DIR, (re)write settings.json;
 //                                                     then untouched Bots' AGENTS.md brought up to date (personaRefresh.mjs)
 //   PUT    /v1/bots-provider/ask-rules   {rules}       managed connector ask rules (user rules stay)
@@ -70,6 +70,8 @@
 //                                                     the server; GET …/files/inbox|out[/<path>] lists (one work budget,
 //                                                     `truncated`; `?path=` looks files up) or downloads (an attachment,
 //                                                     nosniff); DELETE …/files/inbox/:name (files.mjs)
+//   GET    /v1/bots/:botId/pages, POST …/pages/:page/view   a Bot's html_render Pages and a one-page view link;
+//                                                     GET /v1/page-view/<ticket> (no bearer) shows it with no network (pages.mjs)
 //   GET|PUT /v1/bots/:botId/computer {enabled}        a Bot's own browser: status (the site, who holds control, signed-in
 //                                                     sites, pending asks without tokens, the last steps) / On-Off (admin)
 //   GET    /v1/bots/:botId/computer/frame?after=N     a ≤25 s long-poll: 200 image/jpeg (x-frame-seq/-width/-height,
@@ -129,7 +131,7 @@ import { editGrantCheck } from "./editGrant.mjs";
 /** codex-bots' config is ensured again this often while the launcher runs (new credentials get denied). */
 export const CODEX_ENSURE_EVERY_MS = 12 * 60 * 1000;
 import { botsProviderInfo, ensureBotsSettings, lastProbeFailed, T3_ALLOWED_TOOLS, uncoveredBotFolders } from "./botsSettings.mjs";
-import { createT3Guard, ensureGuardToken, GUARD_SCOPES, MAX_HOOK_INPUT_BYTES, probeT3Guard, t3GuardInstall } from "./t3Guard/api.mjs";
+import { createT3Guard, ensureGuardToken, GUARD_SCOPES, guardBearer, MAX_HOOK_INPUT_BYTES, NONCE_HEADER, probeT3Guard, signVerdict, t3GuardInstall } from "./t3Guard/api.mjs";
 import { loadPersonaKit } from "../limits/kit.mjs";
 import { refreshAgentsFiles } from "./personaRefresh.mjs";
 import { assertManagedRoots } from "./config.mjs";
@@ -147,6 +149,7 @@ import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
+import { createPages, PAGE_VIEW_PREFIX } from "./pages.mjs";
 import * as Memory from "./memory.mjs";
 import { CHALLENGE_NONCE, CHALLENGE_PATH, challengeProof } from "./challenge.mjs";
 import { readAllowedOrigins, readControlToken, tokenMatches } from "./token.mjs";
@@ -409,9 +412,11 @@ export async function startControlServer({
   const presence = createPresence({ onChange: (watching) => notifier?.presence?.(watching), ...(Number.isInteger(paths.devPresenceIdleMs) ? { idleLimitMs: paths.devPresenceIdleMs } : {}) });
   const token = readControlToken(paths.controlDir);
   if (!token) throw new Error(`no control token in ${paths.controlDir}; run \`openbots start\``);
-  // The T3 guard's hook presents its own token (t3Guard/api.mjs): the `t3-guard` scope and nothing else.
+  // The T3 guard's hook presents its own token, as `guardBearer` (t3Guard/api.mjs): the `t3-guard` scope and nothing else.
   const guardToken = ensureGuardToken(paths.controlDir);
+  const guardCredential = guardBearer(guardToken);
   const t3Guard = createT3Guard({ paths, shell: () => rulesAnswerer?.shell?.() ?? null, allowed: T3_ALLOWED_TOOLS.map((rule) => rule.replace("mcp__t3-code__", "")), log });
+  const pages = createPages({ paths, shell: () => rulesAnswerer?.shell?.() ?? null });
   /** A device's push subscriptions and server sessions go with it (revoke, or 60 days unseen). */
   const forgetDevice = (device) => {
     try {
@@ -661,7 +666,7 @@ export async function startControlServer({
       return eventsStream(launcherStream, topics, context, { alive: context.alive });
     }],
     // The T3 guard (t3Guard/api.mjs): a Claude Bot session's PreToolUse hook asks about one T3 tool call.
-    ["POST", ["v1", "t3-guard"], async (request) => t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES))],
+    ["POST", ["v1", "t3-guard"], async (request) => signVerdict(guardToken, request.headers[NONCE_HEADER], await t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES)))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null })],
@@ -941,6 +946,8 @@ export async function startControlServer({
     ["GET", ["v1", "bots", ":bot", "files", "inbox", "*path"], (_request, params) => Files.readFile(paths, params.bot, Files.INBOX, params.path, Bots.Reply)],
     ["GET", ["v1", "bots", ":bot", "files", "out", "*path"], (_request, params, context) => phoneNeedsFdChecks(context) ?? Files.readFile(paths, params.bot, Files.OUT, params.path, Bots.Reply)],
     ["DELETE", ["v1", "bots", ":bot", "files", "inbox", ":name"], (_request, params) => Files.removeUpload(paths, params.bot, params.name)],
+    ["GET", ["v1", "bots", ":bot", "pages"], (_request, params) => pages.list(params.bot)],
+    ["POST", ["v1", "bots", ":bot", "pages", ":page", "view"], (_request, params) => pages.view(params.bot, params.page)],
     ...limitsRoutes({ service: limits ?? createLimitsService({ paths }), readJson }),
     ...clockRoutes({ paths, readJson, serverZone: (limits ?? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" }).timeZone }),
     ...rulesRoutes({ paths, answerer: rulesAnswerer, claims: ruleClaims, readJson }),
@@ -1213,6 +1220,12 @@ export async function startControlServer({
         if (!redeemed.ok) return send(response, redeemed.code === "bad_ticket" ? 401 : 410, { error: TICKET_REFUSALS[redeemed.code], code: redeemed.code }, cors);
         return send(response, 200, { controlToken: token }, cors);
       }
+      // A Page's view link (pages.mjs): no bearer, since a browser tab opens it; the ticket names one page.
+      if (pathname.startsWith(PAGE_VIEW_PREFIX)) {
+        if (request.method !== "GET") return send(response, 405, { error: "method not allowed" }, cors);
+        const page = pages.serve(pathname.slice(PAGE_VIEW_PREFIX.length));
+        return send(response, page.status, page.body, page.headers);
+      }
       const auth = String(request.headers.authorization ?? "");
       const presented = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
       let device = null;
@@ -1235,7 +1248,7 @@ export async function startControlServer({
         registry.touch(device.id);
       } else {
         if (isRemote) return send(response, 403, { error: "This token works only on your computer.", code: "local_only" }, cors);
-        guardCaller = tokenMatches(guardToken, presented);
+        guardCaller = tokenMatches(guardCredential, presented);
         if (!guardCaller && !tokenMatches(token, presented)) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
         if (guardCaller && origin !== undefined) return send(response, 403, { error: "not for browsers" });
       }

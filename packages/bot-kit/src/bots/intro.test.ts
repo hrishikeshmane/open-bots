@@ -271,18 +271,59 @@ describe("the persona", () => {
     expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("facts about them in USER.md, how they want the work done in MEMORY.md");
   });
 
-  // Real-Claude QA RC2-07: after declining a one-off reminder, a Bot offered a repeating one it has
-  // no tool for (T3's scheduling tools are denied to Bots; routines are the owner's).
-  it("says a Bot can't schedule anything itself and proposes a routine card instead (RC2-07)", () => {
+  // Real-Claude QA RC2-07: after declining a one-off reminder, a Bot offered a repeating one it had
+  // no tool for. Claude Bots now save their own routines with T3's schedule_task when the guard is
+  // ready (B-DESIGN B1); Codex Bots and a guard that isn't never get it, so the rules say "if you have".
+  it("saves a routine with schedule_task when it has it, and proposes a routine card otherwise (RC2-07)", () => {
     const agents = renderPersonaFiles(plan().spec)["AGENTS.md"]!;
-    expect(agents).toContain("You can't schedule anything yourself: no timers, no waiting in a shell to come back later, no scheduling tools.");
-    expect(agents).toContain("propose a routine instead");
+    expect(agents).toContain("- Never wait in a shell or set a timer to come back later.");
+    expect(agents).toContain("If you have the schedule_task tool, save the routine yourself.");
+    // The guard's limits (t3Guard/routines.mjs), in plain words.
+    expect(agents).toMatch(/interval of at least 15 minutes/);
+    expect(agents).toMatch(/No webhooks, and the prompt can't start with `\/`/);
+    expect(agents).toMatch(/at most 10 routines of your own/);
+    expect(agents).toMatch(/only in the owner's own chat, never in a routine run, a handoff, Slack or Telegram, or as a helper/);
+    expect(agents).toMatch(/You delete only routines you saved/);
+    // Levels: a save may run with no card.
+    expect(agents).toMatch(/Your permission level decides whether the save runs right away or the owner approves it on a card/);
+    // A Bot-saved routine's runs are not the owner's (guard origin bot-routine): no Pages, no helpers.
+    expect(agents).toMatch(/A routine you save can't make Pages or start helpers/);
+    expect(agents).toContain("Without schedule_task, or to propose, end your reply with one block like the one below.");
     expect(agents).toContain("nothing happens until the owner taps Create routine");
+    expect(agents).not.toContain("You can't schedule anything yourself");
     expect(agents).not.toContain("point them to Routines");
     // The example it gives is a proposal the chat accepts as written.
     const split = splitProposals(agents, { streaming: false });
     expect(split.blocks).toHaveLength(1);
     expect(parseProposal(split.blocks[0]!.json, { timeZone: "UTC", nowMs: Date.parse("2026-10-16T00:00:00Z") })).toMatchObject({ ok: true, proposal: { title: "Morning brief", when: { kind: "daily", time: "07:30", weekdays: [1, 2, 3, 4, 5] } } });
+  });
+
+  it("renders Pages with html_render when it has it, Markdown in out/pages/ otherwise", () => {
+    expect(OPEN_BOTS_RULES).toMatch(/if you have the html_render tool, make it one self-contained HTML page/);
+    expect(OPEN_BOTS_RULES).toMatch(/images only by their full path inside your folder/);
+    expect(OPEN_BOTS_RULES).toMatch(/Library's Pages, where it can't load anything from the internet/);
+    expect(OPEN_BOTS_RULES.indexOf("html_render")).toBeLessThan(OPEN_BOTS_RULES.indexOf("Without html_render, write it as Markdown in out/pages/"));
+  });
+
+  it("uses helpers with delegate_task when it has it, within the guard's limits", () => {
+    const agents = renderPersonaFiles(plan().spec)["AGENTS.md"]!;
+    expect(agents).toContain("- If you have the delegate_task tool, you can hand parallel or long pieces of a job to helpers.");
+    expect(agents).toMatch(/A helper sees only the task you write, not this chat/);
+    expect(agents).toMatch(/never in a worktree or another project/);
+    expect(agents).toMatch(/At most 3 work at once and 24 start a day/);
+    expect(agents).toMatch(/a helper can't start helpers/);
+  });
+
+  // Levels (docs/design/permissions-v07.md): at "important" an edit or a routine save runs with no card.
+  it("says the owner's permission level decides what runs without a card", () => {
+    expect(OPEN_BOTS_RULES).toContain("- You act within the permission level the owner set for you: what it allows runs right away, and anything else waits for the owner's approval on a card.");
+    expect(OPEN_BOTS_RULES).not.toContain("Every tool that changes something waits for the owner's approval");
+    expect(OPEN_BOTS_RULES).toContain('never ask the owner to "always allow" something');
+  });
+
+  it("asks for no secrets in chat and names no secret tool (request_secret stays closed)", () => {
+    expect(OPEN_BOTS_RULES).toContain("- Never ask for passwords, API keys or tokens in chat; apps are connected in Connect apps.");
+    expect(OPEN_BOTS_RULES).not.toMatch(/request_secret|secret card/i);
   });
 
   it("names the product OpenBots in every Bot's working rules", () => {

@@ -12,7 +12,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { itemEndedUnreported, onlyStreamingTextChanged, providerReportedAt, requestEndedWithRun, requestInterruption, runWorkStartedAt, toChatItem, toThreadChatView, toToolInput, toChatQuestions } from "./chatView.ts";
 import { UNREPORTED_STATUS } from "./types.ts";
 import { chatReplayMapper, replayThreadChat, replayThreadChatSteps } from "./fixtures.ts";
-import { approvalsStopLeavesOpen, checkApprovalDecision, leftOpenRefusal } from "./thread.ts";
+import { approvalsStopLeavesOpen, checkApprovalDecision, leftOpenRefusal, stopPlan } from "./thread.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const recording = JSON.parse(fs.readFileSync(path.join(here, "testdata", "fake-approvals.json"), "utf8")) as {
@@ -421,6 +421,22 @@ describe("requests T3 left pending on a run that ended (RC-05)", () => {
     expect(approvalsStopLeavesOpen(chat, "run-other")).toEqual([]);
     expect(approvalsStopLeavesOpen({ ...chat, pending: { ...chat.pending, approvals: [{ ...approval!, live: false }] } }, null)).toEqual([]);
     expect(approvalsStopLeavesOpen(null, null)).toEqual([]);
+  });
+
+  it("names no run when helpers work, so T3's Stop is thread.stop and ends them too (B2)", () => {
+    const chat = toThreadChatView(waiting);
+    const [approval] = chat.pending.approvals;
+    const helper = (status: string, childThreadId: string | null = "t-child") => ({ ...chat, items: [...chat.items, { kind: "subagent", id: "i-helper", status, childThreadId, prompt: "look", progress: null, result: null } as never] });
+    expect(stopPlan({ chat }, approval!.runId)).toEqual({ runId: approval!.runId, open: [approval!.requestId] });
+    for (const status of ["running", "pending", "waiting"]) expect(stopPlan({ chat: helper(status) }, approval!.runId)).toEqual({ runId: null, open: [approval!.requestId] });
+    // A finished helper, or a provider's own subagent (no chat of its own), leaves the run named.
+    expect(stopPlan({ chat: helper("completed") }, approval!.runId).runId).toBe(approval!.runId);
+    expect(stopPlan({ chat: helper("running", null) }, approval!.runId).runId).toBe(approval!.runId);
+    // From the shell row (roster Stop): background work, helpers included, names no run.
+    const row = { pendingRuntimeRequest: null, activeRunId: "run-1", backgroundTasks: 0 } as never;
+    expect(stopPlan({ row }, "run-1")).toEqual({ runId: "run-1", open: [] });
+    expect(stopPlan({ row: { ...(row as object), backgroundTasks: 2 } as never }, "run-1")).toEqual({ runId: null, open: [] });
+    expect(stopPlan({ row: null }, null)).toEqual({ runId: null, open: [] });
   });
 
   it("ends a command or tool T3 still shows running once its run ended: nothing will report it (RC3-03)", () => {

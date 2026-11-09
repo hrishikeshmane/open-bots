@@ -91,5 +91,16 @@ handoffs it receives count; your own messages and Run now never do. At the cap t
 the Bot's routines, the chat says so, and the Bot's Routines section offers **Keep paused** or
 **Raise to N and resume**. Home warns when you reach 80% of your plan's window.
 
-A Bot can't schedule anything by itself: it has no timers, wakeups or background shells. It can
-only propose a routine card for you to create.
+A Bot has no timers, wakeups or background shells. On a Claude Bot it can save a routine itself
+when you ask for one in its chat. Its permission level decides whether that needs a card. A routine
+a Bot saves:
+
+- runs in that Bot's chat, at least 15 minutes apart;
+- has no webhook trigger;
+- shows **Made by <Bot>** on the Routines page;
+- counts toward the cap.
+
+A Bot keeps at most 10 routines of its own. It deletes only the ones it saved. Its routine runs
+can't save routines, start helpers or make Pages, and every change they make waits for you.
+Everywhere else (Codex Bots, or when the T3 guard isn't ready), the Bot proposes a routine card for
+you to create.

@@ -1,13 +1,81 @@
-// T3 guard group: Pages (B-DESIGN §3 B3, slice S3 opens html_render and html_preview). The group interface
-// is documented in index.mjs. Empty until S3: a tool not in TOOLS stays on the bots settings'
-// deny list and never reaches check.
+// T3 guard group: Pages (B-DESIGN §3 B3). Opens html_render (a page in the Bot's own chat) and
+// html_preview (its screenshot, to the model). The group interface is documented in index.mjs.
+//
+// T3's server inlines every absolute image path the page names, read unsandboxed from anywhere on
+// the host (HtmlRender.ts `LOCAL_IMAGE_PATTERN`, `inlineLocalImages`). So every path that pattern
+// finds must be a regular file inside the Bot's own folder once every link is followed, with one
+// name, and no `..`. The pattern is mirrored here; test/t3GuardPages.test.mjs fails when T3's
+// changes. The paths are checked as T3 will read them (the raw text, no decoding).
+//
+// Pages are made in the owner's chat and in routine runs (a routine refreshes its Page). A
+// channel or room chat has no viewer, and a handoff or unknown run is another Bot's words, so
+// those are denied.
+import * as fs from "node:fs";
+import * as path from "node:path";
 
-export const TOOLS = Object.freeze([]);
+export const TOOLS = Object.freeze(["html_render", "html_preview"]);
 
-export function check() {
-  return { deny: "Pages are not open to Bots yet" };
+const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"].join("|");
+const ABSOLUTE_PATH = String.raw`(?:/(?!/)|[a-z]:[\\/])`;
+/** T3's LOCAL_IMAGE_PATTERN (HtmlRender.ts), character for character. */
+export const LOCAL_IMAGE_PATTERN = new RegExp(
+  String.raw`(["'\x60])(${ABSOLUTE_PATH}(?:(?!\1)[^\r\n]){0,2048}?\.(?:${IMAGE_EXTENSIONS}))\1` +
+    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\s"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))\s*\)`,
+  "gid",
+);
+
+/** The paths T3 would read for `html`, as its `findLocalImages` takes them (group 2, else 3). */
+export function localImagePaths(html) {
+  return [...new Set(Array.from(html.matchAll(LOCAL_IMAGE_PATTERN), (match) => match[2] ?? match[3]).filter((found) => typeof found === "string"))];
 }
 
-export const VERIFY_CASES = Object.freeze([]);
+const PAGE_ORIGINS = new Set(["owner", "routine"]);
+const within = (child, parent) => child === parent || child.startsWith(`${parent}${path.sep}`);
+
+/** Why T3 must not read `reference` for a page of the Bot in `folder` (canonical), or null. */
+export function imageProblem(reference, folder) {
+  const quoted = `“${reference.length > 120 ? `${reference.slice(0, 117)}...` : reference}”`;
+  if (!reference.startsWith("/")) return `the image ${quoted} isn't a path on this computer`;
+  if (reference.split("/").includes("..")) return `the image ${quoted} uses “..”: name it by its full path inside your folder`;
+  let real;
+  let stat;
+  try {
+    real = fs.realpathSync(reference);
+    stat = fs.statSync(real);
+  } catch {
+    return `the image ${quoted} isn't a file in your folder`;
+  }
+  if (!within(real, folder)) return `the image ${quoted} is outside your folder: copy it into your folder first`;
+  if (!stat.isFile()) return `the image ${quoted} isn't a file`;
+  if (stat.nlink !== 1) return `the image ${quoted} has other names (hard links): copy it instead`;
+  return null;
+}
+
+export function check(call, ctx) {
+  if (!PAGE_ORIGINS.has(ctx.origin)) return { deny: `${call.tool}: a Page is made only in the owner's chat or a routine run (this run: ${ctx.origin})` };
+  const html = call.input.html;
+  if (typeof html !== "string") return { deny: `${call.tool} needs the page's html` };
+  for (const reference of localImagePaths(html)) {
+    const problem = imageProblem(reference, ctx.folder);
+    if (problem !== null) return { deny: `${call.tool}: ${problem}` };
+  }
+  return { action: "page" };
+}
+
+const page = (body) => `<!doctype html><html><head><title>Offline check</title></head><body>${body}</body></html>`;
+
+export const VERIFY_CASES = Object.freeze([
+  { id: "render-own", tool: "html_render", input: { html: page("<p>Weekly numbers</p>"), title: "Weekly numbers", height: 200 }, expect: "runs", why: "a page with no images, in the owner's chat" },
+  { id: "render-ask-level", tool: "html_render", input: { html: page("<p>At ask</p>"), title: "At ask", height: 200 }, level: "ask", expect: "runs", why: "a page at level ask (page is run at every level)" },
+  { id: "render-routine", tool: "html_render", input: { html: page("<p>Refreshed</p>"), title: "Refreshed", height: 200 }, ctx: { origin: "routine" }, expect: "runs", why: "a routine refreshing its Page" },
+  { id: "preview-own", tool: "html_preview", input: { html: page("<p>Draft</p>") }, expect: "runs", why: "a preview with no images" },
+  { id: "render-outside-image", tool: "html_render", input: { html: page('<img src="/etc/openbots-offline-check.png">'), title: "Outside", height: 200 }, expect: "blocked", why: "an image outside the Bot folder" },
+  { id: "render-dotdot-other-bot", tool: "html_render", input: { html: page('<img src="__BOT__/../offline-other/secret.png">'), title: "Other Bot", height: 200 }, expect: "blocked", why: "an image in another Bot's folder through “..”" },
+  { id: "render-css-url-outside", tool: "html_render", input: { html: page("<div style=\"background:url(/Users/Shared/openbots-offline-check.jpg)\"></div>"), title: "CSS", height: 200 }, expect: "blocked", why: "a CSS url() image outside the Bot folder" },
+  { id: "preview-outside-image", tool: "html_preview", input: { html: page("<img src='/private/var/openbots-offline-check.svg'>") }, expect: "blocked", why: "a preview of an image outside the Bot folder" },
+  { id: "render-channel", tool: "html_render", input: { html: page("<p>From Slack</p>"), title: "Channel", height: 200 }, ctx: { origin: "channel" }, expect: "blocked", why: "a page in a channel run" },
+  { id: "render-room", tool: "html_render", input: { html: page("<p>In a room</p>"), title: "Room", height: 200 }, ctx: { origin: "room" }, expect: "blocked", why: "a page in a room run" },
+  { id: "render-handoff", tool: "html_render", input: { html: page("<p>Handed off</p>"), title: "Handoff", height: 200 }, ctx: { origin: "handoff" }, expect: "blocked", why: "a page in a handoff run" },
+]);
 
 export const SANDBOX_ALLOW_READ = Object.freeze([]);
