@@ -61,7 +61,8 @@ const PROC_NS = fs.existsSync("/proc/self/ns") ? false : "Linux only: the bwrap 
 
 describe("openbots tools on macOS: nothing to install, the Seatbelt trial says how it stands", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-mac-"));
-  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+  // Laid out as on a Mac (paths.mjs botTmpRoot: a short temp root when the state's is too long for Claude's sandbox).
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") }, platform: "darwin" });
   after(() => fs.rmSync(root, { recursive: true, force: true }));
   const command = (sub, macTrial) => {
     const lines = [];
