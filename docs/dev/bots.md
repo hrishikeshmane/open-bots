@@ -1,0 +1,259 @@
+# Bots: folders, state and lifecycle
+
+What a Bot is on disk and in T3, and how bot-web creates, changes and removes one.
+
+## A Bot
+
+**A Bot** = a T3 project on its folder `<state>/projects/<slug>/` (dev `~/opne-bots-dev/projects`,
+prod `~/.openbots/projects`; the control API's `GET /v1/bots` `root`) + a pinned, Supervised home
+thread with auto-settle off + `bot.json` (BotSpec only). The folder name is the slug and the URL
+segment (`/bots/<slug>`). That root is outside every git checkout (T3 would checkpoint a repo),
+it is the root the bots settings already guard (persona and `.openbots/**` write denies, MCP
+discovery), and the control API may delete a folder there, nowhere else.
+
+## Folder files
+
+`bot.json` is the source of truth; `CLAUDE.md` (only `@`-imports),
+`AGENTS.md` (rules + the OpenBots working rules), `SOUL.md`, `IDENTITY.md` are generated from it
+and stamped (digests in `BotState.generated`, so hand edits show as drift); `USER.md` and
+`MEMORY.md` are seeded once and are memory (never regenerated, copied or exported). Persona text
+is written with every `@` that doesn't follow a letter or digit escaped as `\@` (bot-kit
+`importSites`/`escapeImports`, no Markdown parsing: Claude would load any `@path`; the at-import
+lint checks the same sites), and the agent can't write any of the spec or persona files (bots
+settings). **Every path that makes `bot.json` a new baseline goes through bot-kit `specGate`**:
+when it no longer matches the digest this install recorded (`specDrift`), duplicate and export
+are refused (save first), and saving needs the review tick (`saveBot({ …, reviewed })`). The
+gate is enforced in `~/lib/bots` (`duplicateBot`, `saveBot`) and `planDuplicate`, not only in
+the pages. Imports start from the previewed, linted bundle, not from a folder's `bot.json`.
+
+## A persona or memory edit restarts the Bot's sessions
+
+**A persona or memory edit restarts the Bot's sessions** (FOUNDATION.md §15, RC-02): Claude
+reads CLAUDE.md and its imports only when a session starts and T3 keeps sessions alive, so
+`saveBot` (when a session-start file changed: bot-kit `changedSessionFiles`) and a USER.md or
+MEMORY.md save on the memory page (`restartSessionsForEdit`) call `restartBotSessions`: every
+thread of the Bot restarts its session through `t3.bots.restartIdleSession` when quiet, and a busy
+one is kept in this browser (`openbots.sessionRestarts.v1`) for the bots feature's
+`SessionRestarter` overlay, which restarts it once T3's shell says it is quiet (bot-kit
+`threadBusyReason`: a run, a queued run, or background work, `ThreadSummary.backgroundTasks`;
+busy answers back off from 3 s to 5 minutes). The Saved line says when (`saved` has
+`data-restart`: `applied`, `waiting`, `background`, `retrying` or `none`). Never detach a Bot
+session yourself while it runs: it interrupts the turn. QA: `node scripts/qa/persona-refresh-e2e.ts`
+(a private T3; 35 checks).
+
+## BotState
+
+**BotState** (placement: pinned, hidden, section, the Tag chip; T3 refs; routine bindings; grants;
+audiences; the creation intro's status) lives in the launcher (`/v1/bots/:slug/state`), out of the agent's reach. "Role" is the
+portable `spec.label`; "Tag" is the local chip (`placement.label`).
+
+## A project is a Bot's
+
+**A project is a Bot's** only when its folder is exactly `<root>/<slug>` (or the folder its state
+names, if that is directly under the root): never by folder name alone.
+
+## Every feature reads and changes Bots through `~/lib/bots`
+
+**Every feature reads and changes Bots through `~/lib/bots`** (`apps/bot-web/src/lib/bots/`; features
+never import each other): `useBotDirectory()` / `useBotRecord(slug)` / `useBotCount()` give
+`BotRecord`s (slug, project, home thread, spec, BotState, revision), joined by bot-kit
+`joinBotRecords` (`toRosterEntry` makes roster entries, slug included even without a state);
+`updateBotState(slug, { pinned?, hidden?, section?, tag? })` and `markBotRead(slug)` are the
+roster's row actions (they never throw; a section or tag with a line break or bidi control is
+`{ ok: false }`); `createBot` / `duplicateBot` / `saveBot` / `placeBot` / `deleteBot` run bot-kit
+plans through `t3.bots.createWorkspace` / `update` / `remove` and the control API. The chat
+resolves `/bots/:slug` with `useBotRecord` too; without a launcher token its fallback only takes
+the one project on a folder named exactly `slug` (under the Bots root this browser last saw,
+`knownBotRoots`), with a decodable `bot.json` and a pinned home thread, else "Pair with the
+launcher to open this Bot".
+
+## The directory is computed once per change, for everyone (QA-042)
+
+A derived atom per server
+over the listing, the shell and the bot.json cache; every `useBotDirectory()` reads the same
+object, which keeps its identity (and each unchanged record's, bot-kit `reuseRecords`) when no
+Bot changed, so an update to an unrelated thread re-renders none of its readers. The join is
+linear (projects indexed by folder, threads by project, once per array; each stored state and
+bot.json text decoded and digested once), and the adapter's shell keeps the summary of every
+row T3 didn't touch. Memoize on `directory.records` / a record, not on the shell. Readers'
+side effects (focus refresh, bot.json reads, folder-key refresh) run once for all of them.
+
+## Routes (feature `bots`)
+
+`/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
+`/bots/hidden`, and flat `/bots/$slug/{edit,duplicate,delete,export}` beside the chat core's
+`/bots/$slug`. Routines from templates and imports are always created paused.
+
+## The creation intro turn
+
+**The creation intro turn** (bot-kit `bots/intro.ts`): a Bot made in the create form (template
+or blank; not duplicates or imports) gets ONE first message from OpenBots asking it to restate
+its role and red lines, list the apps it was given (the launcher's allowlist, or its own
+`connectors` tools) and ask 2–3 questions (Claude: through `AskUserQuestion`, i.e. T3's question
+card; other drivers: a numbered list), with per-template topics (`BotTemplate.introTopics`,
+`BLANK_INTRO_TOPICS`) and no owner-written text in it. Its apps ask is honest per install:
+`sendIntro` reads what Connect apps reads (`/v1/executor`, the feed, the apps added; bot-kit
+connectors `appsListedHere`) into `IntroInput.appsHere`, so it names only suggested apps Connect
+apps lists here (`introAppListed`); where apps can't run (`appsHostProblem`) or none is listed it
+promises none and says what the Bot does without them (`BotTemplate.withoutApps`,
+`BLANK_WITHOUT_APPS`) and how apps get added later. The fake agent's `intro` echoes that line
+(`{{intro.apps}}`). `createBot({ …, intro })` records
+`BotState.intro` `pending` (or `skipped`: the form's "Skip intro", default from Settings ›
+Intro chat, prefs `newBotIntro`); the bots feature's `IntroSender` overlay sends it with
+`sendIntro` the first time the Bot's home chat itself (`/bots/<slug>`, never `/apps?setup=1`)
+is open, so a template's Connect apps step comes first and the session starts with those
+grants. Once: the T3 command and message ids are `introIds(homeThreadId)` (T3 replays a repeated
+command, no second turn; the adapter's `send` takes a `commandId`), the outcome goes into
+BotState (`sent`), and a chat that already started is `skipped`. Its first line is
+`INTRO_MARKER` (`[open-bots intro]`): the chat deriver shows an unattributed user message with
+it as a centered "Getting to know you" chip (icon `intro`, the prompt on hover) and the roster
+never says "You: …" for it. The persona tells the Bot to record the answers in USER.md and
+MEMORY.md. A launcher that refuses the field (`intro: unknown key`) still gets the Bot, without one.
+An intro a server restart or Stop cut off (bot-kit `introCutOff`: the chat's last run is an intro
+attempt's and ended unfinished, nothing running, waiting or queued) gets "Restart intro" above the
+composer (`~/lib/bots` `restartIntro`): the intro again, saying it is a restart, with the next
+attempt's fixed ids (`introIds(thread, 2…)`); a completed intro is never offered again. T3
+refuses a rejected command id for good, so a send T3 certainly didn't run (adapter
+`sendFailure` "refused" or "not-sent") records its attempt in `BotState.intro.attempt`, and
+the next send takes the attempt past both that and the last intro run's (a send that may not have
+reached T3 keeps its ids); a refused first send isn't resent by itself until the chat is opened
+again (or the toast's Retry), so a refusal never loops.
+
+## OpenBot, the first Bot (first-run UX)
+
+**OpenBot, the first Bot (first-run UX)** (bot-kit `OPENBOT_TEMPLATE`, `bots/firstRun.ts`; bot-web
+`features/bots/OpenBotStarter.tsx`, `features/chat/FirstRun.tsx`): the first time a computer's browser
+lands on `/` or `/welcome` with the directory read, no Bots and a default model, it makes OpenBot
+(template `openbot`: a general assistant, no apps required, no routines; not in the New Bot gallery)
+and opens its chat; once per browser (prefs `welcome.openBotAt`), so a deleted OpenBot is not made
+again. Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its
+first messages are OpenBots' own feed rows (`first-run`, before the thread's rows), paced 600 ms
+(`FIRST_RUN_PACE_MS`): hello → "What should I call you?" (Enter writes USER.md's `- Name:` line,
+`withOwnerName`) → "Nice to meet you, <name>…" with a field prefilled OpenBot (Enter renames it
+through the edit save, `renameBot`; it may be left) → "A little about me" → the Connect line → Gmail
+and Google Calendar cards (Connect opens the Connect apps dialog; a host that can't run apps,
+`appsHostProblem`, says so in one line). Progress is `BotState.firstRun` (`name` → `bot-name` →
+`done`, `skipped` when the owner wrote first; a phone may change it), so a reload resumes and a done
+one never replays. Zero model turns: the owner's first message is the first turn. Template Bots
+keep their intro, under 60 words before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`).
+A Bot's question is the question card unless it is an ACP form elicitation or its options would
+remember a permission (t3-adapter `isPermissionRequest`: T3 ids an AskUserQuestion field by its
+question text, so words in it are no evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971
+--control-port 4972 --web-port 5371] [--shots DIR]` (private stack, fake agent and fake Executor:
+landing, pacing, reload, USER.md, rename, Connect, one turn, no replay). Test ids `first-run`
+(`data-bubble`), `first-run-field`, `first-run-answer`, `first-run-app` (`data-app`),
+`first-run-connect`, `home-openbot`, `wizard-openbot`.
+
+## The primary Bot
+
+**The primary Bot** (research 25 §6.4 M1; bot-kit `bots/primary.ts`, bot-web `lib/bots/primary.ts`,
+`features/chat/PrimaryOffer.tsx`): the roster row menu's Make primary / Remove primary (T3's
+favourite star, computer only; a phone's state write can't change `primary`) writes
+`BotState.primary` through `setPrimaryBySlug` (If-Match; every other star cleared first;
+`primaryBotSlug` reads two the same everywhere). OpenBot is made starred (`newBotState`). A
+primary Bot's home chat ends with OpenBots' own `offer` feed row (zero model turns, after OpenBot's
+first run): the existing routine card for "Look ahead" (weekdays 08:30, source
+`proposal:primary-look-ahead:<slug>`); Not now / the bubble's ✕ write `BotState.offers` (the offer
+ledger: `not-now` until starred again, `dismissed` for good). Remove primary turns that routine off
+with `setEnabled(false)`; starring again turns nothing on: the offer comes back and its Create turns
+that same routine on (`setEnabled`, no second task, blocked while the cap's pause holds). QA: `node
+scripts/qa/primary-e2e.ts [--t3-port 4711 --control-port 4712 --web-port 5111] [--out DIR]`
+(private stack, fake agent, 33 checks). Test ids `row-action-primary`, `sheet-action-primary`, `roster-primary-star`,
+`primary-offer`, `primary-offer-bubble`, `primary-offer-dismiss`, `proposal-not-now`.
+
+## Memory, Files and Computer from the chat
+
+**Memory, Files and Computer from the chat** (dogfood day one): the chat header's title menu (desktop Menu and the
+phone's Drawer) ends with the Bot's own pages after All chats… (`ChatHeader.tsx` `TITLE_MENU_PLACES`, Bot settings'
+icons; test ids `title-menu-memory`, `title-menu-files`, `title-menu-computer`; quiet-e2e part 1 checks both). The
+panel's routine rows grow the name to its full width first and cut the when instead, never under 4.5rem (`routine-name`).
+
+## The starter routine offer
+
+**The starter routine offer** (dogfood day one; bot-kit `bots/starter.ts`, bot-web
+`features/chat/StarterOffer.tsx`, `lib/starterRoutine.ts`): a Bot made from a template
+(`install.source.kind` `template`) whose `suggestEnable` routine is still paused ends its home chat with
+one `offer` row of OpenBots' own (zero model turns): "Morning brief is ready · Weekdays at 7:30 AM",
+Turn on / Not now. Turn on saves the existing routine through `saveRoutine` (the dialog's path: the
+template's time on the owner's clock, `checkDraft`, then `starterTurnOnBlock`'s checks: phone, model,
+clock, the cap's pause, an interval past the cap) and the row says "… is on" with Open; Not now (and a
+Turn on) write `starter-<routine id>` `dismissed` into `BotState.offers`, so it never comes back. QA:
+quiet-e2e part 8 (Not now on Research Analyst survives a reload; Turn on on Deal Watcher, T3 enabled,
+the launcher's clock record). Test ids `starter-offer` (`data-routine`, `data-state` offered|on),
+`starter-offer-on`, `starter-offer-not-now`, `starter-offer-open`, `starter-offer-note`.
+
+## Handoff deliveries go into a NEW side chat
+
+**Handoff deliveries go into a NEW side chat** of the receiving Bot (an answer into a new chat of
+the sender; `handoffWorker.mjs` `deliveryChat`, with the launcher's T3 session): after a detach T3
+resumes a chat's earlier conversation, which the delivery's start check refuses. The home chat
+shows a chip to that chat. Those chats are classified from the ledger (one folded Handoffs row in
+Chats), every run in one is handoff-class whoever typed it (`runOrigin` with the ledger's named
+`chats` list, which outlives the records' trim until the worker deletes the chat), a Bot takes
+one handoff at a time across all its chats, a closed record's chats are archived once and pruned
+past the newest 20 per Bot (or 29 days) through `chatsApi.mjs` `deleteBotChat` (one the owner
+typed in is only archived), and Stop all interrupts their runs (`POST /v1/handoffs/pause {stopRuns:true}`).
+The fake agent's `--resume` resumes like Claude and `/recall` shows what carried over (the
+handoffs e2e uses it). Real check: `npm run verify:handoff-real [-- --home-turn fake]` (private stack, Haiku).
+
+## Rooms
+
+**Rooms** (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)" and its as-built): a room's files are
+in `<state>/control/rooms/<slug>/` (the room host, `control/roomHost.mjs`, is their only writer);
+each member has a seat, `<state>/rooms/<room>/<bot>/`, its own T3 project with persona copies,
+ROOM.md and NOTES.md and NO `.mcp.json`, denied the projects dir, its siblings and other rooms in
+its own `.claude/settings.json` and sandbox. Every wake after a seat's first goes into a NEW chat of
+the seat (T3 resumes a chat's native conversation after a detach). A seat's CLAUDE.md imports
+nothing the seat can write: the room host reads NOTES.md into each wake's envelope, and a link in a
+seat's folder refuses the wake. Two turns in a row whose tokens can't be read pause the room; T3
+records none for ACP providers (the fake agent included), so QA's launcher sets
+`OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW` (dev mode only). The handoff worker and the rules
+answerer never touch a thread under the rooms root. Claude Bots only. QA: `npm run verify:rooms-offline` (its Bots temp root, the sandbox's sockets, in a short private dir of its own; Ctrl-C cleans up),
+`npm run verify:rooms-isolation` (one real Haiku turn, a private stack),
+`node scripts/qa/rooms-e2e.ts [--t3-port 4987 --control-port 4988 --web-port 5387] [--out DIR]` (the
+production build first; the fake agent runs `[@Name] /command` lines of a room message).
+As a team (research 25 §6.5): 2-6 Bots (`MAX_ROOM_BOTS` in bot-kit `rooms/router.ts` and
+`roomSeats.mjs`, `maxBots` in `GET /v1/rooms`); `@everyone`/`@all` wakes every member, the lead last
+(`scanMentions`); bot-kit `roomWakes` is the one rule for who a message wakes (a leading quote's
+`@Name` never routes; `replyTo`, a member's reply, wakes only its Bot unless the owner mentions
+someone); Settings' Pause handoffs refuses members' blocks too (read fail closed); each wake's
+envelope has `<since-N>`, what the room said after the seat's `seenThrough` (8,000 characters, oldest
+cut first). Room rows carry the chat's `message-toolbar` (`message-quote` says Reply) and your bubble
+a `bubble-quote`; the composer footer is `roomSendLine` ("Goes to all 5 · about 95k of 1M today");
+New group chat (`/rooms/new`, a dialog over the page that opened it) keeps the `new-room-*` ids; its legend is `new-room-bots-legend`, the first Bot picked is the lead. The fake agent's `/since` echoes its catch-up.
+
+## QA
+
+`node scripts/qa/bots-lifecycle.ts [--web-port N] [--control-port N]` runs create →
+edit → export → import → duplicate → rename/hide → a failed create's rollback → a doctored
+bot.json (no copy, export or blind save) → delete through the UI on :4773 with the fake
+provider and checks T3, folders and state (cleans up after itself);
+Sharing (v0.5 I4): `node scripts/qa/sharing-e2e.ts [--web-port 5281 --t3-port 4881 --control-port 4882] [--shots DIR]`
+on a private stack with the built web app (27 checks, GitHub's key API stubbed in the browser
+over CDP: never a real request): knowledge files (bundle `files{}`, digests in `spec.files`,
+installed under `knowledge/`, BotState `install.baseFiles`, exported again only while they match),
+SSH signatures (bot-kit `bots/signature.ts`; "Key listed on @x's GitHub" only when GitHub's list of
+x's signing keys has the key; `install.signer`; `openbots sign <file> [--key] [--github]` needs
+OpenSSH 8.0+), the outcome template cards, and a BotMRR / OpenMausBot team (bot-kit
+`bots/mausbot.ts`: one ordinary share file per member through `parseImport`). The adapter's
+`createBotFlow` takes plain `knowledge/…` files on create only (`isKnowledgeFile`). Test ids:
+`import-signature` (`data-status`, `data-github`), `import-signer`, `import-knowledge(-file)`,
+`import-team`, `import-team-member`, `import-not-imported`, `template-does|runs|apps|waits`.
+`node scripts/qa/bots-screens.ts --out DIR` screenshots the gallery, create form, import preview
+and delete dialog at the three sizes in both themes in one paired session.
+Scale: `node scripts/qa/bots-scale.ts --count N --extra-threads K --out <scratch>/scale.json`
+seeds real Bots without turns (`--cleanup <manifest>` removes them);
+`node scripts/qa/bots-perf.mjs --slug <bot>` times the new-Bot form and a chat (full load and
+in-app) until shown and until the main thread is quiet.
+Intro: `node scripts/qa/bots-intro-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5351] [--shots DIR]`
+runs the creation intro end to end on a private throwaway stack with this checkout's fake agent: the
+intro shows no chip and never the owner's bubble (simplify-v04 change 2: its reply says it), question
+card, reload, answers, Skip intro, a template through Connect apps, T3 replaying the repeated command,
+OpenBot starred at creation, 42 checks, and create → intro → question card at 1440×900 and 390×844 in both themes. It checks the
+form's provider before every Create (the default may be the real `claude-bots`). Restart intro and the delete cleanup:
+`node scripts/qa/lifecycle-cleanup-e2e.ts [--web-port 5211 --t3-port 4811 --control-port 4812]` on a
+private throwaway stack whose launcher serves the built web app (40 checks; the intro shows no chip
+since simplify-v04 change 2, so a restarted intro is told by its new question card). Test ids: `intro-cut-off` (`data-attempt`), `intro-restart`,
+`delete-transcripts`, `delete-kept`, `bot-intro`, `skip-intro`,
+`skip-intro-note`, Settings `new-bot-intro`, chips `event-chip` (`data-icon`, `intro` for the
+intro); a failed send is an error toast (T3's: `[data-slot=toast-viewport] > [data-position][data-type=error]`) with Retry (`[data-slot=toast-action]`).

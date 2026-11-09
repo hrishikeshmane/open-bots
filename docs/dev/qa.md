@@ -1,0 +1,334 @@
+# Testing and QA
+
+Unit tests, the fake provider, driving the app in a browser and every end-to-end script.
+
+## Channels (Slack DM, M1)
+
+Launcher tests `channels-transport` (the WebSocket codec, the Slack
+egress allowlist), `channels-gateway` (the real gateway.mjs against `scripts/qa/stubs/slack.mjs`:
+journal before ack, dedup, overlap reconnect, gap-fill, 429s, locks, the nonce stand-down),
+`channels-host` (intake, the session, the stale gate, bursts, busy, the cap, cards, the
+allowlist of one, a deleted Bot, the held keys, a pinged card that stops waiting), `channels-routes` (the §4.1 route-completeness suite and the routes)
+and `channels-statusline` (`openbots status`'s Channels line);
+bot-kit `channels`. `node scripts/qa/channels-e2e.ts [--t3-port 4671 --control-port 4672 --web-port
+5071] [--keep]` runs §7's list on a private stack with the stub Slack and the fake agent (about 4
+min; a per-run lock dir and the dev session clock, no long waits). `scripts/qa/channels-real.ts` is the sandbox
+workspace run (`OPEN_BOTS_QA_SLACK_APP_TOKEN`/`_BOT_TOKEN`; exit 2 without them; a person in Slack).
+
+## Channels (Telegram + the router, M2)
+
+Launcher tests `channels-telegram` (the Telegram egress
+allowlist, the Bot API client, the real gateway with `surface: "telegram"` against
+`scripts/qa/stubs/telegram.mjs`: deleteWebhook, journal before offset, the offset across a restart
+and a crash, stranger silence, `/start` + code, files, the gap line, 409 stand-down and takeover,
+retry_after, HTML with its plain fallback, typing, documents, no token anywhere), `channels-router`
+(Telegram's host and the router on both surfaces, files out, the allowlist for a switched Bot) and
+`channels-telegram-routes`; bot-kit `channels/telegram.test.ts` (Telegram's closed list, the safe
+HTML, the router's parsing). `node scripts/qa/channels-telegram-e2e.ts [--t3-port 4741 --control-port
+4742 --web-port 5141] [--keep]` runs M2's list on a private stack with the stub Telegram and the fake
+agent (no bot-web bundle: `--no-web`). `node scripts/qa/channels-real.ts --surface telegram` is the
+real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 without it).
+
+## Unit tests
+
+Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
+code, `import { describe, expect, it } from "vite-plus/test"`. Test logic, not markup.
+`npm test` (all) or `node scripts/ws.mjs test @open-bots/bot-web`.
+
+## E2E runs use the production build
+
+**E2E runs use the production build** (post-MVP QA 2, B1): the minified CSS is not the dev CSS
+(`--duration-hold: 480ms` ships as `.48s`), so a bug can hide in Vite's dev server. Build first
+(`node scripts/ws.mjs build @open-bots/bot-web`); a script on a private stack has its launcher
+serve `apps/bot-web/dist` (`--web-port`), one beside a sidecar or a private T3 serves it with
+`OPEN_BOTS_WEB_PORT=N npm run preview:web` (persona-refresh and usage-backfill spawn that
+themselves). The one exception is `fresh-install-app-e2e.ts`: it needs `/dev/chat-cases`, a route
+only dev builds have, so it stays on `npm run dev:web`. **Read a duration token from JS with
+`readCssDuration` / `parseCssTime` (`~/lib/cssTime`), never `parseFloat`.**
+`node scripts/qa/hold-tap-e2e.ts [--web-port 5271 --t3-port 4871 --control-port 4872]` (about a
+minute, private stack, real CDP touches at 390×844) checks taps against the built bundle: a tap
+on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
+the actions sheet, and a message opens its sheet on a long press only.
+
+## Settings, setup and New Bot (v0.4 M5 part B)
+
+Settings is seven sections (General · Providers ·
+Notifications · Phone · Safety · Advanced · About, `features/settings/sections.ts`) picked by the URL hash:
+`/settings#<section>` or any anchor inside one (`#handoffs`, `#this-device`, `#devices`, `#claude`, `#codex`,
+`#diagnostics`…, `settingsSectionOf`); a command may `navigate("/settings#diagnostics")`. Providers
+(`ProvidersSettings.tsx`, after T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
+readiness `providerRows`: "Signed in · Amazon Bedrock", the one action), opening to its readiness checks
+(`provider-<id>`, `provider-<id>-checks`; they are not in Diagnostics, `isProviderCheck`), with the plan
+card (`plan-card`) under the provider whose account it reads. Rows sit
+in T3's `SettingsGroup` (copy) through `rows.tsx` `Section`; the long tail folds in
+`FoldedSettingsSection` (adapted: opens when the hash names its id, `useTargeted`). Keep each
+section at ≤10 rows before a fold. `/welcome` is the setup wizard (`onboarding/SetupWizard.tsx` on
+T3's `wizard.tsx` + `AnimatedHeight`, bot-kit readiness `setupWizard`): Connect → Sign Bots in →
+First Bot, shown only while a blocking check fails; when nothing blocks it opens the first Bot's
+chat (or Home); it polls, no Re-check. The full checklist (`ReadinessChecklist`, `Diagnostics`) is
+Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.ts` `searchTemplates`, `catalogCategories`): `template-search`, `template-category-<All|category>` chips, the fourteen rows (Home and setup show the first four, `compact`), `template-none` / `template-none-describe`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the import preview with `draft-notice`; `scripts/qa/describe-e2e.ts` on the fake model, `describe-real.ts` for one real Haiku turn). New Bot's tiles create in one tap (`bots/TemplateTiles.tsx`
+`useOneTapCreate`; also on the empty Home and in the wizard's step 3); Customize opens the short
+form (`BotForm fold`: the rest under More options). Nothing navigates to `/bots/<slug>/apps` after
+a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
+
+## Settings modal (research 29 WP6)
+
+`node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645
+--control-port 4646 --web-port 5045] [--keep]` on the built app and a private stack (one Bot, fake
+agent; about 3 min): at 1440 and 390, ⌘, over a chat with a draft, the chat's composer the same DOM node
+through Esc, the X, the backdrop and Back (draft, scroll, no extra history entry), Esc closing an open
+Select first, no Back, the phone's 44px close and chips, a cold `/settings#channels` closing to `/`, and
+every section and anchor deep link; shots in both themes. Unit: `appModal.test.ts`; render (jsdom):
+`AppShell.render.test.tsx` (a mount counter on a hosted chat), `AppRouteModal.render.test.tsx`.
+
+## Sheets keep their words while closing (research 29 WP1, T3 #21960)
+
+`node scripts/qa/sheet-close-e2e.ts
+[--t3-port 4655 --control-port 4656 --web-port 5055] [--out DIR]` on the built app and a private stack (two
+Bots, fake agent; about 2 min): at 390, dark and light, the file viewer (its close clears the file) and the
+roster's Tag sheet open as bottom sheets, then close at a tenth of their speed while every frame is
+sampled: the closing sheet still shows its title (and the viewer its table) until it goes. A `DialogPopup`
+given its own `render` loses that retention (dialog.tsx spreads it over `renderRetainedPopup`): keep a
+`<form>` inside the popup instead, or keep the last state by hand as RosterOverlay does. Render test:
+`app/primitives/RetainedPopups.render.test.tsx`.
+
+## Quiet at rest (v0.4 M1)
+
+`node scripts/qa/quiet-e2e.ts [--t3-port 4931 --control-port 4932
+--web-port 5331] --out DIR [--before]` on a private throwaway stack (three Bots: a handoff and an
+approval waiting, one idle): the Bot panel closed by default and only on Bot routes, nothing unbuilt
+on screen, "Asks first" at every Bot panel's foot (counting saved rules), status words, and simplify §6's
+safety invariants as explicit checks; it counts each resting screen's elements as simplify §0 does
+(`--before` on the old build writes `counts-before.json`; the next run compares). Shots at 1440 and
+390 (and 1024), dark and light; ~7 min. Since M5 part B it also checks the setup wizard (a red
+sandbox on Connect, no Re-check), the tiles, one tap into a chat, the short form, and Settings'
+six sections (≤10 rows before a fold, the modal's nav and no Back, theme and readiness once, Safety's line and
+sandbox) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
+`counts-m5b-before.json`, compared in `counts-m5b.md`); ~13 min.
+
+## Decisions dock and turn folds (v0.4 M5 part A)
+
+`node scripts/qa/dock-e2e.ts [--t3-port 4961
+--control-port 4962 --web-port 5361] --out DIR` on a private throwaway stack (an approval, a handoff
+and an approval in one chat, a question, a tools turn, and a batch: three writes, then two sends): plan §5's invariants at 1440 and 390 (every
+pending approval's target, Deny and Allow once in view without scrolling, the one behind expanded
+too; Deny never in "⋯"; Enter never Always allow; scoped Always-allow labels; "Asks first"; nothing
+folded or auto-dismissed), the composer usable while a card waits, and change 6's folds. Shots in
+`DIR/dock`, both themes; ~5 min.
+
+## Files and the Library (wave 4)
+
+Open in chat finds the newest reply that linked a made file across the
+Bot's home chat and its side chats (`features/files/useFileMessages`, bot-kit `newestFileMessages`, adapter
+`t3.bots.threadReplies`: one read of a side chat's newest window, the 12 most recently active chats, cached until
+that chat runs again; older pages are never read, so such a file shows no link, never a wrong one). The Bot
+panel's Files use the same rows. A chat answers `#message=` only on its own address (`lib/messageLink`
+`isChatPath`). Page search pills are `app/shell/SearchField` (44 px on phones). files-e2e checks a side chat's
+link (lands ringed), the panel's links and the 44 px fields; quiet-e2e part 10 a long routine cost line at 390;
+routine-calendar-e2e takes `--shots DIR`.
+
+## Fresh start and the context ring (research 25 §6.2)
+
+`node scripts/qa/fresh-start-e2e.ts
+[--t3-port 4701 --control-port 4702 --web-port 5101] [--out DIR]` on a private stack (the fake
+agent's `usage` step reports 150k/200k): the ring and its popover, Tidy up's `/compact` (a chip,
+never a bubble), T3's resume question in our words and answered Keep everything on a routine's
+run (the launcher's rulesAnswerer.mjs), Start fresh (state, pins, "Before <day>", routines,
+memory, a clean `/recall`) and the route's idempotency; 35 checks, ~3 min. Tidy up shows only
+where T3 can compact (adapter `supportsCompact`: never an ACP-registry agent). Test ids
+`context-ring` (has `data-percent`), `context-popover`, `context-label`, `context-line` (has
+`data-key`), `context-summarised`, `context-tidy-up`, `context-start-fresh`, `fresh-start-dialog`,
+`fresh-start-copy`, `fresh-start-confirm`, `fresh-start-error`, `fresh-start-hint`,
+`home-chat-menu`, `home-chat-tidy-up`, `home-chat-start-fresh`; a Tidy up chip is an `event-chip`
+with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-real.ts --t3-port 4761
+--control-port 4762 [--dry-run]` (Haiku, 4 calls: Tidy up after one turn, one `@everyone` in a room of two).
+
+## Wave 3 on real Claude
+
+`node scripts/qa/wave3-real.ts [--t3-port 4681 --control-port 4682 --web-port 5081] [--shots DIR] [--dry-run]`
+(Haiku, 2 owner turns through the built web app: three writes asked at once through three parallel subagents show
+as ONE `batch-card`, Deny all; "How much have you used today?" carries the `<openbots-budget>` line and the reply names it).
+
+## Fake provider
+
+`packages/fake-agent` is registered on the isolated server as instance
+`fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
+(`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,
+`slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` leaves a card pending
+on a finished run, as real Claude does after a Stop; `quiet`, `routine-failure`, `plan-limit` the
+reply markers; `intro` plays by itself for bot-web's creation intro, a message whose first line is
+`[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
+or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
+echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
+`/think …` emits reasoning first, `/fail` fails the turn, `/persona` replies with the instruction
+files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a
+session never reads them again). Format, mappings and limits:
+`packages/fake-agent/README.md`. Launch threads with
+`modelSelection: { instanceId: "fake", model: "default" }` (the server's default) in
+`runtimeMode: "approval-required"`, or no approval or draft cards appear. The shared `fake`
+instance runs the main checkout's agent; `npm run smoke:fake -- --worktree-agent …` runs yours.
+
+## Fixtures
+
+`packages/fake-agent/fixtures/<script>.<run>.json` are recorded T3 event
+streams (`npm run smoke:fake -- --all --record`); replay them offline with
+`replayFixture(loadFixture("demo.accept"))` from `@open-bots/fake-agent/fixtures`.
+
+## Driving the app in a browser
+
+**Driving the app in a browser** (QA agents):
+1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
+   http://127.0.0.1:5174 answers.
+2. `npm run openbots -- pair` prints `http://127.0.0.1:5174/pair?host=…&control=…#token=…&controlTicket=…`
+   (one-time T3 code, 15 min; the `control` parts appear once the server runs the control API,
+   and its ticket works once, within a minute: open the link right away).
+3. T3 preview tools: `preview_open({ url: <that link>, profileId: "incognito", reuseExistingTab: false })`,
+   then `preview_snapshot`, `preview_click`, `preview_resize` (desktop 1440x900, tablet
+   `ipad-air`, phone `iphone-12-pro`), `preview_set_appearance` for dark. Close tabs with
+   `t3_preview_close`. Incognito tabs keep no storage, so pair in every new tab.
+4. Without preview tools: `node scripts/qa/browser.mjs --url <link> --wait-for "[data-testid=home]" --screenshot /tmp/x.png`
+   or `--steps steps.json` (goto/waitFor/click/type/press/eval/screenshot/viewport/dark; for motion and performance also reducedMotion/cpuThrottle/playbackRate/touch/tap (`"holdMs": 750` for a long press)/trace), `--width/--height`, `--dark`, `--reduced-motion`, `--fine-pointer` (headless otherwise has no hover).
+   Launch Chrome only through it (or with its `scripts/qa/dbus-reaper.mjs` `chromeEnv`): it runs
+   Chrome without a session bus, so no orphaned `dbus-daemon` eats the user's 128 inotify
+   instances, and stops Chrome's whole process group, any leaked bus and the profile on exit.
+   `node scripts/qa/browser-dbus-check.mjs` checks it (3 launches, no daemon left).
+Useful test ids: `app-shell` (has `data-layout`), `sidebar`, `main-pane`, `details-pane`,
+`connection-status` (has `data-state`), `home`, `home-empty`, `home-readiness`, `thread-row`, `command-palette`, `version-skew-banner`,
+`readiness` and `check-<id>` (has `data-status`; in Settings › Advanced › Diagnostics), the setup wizard
+`setup-wizard` (has `data-step`), `wizard-check-<id>` (has `data-status`, `data-next` for a "Then:" line),
+`wizard-passed`, `wizard-passed-list`, `wizard-skip`, `setup-checking`, New Bot `template-tiles` (has
+`data-instance`: the instance a tap creates on), `template-create-<id>`, `template-customize-<id>`,
+`template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
+Edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), Settings
+`settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
+`safety-line`, `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
+`plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
+`data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`,
+`row-pin`, `row-more`, `row-menu`, `row-sheet`, `shortcut-sheet`, `stop-all-confirm`,
+`section-dialog`, `details-identity`, `details-computer` (has `data-state`),
+`details-usage` (has `data-backfill`: `idle`/`loading`/`ready`/`too-large`/`error`, and `data-runs` once the count is
+complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usage-cache-writes`, `usage-output`,
+`usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
+`data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
+`data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
+`memory-message`, `memory-search`, `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
+Push (Settings › Notifications, `#notifications`; folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-notifications`, `push-enabled`, `push-status` (has
+`data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
+`push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
+and `push-field-error` (have `data-code` and `data-reason`: the launcher's refusal; the text is bot-kit `pushRefusalText`), `push-title-only`, `push-event-<needsYou|reminders|replyReady|routineDone|failed|limits>`,
+`push-quiet` (`push-quiet-start`/`-end`), `push-limit`, `push-click-origin`, `push-click-here`, `push-bots`,
+`push-bot` (has `data-slug`), `readiness-push`. This device (Settings › This device, `#this-device`):
+`settings-this-device`, `device-push` (`device-push-row`), `device-push-old`, `device-reply-offer`
+(`device-reply-yes`, `device-reply-no`), `device-test`, `device-message`, `device-error`, `device-list`,
+`device-row` (has `data-id`), `device-remove`. The installable app: `reach-banner` (has `data-state`:
+`phone-offline`/`computer-unreachable`/`server-down`, and `data-waiting` when a push opened it for a
+Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
+`card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
+Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
+
+## Phone loop QA (the installable app and Web Push)
+
+Build bot-web, then
+`node scripts/qa/phone-loop-e2e.ts [--t3-port 4841 --control-port 4842 --web-port 5241] [--shots DIR]`
+(about 4 minutes): a PRIVATE stack (scratch state, this checkout's launcher and built web app with
+the worker on) and a simulated push service on loopback (the dev-only
+`OPEN_BOTS_WEBPUSH_TEST_SERVICE`), which verifies each push's VAPID token and decrypts it with the
+stub browser's key; the script hands the plaintext to the worker over CDP
+(`ServiceWorker.deliverPushMessage`), with reminders at 15 s and 30 s and a 10 s presence idle limit (the dev-only
+`OPEN_BOTS_DEV_REMINDER_DELAYS_MS`, `OPEN_BOTS_DEV_PRESENCE_IDLE_MS`). 38 checks: the flag, manifest and precache; This device,
+reply ready, the device list and a test; needs-you and reply-ready pushes (vocabulary, headers, no
+arguments); the worker's notification and its click landing on the ringed card; the badge; a
+card answered elsewhere; phase 2: presence refused without the bearer, without an Origin or from a
+foreign one, nothing pushed while the chat is watched with input after the card, a focused idle
+tab and a minimised one holding back nothing, needs-you then two reminders and no third while
+nobody watches, no reminder once seen (a key pressed on the chat), "Waiting since"; offline and "<Bot> is waiting";
+Update ready · Reload; revoke; the kill switch. Headless Chrome denies notifications outright, so it stubs the page's permission, the
+PushManager and, inside the running worker, `showNotification` (it records). `scripts/qa/cdp.mjs`
+is its DevTools driver (pages, raw CDP, attaching to a worker), for scripts that need more than
+browser.mjs's steps. Detach (`Target.detachFromTarget`) every session you opened on a service
+worker before anything starts a new worker of that registration (an update, a reload after
+`ServiceWorker.stopAllWorkers`): Chrome starts an inspected registration's workers paused until a
+debugger runs them, and a navigation then waits on that paused worker for good (fix/sw-reload).
+Never point it at a real push service.
+
+## `openbots connect` QA (docs/hld/connect-like-t3.md)
+
+`node scripts/qa/connect-e2e.mjs
+[--web-port 5395 --server-port 4995 --control-port 4996] [--connect-file F]` (about a minute, 20
+checks; needs the built web app, the cached server and `unshare -Urn`). The remote computer is a
+network namespace (`unshare -Urn`, its own loopback, no network: nothing in it can reach the
+user's servers) running a throwaway install of this checkout's launcher; `ssh` is
+`scripts/qa/fake-ssh.mjs` on PATH (commands through `nsenter`, real local forwards into the
+namespace over a unix socket) and `xdg-open` a stand-in that hands the link to headless Chrome.
+It checks the busy-port refusal, pair-through, a dropped tunnel coming back, Ctrl-C, no secret in
+any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mjs`, written by
+`npm run pack` from `scripts/lib/connectEntry.mjs`) with `--remote-home`. `connect` itself
+(`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
+built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
+
+## Remote access QA (phone loop phase C, v0.4's one origin)
+
+Build bot-web, then
+`node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR]`
+(about 2 minutes, 69 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
+removing the mapping they made, `start` bringing it back). OFFLINE: a private stack, a fake
+`tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
+points at a wrapper) and a fake Serve in its own process (`scripts/qa/fake-serve.mjs`: a throwaway
+CA's certificate for box.tail1234.ts.net on loopback port 18651, a stand-in for the user's own
+server's Tailscale HTTPS on 18652 that it never connects to (3773/3774 are never proxied), the
+owner's `Tailscale-User-Login`, X-Forwarded-*; `x-e2e-as` / `x-e2e-funnel` stand for another
+person's device and a Funnel request); Chrome with `--host-resolver-rules` and
+`--ignore-certificate-errors-spki-list`. The self-test's tailnet name resolves and trusts that CA
+through the dev-only `OPEN_BOTS_DEV_TAILNET_ADDRESS` / `OPEN_BOTS_DEV_TAILNET_CA`. **Never run
+`openbots url` or `remote enable` against the shared dev stack or a real tailnet from an agent**:
+it runs `tailscale serve` and changes how the machine is reachable. Router and gate refusals log
+as `router: <status> <METHOD> /<two segments>` and `gate: …` in the supervisor log; the e2e
+fails on any for a phone flow (the allowlist must cover the client). Remote testids:
+`pair-phone-route` (`data-step`), `pair-this-phone`, `pair-phone-code`, `pair-phone-submit`,
+`pair-phone-error`, `pair-phone-install-first`, `pair-phone-copy`, `phone-push-opt-in`
+(`phone-push-enable`, `phone-push-test`, `phone-push-done`), `remote-first-run`,
+`settings-devices`, `remote-status`, `remote-address`, `remote-off`, `add-phone`,
+`add-phone-panel`, `add-phone-code`, `add-phone-expires`, `phone-row` (`data-device`),
+`phone-revoke`(`-confirm`), `phones-revoke-all`(`-confirm`), `devices-message`, `this-phone`,
+`phone-sign-out`(`-confirm`), `local-only`, `local-only-page`.
+
+## Remote access, for builders
+
+A phone's launcher credential is a device token
+(`readLauncherControl().device`); gate what a phone can't change with `useIsPhoneCredential()`,
+`<ComputerOnly>` or `computerOnlyPage(title, Page)` (features/connection/LocalOnly.tsx), and add
+every new launcher route to `apps/openbots/src/control/scopes.mjs` (a test fails otherwise; a
+route without a scope is refused). A phone's server session has `orchestration:read` and
+`orchestration:operate` only: no file reads through the server (`t3.files.*` fails there), so a
+phone reads bot.json and memory through the launcher (`lib/bots/botJson.ts`, memoryStore). A new
+server path the phone needs goes into the gate's `GATE_ROUTES` with its vendor literal.
+
+## Push notifications QA
+
+`node scripts/qa/push-e2e.ts [--t3-port 4971 --control-port 4972]` (a
+private throwaway stack, fake provider, a scratch worker state and Bots root, a local fake ntfy,
+this checkout's notifier worker on a fresh `orchestration:read` session revoked at the end, 27
+checks): needs-you, failure and routine pushes, no duplicates, no arguments in any push, a
+restarted worker sends nothing again. Never point a test at the real ntfy.sh. A control-API
+sidecar saves the config into the SHARED state (`~/opne-bots-dev/notifications/`): remove that
+directory when the QA is done.
+
+## A card that stops waiting
+
+**A card that stops waiting** (research 28 §5 item 2, T3 Tots' `answeredHere`/`stale-request`): when a Bot chat's
+pending request leaves its shell row, the pipeline asks the chat view how (bot-kit notify `requestClosure`):
+`request-answered` (`answeredFrom`: always `app` today, channels answer no card) or `stale-request` (its run
+ended with it open, a Stop's `cancel`, a restart; `how`). A card a needs-you push or reminder named (push-log key
+`pinged:<id>`) gets one quiet follow-up ("Chief of Staff: answered from the terminal" / "…: declined while you were away" / "…: answered by a rule you saved", control/closers.mjs; "…: answered" when nobody says who / "…: that request is no longer
+waiting": ntfy priority 2, Web Push `kind: "closed"` under the Bot's `bot:<slug>` tag, no renotify, badge
+recounted); its reminders are cancelled (`closed:<id>`). Every closure goes worker → `channel-closed` IPC →
+notifier → channels hub `closed` → host `cardClosed`, which posts ONE line (`cardClosedLine`; the gateways edit
+nothing) only where `host.json` `pinged` has it, never where `answeredHere`; the host's own run watch does the same
+for its cards (`closedCards` dedupes). **The ledger**: the push log's `closed` list
+(`<state>/notifications/push-log.json`, `{ event, requestId, bot, threadId, answeredFrom, how, pinged, at }`, a
+week, 500): every `stale-request`, plus each pinged `request-answered`; written only while the notifier worker
+runs (push or a channel sink on). The Home roster's needs-you mark itself reads T3's shell row (the adapter
+already drops an approval its ended run left open, `shellRequestEndedWithRun`) and the handoff ledger. Tests:
+`presence` ("a card that stops waiting"), `channels-host`, `channels-router`, `notify`, bot-kit `notify/closed`;
+channels-e2e's `cards`/`stale` checks.

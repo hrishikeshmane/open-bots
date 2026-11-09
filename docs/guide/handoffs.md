@@ -46,10 +46,10 @@ waits for you before it goes back.
   as its automatic work.
 - **"Always allow" is narrow.** It covers one pair in one direction (<A> → <B>), and only chains you
   started by typing: a handoff from a routine always asks. It sends at most 10 a day by itself, then
-  the cards ask again. It's listed in **Settings › Safety** with both Bots' faces, and in each Bot's
+  the cards ask again. It's listed in **Settings › Permissions** with both Bots' faces, and in each Bot's
   Rules, with Revoke. It's tied to both Bots: a new Bot made under the same name doesn't inherit it.
 - **Stop pauses handoffs.** **Stop all**, or stopping a Bot from the roster, pauses handoffs until
-  you turn them back on in **Settings › Safety** (**Pause handoffs**). **Stop all** also stops any
+  you turn them back on in **Settings › Permissions** (**Pause handoffs**). **Stop all** also stops any
   handoff that is working. Handoffs you allowed wait meanwhile.
 - **Text from another Bot is shown as text.** Hidden characters and tag-like text in a task or an
   answer are made visible as marks, and an answer's links and images aren't live. Read a handoff the

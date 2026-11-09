@@ -13,7 +13,7 @@ unshare -Urn true && echo userns-ok
 ```
 
 If that prints `userns-ok`, go on. If it doesn't, the sandbox can't run on this host. Bots then
-don't start until you opt out of the sandbox in **Settings › Advanced › Bots runtime › Sandbox**, and connected apps stay
+don't start until you opt out of the sandbox in **Settings › Computer › Bot's computer › Sandbox**, and connected apps stay
 read-only (see [Safety](safety.md)).
 
 ## 1. Use OpenBots' prebuilt tools

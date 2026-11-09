@@ -13,7 +13,7 @@ provider sends them.
 
 ## Connect
 
-**Settings › Channels › Slack › Connect** walks you through three steps.
+**Settings › Notifications › Channels › Slack › Connect** walks you through three steps.
 
 1. **Create the app.** Pick a profile:
    - **Workspace-approved, DM only**: for workspaces where admins approve every app. As few
@@ -71,7 +71,7 @@ already paired with OpenBots. Messages you sent in the meantime haven't run: the
 with their times and asks **Send them** or **Discard** (with none waiting it's one **Continue**).
 Continuing without a choice discards them in the workspace-approved profile; the full profile
 asks you to choose. The link alone does nothing: it only works inside an OpenBots you're signed
-in to. No remote access? Press **Continue** in Settings › Channels on your computer; it shows the
+in to. No remote access? Press **Continue** in Settings › Notifications › Channels on your computer; it shows the
 same list.
 
 | Profile | Idle limit | Maximum |
@@ -123,7 +123,7 @@ Telegram works like Slack, in a private chat between you and a bot you make. No 
 address is needed: OpenBots asks Telegram for new messages (one request every 30 seconds while
 nothing happens).
 
-**Connect.** Settings › Channels › Telegram › Connect.
+**Connect.** Settings › Notifications › Channels › Telegram › Connect.
 
 1. **Make the bot.** In Telegram open **@BotFather**, send **/newbot**, give it a name (what you
    see in the chat) and a username ending in "bot". BotFather answers with a token like

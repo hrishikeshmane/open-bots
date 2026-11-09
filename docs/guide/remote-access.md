@@ -38,7 +38,7 @@ sharing) is refused, and turns remote access off if it's ever switched on for it
 Port 443 is the default. If another app on this computer already uses 443 for its own Tailscale
 HTTPS, `openbots url` uses 8443 and says so: it never changes a mapping it didn't make.
 `--https-port N` picks a port. `openbots url` again later prints a fresh pairing code for another
-phone (so does **Settings › Phone › Add a phone**, or `openbots pair --phone`). If `tailscale`
+phone (so does **Settings › Computer › Add a phone**, or `openbots pair --phone`). If `tailscale`
 isn't on your `PATH`, set `OPEN_BOTS_TAILSCALE` to its path.
 
 ### What a phone can and can't do
@@ -71,7 +71,7 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 ### Keeping it safe
 
-- **A lost phone:** **Settings › Phone › Revoke** (or **Revoke all phones**), or
+- **A lost phone:** **Settings › Computer › Revoke** (or **Revoke all phones**), or
   `openbots devices --revoke <id>`. It's signed out of OpenBots and its server at once, and gets no
   more pushes. A phone holds its own credential, never this computer's. It can't change what a Bot
   may do, but it can chat and answer cards until you revoke it, so revoke it.

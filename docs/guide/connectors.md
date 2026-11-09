@@ -142,7 +142,7 @@ again", with **Reconnect**.
   sends one email to your own address or an address in your account's own domain, and you've
   sent there from a card before. Channels, direct messages and everything else always ask. The
   rule covers that tool and that address, never the message body, allows at most 20 sends a day,
-  and pushes you each time it's used in a routine. It's listed in **Settings › Safety**, where you
+  and pushes you each time it's used in a routine. It's listed in **Settings › Permissions**, where you
   can revoke it.
 
 ## Remove access

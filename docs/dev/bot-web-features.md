@@ -1,0 +1,587 @@
+# bot-web features
+
+How a bot-web feature plugs into the shell, and what each existing feature owns.
+
+Each feature owns `apps/bot-web/src/features/<id>/` and default-exports its definition from
+`register.ts`. `src/features/index.ts` collects every `*/register.ts` with `import.meta.glob`,
+so **adding a feature never edits a shared file**. Ids must be unique (checked at startup) and
+the feature id must equal the folder name.
+
+```ts
+// apps/bot-web/src/features/roster/register.tsx  (register.ts or .tsx)
+import { createRoute, Link } from "@tanstack/react-router";
+import { PlusIcon } from "lucide-react";
+import { defineFeature } from "../../app/registry/types";
+import { ToolbarButton } from "../../app/shell/Toolbar";
+import { BotProfile } from "./BotProfile";
+import { NewBotPage } from "./NewBotPage";
+import { RosterSection } from "./RosterSection";
+import { useBotJumpCommands } from "./useBotJumpCommands";
+
+export default defineFeature({
+  id: "roster",
+  routes: ({ shell }) => [createRoute({ getParentRoute: () => shell, path: "/bots/new", component: NewBotPage })],
+  sidebar: [{ id: "roster.bots", order: 100, slot: "main", component: RosterSection }],
+  toolbar: [
+    {
+      id: "roster.new-bot",
+      order: 100,
+      area: "end",
+      component: ({ mode }) => (
+        <ToolbarButton label="New Bot" mode={mode} render={<Link to="/bots/new" />}><PlusIcon /></ToolbarButton>
+      ),
+    },
+  ],
+  details: [
+    { id: "roster.profile", order: 10, title: "Profile", when: (s) => s.kind === "bot", component: BotProfile },
+  ],
+  commands: [
+    { id: "roster.new-bot", title: "New Bot…", group: "Bots", shortcut: "mod+shift+n", run: ({ navigate }) => navigate("/bots/new") },
+  ],
+  paletteSources: [{ id: "roster.jump", group: "Bots", useCommands: useBotJumpCommands }],
+});
+```
+
+## Routes
+
+Code-based TanStack routes. Parent on `shell` (inside the 3-pane frame) or `root`
+(full screen, e.g. `/pair`). Never import `app/router` from a feature (import cycle).
+Pages start with `<PageHeader title=… actions=…/>` and `<PageBody>` from `~/app/shell/PageHeader`
+(52px top bar; on phones a floating 44px back button and details toggle).
+
+## Route ownership
+
+Every path has one owner; two features registering the same path fail
+at startup. `/bots/$slug` belongs to the **chat core** (Bot home chat), `/rooms/$slug` to group
+chats. System pages under them use reserved segments (`RESERVED_SEGMENTS` in
+`app/shell/selection.ts`: `new`, `import`, `export`, `templates`, `archived`, `hidden`,
+`settings`, `search`, `pinned`), e.g. `/bots/new` for the Bot lifecycle feature; Bot/Room slugs must not
+use them (`isReservedSegment`). To add a page "under" a route you do not own, register a
+flat shell route with the full path (`/bots/$slug/memory`); never nest into another feature's
+route object.
+
+## URL conventions
+
+**URL conventions** (the shell derives its selection from them):
+`/bots/:slug` a Bot, `/rooms/:slug` a Room, `/threads/:environmentId/:threadId` a raw T3 thread.
+`useShell().selection` gives `{ kind: "bot" | "room" | "thread" | "none", … }`.
+
+## Sidebar sections
+
+`slot` `top` (under the header), `main` (the scrolling roster),
+`footer` (desktop/tablet bottom; on phones they move into the account sheet). The roster never
+swaps out: Settings is a modal with its own nav (below). `order` 0-99 is
+reserved for core; features use 100+. Use `SidebarSectionHeading` (hidden on phones, like the
+mockup); the roster shows its headings only once the user made a section (bot-kit roster
+`showsSectionHeadings`), and groups are split by a 10px gap, no hairline. Footer rows must be
+≥44px on phones (`max-md:min-h-11`). The `top` section is search's: at rest two round buttons
+(Search `sidebar-search-open`, "+" `toolbar-new-bot`); Search opens today's field in place. Rows
+(roster `RowBody`, `rowView.ts`): a 36px face whose one corner badge carries the state (needs you,
+working, failed, the waiting-on-you ring, else the primary's star), a 15px name, the last line;
+the time is in the tooltip only. The owner row (`account.row`, 900): your avatar opens the
+account menu (`AccountMenu.tsx`, bot-ui's menu: Usage › with the plan meter, the `account` slot's
+rows drawn as menu items via `AccountMenuContext`, your phone, Support ›, Settings, Forget this
+browser); beside it a wide Connect apps pill until an app is connected, then your name and a round
+apps button (both `connect-apps`). The theme is in Settings and the palette. On phones the
+account sheet (`AccountPanel`) lists the other features' account rows.
+
+## Toolbar items
+
+**Toolbar items** (`toolbar`): buttons in the roster header. `area: "end"` sits by the
+search button (brand row on desktop/tablet, right side of the phone home bar); `area:
+"start"` is the phone home bar's left slot, where the account feature's avatar
+(`account.sheet`, phones only) replaces the shell's default account button. Render them with `<ToolbarButton mode=…>` so they are
+28px icon buttons on desktop and 44px floating circles on phones.
+
+## Details sections
+
+**Details sections** (the panel, shell design §5): rendered in the right column (desktop), T3's right sheet
+(tablet) or a bottom sheet (phone: `{Name}`, the gear, Done), each with `variant="panel"`; `when(selection)`
+filters them. The panel holds what the Bot is doing now and next: Needs you (`details-needs-you`, from the
+sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Screen (`details-screen`,
+`screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only while seen, on the one
+stream per Bot `features/details/screenHub.ts` shares with the Computer page; phones never stream),
+Routines (its panel rows) and the safety foot (`details-safety`). A room's panel: Members and the foot.
+The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
+desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
+in (150 ms), and pages without one have no toggle. Its header: the gear (`details-settings`) and Close
+(`details-close`). Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
+`[aria-label="Toggle details"]`, or ⌘\).
+
+## Bot settings
+
+**Bot settings** (`botSettings`, shell design §5): "{Name} settings" is the route modal at
+`/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `ModalPage`; a cold link closes to
+the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
+`{ id, order, title, icon, component }`: profile 10, rules 20, apps 30, computer 40, routines 50, memory 60,
+files 70, chats 80, usage 90, each today's section component. `revealDetailsSection(navigate, slug, id)`
+(lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
+`bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
+`/rooms/$slug/settings` (`room-settings`).
+
+## Commands
+
+**Commands** appear in the ⌘K palette and may declare one chord: `mod+k`, `mod+shift+l`,
+`alt+h`, `ctrl+tab`, `?`, `mod+\`. `mod` = ⌘ on macOS, Ctrl elsewhere; `ctrl` is Control
+everywhere. Matching is T3's (`@open-bots/t3-adapter/shared/keybindings`
+`matchesKeybindingShortcut`): letters by the typed key or, when Option types another, the
+physical one; digits and punctuation by the physical key, so `?` is Shift+Slash. Plain-key chords (`?`) never fire while
+typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
+1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
+startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
+`mod+,` settings, `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
+`ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bot 1…9, `mod+[`/`mod+]`
+back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` New Bot (bots), `mod+f` find in chat
+(only while a chat is on screen, else the browser's find). Reserved for chat:
+`mod+.` Stop, Enter/Shift+Enter in the composer. Browser tabs never deliver `mod+1`…`9`,
+`mod+n`, `mod+t`, `mod+w`, `ctrl+tab` (an app window does); the `?` sheet notes it (roster `browserReserved`).
+Optional `icon`/`detail` render before/after the palette title and `description` under it (a
+message's snippet); `palette: false` keeps a
+shortcut out of the palette (a second key for a listed command); `whileTyping: false` keeps
+even a mod/alt chord from firing in a text field (⌥↑/⌥↓ and ⌘1…9 do this). The `?` sheet and
+the `?` sheet renders `app/shell/ShortcutList` (Settings no longer lists shortcuts) (`shortcutSheet.ts`: one row per
+title, numbered series collapse to "1–9").
+
+## The empty palette
+
+**The empty palette** is Grok's short list (docs/design/grok-visual-gap.md §9): `placement: "top"`
+sources (every Bot in sidebar order, its face, last message and ⌘1…⌘9), then only commands with
+`rest: <order>` (Actions: New Bot, New group chat, Connect apps, Keyboard shortcuts, Check for updates;
+Settings › each section). Everything else appears once the user types.
+
+## Dynamic palette entries
+
+**Dynamic palette entries** (`paletteSources`): `useCommands` is a hook the palette calls on
+each render (read atoms, return a memoized array), e.g. a row per Bot or "Run
+<routine>". Their ids are namespaced `<source>:<id>`; a `shortcut` on one is shown and works
+inside the palette only (it must be a registered command's key: the Bots' ⌘1…⌘9).
+`placement: "top"` lists them first and in the empty palette, "bottom" sources only once typed;
+`emptyLimit` caps them until the user types; with a query
+everything ranks by bot-kit `search` (`fuzzyScore`). A source with `matchesQuery: true` (the
+search feature's Messages) gets the query in `useCommands(query)` and returns only what matches:
+never fuzzy-filtered, listed after everything ranked; `useStatus(query, { messagesOnly })` adds
+a line ("Searching messages…"). A quoted query (`"invoice"`) lists only those sources (bot-kit
+`parsePaletteQuery`).
+
+## Overlays
+
+**Overlays** (`overlays`): components mounted once in the shell outside every pane, for
+dialogs that commands open and small live stores commands read (the roster's shortcut sheet,
+Stop all confirmation, `currentRoster()`). Render nothing until needed.
+
+## Route modals
+
+**Route modals** (research 29 WP6, T3 #24847): a route opens as a large modal over the page that
+opened it when it says `staticData: { modal: { behind } }` (`app/shell/appModal.ts`; no path list).
+`behind(params)` names the page behind it when it is opened cold (Settings: `{ path: "/" }`; a Bot's
+settings: `{ path: "/bots/$slug", params }`), which is also where closing lands then. Its component
+renders `app/shell/ModalPage` (bot-ui `AppRouteModal`, adapted from T3, `[data-app-modal]`): the
+sections' nav in the left column, the crumb header ("Settings › General") with the close; phones
+full screen with the modal's name, a 44px close and the chips, no Back. Settings itself renders
+its own Grok-shaped frame (`features/settings/SettingsNav` `SettingsFrame`, below). Esc, the X, the backdrop and
+Back land on the opener (a history step, no new entry). Section links `replace`. Esc closes only the
+top layer (a palette opened over the modal closes first, even while still entering).
+The shell keeps the page behind: **`mainHosts`** (registry) are pages the shell renders itself in
+the main pane, in place of the Outlet, so they stay mounted under the modal (Home, the Bot chats,
+side chats, rooms, raw chats); their routes keep path and params with
+`component: hostedPage(preload)` (`app/shell/mainHost.ts`) and the host gets `params` as props
+(never `useParams`). Under the modal the frame is `inert`, the selection and panel are the page
+behind's, and `useInBackground()` (`app/shell/BackgroundChat.ts`) is true: a hosted page's window
+keys (⌘. Stop, ⌘F's registration), message links and `<Navigate>` redirects stand down. **"Which
+page am I on" reads `useShell().pathname`** (the shown page: the chat behind a modal), never the
+router's location (active rows, the voice stopper, presence's watched chat `features/pwa/watchedChat`,
+the reach banner, the intro sender); `app/shell/shownPathname.test.ts` fails on a new router read
+until it is listed with its reason. Other pages unmount (an empty main pane behind the modal).
+Global shortcuts fire there only with **`inModal: true`** (the palette, the theme, the `?` sheet):
+an allowlist, so a new command stays off the page behind it by default.
+
+## Settings
+
+**Settings** (`features/settings`, Grok's Settings; docs/design/grok-visual-gap.md §8) is an
+820×600 route modal (`SettingsFrame` in `SettingsNav.tsx`; full screen on phones, chips for the
+sections): General (Account, New Bots, Routines, Appearance: Theme, Accent, Check spelling),
+Computer (Your computer: Execution, Remote access; Manage devices; Bot's computer: Sandbox, MCP),
+Permissions, Notifications (push, then Channels), Usage & providers, Updates, Advanced. Its blocks
+are `rows.tsx`: `Section` (a muted label over a borderless card), `Row`, `SwitchRow`, `Fold`, and
+the ghost select class `SELECT`; `settings.css` makes buttons pills and switches blue inside it.
+**Addresses** (`sections.ts`): `/settings#<section>`, `/settings?row=<row>#<section>`, and the older
+`/settings#<row>` (#handoffs, #devices, #phone…) all resolve through `settingsTarget`; `settingsLink(id)`
+writes one. Every row a link can name is in `SETTINGS_ROWS` with its section (and a palette title:
+the palette lists "Settings › <section>" and, once you type, "Settings › <row>", from `register.ts`).
+A row's DOM `id` is its row id; the page scrolls to it, focuses it and rings it once (`reveal.ts`).
+Never give an element inside Settings a section's id (the browser would scroll to it on open).
+The accent is bot-kit prefs `accent` ("bot" | "neutral"); the old `chat.tintedBubbles` switch is not
+read (every write stored it, so a `false` was as often the old default as a choice). Spellcheck is
+prefs `spellcheck`, set on `<html>` by `~/lib/prefs`.
+
+## Shell controls
+
+**Shell controls** for components and commands: `useShell()` → `mode`, `selection`, `pathname` (the shown page's), `modalOpen`,
+`openPalette`, `toggleDetails`/`setDetailsOpen`, `toggleSidebar`.
+
+## The chat
+
+**The chat** (`features/chat/`) owns `/bots/:slug` (the Bot's pinned home thread; the Bot is
+the project whose folder is named by the slug, identity from its `bot.json`) and renders the
+same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them apart:
+- adapter `t3.thread.chatAtom(env, thread)` → `ThreadChatView` (typed `ChatItem`s with an
+  `unknown` fallback, pending approvals/questions from runtime requests, run activity, queue)
+  plus the commands: `send` (dispatch `start`/`steer`/`queue`; one T3 start-turn with the
+  images inside, so T3 orders it with a Stop; images T3 would refuse fail first,
+  `imagesRefusal`; `sendFailure` reads a failure as "refused" by T3, "not-sent" (failed before
+  the dispatch: storing images, connecting) or "unknown" (the answer was lost; T3 upserts
+  messages by id, so a copy is never refused). bot-web queues only a steer T3 refused, keeps
+  the text with the real reason for "not-sent", only says it can't tell for "unknown", and a
+  new message's Retry sends the same message again, images included (its message id, and its
+  command id unless T3 refused it, so T3 replays a try it took; one try at a time); only for
+  sends, never for commands T3 can fail after saving), `interrupt` (holds the queue, then answers `cancel` to the stopped run's live
+  approvals: T3's Claude adapter leaves them pending; the view also reads a live request still
+  pending on an ended run as closed, `requestEndedWithRun`, flagged `requests[].leftOpen`, and
+  the chat closes each in T3 once with `closeLeftOpen`, per tab and across tabs: `leftOpen.ts`),
+  `resumeQueue`, `cancelQueued`, `steerQueued`, `respondToApproval` (refuses `acceptAlways`,
+  and `acceptForSession` unless `@open-bots/t3-adapter/policy` allows it: an allowlist of
+  native-linked commands, file edits, Claude built-ins and T3's own tools that say what they
+  run; "Allow edits this session" on a Claude Bot's file change also starts a session grant that
+  `autoAllowEdit` uses for that session's later file-change cards, answering each Allow once, in memory only, `editGrants`
+  for the chip and feed, FOUNDATION.md §11k), `answerQuestion` (refuses answers that remember a permission, for every ACP form
+  elicitation), `dismissQuestion`,
+  `answerSecret`, `loadEarlier`, `getItem` (full tool input over 16 KB), `setModel`,
+  `setRuntimeMode`, `markVisited`, `markUnread` (T3 `thread.mark-unread`; needs a finished
+  run), `attachmentUrlAtom`, and `fetchPreview` (a thread's newest visible message, once: it
+  mounts the thread state, waits until live, reads it and unmounts; T3's shell rows never carry
+  message text, so roster status lines of idle/unread Bots on screen use it, cached per
+  `latestRunCompletedAt`; with `pendingRequestId` it also says what a waiting Bot's request is
+  about, `pending`, via policy `pendingApprovalTarget`, for "Wants to use Notes"; visitedAt for `markVisited` is the shell row's time, bot-kit
+  `visitWatermark`, never the browser clock);
+- `@open-bots/bot-kit/chat`: `createBotFeedDeriver()` turns it into `BotFeedRow`s (bubbles,
+  "Worked for Xs ›" folds, chips, cards, drafts, the one pending row), plus pure helpers
+  (connector tool names/classes, drafts, approval buttons, question drafts, composer keys);
+- `@open-bots/bot-ui/chat/*`: props-only renderers (`FeedRows`, `Cards`, `BotAvatar`,
+  `AppTile`, `ChatCard`, `DockAlsoWaiting`) and T3 copies (`WorkLog`, `HtmlRenderFrame`, `ComposerBanner(Stack)`;
+  `markdown/BotMarkdown`, where a single newline is a line break unless `softBreaks={false}`).
+- The decisions dock (simplify-v04 change 5, `features/chat/DecisionDock.tsx`): bot-kit
+  `splitDecisions` takes every card that waits on you (a live approval or draft, an answerable
+  question or secret, a handoff or answer the ledger says waits for the owner) out of the feed and
+  onto the composer's top edge as ONE card on T3's banner parts (`DockFrame`:
+  `ComposerBanner.Attachment > Root`; research 29 WP4: T3 deleted the peeking stack, #25401), with
+  `1 of N` and the rest in words on a line above it ("Also waiting: Edit notes.md and 1 more · Show",
+  bot-kit `alsoWaitingText`, bot-ui `DockAlsoWaiting`, test ids `dock-also-waiting`,
+  `dock-also-waiting-show`; RoomDock names the asker, "Run a command (Writer)"); no hover-expand;
+  Show and a card link bring a card to the front (`DOCK_FRONT_EVENT`). Never import
+  `ComposerBannerStack` in bot-web (`dockImports.test.ts`): use a copy's parts, not its layout. Approvals render
+  bot-ui `PendingApproval` and questions `PendingUserInput` (hand ports of T3's composer panels);
+  the other cards render as in the feed without their frame (`DockedCard`). Deny and Allow once
+  stay visible (bot-kit `splitApprovalActions`); the session grant and Always allow (its scope in
+  its label, `alwaysAllowLabel`; Enter on it does nothing, `refuseEnter`) go into "⋯". A card that
+  just came to the front can't be answered for `DOCK_SETTLE_MS` (400 ms: a double tap never answers
+  the next one unseen); Show walks the cards in the order they came; tall cards scroll within the
+  room the dock measures (header to composer, the visual viewport). Unlike T3, the composer stays
+  usable while a card waits. **Deny and send** (research 29 WP7, T3 #21503): while a running turn
+  waits only on approvals and drafts, the composer says "Deny and redirect <Bot>…" ("Deny all 3 …",
+  or "Deny 1 of 2 …" when a send leaves another card, a handoff, waiting; the typed-words line then
+  names it on any width: "Sending denies Run a command", `RedirectTargets`, `redirectDeniesLine`) and its send
+  button "Deny and send" (bot-kit `redirectPlaceholder`, `REDIRECT_SEND_LABEL`, `redirectsSend`);
+  Enter runs useChat `redirect()`: it declines each card the adapter's `redirectPlan` names (live
+  cards minus any the edit grant would allow, `editGrantCandidate`, or a grant has claimed,
+  approvalClaims `heldByGrant`) through `respond` (the user's claim, the adapter's gates, the codex
+  gate unchanged, rules' `afterUserAnswer`), one at a time, then steers the message in (queues when
+  a grant still holds a card; `REDIRECT_QUEUES_ON` is the per-provider fallback, empty). It only
+  ever denies; a failed Deny, a draft changed meanwhile ("Your message changed, so it wasn't sent.")
+  or a new card or question sends nothing (cards already denied stay denied) and the composer
+  keeps the words; a denied draft's message carries its edit id (`editOf`, "Asked for changes" on
+  every device). On a phone, once words are typed, `composer-redirect-hint` says "Sending denies the
+  waiting request" (no ⌘↵ there: Deny-only by design). A question or a secret request in
+  the dock, Edit, and ⌘↵ keep the old path: the message queues (a steer would close the card
+  unanswered) and the dock says "Sent. It reads this after you answer." This is the owner, present,
+  choosing to say no; the launcher's away decliner ([routines.md](routines.md), "Declined while you were away") is the
+  separate path for cards nobody is there to answer. A finished turn folds behind "Worked for" on
+  T3's WorkLog row (bot-kit `foldsWithTurn`: "Allowed once", your answers, memory updates and the
+  server's restart note fold; a failed step, a deny, anything a rule or grant allowed, routines and
+  provenance never do), and consecutive steps sit behind T3's summary line (adapter
+  `summarizeWorkSteps`). Batch approvals (research 25 §5 #8): bot-kit `groupDecisions`
+  (batches.ts) makes consecutive file changes, or sends through one app, of one run and chat one
+  `BatchApproval` card (bot-ui; ≤ `BATCH_MAX` 20 each, a lone item stays its own card; never
+  commands, deletes, app writes, a Deny-only or still-loading item, or a draft whose destination
+  needs View full request). DockBatch.tsx answers its items one by one through Feed.tsx
+  `respondToApproval` / `respondToDraft` (the single cards' path), unticked rows denied; a draft a
+  single card would make you confirm starts unticked with its warning; the answered card stays
+  with each row's result until Done. Fake agent: `/script batch` (`together` steps ask at once).
+  Test ids: `decision-dock` (`data-count` decisions, `data-cards` cards), `[data-dock-item]` (its row's
+  `data-row-key`; `batch` for a batch), `dock-count`, `approval-target`, `approval-more`, `always-allow-label`,
+  `handoff-more`, `handoff-always`, `step-group`; `batch-card` (`data-batch-count`, `data-phase`
+  waiting/running/done), `batch-row` (`data-request-id`, `data-included`, `data-result`),
+  `batch-row-include`, `batch-row-toggle`, `batch-row-target`, `batch-row-flags`,
+  `batch-row-result`, `batch-plan`, `batch-summary`, `batch-allow-all`, `batch-deny-all`, `batch-done`.
+  Why it asks: an approval row's `reason` (bot-kit `approvalReason`: T3's prompt when it adds to the
+  target; plain, capped 280, never for connectors or the browser) shows under the target on the chat
+  card and in the dock as "The Bot says: …" (bot-ui `ApprovalReason`, `approval-reason`). Never judge
+  a card safe from its text: T3 often shows a description, not the command (codex-bots.md §6.1);
+  pushes and channel pings keep to the kind of thing only.
+Real Claude through the pinned T3 (FOUNDATION "Upstream asks" 3-5): reply text arrives whole per
+block (the pending row says "Working" until something shows, "Thinking" only for a real thought,
+and "Writing" once a thought ends or, on Bedrock where thoughts arrive empty, once the provider
+reports a block that showed nothing: `activity.providerReportedAt`), a Stop leaves approvals pending (see
+`interrupt`), and a file-change card has only the path (it says the server sent no content). The fake
+scripts `memory-edit` and `stale-approval` (`ask.leaveOpen`) cover the cards;
+`node scripts/qa/chat-claude-fixes-e2e.ts --web-port N [--t3-port 4801 --control-port 4802 --dev-port 5197] --out DIR`
+checks them in headless Chrome on a private throwaway T3 running this checkout's agent (shots at
+1440 and 390 in both themes; build bot-web and start `OPEN_BOTS_WEB_PORT=N
+OPEN_BOTS_DEFAULT_SERVER_URL=http://127.0.0.1:4801 npm run preview:web`
+first). Its image-send and Retry checks drive the app's own client from the page, which only Vite
+dev serves: the script starts a dev server of this checkout on `--dev-port` for them and stops it.
+QA without the lifecycle UI: `node scripts/qa/chat-bot.ts --root <scratch> [--slug … --name …]`
+makes a Bot on :4773 (`--cleanup <projectId>` removes it, `--fill <threadId>` adds history).
+Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
+
+## The Bot details pane
+
+**The Bot details pane** (`features/details/`, F3) registers the panel's sections (Needs you, Screen,
+Routines, the safety foot) and Bot settings' Rules, Computer, Routines, Memory, Chats and Notifications
+and usage pages; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
+live browser). Its pure parts are bot-kit `routines`, `memory`, `usage` (`botWeekUsage`) and
+`chat` (`routineFeedEvents`, `computerSteps`). Hooks for other features: feed rows carry
+`data-row-key` (`request:<id>` scrolls to a card), `requestRoutineDialog({ slug, routineId })`
+opens the routine dialog, per-Bot prefs are `prefs.bots[botPrefsKey(env, slug)]`. Real vs
+estimated usage, learned-today and the memory write rule: FOUNDATION.md §12. Usage counts every
+turn of the week (older ones from T3's full thread record, stopped ones by their last call) and
+shows tokens without cache reads, with input, cache writes, output and cache reads apart in the
+breakdown (RC-06); `node scripts/qa/usage-backfill-e2e.ts` checks the full-record path on a
+private T3.
+
+## The roster
+
+**The roster** (`features/roster/`, sidebar main 100): status as words, never colour alone (a row's
+slot, `parts.tsx` `StatusSlot`: the word, else the time; a dot only for unread). Bot sections on desktop/tablet, the phone
+home (a grid of six pins, the sixth a "+N" tile to `/bots/pinned` past that, then the recency
+list), row actions, the palette's Bot jumps and the navigation shortcuts.
+Pure derivation is bot-kit `roster` (`buildRosterView`: sections, pins, `pinnedShown` /
+`pinnedMore` with `phonePinLimit`, recent, keyboard `order`; `displayName`; `rosterStatus`, `statusLine`, `statusWord`; `stepRoster`). Commands read the live
+roster with `currentRoster()`. Bot data comes from `~/lib/bots` (re-exported by
+`features/roster/botData.ts`); pin, hide, section and tag are `updateBotState`, the pin
+*order* and section *order* are local prefs. QA: `node scripts/qa/roster-bots.ts --out
+<scratch>/manifest.json` makes the mockup's eight Bots in the launcher's Bot root in mixed
+states (`--again <manifest> --work a,b` starts long runs, `--cleanup <manifest>` deletes
+projects, folders and BotState); `node scripts/qa/roster-e2e.mjs [--t3-port 4881 --control-port
+4882 --web-port 5281]` (build bot-web first) makes them on a private stack (scratch state, the
+built web app; `roster-bots.ts --placed` stores their placement as BotState) and runs the
+keyboard and row-action checks;
+`scripts/qa/roster-screens.mjs --manifest … --out <dir>` shoots 3 layouts × 2 themes beside the
+mockup; `scripts/qa/roster-measure.mjs --manifest …` counts the wire cost (WebSocket bytes and
+thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsStats": …}` step).
+
+## Search
+
+**Search** (`features/search/`): ⌘K's Messages group (a `matchesQuery` palette source over the
+adapter's `t3.search`, Bots mapped by project with bot-kit `messageResults`; other projects' chats
+only with "Show other chats"), `/bots/search?q=` (the phone home's search field, a sidebar `top`
+section, opens it), and results that open the chat on their message through `requestChatFind`
+(`features/chat/find/intent.ts`). The chat's find bar (`features/chat/find/`, ⌘F) searches the
+DOM of the loaded messages (`data-find-text` on user bubbles and replies, buttons skipped), paints
+CSS Custom Highlights (`::highlight(chat-find)`, `chat-find-active` in `styles/index.css`; a row
+ring where the browser has none), counts newest first, and pages back through the Feed's
+`handle.loadEarlier` (the reader's place is kept) until it finds one or the chat's start: 25 pages
+per search, step or opened result, and a search that ran out remembers its query and pages no
+further on later scans (new rows, streamed tokens) until the query changes or ↑ (the pure
+`find/findDecision.ts`). A result's message is found by bot-kit `locateMatchRow` (T3's snippet, "…" cuts off); results show the snippet as plain text (bot-kit `plainSnippet`: T3 cuts it from the Markdown source).
+QA: `node scripts/qa/search-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR` on a
+private server with the fake agent (build bot-web first; shots at 1440 and 390, both themes).
+
+## Message actions
+
+**Message actions** (research 18 item 10, `features/chat/MessageRows.tsx`, bot-ui
+`chat/MessageActions.tsx`, bot-kit `chat/messageActions.ts`): on a desktop each message has a
+toolbar beside it while hovered or focused (its time, React, Quote, Copy, Copy link; your own messages Send
+again, the last one Edit as a new message), never animated; a finger's or a pen's long press (the
+shared hold, `~/lib/hold` `useLongPress` touch-only, timed by `holdMs()`: phones and touch tablets) opens the same in a sheet, with Select text
+(which lifts the press on that message: `data-hold` blocks selection on touch screens) and Copy
+of the text as it reads. Send again is only on your own messages without images, sends once per
+click, and queues while the Bot works; Edit never writes over what the composer holds. Reactions are this browser's only
+(`openbots.reactions.v1`, one per message, never sent). A quote-reply waits above the composer
+and goes out as Markdown quote lines above the text (`withQuote`; the reply as it reads on
+screen, `renderedText`); the bubble shows it as a card (`splitQuote`) that jumps to the newest
+message before it holding the quote and rings it (`lib/cards` `scrollToMessage`). A long reply
+(over 720px) folds to 440px with Show more unless it was the newest when it first showed (decided
+once per row key, so a new reply re-renders no other row); find opens a folded one
+(`EXPAND_EVENT`). Settings › Appearance › Accent (`prefs.accent`, "bot" by default): the chat
+view is a `data-bot-scope`, where theme.css computes the Bot-derived surfaces again (at :root they
+kept the default color). T3 can't rewind a Bot's chat (no checkpoints without git; only its
+Claude and Codex adapters roll back), so Send again and Edit always add a message.
+**Message links** (`lib/messageLink.ts`): `/bots/<slug>#message=<id>` (a side chat:
+`/bots/<slug>/chats/<thread>#message=<id>`). The id is your message's id or a reply's T3 message
+id (the assistant item's `messageId`; feed rows carry it as `messageId`, and the reply's item id
+also resolves). Every message row has `data-message-id` (bot-kit `linkIdOf`). Copy link
+(`message-copy-link`, the sheet's `sheet-message-copy-link`; a Bot's chats only) copies
+`location.origin + messagePath(…)` with a "Link copied" toast. Opening one
+(`features/chat/MessageLink.tsx` `useMessageLink`, like CardLink: the router's hash, hashchange,
+popstate, `openbots:navigated`) waits for the chat to be live, loads older pages until the row is
+there (at most `MESSAGE_LINK_MAX_PAGES`, bot-kit `messageJumpStep`), jumps to it with no travel,
+rings it (`lib/cards` `scrollToLinkedMessage`: `[data-attention]`, and `data-linked` on the row
+until the next link), then drops the hash; not found: `message-link-missing` ("That message isn't
+in this chat any more."). Rooms have no links. A failed new message shows Retry
+(`user-message-retry`) and Delete (`user-message-delete`: useChat `discardLocal`, nothing sent).
+QA: `node scripts/qa/chat-polish-e2e.ts --web-port N [--t3-port … --control-port …] --out DIR
+[--shots DIR]` (fake script `long-reply`; 36 checks; a failed send is a page-side WebSocket
+failure for one text; headless Chrome here has no colour emoji font).
+
+## Files
+
+**Files** (`features/files/`, docs/hld/files.md): a Bot's chat attaches any file (25 MB; up to 20 a
+message, bot-kit files `MAX_FILES_PER_MESSAGE`, tested ≤ T3's 100 through `@open-bots/t3-adapter/checks`;
+where each goes is `attachmentRoute`, the same for pick, paste and drop; past 20 a toast, first 20 kept;
+a video (mp4/mov/webm) always goes to inbox/: composer `composer-image`, `composer-file` with
+`data-kind` image/video/file, `composer-video` the poster; the viewer's `file-viewer-video`): the
+composer uploads it into the Bot's `inbox/` on send (launcher `control/files.mjs`, the name the
+server makes) and the message names it (`[file] inbox/<name> · <kind> · <size>`, bot-kit `files`
+`withFileTrailers`); the bubble shows cards instead (`features/chat/FileCards.tsx`,
+`splitFileTrailers`). A reply's links into `out/` (`outFileRefs`) get cards under it from one
+lookup by path per chat (`?path=`, never the capped listing). Listings and the upload quota run
+under one work budget in the launcher (5,000 entries, 500 folders; `truncated`), so a Bot's
+folder of 100k entries can't hold the event loop. Every card, row and page opens the shell's one viewer
+(`previewBotFile`; raster images, PDF in a new tab, text, Markdown, CSV) or downloads
+(`downloadFile`); `/bots/:slug/files` (the Library) lists out/ and inbox/ by day, newest first
+(bot-kit files `groupFilesByDay`, the chat's `dayCaption`: `files-day` with `data-day`
+YYYY-MM-DD, `files-day-caption`), one search for both (`files-search`, `filterFilesByName`;
+`files-none`), and on a made file "Open in chat" (`file-row-chat`, `href` = lib/messageLink
+`messagePath`, `data-message-id` = the reply's T3 `messageId`, as the feed rows' `data-message-id`):
+the newest reply that links it (`outFileMessages`, the cards' parser; home chat only), none when
+no reply does; the details pane has a Files section (the newest three, no days). Bytes only through the launcher (`lib/files.ts`), never a URL a file controls. Phone
+scopes for phase C: `FILE_ROUTE_SCOPES`. QA: `node scripts/qa/files-e2e.ts --web-port N
+[--t3-port … --control-port …] --out DIR` (build bot-web first; 56 checks, shots at 1440 dark and
+light, 390 dark; `attachments-<w>-<theme>.png` the mixed composer; the mp4 is
+`scripts/qa/fixtures/clip.mp4`, 3 KB, recorded by Chrome's MediaRecorder).
+
+## Handoffs
+
+**Handoffs** (docs/hld/handoffs-rooms.md "Phase 1 measurements" and "Phase 1 as built"; Fable r1): a
+Bot hands a request to another of the owner's Bots by ending a reply with one `openbots-handoff`
+block (bot-kit `handoffs`: `parseHandoffBlock`, strict; the persona's working rule teaches it).
+The launcher's worker (`control/handoffWorker.mjs`, the launcher's T3 session) reads blocks only
+from finished replies of a Bot's HOME chat after this install enabled handoffs, with the feed's
+own reading of a reply (bot-kit chat/fenced.ts `replyBlocks`: fence-aware; a handoff fence inside
+another fence is refused, never recorded), admits them
+(depth 1: a run a handoff or an answer started can't hand off; caps; the pair-loop guard; one open
+per pair; the sender's identity-bound `handoff` rule, owner-started chains only, 10 a day), and the
+owner taps Send once, Always allow or Don't send on the card. Delivery is reserve (T3 `defer_start`),
+restart (detach every live session while it holds the chat), verify, release, verify by run order
+(adapter `delivery.ts`; script client `deliver`/`releasePreparedRun`/`cancelQueuedRun`/`interruptRun`):
+T3 keeps the session id across a restart and queues a start behind an intervening run, so a
+session id proves nothing. A reservation T3 queued is cancelled (busy, later), one not released in
+30 s or any failed check is interrupted and refused ("OpenBots couldn't give <B> a clean start for
+this"); the sweep interrupts reservations the ledger doesn't hold; recovery without a baseline
+withdraws. Every answer waits for the owner's Send back (`answer-awaiting-owner`), and goes back
+the same way as an `<answer-…>` envelope. Text from another Bot (task, context, answer) goes
+through bot-kit `peerText` where it is stored, sent and shown: hidden, control and bidi characters
+become visible marks the cards draw as chips (in words: "hidden text ×22: …", "flips text
+direction"; the exact mark in the title and `data-peer-mark`), tag-like text a placeholder; an
+answer renders in bot-ui `markdown/PeerMarkdown` with bot-kit `peerMarkdown`'s SAFE SUBSET
+(paragraphs, bold, italic, inline code, fences with their info string as text, lists keeping
+their numbers, quotes, ATX headings, links as "text (address)"; everything else shown as its
+source, `data-peer-literal`; plain text, `data-peer-plain`, if any token wouldn't be drawn in
+order). Every character is drawn or is a syntax marker of a supported construct. The ledger stays small: refused blocks
+keep no task, at most 100 records a Bot a day, the writer keeps 2,000 records and 4 MiB. Stop all
+(and a roster Stop) pauses handoffs first (`pauseHandoffs`), for every Bot, and says so in those
+words: the toast and the roster's note (`handoffs-paused-note`, `handoffs-paused-text`) read bot-kit
+`HANDOFFS_PAUSED_FOR_ALL` ("Handoffs are paused for all Bots until you turn them back on"; the
+toast's words are roster `stopNotice`), with Turn back on on a computer ("…from your computer" on
+a phone), and the Stop all confirmation says it before. A waiting handoff or answer is
+pushed as needs-you (`control/handoffEvents.mjs` → the notifier → `handleHandoffEvent`), and the
+roster says so: the Bot whose chat holds the tap (a handoff's sender, an answer's writer, as the
+push) needs you, "Waits for you · Handoff to <B>" / "Waits for you · Answer for <A>" (the state first), word "Handoff",
+and counts in the badge (bot-web's and the launcher's push badge, bot-kit handoffs
+`botsWaitingOnOwner`); a sender whose handoff's answer is still to come reads "Waiting for <B>'s
+answer" instead of idle (bot-kit handoffs `rosterHandoffs` → roster `RosterBotInput.handoffs`;
+bot-web reads every Bot's open records in one call, `useOpenHandoffs`: `GET /v1/handoffs?open=1`, 15 s, 5 s while one is open). Nothing
+is delivered into a chat whose model this host can't run (limits/models.mjs `modelBlocked`:
+refused, or the answer kept, "<B>'s model isn't available on this computer"). A routine
+proposal or an app request in a run that is neither the owner's nor a routine's is refused on its
+card (feed rows' `refused`); without a ledger a run is the owner's only by its own message, and
+`/threads/:env/:thread` sends a Bot's chat to its Bot's page. The ledger
+(`<state>/control/handoffs/`, 0600, in every deny) is the ONLY source of provenance: bot-kit feed
+rows `peer` render only for message ids it names (never from text, `senderThreadId` or
+`creationSource`), and bot-kit `runOrigin` (owner, routine, handoff, unknown) decides that a
+card of a handoff run (or of one nobody can attribute, e.g. a broken ledger) offers Allow once
+and Deny only (adapter: `respondToApproval`/`autoAllowEdit` need `attended`), no saved rule
+answers it, and no edit grant does. Handoff and result runs count as the receiver's automatic
+work. bot-web: `~/lib/handoffs` (`useBotHandoffs`, `tapHandoff`, `saveHandoffSettings`),
+`features/chat/handoffChat.tsx` (the card, the peer bubble, the answer row, the feed option),
+bot-ui `chat/HandoffCard.tsx`, the queue tray's "Waiting for <A>'s handoff to start" (or "<B>'s answer to come in"), handoff
+rules in Rules and Settings › Permissions, which also has Handoffs (`#handoffs`: pause; `#handoff-limits`: the caps, folded). Fake scripts:
+`handoff <target>` (a reply with a block), `handoff-answer` and `handoff-result` (run by
+themselves for a delivered `<handoff-…>`/`<answer-…>`; a delivered task that is a fake command
+runs that command), `injected-page <target>`. QA: `node scripts/qa/handoffs-e2e.ts [--t3-port 4893
+--control-port 4894 --web-port 5293] [--out DIR]` (a private stack with a fake ntfy, build bot-web
+first; 79 checks, ~9 min, shots at 1440 and 390 dark, the roster's handoff lines, the pause and
+the phone chat header (also at 340) in light too: also the chips of a hidden-character answer,
+the pause after Stop all, the pushes); deliveries are T3's fresh-context send (`freshDelivery.mjs`),
+and the gating measurement is
+`node scripts/qa/handoff-session-allow-real.ts [--provider claude|codex|both] [--dry-run]` (REAL
+turns, at most 6: only when asked). Test ids: `handoff-card` (`data-state`
+waiting/active/done/refused/invalid), `handoff-title`, `handoff-status`, `handoff-task`,
+`handoff-context`, `handoff-files`, `handoff-answer-line`, `handoff-removed`, `handoff-answer`,
+`handoff-answer-text` (a `peer-markdown`), `handoff-reason`, `handoff-note`, `handoff-trust`, `handoff-error`,
+`handoff-hint` (a phone's quiet line), `handoff-paused-link` (`handoff-turn-on`, to `/settings#handoffs`),
+`handoff-problem`, `handoff-pair`, `handoff-<send|always|decline|stop|send-answer|keep-answer>`
+(buttons, with `data-action`), `handoff-open-other`, `handoff-row`, `handoff-answer-row`
+(`handoff-answer-status`, `handoff-answer-hint`, `handoff-row-<action>`), marks as `[data-peer-mark]`
+chips, an answer's links `[data-peer-link]` and images `[data-peer-image]`, `peer-message` (`data-role` handoff/answer:
+`peer-label`, `peer-text`, `peer-context`, `peer-consent`, `peer-open`), `queue-handoff`,
+`rule-handoff` (`rule-handoff-scope`: what it covers), `settings-handoffs` (`handoffs-paused`, `handoffs-cap-<sentPerBot|receivedPerBot|perPair>`,
+`handoffs-settings-error`); a withdrawn attempt is an `event-chip` (`kind` `handoff-withdrawn`).
+
+## Side chats
+
+**Side chats** (docs/hld/side-chats.md): more chats with a Bot besides its pinned home chat, at
+`/bots/:slug/chats/:threadId` (`BotSideChatPage`: only a thread of the Bot's project, archived
+ones included; the home chat's id opens the home chat; a server-made id is spelled cleanly in the
+URL, `thread:` dropped and `:` as `~`, by bot-kit `chatPathSegment`, read back by
+`chatIdOfSegment`, which also reads an old link's raw id). The details pane's Chats section
+(`features/details/ChatsSection.tsx`, a sheet on phones) lists the Home chat, the owner's chats
+newest first, one row per fresh-chat routine (bot-kit `groupChats`: "7 runs · last 7:30 AM";
+tapping it unfolds the runs, named by when they ran, with Done, Failed or Running) and, folded, Archived; "+" starts one (a "New chat…" row at once), each side
+chat has Rename, Archive/Unarchive (a toast with Undo) and Delete (asked first) in its ⋯ menu,
+which a long press on the row opens on touch (the shared hold; the lift opens no chat). A new chat is
+"New chat" until its first message goes, then takes a title from that message's first line
+(bot-kit `firstMessageTitle`/`chatTitleFromMessage`: plain text, about 40 characters cut on a word
+with "…", no model call; `titleChatFromFirstMessage` after the chat's send); one the owner renamed
+never does (Rename is remembered in this browser, `openbots.renamedChats.v1`). `~/lib/bots`
+`useBotChats` (bot-kit `botChats`; T3 lists archived threads apart: `t3.shell.archivedAtom`; which
+routine started a thread: its first run's message, `t3.bots.threadRoutine`, title and time until
+read) and `startBotChat`/`renameBotChat`/`archiveBotChat`/`deleteBotChat` (`chatsCore.ts`): a new
+chat's id goes into BotState `chatThreadIds` first, then `t3.bots.createChat` (Supervised, the
+Bot's model, unpinned); a model move takes every thread of the project along (shell and archived:
+`t3.bots.archivedThreadIds`). A routine may run in a fresh chat each time (the dialog's "Run in a
+fresh chat each time": T3's thread-less task, a new thread per run named after it); the home chat
+shows a `chat-link` row where each ran (bot-kit `routineChatLinks`, feed `chatLinks`; back-to-back
+runs of one routine are one row with `count`), and a push opens the chat its headline is about
+(`/bots/<slug>/chats/<thread>`, an allowed push path). On a phone (a device token) chats are
+started, renamed and archived through its server session, unrecorded (`chatThreadIds` is the
+computer's: stateScope.mjs, like the home thread and earlier ones), and Delete says "Delete from a
+computer". A Bot's delete sweeps a stored home thread's log only when the capture lists it, and a
+server-made id's (`thread:project:<uuid>:<uuid>`) only for the stored project; an id spelled like
+such a log name (T3 cuts names at 80) never.
+The chat header (shell design §3, `features/chat/ChatHeader.tsx`): the Bot on the left as the title menu
+(`chat-title`, "{Name} chats": Home chat, the five newest side chats, Handoffs ›, New chat, All chats… =
+Bot settings › Chats; `title-menu`, `title-menu-chat`, `title-menu-new`, `title-menu-all`), a side chat as
+`Bot › chat` (`side-chat-home`, `side-chat-title`), the panel toggle on the right. On a phone the pill gives
+the Bot's name priority (`features/chat/headerFit.ts` `phoneHeaderFit`, measured by `usePhoneHeaderFit`):
+a side chat's title on the line under it; the back button and the toggle always stay; its menu is a
+bottom Drawer list. "Asks first · <apps>" (bot-kit chat `chatSafetyLine`) sits at the panel's foot and
+heads Bot settings › Rules; only a raw chat (no panel) states its mode in the header (`chat-access`). It
+never overclaims: a Bot's line counts what answers without asking ("Asks first · 2 rules · No apps").
+One vocabulary: "Asks first" as a label, "asks before it acts" in sentences, never "Supervised".
+Presence names the chat (`view.threadId`); the notifier, reminders, the badge and the limits
+worker's cap look at every thread of the Bot's project. QA: `node scripts/qa/side-chats-e2e.ts
+--web-port N [--t3-port 4835 --control-port 4836] --out DIR` (a private server, the fake agent;
+50 checks, dark shots at 1440 and 390; the titled chat, the long press (touch and pen) and the phone headers in
+light too). Test ids: `details-chats`, `chat-row` (`data-thread`,
+`data-home`, `data-archived`), `chat-group` (`data-routine`, `data-runs`), `chat-group-row`,
+`chat-group-toggle` (the chevron only: the row unfolds), `chat-pending`, `chats-note` (`chats-note-which`, `chats-note-kept`), `routine-own-chat`, `chat-delete-copy`, `side-chat-hint`,
+`chat-open`, `chat-menu`, `chat-new`, `chat-rename`,
+`chat-rename-input`, `chat-archive`, `chat-unarchive`, `chat-delete`, `chat-delete-confirm`,
+`chats-archived-toggle`, `side-chat-title` (on a phone `data-shown` while it shows), `side-chat-home`, `side-chat-archived`, `chat-back`,
+`chat-header`, `chat-title`, `chat-header-name`, `chat-header-room`, `chat-link` (`data-status`, `data-count`), `routine-fresh-chat`.
+
+- Responsive modes come from `useShell().mode` (`desktop` ≥980, `tablet` 768-979, `phone`
+  <768). On phones `/` shows the roster with the home bar, every other route is full screen,
+  and body text is 16px. Tap targets ≥44px on phones.
+- Add `data-testid`s to things QA must find.

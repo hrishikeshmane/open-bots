@@ -1,0 +1,72 @@
+# Permissions v0.7: Bots ask far less
+
+Owner decision (v07-plan.md §Direction 2). We move from approval-first to Grok Bot's model. Each
+Bot gets a permission level, "Always allow" on a card saves a rule, and Settings › Permissions
+holds both.
+
+## Levels
+
+| Level | Id | Runs without a card | Asks |
+| --- | --- | --- | --- |
+| Ask every time | `ask` | reads | everything else (today's behavior) |
+| Ask for important things (default) | `important` | reads, web searches and fetches, edits in the Bot's folder, sandboxed commands in the folder, app changes (create, update) | sending, posting, deleting, paying, persona edits, commands that reach outside the folder |
+| Allow everything | `everything` | all of the above, plus sends, deletes, persona edits and sandboxed commands anywhere | payments, edits outside the Bot's folder, commands outside the sandbox |
+
+The table is bot-kit `permissions` (`PERMISSION_TABLE`, one row per action class). Its test spells
+out every level × action cell from this page.
+
+What no level changes: the Bots' read denies on the owner's credential dirs, the required sandbox,
+no telemetry, and payments always ask. Financial connector grants stay off (grants.mjs
+`DENIED_CLASSES_V1`), so a payment can't even reach a card today.
+
+## How it works
+
+The launcher's answerer (`rulesAnswerer.mjs`) already watches T3's shell and answers a card Allow
+once through T3's own `runtime-request.respond` when a saved rule matches. A level is one more
+reason to answer:
+
+1. A card arrives. A saved rule that matches answers first, as before.
+2. Otherwise `rulesLevel.mjs` names the card's action class from what the launcher reads itself.
+   An edit is in or out of the folder after links are followed (ruleMatch `qualifyEdit`). A command
+   is classed by the host's sandbox posture and the paths it names. A web card is classed by the
+   tool Claude recorded. A connector call takes the class connectors-mcp gave the tool.
+3. If the Bot's level runs that class, the launcher records the use and answers Allow once. The
+   checks that guard rules apply too. Claude's own record must equal T3's copy. Handoff runs and
+   room seats are never answered. A card the owner is answering is never taken.
+
+Levels live in `<state>/control/permissions.json` (0600, denied to Bots). The API is
+`GET /v1/permissions` and `PUT /v1/permissions` with `{ defaultLevel }` or `{ bot, level|null }`
+(admin scope). Answers go to `permission-uses.jsonl` and come back through
+`GET /v1/bots/:bot/rules/uses` as `ruleId: "level:<level>"`, so the feed's "Allowed by rule" line can show them.
+
+## Why not T3's runtime modes
+
+T3 has `approval-required`, `auto-accept-edits`, `auto` and `full-access`, and we still run Bot
+threads in `approval-required`. We use T3's request and respond flow but not its modes, for three
+reasons:
+
+- `full-access` is Claude's `bypassPermissions`. A Bash call with `dangerouslyDisableSandbox` then
+  runs without asking and can read `~/.ssh`. That breaks "never the owner's own credentials".
+- On ACP agents `full-access` approves every request, payments included. T3 has no per-class hook.
+- Supervised mode is enforced in about ten places (adapter `botRuntimeModeRefusal`, ChatView's
+  `enforceSupervised`, the Codex gate, routines). Changing all of them is a cross-cutting change
+  with real risk. The answerer is one module that already holds every safety check.
+
+The cost is that a card exists for a moment before the launcher answers it. On the fake agent the
+whole run took under a second ("Worked for <1s").
+
+## Allow always
+
+"Always allow" on a card already saves an exact rule for edits, commands, web hosts and known
+email destinations (docs/hld/saved-rules.md). It is listed under Settings › Permissions › Allow
+without asking, where each rule has Revoke. With levels, most of those cards no longer appear.
+
+## Open items
+
+- Existing Bots follow the default, which is now `important`. The brief says the default is "for new
+  Bots". Pinning old Bots to `ask` on upgrade would take one migration line.
+- `edit-outside` asks even under Allow everything. That keeps `~/.zshrc` and `~/.ssh` out of reach.
+- A connector-wide "Always allow" (one tool, any input) would need a `tool` rule kind in rules.mjs.
+  Not built.
+- The fake agent's cards carry only "Ran command" in T3. On a dev launcher the level reads the
+  owner's message that started the run (`/approve send it`). QA only.

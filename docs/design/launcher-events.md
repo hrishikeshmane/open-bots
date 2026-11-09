@@ -1,0 +1,111 @@
+# Launcher events: one stream instead of polls
+
+Status: built in wave 2 (worker "events").
+
+## Problem
+
+bot-web read the launcher's control API by polling. Each resource had its own module store and
+timer: the launcher probe every 30 s, push every 30 s, the routine clock every 60 s, a Bot's
+computer every 2 s or 15 s (plus 3 s for a pending ask), devices every 3 s or 15 s, the setup
+wizard every 4 s, the channel list every 30 s in every Bot chat and a channel chat's messages
+every 5 s. An idle tab sent a request every few seconds; a phone did the same through remote
+access. A change made in one tab reached the others only at their next tick.
+
+T3's own client already does this right: one socket, typed pushes, atoms that hold the latest
+value. The launcher's control API is a separate HTTP server, so it needs its own stream.
+
+## The domain
+
+A **topic** is a GET path of the control API that may be watched, for example `/v1/health`,
+`/v1/bots/openbot/computer` or `/v1/channels/slack/messages?bot=openbot`. Its value is exactly
+what that GET answers for the caller, as a `ControlResult` (`{ ok: true, value }` or
+`{ ok: false, status, error, code? }`). Using the GET path as the topic means:
+
+- the value is computed by the route's own handler, so the stream and the GET never disagree;
+- scopes come from the same table (`scopes.mjs`): a phone watching `/v1/devices` gets the same
+  403 `local_only` its GET would get, and `GET /v1/notifications` is filtered to the phone's own
+  subscriptions the same way;
+- the fallback poll is just that GET.
+
+Only the routes in `WATCHABLE` (`apps/openbots/src/control/launcherEvents.mjs`) can be topics. Each one
+says how often the launcher re-reads it by itself.
+
+## The wire
+
+`GET /v1/stream?topic=<path>&topic=<path>…` (scope `read`, at most 32 topics) answers
+`text/event-stream`:
+
+```
+event: snapshot
+data: {"seq":1,"topics":{"/v1/health":{"ok":true,"value":{…}}, …}}
+
+event: change
+data: {"seq":2,"topic":"/v1/health","result":{"ok":true,"value":{…}}}
+```
+
+- A `snapshot` comes first and replaces everything the client held.
+- A `change` carries one topic's whole new value (never a delta), only when its JSON changed.
+- `seq` counts events on this connection. A client that sees a gap reconnects, and the new
+  connection starts with a snapshot (resync). The launcher also sends a fresh snapshot when a slow
+  client's socket drains after it had to skip changes.
+- A comment heartbeat every 20 s keeps proxies from cutting an idle stream; the client
+  reconnects when it hears nothing for 50 s.
+
+## Where changes come from (launcher)
+
+`createEventHub` keeps one **group** per topic and caller view (the master token, or one phone).
+Many tabs on the same topic share one group, so a topic is read once however many tabs watch.
+
+1. **Writes.** After any successful write route (and a phone's claim), every watched topic whose
+   path is a prefix of the write's path, or the other way round, is re-read at once. `PUT
+   /v1/notifications` updates `/v1/notifications`; `POST /v1/bots/x/computer/input` updates
+   `/v1/bots/x/computer`. Writes reach every tab and phone in well under a second.
+2. **Background work.** State that changes without a control-API write (a Bot browsing, a Slack
+   message arriving, T3 restarting, the push worker's last send) is re-read on the topic's own
+   interval, in the launcher process, only while someone watches it. Nothing goes on the wire
+   unless the value changed.
+
+The second source is still a timer, but it is one in-process read per topic for all clients,
+with no network traffic when nothing changed. Event hooks inside each subsystem can replace a
+topic's interval later without changing the wire.
+
+A phone's stream ends when its device token stops authenticating (revoked, signed out), checked
+after every write under `/v1/devices` and on every heartbeat.
+
+## Client (bot-web)
+
+`apps/bot-web/src/connection/launcherEvents.ts`:
+
+- a pure reducer `reduceEvents(state, event)` over `{ status, seq, topics }` with events
+  `snapshot`, `change`, `lost` (stream down: every topic reads as that failure, keeping its last
+  good value) and `local` (a value a write or a refresh returned);
+- one hub per launcher (its control record): the watched topics are ref-counted; the stream
+  opens with their union and reopens when the set changes (a short linger absorbs route changes);
+- one Effect atom family per resource (`launcherTopic(def)`), read with `useAtomValue` from the
+  app's registry. An atom watches its topic while it has readers, and stops when it has none, so
+  the stream follows what is on screen;
+- the fallback: when the stream can't connect (an older launcher answers 404), one slow poll
+  (60 s) re-reads every watched topic with plain GETs. While the launcher is unreachable the hub
+  retries the stream with backoff (1 s to 30 s) and on `online`/`visibilitychange`.
+
+Writes keep their direct answers (`apply`), so the screen never waits for the stream to echo a
+change it caused.
+
+## Topics bot-web watches
+
+`connection/launcherTopics.ts`, one atom family each: health and the bots provider (the launcher
+probe, readiness, the setup wizard), the routine clock, push (`/v1/notifications`), the channel
+list and a channel chat's messages, devices and remote access (Settings › Devices), a Bot's
+computer, a Bot's limits, its event triggers and the event sources, and a sign-in's connection
+(Connect apps).
+
+## Not covered
+
+- The computer's frames stay a long-poll: they are bytes at up to 2 a second, not state.
+- Connect apps' sign-in waits on `/v1/executor/connections/:id` as a topic; the Executor live
+  feed (`/v1/executor/live`) stays as it is.
+- Clocks that only re-render relative times ("3 minutes ago") are not network polls and stay.
+- Still polled, outside this change: the sign-in probe on the setup wizard's sign-in step (an
+  action that asks T3 to probe the Bots' login, 12 s), presence (`PUT /v1/presence`, a write),
+  reachability (`lib/reach`), the Executor status and audit pages (`lib/connectors`), and a phone's
+  token renewal (6 h).

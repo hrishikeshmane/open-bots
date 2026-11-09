@@ -1390,9 +1390,14 @@ are disabled in dev (Codex would also run thread-title generation).
   and `resolveT3`'s env carries `HOME=<serverHome>`, so the T3 server (`extraEnv`) and every T3 CLI
   call (pairing, tokens, the limits and notifier workers, smoke:fake) run with it, and every process
   T3 starts inherits it. The launcher, supervisor and control API keep the user's `HOME` (the
-  host-context scan reads the user's `~/.claude` by design, §11b). On by default except on macOS:
-  Claude keeps an OAuth login in the login keychain, which a moved `$HOME` hides (T3's own note,
-  `provider/Drivers/ClaudeHome.ts:44-51`); `OPEN_BOTS_DEDICATED_HOME=1|0` forces it either way.
+  host-context scan reads the user's `~/.claude` by design, §11b). On by default, macOS too
+  (2026-11-08): Claude keeps an OAuth login in the login keychain, which `security` finds only through
+  `$HOME/Library/Keychains` (T3's own note, `provider/Drivers/ClaudeHome.ts:44-51`), so the dedicated
+  home there holds one link, `Library/Keychains` to the user's (`ensureServerHome`; measured: a moved
+  `$HOME` alone gives "A default keychain could not be found", with the link `security
+  find-generic-password` reads and `add-generic-password -U` writes the login keychain), and the bots
+  settings re-allow the Bot roots inside the denied home (Seatbelt lets the home deny win over the
+  session's working dir, unlike bubblewrap). `OPEN_BOTS_DEDICATED_HOME=0` turns it off.
   `GET /v1/bots-provider` `serverHome: { path, dedicated }`; readiness adds an info line when T3 uses
   the user's own `HOME`.
 - **What it needs, by env only** (sandbox.mjs `homePointers`, part of the managed instance

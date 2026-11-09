@@ -54,7 +54,7 @@ report.
 | `AMBIGUOUS_CARD` | Name the card by its id (`openbots status --bots --json` lists them). |
 | `NEEDS_USER_APPROVAL` | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
 | `REDIRECT_NOT_DELIVERED` | A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step. |
-| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Channels), then try again. |
+| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Notifications › Channels), then try again. |
 | `PRIVATE_WORDS_MISSING` | Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line. |
 | `PRIVATE_WORDS_FOUND` | Generalise or remove each private term the scan names, then run it again. |
 | `PRIVATE_WORDS_BAD_RULE` | Fix the /regex/flags line the scan names in your private-word list. |
@@ -98,7 +98,7 @@ path). Pick a state folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Set up (or Settings › Advanced › Bots runtime › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
+**Set up (or Settings › Computer › Bot's computer › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
 `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's

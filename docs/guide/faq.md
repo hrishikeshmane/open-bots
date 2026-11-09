@@ -11,7 +11,7 @@ run OpenBots on their own sign-in. This is not legal advice: read the
 
 **What does it cost?**
 OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), and routines add up.
-**Settings › Providers** shows your plan's usage. Each Bot's settings (**Notifications and usage**) show its real token counts and
+**Settings › Usage & providers** shows your plan's usage. Each Bot's settings (**Notifications and usage**) show its real token counts and
 an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**

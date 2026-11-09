@@ -10,8 +10,8 @@ leaves your computer, and how to tell us what broke.
 
 People who already use Claude Code (or Codex) in a terminal and want Bots that keep working on
 their own computer: a morning plan, inbox triage, research, a weekly report. You'll need a Linux
-x64 machine you can leave on (a desktop, a home server or a cloud desktop), and you should be fine
-with a rough edge or two: this is a beta.
+x64 machine or an Apple-silicon Mac you can leave on (a desktop, a Mac mini, a home server or a cloud
+desktop), and you should be fine with a rough edge or two: this is a beta.
 
 ## What works today
 
@@ -29,11 +29,10 @@ with a rough edge or two: this is a beta.
 
 Honest list. If one of these blocks you, say so: it helps us decide what comes next.
 
-- **Linux x64 only, for now.** No Mac or Windows install; a Mac can only connect to a Linux machine
-  (`openbots-connect.mjs`). Why: on Linux each Bot's approved commands run in a sandbox with its
-  own home, so they can't read yours. On macOS there's no such home yet, so a command you approve
-  could read your home folder: your keychains, browser profiles and cookies, and other Bots'
-  folders. Until that's fixed, don't run OpenBots as the host on a Mac.
+- **Linux x64 and Apple-silicon Macs only.** No Windows install. On a Mac, Bots' commands run in
+  macOS's own sandbox, checked at setup and every start, with a home of their own: they can't read
+  your home folder or your keychain ([On a Mac](guide/install.md#on-a-mac)). The Bots' browser (the
+  Computer) is Linux only.
 - **No npm package yet.** The npm registry doesn't have OpenBots; you install from a release file, and
   updates are a new file too (below).
 - **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.

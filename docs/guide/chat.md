@@ -60,7 +60,7 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
   a tap first, and **View full request** shows everything the call would send.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps). Every command shows in the work log ("Worked for 12s ›").
-- **Saved rules:** see and revoke them in **Settings › Safety**, or in the Bot's settings › Rules.
+- **Saved rules:** see and revoke them in **Settings › Permissions**, or in the Bot's settings › Rules.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats

@@ -1,0 +1,358 @@
+# The launcher control API
+
+The loopback HTTP API the `openbots` supervisor serves for writes bot-web can't do through T3.
+
+The `openbots` supervisor serves a tiny HTTP API on **127.0.0.1:4779** (`--control-port`,
+`OPEN_BOTS_CONTROL_PORT`) for writes bot-web cannot do through T3 because they live outside
+project roots. Code: `apps/openbots/src/control/`; typed client: `@open-bots/bot-kit/control`.
+
+### Auth
+
+`Authorization: Bearer <token>` on every request (bar CORS preflights, the challenge,
+a phone's claim and a ticket's redeem). The token is
+minted by the first `openbots start` into `<state>/control/token` (0600) and reused across
+restarts. `openbots pair`/`open`/`connect` put the API's URL in the link's query (`control=`) and
+a one-time ticket in its fragment (`controlTicket=`, `control/tickets.mjs`: minted over the bearer
+at `POST /v1/pairing/tickets`, memory only, 60 s, one use), never the token: the link sits in
+`xdg-open`'s argv. bot-web's `/pair` strips both from the address bar, swaps the ticket for the
+token (`POST /v1/pairing/redeem {ticket}`, no bearer, local only, an allowed Origin or none:
+410 `ticket_used`/`ticket_expired`, 401 `bad_ticket`, which the page turns into "run `openbots
+open` again") and, once the pairing succeeds, saves the token for that server (`~/connection/control`, keyed by environment id):
+a token is used only while its server is active, and Forget drops it. Rotate: delete the file,
+restart, pair again.
+
+### Loopback only
+
+Bound to 127.0.0.1, loopback peers, `Host` must be the loopback address
+(DNS rebinding). **CORS** answers only bot-web origins the launcher registered: `start` adds its
+own web port, `pair --web-port N` adds `http://127.0.0.1:N` and `http://localhost:N`.
+
+### Writes only in launcher-managed roots
+
+**Writes only in launcher-managed roots** under the state dir: `claude-bots/`, `codex-bots/`, `codex-bots-zdotdir/`, `connectors/`,
+`control/`, `bots-state/`, `executor/`, `notifications/`, `channels/`. Never `~/.t3`, the repo, or T3 projects (those go through T3; the
+exceptions are creating an empty Bot folder exclusively, deleting a whole one, writing the
+`connectors` server of a Bot folder's `.mcp.json` for a grant, below, and every `ensure` keeping
+the Read denies in each Bot folder's root `.claude/settings.json` that hide the OTHER Bots'
+Claude transcripts and tool outputs from it, `botFolderSettings.mjs`, FOUNDATION.md §11f, and
+every `ensure` rewriting an untouched Bot's generated `AGENTS.md`, below). Path segments are
+validated, symlinks are never followed, files are written 0600 by atomic rename. A write into
+a Bot folder (AGENTS.md, `.mcp.json`) makes its temp file outside it, in `control/tmp/` or, on
+another filesystem, `<projects>/.openbots-tmp/` (both denied to Bots), and reads the file back
+after the rename (FOUNDATION.md §10).
+
+### AGENTS.md refresh on ensure
+
+**AGENTS.md refresh on ensure** (`personaRefresh.mjs`, bot-kit `planAgentsRefresh`): at start
+and on each `POST …/ensure`, a Bot's `AGENTS.md` is rendered again from its `bot.json` (with this
+launcher's working rules, Codex's form on `codex-bots`) and rewritten only when `bot.json` and
+`AGENTS.md` still match the digests in its `BotState.generated` and the render differs. A hand
+edit (drift, which the edit page reports) or an edited `bot.json` is left alone. The new digest
+is written with If-Match; the file keeps its mode. After a `POST` ensure the Bot's quiet threads
+get their provider sessions restarted (`sessionRestarts.mjs`: the adapter's `restartIdleSession`
+through the launcher's T3 session, busy ones asked again later), so the next turn reads it; at
+start none is needed (T3 starts with the API).
+
+## Endpoints
+
+### `GET /v1/stream?topic=<GET path>&topic=…`
+
+SSE (`launcherEvents.mjs`, docs/design/launcher-events.md): one stream per tab or phone of the
+watched GET paths in `WATCHABLE` (1 to 32). A `snapshot` `{ seq, topics: { [path]: result } }`
+comes first, then a `change` `{ seq, topic, result }` whenever a topic's answer changed; `result`
+is exactly that GET's answer for the caller (`{ ok: true, value }` or `{ ok: false, status, error,
+code? }`, with the route's own scope: a phone watching `/v1/devices` gets 403 `local_only`). A
+write re-reads every topic under its path at once; each topic is also re-read on its own interval
+while watched. A gap in `seq` means reconnect (the new stream starts with a snapshot); a phone's
+stream ends once its token stops signing in. bot-web reads it in `connection/launcherEvents.ts`.
+
+### `GET /v1/health`
+
+`{ ok, api: 1, launcher, t3Version, dev, t3StartedAt }` (`t3StartedAt`: when the supervisor last started T3, ISO, or null)
+
+### `GET /v1/bots-provider`
+
+The bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (nothing shows these yet; F4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get no browser in the MVP, and T3's own `enableAgentBrowserAccess` as its settings.json has it), `pinnedOff` (`{ on, warning, lastTurnedOffAt, lastKeys, turnedOffLastHour, pinFailingSince }`: T3's `linkedEnvironmentsEnabled` and `guestSharingEnabled`, which every start writes off and the supervisor writes back off within a minute when T3's settings page turns one on (t3Settings.mjs `PINNED_OFF_SETTINGS`, `pinSettingsOff`), noting each time in `<control>/pinned-off.json` (`recordPinnedOff`, a day; a pin that throws is `pinFailing`, `pinSettingsTick`: readiness says restart OpenBots, Home after 2 minutes); readiness check `server-links` (group server, never blocking, a safety check: Diagnostics and Safety on every install, whatever the provider) is an error while one is on and for a day after the last turn-back-off, with its time; Home says so only from 3 in an hour (`serverLinksHomeNotice`)), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with)
+
+### `POST /v1/bots-provider/ensure`
+
+Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above
+
+### `GET /v1/codex-bots`
+
+The `codex-bots` instance (docs/hld/codex-bots.md): its `CODEX_HOME`, whether `config.toml` and an `auth.json` exist (never read), the login command, managed `launchArgs` and `providerEnvironment`, the `codex` found (`wrapper`), the sandbox trial, `readDenies`, `codexConfigInFolder` (Bot folders holding `.codex/`, `.agents/`, `AGENTS.override.md` or `.git`), kept and dropped config keys, `problems`, and `approvalChecks` (rollout lookups that found or missed the call)
+
+### `POST /v1/codex-bots/ensure`
+
+Create `CODEX_HOME` and (re)write its `config.toml` (idempotent; runs before the instance is registered, and again after Bot folder changes); then the AGENTS.md refresh, above
+
+### `GET /v1/codex-bots/folder/:botId`
+
+Lstat the Bot folder for what Codex would load by itself: `{ folder, names }` (bot-web checks it before every send to a Codex Bot)
+
+### `POST /v1/codex-bots/call-result` `{ callId, folder }`
+
+What a Codex Bot's call did, read from its rollout and bound to the asking Bot folder (codexRollout.mjs `codexCallResult`): a patch's files (`paths`, in the folder's spelling: T3 keeps only the first, and has no item while the patch asks, CP-03/CP-06) or a command's `exitCode` and the end of its `output` (Codex never closes an approved command its read-only sandbox refused, RC3-03); bot-web's `useCodexCalls` feeds them to the feed (`FeedOptions.codexCalls`, bot-kit `codexCalls.ts`)
+
+### `POST /v1/codex-bots/approval-check` `{ callId, kind }`
+
+What accepting a Codex approval would do, read from the session's rollout (tail first): `sandboxed`, `escalated`, `stdin`, `allowed`, `protected` or `unknown`, with a `reason` (and `paths` for a file change). Only `sandboxed` and `allowed` may be accepted
+
+### `POST /v1/bots/edit-check` `{ folder, files }`
+
+May a Claude Bot's "Allow edits this session" grant answer a file-change card for these files (FOUNDATION.md §11k): `{ allowed, reason, paths }`; `allowed` only when the folder is a Bot folder and every file is an absolute path that resolves (`canonicalPath`, links followed) inside it and is no persona or protected path (any letter case)
+
+### `GET /v1/bots/:bot/rules`, `POST /v1/bots/:bot/rules/check` `{ threadId, requestId }`, `POST /v1/bots/:bot/rules` `{ threadId, requestId, exact, nextTime? }`, `DELETE /v1/bots/:bot/rules/:rule`, `POST …/:rule/suspend` `{ reason, requestId? }`, `POST …/:rule/resume`, `GET /v1/bots/:bot/rules/uses?thread=`
+
+Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, `rulesApi.mjs`): the Rules section's list (`status: "broken"` with `problem` answers nothing), whether a card may be a rule (`{ offered, kind, summary, exact, next, saved, tool, note, reason }`, `exact` the bytes it would match, `tool` for a web card the tool Claude's own record names (WebFetch or WebSearch: T3 shows both alike; the card's title comes from it), `next` it can't be answered any more: its session ended, or T3 closed it with nobody's answer (a Stop, a restart: `closedApproval` reads it back from T3's request and item), `saved` that Allow next time's rule exists already and its store answers (the audit verifies; its `created` line says `nextTime: true`), `note` why this tool and place never get a rule), "Always allow" (the launcher reads the card from T3 itself, saves the rule, answers the card Allow once; `nextTime: true` is "Allow next time" on an ended card: the same qualifier and raw-call check, the rule only), revoke, suspend (a Deny that lost the race: `deny-race`) and resume, and the cards rules allowed (the feed's "Allowed by rule"). Kinds: edit, command (only while the sandbox is required and available and the cwd and shell pins hold), web-host (one host for WebFetch, the URL from Claude's record) and destination (one known email address, your own or in your account's domain, of one outbound connector tool, at most 20 a day, each routine send pushed; never a channel, DM or repo), web-host fetches in routines capped at 20 a day and pushed. Settings → Rules lists every Bot's
+
+### `POST /v1/rules/claims` `{ threadId, requestId, owner }`, `DELETE /v1/rules/claims`
+
+Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused) and its edit grant's (`grant`); the launcher's rules answerer leaves a claimed card alone
+
+### `PUT /v1/bots-provider/ask-rules` `{ rules }`
+
+The launcher-managed connector `ask` rules (`mcp__<server>__<tool>`); the user's own rules stay
+
+### `PUT /v1/bots-provider/options` `{ sandbox?, userMcpServers?, unsandboxedConnectors?, confirm? }`
+
+Super-user choices: `sandbox: "optional"` lets Bots run where the sandbox cannot (show a warning), `userMcpServers` adds names (`[A-Za-z0-9_-]`) to the MCP allowlist, `unsandboxedConnectors: true` allows connector grants that write, send or delete while Bash runs unsandboxed (needs `confirm: "full-access-to-every-connected-app"`, else 409 `confirm_required`)
+
+### `GET /v1/executor`
+
+Executor status: mode (managed/external/fake), reachable with the key, key file sound, its key and data dir denied to Bots (`protection`), sidecar, check-host findings. Never the key
+
+### `GET /v1/executor/catalog[?fresh=1]`
+
+Grantable apps (management app left out): requirements (provider, auth methods), linked accounts, tools with connectors-mcp names and classes; without Executor a 200 with `configured: false`, `mode: null`, no apps (connect, disconnect and grants are 409 then)
+
+### `POST /v1/executor/sign-in` `{ app, requirement, method?, account?, label? }`
+
+Sign in inside OpenBots (apps v2, `executorSignIn.mjs`): Executor's account-connection API with `redirectUri` = the tab's own (allowed, loopback) origin + `/apps/callback`; answers `redirect` (open `authorizationUrl` in the popup), `completed`, `fields` (the key form: a method's fields from its JSON schema) or `client-required` (Google/Microsoft: the sign-in key card, `family`, the exact `redirectUri`). `account`: sign that account in again. A phone: 409 `phone`. A managed Executor gets every registered bot-web origin in `EXECUTOR_URL_ALLOW_HTTP_ORIGINS` (a new one is recorded in executor.json `callbackOrigins` and Executor restarts once); an external one's owner adds them (`executor setup --external` prints what). Refusals carry a plain `code` and Executor's words only in `detail.raw`
+
+### `POST /v1/executor/sign-in/complete` `{ callbackUrl }` / `…/submit` `{ connection, method, fields, check? }`
+
+Our return page's URL → `oauth/find` + `oauth/complete` (an `error=` is cancelled: `cancelled`, `redirect_mismatch`…) / a key: `credential-checks` first (`key_rejected` 422, `check_failed` 409; `check: false` is Connect anyway), then `submit`. Both refresh the Bots granted the app
+
+### `GET /v1/executor/sign-in-keys`, `PUT`/`DELETE …/:family` `{ clientId, clientSecret }`
+
+The owner's one sign-in key per family (`google`: `https://accounts.google.com`; `microsoft`: both of its issuers) as Executor oauth-clients; never the secret
+
+### `POST /v1/executor/accounts/:id/rename` `{ label }`
+
+Rename an account (`PATCH /v1/accounts/:id`)
+
+### `GET /v1/executor/connections/:id` / `POST …/:id/cancel`
+
+A sign-in's connection (a stream topic while the popup is open; a completed one regenerates the Bots it unlocks) / cancel it
+
+### `GET /v1/executor/icons/:file`
+
+An app icon from our origin: `<16 hex>.(svg|png|webp)` from catalog.executor.sh, fetched once into `<state>/executor/icon-cache` (0600), served with its type and `default-src 'none'`; bot-web reads it with the bearer and shows it from a blob (`~/lib/connectors/icons`). A DEV launcher's QA points it at a stand-in (`OPEN_BOTS_DEV_APP_ICONS_URL`)
+
+### `GET /v1/executor/live`
+
+SSE (`executorLive.mjs`): ONE launcher-held stream on Executor's `/dashboard/api/live/overview` while any tab listens, fanned out as `apps` (each app's status, research 22 §5) and `change` (OpenBots' own changes); bot-web re-reads the catalog on either (`useAppsLive`)
+
+### `POST /v1/executor/disconnect` `{ app, requirement, account }`
+
+Unlink, and delete the account when no other app uses it (`revocation: "manual"`: revoke at the service too)
+
+### `POST /v1/executor/turn-on` `{}`
+
+Set up apps (the first Connect; one tap): `executorCli.mjs` `turnOnExecutor` (the `executor setup` + `start` path, installing the pinned release; managed unless one is set up) in the background, one at a time; `GET /v1/executor` adds `turnOn` (`{ state: idle|starting|on|failed, error, at, progress, reason: host|install|start }`). A DEV launcher with `OPEN_BOTS_DEV_EXECUTOR=fake` turns on the fake (QA), `unsupported` answers as an old glibc
+
+### `POST /v1/executor/remote` `{host}`
+
+Use another computer (user@host): `executorRemote.mjs` checks the host and answers `{ state: "coming_soon", host, message }`; contacts nothing
+
+### `GET /v1/executor/available`
+
+Executor's catalog (`/dashboard/api/catalog`; a managed Executor reads the public feed `https://catalog.executor.sh/index.json` unless `executor setup --catalog-url` names another): `{ entries: [{ id, package, name, description, category, rank, auth: [{ method, kind, label }], icons: [{ url: "/v1/executor/icons/<file>", theme }], added }], custom: ["mcp"] }` (`executorApps.mjs`); `GET /v1/executor/catalog`'s apps add `status` (connected, not_signed_in, signed_out, down, not_deployed, no_sign_in), `icons` (their own `data:` images), `copiedFrom`, requirements' `cardinality` and `methods` (a key's `fields`, an OAuth `family`), accounts' `signIn` and `health` (`executorShape.mjs`)
+
+### `POST /v1/executor/apps` `{ entry, name? }`, `POST /v1/executor/apps/custom` `{ name, url }`
+
+Add a catalog entry (`/dashboard/api/catalog/import`) or an MCP server URL (`/dashboard/api/apps/import`; https, or http on loopback; no credentials, query, fragment, link-local/metadata address or OpenBots/Executor port, also after one DNS lookup; 4 KiB). Grants nothing: a slug a Bot's saved grant names is refused (`slug_granted`) and an app Executor slugged onto one is deleted again. Codes `name_taken`, `import_failed`, `https_required`, `blocked_address`, `launcher_port`, `bad_url`; `app_held` (502) when Executor slugged it onto a granted name and the delete failed: the slug goes into `control/app-quarantine.json` (`appQuarantine.mjs`), every grant is installed without it and every ensure pauses an entry that carries it (`paused: "app_held"`). A local app (`http://` loopback) adds its exact origin to executor.json `localOrigins` and restarts the managed Executor: it runs with `EXECUTOR_URL_ALLOW_LOOPBACK_HTTP=false` and `EXECUTOR_URL_ALLOW_HTTP_ORIGINS` (those origins and bot-web's own only). Executor's import codes become ours: `url_unreachable`, `not_an_app`, `timeout`, `needs_key`
+
+### `POST /v1/executor/held/release` `{ slug }`
+
+A held-back slug back, once Executor no longer lists that app (409 `still_there` before); `GET /v1/executor` `heldApps` lists them
+
+### `GET /v1/connectors`
+
+Every Bot's grant, whether it is installed and `paused` (`sandbox`, `mcp_json_changed`), and `policy` (`nonReadAllowed`, `sandboxed`, `unsandboxedOptIn`, `warning`, `confirm`)
+
+### `PUT /v1/connectors/:botId/grants` `{ version: 1, apps: [{ slug, account?, classes }] }`
+
+Apply a grant end to end (grants.mjs): a saved Claude Bot only (409 for Codex), read always, financial never, write/outbound/destructive only with the sandbox or the opt-in (409 `code: "sandbox_required"`); `rules --out` bundle, the Bot's `.mcp.json` `connectors` entry (exactly the launcher's own command line), then allowlist, manifest, install record, managed ask/allow rules and the pins. A failure leaves the previous grant as it was. Empty `apps` revokes. `PUT …/allowlist` is the same
+
+### `DELETE /v1/connectors/:botId`
+
+Revoke: `.mcp.json` entry, bundle, allowlist, manifest, install record; the audit is archived (`<state>/connectors-archive/<botId>/<ts>--<identity>.jsonl`, served only to that same Bot, never to a new one with the slug); rules recomputed
+
+### `POST /v1/connectors/refresh` `{ app? }`
+
+Regenerate installed Bots (after an account changed)
+
+### `GET /v1/connectors/:botId` / `…/allowlist` / `…/manifest` / `GET`/`DELETE …/bundle/:file`
+
+The state as stored; `PUT …/manifest` and `PUT …/bundle/:file` answer 405 (the launcher generates them)
+
+### `GET /v1/connectors/:botId/audit?limit=N`
+
+The connectors-mcp audit tail, newest first (no inputs, only hashes); a revoked Bot's newest archive (`archived: true`); `chain` verifies the hash-chained log against the heads recorded on ensure (`verified` / `altered` / `unchained`)
+
+### `GET /v1/bots`
+
+`{ root, roots, taken, bots: [{ botId, folder, state, problem, revision }] }`: Bot folders live at `<root>/<slug>`; a new slug must avoid `taken` (folders, states and connector state)
+
+### `GET`/`PUT`/`DELETE /v1/bots/:botId/state`
+
+BotState (never in the Bot folder: `<state>/bots-state/<botId>/state.json`; a `.openbots/state.json` in a folder is ignored and reported). ETag = revision; PUT checks shape, size (64 KiB), `slug === botId` and one-line section/tag. Over a stored state PUT needs `If-Match: "<revision>"` (428 without, 412 stale or `*`); with none, any `If-Match` is 412; `If-None-Match: *` = create only
+
+### `POST`/`GET`/`DELETE /v1/bots/:botId/folder`
+
+Create `<root>/<botId>` exclusively (409 if the name is in use, or connector state by that name exists), with a creation record (inode + nonce) and the nonce in `.openbots-creation` until the state is saved (an earlier Bot's Claude transcripts and Codex session logs filed under that path go: `leftovers`; 409 `transcripts_kept`, nothing made, when some Claude ones can't, since the new Bot would see them) / what deleting it removes (`checkouts`, `unreadable`, `transcripts`: sessions, files, provider logs, Codex sessions, bytes, `kept`) / delete it: a plain dir with a `bot.json` (or made by POST for a create that failed: inode AND nonce match), no `.git` anywhere, nothing it can't read, no symlink; then, with no folder left there, its conversation outside it (`control/transcripts.mjs`: Claude's `<claude-bots>/projects/<key>` for both spellings, the key exactly as Claude 2.1.296 names it, and those sessions' `tasks/`, `debug/`, `file-history/`, `session-env/`, `todos/`; T3's `events.<thread>.log[.N]` of the threads the stored state names, only under the state root; Codex's `<codex-bots>/sessions/**` and `archived_sessions/` `rollout-*.jsonl` whose session_meta `cwd` is exactly the Bot folder, `codexSessions`; Codex's own SQLite copy stays, and the dialog says so), exact names only, and a session only when the `cwd` Claude recorded at its start is exactly the Bot folder (`foo/notes` and `foo-notes` share a project dir: the other folder's sessions and the shared `memory/` stay), symlinks refused, each item's real path checked again right before it goes, reported in `transcripts` (`kept`: what stayed, never a failure), swept again 3 s, 10 s, 60 s, 3 min and 10 min later (T3 logs the sessions closing, a Codex thread just after the minute: `RESWEEP_MS`; a session the first sweep found the Bot's goes then even when its close wrote the transcript back with no `cwd`, QA-2 B2). Call it before removing the state. A permission error answers 403 with a reason
+
+### `DELETE /v1/bots/:bot/chats/:thread`
+
+Deletes one side chat (docs/hld/side-chats.md, `chatsApi.mjs`): the launcher reads the thread from T3 with its own session (its project must be the stored state's, in the Bot folder; never the stored home thread or an earlier one: 409), takes its runs' native session ids from T3's record, deletes the thread, then removes only those sessions' transcripts and per-session files (each only when it ran in the Bot folder), their Codex rollouts and T3's log of the thread (`planChatTranscripts`); the same sessions and log are swept again at 3 s, 15 s and 2 min (a Claude session T3 closes after the delete writes its transcript back within a second with no `cwd`; named by the chat's own session id from T3's record, in the Bot's project dir, it goes too, while one recording another folder, a link or a non-file stays: `knownSessions`, QA-2 B2): `{ deleted, transcripts }`. 503 without the launcher's T3 session (a sidecar) or when T3 doesn't answer (only T3's not-found is a 404). A chat a phone's server session deletes itself skips this route: the supervisor's chat sweep (`chatSweep.mjs`, a minute after start, then hourly, the same guarded session) keeps the native session ids of every listed chat of each Bot's project (active and archived, never the home chats) in `control/chat-sweep.json`, and once T3's record of a kept chat (or of a recorded `chatThreadIds` one, in the Bot folder) is deleted in this project (`deletedAt`) removes its sessions and log the same way (`removeChatTranscripts`; none of a session a home or listed chat uses), again at each sweep for a day. T3 never hard-deletes a thread, so "no such thread" for a home, listed or kept chat means another database (a reset or restored home, a migration): then, and while the current home chat doesn't read as present in the project, nothing of that Bot's is removed. A failed list, an unreadable record or an unreachable server removes nothing either. `chatRecord` reads the project list once per session
+
+### `POST /v1/bots/:bot/chats/:thread/claude-session` `{}`
+
+CP-05: bot-web calls it before a send to a Claude Bot's chat whose newest Claude run failed (bot-kit `claudeSessionMayBeStale`). A run that failed before Claude saved its first prompt (no sandbox tools, the CLI stopping at start) leaves T3 resuming a native session Claude never made ("No conversation found with session ID …", a move to Codex and back included). For each claude-bots session of the quiet chat with no `<id>.jsonl` in any `<claude-bots>/projects/*/`, the launcher writes an empty one (0600, the Bot folder's project dir) and restarts the chat's session: T3's own recovery (ClaudeAdapterV2 `hasEmptyClaudeTranscript`: the resume is refused, a fresh session starts with a context handoff) then runs. Both halves are needed (the failed query keeps T3 from checking): `{ repaired, restarted }`, `state` scope. `node scripts/qa/claude-stale-session-e2e.ts` proves it on a private T3, native Claude and a stub model
+
+### `POST /v1/bots/:bot/chats/capture` `{}`
+
+Right before a Bot's delete (bot-web, before removing its project): the launcher lists every thread of the stored state's project from T3 (active and archived) into `<bots-state>/<bot>/threads.json` (6 h), so the folder delete sweeps their logs too (side chats, routines' fresh-chat runs); recorded `chatThreadIds` never name what is swept: `{ threads }`. Phone scopes: `CHAT_ROUTE_SCOPES` (admin), and a BotState write that changes `chatThreadIds` is admin (`chatThreadIdsChanged`)
+
+### `POST /v1/drafts` `{text}`
+
+New Bot › Describe (research 23, `draftsApi.mjs`): ONE turn on T3's `textGenerationModelSelection` (the chat titles' model: claude-bots on Haiku, the `fake` instance on a dev launcher without `--with-claude`; any other instance is a 503), never a Bot's chat: bot-kit `describePrompt(text)` (≤20,000 characters: 400/413) in a throwaway project and Supervised chat in `<state>/drafts/<id>/` (adapter `draftTurn`: every approval and question declined, 150 s), then the chat, project, folder and its transcripts go (swept again at 3 s, 15 s, 2 min). One at a time (409). `{ reply, model }`; bot-web turns the reply into a draft with `parseDescribeReply` → `parseImport` (the import preview, `draft-notice`). Admin scope. The fake agent answers the describe marker with `scripts/describe.json`
+
+### `GET /v1/status/bots`
+
+The status and waiting digest (research 28 §5 item 1, `statusDigest.mjs`, bot-kit `status` `buildDigest`): per Bot `{ health, lastRun, waiting: { count, cards, byKind, handoffs, heldMessages, asksYou }, nextRoutine, runsToday }` plus `totals` and the install's `timeZone`, read through the launcher's own server session (shell snapshot, projects, routines, the newest message of a Bot's 4 most recent chats, each card's detail: the adapter's `RoutinesSession` `listThreads`/`pendingPreview`) and its own state (limits, the handoff ledger, the channel hosts' held records, the notifier's `stale-request` entries of the last day: `staleToday`); never a database. `openbots status --bots [--json]` prints it (`controlCall.mjs`: the master token after the API's proof). `asksYou` is bot-kit roster `asksYou` (a closing question or a hand-back phrase in the reply's own prose; code, quoted lines and quoted text don't count): the Home row's quiet ring (`waitingOnYou`, `data-waiting-on-you`) and a reply-ready or routine push's "is waiting on you" (counted in "N Bots need you") use the same rule. 503 `UNAVAILABLE` without a server session. Scope `read`
+
+### `POST /v1/bots/:bot/fresh-start` `{ expectHome, newThreadId }`
+
+Start fresh (research 25 §6.2, `freshStart.mjs`, bot-kit `planFreshStart`): both chats must be the Bot's and the home quiet (409), the new chat made empty, pinned, auto-settle off, the state written over the revision read (412), home-bound routines moved (a paused one stays paused), then the old chat unpinned and renamed "Before 21 Oct"; nothing deleted. Idempotent per `newThreadId` (a retry finishes what a failure left). Scope `state` (a phone may)
+
+### `GET`/`PUT /v1/bots/:botId/memory/<path>`
+
+A memory file of a Bot folder (`MEMORY.md`, `USER.md` or `memory/…/<name>.md`, up to 4 segments, never an instruction name such as AGENTS.md): `{ path, contents, size, revision }` / `{ contents }` written atomically (512 KiB cap, mode kept). No symlink on the way (403), regular single-link files only (409; also 409 when it vanishes mid-save); missing: 404 `no such memory file`. ETag = content-hash revision; over an existing file PUT needs `If-Match` (428 without, 412 stale); a new file takes none
+
+### `GET /v1/notifications`
+
+Push through ntfy (FOUNDATION.md §13): `{ config, tokenSet, configured, worker: { state, detail, since }, lastSent, counts, protection, server, defaultClickOrigin, problems }`. `config`: `enabled`, `server`, `topic`, `allowPrivateNetwork`, `privacy` (`summary`/`title-only`), `events` (`needsYou`, `routineDone`, `failed`, `limits`), `quietHours` (`enabled`, `start`, `end`, `timeZone`), `maxPerBotPerHour`, `clickOrigin`, `mutedBots`. Never the token. Off until enabled with a topic
+
+### `PUT /v1/notifications`
+
+A patch of `config` plus `token` (a string sets it, `null`/`""` removes it, absent keeps it, except that a new server origin removes it: `tokenCleared`); 16 KiB; unknown fields and wrong types 400. The server is SSRF-checked when it, `allowPrivateNetwork` or `enabled` changes: 400 `private_address` (needs `allowPrivateNetwork`), `blocked_address` (link-local, metadata, reserved: always; the launcher's own ports on loopback: always), `https_required`, `bad_url`; `no_topic` when enabling without one; an unresolvable name saves with `warning`. Then the notifier starts, reloads or stops
+
+### `POST /v1/notifications/webpush/key` `{}`
+
+Web Push (docs/hld/phone-loop.md §6): `{ vapidPublicKey }`, the browser's `applicationServerKey`; the key pair (`notifications/secrets/vapid.json`, 0600, Bot-denied) is minted on first use
+
+### `PUT /v1/notifications/webpush/subscriptions` `{ endpoint, keys: { p256dh, auth }, label?, expirationTime? }`
+
+Register a browser (the same endpoint keeps its id): `WebPushSubscriptionView` `{ id, label, endpointHost, createdAt, lastOkAt, lastError }`. Endpoints only on a known push service (`fcm.googleapis.com`, `*.push.apple.com`, `updates.push.services.mozilla.com`, `*.notify.windows.com`; 400 `push_service_unknown`), https, ≤ 1 KiB; keys a P-256 point and 16 bytes (400 `bad_subscription`); 409 `no_key` before the key, `too_many` past 20. Stored in `notifications/secrets/webpush.json` (0600, Bot-denied); no route ever returns an endpoint or keys. `GET /v1/notifications` adds `webPush: { vapidPublicKey, subscriptions }`, and `events.replyReady` (opt-in, default off)
+
+### `DELETE /v1/notifications/webpush/subscriptions/:id`
+
+Revoke one device's pushes: `{ removed }`
+
+### `POST /v1/notifications/webpush/subscriptions/:id/test` `{}`
+
+One test push to that device (5 a minute); 410 when its push service says it's gone (the entry is removed), 502 for other refusals
+
+### `PUT /v1/presence` `{ clientId, view: { kind: "bot", slug } | null, visible, focused, idleMs }`
+
+Phone loop phase 2: which Bot's chat this tab shows (`~/lib/presence` sends it on a change, every 20 s while visible, and a last "not visible" on pagehide). The bearer is the control; an allowed Origin is also required (no Origin: 403 `browser_only`), which keeps scripts from reporting by mistake. Memory only; a report lapses after 45 s. Watching = visible with input within 2 min, focused or not: the notifier holds back that Bot's push of the moment. Attention = a visible, focused tab's last input (`attentionAt`): only attention after a card arrived marks it seen (`seen:<id>` in the push log), and a seen card gets no reminder. A phone's report (a device token) holds a push back but is never attention; a page with no input yet reports a day idle. `{ ok, ttlMs }`
+
+### `POST /v1/notifications/test` `{}`
+
+One test push with the saved config (also while off); 409 `no_topic`, 429 after 5 a minute, 400 for the SSRF codes, 502 `ntfy_status`/`network`/`timeout` (the server's body is never echoed). Every refusal here and on PUT has `{ error, code, reason }`: `reason` says which one (e.g. `blocked_address` + `metadata` or `launcher_port`), for bot-kit `pushRefusalText`
+
+### `GET /v1/handoffs?bot=<slug>`, `POST /v1/handoffs/:id/send` `{ always? }`, `…/decline`, `…/answer`, `…/stop`, `GET`/`PUT /v1/handoffs/settings` `{ paused?, caps? }`, `POST /v1/handoffs/pause`
+
+Handoffs between Bots (docs/hld/handoffs-rooms.md "Phase 1 as built"; `handoffsApi.mjs`, the worker `handoffWorker.mjs`): a Bot's records sent and received (`{ status, problem, records, settings, timeZone }`; `?open=1` only the open ones, of every Bot without `bot`: the roster's and the badge's one read; the launcher reuses the ledger's parse while the file is the same one, its checks run on every read; `status: "broken"` while the ledger can't be read: nothing is delivered and every run counts as a handoff run), Send once or Always allow (the pair's rule: this direction, owner-started chains, bound to both Bots' identities), Don't send or Keep here, Send back the held answer, Stop, the pause and the daily caps (1-50); `pause` is Stop all's (and a roster Stop's): handoffs pause until Settings turns them back on (`settings.pausedBy: "stop"`). 409 when a tap doesn't apply now (a cap, one still open, a Bot made again on the slug, Always allow on a handoff whose text OpenBots marked), 503 without the worker. Phone scopes: the reads `read`, `pause` `limits` (it only narrows), every tap and the settings `admin`
+
+### `GET`/`PUT /v1/owner` `{ name }`
+
+The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/control/owner.json` 0600; bot-web `~/lib/owner`): `{ name: string | null }`, one for the install so the phone and the computer agree; PUT trims, collapses whitespace, makes blank null, refuses over 60 characters or a control character (400 `BAD_REQUEST`). Unset, the app shows the computer's short name. Phone scopes: GET `read`, PUT `admin`
+
+### `GET /v1/routines/clock` / `PUT /v1/routines/clock` `{ timeZone }` / `PUT|DELETE /v1/routines/clock/:taskId`
+
+The routine clock (`src/limits/clock.mjs`, docs/hld/routine-proposals.md): the server's zone, the install's (the owner's; the first browser that sees none sets it), and each routine's record (bot-kit `RoutineClockEntry`: its wall time and zone, a once routine's state, the proposal card it came from). bot-web saves a record with every routine it saves (`~/lib/routineClock` `saveRoutine`)
+
+### `GET /v1/limits` / `PUT /v1/limits` `{ defaults: { runsPerDay?, weightedTokensPerDay? } }`
+
+The cap on automatic work (bot-kit `limits` `LimitsOverview`): the launcher's `timeZone`, `day`, `resetsAt` (next local midnight), `defaults` (48 runs, no token cap), `worker` (`running`/`starting`/`error`/`off`), and every Bot's status
+
+### `GET /v1/bots/:botId/limits` / `PUT …` `{ runsPerDay?: n|null, weightedTokensPerDay?: n|null|"default", resume?, acknowledge? }`
+
+One Bot (`BotLimitsResponse`): `limits`, `override`, `today` (automatic and manual runs, weighted tokens), today's `pause` (which routines, T3 `updatedAt`), `events`, `armedSince` per routine (for missed slots). `acknowledge` = Keep paused; `resume` = Raise and resume (409 `still_over_cap` while the cap is at or below today's count, 409 with nothing paused, 503 without T3, 404 for a Bot the launcher has no state for). Entries carry the Bot's `identity` (bots.mjs `botIdentity`, as connector archives), so a new Bot on a deleted one's slug never inherits them
+
+### `DELETE /v1/bots/:botId/limits`
+
+`{ removed: { config, ledger } }`: drops a deleted Bot's caps and counts (bot-web's `deleteBot`, after its connector state; a failure doesn't stop the delete)
+
+### `POST /v1/pairing/tickets` `{}` / `POST /v1/pairing/redeem` `{ ticket }`
+
+A pairing link's one-time ticket (`control/tickets.mjs`): minted with the master token (local only, `device:mint`) as `{ ticket: "obt_…", expiresAt }` (60 s, memory only, a restart voids it); redeemed with no bearer (a local request, JSON, an allowed Origin or none) once for `{ controlToken }`. 410 `ticket_used` / `ticket_expired`, 401 `bad_ticket`
+
+### `POST /v1/devices/codes` `{ label? }`
+
+Remote access (docs/hld/phone-loop.md §7.6, §7.10): a phone claim code `{ code, expiresAt, link }` (12 Crockford characters, one use, 10 minutes, ≤ 5 open, memory only; 5 wrong tries void all). The master token on a local request only; 409 `remote_off` while remote access is off
+
+### `POST /v1/devices/claim` `{ code, label }`
+
+No bearer: a remote request (the owner's login) with the remote web Origin, JSON, 10 a minute in total: `{ device, controlToken: "obd_<id>.<secret>", server: { url, pairingCode } }` (a 2-minute pairing with `orchestration:read` and `orchestration:operate` only, labelled `openbots-device:<id>`). 401 `bad_code` / `codes_voided`
+
+### `GET`/`DELETE /v1/devices/self`, `POST …/self/renew`, `POST …/self/renewed`
+
+This credential: `{ device, scopes, local, remote, renewDueAt }` (the master token: `device: null`, every scope) / Sign out this phone / a fresh pairing and a rotated token (the old one works 2 minutes or until the new one is used) / revoke the sessions from before the renewal
+
+### `GET /v1/devices`, `DELETE /v1/devices`, `DELETE /v1/devices/:id`
+
+`admin`: the phones; Revoke all phones (voids codes); Revoke one. A revoke removes the record, its Web Push subscriptions and its server sessions (by label): `{ revoked, sessionsRevoked, sessionsProblem }`
+
+### `GET /v1/remote`, `POST /v1/remote/check`, `POST /v1/remote/off`
+
+`admin`: `{ state, host, ports, owner, urls, verifiedAt, off, problem, devices, gate, router, layout }`; a check now (the supervisor's re-verification); off (never on: `openbots url` / `remote enable` only)
+
+### `GET`/`PUT /v1/bots/:bot/computer`, `GET …/computer/frame?after=N`, `POST …/computer/input`, `GET …/computer/shots/:name`, `DELETE …/computer/profile`
+
+A Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50) }` / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`)
+
+### `GET /v1/bots/:botId/spec`, `GET /v1/bots/:botId/memory`
+
+`read`: bot.json `{ contents }` and the memory files `{ files: [{ path, size }] }` of a Bot folder, regular files only, never through a link (a phone's server session can't read files)
+
+### `GET /v1/channels`, `GET /v1/channels/:surface/manifest?profile=&name=`, `PUT …/:surface/tokens` `{ appToken, botToken }`, `PUT /v1/channels/:surface` `{ enabled?, botId?, profile?, notify?, session?, disclaimer?, transitAccepted? }`, `POST`/`GET`/`DELETE …/pairing`, `POST …/pairing/confirm` `{ userId }`, `GET …/held?link=`, `POST …/session` `{ link?, held?, keys? }`, `POST …/test`, `POST …/takeover`, `DELETE /v1/channels/:surface`, `GET …/messages?bot=`
+
+Channels (docs/hld/channels.md, `channels/api.mjs`; surfaces `slack` and `telegram` (M2: `PUT …/telegram/tokens` `{ botToken }` checked with `getMe`, saved to `secrets/telegram.json`, fingerprint `<bot id>:…3f9a`; no manifest (404); the view adds `files`, `startLink` (`https://t.me/<bot>`) and the principal's `userName`; `POST …/pairing` adds `startLink` with the code; Disconnect is `revoked: "skipped"` with BotFather's /revoke step; `profile` is Slack's only (400 `one_profile`), `files` Telegram's only); both views add `reachable` (the router's list: `PUT … { reachable: [botId…] }`, ≤ 20 saved Bots, 404 `no_bot`; set here only, a message can switch among it, never add), `active` (who the router points at, when not the bound Bot) and `chats` (one per Bot))): the Slack view (`SlackView`: fingerprints `xoxb-…3f9a`, never a token; the bound Bot (`gone` once it was deleted: what the DM sends is then held for the next Bot, one line says so, and deleting a Bot removes its `chats.json` binding and `words.json` words), the principal, pairing, `workspaceMismatch`, session, gateway state, counts), the two manifests (`createUrl` = Slack's one-click link), tokens checked with Slack (`auth.test`, `apps.connections.open`) then saved to `channels/secrets/slack.json` (0600; 422 `bad_app_token`/`bad_bot_token`, 502 `network`), settings (409 `no_tokens`/`transit_required`/`no_bot`/`not_paired` to turn on; 400 `never_locked_down`), a 6-digit pairing code (10 min, one use, 5 wrong burn it, only from the tokens' own workspace (or its Enterprise Grid organization; a code from another one is a `foreign-code` journal line the pairing step names as `pairing.foreignAt`, never counted); the code is in the POST's answer alone: only its salted hash is stored), Confirm (the candidate becomes the owner, the session arms, Slack turns on when the Bot and the box are set), re-arm (a signed one-use 10-min link from the DM with the caller's own bearer, or without one from this computer only: 403 `link_required`, 400 `bad_link`; re-arming voids every unused link; what waited is listed first by `GET …/held` (`{ messages, defaultChoice }`, the link not spent) and runs only with `held: "send"` (with `keys`, the ones the owner was shown: only those move, `remaining` the rest); `discard` drops it, no choice discards on the workspace-approved profile and is 409 `held_choice_required` on the full one), a test line, "Use this computer" (a stood-down gateway takes over), Disconnect (`auth.revoke` through the gateway, the surface's state wiped, `steps` at Slack; `audit.jsonl` stays), and the channel chat's delivered message ids with the owner's words (bot-web's "via Slack"). Scopes: reads `read`, the re-arm and the held list `approve`, the rest `admin`; every route is in the §4.1 route-completeness table (`test/channels-routes.test.mjs` fails on an unclassified one)
+
+### Remote requests and scopes
+
+**Remote requests and scopes** a request is remote when its Host is the remote launcher name or it
+carries a Tailscale or X-Forwarded header; it needs remote access on, the owner's
+`Tailscale-User-Login` (absent: 403), the remote web Origin only, and a device token bound to that
+Origin (the master token: 403 `local_only`). Every route's scope is in `control/scopes.mjs`; a
+phone (every scope but `admin` and `device:mint`) gets 403 `{ code: "local_only", error: "Change
+this on your computer." }` for the rest, and field rules on `PUT …/state`, `PUT /v1/notifications`
+and `PUT …/limits`. **One origin (v0.4 M4, remote.json `layout: "one-origin"`):** Tailscale Serve
+maps one port to the router (`src/remote/router.mjs`, 127.0.0.1:4778, held by the remote manager
+like the gate), which hands `/v1/*` to this API, the server's paths (`/.well-known`, `/oauth`,
+`/api`, `/ws`, `/mcp`, any case or encoding) to the gate and the rest to the static server, in
+process, after the gate's own `canonicalTarget` (it refuses what the gate refuses, and adds no
+authority). `ports.web/server/launcher` are then one port, so every URL a reader builds is the one
+origin. A browser sends no Origin on a same-origin GET: there only (one origin, the remote name),
+`Sec-Fetch-Site: same-origin` stands for the remote web Origin a device token is bound to.
+
+```ts
+const control = launcherControlClient();             // the active server's launcher; null without a token for it
+const info = await control?.ensureBotsProvider();     // { configDir, sandbox, mcpServers, loginCommand, … }
+if (info?.ok) await runCommand(t3.bots.ensureProviderInstance, { environmentId, configDir: info.value.configDir });
+```

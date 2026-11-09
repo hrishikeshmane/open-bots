@@ -157,10 +157,32 @@ The full picture: [Safety and your data](docs/guide/safety.md).
 No browser? `openbots open --print` (or `openbots pair`) prints the link instead.
 All of them: [Commands](docs/guide/commands.md).
 
+## Develop
+
+You can work on OpenBots on a Mac or on Linux. You need git and Node 26.12.1.
+The repo's `.nvmrc` and `.node-version` name that version.
+
+```sh
+git clone https://github.com/hrishikeshmane/open-bots openbots && cd openbots
+nvm install && nvm use          # reads .nvmrc; with fnm: fnm use
+npm install -g corepack         # Node 26 ships without it; it brings pnpm 12
+npm run setup                   # a few minutes the first time: installs and downloads the pinned server
+npm run dev                     # a dev server with a scripted fake agent, and the web app
+```
+
+With mise, run `mise install node@26.12.1 && mise shell node@26.12.1` instead of the nvm line.
+
+`npm run dev` opens a pairing link in your browser, or prints it. The link signs you in to the web app at http://127.0.0.1:5174.
+The dev server keeps its state in `~/opne-bots-dev` and runs on port 4773, so it never touches an OpenBots or T3 you already run.
+Ctrl-C stops the web app. `npm run openbots -- stop` stops the dev server.
+Before you hand off a change, run `npm run check`.
+
+More: [CONTRIBUTING.md](CONTRIBUTING.md) for how to send a change, [AGENTS.md](AGENTS.md) for the rules and commands.
+
 ## Help
 
 Guides are in [docs/guide/](docs/guide/README.md). Stuck? See [Troubleshooting](docs/guide/troubleshooting.md), or open an issue.
-Want to contribute? Start with [AGENTS.md](AGENTS.md).
+Want to contribute? Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Credits
 

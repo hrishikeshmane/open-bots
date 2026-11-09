@@ -1,0 +1,219 @@
+# Rules in full
+
+The full text of every rule that AGENTS.md lists in short form. Environment variables are in [environment.md](environment.md).
+
+## Reuse T3 first
+
+**Reuse T3 first.** Before designing or building anything, ask what T3 Code already has for it
+(`vendor/t3code`): server features (remote link, pairing, auth, streaming, scheduled tasks,
+queue), web UI components and patterns (`apps/web`, copied via `sync-ui`), the client runtime,
+the CLI and install flow. Use it unmodified over writing our own; a custom parallel needs a
+written reason in the design note. Reviewers flag reinvented pieces.
+
+## Never edit, commit or `pnpm install` inside `vendor/`
+
+**Never edit, commit or `pnpm install` inside `vendor/`.** Use our scripts; they restore T3's
+`pnpm-lock.yaml` after installing. `npm run check` fails if the submodule is dirty.
+
+## Only `packages/t3-adapter` imports `@t3tools/*`
+
+**Only `packages/t3-adapter` imports `@t3tools/*`** (client-runtime, contracts, shared) or
+lists them in a package.json. Everything else uses the adapter's plain types; `npm run check`
+fails otherwise (`scripts/check-t3-imports.mjs`). See [The T3 adapter](t3-adapter.md).
+
+## Never import T3's `apps/web`
+
+**Never import T3's `apps/web`.** If you need a T3 web component, copy it into
+`packages/bot-ui` with `npm run sync-ui -- add <path under apps/web/src>`; copies stay verbatim
+(wrap them, don't edit them). The copy rewrites `@t3tools/shared/<x>` to
+`@open-bots/t3-adapter/shared/<x>` (add a one-line re-export there if it is missing). Hand ports
+are `adapted` entries in `sync-manifest.json`.
+
+## Dependencies must already exist in T3's lockfile or catalog
+
+**Dependencies must already exist in T3's lockfile or catalog** (same version ranges T3
+uses, `catalog:` where T3 does). That keeps installs deterministic after we restore T3's
+lockfile. A genuinely new dependency needs the orchestrator's OK and a note in FOUNDATION.md.
+
+## Tests and QA use the fake provider
+
+**Tests and QA use the fake provider.** The isolated server's default provider is the fake
+agent; real Claude/Codex are off: without `--with-claude` the dev launcher also turns
+`claude-bots` off (the create form then defaults to the fake agent), points T3's thread titles at
+the fake instance (which writes none: T3 runs a title on a disabled instance), and bot-web's Set up
+registers `claude-bots` off instead of turning it on (`GET /v1/bots-provider` `devWithClaude:
+false`; readiness says to restart with `--with-claude`); without `--with-codex` it turns off a
+set-up `codex-bots`, and Set up registers it off too (`GET /v1/codex-bots` `devWithCodex: false`). Real-model turns: only when asked, tiny, cheap model (`npm run openbots --
+restart --with-claude` or `--with-codex`, then restart without it).
+
+## OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`)
+
+**OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`).** OpenBots' T3 runs
+with the real `HOME`, and T3 runs its built-in `codex` and `claudeAgent` instances on `~/.codex` and
+`~/.claude` unless settings say otherwise, so the launcher writes both OFF at every start, dev and
+prod, each on an empty home of its own (`<t3Home>/builtin-homes/<id>`), and turns off project
+overrides that turn one back on; `--with-claude` enables only `claude-bots` (FOUNDATION.md §11g).
+Never re-enable them, and start every T3 (private QA ones too) through the launcher, never with
+`t3 serve` by hand. `node scripts/qa/t3-builtins-e2e.ts` proves it on a private T3 with a canary
+`HOME` (`scripts/lib/homeCanary.mjs`; by default stand-ins, no real CLI; `--real-cli` probes the PATH `claude`/`codex`).
+
+## OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`
+
+**OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`** (dev `~/opne-bots-dev/home`, prod
+`~/.openbots/home`; 0700, `resolveT3`'s env, so every T3 process and every claude-bots session,
+wrapper and probe it starts), never the user's (FOUNDATION.md §11h). The wrappers' state,
+caches, telemetry and first-run setup land there. Off by default on macOS only (Claude's keychain
+login lives under `$HOME`); `OPEN_BOTS_DEDICATED_HOME=1|0` forces it. The bots instance gets the
+user's AWS profiles by env pointers only (`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, plus any
+`NAME=path` in `$OPEN_BOTS_HOME_POINTERS` whose target exists, from `providerEnvironment`); never copy or link a credential into the
+dedicated home. With it on, the bots settings hide the user's whole home from sandboxed shells
+(`blockReadsOutsideWorkingDirectories` only hides `$HOME`) and re-allow node's install folder
+read-only. `node scripts/qa/t3-dedicated-home-e2e.ts` checks it against the REAL home (size and
+mtime only, no model call).
+
+## A started, idle OpenBots sends nothing
+
+**A started, idle OpenBots sends nothing.** Every server the launcher starts runs with
+`runtime.mjs` `SERVER_ENV` (T3's telemetry, its built-in relay trace exporter and OTLP off; the
+supervisor refuses a config without every one), and `t3Settings.mjs` writes
+`enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
+your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
+(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump.
+
+## Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`
+
+**Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`**
+(the instance's `TMPDIR` and `CLAUDE_CODE_TMPDIR`, always the resolved path: through a symlinked home
+spelling every Bash command ends "Exit code 1 … cwd-<id>", FOUNDATION.md §11j): Claude puts every session's
+task outputs in `<tmp>/claude-<uid>/<cwd key>/` and lets a sandboxed shell write that whole dir. Each
+Bot folder's settings deny the other Bots' key dirs there, and `CLAUDE_ENV_FILE`
+(`<state>/control/bot-shell/<slug>.env`) gives each Bot shell its own `$HOME` and `$TMPDIR`
+(`<key>/home`, `<key>/tmp`: writable, nothing of the host's in them); the user's `claude-<uid>` is
+denied to every Bot. A delete removes the Bot's key dir and env file. Any script that runs a Bot
+session by hand to check this must pass the instance's `TMPDIR`/`CLAUDE_CODE_TMPDIR` too (verify:bots-offline
+does; the other offline scripts still use the system temp, scratch keys only).
+
+## Design tokens live in `packages/bot-ui/src/styles/theme.css`
+
+**Design tokens live in `packages/bot-ui/src/styles/theme.css`.** No hex colors in features;
+use the token utilities (`bg-canvas`, `bg-surface`, `text-strong`, `text-muted-foreground`,
+`text-faint`, `border-border-soft`, `shadow-float`, `bg-bot`, …). Add a token there if missing.
+Light/dark is the `.dark` class on `<html>`; check both. JS reads a duration token with
+`readCssDuration` (`~/lib/cssTime`), never `parseFloat`: the minified CSS says `.48s` (B1).
+
+## UI primitives come from `@open-bots/bot-ui/components/*`
+
+**UI primitives come from `@open-bots/bot-ui/components/*`** (Button, Dialog, Sheet, Menu,
+Popover, Tooltip, Command, Input, Select, Switch, ToggleGroup, ScrollArea, Kbd, Empty…).
+Don't add a parallel set. Right-click menus: `ContextMenu` + `ContextMenuTrigger` from
+`components/context-menu` (our own; T3 has none) with menu.tsx's `MenuPopup`/`MenuItem` inside.
+Phone bottom sheets: `components/drawer` (our own, on Base UI Drawer:
+`Drawer` with `swipeDirection`, `DrawerPopup side="bottom" | "end"`, `DrawerHandle`,
+`DrawerTitle`, scrolling body in `DrawerContent`; drag, flick, motion tokens built in), not the
+Dialog-based `Sheet` copy. The tablet's Bot panel is T3's own right panel (simplify-v04 change 1):
+`components/RightPanelSheet` with `components/DiffPanelShell` (`mode="sheet"`) inside; the
+desktop column uses `DiffPanelShell` too (`mode="sidebar"`, its header row holds the toggle).
+
+## Shared logic goes to `packages/bot-kit/src/<area>/`
+
+**Shared logic goes to `packages/bot-kit/src/<area>/`** (pure TS, effect/Schema, tests next to
+it; exported as `@open-bots/bot-kit/<area>` via `src/<area>/index.ts`). It compiles with
+`lib: ["ESNext"]`, so DOM APIs fail there by design. React, DOM and atoms stay in bot-web.
+
+## Every owner-facing failure says a status word
+
+**Every owner-facing failure says a status word** (`apps/openbots/src/statusWords.mjs`
+`STATUS_WORDS`: word → one next step; research 28 §5 item 6). The CLI's `die(message, WORD)`
+prints `[openbots] error: …` then `[openbots] WORD: <next step>` on stderr (stdout stays empty,
+`--json` too), never a stack unless `--verbose` (an uncaught error is `INTERNAL`); a module
+throws `new StatusError(WORD, …)` (or sets `error.word`) and the caller passes
+`wordOf(error, FALLBACK)`. The control API adds `word` to every error body (`httpWord`: the
+error's own, a known `code`, else its HTTP status's). docs/guide/troubleshooting.md "Status
+words" is the ONE table (same words, order and next steps); `scripts/check-status-words.mjs`
+(`npm run check`) fails on a word missing there, a guide that differs, or a launcher `die()`
+without a word.
+
+## Credential patterns live in ONE place, bot-kit `secrets`
+
+**Credential patterns live in ONE place, bot-kit `secrets`** (`packages/bot-kit/src/secrets/`:
+`SECRET_RULES` (T3 Tots' `SECRET_KEYS` shapes, ours, the Telegram token, secret-file and OpenBots
+state paths), `maskSecrets` (channel replies), `findSecretKinds` (a shared Bot), `redactSecrets`,
+the Slack/Telegram token checks and their redaction, `looksLikeCredential`). A new mask, check or
+redaction imports it (the launcher through kit.mjs `bot-kit/secrets`, `channels/kit.mjs`
+`secrets`); `scripts/check-secret-patterns.mjs` (script tests, so `npm run check`) fails on a
+credential regex anywhere else (`secret-pattern-ok: <why>` for one that only looks like it).
+
+## Local preferences
+
+**Local preferences** (this browser): `usePrefs()`, `readPrefs()`, `writePrefs(patch)` from
+`~/lib/prefs` (bot-kit `prefs`, key `openbots.prefs.v1`): `defaultModel` for new Bots (resolve it
+with `resolveDefaultBotModel(prefs, providers, { botsInstanceId, allowAnyProvider })`),
+`newBotIntro` (new Bots start with the creation intro; the create form's Skip intro default),
+`welcome.seenAt`, `roster` (`showRawT3Projects`, `sectionOrder`, `pinOrder`: the sidebar's local
+layout; which Bots are pinned and in which section is BotState). The theme stays in bot-ui's
+`useTheme`. No notification prefs: the in-browser switches never fired and are gone (research 18
+bug 1); notifications are the launcher's pushes (Web Push "This device" is docs/hld/phone-loop.md
+§5.5). Their old `notifications`/`bots` keys stay in storage, unread.
+
+## Push notifications
+
+**Push notifications** (ntfy and Web Push, sent by the launcher; FOUNDATION.md §13) are not local prefs:
+`usePush()`, `savePush(patch)`, `setBotPush(slug, on)`, `sendTestPush()` from `~/lib/push`
+(bot-kit `notify` for the types and pure helpers). Per-Bot push is the launcher's `mutedBots`:
+the details pane's switch, kept while push isn't set up too. The page never calls `new Notification()`:
+every notification is the service worker's, from a push. This browser's Web Push subscription
+("This device") is `~/lib/webpush` (`enableDevicePush()` from a tap, `disableDevicePush()`,
+`removeDevice(id)`, `testDevicePush(id)`, `syncDevicePush(info)`; which launcher entry is this
+browser's: localStorage `openbots:webpush:v1`).
+
+## The installable app
+
+**The installable app** (docs/hld/phone-loop.md §5; feature `pwa`): `public/manifest.webmanifest`
+and icons (`node scripts/make-icons.mjs` renders them from the favicon's face), and a hand-written
+service worker, `src/sw/sw.ts` (wiring) over `src/sw/routes.ts` (pure decisions, tested), built by
+vite.config.ts's `openbots:service-worker` plugin as `dist/sw.js` with its precache list (the
+~3.4 MB shell) and `openbots-build.json`'s build id injected. Rules: it never intercepts another
+origin's request (the server, the launcher API, attachments) and never caches an API answer;
+pages are network-first (2.5 s) with the saved shell as the fallback; `/assets/*` cache-first. The
+worker must stay ONE file (a classic script): the build fails if it imports a chunk, so never
+import from `src/sw/` in app code (copy a constant, with a test that they agree, as `lib/reach.ts`
+does). `~/lib/pwa` registers it only in a production build, in a secure context, and when
+`/openbots.json` says `serviceWorker: true` (Fable r1 change 8: the shared dev stack serves a built
+bundle, so a dev launcher keeps it off unless `--service-worker`); otherwise it unregisters this
+origin's worker and deletes its `openbots-*` caches. A waiting build shows the lasting "Update
+ready · Reload" toast. `--no-service-worker` makes the launcher serve a self-removing worker
+(static.mjs `KILL_SWITCH_WORKER`). `~/lib/reach` says which hop failed offline (this device, the
+computer, the server on it; the `reach-banner` on chat screens, `connection-notice` elsewhere);
+nothing is answerable or queued offline. A push's `?card=<request id>` opens the chat at that card
+(features/chat/CardLink.tsx: ringed, or "Answered already…" when it closed). The needs-you count
+sits on the tab title, the favicon and the app badge (features/pwa/badge.ts).
+
+## Server data comes from the adapter's atoms
+
+**Server data comes from the adapter's atoms** through `t3` in `~/connection/client` and the
+hooks in `~/connection/hooks` (`useActiveEnvironment`, `useShellState`, `useServerInfo`, …).
+Don't build Effect layers or open sockets in features. Run adapter commands with
+`runCommand(t3.<area>.<command>, input)` from `~/lib/commands`.
+
+## Writes outside project roots go through the launcher control API
+
+**Writes outside project roots go through the launcher control API** (`~/connection/control`),
+never through T3 or the browser. Inside a project, use `t3.files.*` (T3's file RPCs).
+
+## No credential goes to the server's port unless this install's server holds it
+
+**No credential goes to the server's port unless this install's server holds it**
+(`apps/openbots/src/serverGuard.mjs`; review of fix/cli-polish: while T3 is down or restarting,
+another program, another user's on a shared host, can take the port). In the supervisor every
+bearer comes from the guarded launcher session (`limitsSession.token()`: limits, session
+restarts, saved rules, chat deletes) or the notifier's guarded need-token; the remote gate
+forwards a phone's request only while the guard passes. A new worker that connects to T3 with a
+credential takes its token from one of those, never from a cached copy across a lost connection.
+On Linux the guard fails closed when /proc can't tell; with another program on the port it
+revokes the issued session. `start` counts the server as up only when its process group holds
+the socket.
+
+## Effect language-service rules
+
+Effect language-service rules from T3's tsconfig apply (e.g. no `new Date()` in Effect code).
+bot-web relaxes the browser-global ones like T3's apps/web does.

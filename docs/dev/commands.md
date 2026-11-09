@@ -1,0 +1,78 @@
+# Commands
+
+Every root `npm run` command and its options, run from the repo root. The offline and real-model checks are in [verify-suites.md](verify-suites.md).
+
+All from the repo root. A checkout needs Node 26.12.1, T3's development Node (pnpm 12.14.0 comes via
+corepack; Node 26 ships without it: `npm install -g corepack`). With mise: `mise install node@26.12.1`, then
+`mise exec node@26.12.1 -- npm run …` (don't change the global default). The installed package
+(from the release file) still needs only Node 24.13.1 (`setup.mjs` `MIN_NODE`): the server archive brings its own runtime.
+`.nvmrc` and `.node-version` name 26.12.1, so `nvm use` and `fnm use` pick it up.
+
+## Commands
+
+### `npm run setup`
+
+Submodule checkout + overlay mount + filtered pnpm install + the pinned server (its release archive into the shared cache, once per machine; installed for the dev stack) + lockstep. Fresh clone or worktree: ~30 s.
+
+### `npm run dev`
+
+Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 (`OPEN_BOTS_WEB_PORT` for another port). Stopping it (Ctrl-C, SIGTERM, SIGHUP) stops Vite and every process under it: pnpm runs `vp dev` in a process group of its own, so `scripts/dev.mjs` stops the whole process tree. The shared server keeps running. When that server already runs on another web port (a worktree's own Vite), `npm run dev` skips `start`, which would refuse the port, and prints the `pair --web-port` command for this Vite.
+
+### `npm run dev:web`
+
+bot-web Vite only (`OPEN_BOTS_WEB_PORT=5175 npm run dev:web` for a second one)
+
+### `npm run preview:web`
+
+bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_WEB_PORT`, `/openbots.json` as a dev launcher answers it (any provider, no service worker). What e2e runs use (see [Testing and QA](qa.md))
+
+### `npm run openbots -- executor setup [--external --url U --key-file F | --fake] | start | stop | status | off`
+
+Executor, the connector vault (see [Connectors](connectors.md)). Managed by default: the launcher mints its keys and supervises `executor serve` beside T3 (`start`/`stop` include it).
+
+### `npm run openbots -- start | stop | restart | status | logs | pair | token | reset`
+
+The isolated T3 server (dev mode) and its control API (:4779). `npm run t3 --` is its older name and still works; README, the CLI's dev hints and bot-web's dev copy say `npm run openbots --` (no "t3" in anything a person reads), and Bots are denied both. The server's log is `logs/server.log` (`t3.log` before 0.2.0; `start` renames it). `pair [--web-port N]` prints a one-time bot-web pairing link (the server code 15 min) with the control API's URL and a one-time 60-second ticket for its token, never the token itself (a link rides in a browser opener's argv, readable by any local user: `control/tickets.mjs`, `POST /v1/pairing/tickets` mints, bot-web's `/pair` redeems it at `POST /v1/pairing/redeem`) (`pair --json`: its parts as one JSON line on stdout, progress on stderr, the same `verifyPairTargets` first; `open` mints one and opens it with `src/browser.mjs` (T3's `open`/`xdg-open` choice, never from an SSH session), printing it with a QR code where it can't; `start` and `setup` open it only at a desktop with a TTY, so scripts still read `open: <link>`) (`--no-origins`: bearer only, the origin is already allowed; `pair --forget-origin N` removes a bot-web origin a QA run left in `control/origins.json`); `token [--json]` prints a scoped bearer for scripts (one cached 15-min session per state root, reused; `--ttl`, `--fresh`, `--revoke <id>`, `--prune` revokes stale `openbots-scripts` sessions only; `--scope S`... issues a fresh, uncached session with exactly those scopes).
+
+### `npm run install-cli [-- --dir DIR] [--force] [--uninstall]`
+
+Puts `openbots` (a sh shim running this checkout's launcher) in `~/.local/bin`; never replaces a file it did not write. Normal use (README); `npm run openbots --` stays the dev path. `openbots --help` lists the launcher's commands: `tools status | install [--from <dir | file:// | https:// URL>] [--force] | record --bwrap F --socat F` (no-root sandbox tools: `install` takes OpenBots' prebuilt static bwrap and socat only when they hash to `prebuiltTools.mjs` `PREBUILT_SANDBOX_TOOLS` (the trust root) and pass their trials where they were downloaded, replacing recorded tools that don't work, and counts the system's own pair only with nothing recorded; without `--from` its source is the copy the package carries, `apps/openbots/sandbox-tools/linux-x64/` (committed: build.mjs's output with its manifest and SHA256SUMS; `npm run pack` refuses a copy that misses the pin; other architectures get the build guide, `UNSUPPORTED`), so it works offline; `toolsCli.mjs` `ensureSandboxTools` is that decision as a function, which `openbots setup` calls too; a recorded bwrap older than 0.12.0 (CVE-2026-87766, `sandbox.mjs` `BWRAP_MIN_VERSION`) keeps Bots from starting unless the system's own bwrap is 0.12.0 or newer, and an older system bwrap is a readiness warning; `node scripts/sandbox-tools/build.mjs --out DIR [--twice]` builds them in an Alpine container pinned by digest from `scripts/sandbox-tools/sources.json` (sources by sha256, packages by name), writing a SELF-REPORTED `sandbox-tools-build.json`; when its bytes stop matching the pin: rebuild with `--twice`, compare the manifests, update the pin, `prebuiltTools.test.mjs` checks the pin and `sources.json` agree), `reset` (asks for the T3 home's path, `--confirm <path>`), and every command uses the ports the last `start` recorded (`run/ports.json`; a disagreeing flag is refused while it runs, except dev's web and control ports, which `pair` checks). `start` binds-tests every port it needs first (ports.mjs `busyPorts`; dev lets this checkout's bot-web Vite hold the web port) and dies naming one another program holds; one taken while it starts (the server's log, the supervisor's `state.json` `listeners`) stops everything it started and restores `ports.json`.
+
+### `npm run openbots -- status --bots [--json] | answer <card> --decision allow|decline [--user-approved] [--bot S] | routines [--bot S] [--json] | routines run <id> | receipts --bot S [--limit N] [--json] | skills install --to DIR [--dry-run] [--force]`
+
+The terminal side of a person's Bots (research 28 §6, `botsCli.mjs`, `skillsCli.mjs`) and the `openbots` skill pack that drives it (`apps/openbots/src/skills/openbots/<skill>/SKILL.md`: status, waiting, approve, routines, receipts; ≤80 lines each, no "T3"/"thread", `test/skills.test.mjs`). Reads go through the launcher API (`GET /v1/status/bots`, `GET /v1/connectors/:bot/audit`) with `controlCall.mjs`; `answer` and `routines run` act through a fresh 5-minute read+operate server session the CLI mints, uses through the adapter's `withRoutinesSession` (`respond`, `runNow`) and revokes at once, so an agent never holds a token. `answer --decision allow` refuses with `NEEDS_USER_APPROVAL` before reading or sending anything unless `--user-approved` (the owner's yes for THAT card; the skill forbids passing it on the agent's own); decline needs nothing; only `accept`/`decline` are ever sent, never for a question or sign-in (`REFUSED`). Each approval card carries its `target` (bot-kit status `cardTarget`: the command, files or app action the app's card shows, printed terminal-safe, masked and capped, with `exact` when that is the raw text itself; this computer only, never in a push or channel): `status --bots` lists it, `answer <card> --preview` prints it and its hash (nothing sent), and allow needs `--expect <hash>` and is `REFUSED` unless the target is an exact, uncut command or file edit (an app's action, a cut, stripped or masked target, or none: allow it in the app). The script client's `respond` runs the app's gate (t3-adapter `approvalGate.ts` `gatedRespond`): a codex-bots accept needs the launcher's approval-check verdict, so an escalated command or a protected patch is `REFUSED` from the terminal too. `token --scope read|operate` are aliases (`scriptToken.mjs` `SCOPE_ALIASES`). `skills install` checks every file against the pack's `manifest.json` (sha256 and `targets`, the systems it is for, per file: `PACK_TARGETS` linux and darwin, or the pack's `targets.json` narrowing one; a file for another system is skipped, an unknown target is `BAD_MANIFEST`; written by `npm run pack` into the package only; gitignored in the checkout, so a checkout refuses with `BAD_MANIFEST`), keeps files edited since the last install (`<dir>/.openbots-skills.json`) unless `--force`, which backs them up to `<state>/skills-backup/<time>/` first. Docs: docs/guide/skills.md.
+
+### `npm run pack [-- --build] [--publishable] [--version V]`
+
+The installable npm package (`.cache/pack/openbots-<v>.tgz`; private unless `--publishable`; never publish from an agent). The launcher loads bot-kit/adapter/connectors-mcp only through `apps/openbots/src/kit.mjs` (sources in a checkout, `dist/kit` bundles in the package): a new launcher import of those packages goes into its `KIT_ENTRIES` (`test/kit.test.mjs` fails otherwise). `node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive F]` checks the tarball end to end on a throwaway home, its own download cache and private ports 4961/5361/4962 (the server stage installs the pinned chat server from a local archive, by default the one `npm run setup` cached, with downloads blocked) (a stand-in `claude`; its cron stage adds two crontab lines tagged `# openbots-e2e-<pid> state=<id>` and removes them: check `crontab -l` if a run was killed). The installed release's commands (`setup`, `run`, `service`, `update`, `uninstall`) refuse the dev stack. Crontab changes go only through service.mjs `updateCrontab` (lock, strict read, 0600 backup, line-exact merge, read back); `openbots update` takes only a file, folder or https URL with `--sha256` until the npm name is published.
+
+### `npm run typecheck` / `npm test` / `npm run build`
+
+Per package, all `@open-bots/*` (`node scripts/ws.mjs <script> @open-bots/bot-kit` for one); `npm test` also runs the launcher's `node --test` suite
+
+### `npm run check`
+
+The pre-handoff gate: vendor clean, every package mounted, lockstep, the T3 import boundary, bot-ui copies, the private-word scan, typecheck, tests (`-- --build --smoke` for more)
+
+### `node scripts/scan-private.mjs [--release]`
+
+The private-word scan (`npm run check` and `npm run pack` run it): any term of `<dev root>/config/private-words.txt` (0600, never committed; one per line, `#` comments, plain = case-insensitive substring, `/regex/flags` for whole-word or exact-case) in a git-tracked file's text or path outside vendor/ fails it with `file:line` and the term (`PRIVATE_WORDS_FOUND`); with no list file the scan prints `private-word scan SKIPPED` and passes, so an outside contributor's `npm run check` runs; an empty list fails (`PRIVATE_WORDS_MISSING`), and with `--release` a missing list fails too. Fix a hit by generalising the text, never by weakening the list. CI has no list: only ci.yml sets `OPEN_BOTS_PRIVATE_SCAN=skip` (prints SKIPPED); `--release` (`npm run pack -- --publishable`) refuses it (`PRIVATE_SCAN_SKIP_REFUSED`). Tests use made-up words only.
+
+### `npm run smoke:fake`
+
+One fake-agent turn end to end against :4773 (`-- --prompt "/approve send it"`; `-- --script demo` or `-- --all` asserts the scripted runs, `--record` rewrites fixtures)
+
+### `npm run sync-ui`
+
+Upstream changes to the copied T3 UI files (`-- update`, `-- add components/ui/tabs.tsx`; `-- add --at <T3 commit> <path>` copies a file newer than the pin, a "post-pin" entry that `check` verifies against its own commit and `update` keeps)
+
+### `npm run t3:bump`
+
+Move the T3 pin to the newest nightly and rerun everything (see [Bumping T3](t3-bump.md))
+
+### `npm run overlay -- status`
+
+Show mounts and whether `vendor/t3code` is clean
+
+After adding a top-level file or folder to one of our packages (e.g. `apps/bot-web/public2`),
+run `npm run overlay` (or `npm run setup`) so it gets mounted. New dependencies: see [Rules](rules.md).

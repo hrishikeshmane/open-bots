@@ -8,7 +8,7 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 | | |
 | --- | --- |
-| **Computer** | Linux x64, tested on Amazon Linux 2 and newer. There's no Mac or Windows install yet: from a Mac, [connect](#from-your-laptop) to a Linux machine. |
+| **Computer** | Linux x64, tested on Amazon Linux 2 and newer, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). No Windows install yet. |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.12.1 and git. |
 | **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
@@ -204,7 +204,7 @@ ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <hos
 When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
 **Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step is
 done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
-**Settings › Providers**; the other checks are in **Settings › Advanced › Diagnostics**. After
+**Settings › Usage & providers**; the other checks are in **Settings › Advanced › Diagnostics**. After
 `openbots setup` the first two are done already.
 
 1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
@@ -368,6 +368,27 @@ row right after starting it stops, and `openbots status` says so.
 
 See [The sandbox on a host without root](sandbox-without-root.md).
 
+## On a Mac
+
+A Mac with Apple silicon runs OpenBots on its own, or as the always-on host your laptop, phone and
+browser connect to. `openbots setup` is the same as on Linux, with less to do:
+
+- **Sandbox.** Bots' commands run in macOS's own sandbox (Seatbelt, `/usr/bin/sandbox-exec`), the
+  one Claude Code uses. There is nothing to install. Setup and every start run a short trial: a
+  command in a sandbox that hides one folder and makes another read-only must fail to read and write
+  there, and the launcher checks the files itself. It fails when OpenBots itself runs inside another
+  sandbox; start it from a plain Terminal or its service then. `openbots tools` says how it stands.
+- **Its own `HOME`.** As on Linux ([The server's own `HOME`](#the-servers-own-home)), with
+  `Library/Keychains` linked to yours so the Bots' Claude login, kept in your login keychain, still
+  works. Bots' shell commands can't read your home or the keychain file: the sandbox denies both.
+- **Temp folder.** Claude keeps a sandboxed command's temp files in `<folder>/claude-<uid>` only
+  while that path is 44 bytes or less. When `~/.openbots/bot-tmp` is longer (a long user name),
+  OpenBots uses `/private/tmp/o<uid>-<id>` instead, owner-only, and refuses one it doesn't own. It removes one whose state dir is gone.
+- **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
+  own server holds it, as it does with `/proc` on Linux.
+- **Always on.** A login item (launchd), [Always on](#always-on).
+- **Not on a Mac yet:** the Bots' browser (the Computer) is Linux only.
+
 ## Ports
 
 By default the server listens on 127.0.0.1:4773, the web app on :5174 and the launcher API on
@@ -420,8 +441,9 @@ stays valid for up to 30 days unless you revoke it.
 ## The server's own `HOME`
 
 OpenBots' server and every Bot session run with a `HOME` of their own, `~/.openbots/home`, so the
-tools they start keep their state there and not in your home. This is off on macOS, where Claude's
-login lives in the keychain under your `HOME`. `OPEN_BOTS_DEDICATED_HOME=1|0` decides either way.
+tools they start keep their state there and not in your home. On macOS too: there it holds one link,
+`Library/Keychains`, to your own, because Claude keeps its login in your login keychain and finds it
+through `$HOME` ([On a Mac](#on-a-mac)). `OPEN_BOTS_DEDICATED_HOME=0` turns it off.
 
 With its own `HOME`, the server still finds your AWS profiles: on every start the launcher sets
 `AWS_CONFIG_FILE` and `AWS_SHARED_CREDENTIALS_FILE` for the Bots to your real `~/.aws/config` and

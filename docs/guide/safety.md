@@ -80,7 +80,7 @@ and how to check each claim yourself.
 - **Saved rules are exact.** "Always allow" saves one narrow rule for one Bot: one simple file
   command in its folder (`mkdir`, `touch`, `cp`, `mv`, `rm` or `rmdir`, byte for byte), one file,
   one web host, or one internal email address. Commands that run other code (shells, interpreters,
-  package runners, `git`) never qualify. Every rule is listed in **Settings › Safety** with Revoke.
+  package runners, `git`) never qualify. Every rule is listed in **Settings › Permissions** with Revoke.
   Claude Bots only.
 - **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
   folder, apps and approvals. Its cards in that run offer only Allow once and Deny, no saved rule

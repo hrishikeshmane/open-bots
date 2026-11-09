@@ -12,7 +12,7 @@ test workspace, try the app there before asking for the real install.
 
 ## 1. Create the app from the manifest
 
-In OpenBots: **Settings › Channels › Slack › Connect**, choose **Workspace-approved, DM only**,
+In OpenBots: **Settings › Notifications › Channels › Slack › Connect**, choose **Workspace-approved, DM only**,
 and copy the manifest (or use the one-click link next to it). On api.slack.com/apps:
 **Create New App › From a manifest**, pick your workspace, paste it.
 
@@ -109,7 +109,7 @@ full Slack profile defaults to longer ones.
 
 ## 6. Turning it off
 
-- **Pause** (the switch in Settings › Channels) closes the connection and keeps the tokens.
+- **Pause** (the switch in Settings › Notifications › Channels) closes the connection and keeps the tokens.
 - **Disconnect** deletes the tokens, the pairing and the queue on this computer and revokes the
   bot token with Slack. To finish at Slack: **App-Level Tokens › Revoke**, then **OAuth &
   Permissions › Revoke tokens**, or remove the app from the workspace.

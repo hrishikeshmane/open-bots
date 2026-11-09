@@ -23,7 +23,12 @@ launcher, scratch state, their own ports).
 
 ### (a) Restart, verify, then start (fake agent, no model call)
 
-`node scripts/qa/handoff-delivery-measure.ts` (34 checks, all pass). What T3 does:
+> **Superseded (v0.7):** deliveries are now T3's own fresh-context send (`message.dispatch` with
+> `freshContext: true`, `apps/openbots/src/control/freshDelivery.mjs`): the server starts the run in
+> a new agent session and ends the chat's earlier ones, so the reserve, detach, verify and release
+> below, and the script that measured it, are gone. Kept as the record of why.
+
+`node scripts/qa/handoff-delivery-measure.ts` (34 checks, all pass; since deleted). What T3 did:
 
 1. **The restart works, and the restarted session reads the current persona.** A Bot's session
    read `AGENTS.md` v1; the file changed to v2; `restartIdleSession` detached the quiet session;
