@@ -5,6 +5,14 @@
 (`runs/{r-v05-rooms,d-v05-rooms,f-handoff-sidechats,r-handoff-fix}`). Status: awaiting the
 owner's go.*
 
+> **2026-11-09:** v0.6 shipped as the 0.6.0 alphas (alpha.1 on 2026-10-21 to alpha.13 on 10-29;
+> `apps/openbots/package.json`). V5 shipped, V6 goes on with each bump (`t3-pin.json`), V3 became
+> Channels (Slack in alpha.7, Telegram in alpha.8), and V4 moved to v07-plan.md §1. V1 and V2 are
+> not built: `openbots update` still refuses the registry (`REGISTRY_REFUSAL` in `update.mjs`), and
+> remote access refuses Funnel. From §4, a Bot's own computer, voice, event routines (polled
+> GitHub, Linear and Sentry, no webhooks) and the Electron app (`apps/desktop`) shipped since.
+> v07-plan.md is the current plan and wins where they conflict.
+
 **Verdict: v0.6 is the release where OpenBots leaves this machine. Everything the strategy
 needs next — people installing it, a URL that works from any network, the first non-web
 surface — is blocked on owner decisions, not on engineering. So v0.6 is small code plus four

@@ -49,7 +49,7 @@ describe("Codex readiness warnings are shown (FI-04)", () => {
       const row = view.container.querySelector('[data-testid="check-codex-approvals"]')!;
       expect(row.getAttribute("data-status")).toBe("warning");
       expect(row.textContent).toContain("Allow once only");
-      // Warnings stay folded until opened; the row can be opened (it used to be a disabled toggle).
+      // Warnings stay folded until opened; the row can be opened.
       const toggle = row.querySelector<HTMLButtonElement>("[data-check-toggle]")!;
       expect(toggle.disabled).toBe(false);
       act(() => toggle.click());

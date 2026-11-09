@@ -118,7 +118,7 @@ const devInfo = (overrides: Record<string, unknown> = {}): BotsProviderInfo =>
     instanceId: "claude-bots",
     configDir: "/home/u/opne-bots-dev/claude-bots",
     settingsPresent: true,
-    loginCommand: "CLAUDE_CONFIG_DIR=/home/u/opne-bots-dev/claude-bots claude",
+    loginCommand: "claude",
     options: { version: 1, sandbox: "required", userMcpServers: [] },
     sandbox: { available: false, missing: ["bwrap", "socat"], required: true },
     mcpServers: {
@@ -317,13 +317,16 @@ describe("readinessReport", () => {
     expect(unknownSandbox.unverified.map((item) => item.id)).toEqual(["sandbox"]);
   });
 
-  it("gives the login command for an unauthenticated bots instance and a re-check for an unverified one", () => {
+  it("points a signed-out bots instance at the owner's own Claude Code sign-in and re-checks an unverified one", () => {
     const loggedOut = readinessReport(input({ bots: bots({ authenticated: false, authStatus: "unauthenticated", authType: null }) }));
     expect(byId(loggedOut, "bots-login")).toMatchObject({
       status: "error",
       blocking: true,
-      commands: ["CLAUDE_CONFIG_DIR=/home/u/opne-bots-dev/claude-bots claude", "/login"],
+      commands: ["claude", "/login"],
     });
+    // One sign-in: the owner's Claude Code (T3's own), never a second one in a folder of the Bots'.
+    expect(byId(loggedOut, "bots-login")?.hint).toMatch(/your own Claude Code sign-in/);
+    expect(byId(loggedOut, "bots-login")?.hint).not.toMatch(/Bots' own Claude folder|CLAUDE_CONFIG_DIR/);
     const unverified = readinessReport(
       input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, message: "Could not verify Claude authentication status from initialization result." }) }),
     );
@@ -343,6 +346,10 @@ describe("readinessReport", () => {
     expect(unverified.ready).toBe(false);
     expect(unverified.unverified.map((item) => item.id)).toEqual(["bots-login"]);
     expect(unverified.blocked).toEqual([]);
+    // Not installed: say so and that OpenBots picks it up, with no installer or command to run.
+    const missing = readinessReport(input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, installed: false, message: "Claude Code was not found on PATH." }) }));
+    expect(byId(missing, "bots-login")).toMatchObject({ status: "error", blocking: true, summary: "Claude Code isn't installed on the computer your Bots live on.", commands: [], action: "refresh-bots" });
+    expect(byId(missing, "bots-login")?.hint).toMatch(/picks it up by itself/);
   });
 
   it("is never ready with the real dev host's state, even with the sandbox opted out (review round 1)", () => {

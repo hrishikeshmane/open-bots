@@ -1,5 +1,9 @@
 # Calm UI: Grok's restraint in T3's language
 
+> **2026-11-09:** Rule 1 gave way to Grok parity (`docs/build/v07-plan.md` "Direction",
+> `grok-visual-gap.md`). "Asks first" is now one of three permission levels, not every Bot's mode
+> (`permissions-v07.md`).
+
 Status: building on `feat/ui-calm`. Date: 2026-10-19. Follows `simplify-v04.md`, which cut plumbing
 but left a busy surface: words, chips, times and dots on every row and reply.
 

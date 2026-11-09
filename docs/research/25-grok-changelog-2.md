@@ -7,6 +7,8 @@ uses 07 (why people love it), 02 (experience) and 12 (mobile). Legend as in 07: 
 Missing / Different / N/A. Working files (raw downloads, parsers, the full 125-row re-score, the ten
 arena proposals and five verdicts): `~/opne-bots-dev/runs/dive-changelog/`.*
 
+> **2026-11-09:** Of the top 5, voice (dictation and read aloud), Fresh start, the Primary Bot's look-ahead and Rooms with `@everyone` are in the code. "Delegation is denied today" (§5 #15) no longer holds for Claude Bots, which start helpers through the T3 guard. Research 30 (2026-11-08) is the newer gap list; see `docs/design/t3-tools-for-bots.md` §6.
+
 ## 0. Summary
 
 - **One release since research 18:** v0.71.2 (Oct 14, "Smarter notifications and larger file

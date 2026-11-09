@@ -37,6 +37,8 @@ import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 export const EXECUTOR_VERSION = "2.0.0-beta.37";
 export const DEFAULT_EXECUTOR_PORT = Object.freeze({ dev: 4399, prod: 4312 });
 export const EXECUTOR_CONFIG_FILE = "executor.json";
+/** The owner turned apps off on purpose (`readAppsOff`); never there next to executor.json. */
+export const APPS_OFF_FILE = "apps-off.json";
 /** The connectors adapter this launcher wires Bots to (Node 24 runs its TypeScript in a checkout; the package runs its bundle). */
 export const CONNECTORS_CLI = kitFile("connectors-mcp/cli");
 export const MODES = ["managed", "external", "fake"];
@@ -102,7 +104,7 @@ export const compatLine = (glibc) => `Apps run with OpenBots' own system librari
 
 /**
  * Why a managed Executor can't run on this computer, in the words setup, `status` and the web
- * app's Turn on apps show, or null. Only a glibc it can read and that is older counts, and only
+ * app's apps setup show, or null. Only a glibc it can read and that is older counts, and only
  * when OpenBots' own libraries can't stand in (`compat`, executorCompat), and musl, where its app
  * runtime (a glibc build) was never tried: an external Executor (another machine, a container)
  * and the fake are never refused.
@@ -263,7 +265,35 @@ export function readExecutorConfig(paths, { dev = false } = {}) {
 export function writeExecutorConfig(paths, value, { dev = false } = {}) {
   const config = validateExecutorConfig(value, paths, { dev });
   writeManaged(paths.controlDir, [EXECUTOR_CONFIG_FILE], `${JSON.stringify(config, null, 2)}\n`);
+  // Apps set up are apps turned on: an earlier off goes with it.
+  removeManaged(paths.controlDir, [APPS_OFF_FILE]);
   return config;
+}
+
+/**
+ * The owner's "apps off" (`openbots executor off`, `openbots setup --no-apps`): `{ at, by }`, or
+ * null. Apps are on by default: a launcher that starts gets them ready unless this is here. One
+ * it can't read still counts as off (the owner's choice, never guessed away).
+ */
+export function readAppsOff(paths) {
+  let raw;
+  try {
+    raw = readManaged(paths.controlDir, [APPS_OFF_FILE], { maxBytes: 4096 });
+  } catch {
+    return { at: null, by: null };
+  }
+  if (raw === null) return null;
+  try {
+    const value = JSON.parse(raw.toString("utf8"));
+    return { at: typeof value?.at === "string" ? value.at : null, by: typeof value?.by === "string" ? value.by : null };
+  } catch {
+    return { at: null, by: null };
+  }
+}
+
+/** Records the owner's "apps off" (`by`: the command that said it); setting apps up again removes it. */
+export function writeAppsOff(paths, by) {
+  writeManaged(paths.controlDir, [APPS_OFF_FILE], `${JSON.stringify({ version: 1, at: new Date().toISOString(), by }, null, 2)}\n`);
 }
 
 export function removeExecutorConfig(paths) {
@@ -696,7 +726,7 @@ export async function executorStatus(paths, { dev = false, sidecar = () => null,
   ensureRoot(paths.controlDir);
   const { config, problem } = readExecutorConfig(paths, { dev });
   if (config === null) {
-    return { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: problem ? [problem] : [], hostProblem, cli: CONNECTORS_CLI };
+    return { configured: false, off: readAppsOff(paths) !== null, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: problem ? [problem] : [], hostProblem, cli: CONNECTORS_CLI };
   }
   const probe = await probeExecutor(config);
   const keyFile = config.mode === "fake" ? null : { path: config.keyFile, ...checkKeyFile(config.keyFile) };
@@ -705,6 +735,7 @@ export async function executorStatus(paths, { dev = false, sidecar = () => null,
   const problems = side?.keys?.problem ? [side.keys.problem] : [];
   return {
     configured: true,
+    off: false,
     mode: config.mode,
     url: config.mode === "fake" ? null : config.url,
     version: config.executorVersion ?? null,

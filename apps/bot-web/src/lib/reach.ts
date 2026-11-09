@@ -4,7 +4,7 @@
  * (the service worker opened a cached app), or the computer answers but OpenBots' server doesn't.
  *
  *   reachState(input)          pure: the state from the browser, the probe and the server's health
- *   useAppReach(probeWhen)     probes this origin's /openbots.json?probe while `probeWhen` (every 10 s)
+ *   useAppReach(when)          probes this origin's /openbots.json?probe while `when` (every 10 s)
  *   readLastOpen()             the notification that just opened the app (sw.ts wrote it): which Bot waits
  *
  * Nothing here makes a card answerable offline or queues anything: an answer sent late may approve

@@ -1,5 +1,8 @@
 # Channels: Bots in Slack and Telegram (design)
 
+> **2026-11-09:** Built (`apps/openbots/src/channels/`, `packages/bot-kit/src/channels/`). How to
+> use it: `docs/guide/channels.md`.
+
 Status: **design.** No feature code. Design lead, 2026-10-22. Plan item: PLAN.md "NEXT BIG
 FEATURE: Channels". Evidence (verified 2026-10-22) in `~/opne-bots-dev/runs/dive-channels/`:
 `research/` (Chat SDK at `vercel/chat` `5781d46c` with a real install, Claude Code Channels,

@@ -9,14 +9,15 @@
  *   away from Executor's key and data dir, the audit/proposal logs and the files that configure it,
  *   and a sandbox block on loopback so the shell cannot reach Executor directly.
  * - `mcp.json` → the Bot's `.mcp.json`: the interactive `<server>` entry only.
- * - With `withUnattended` (v1.1, opt-in): a `<server>-unattended` entry whose non-read tools return
+ * - With `withUnattended` (opt-in): a `<server>-unattended` entry whose non-read tools return
  *   proposals, its allow rules, and `mcp.unattended.json` (that entry alone, for a routine
- *   workspace). Off by default: v1 routines run in the home thread on the interactive entry.
+ *   workspace). Off by default, and the launcher never asks for it: routines run in the home
+ *   thread on the interactive entry.
  * - `manifest.json` → read by the adapter (`--rules-manifest`, required) and by the app (draft cards).
  * - `bundle.json` → snapshot id and SHA-256 of every file, so the app can check it copied a
  *   consistent set.
  *
- * Codex: `codexToml` exists for when key isolation exists, but v1 never emits it (CODEX_DISABLED).
+ * Codex: `codexToml` is for when key isolation exists; nothing emits it (CODEX_DISABLED).
  */
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, fsyncSync, closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeSync } from "node:fs";

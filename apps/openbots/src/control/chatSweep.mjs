@@ -1,7 +1,7 @@
-// The launcher's sweep of chats deleted on the server directly (PLAN backlog, side chats): a
-// phone's server session may delete a chat itself (`orchestration:operate`), which skips
-// DELETE /v1/bots/:bot/chats/:thread and its narrowed sweep (chatsApi.mjs), so the chat's Claude
-// transcripts, Codex rollouts and the server's log of it stayed until the Bot was deleted.
+// The launcher's sweep of chats deleted on the server directly (side chats): a phone's server
+// session may delete a chat itself (`orchestration:operate`), which skips
+// DELETE /v1/bots/:bot/chats/:thread and its narrowed sweep (chatsApi.mjs), so without this the
+// chat's Claude transcripts, Codex rollouts and the server's log of it would stay until the Bot's delete.
 //
 // Once soon after start and then every hour, with the launcher's own session (behind the server
 // guard), for each Bot with a stored state and its folder:

@@ -15,7 +15,8 @@ Executor or sees its key. Design: `docs/build/CONNECTORS.md` §6.
 0600 and written once into a new data dir's `keys.json`, which Executor reads with
 `EXECUTOR_KEY_STORAGE=file`, never from its environment; the pinned release (`executor-pin.json`) supervised by
 `src/sidecar.mjs` on loopback, dev port 4399, prod 4312,
-started and stopped with `openbots start`/`stop`, never by a T3 restart), `--external --url U
+started as the launcher starts (apps are on by default: `appsStartPlan`, below) and stopped with
+`openbots stop`, never by a T3 restart), `--external --url U
 --key-file F` (you run it, e.g. as its own Unix user), `--fake` (dev QA: connectors-mcp's
 FakeBackend over `packages/connectors-mcp/integration/fake-executor.json`, the fake vault). Config:
 `<state>/control/executor.json`. The key file and data dir are read- and write-denied to Bots in the
@@ -52,10 +53,10 @@ it (30 idle minutes, or a server restart).
 
 `~/lib/connectors` (`useExecutor`, `useConnectorCatalog`, `useConnectorsOverview`,
 `useBotConnectors`, `useBotConnectorCatalog`, `useBotAudit`; `saveBotGrants`, `revokeBotGrants`,
-`startSignIn`/`completeSignIn`/`submitSignIn`, `pollConnection`, `saveSignInKey`, `renameAccount`, `disconnectAccount`,
-`useAppsLive`, `useRawErrors`); feature `connectors`: `/apps` (Connect apps), `/apps/callback` (our sign-in return page, no shell),
+`startSignIn`/`completeSignIn`/`submitSignIn`, `cancelConnect`, `saveSignInKey`, `renameAccount`, `disconnectAccount`,
+`ensureAppsOn`, `useAppsLive`, `useRawErrors`); feature `connectors`: `/apps` (Connect apps), `/apps/callback` (our sign-in return page, no shell),
 `/bots/$slug/apps` (`?setup=1` after creating from a template with suggested apps),
-`/bots/$slug/apps/activity`, details section "Apps" (order 60, after F3's Memory). The chat passes the Bot's manifest
+`/bots/$slug/apps/activity`, Bot settings › Apps (`botSettings`, order 30, after Profile and Rules). The chat passes the Bot's manifest
 (`connectorCatalog`) so draft vs approval cards follow connectors-mcp's own classes.
 
 ## Visible scoping
@@ -70,7 +71,7 @@ request"), and any of that, a channel name only the Bot gave (shown as the id, f
 the full request required. A call that went through (draft outcome rows' `delivery`) adds the destination to
 BotState `knownDestinations` (16-hex SHA-256 of the launcher's per-install salt, `GET /v1/bots`
 `destinationSalt`, and the key; no addresses; `rememberSentDestinations` in `~/lib/bots`).
-`roomSendNeedsOwnerTap` is the rooms hook (TODO M3).
+`roomSendNeedsOwnerTap` is the rooms hook; nothing but its tests calls it.
 
 ## Connect apps as OpenBots' own (apps v2, docs/design/apps-v2.md, research 22 §11)
 
@@ -119,10 +120,20 @@ inside), `apps-templates`, `apps-recommended`, `apps-section` (`data-section`, a
 `sign-in-key-client-secret`, `sign-in-key-save`, `sign-in-key-mismatch`), `apps-callback` (`data-state`),
 `apps-stopped`, `apps-start`, `apps-runtime`, `sign-in-keys`.
 
-## Apps in one tap (2026-10-20; was v0.4 M10's Turn on apps)
+## Apps on by default
+
+The launcher gets apps ready as it starts: the supervisor's control API (`appsOnStart`) runs
+`executorCli.mjs` `appsStartPlan` and, unless it says no, the same background turn-on as
+`POST /v1/executor/turn-on`, so Connect apps opens on "Getting apps ready… N%" (`appsSetupLine`)
+and then the catalog, with no Turn on step. `appsStartPlan` says no when the owner turned apps off
+(`<control>/apps-off.json`: `openbots executor off`, `openbots setup --no-apps`; `GET /v1/executor`
+`off: true`, and Connect apps shows "Apps are off." with Turn on, `apps-off`/`apps-turn-on`), when
+the computer can't run a managed Executor, and when the sidecar gave up after its 5 quick crashes.
+A dev launcher only starts an Executor it already has. Tests and other control servers leave
+`appsOnStart` off. `openbots setup` asks nothing (`setup.mjs` `appsBeforeStart`, `appsStep`).
 
 Connect apps (`features/connectors/ConnectAppsPage.tsx`,
-`AppsSetup.tsx`) is always the grid. The first Connect (a one-tap preset, bot-kit `MCP_PRESETS`: Notion, Linear,
+`AppsSetup.tsx`) is always the grid. Where apps aren't set up yet (an older launcher, a dev one), the first Connect (a one-tap preset, bot-kit `MCP_PRESETS`: Notion, Linear,
 Atlassian, each URL from the vendor's docs) or Add calls `ensureAppsOn()` (`~/lib/connectors`): the launcher's
 `POST /v1/executor/turn-on` sets up a managed Executor and installs the pinned release in the background
 (`executorFetch.mjs` `ensureExecutorRuntime`: `executor-pin.json` at the repo root, packaged beside `t3-pin.json`;
@@ -144,7 +155,7 @@ The sidecar runs the release's binary (`managedCommand` needs `runtime`, else th
 starts again when Connect apps opens. No shell command and no "Executor" in the apps UI's words (only the sign-in
 page is named); `openbots executor setup` stays the CLI path. Dev QA: `OPEN_BOTS_DEV_EXECUTOR=fake` (the fake,
 its progress walked over `OPEN_BOTS_DEV_EXECUTOR_SETUP_MS`, default 2400) or `unsupported` (answers as glibc 2.26).
-`openbots setup` asks "Turn on connected apps?" (`--no-apps`). Test ids: `apps-setting-up` (`data-progress`),
+Test ids: `apps-setting-up` (`data-progress`), `apps-off`, `apps-turn-on`,
 `apps-elsewhere` (`data-kind` host/install), `apps-retry`, `use-another-computer`, `remote-computer-dialog`,
 `remote-host`, `remote-host-error`, `remote-connect`, `remote-result`, `bot-apps-none`, `app-request-turn-on` (the card's Set up apps).
 

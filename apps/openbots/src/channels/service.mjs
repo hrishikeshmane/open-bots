@@ -13,7 +13,7 @@
 // records, downloaded files (audit.jsonl stays: names and times only). Only that surface's: the
 // other's entries in the shared files stay.
 //
-// One service per surface (M2: Slack and Telegram), each with its own gateway child and host;
+// One service per surface (Slack and Telegram), each with its own gateway child and host;
 // `createChannelsHub` holds both for the supervisor, the routes and the notifier's sink.
 import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
@@ -387,7 +387,7 @@ export function createChannelsService({
 const PRIVACY_ORDER = ["title-only", "summary", "full"];
 
 /**
- * Every surface's service (M2: Slack and Telegram), for the supervisor: `{ surfaces, host, start,
+ * Every surface's service (Slack and Telegram), for the supervisor: `{ surfaces, host, start,
  * stop, reload, push, closed, pushSink }`. `host.automaticRuns(botId)` is every surface's channel turns
  * (the 48/day); `push` posts a notification to each surface that has "Also send my notifications
  * here" on; `pushSink` is on while any is, at the most private of their privacy settings (the

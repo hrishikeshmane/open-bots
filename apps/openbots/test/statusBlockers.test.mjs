@@ -16,7 +16,11 @@ describe("status blockers", () => {
   const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
   const paths = controlPaths(layout);
   const ok = { available: true, missing: [] };
-  const blockers = (options = {}) => statusBlockers(layout, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, ...options });
+  // The owner's own Claude Code config dir: the Bots sign in with its login (never the real ~/.claude here).
+  const ownerDir = path.join(root, "owner-claude");
+  fs.mkdirSync(ownerDir, { recursive: true });
+  const ownerLogin = path.join(ownerDir, ".credentials.json");
+  const blockers = (options = {}) => statusBlockers(layout, { env: { CLAUDE_CONFIG_DIR: ownerDir }, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {}, ...options });
 
   it("names a red sandbox, a Bots dir not set up, then not signed in, and Executor's trouble, in that order", () => {
     const all = blockers({ sandbox: { available: false, missing: ["bwrap fails its trial"] }, executorTrouble: () => "Executor stopped: it crashed 5 times" });
@@ -24,7 +28,7 @@ describe("status blockers", () => {
     assert.match(all[0].text, /^the sandbox isn't ready \(bwrap fails its trial\): `openbots tools install`/);
     assert.equal(all[1].text, "the Bots aren't set up yet: `openbots setup`");
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
-    assert.equal(blockers()[0].text, `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\``);
+    assert.equal(blockers()[0].text, "the Bots aren't signed in: sign in to Claude Code once (run `claude` and type /login); the Bots use that sign-in");
   });
 
   it("counts a login file, a cloud, API-key or token sign-in the service keeps, or the bots settings' apiKeyHelper, as signed in", () => {
@@ -32,6 +36,7 @@ describe("status blockers", () => {
     assert.deepEqual(blockers({ serviceEnv: { CLAUDE_CODE_USE_BEDROCK: "1" } }), []);
     assert.deepEqual(blockers({ env: { ANTHROPIC_API_KEY: "x" } }), []);
     assert.deepEqual(blockers({ serviceEnv: { CLAUDE_CODE_OAUTH_TOKEN: "t" } }), []);
+    assert.deepEqual(blockers({ env: {}, serviceEnv: { CLAUDE_CODE_USE_BEDROCK: "1", CLAUDE_CONFIG_DIR: ownerDir } }), []);
     // The bots settings.json: an apiKeyHelper, or its env, signs the Bots in too.
     const settings = path.join(paths.claudeBotsDir, "settings.json");
     fs.writeFileSync(settings, JSON.stringify({ apiKeyHelper: "/usr/local/bin/key-helper" }));
@@ -43,13 +48,20 @@ describe("status blockers", () => {
     fs.writeFileSync(settings, "not json");
     assert.equal(blockers()[0]?.id, "sign-in");
     fs.rmSync(settings);
+    // The Bots sign in with the owner's Claude Code login: a login file of the Bots' own no longer counts.
     fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
+    assert.equal(blockers()[0]?.id, "sign-in");
+    fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"));
+    fs.writeFileSync(ownerLogin, "{}");
     assert.deepEqual(blockers(), []);
+    // The service's saved CLAUDE_CONFIG_DIR names the same store when the shell's doesn't.
+    assert.deepEqual(blockers({ env: {}, serviceEnv: { CLAUDE_CONFIG_DIR: ownerDir } }), []);
+    fs.rmSync(ownerLogin);
   });
 
   it("takes the server's own probe saying signed in: a Bedrock login through a `claude` wrapper has no file to see (QA MVP)", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
-    fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"), { force: true });
+    fs.rmSync(ownerLogin, { force: true });
     const cache = path.join(layout.t3Home, "caches", "claude-bots.json");
     fs.mkdirSync(path.dirname(cache), { recursive: true });
     const write = (auth, identity = { instanceId: "claude-bots", driver: "claudeAgent" }) => fs.writeFileSync(cache, JSON.stringify({ ...identity, auth }));
@@ -82,7 +94,7 @@ describe("status blockers", () => {
 
   it("says in one line when the server has the Bots turned off, and what turns them on; on, nothing (QA v0.5)", () => {
     fs.mkdirSync(paths.claudeBotsDir, { recursive: true });
-    fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
+    fs.writeFileSync(ownerLogin, "{}");
     const settings = path.join(layout.t3Home, "userdata", "settings.json");
     fs.mkdirSync(path.dirname(settings), { recursive: true });
     const write = (enabled) => fs.writeFileSync(settings, JSON.stringify({ providerInstances: { "claude-bots": { driver: "claudeAgent", enabled, config: { homePath: paths.claudeBotsDir } } } }));
@@ -100,7 +112,7 @@ describe("status blockers", () => {
     // A dev stack keeps them off by design.
     const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });
     assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {} }), []);
-    fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"));
+    fs.rmSync(ownerLogin);
   });
 
   it("leaves out what it can't judge: macOS's keychain login, a dev stack's sign-in", () => {

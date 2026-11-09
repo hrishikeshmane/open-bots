@@ -28,7 +28,7 @@ bot-web's production build (`apps/bot-web/dist`; build it first) on `OPEN_BOTS_W
 
 ### `npm run openbots -- executor setup [--external --url U --key-file F | --fake] | start | stop | status | off`
 
-Executor, the connector vault (see [Connectors](connectors.md)). Managed by default: the launcher mints its keys and supervises `executor serve` beside T3 (`start`/`stop` include it).
+Executor, the connector vault (see [Connectors](connectors.md)). Managed by default: the launcher mints its keys and supervises `executor serve` beside T3. Apps are on by default: an install's launcher sets it up and starts it in the background as it starts (a dev launcher only starts one it has), and `stop` stops it. `off` turns apps off until `setup` (or Connect apps' Turn on) turns them on again.
 
 ### `npm run openbots -- start | stop | restart | status | logs | pair | token | reset`
 
@@ -69,6 +69,14 @@ Upstream changes to the copied T3 UI files (`-- update`, `-- add components/ui/t
 ### `npm run t3:bump`
 
 Move the T3 pin to the newest nightly and rerun everything (see [Bumping T3](t3-bump.md))
+
+### `npm run lockstep`
+
+`scripts/check-lockstep.mjs`: fails unless the `vendor/t3code` commit the superproject records, `t3-pin.json` and the cached server archive for this host agree. `npm run setup` and `npm run check` run it.
+
+### `npm run codex:check [-- --strict]`
+
+`scripts/check-codex-pin.mjs`: whether the installed Codex is the binary `verify:codex-bots-offline` last passed on. While it isn't, Codex Bots' command cards offer Allow once only. `npm run check` prints it as a notice; `--strict` exits 1 on a mismatch.
 
 ### `npm run overlay -- status`
 

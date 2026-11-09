@@ -8,10 +8,10 @@ import { useShell } from "./ShellContext";
 
 /**
  * The Bot panel (shell design §5): right column on desktop, T3's sheet on tablets, a bottom sheet
- * on phones. Every registered details section whose `when` matches the selection (a Bot's: Needs
- * you, Screen, Routines, the safety foot; a room's: Members), 20px apart. What the Bot *is* lives
- * behind the header's gear, in its settings (features/bots/BotSettingsPage.tsx). Sections report
- * what needs you (features/details/fold); the Needs you row says it.
+ * on phones. Every registered details section whose `when` matches the selection (a Bot's: the Bot
+ * panel, features/details/BotPanel.tsx; a room's: features/rooms RoomPanelSection), 20px apart. What the Bot *is* lives in
+ * its settings (features/bots/BotSettingsPage.tsx), the panel's last row. Sections report what
+ * needs you (features/details/fold); the Needs you row says it.
  */
 export function DetailsPane() {
   const { selection } = useShell();

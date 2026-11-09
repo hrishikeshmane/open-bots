@@ -1,7 +1,8 @@
 # How OpenBots uses your Claude subscription
 
-As of 2026-10-14. Anthropic changed these rules several times in 2026, so check the linked pages
-for the current text. This page says what OpenBots does; it isn't legal advice.
+Anthropic's pages are quoted as of 2026-10-14. Anthropic changed these rules several times in
+2026, so check the linked pages for the current text. This page says what OpenBots does; it isn't
+legal advice.
 
 ## The contract
 
@@ -9,13 +10,18 @@ for the current text. This page says what OpenBots does; it isn't legal advice.
    server (the open-source server credited in the README), pinned and unmodified, starts it through
    the Claude Agent SDK, one session per Bot chat. OpenBots ships no
    model client of its own and patches neither program.
-2. **Your own login, made by you.** You log Bots in once, in a config dir only they use:
-   `CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude`, then `/login`. An API key or a Bedrock
+2. **Your own login, made by you.** The Bots sign in with your own Claude Code login, the one your
+   own Claude Code sessions use: you sign in to Claude Code once yourself (`claude`, then
+   `/login`). They keep a config dir of their own (`~/.openbots/claude-bots`: settings, rules, chat
+   history), and the launcher tells Claude Code where your login lives
+   (`CLAUDE_SECURESTORAGE_CONFIG_DIR`: your `$CLAUDE_CONFIG_DIR`, else `~/.claude`; on a Mac,
+   Claude Code keeps that login in your login keychain). An API key or a Bedrock
    environment works instead. OpenBots never runs the login for you, and never asks for, copies,
-   stores, symlinks or forwards a Claude credential. The launcher checks only whether the
-   credentials file exists; it doesn't open it. Bots' tools and sandboxed shell are denied reads of both credential
-   files (`~/.openbots/claude-bots/.credentials.json` and `~/.claude/.credentials.json`) and of
-   `~/.claude`.
+   stores or forwards a Claude credential. On a Mac the server's own `HOME` links
+   `Library/Keychains` to yours so Claude Code finds that login. The launcher checks only whether a
+   credentials file exists; it doesn't open it. Bots' tools and sandboxed shell are denied reads of
+   the credential files (`~/.openbots/claude-bots/.credentials.json`, `~/.claude/.credentials.json`
+   and the one in your `$CLAUDE_CONFIG_DIR`) and of `~/.claude`.
 3. **No token tricks.** OpenBots doesn't read OAuth tokens, call undocumented endpoints, send
    keep-warm pings, pool or rotate accounts, or put a proxy between Claude Code and Anthropic. It
    doesn't set `ANTHROPIC_BASE_URL` or any other routing variable; it passes through the ones you
@@ -101,7 +107,7 @@ and doesn't use that token anywhere else.
   denies on credentials, the MCP allowlist.
 - **No credential reads.** `apps/openbots/src/control/botsSettings.mjs` reports
   `credentialsFile` from an existence check, and `apps/openbots/src/control/config.mjs` lists the
-  two credential files only so the Bots' settings can deny reading them.
+  credential files only so the Bots' settings can deny reading them.
 - **No telemetry.** The launcher starts the server and Executor with telemetry off, and OpenBots sends none.
   Claude Code's own telemetry follows your Claude Code settings.
 

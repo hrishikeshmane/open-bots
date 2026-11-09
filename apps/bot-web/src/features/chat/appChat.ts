@@ -55,7 +55,7 @@ export function useAppChat(input: {
   const info = useServerInfo(input.environmentId);
   const instanceId = input.record?.state?.providerInstanceId ?? null;
   const driver = info?.providers.find((provider) => provider.instanceId === instanceId)?.driver ?? null;
-  // Set up and answering: a managed Executor that is down is Turn on apps' to start again (M10).
+  // Set up and answering: a managed Executor that is down starts again from the card's Set up apps (`canTurnOn`).
   const executorReady = "value" in executor && executor.value !== null ? executor.value.configured && executor.value.reachable : false;
   const apps = "value" in catalog ? (catalog.value?.apps ?? null) : null;
   // Known only when read now or known to be none (404); a failed read is never "no apps".

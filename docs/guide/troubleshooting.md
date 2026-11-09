@@ -98,17 +98,21 @@ path). Pick a state folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Set up (or Settings › Computer › Bot's computer › Sandbox) says "Bash sandbox": Bot sessions refuse to start.**
-`bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
+**Set up (or Settings › Computer › Bot's computer › Sandbox) flags "Sandbox": Bot sessions refuse to start.**
+On Linux, `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
-wrong. Then `openbots restart`; Set up notices on its own.
+wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
+start OpenBots from a plain Terminal or its service, not from inside another sandbox
+([On a Mac](install.md#on-a-mac)).
 
-**"Bots login" isn't green, or says `claude` was not found on PATH.**
-OpenBots finds `claude` on the `PATH` of the shell you ran `openbots start` from. Install Claude
-Code, run `openbots restart` from a shell where `claude --version` works, then open **Set up**
-(⌘K › Set up; click **Set up** if it's offered). If it says there's no login, run
-`CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude` and type `/login`; Set up notices on its own.
+**"Bots login" isn't green, or says Claude Code isn't installed.**
+OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from and in the
+usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta). Install
+Claude Code: OpenBots picks it up within a minute, with no restart and no setup again. A `claude`
+somewhere else needs its folder on that `PATH`, then `openbots restart`. If it says your Bots
+aren't signed in, sign in to Claude Code once by running `claude` and typing
+`/login`: your Bots use that sign-in. Set up notices on its own.
 
 **`openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
 Another program holds that port: the message names it, and `start` started nothing. Pick free ones:
@@ -118,7 +122,7 @@ port while OpenBots starts, `start` stops everything it started and says which p
 
 **The signed-in link doesn't work.**
 It works once, for 15 minutes, in a browser on the same computer. Run `openbots open` for a new
-one (`openbots open --print` prints it). From your Mac, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
+one (`openbots open --print` prints it). From your laptop, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
 
 **My phone can't reach OpenBots.**
 `openbots url status` should say it's on. Both devices need Tailscale, logged in as you, with

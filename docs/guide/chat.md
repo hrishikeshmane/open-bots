@@ -14,12 +14,13 @@
   message.
 - The Bot's name sits at the top left of its chat. Its **⌄** is the chat menu: the home chat, the
   newest side chats, **New chat** and **All chats…**.
-- The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel: what needs you, the
-  Bot's screen ("Computer is off" until you turn it on), and its routines. Its gear opens **{Name} settings**:
-  Profile, Permissions, Apps, Computer, Routines and Notifications.
-- The panel's last line says how the Bot acts: "Asks first", or in words what lets it act without
-  asking (a saved rule, **Allow edits this session**, a paused app) until you revoke it. Tap it to
-  see what.
+- The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel. **Activity** has what
+  needs you, the Bot's screen ("Computer is off" until you turn it on), its routines and its
+  permission level; **Library** has its memory, files, Pages and chats. Its last row, **{Name} settings**,
+  opens Profile, Permissions, Apps, Computer, Routines and Notifications.
+- **Permissions** in the panel names the Bot's permission level ("Asks for important things" by
+  default). Tap it to pick another level for this Bot. The chat's safety line says the same, with
+  the saved rules and **Allow edits this session** that also let it act without asking.
 - Short notices show top-right (on a phone, across the top). Some have an action, like **Undo**.
   They close by themselves.
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
@@ -33,7 +34,20 @@
 
 <img src="../showcase/approval-card-1440-dark.png" width="620" alt="Docked on the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">
 
-When a Bot wants to change something, a card docks above the composer with exactly what it will
+Each Bot has a permission level that decides which requests need a card. Pick the default for
+every Bot, or one Bot's own level, in **Settings › Permissions** (or the Bot's panel):
+
+| Level | Runs without a card | Asks |
+| --- | --- | --- |
+| **Asks every time** | reads | everything else |
+| **Asks for important things** (the default) | reads, web searches and fetches, edits in the Bot's folder, commands in its folder, changes in your apps, saving its own routines, starting helpers | sending, posting, deleting, paying, edits to its persona or settings, commands that reach outside its folder |
+| **Acts without asking** | all of the above, plus sends, deletes, persona edits and commands anywhere in the sandbox | payments, edits outside its folder, commands outside the sandbox |
+
+No level lets a Bot read your own passwords and keys, and a Page runs at every level. Levels count
+in your chats and in routine runs, for Claude Bots. A Codex Bot asks for every command and file
+change. Handoff runs, rooms, and Slack or Telegram chats always ask.
+
+When a Bot needs your yes, a card docks above the composer with exactly what it will
 do (**View full request** shows all of it). It stays there until you answer; with more than one
 waiting it says `1/N`, and the composer still works, so you can tell the Bot to do something else.
 **Deny** and **Allow once** are always in view; the session and rule choices are under **⋯**:
@@ -59,8 +73,9 @@ waiting it says `1/N`, and the composer still works, so you can tell the Bot to 
   Bot what to change) and **Discard** (under **⋯**). A new, outside or look-alike recipient needs
   a tap first, and **View full request** shows everything the call would send.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
-  apps). Every command shows in the work log ("Worked for 12s ›").
-- **Saved rules:** see and revoke them in **Settings › Permissions**, or in the Bot's settings › Permissions.
+  apps) at every level, and whatever else the Bot's level runs. Every command shows in the work log
+  ("Worked for 12s ›"), and a request its level allowed says so in the chat.
+- **Saved rules:** see and revoke them in **Settings › Permissions › Allow without asking**, or in the Bot's settings › Permissions.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats
@@ -73,6 +88,19 @@ Deleting a chat removes its messages; what the Bot saved to memory or files stay
 
 A routine can run in a fresh chat each time, so it doesn't fill the home chat
 ([Routines](routines.md)).
+
+## Helpers and Pages
+
+Claude Bots only.
+
+- **Helpers.** A Bot can hand part of a task to a helper: another session in the Bot's own folder,
+  started from your chat or a routine run. A chip above the composer says how they're doing and
+  opens a list with each one's status and **Stop**. Stopping the Bot stops its helpers too. A
+  helper's cards dock in the Bot's chat. A Bot runs at most 3 helpers at once and starts at most
+  24 a day, and a helper can't start another.
+- **Pages.** A Bot can show a Page in its chat: a report or a dashboard it made. A Page's images
+  must be files in the Bot's own folder. **Library** in the Bot's panel lists its Pages, newest
+  first, and opens each one in a new tab, with no network.
 
 ## Files
 

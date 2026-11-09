@@ -2,7 +2,8 @@
 
 A routine is a scheduled message to a Bot: "every weekday at 7:30, brief me", "every 2 hours,
 sweep my inbox", "tomorrow at 9, remind me to call Ana". When it fires, the Bot gets the routine's
-prompt in its chat and works on it like any other message, asking you before it acts.
+prompt in its chat and works on it like any other message. Its permission level decides what asks
+you first, as in your own chat ([the levels](chat.md#approvals)).
 
 Routines run while your computer and OpenBots run. If the computer is off or asleep at a routine's
 time, that run is skipped and the routine says so, unless you turn on **Catch up on start** for it
@@ -14,10 +15,12 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
 
 ## Make one
 
-- **Ask the Bot.** Say what you want and when. The Bot answers with a routine card: the name, the
-  exact prompt the routine will send, the schedule in words, the next three runs in your time zone,
-  and how many runs a day it adds against the Bot's cap. Nothing exists until you tap **Create
-  routine**. **Edit** opens the routine dialog with the card filled in.
+- **Ask the Bot.** Say what you want and when. A Claude Bot saves the routine itself; at **Asks
+  every time** it asks on a card first ([below](#the-cap-on-automatic-work)). A Codex Bot answers
+  with a routine card: the name, the exact prompt the routine will send, the schedule in words, the
+  next three runs in your time zone, and how many runs a day it adds against the Bot's cap. Nothing
+  exists until you tap **Create routine**. **Edit** opens the routine dialog with the card filled
+  in.
 - **Make it yourself.** Open the Bot's panel (the panel button at the top right of its chat) and
   press the **+** by **Routines** (or **New routine…** in Ctrl+K).
 
@@ -36,8 +39,6 @@ shows and changes.
 By default a routine runs in the Bot's home chat. Turn on **Run in a fresh chat each time** in the
 dialog to give each run its own chat, so a daily routine doesn't grow the home chat. The Bot's
 **Chats** list then shows the routine as one row with its runs.
-
-Routines from templates and from imported Bots start paused.
 
 ## The week
 
@@ -100,7 +101,7 @@ a Bot saves:
 - shows **Made by <Bot>** on the Routines page;
 - counts toward the cap.
 
-A Bot keeps at most 10 routines of its own. It deletes only the ones it saved. Its routine runs
-can't save routines, start helpers or make Pages, and every change they make waits for you.
-Everywhere else (Codex Bots, or when the T3 guard isn't ready), the Bot proposes a routine card for
-you to create.
+A Bot keeps at most 10 routines of its own. It deletes only the ones it saved. A routine run can't
+save routines, but it can start helpers and refresh its Page ([Helpers and Pages](chat.md#helpers-and-pages)).
+Everywhere else (Codex Bots, or when OpenBots' check on these calls isn't ready), the Bot proposes a
+routine card for you to create.

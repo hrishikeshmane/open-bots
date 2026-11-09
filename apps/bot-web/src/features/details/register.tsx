@@ -109,8 +109,8 @@ export default defineFeature({
       when: (context) => isBot(context.selection),
       run: (context) => context.navigate(`/bots/${slugOf(context)}/memory`),
     },
-    // No "Open this Bot's computer": Bots get no browser in the MVP, and its page only says "Not
-    // available yet" (simplify-v04 change 2: nothing unbuilt on offer; QA v0.4 B10).
+    // No "Open this Bot's computer" command: Computer is a Bot settings page, listed only where
+    // Bots have one (`requires: "computer"`).
   ],
   // "All chats…" (the chat's title menu) opens the panel on its Library (./intents requestPanelTab).
   overlays: [{ id: "details.panel-tab", component: PanelTabOpener }],

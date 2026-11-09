@@ -197,7 +197,7 @@ export async function slackRequest(value, { method = "GET", headers = {}, body, 
   }
 }
 
-// ---- Telegram (M2): exactly api.telegram.org --------------------------------------------------
+// ---- Telegram: exactly api.telegram.org -------------------------------------------------------
 
 export const TELEGRAM_HOST = "api.telegram.org";
 

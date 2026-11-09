@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * The composer is only for writing (docs/design/simplify-v04.md changes 2 and 3): no approval-mode
- * menu in a Bot's chat (a Bot always asks first, and the menu could change nothing), while a raw
+ * menu in a Bot's chat (its permission level decides what asks, and the menu could change nothing), while a raw
  * chat keeps its mode menu because there it is a real choice. Dictate (Voice M1): a mic beside
  * Send only where the browser has speech recognition; what it hears lands in the draft and nothing
  * is ever sent; a draft edited while it listened is left alone.

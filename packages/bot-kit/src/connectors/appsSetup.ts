@@ -1,7 +1,7 @@
 /**
- * Apps from nothing, in the web app (one tap, 2026-10-20): the first Connect or Add sets apps up in
- * the background (the launcher installs and starts Executor), so this says where that is (setting
- * up, its progress, or this computer can't run them), checks a custom app's URL as you type, and
+ * Apps are on by default (2026-11-09): the launcher gets them ready in the background as it starts
+ * (and the first Connect or Add, where it hasn't), so this says where that is (getting ready, its
+ * progress, off because the owner turned them off, or this computer can't run them), checks a custom app's URL as you type, and
  * puts the launcher's refusals in words. Pure; the launcher checks every one of these again
  * (executorApps.mjs) and decides alone. Words a person reads never say "Executor" (only the
  * sign-in page is named for what it is).
@@ -86,11 +86,16 @@ export function canTurnOn(status: ExecutorStatus | null): boolean {
   return power === "down" && status?.mode === "managed";
 }
 
-/** "Setting up apps… 40%" while the launcher sets them up, else null. */
+/** "Getting apps ready… 40%" while the launcher gets them ready (as it starts, or after a Connect), else null. */
 export function appsSetupLine(status: ExecutorStatus | null): string | null {
   if (status?.turnOn?.state !== "starting") return null;
   const progress = status.turnOn.progress;
-  return typeof progress === "number" && progress > 0 ? `Setting up apps… ${Math.min(99, Math.round(progress))}%` : "Setting up apps…";
+  return typeof progress === "number" && progress > 0 ? `Getting apps ready… ${Math.min(99, Math.round(progress))}%` : "Getting apps ready…";
+}
+
+/** "Apps are off." when the owner turned them off (apps are on by default), else null. Its way back is Turn on. */
+export function appsOffLine(status: ExecutorStatus | null): string | null {
+  return status !== null && !status.configured && status.off === true && status.turnOn?.state !== "starting" ? "Apps are off." : null;
 }
 
 /**
@@ -103,7 +108,7 @@ export function appsElsewhere(status: ExecutorStatus | null): { readonly kind: "
   const hostProblem = appsHostProblem(status);
   if (hostProblem !== null) return { kind: "host", line: "Apps need another computer: this one's system is too old to run them.", detail: hostProblem, retry: false };
   if (status.turnOn?.state === "failed" && (status.turnOn.reason === "install" || status.turnOn.reason === "host")) {
-    return { kind: "install", line: "Apps couldn't be set up on this computer, so they need another one.", detail: status.turnOn.error ?? "", retry: true };
+    return { kind: "install", line: "Apps couldn't download yet. OpenBots tries again when it next starts.", detail: status.turnOn.error ?? "", retry: true };
   }
   return null;
 }

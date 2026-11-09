@@ -64,23 +64,25 @@ the actions sheet, and a message opens its sheet on a long press only.
 
 ## Settings, setup and New Bot (v0.4 M5 part B)
 
-Settings is seven sections (General · Providers ·
-Notifications · Phone · Safety · Advanced · About, `features/settings/sections.ts`) picked by the URL hash:
-`/settings#<section>` or any anchor inside one (`#handoffs`, `#this-device`, `#devices`, `#claude`, `#codex`,
-`#diagnostics`…, `settingsSectionOf`); a command may `navigate("/settings#diagnostics")`. Providers
-(`ProvidersSettings.tsx`, after T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
+Settings' seven sections, its rows and its addresses are in [bot-web features](bot-web-features.md),
+Settings (`features/settings/sections.ts`: `/settings#<section>`, `/settings?row=<row>#<section>`
+and the older `/settings#<row>`, such as `#handoffs`, `#this-device`, `#devices`, `#claude`,
+`#codex` and `#diagnostics`, all read by `settingsTarget`); a command may
+`navigate("/settings#diagnostics")`. Usage & providers' Providers (`ProvidersSettings.tsx`, after
+T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
 readiness `providerRows`: "Signed in · Amazon Bedrock", the one action), opening to its readiness checks
 (`provider-<id>`, `provider-<id>-checks`; they are not in Diagnostics, `isProviderCheck`), with the plan
-card (`plan-card`) under the provider whose account it reads. Rows sit
-in T3's `SettingsGroup` (copy) through `rows.tsx` `Section`; the long tail folds in
-`FoldedSettingsSection` (adapted: opens when the hash names its id, `useTargeted`). Keep each
+card (`plan-card`) under the provider whose account it reads. Rows are `rows.tsx` `Section`, `Row`,
+`SwitchRow` and `Fold`; a fold opens when the address names its id (`useTargeted`). Keep each
 section at ≤10 rows before a fold. `/welcome` is the setup wizard (`onboarding/SetupWizard.tsx` on
 T3's `wizard.tsx` + `AnimatedHeight`, bot-kit readiness `setupWizard`): Connect → Sign Bots in →
 First Bot, shown only while a blocking check fails; when nothing blocks it opens the first Bot's
 chat (or Home); it polls, no Re-check. The full checklist (`ReadinessChecklist`, `Diagnostics`) is
-Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.ts` `searchTemplates`, `catalogCategories`): `template-search`, `template-category-<All|category>` chips, the fourteen rows (Home and setup show the first four, `compact`), `template-none` / `template-none-describe`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the import preview with `draft-notice`; `scripts/qa/describe-e2e.ts` on the fake model, `describe-real.ts` for one real Haiku turn). New Bot's tiles create in one tap (`bots/TemplateTiles.tsx`
-`useOneTapCreate`; also on the empty Home and in the wizard's step 3); Customize opens the short
-form (`BotForm fold`: the rest under More options). Nothing navigates to `/bots/<slug>/apps` after
+Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.ts` `searchTemplates`, `catalogCategories`): `template-search`, `template-category-<All|category>` chips, the fourteen rows, `template-none`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the import preview with `draft-notice`; `scripts/qa/describe-e2e.ts` on the fake model, `describe-real.ts` for one real Haiku turn). A tap on a template row (`template-create-<id>`) opens its preview
+(`template-preview`: the Bot, its paused routines, its apps, its intro); Create there makes it with the template's
+defaults (`template-preview-create`, `bots/TemplateTiles.tsx` `useOneTapCreate`) and Customize opens the short
+form (`template-preview-customize`; `BotForm fold`: the rest under More options). Where an install has no
+Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
 
 ## Settings modal (research 29 WP6)
@@ -118,7 +120,7 @@ safety invariants as explicit checks; it counts each resting screen's elements a
 390 (and 1024), dark and light; ~7 min. Since M5 part B it also checks the setup wizard (a red
 sandbox on Connect, no Re-check), the tiles, one tap into a chat, the short form, and Settings'
 sections (≤10 rows before a fold, the modal's nav and no Back, the theme once (General's select, never the
-account menu), readiness once, Safety's line and sandbox) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
+account menu), readiness once, Permissions' default level and the sandbox warning) with shots and counts (`counts-m5b.json`; `--m5b-before` on the old build writes
 `counts-m5b-before.json`, compared in `counts-m5b.md`); ~13 min.
 
 ## Decisions dock and turn folds (v0.4 M5 part A)
@@ -212,11 +214,11 @@ Useful test ids: `app-shell` (has `data-layout`), `sidebar`, `main-pane`, `detai
 `readiness` and `check-<id>` (has `data-status`; in Settings › Advanced › Diagnostics), the setup wizard
 `setup-wizard` (has `data-step`), `wizard-check-<id>` (has `data-status`, `data-next` for a "Then:" line),
 `wizard-passed`, `wizard-passed-list`, `wizard-skip`, `setup-checking`, New Bot `template-tiles` (has
-`data-instance`: the instance a tap creates on), `template-create-<id>`, `template-customize-<id>`,
-`template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
+`data-instance`: the instance a tap creates on), `template-create-<id>`, `template-preview` (`template-preview-create`,
+`template-preview-customize`), `template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
 Edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), Settings
 `settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
-`safety-line`, `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
+`safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
 `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
 `data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`,
 `row-pin`, `row-more`, `row-menu`, `row-sheet`, `shortcut-sheet`, `stop-all-confirm`,
@@ -227,12 +229,12 @@ complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usag
 `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
 `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
 `memory-message`, `memory-search`, `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
-Push (Settings › Notifications, `#notifications`; folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-notifications`, `push-enabled`, `push-status` (has
+Push (Settings › Notifications, `#notifications`; its section `#push`, folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-push`, `push-enabled`, `push-status` (has
 `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
 `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
 and `push-field-error` (have `data-code` and `data-reason`: the launcher's refusal; the text is bot-kit `pushRefusalText`), `push-title-only`, `push-event-<needsYou|reminders|replyReady|routineDone|failed|limits>`,
 `push-quiet` (`push-quiet-start`/`-end`), `push-limit`, `push-click-origin`, `push-click-here`, `push-bots`,
-`push-bot` (has `data-slug`), `readiness-push`. This device (Settings › This device, `#this-device`):
+`push-bot` (has `data-slug`), `readiness-push`. This device (Settings › Notifications › This device, `#this-device`):
 `settings-this-device`, `device-push` (`device-push-row`), `device-push-old`, `device-reply-offer`
 (`device-reply-yes`, `device-reply-no`), `device-test`, `device-message`, `device-error`, `device-list`,
 `device-row` (has `data-id`), `device-remove`. The installable app: `reach-banner` (has `data-state`:
@@ -303,9 +305,10 @@ fails on any for a phone flow (the allowlist must cover the client). Remote test
 `pair-phone-route` (`data-step`), `pair-this-phone`, `pair-phone-code`, `pair-phone-submit`,
 `pair-phone-error`, `pair-phone-install-first`, `pair-phone-copy`, `phone-push-opt-in`
 (`phone-push-enable`, `phone-push-test`, `phone-push-done`), `remote-first-run`,
-`settings-devices`, `remote-status`, `remote-address`, `remote-off`, `add-phone`,
-`add-phone-panel`, `add-phone-code`, `add-phone-expires`, `phone-row` (`data-device`),
-`phone-revoke`(`-confirm`), `phones-revoke-all`(`-confirm`), `devices-message`, `this-phone`,
+`settings-devices`, `remote-status`, `remote-address`, `remote-switch` (`remote-off-confirm`), `add-phone`,
+`add-phone-panel`, `add-phone-code`, `add-phone-expires`, `device-row` (`data-current` on this one),
+`device-sign-out`(`-confirm`), `devices-sign-out-others`(`-confirm`), `devices-show-all`, `devices-more`,
+`devices-message`, `this-phone`,
 `phone-sign-out`(`-confirm`), `local-only`, `local-only-page`.
 
 ## Remote access, for builders

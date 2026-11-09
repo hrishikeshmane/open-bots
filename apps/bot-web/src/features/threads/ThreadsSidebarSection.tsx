@@ -10,7 +10,7 @@ import { useSidebarQuery } from "../search/sidebarSearchState";
 
 /**
  * Raw T3 projects and threads from the live shell stream, under the Bots: a power-user view,
- * off by default (Settings › Open in T3 › "Show raw T3 projects", prefs `roster.showRawT3Projects`).
+ * off by default (Settings › Advanced › Sidebar › "Show other chats", prefs `roster.showRawT3Projects`).
  */
 export function ThreadsSidebarSection() {
   const { roster } = usePrefs();

@@ -38,7 +38,7 @@ const MAX_STATE = 8 * 1024 * 1024;
 const journalSegments = (surface) => [JOURNAL_DIR, `${surface}.jsonl`];
 
 /**
- * A per-surface state file's name: Slack keeps M1's names (`seen.json`); any other surface gets
+ * A per-surface state file's name: Slack keeps the plain names (`seen.json`); any other surface gets
  * its own (`seen-telegram.json`), so two gateways (two processes) never write one file.
  */
 export const surfaceFile = (name, surface) => (surface === "slack" ? name : name.replace(/(\.[a-z]+)$/, `-${surface}$1`));

@@ -1,11 +1,11 @@
 /**
  * Rooms (group chats), research 15 §4.8. Each (room, Bot) pair gets its own member project and
- * thread in rooms/<slug>/members/<bot>/, which loads persona + room memory only; a pure
- * RoomRouter (later, bot-kit/src/rooms) is the only path between Bots. Room schemas version
+ * thread in rooms/<slug>/<bot>/ (the launcher's roomSeats.mjs), which loads persona + room memory only; the pure
+ * RoomRouter (bot-kit/src/rooms) is the only path between Bots. Room schemas version
  * separately from BotSpec because rooms will evolve faster.
  *
- * Reserved now, used later: remote principals and bridges (Slack, Discord, Matrix, A2A),
- * InstallId and TeamSpec.
+ * Reserved (decoded, nothing makes them yet): remote principals, bridges (Slack, Discord,
+ * Matrix, A2A) and TeamSpec.
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -41,7 +41,7 @@ export const InstallId = Schema.String.check(
 );
 export type InstallId = typeof InstallId.Type;
 
-/** Reserved (M4+): where a bridged room lives on a platform. */
+/** Reserved: where a bridged room lives on a platform. */
 export const BridgeRef = Schema.Struct({
   kind: Schema.Literals(["slack", "discord", "matrix", "telegram", "a2a"]),
   /** Workspace / guild / homeserver / peer. */
@@ -157,7 +157,7 @@ const RoomSpecFields = Schema.Struct({
   name: Line(80),
   purpose: Schema.optional(Text(400)),
   avatar: Schema.optional(BotAvatar),
-  /** bridged = the canonical transcript lives on the platform (M4+). */
+  /** bridged (reserved) = the canonical transcript lives on the platform. */
   kind: Schema.Literals(["local", "bridged"]),
   bridge: Schema.optional(BridgeRef),
   members: Schema.Array(RoomMember).check(Schema.isMinLength(2), Schema.isMaxLength(32)),

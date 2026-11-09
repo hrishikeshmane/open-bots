@@ -268,7 +268,7 @@ try {
     selectText("[data-testid=bot-name]"),
     { type: ["[data-testid=bot-name]", name] },
     ...pickFakeProvider(),
-    // As before the one-tap change: no intro turn (it used to wait behind the Apps step).
+    // Skip intro: the create runs no intro turn.
     { eval: `(() => { const s = document.querySelector('[data-testid=skip-intro]'); if (s && s.getAttribute('aria-checked') !== 'true') s.click(); return s?.getAttribute('aria-checked') ?? null; })()` },
     { sleep: 300 },
     { click: "[data-testid=create-bot]" },

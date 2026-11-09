@@ -1,5 +1,5 @@
 /**
- * Telegram (docs/hld/channels.md §2.2, M2): Bot API updates → the same `InboundEnvelope` Slack's
+ * Telegram (docs/hld/channels.md §2.2): Bot API updates → the same `InboundEnvelope` Slack's
  * events become, and a reply's Markdown → Telegram's HTML. Pure: the gateway child classifies
  * every `getUpdates` result with this before it journals anything.
  *

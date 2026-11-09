@@ -2,14 +2,14 @@
 // accessibility tree with `[ref=eN]` refs a later act passes as `locator: "aria-ref=eN"` (T3's
 // shape, ServerBrowserPage.ts), headed by the page's address and title and capped near 20 KB
 // like T3's. With `includeImage` a JPEG of the viewport (quality 60, at most 1280 wide) is written
-// to the Bot's `shots/` and returned too, so the chat can show it (CONTRACT M2).
+// to the Bot's `shots/` and returned too, so the chat can show it.
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 /** T3's cap on a snapshot's text (MAX_VISIBLE_TEXT_LENGTH is near 20 KB). */
 export const MAX_SNAPSHOT_TEXT = 20_000;
-/** A shot's file name (CONTRACT M2). */
+/** A shot's file name. */
 export const SHOT_NAME = /^[A-Za-z0-9_-]{1,80}\.jpg$/;
 const CALL_ID = /^[A-Za-z0-9_-]{1,80}$/;
 export const JPEG_QUALITY = 60;

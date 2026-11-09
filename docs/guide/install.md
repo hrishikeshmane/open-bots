@@ -11,9 +11,9 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | **Computer** | Linux x64, tested on Amazon Linux 2 and newer, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). No Windows install yet. |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.12.1 and git. |
-| **Claude** | [Claude Code](https://code.claude.com/) installed (`claude` on your `PATH`), and any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. |
-| **Codex** (optional) | For Codex Bots: the Codex CLI (`codex` on your `PATH`) and a ChatGPT plan that includes Codex. |
-| **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Bots sign in on their own; your `~/.claude` and `~/.codex` are never used. |
+| **Claude** | [Claude Code](https://code.claude.com/) installed and signed in once, as for T3 Code, with any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. OpenBots doesn't install it. Install it before or after OpenBots: OpenBots looks on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and picks it up within a minute, with no restart and no setup again. |
+| **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
+| **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
 | **The sandbox** (Linux) | `bwrap` (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it) and `socat` on your `PATH`: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`. Setup offers them. No root? OpenBots can use its own prebuilt, sha256-pinned copies: see [the sandbox without root](sandbox-without-root.md). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
@@ -87,11 +87,11 @@ install's (a bare one is `status`).
 | two crontab lines ending in `# openbots state=<id>` | Linux without a user service manager (Amazon Linux 2, for example). |
 | `~/.openbots/config/crontab.backup-<time>` | Your crontab as it was before each change (owner-only, the newest five). |
 | `~/.openbots/.openbots-state` | Marks the dir as OpenBots' own: `uninstall --purge` deletes only a marked state dir. |
-| `~/.openbots/claude-bots/` | The Bots' own Claude config dir and sign-in. |
+| `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). |
 
 ## What `openbots setup` asks
 
-It asks before anything that needs `sudo` or signs in. Each question has a default (`[Y/n]`
+It asks before anything that needs `sudo`. Each question has a default (`[Y/n]`
 means yes). Every step checks first, so a second run repairs what's off and says
 "Nothing changed" when everything is right.
 
@@ -106,22 +106,28 @@ means yes). Every step checks first, so a second run repairs what's off and says
    in this release and tried on this computer before they're used (`--tools-from` takes another
    copy; [the sandbox without root](sandbox-without-root.md)). On another architecture it says so
    and points at the build guide.
-3. **Claude for your Bots.** It finds Claude Code, or offers Claude's own installer
-   (`curl -fsSL https://claude.ai/install.sh | bash`). It keeps the provider variables of this shell
-   for the service (`CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION`, `AWS_PROFILE`, … by name; an
-   `ANTHROPIC_API_KEY` only after a separate yes, default no). It starts OpenBots, sets up the
-   Bots' config dir and registers it with the server (what **Set up** in the web app does), and reads
-   the server's own check of the sign-in. Not signed in: it runs Claude's
-   `claude auth login` for the Bots' config dir, a browser on a desktop or a link and a code over SSH.
-4. **Connected apps.** It asks whether to turn on apps (yes by default; `--no-apps` skips it):
-   it sets up Executor, the vault for your apps' sign-ins, and starts it on this computer (the
-   first start downloads its pinned release, checked by sha256). The first **Connect** in Connect
-   apps does the same later, by itself. Executor needs glibc 2.35: on an older Linux (Amazon
-   Linux 2 has 2.26) setup asks the same and says one more line, "Apps run with OpenBots' own
-   system libraries on this computer (its glibc 2.26 is older than they need)": the pinned
-   release, checked by sha256 first, is patched to load the glibc 2.36 the chat server already
-   uses ([Older Linux](#older-linux-glibc-older-than-228)). `openbots status` then says "apps:
-   running with OpenBots' own system libraries". `--executor-port N` picks its port (default 4312).
+3. **Claude for your Bots.** It looks for Claude Code and Codex and says what it found. It never
+   installs either: install them any time, and OpenBots picks them up while it runs. It keeps the
+   provider variables of this shell for the service (`CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION`,
+   `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, … by name; an `ANTHROPIC_API_KEY` only after a separate
+   yes, default no). It starts OpenBots, sets up the Bots' config dir and registers it with the
+   server (what **Set up** in the web app does), and reads the server's own check of the sign-in.
+   There is no second sign-in: the Bots use your Claude Code login. Not signed in yet? Sign in to
+   Claude Code once by running `claude` and typing `/login`; setup lists it under
+   **Next**, and the web app's checklist turns green by itself once you have.
+4. **Connected apps.** No question: apps are on. As OpenBots starts it sets up Executor, the
+   vault for your apps' sign-ins, and starts it on this computer in the background (the first
+   start downloads its pinned release, checked by sha256), so setup goes on meanwhile. At the end
+   it says whether apps are on. A download or start that failed doesn't stop setup: one line under
+   **Next** says apps will start the next time OpenBots starts, or now with
+   `openbots executor start`. Executor needs glibc 2.35: on an older Linux (Amazon Linux 2 has
+   2.26) setup says one more line, "Apps run with OpenBots' own system libraries on this computer
+   (its glibc 2.26 is older than they need)": the pinned release, checked by sha256 first, is
+   patched to load the glibc 2.36 the chat server already uses
+   ([Older Linux](#older-linux-glibc-older-than-228)). `openbots status` then says "apps: running
+   with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine) setup
+   skips apps and says why. `--no-apps` turns apps off for scripts and CI: nothing downloads, and
+   OpenBots leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
 5. **Always on.** See below.
 6. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
    (private to your tailnet, one Tailscale Serve mapping), and after a yes setup ends on what
@@ -137,15 +143,16 @@ the steps it couldn't do under **Next**.
 | --- | --- |
 | `--check` | Only report; change nothing. |
 | `--yes` | Take every default without asking. |
-| `--no-service`, `--no-sign-in`, `--no-apps`, `--url none` | Skip that step. |
+| `--no-service`, `--url none` | Skip that step. |
+| `--no-apps` | Turn connected apps off (nothing downloads; they stay off until Connect apps or `openbots executor setup` turns them on). |
 | `--url tailscale` | Turn the phone URL on without asking (and without a terminal). |
 | `--tools-from DIR\|URL` | Another copy of OpenBots' prebuilt sandbox tools than the package's own, as `openbots tools install --from`. |
 | `--cron` | Use the crontab even where a service manager exists. |
 | `--bin-dir DIR` | Put the command in DIR. |
 | `--forget-env NAME` | Stop keeping a variable for the service. Setup never drops a saved one otherwise: a shell without `AWS_PROFILE` or the API key leaves them as they are. |
 
-Without a terminal (a script, CI), setup answers with the defaults but never runs `sudo` and never
-signs in: those become **Next** lines.
+Without a terminal (a script, CI), setup answers with the defaults but never runs `sudo`: that
+becomes a **Next** line.
 
 ## First run
 
@@ -210,13 +217,16 @@ done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
 1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
    with their rules. Your `~/.claude` is never touched. The sandbox must work here too; if it
    doesn't, see [Troubleshooting](troubleshooting.md).
-2. **Sign Bots in once** (setup offers it). By hand, in a terminal on this computer:
+2. **Sign Bots in.** There's nothing of the Bots' own to sign in: they use your Claude Code
+   sign-in, the one T3 Code uses. If Claude Code isn't signed in on this computer yet, sign in
+   once from T3 Code, or in a terminal:
 
    ```sh
-   CLAUDE_CONFIG_DIR=~/.openbots/claude-bots claude
+   claude
    ```
 
-   Type `/login`, finish signing in, and quit. Set up notices on its own.
+   Type `/login`, finish signing in, and quit. Set up notices on its own. Claude Code not
+   installed yet? Install it; OpenBots picks it up within a minute, with no restart.
 
    Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup`
    again: it keeps the variables for the service (`~/.openbots/config/service.env`, readable only
@@ -234,8 +244,9 @@ done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
    sign-in is untested.
 3. **First Bot.** OpenBot is made for you (below).
 
-Codex Bots ([Codex Bots](codex-bots.md)), apps ([Connected apps](connectors.md)) and pushes
-([Your phone](remote-access.md)) are optional and wait until you want them.
+Codex Bots ([Codex Bots](codex-bots.md)) and pushes ([Your phone](remote-access.md)) are optional
+and wait until you want them. Apps are on from the start: connect one when you want it
+([Connected apps](connectors.md)).
 
 ### Your first Bot
 
@@ -354,7 +365,7 @@ xz. Offline, set `OPEN_BOTS_GLIBC_DIR` to a Debian bookworm lib dir and `OPEN_BO
 patchelf.
 
 Connected apps use the same glibc. Their runtime (Executor) needs 2.35, so on any glibc older than
-that (2.28 to 2.34 too) the first Turn on apps downloads the glibc and patchelf above if this
+that (2.28 to 2.34 too) OpenBots' first start downloads the glibc and patchelf above if this
 computer doesn't have them yet, then unpacks Executor's pinned release, checks its sha256, and
 patches its own copy of every program in it (`executor`, its app runtime `workerd`, its git) to
 load that glibc, in `~/.openbots/executor/runtime/<version>-linux-x64-glibc-compat/`. It must say
@@ -379,8 +390,9 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
   there, and the launcher checks the files itself. It fails when OpenBots itself runs inside another
   sandbox; start it from a plain Terminal or its service then. `openbots tools` says how it stands.
 - **Its own `HOME`.** As on Linux ([The server's own `HOME`](#the-servers-own-home)), with
-  `Library/Keychains` linked to yours so the Bots' Claude login, kept in your login keychain, still
-  works. Bots' shell commands can't read your home or the keychain file: the sandbox denies both.
+  `Library/Keychains` linked to yours so your Claude Code login, which the Bots use and which Claude
+  Code keeps in your login keychain, still works. Bots' shell commands can't read your home or the
+  keychain file: the sandbox denies both.
 - **Temp folder.** Claude keeps a sandboxed command's temp files in `<folder>/claude-<uid>` only
   while that path is 44 bytes or less. When `~/.openbots/bot-tmp` is longer (a long user name),
   OpenBots uses `/private/tmp/o<uid>-<id>` instead, owner-only, and refuses one it doesn't own. It removes one whose state dir is gone.
@@ -516,7 +528,8 @@ browsers and sessions, and routines. It asks you to type that folder's path back
 `--confirm <path>`), and stops OpenBots first.
 
 It keeps the rest of `~/.openbots`: the Bot folders (`projects/`), Bot state, the Bots' Claude and
-Codex config dirs and logins, connectors, Executor, push settings and logs. Pair your browser again
+Codex config dirs, the Codex Bots' login, connectors, Executor, push settings and logs. Pair your
+browser again
 afterwards. It refuses server data outside the state dir (an `OPEN_BOTS_SERVER_HOME` pointed
 elsewhere is yours to delete by hand).
 
@@ -527,7 +540,7 @@ elsewhere is yours to delete by hand).
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
 2. `openbots uninstall` lists what it removes and asks once (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
-   every installed version. Your Bots, chats, the Bots' sign-ins and logs stay in `~/.openbots`,
+   every installed version. Your Bots, chats, the Codex Bots' sign-in and logs stay in `~/.openbots`,
    and the release file sets it up again. `openbots uninstall --purge` removes those too, and the
    download cache. It deletes only what OpenBots made: a state dir carrying its marker
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
@@ -553,7 +566,8 @@ dir is read-only on purpose). Then delete the clone (about 1.8 GB).
 Bots, chats and transcripts all live under `~/.openbots` (or your `OPEN_BOTS_HOME`), so `--purge`
 removes them. Bot folders you pointed elsewhere stay where they are.
 
-Your own `~/.claude`, `~/.codex` and their logins are untouched: OpenBots never uses them, so
-there's nothing to undo there. On macOS, Claude Code may also keep the Bots' login in your keychain
-(a Claude Code entry for the `~/.openbots/claude-bots` config dir). Delete it in Keychain Access if
-you want it gone.
+There's nothing to undo in your own `~/.claude` or `~/.codex`. Claude Bots sign in with your
+Claude Code login and use nothing else of `~/.claude`, and `~/.codex` is never used. On macOS, an
+OpenBots from before the Bots used your login may have left a Claude Code entry for the
+`~/.openbots/claude-bots` config dir in your keychain. Delete it in Keychain Access if you want it
+gone.

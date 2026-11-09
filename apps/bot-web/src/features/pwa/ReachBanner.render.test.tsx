@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The "waiting on your computer" / offline banner (docs/showcase/waiting-offline-390-dark.png) once
- * printed the backticks around `openbots start`. Its copy goes through CodeText (ReachBanner, and
+ * The "waiting on your computer" / offline banner once printed the backticks around
+ * `openbots start`. Its copy goes through CodeText (ReachBanner, and
  * ConnectionNotice off the chat screens): every command reads as code, no state shows a backtick.
  */
 import { act, createElement } from "react";

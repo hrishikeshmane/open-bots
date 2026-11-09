@@ -46,6 +46,12 @@ export const INTERNAL_FILES = new Map([
   // Dev builds only (`/dev/chat-cases`): QA's page of synthetic shapes.
   ["apps/bot-web/src/features/chat/dev/chatCases.ts", "dev-only QA page"],
   ["apps/bot-web/src/features/chat/dev/ChatCasesPage.tsx", "dev-only QA page"],
+  // Verbatim T3 copies (sync-ui.mjs): the AudioWorklet processor name, never shown.
+  ["packages/bot-ui/src/voice/pcmWorklet.ts", "the worklet processor name"],
+  ["packages/bot-ui/src/voice/browserPcmCapture.ts", "the worklet processor name"],
+  // The T3 guard's route, tokens, HMAC labels and launcher log lines: read by the hook and the developer only.
+  ["apps/openbots/src/control/t3Guard/api.mjs", "the T3 guard's route, tokens and logs"],
+  ["apps/openbots/src/control/t3GuardHook.mjs", "the T3 guard hook's HMAC labels"],
 ]);
 
 const SKIPPED_DIRS = new Set(["node_modules", "dist", ".vite-plus", ".turbo", ".tanstack", ".cache", "coverage", "fixtures"]);

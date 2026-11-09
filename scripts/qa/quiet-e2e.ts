@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// v0.4 M1 "quiet at rest" (docs/design/simplify-v04.md changes 1–4, docs/build/v04-plan.md M1) end to
+// "Quiet at rest" (docs/design/simplify-v04.md changes 1–4, docs/build/v04-plan.md M1) end to
 // end on a PRIVATE throwaway server (this checkout's launcher, a scratch state dir, its own ports; the
 // shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with the fake agent (no model
 // call), in headless Chrome against the web app the launcher serves from this checkout's PRODUCTION
@@ -14,13 +14,13 @@
 //      chats menu (its chats, New chat, All chats…) is the ⌄ by the Bot's name in the panel; the panel
 //      is Grok's agent panel (the face and name over Activity and Library), its settings row opens
 //      "{Name} settings" (a route modal) where the rest lives;
-//   2. nothing unbuilt is on screen: no Computer link, no mic, no "Idle", no approval-mode menu in a
+//   2. nothing unbuilt is on screen: no Computer link, no placeholder mic ("Voice coming soon"), no "Idle", no approval-mode menu in a
 //      Bot's composer, no server card, no "N projects", no server version in the account panel, no
 //      theme in the footer or the account menu (once, Settings › General's select), readiness at most once;
 //      Bot settings › Computer where the launcher runs a Bot's computer (it says Off by default), else none;
 //   3. the Bot's permission level in words in every Bot chat's panel (v07's Permissions row, "Asks for
 //      important things"; home chats, a side chat; 1440 and 390), its saved rules counted in words in
-//      {Name} settings › Rules (the header shield is gone);
+//      {Name} settings › Rules (no shield in the header);
 //   4. the roster's state is the face's badge (calm-ui §1.1), said in words by the row's line and
 //      accessible name: no status word, time, tag or dot at rest; section headings only once sections
 //      exist; the footer is your avatar and the Connect apps pill; Hidden Bots only when it has
@@ -29,11 +29,11 @@
 //   S1 a pending decision stays visible until it's answered (card, roster word, header word, title);
 //   S2 Deny is never hidden in "⋯" (approval Deny, handoff Don't send: visible buttons);
 //   S3 Always-allow names its exact scope ("Always allow Chief of Staff → Inbox Triage"), in "⋯"
-//      since M5 (simplify-v04 change 5; scripts/qa/dock-e2e.ts checks the dock itself);
+//      (simplify-v04 change 5; scripts/qa/dock-e2e.ts checks the dock itself);
 //   S4 what a Bot may do without asking is in every Bot chat's panel (its level) and Bot settings › Rules (in words, rules counted);
 //   S5 a red sandbox never hides only in Advanced (Home's banner names it, outside Settings);
 //   S6 rule-driven actions and provenance never fold ("Sent by your rule", the peer label).
-//   10. (wave 4 C) a long routine's cost line fits a phone: in Bot settings › Routines and the week
+//   10. a long routine's cost line fits a phone: in Bot settings › Routines and the week
 //      calendar at 390 the cost reads inside its row (cut with a tooltip if it must; the Bot sheet's
 //      Routines row shows the when and says the cost in its tooltip), the page
 //      never scrolls sideways. It runs last, so the counts and checks above see no routine.
@@ -356,7 +356,7 @@ function pageState() {
     chatStatus: all("[data-testid=chat-status][data-tone]").filter(vis).map(text),
     idleWord: /\bIdle\b/.test(text(main)),
     computerLinks: all('a[href*="/computer"]').filter(vis).length,
-    // The launcher's Computer (docs/hld/computer-use.md), in Bot settings › Computer since G2: its text, or null.
+    // The launcher's Computer (docs/hld/computer-use.md), in Bot settings › Computer: its text, or null.
     computerRow: (() => {
       const row = q("[data-testid=bot-settings-computer]");
       return row ? text(row) : null;
@@ -468,7 +468,7 @@ try {
   };
   /**
    * A Bot's chats: its home chat, and the chats deliveries went into (newest last), from every Bot's
-   * ledger. Since v0.5 a delivered handoff (and an answer sent back) runs in a new chat of its own,
+   * ledger. A delivered handoff (and an answer sent back) runs in a new chat of its own,
    * "Handoff from <Bot>", never the home chat (as handoffs-e2e.ts finds them).
    */
   const chatsOf = async (slug: string) => {
@@ -593,8 +593,8 @@ try {
     ...screen("chat-approval-1440", `${web}/bots/${SCOUT}`, "[data-testid=approval-card]"),
     ...panelPeek("chat-approval-1440:panel", false),
     ...screen("chat-handoff-1440", `${web}/bots/${CHIEF}`, "[data-testid=handoff-card]"),
-    // The Bot panel, every element down its whole scroll (simplify §0's "Bot panel ~19"; since G2 only
-    // Needs you, the screen, Routines and the safety foot; since v07 Grok's hero and two tabs), then closed again.
+    // The Bot panel, every element down its whole scroll (simplify §0 counted ~19; it is Grok's hero
+    // over two tabs, Activity and Library), then closed again.
     { click: "[data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-pane] [data-testid=permissions-row]" },
     { sleep: 1_200 },
@@ -781,7 +781,7 @@ try {
     { goto: `${web}/settings` },
     ...settle("[data-testid=settings]", 1_000),
     state("panel-settings"),
-    // A side chat: New chat in the title menu (G2; it was "+" in the panel's Chats), then its header.
+    // A side chat: New chat in the title menu, then its header.
     { goto: `${web}/bots/${INBOX}` },
     ...settle("[data-testid=details-pane] [data-testid=bot-panel-chats]", 1_200),
     { click: "[data-testid=bot-panel-chats]" },
@@ -890,7 +890,7 @@ try {
   check("1: …its close comes back to the chat", p("bot-settings-closed")?.path === `/bots/${INBOX}` && p("bot-settings-closed")?.botSettings === null, { path: p("bot-settings-closed")?.path });
   check("1: the panel's Close closes it; ⌘\\ closes it too, and a stored 'open' survives a reload", p("panel-x-closed")?.pane === false && p("panel-key-closed")?.pane === false && p("panel-reloaded")?.pane === true, { x: p("panel-x-closed")?.pane, key: p("panel-key-closed")?.pane, reloaded: p("panel-reloaded")?.pane });
   check("1: / opens a Bot's chat with the panel as stored (open); New Bot and Settings have no panel and no toggle, even with it stored open (and ⌘\\ does nothing there)", p("panel-home")?.path.startsWith("/bots/") === true && p("panel-home")?.pane === true && ["panel-new-bot", "panel-new-bot-key", "panel-settings"].every((label) => p(label)?.pane === false && p(label)?.toggles.length === 0), ["panel-home", "panel-new-bot", "panel-new-bot-key", "panel-settings"].map((label) => [label, p(label)?.path, p(label)?.pane, p(label)?.toggles]));
-  // Built since computer use phase 1: the row opens the Bot's own Computer page, off by default.
+  // The row opens the Bot's own Computer page, off by default.
   if (computerHere) check("2: Bot settings › Computer is its own page, and says Off (a Bot's computer is off by default)", p("bot-settings-computer-1440")?.botSettings?.section === "computer" && typeof p("bot-settings-computer-1440")?.computerRow === "string" && /^Computer\s*Computer\s*Off/.test(p("bot-settings-computer-1440")!.computerRow!), p("bot-settings-computer-1440")?.computerRow);
   else check("2: no computer here, so no Computer page is on offer (its address shows none)", p("bot-settings-computer-1440")?.computerRow == null && !(p("bot-settings-computer-1440")?.botSettings?.nav ?? []).includes("computer"), p("bot-settings-computer-1440")?.botSettings);
   const side = p("side-chat-1440");
@@ -982,7 +982,7 @@ try {
   // ---- S6: the pair's rule sends the next one; rule-driven and provenance lines never fold -----
   // Inbox Triage's handoff run asks first; a run nobody attended offers Allow once and Deny only.
   const delivered = r1 === null ? null : await waitRecord(CHIEF, (record) => record.id === r1.id && ["working", "answer-awaiting-owner"].includes(record.state), 60_000);
-  // Since v0.5 it runs in a new chat of Inbox Triage's own ("Handoff from Chief of Staff"), not its home chat.
+  // It runs in a new chat of Inbox Triage's own ("Handoff from Chief of Staff"), not its home chat.
   const handoffChat = delivered?.delivery?.threadId ?? null;
   check("the handoff was delivered into Inbox Triage's chat (its own new chat)", delivered !== null && handoffChat !== null && handoffChat !== homes[INBOX], { states: (await records(CHIEF)).map((record) => record.state), chat: handoffChat });
   const receiverCard = await pendingCard(INBOX, 60_000);
@@ -1010,7 +1010,7 @@ try {
   const r2 = await waitRecord(CHIEF, (record) => record.id !== r1?.id && record.consent?.by === "rule" && record.state !== "awaiting-owner", 60_000);
   check("the second handoff went by the pair's rule, nobody tapping", r2 !== null, (await records(CHIEF)).map((record) => [record.state, record.consent?.by]));
   const r2Sent = r2 === null ? null : await waitRecord(CHIEF, (record) => record.id === r2.id && ["working", "answer-awaiting-owner", "done"].includes(record.state), 60_000);
-  // Each delivery has its own chat since v0.5: the handed-over messages are one in each.
+  // Each delivery has its own chat: the handed-over messages are one in each.
   const peerChats = [delivered?.delivery?.threadId, r2Sent?.delivery?.threadId].filter((id): id is string => typeof id === "string");
   const rules = browse("rules", [
     { goto: `${web}/bots/${CHIEF}` },
@@ -1065,7 +1065,7 @@ try {
   );
   check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", inboxPeers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")), inboxPeers.map((peer) => peer.consent));
 
-  // ---- M5 part B: the setup wizard, New Bot in one tap, Settings in eight sections ------------------
+  // ---- the setup wizard, New Bot in one tap, Settings in eight sections ----------------------------
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
   const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
@@ -1192,7 +1192,7 @@ try {
     { sleep: 600 },
     json("starter-on", "const row = document.querySelector('[data-testid=starter-offer]'); return { text: row?.textContent?.replace(/\\s+/g, ' ').trim() ?? null, open: !!row?.querySelector('[data-testid=starter-offer-open]') };"),
     ...shots("starter-on-1440"),
-    // 9. Settings: eight sections at 1440 and 390 (Providers since 2026-10-20).
+    // 9. Settings: eight sections at 1440 and 390.
     ...sectionSteps(1440),
     { viewport: [390, 844] },
     ...sectionSteps(390),
@@ -1223,7 +1223,7 @@ try {
     const phoneWizard = (m5b.get("wizard-390") ?? null) as WizardState | null;
     check("7: at 390 the wizard fits the screen", phoneWizard?.shown === true && phoneWizard.fits === true, phoneWizard);
   }
-  // Re-baselined for calm-ui §1.8: each template is now a row whose name and lines sit outside its
+  // Re-baselined for calm-ui §1.8: each template is a row whose name and lines sit outside its
   // buttons (the counter took a 7-line card as one control), plus two section titles and the one
   // promise. The owner asked for the "when · apps" line back (one per row); the counter takes it and
   // its two parts as three.
@@ -1294,7 +1294,7 @@ try {
     safetySection?.safetyWarning,
   );
 
-  // ---- 10. a long routine's cost line on a phone (wave 4 C) ----------------------------------------
+  // ---- 10. a long routine's cost line on a phone ----------------------------------------------------
   // Last, so nothing above sees the routine. Inbox Triage gets a daily routine with a long name, six
   // hours out (it never runs here); its earlier runs go into the launcher's ledger with big token
   // counts, as a real Claude Bot's would be kept (the fake agent reports none).

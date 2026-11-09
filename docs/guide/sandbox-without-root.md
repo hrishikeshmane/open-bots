@@ -160,7 +160,7 @@ tool's version and where it came from. After `install` it also says which prebui
 checks the hashes on every probe: a swapped binary takes the tools dir off the Bots' `PATH`, and the
 sandbox reads as missing.
 
-`openbots tools status`, `install`, `record` and the **Bash sandbox** check (Set up, Diagnostics) also try both
+`openbots tools status`, `install`, `record` and the **Sandbox** check (Set up, Diagnostics) also try both
 tools:
 
 - a command inside bwrap must answer from its own PID and mount namespaces (a hidden path stays

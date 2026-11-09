@@ -1226,13 +1226,14 @@ export function rememberDestinations(ids: ReadonlyArray<string> | null | undefin
   return [...kept, ...new Set(added)].slice(-max);
 }
 
-// ---------------------------------------------------------------- rooms (not built yet)
+// ---------------------------------------------------------------- rooms
 
 /**
- * TODO(rooms, M3): a send a ROOM's turn asked for, to anywhere that isn't the room itself, needs
- * an owner tap however known the destination is (research 16f §3.3: refuse room-originated posts
- * to non-room destinations without an owner tap). Rooms aren't built: nothing calls this yet.
- * When they land, the room's own destinations come from RoomState, the origin from the run.
+ * A send a ROOM's turn asked for, to anywhere that isn't the room itself, needs an owner tap
+ * however known the destination is (research 16f §3.3: refuse room-originated posts to non-room
+ * destinations without an owner tap). Nothing calls this yet: a room seat has no apps (no
+ * .mcp.json, launcher roomSeats.mjs), so a room's turn can't send anywhere. A seat that gets
+ * apps needs it, with the room's own destinations from RoomState and the origin from the run.
  */
 export function roomSendNeedsOwnerTap(input: {
   /** Where the run that asked came from: the Bot's home chat, a routine, or a room (its slug). */

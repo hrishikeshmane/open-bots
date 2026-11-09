@@ -9,10 +9,10 @@
 //   node scripts/qa/connect-from-chat-e2e.ts [--t3-port 4861 --control-port 4862 --web-port 5261] [--shots DIR] [--keep]
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
-//   ui        apps from nothing in one tap (2026-10-20): the chat's card offers Set up apps; Connect
+//   ui        apps from nothing in one tap: the chat's card offers Set up apps; Connect
 //             apps is the grid before anything is set up (no Turn on step, no command, no
 //             "Executor"); Notion's Connect sets apps up in the background (the launcher, here the
-//             dev-only fake Executor) with one "Setting up apps… N%" line, adds Notion and connects
+//             dev-only fake Executor) with one "Getting apps ready… N%" line, adds Notion and connects
 //             it; the catalog lists Executor's apps and adds GitHub (no Bot gets it); Connect signs
 //             it in; a custom app's bad URL is refused as typed, a good one
 //             is added; no grant changed; the Bot's Apps page gives Scout the custom app (read);
@@ -80,7 +80,8 @@ async function until<A>(label: string, read: () => Promise<A> | A, ok: (value: A
   return last;
 }
 
-// OPEN_BOTS_DEV_EXECUTOR=fake: this dev launcher's Turn on apps sets up the fake Executor (QA only).
+// OPEN_BOTS_DEV_EXECUTOR=fake: this dev launcher's apps setup (POST /v1/executor/turn-on) sets up
+// the fake Executor (QA only). A dev launcher never sets apps up by itself (executorCli.mjs appsStartPlan).
 // OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: the fake's setup walks its progress over 9 s, so the line is seen.
 const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: "9000", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
@@ -198,7 +199,7 @@ try {
   };
   const cardText = (selector = "[data-testid=app-request-card]") => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent).join(" | ")`) as Promise<string>;
 
-  // ---- ui: apps from nothing, all in the web app (M10) ------------------------------------------
+  // ---- ui: apps from nothing, all in the web app ------------------------------------------------
   // Apps not set up: a Bot asking for an app gets Set up apps right on its card.
   await page.goto(`${web}/bots/${scout.slug}`);
   await page.waitFor("[data-testid=chat-view]", { timeout: 30_000 });
@@ -235,8 +236,8 @@ try {
     if (line) progressSeen.add(line);
     return line;
   };
-  await until("a percentage on the setup line", readProgress, (line) => /Setting up apps… \d+%/.test(line), 9_000);
-  check("ui: Connect sets apps up in the background with one quiet line and its progress", [...progressSeen].some((line) => /^Setting up apps… \d+%$/.test(line)), [...progressSeen]);
+  await until("a percentage on the setup line", readProgress, (line) => /Getting apps ready… \d+%/.test(line), 9_000);
+  check("ui: Connect sets apps up in the background with one quiet line and its progress", [...progressSeen].some((line) => /^Getting apps ready… \d+%$/.test(line)), [...progressSeen]);
   await shoot("apps-setting-up", "[data-testid=apps-setting-up]");
   await page.waitFor(() => document.querySelector("[data-card='preset:notion']")?.getAttribute("data-state") === "no_sign_in" || document.querySelector("[data-card='preset:notion']")?.getAttribute("data-state") === "connected", { timeout: 60_000 });
   const executorOn = await control.executor();

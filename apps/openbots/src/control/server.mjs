@@ -6,6 +6,7 @@
 //   GET    /v1/health/challenge?nonce=N                { proof, api }: HMAC of N under the token, bound to this
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
+//   GET    /v1/stream?topic=<GET path>&topic=…         SSE: the watched GETs' answers, then each change (launcherEvents.mjs)
 //   GET    /v1/bots-provider                           BotsProviderInfo
 //   POST   /v1/t3-guard                                one T3 tool call of a Claude Bot session, from the T3 guard's
 //                                                     hook with its own token (t3Guard/api.mjs): { decision, reason, mac }
@@ -16,8 +17,10 @@
 //   GET    /v1/codex-bots                              CodexBotsInfo (docs/hld/codex-bots.md)
 //   POST   /v1/codex-bots/ensure                       create CODEX_HOME, (re)write its config.toml (before the instance is registered);
 //                                                     then the AGENTS.md refresh, as above; {retrySandbox:true} reruns the sandbox trial
+//   GET    /v1/codex-bots/folder/:bot                  { botId, names }: what in the Bot folder Codex would load by itself
 //   POST   /v1/bots/edit-check {folder,files}         may a Claude session's edit grant allow this file edit: { allowed, reason, paths }
-//   GET|POST|DELETE /v1/bots/:bot/rules…, /v1/rules/claims   saved approval rules ("Always allow"): rulesApi.mjs
+//   GET|POST|DELETE /v1/bots/:bot/rules…, /v1/rules/claims, GET|PUT /v1/permissions   saved approval rules ("Always allow")
+//                                                     and permission levels: rulesApi.mjs
 //   GET|POST|PUT /v1/handoffs…                    handoffs between Bots (the ledger, the owner's taps, settings): handoffsApi.mjs
 //   POST   /v1/codex-bots/call-result {callId|callIds,folder}  what a Codex Bot's call(s) did, from the rollout: a patch's files,
 //                                                     a command's exit code and output's end (codexRollout.mjs codexCallResult)
@@ -36,7 +39,8 @@
 //   GET    /v1/executor/connections/:id                { state: pending|completed|expired|cancelled } (completed refreshes Bots)
 //   POST   /v1/executor/connections/:id/cancel
 //   POST   /v1/executor/disconnect {app,requirement,account}  unlink (and delete when unused); refreshes Bots
-//   POST   /v1/executor/turn-on {}                     Turn on apps: set up (managed), install the pinned release and start Executor, in the background (`turnOn.progress`)
+//   POST   /v1/executor/turn-on {}                     get apps ready: set up (managed), install the pinned release and start Executor, in the background
+//                                                     (`turnOn.progress`); the launcher's start runs the same step unless apps are off
 //   POST   /v1/executor/remote {host}                  apps on another computer (user@host): coming soon (`{ state: "coming_soon" }`)
 //   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
 //   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
@@ -61,6 +65,8 @@
 //   DELETE /v1/bots/:botId/chats/:threadId              delete a side chat and what it left outside the folder (chatsApi.mjs)
 //   POST   /v1/bots/:botId/chats/:threadId/claude-session  before a send to a Claude chat with a failed run: an empty transcript for a
 //                                                     native session T3 resumes but Claude never saved, so T3 starts a fresh one (chatsApi.mjs, CP-05)
+//   POST   /v1/bots/:botId/chats/capture               right before a Bot's delete: every thread of its project, kept for the
+//                                                     folder delete's sweeps (chatsApi.mjs)
 //   POST   /v1/drafts {text}                           "Describe a Bot": one model turn on the server's text generation
 //                                                     in a throwaway chat → { reply, model } (draftsApi.mjs)
 //   GET    /v1/bots/:botId/spec, GET /v1/bots/:botId/memory   bot.json and the memory files' list (a phone reads them here)
@@ -76,7 +82,8 @@
 //                                                     sites, pending asks without tokens, the last steps) / On-Off (admin)
 //   GET    /v1/bots/:botId/computer/frame?after=N     a ≤25 s long-poll: 200 image/jpeg (x-frame-seq/-width/-height,
 //                                                     x-controller), 204 nothing newer; POST …/computer/input (Take over);
-//                                                     GET …/computer/shots/:name (a chat screenshot); DELETE …/computer/profile
+//                                                     GET …/computer/shots/:name (a chat screenshot); POST …/computer/downloads/:id/save,
+//                                                     DELETE …/computer/downloads/:id (the downloads quarantine); DELETE …/computer/profile
 //                                                     (Sign out of every site): computerApi.mjs
 //   GET|PUT /v1/notifications                          push via ntfy: config (never the token), worker state;
 //                                                      PUT patches (SSRF-checked server), the notifier reloads
@@ -87,9 +94,14 @@
 //   POST   /v1/notifications/webpush/subscriptions/:id/test  one test push to that device (5 a minute)
 //   PUT    /v1/presence {clientId,view,visible,focused,idleMs}  a tab's view (bearer, an allowed Origin, 45 s TTL):
 //                                                     no push about a Bot while it is watched, no reminder once seen
-//   GET|PUT /v1/limits, GET|PUT /v1/bots/:botId/limits the cap on automatic work (../limits/api.mjs)
-//   GET|PUT /v1/routines/clock, PUT|DELETE /v1/routines/clock/:taskId  routines' zones and once
-//                                                     reminders (../limits/clock.mjs)
+//   GET|PUT /v1/limits, GET|PUT|DELETE /v1/bots/:botId/limits  the cap on automatic work (../limits/api.mjs)
+//   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
+//                                                     routines' zones and once reminders (../limits/clock.mjs)
+//   GET|PUT /v1/owner                                  the owner's name (ownerApi.mjs)
+//   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room    rooms (roomsApi.mjs)
+//   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
+//   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)
+//   GET|PUT|POST|DELETE /v1/channels…                  Slack and Telegram (../channels/api.mjs)
 //   POST   /v1/pairing/tickets {}                      a one-time ticket for a pairing link { ticket, expiresAt } (master token,
 //                                                     local only; 60 s, memory only: tickets.mjs)
 //   POST   /v1/pairing/redeem {ticket}                 no bearer: the ticket, once, within its minute; a local request, an allowed
@@ -104,13 +116,13 @@
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
-// challenge, a phone's claim and a pairing ticket's redeem needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
+// challenge, a phone's claim, a pairing ticket's redeem and a Page's view link needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
 // launcher registered (`start`, `pair --web-port`). Remote access (docs/hld/phone-loop.md §7.5):
 // while remote.json is on, the remote launcher Host and exactly one remote web Origin (from
 // remote.json, never a request) are honoured too; a remote request (../remote/requests.mjs)
 // needs the owner's tailnet login (absent fails closed), never takes the master token (403
 // `local_only`) and only a device token bound to its Origin (devices.mjs), whose scopes every
-// route checks (scopes.mjs; fail closed for a route with none). One origin (v0.4 M4, the router):
+// route checks (scopes.mjs; fail closed for a route with none). One origin (the router):
 // the app's calls here are same-origin, and a browser sends no Origin on a same-origin GET; there,
 // and only there, the browser's own `Sec-Fetch-Site: same-origin` on the remote name stands for
 // that origin (`sameOriginRead`). Writes go only inside the
@@ -125,6 +137,7 @@ import { canonicalPath } from "../paths.mjs";
 import * as Bots from "./bots.mjs";
 import { storedThreadIds } from "./transcripts.mjs";
 import { codexBotsInfo, codexBotsVerify, ensureCodexBotsConfig, scanCodexFolders } from "./codexBotsConfig.mjs";
+import { createProviderPickup, PICKUP_EVERY_MS } from "./providerPickup.mjs";
 import { codexApprovalCheck, codexCallResult, codexCallResults } from "./codexRollout.mjs";
 import { editGrantCheck } from "./editGrant.mjs";
 
@@ -145,7 +158,7 @@ import { iconReply } from "./executorIcons.mjs";
 import * as SignIn from "./executorSignIn.mjs";
 import { createExecutorLive, EventStream, liveStream } from "./executorLive.mjs";
 import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
-import { turnOnExecutor } from "../executorCli.mjs";
+import { appsStartPlan, turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, fdWritesAvailable, GuardError } from "./fsguard.mjs";
 import * as Files from "./files.mjs";
@@ -351,8 +364,10 @@ export async function startControlServer({
   /** Channels (../channels/service.mjs, the supervisor's: the gateway child and the host); null: the reads answer, the rest 503. */
   channels = null,
   t3StartupMs = 120_000,
-  /** Turn on apps (executorCli.mjs `turnOnExecutor`: set up and start Executor); tests pass a stand-in. */
+  /** Gets apps ready (executorCli.mjs `turnOnExecutor`: set up and start Executor); tests pass a stand-in. */
   executorTurnOn = turnOnExecutor,
+  /** Get apps ready as this API starts (executorCli.mjs `appsStartPlan`): the supervisor's; off for tests and other servers. */
+  appsOnStart = false,
   resweepMs = RESWEEP_MS,
   scheduleSweep = (run, ms) => void setTimeout(run, ms).unref(),
   /**
@@ -396,6 +411,12 @@ export async function startControlServer({
   claimsPerMinute = CLAIMS_PER_MINUTE,
   /** Pairing links' one-time tickets (tickets.mjs); one with the real clock when not given (tests pass a fake clock). */
   tickets = createTickets(),
+  /**
+   * T3's RPC for Claude Code and Codex picked up while the launcher runs (providerPickup.mjs
+   * createProviderSync, the supervisor's); null: no pickup (tests, a sidecar).
+   */
+  providerSync = null,
+  pickupEveryMs = PICKUP_EVERY_MS,
 }) {
   assertManagedRoots(paths);
   // This API's own port (known once listening): a sidecar or test server is in no endpoints.json.
@@ -600,6 +621,12 @@ export async function startControlServer({
         }, codexEnsureEveryMs)
       : null;
   codexTimer?.unref();
+  // Claude Code and Codex installed, updated or moved while this runs: the Bots instances follow (providerPickup.mjs).
+  const pickup =
+    providerSync === null
+      ? null
+      : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfig(paths), sync: providerSync, everyMs: pickupEveryMs, log });
+  pickup?.start();
   // Set once listening (port 0 picks a free port in tests).
   let allowedHosts = new Set();
   /** The Executor config, read per request (`openbots executor setup` may change it while we run). */
@@ -610,7 +637,7 @@ export async function startControlServer({
   const allowedOrigin = (origin) => extraOrigins.includes(origin) || readAllowedOrigins(paths.controlDir).includes(origin);
   const executorLive = createExecutorLive({ paths, dev: paths.dev === true, onError, invalidate: () => Executor.invalidateCatalog() });
   /**
-   * Turn on apps (POST /v1/executor/turn-on): one at a time, in the background (a first start
+   * Getting apps ready (as the launcher starts, and POST /v1/executor/turn-on): one at a time, in the background (a first start
    * downloads Executor); GET /v1/executor reports it as `turnOn` so the page can wait for it.
    */
   let turnOn = { state: "idle", error: null, at: null, progress: null, reason: null };
@@ -649,9 +676,17 @@ export async function startControlServer({
           const reason = error?.reason ?? "start";
           turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString(), progress: null, reason };
         },
-      );
+      )
+      .then(() => log(`apps: ${turnOn.state === "on" ? "on" : `${turnOn.reason === "install" ? "not installed" : "not started"} (${turnOn.error}); the next start, Connect apps or \`openbots executor start\` tries again`}`));
     return turnOn;
   };
+  // Apps are on by default: a launcher that starts gets them ready in the background, unless the
+  // owner turned them off (the web app shows "Getting apps ready…" from `turnOn` meanwhile).
+  if (appsOnStart) {
+    const plan = appsStartPlan(paths, { dev: paths.dev === true, ...devHostProblem() });
+    log(plan.ensure ? "apps: getting them ready" : `apps: not started: ${plan.why}`);
+    if (plan.ensure) startTurnOn();
+  }
   /** codex-bots approval lookups since start: how many found the model's call, the last that did not. */
   const codexChecks = { read: 0, unread: 0, lastReadAt: null, lastUnread: null };
   const query = (request) => new URL(String(request.url ?? "/"), "http://control.invalid").searchParams;
@@ -665,7 +700,7 @@ export async function startControlServer({
       if (topics === null) throw new GuardError(400, `topic: 1 to ${MAX_TOPICS} GET paths under /v1/`);
       return eventsStream(launcherStream, topics, context, { alive: context.alive });
     }],
-    // The T3 guard (t3Guard/api.mjs): a Claude Bot session's PreToolUse hook asks about one T3 tool call.
+    // The T3 guard (t3Guard/api.mjs): a Claude Bot session's PreToolUse hook asks about one T3 tool call. t3-copy-ok: a route path, never shown
     ["POST", ["v1", "t3-guard"], async (request) => signVerdict(guardToken, request.headers[NONCE_HEADER], await t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES)))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
@@ -740,9 +775,9 @@ export async function startControlServer({
       return codexCallResult(paths, { callId: body?.callId, folder: body?.folder }, { botFolders });
     }],
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
-    // A dev launcher whose Turn on starts the fake Executor (QA) has no glibc to need.
+    // A dev launcher whose apps step starts the fake Executor (QA) has no glibc to need.
     ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...devHostProblem() })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
-    // Turn on apps from the web app: `openbots executor setup` + `start` as one step (computer only).
+    // Apps made ready on request (the web app's Set up apps or retry, `openbots setup`): `openbots executor setup` + `start` as one step (computer only).
     ["POST", ["v1", "executor", "turn-on"], async (request) => {
       await readJson(request, 1024);
       return startTurnOn();
@@ -815,7 +850,7 @@ export async function startControlServer({
       return Grants.readAudit(paths, params.bot, { limit: Number.isInteger(limit) ? limit : 50 });
     }],
     ["GET", ["v1", "connectors", ":bot", "allowlist"], (_request, params) => found(Connectors.getAllowlist(paths.connectorsDir, params.bot))],
-    // The allowlist, manifest and bundle are the launcher's own output now (PUT …/grants): a
+    // The allowlist, manifest and bundle are the launcher's own output (PUT …/grants): a
     // client never supplies the files a Bot's adapter is installed from.
     ["PUT", ["v1", "connectors", ":bot", "allowlist"], async (request, params) => {
       Connectors.assertBotId(params.bot);
@@ -1319,6 +1354,7 @@ export async function startControlServer({
     offExecutorChange();
     launcherStream.close();
     if (codexTimer !== null) clearInterval(codexTimer);
+    pickup?.stop();
     clearInterval(pruneTimer);
   });
   await new Promise((resolve, reject) => {
@@ -1341,7 +1377,7 @@ export async function startControlServer({
       }
     })();
   }
-  /** Every route's scope-table key (test/scopes.test.mjs checks each has a scope). */
+  /** Every route's scope-table key (test/devices.test.mjs checks each has a scope). */
   server.routeKeys = () => routes.map(([method, pattern]) => routeKey(method, pattern));
   /**
    * The supervisor saw remote access go off: open claim codes are void; when it turned itself off

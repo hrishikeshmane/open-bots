@@ -30,6 +30,18 @@ T3 limits/validators for contract tests (e.g. routine schedules)
 
 A Node client for scripts (`withT3Script`): launch/send, follow/`recordThread`, approvals (`accept`/`acceptForSession`/`decline`/`cancel`), answers, secrets, `detachSessions`, `restartIdleSession` (bot-web's, below), `threadRecordUsage` (T3's full thread record, as `usage.backfillAtom` reads it), `liveWindow` (what a client's bounded snapshot holds), `listThreads`, `deleteThread` (QA cleanup), provider instances (`upsertLocalAcpInstance`), QA routines (`upsertRoutine`, `runRoutineNow`); and `watchShell(options, { onItem, onOpen, signal })` for long-lived watchers (the launcher's push notifier): the live shell as `ShellItemView`s with promise lookups (`pendingPreview`, `runRoutineId`, `routines`), `orchestration:read` only
 
+### `@open-bots/t3-adapter/policy`
+
+The chat's approval policy in one place (pure, our plain types only): which card a connector call gets and when "Allow this session" is allowed. The adapter's command gate and bot-kit's cards both call it
+
+### `@open-bots/t3-adapter/editGrant`
+
+"Allow edits this session" for a Claude Bot: the per-session grant that answers that session's later file-change cards with Allow once (FOUNDATION.md §11k)
+
+### `@open-bots/t3-adapter/voice`
+
+Dictation: T3's voice-input controller unchanged, and `makeVoice`, the server's speech-to-text as plain types
+
 ### `@open-bots/t3-adapter/fixtures`
 
 `replayThreadStream(stream, upTo?)` and `replayMismatch(stream, finalJson)` over a `recordThread` recording; same `ThreadView` as `t3.thread.viewAtom`
@@ -37,6 +49,10 @@ A Node client for scripts (`withT3Script`): launch/send, follow/`recordThread`, 
 ### `@open-bots/t3-adapter/shared/<x>`
 
 Re-exports of `@t3tools/shared/<x>` for bot-ui's T3 copies
+
+### `@open-bots/t3-adapter/client-runtime/<x>`
+
+Re-exports of pure `@t3tools/client-runtime/<x>` modules for bot-ui's T3 copies (`sync-ui` rewrites their imports to these)
 
 One file per area, each a `make<Area>(rt)` factory composed by `makeT3Client` (`src/client.ts`):
 `runtime.ts` (layers, platform, persistence over a tiny `T3Host`), `servers.ts` (list, pair,
@@ -50,11 +66,11 @@ const result = await runCommand(t3.routines.upsert, { environmentId, title, prom
 if (!result.ok) toast(result.error);
 ```
 
-**Adding a slice** (F2/F3 and the chat builder do this):
+**Adding a slice**:
 1. Add our plain types to `src/types.ts` (never re-export a T3 type; brands come from `ids.ts`).
 2. In the area file, map client-runtime atoms with `Atom.make((get) => toView(get(…)))` (use
    `Atom.family` per environment, and a constant atom for `null`), and wrap commands with
-   `wrapCommand(atomCommand, toT3Input, fromT3Result)` so callers get `CommandResult`. Shared
+   `wrapCommand(atomCommand, toInput, fromResult)` so callers get `CommandResult`. Shared
    client-runtime families live in `rt.core` (create new ones there, once).
 3. Expose it from `makeT3Client`, export new names from `src/index.ts`, and add a test of the
    mapping next to it (`src/*.test.ts`, fixtures cast `as never`).

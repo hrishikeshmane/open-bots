@@ -7,7 +7,7 @@ import { ProviderInstanceId, ScheduledTaskId, scheduledTaskThreadMode } from "@t
 
 import type { RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
 
-/** Bot routines always ask before acting (Supervised). */
+/** Bot routines run Supervised, as Bot threads do (bots.ts BOT_RUNTIME_MODE). */
 export const ROUTINE_RUNTIME_MODE = "approval-required" as const;
 
 export function toRoutineSchedule(schedule: ScheduledTaskSchedule): RoutineSchedule {

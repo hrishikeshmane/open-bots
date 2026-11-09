@@ -1189,7 +1189,7 @@ export function createBotFeedDeriver() {
       const gateRefusal = gate === null ? null : gate.verdicts.has(approval.requestId) ? (gate.verdicts.get(approval.requestId) ?? null) : CODEX_GATE_CHECKING;
       // codex-bots' shell is read-only (FI-11): a command that writes would fail; say so, block nothing.
       const readOnlyShell = gate !== null && !viaQuestion && approval.requestKind === "command" && shown?.isCommand === true && shellCommandWrites(shown.text) ? CODEX_READ_ONLY_SHELL_NOTE : null;
-      // The Bot's own browser asking to go ahead (CONTRACT M3): its summary, never the provider's
+      // The Bot's own browser asking to go ahead (docs/hld/computer-use.md `preview_confirm`): its summary, never the provider's
       // prompt or the call's input (Claude's carries the token), on the card or in View full request.
       if (!viaQuestion && isComputerConfirmApproval(approval, tool?.kind === "tool" ? { toolName, sourceKey } : null)) {
         const summary = computerConfirmOfLink(link) ?? options.computerPendingSummary ?? null;
@@ -2350,7 +2350,7 @@ export function foldsWithTurn(row: Pick<BotFeedRow, "kind"> & { readonly icon?: 
   return false;
 }
 
-/** The computer's confirm card (CONTRACT M3): the same words on Claude and Codex. */
+/** The computer's confirm card (docs/hld/computer-use.md `preview_confirm`): the same words on Claude and Codex. */
 export const COMPUTER_CONFIRM_TITLE = "Allow this in the browser?";
 /** When neither the call nor the host says what it would do (never the provider's prompt). */
 export const COMPUTER_CONFIRM_NO_SUMMARY = "Your Bot wants to go ahead in its browser.";

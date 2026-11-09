@@ -64,7 +64,7 @@ export function ruleCandidates(
   options: { readonly saidNo?: (requestId: string) => boolean } = {},
 ): ReadonlyArray<RuleCandidate> {
   if (chat === null) return [];
-  // A card its owner said no to (`ownerSaidNo`) never offers "Allow next time", whoever closed it first.
+  // A card its owner said no to (`saidNo`, from `ownerNoOf`) never offers "Allow next time", whoever closed it first.
   const saidNo = options.saidNo ?? (() => false);
   const open = chat.pending.approvals
     .filter((approval) => RULE_KINDS.has(approval.requestKind) && (approval.live || !saidNo(approval.requestId)))

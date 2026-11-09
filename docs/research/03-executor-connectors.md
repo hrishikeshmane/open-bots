@@ -2,6 +2,8 @@
 
 Research date: 2026-10-14. Researched from executor.sh, its docs (`/docs/llms-full.txt`), the public catalog feed, and read-only clones of `UsefulSoftwareCo/executor` (`main` = v1 and tag `executor@2.0.0-beta.18` = v2). Nothing from those clones was installed, built or run.
 
+> **2026-11-09:** OpenBots runs Executor as a sidecar the launcher manages, pinned at 2.0.0-beta.37. Bots reach it through our own `connectors-mcp` server. T3 stays unmodified, so the "T3 Code fork" in the diagram and option (d)'s connectors toolkit inside T3's MCP server were not built; see `docs/build/CONNECTORS.md` §1.
+
 Evidence labels used below:
 - **[C]**: confirmed. I read it in the docs, the source, or GitHub/npm metadata.
 - **[I]**: inferred from the docs or source. Not tested.

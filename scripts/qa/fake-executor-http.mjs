@@ -85,7 +85,7 @@ const TOOLS = {
     { name: "users.messages.trash", description: "Move a message to the trash.", readOnly: false },
   ],
 };
-// Event triggers (wave 4 track A, apps/openbots/src/events/): GitHub, Linear and Sentry read tools that
+// Event triggers (apps/openbots/src/events/): GitHub, Linear and Sentry read tools that
 // answer from a feed the test appends to (`fake.appendEvent(app, record)`, or POST /fake-admin/events/<app>
 // with the key), plus one write tool each that the events worker must never call.
 TOOLS.github = [

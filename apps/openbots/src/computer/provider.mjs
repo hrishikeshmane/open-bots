@@ -1,7 +1,7 @@
 // The ComputerProvider seam (docs/hld/computer-use.md "The box"): what gives a Bot a browser.
-// Phase 1 has one, `local`: the headless shell in a bwrap box on this computer (box.mjs). Phase 2
-// adds `cdp-url` (a self-hosted browser on loopback), phase 3 containers, microVMs and hosted
-// providers; host.mjs only ever calls `open` and `close`.
+// There is one, `local`: the headless shell in a bwrap box on this computer (box.mjs). `cdp-url`
+// (a self-hosted browser on loopback), containers, microVMs and hosted providers are listed under
+// computer-use.md "Later"; host.mjs only ever calls `open` and `close`.
 import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
 

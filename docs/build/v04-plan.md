@@ -3,6 +3,13 @@
 *Fable, 2026-10-17. Inputs: AGENTS.md, PLAN.md, research 18–21, simplify-v04.md, install-v04.md.
 Plan of record for v0.4, pending the owner decisions in §4.*
 
+> **2026-11-09:** v0.4.0 shipped on 2026-10-18 (`9ee2c14`); this file is the plan as written. M8
+> (macOS) moved to v05-plan.md I5 and is now in v07-plan.md §1. v07-plan.md is the current plan and
+> wins over the approval-first posture in §1 and §5. OpenBots never installs Claude Code or Codex,
+> and Claude Bots use the owner's own Claude Code login, so M2's install commands,
+> `claude auth login` and in-setup Bot sign-in are gone (docs/dev/provider-instances.md). Voice
+> and a Bot's own computer, cut in §2, shipped in the 0.6.0 alphas.
+
 **Owner direction (2026-10-17):** OpenBots is a general open-source tool for anyone, like T3 Code. No company-specific remote-access providers; the plan below carries none.
 
 **Verdict: the direction is right, and the six studies agree more than they disagree. v0.4 should

@@ -3,7 +3,7 @@
 // copied into an agent's skills folder (`~/.claude/skills`, `~/.agents/skills`), after T3 Tots'
 // installer:
 //   - every file is checked against src/skills/openbots/manifest.json (sha256 per file, written by
-//     `npm run pack` and checked by `npm run check`) first: no manifest, a bad one or a file that
+//     `npm run pack`) first: no manifest, a bad one or a file that
 //     differs installs nothing (BAD_MANIFEST, HASH_MISMATCH);
 //   - a file the person edited since OpenBots installed it is kept (`<to>/.openbots-skills.json`
 //     records what was installed), unless --force, which backs it up first to a dated folder in
@@ -41,7 +41,7 @@ export function packFiles(dir = SKILLS_DIR) {
     .toSorted();
 }
 
-/** The manifest the pack's files make now (`npm run pack` writes it; `npm run check` compares). */
+/** The manifest the pack's files make now (`npm run pack` writes it). */
 export function buildSkillsManifest(dir = SKILLS_DIR, { version }) {
   const narrowed = fs.existsSync(path.join(dir, TARGETS_FILE)) ? JSON.parse(fs.readFileSync(path.join(dir, TARGETS_FILE), "utf8")) : {};
   return { version, files: packFiles(dir).map((file) => ({ path: file, sha256: sha256(fs.readFileSync(path.join(dir, file))), targets: narrowed[file] ?? [...PACK_TARGETS] })) };

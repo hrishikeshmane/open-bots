@@ -186,7 +186,7 @@ export function createLimitsService({
 
   /**
    * The Bot's archived threads (the server lists them apart from the shell, as side chats read
-   * them). A failed list counts what the active ones show, as before archived runs counted, and is
+   * them). A failed list counts only what the active ones show, and is
    * logged once until it answers again: the cap keeps working on the rest.
    */
   let archivedError = null;

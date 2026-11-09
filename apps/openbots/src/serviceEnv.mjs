@@ -1,5 +1,5 @@
 // What the always-on service runs with (docs/design/install-v04.md §3.5, §4.7): a service doesn't
-// inherit the shell `openbots start` used to read, so setup saves <root>/config/service.env (0600,
+// inherit the shell an `openbots start` typed in a terminal reads, so setup saves <root>/config/service.env (0600,
 // in the Bot-denied config dir): a built PATH (node's, claude's, codex's and tailscale's dirs, the
 // command's dir, the system dirs) and the provider variables setup was told to keep. The launcher
 // applies it itself in `openbots run` and in the cron lines' `start --from-service`, the same way
@@ -24,6 +24,8 @@ export const PROVIDER_VARIABLES = Object.freeze([
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
   "ANTHROPIC_VERTEX_PROJECT_ID",
   "CLOUD_ML_REGION",
+  // Where the owner's own Claude Code keeps its login, when not the default: the Bots sign in with it (sandbox.mjs ownerLoginStore).
+  "CLAUDE_CONFIG_DIR",
 ]);
 export const SECRET_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY"]);
 

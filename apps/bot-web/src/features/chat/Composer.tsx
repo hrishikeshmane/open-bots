@@ -394,7 +394,7 @@ export const Composer = memo(forwardRef<
     readonly model?: { readonly label: string; readonly provider: string | null; readonly choices: ReadonlyArray<ModelChoice>; readonly current: string } | undefined;
     readonly onModel?: ((choice: ModelChoice) => void) | undefined;
     readonly runtimeMode: string;
-    /** Bots always ask first: no approval-mode menu (the chat header says it). */
+    /** A Bot's permission level (Settings › Permissions) decides what asks: no approval-mode menu (the chat header says it). */
     readonly runtimeLocked: boolean;
     readonly onRuntimeMode?: ((mode: string) => void) | undefined;
     /** Replaces the placeholder and the dispatch hint (e.g. while editing a draft). */
@@ -1396,8 +1396,9 @@ export const Composer = memo(forwardRef<
               <PlusIcon />
             </IconButton>
           ) : null}
-          {/* A Bot always asks first: its chat header says so, and a menu that can't change it is gone
-              (simplify-v04 change 2). A raw chat's mode is a real choice, so it keeps the menu. */}
+          {/* A Bot's permission level (Settings › Permissions) decides what asks: its chat header says
+              it, and a menu here couldn't change it (simplify-v04 change 2). A raw chat's mode is a
+              real choice, so it keeps the menu. */}
           {props.runtimeLocked ? null : (
             <Menu>
               <MenuTrigger

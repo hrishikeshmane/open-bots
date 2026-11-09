@@ -16,7 +16,7 @@
 //   lifecycle the packed launcher installed like `npm i` would: --version, start, status,
 //             `pair --json` (what `openbots connect` reads, checked by its own parser), stop, and
 //             `tools install` taking the package's own prebuilt sandbox tools (Linux x64)
-//   setup     `openbots setup --yes` twice (no service, no sign-in): the second run changes nothing
+//   setup     `openbots setup --yes` twice (no service, no apps, no first Bot): the second run changes nothing
 //   run       `openbots run` in the foreground: up, SIGTERM stops it and exits 0; a killed
 //             supervisor makes it exit non-zero (what a service manager restarts)
 //   cron      the cron fallback for real: a crontab entry tagged with a throwaway name, the
@@ -229,7 +229,7 @@ if (only.has("server") && openbots) {
     fs.writeFileSync(damagedArchive, fs.readFileSync(serverArchive).subarray(0, 1_000_000));
     const early = openbots(["start"], { env: NO_NETWORK });
     check("start before setup refuses and names setup (it never downloads)", early.status !== 0 && /isn't installed for this OpenBots yet: run `openbots setup`/.test(early.stderr) && runtimes().length === 0 && cachedServer().length === 0, `${early.stderr}`.trim().split("\n").at(-1));
-    const flags = ["setup", "--yes", "--no-service", "--no-sign-in", "--url", "none", "--no-apps", "--no-first-bot"];
+    const flags = ["setup", "--yes", "--no-service", "--url", "none", "--no-apps", "--no-first-bot"];
     const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
     check("setup with a truncated archive installs no server", damaged.status !== 0 && /Chat server\s+not installed: .*a truncated download/.test(damaged.stdout) && runtimes().length === 0 && cachedServer().length === 0, damaged.stdout.split("\n").find((line) => /Chat server/.test(line))?.trim() ?? `${damaged.stdout}${damaged.stderr}`.slice(-300));
     const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
@@ -314,7 +314,7 @@ if (only.has("lifecycle") && openbots && process.platform === "linux" && process
 }
 
 if (only.has("setup") && openbots) {
-  const flags = ["setup", "--yes", "--no-service", "--no-sign-in", "--url", "none", "--no-apps", "--no-first-bot"];
+  const flags = ["setup", "--yes", "--no-service", "--url", "none", "--no-apps", "--no-first-bot"];
   const first = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-1.log"), `${first.stdout}\n${first.stderr}`);
   check("setup --yes (first run)", first.status === 0, first.status === 0 ? "" : `${first.stdout}${first.stderr}`.slice(-800));

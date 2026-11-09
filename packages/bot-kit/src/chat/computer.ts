@@ -43,7 +43,7 @@ function target(input: Readonly<Record<string, unknown>>): string | null {
 
 /** OpenBots' own browser tools, as Claude (`mcp__computer__…`) and Codex (`computer.…`) name them. */
 export const COMPUTER_TOOL_NAME = /^(?:mcp__computer__|computer\.)(preview_[a-z_]+)$/;
-/** The owner's go-ahead for a gated act (CONTRACT M3), any spelling. */
+/** The owner's go-ahead for a gated act (`preview_confirm`), any spelling. */
 export const COMPUTER_CONFIRM_TOOL = /^(?:mcp__computer__|computer\.)preview_confirm$/;
 
 /** The bare tool (`preview_click`) of any spelling: T3's own (`preview_click`, `t3_preview_click`) or the `computer` server's; else null. */
@@ -82,7 +82,7 @@ export function isComputerConfirmPrompt(prompt: string | null | undefined): bool
 }
 
 /**
- * Whether an approval asks the owner to let the Bot's browser go ahead (CONTRACT M3): its linked
+ * Whether an approval asks the owner to let the Bot's browser go ahead (`preview_confirm`): its linked
  * call is the `computer` server's confirm, Codex's elicitation is that server's, or the prompt is a
  * confirm's.
  */
@@ -95,13 +95,13 @@ export function isComputerConfirmApproval(
   return isComputerConfirmPrompt(approval.prompt);
 }
 
-/** The chat screenshot's file name for a tool item (CONTRACT M2: the call's native id, `.jpg`), or null. */
+/** The chat screenshot's file name for a tool item (the call's native id, `.jpg`), or null. */
 export function computerShotName(nativeId: string | null | undefined): string | null {
   return typeof nativeId === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(nativeId) ? `${nativeId}.jpg` : null;
 }
 
 /**
- * A tool item's thumbnail (CONTRACT M2): only the `computer` server's `preview_snapshot` asked for
+ * A tool item's thumbnail: only the `computer` server's `preview_snapshot` asked for
  * an image, named by its native id; null otherwise.
  */
 export function computerShotOf(item: { readonly toolName: string | null; readonly nativeId: string | null; readonly input: { readonly kind: string; readonly value?: unknown } }): string | null {

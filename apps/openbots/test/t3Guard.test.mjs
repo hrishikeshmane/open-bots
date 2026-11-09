@@ -555,7 +555,7 @@ describe("T3 guard: install, probe and the control API route", () => {
     const input = JSON.stringify(hookInput(machine, "schedule_task"));
     const run = await runHook(command, input, { env });
     assert.equal(run.code, 2, run.stderr);
-    assert.match(run.stderr, /OpenBots blocked this T3 tool/);
+    assert.match(run.stderr, /OpenBots blocked this tool/);
     const bare = command.replace(/^NODE_OPTIONS= NODE_PATH= /, "");
     assert.notEqual(bare, command);
     assert.equal((await runHook(bare, input, { env })).code, 0, "control: the same command without the prefix lets the --require exit 0 first");

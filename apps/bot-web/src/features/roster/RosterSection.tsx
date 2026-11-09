@@ -12,7 +12,7 @@
  *                   order as the desktop's, a face, the name and one line; long-press opens the
  *                   action sheet
  *
- * Motion (docs/design/motion/PLANS/005): rows glide to a new order with T3's own FLIP (bot-ui
+ * Motion (docs/design/motion/PLANS/005-roster-glide-and-press.md): rows glide to a new order with T3's own FLIP (bot-ui
  * `Sidebar.motion`, never on mount; skipped under reduced motion); while the pointer is in the
  * desktop roster the activity order it saw is held, so a row never moves out from under a click
  * (pins, sections and hides stay live). Dots and badges that appear after the roster first

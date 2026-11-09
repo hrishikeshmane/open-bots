@@ -1,5 +1,7 @@
 # 17 - Naming: a coined name to replace "open-bots"
 
+> **2026-11-09:** The owner chose **OpenBots**, not this note's Botfolk, on 2026-10-14; see `docs/build/PLAN.md` "Name: OpenBots" and AGENTS.md "The name".
+
 - **Date:** 2026-10-14. All checks ran between about 19:05Z and 19:45Z.
 - **Scope:** pick a name for the product now called "open-bots", keeping "open bots" as a descriptive tagline. Research 16 §6.4 found five same-category projects named OpenBot/openbots, plus an "OpenBots" RPA vendor. I screened 52 names (and rejected about 20 more on sight), then vetted 10 finalists, including the three that 16 §6.4 pre-screened: Homeroom, Bothouse and Crewroom.
 - **Inputs:**

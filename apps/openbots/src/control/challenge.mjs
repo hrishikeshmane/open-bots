@@ -1,9 +1,9 @@
 // Proving the launcher API on a port is this install's without sending its token (security review
-// of fresh-install QA FI-03). `pair` used to send `Authorization: Bearer <control token>` to
-// /v1/health on whatever held the control port: with this install stopped, any local process
+// of fresh-install QA FI-03). A CLI that sent `Authorization: Bearer <control token>` to whatever
+// held the control port would hand the token over: with this install stopped, any local process
 // (another user's, on a shared host) could take the port, read the token and answer 200.
 //
-// Now the CLI sends a random nonce to GET /v1/health/challenge (no bearer, no Origin) and the API
+// So the CLI sends a random nonce to GET /v1/health/challenge (no bearer, no Origin) and the API
 // answers with an HMAC-SHA256 of the nonce under the token, bound to the port it is bound to: a
 // listener that relays the nonce to the real API on another port gets a proof for that port, which
 // does not match. The CLI compares in constant time. The token never leaves the CLI.

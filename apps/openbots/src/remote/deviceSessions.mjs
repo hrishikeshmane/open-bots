@@ -15,7 +15,8 @@
 // messages and answer any card (including its own Bots' approvals), launch threads in any folder on
 // the Bots instances, switch a thread's model (`provider.switch`, a dearer one too), start
 // delegated tasks and import agent sessions. None of it widens what a Bot may do: the sandbox,
-// approval-first and the per-Bot caps are the boundary, not the scope. Revoke the phone.
+// each Bot's permission level (control/permissions.mjs) and the per-Bot caps are the boundary, not
+// the scope. Revoke the phone.
 import { spawnSync } from "node:child_process";
 
 import { cleanEnv } from "../env.mjs";

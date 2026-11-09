@@ -59,6 +59,9 @@ consent, so both run at every level. Deleting a routine is `delete`, and listing
 reading a helper's status is `read`. A guarded tool stays on the deny list until the hook is
 written and its check passes. Codex Bots have no hooks, so they never get these tools.
 
+> **2026-11-09:** `request_secret` stays closed, and every secret lives in Executor. The
+> `secret-card` class is in the table, but no call reaches it (`t3-tools-for-bots.md` §6).
+
 ## Why not T3's runtime modes
 
 T3 has `approval-required`, `auto-accept-edits`, `auto` and `full-access`, and we still run Bot

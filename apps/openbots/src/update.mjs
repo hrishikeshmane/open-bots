@@ -1,11 +1,12 @@
-// `openbots update [<version or .tgz>] [--yes]` (docs/design/install-v04.md §3.7), with the UX of
+// `openbots update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]`
+// (docs/design/install-v04.md §3.7), with the UX of
 // T3's `t3 update` (vendor/t3code/apps/server/src/cli/update.ts: say what a restart interrupts,
 // ask before it, `--yes` for scripts, "not a terminal" keeps the running version) copied as a
 // pattern: `t3 update` manages T3's own versions in ~/.t3, and the server pin moves only inside an
 // OpenBots release (the lockstep), so update never calls it.
 //
-// The release (`npm pack openbots@<v>`, checked by npm against the registry's integrity hash, or a
-// local tarball) is checked (SHA256SUMS), its pinned server is downloaded and checked against the
+// The release (a tarball, an unpacked folder or an https URL, checked against `--sha256`; a version
+// from npm is refused until the package is published, REGISTRY_REFUSAL) is checked (SHA256SUMS), its pinned server is downloaded and checked against the
 // sha256 in its t3-pin.json and installed as a runtime (runtime.mjs installServerRuntime; keyed by
 // server version, so the running one is untouched), the release is installed beside the current one
 // (install.mjs: `--version`), its own `setup --check` runs, and only then `current` switches,

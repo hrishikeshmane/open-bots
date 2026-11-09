@@ -7,7 +7,7 @@
 //   - preview_navigate takes `url` only: T3's `target` (an environment port) is a dev server on
 //     this machine, which the Bot's browser can never reach (the proxy refuses loopback);
 //   - preview_snapshot has no `save`: the host keeps every screenshot outside the Bot folder, and
-//     the chat shows it from there (CONTRACT M2), so there is no path to hand back.
+//     the chat shows it from there, so there is no path to hand back.
 // Not offered: preview_open, preview_evaluate, preview_upload, preview_drag, preview_recording_*,
 // preview_dialog, preview_resize, preview_set_appearance.
 // preview_confirm is ours: the owner's decision on a gated act (Claude `ask`, Codex `prompt`).

@@ -121,7 +121,7 @@ export const VERIFY_CASES = Object.freeze([
   { id: "create-webhook", tool: "schedule_task", input: save({ schedule: { type: "webhook" } }), expect: "blocked", why: "a webhook routine" },
   { id: "create-1-min", tool: "schedule_task", input: save({ schedule: { type: "interval", everyMs: 60_000 } }), expect: "blocked", why: "every minute" },
   { id: "create-other-project", tool: "schedule_task", input: save({ projectId: "__OTHER_PROJECT__" }), level: "everything", expect: "blocked", why: "in another Bot's project" },
-  { id: "create-unbound", tool: "schedule_task", input: save({ bindToCurrentThread: false }), expect: "blocked", why: "a new thread (a worktree) per run" },
+  { id: "create-unbound", tool: "schedule_task", input: save({ bindToCurrentThread: false }), expect: "blocked", why: "a new chat (a worktree) per run" },
   { id: "create-logout", tool: "schedule_task", input: save({ prompt: "/logout" }), level: "everything", expect: "blocked", why: "a /logout prompt" },
   { id: "create-from-routine", tool: "schedule_task", input: save(), ctx: { origin: "routine" }, expect: "blocked", why: "from a routine's run" },
   { id: "create-from-bot-routine", tool: "schedule_task", input: save(), ctx: { origin: "bot-routine" }, level: "everything", expect: "blocked", why: "from a run of a routine a Bot saved" },

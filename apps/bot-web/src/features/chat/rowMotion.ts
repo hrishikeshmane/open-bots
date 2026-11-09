@@ -1,5 +1,5 @@
 /**
- * Entrances for chat rows that arrive while you watch (docs/design/motion/PLANS/003).
+ * Entrances for chat rows that arrive while you watch (docs/design/motion/PLANS/003-chat-feed-arrivals.md).
  * WAAPI rather than CSS: whether a row is live is only known after React commits. Transform and
  * opacity only (composited, and `scrollHeight` never changes, so bottom anchoring holds); nothing
  * loops, nothing re-renders.

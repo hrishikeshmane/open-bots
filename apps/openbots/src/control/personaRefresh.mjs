@@ -1,7 +1,7 @@
 // Bringing each Bot's AGENTS.md up to date with the OpenBots that runs it, on ensure.
 //
 // Every line of AGENTS.md is generated from bot.json plus the working rules every Bot gets, so
-// a new OpenBots with new rules (RC2-07's "you can't schedule anything") leaves old Bots on the
+// a new OpenBots with new rules (say, a new line on saving routines) leaves old Bots on the
 // old ones until their next save. Here, for every Bot with a stored state, AGENTS.md is rewritten
 // from bot.json when, and only when, the folder is still exactly what OpenBots wrote: bot.json
 // and AGENTS.md match the digests `BotState.generated` recorded (bot-kit `planAgentsRefresh`), and

@@ -1,5 +1,9 @@
 # Routines you can ask for (research 18 item 4)
 
+> **2026-11-09:** A Claude Bot with the `schedule_task` tool now saves a routine itself, in the
+> owner's chat, through the T3 guard (`docs/design/t3-tools-for-bots.md` §3 B1, §6). The proposal
+> block below stays the fallback: Codex Bots, and any Bot without the tool, still propose.
+
 Status: building on `feat/routine-proposals`, 2026-10-16. One page; the code says the rest.
 
 ## What the user gets

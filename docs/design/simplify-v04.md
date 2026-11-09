@@ -1,5 +1,10 @@
 # Simplify v0.4: fewer things on screen, the same safety
 
+> **2026-11-09:** Built in v0.4 (`docs/build/v04-plan.md`). Two of its premises no longer hold.
+> Bots don't all ask before they act: each Bot has a permission level, and the default runs edits
+> in the Bot's folder without a card (`permissions-v07.md`, `docs/build/v07-plan.md`). The Bots
+> have no sign-in of their own: they use the owner's Claude Code login (`docs/guide/install.md`).
+
 Status: proposal, not built. Date: 2026-10-17. Scope: `apps/bot-web` and `packages/bot-ui` (plus two
 launcher touches in §4).
 

@@ -1,5 +1,9 @@
 # The phone loop: installable app, push from the launcher, one private remote path (design)
 
+> **2026-11-09:** Where this doc says approval-first (§7.10, §8), read the Bot's permission level.
+> At the default level many actions run without a card (`docs/design/permissions-v07.md`). The
+> cards that remain reach the phone as described here.
+
 Status: **built.** Phase 1 (A and core B) and phase 2 (the rest of B) merged; **phase C (remote
 access) built on `feat/phone-loop-c`** with Fable r1's eight changes, offline e2e `scripts/qa/remote-e2e.ts`
 (a fake Tailscale Serve), awaiting its security review and the real-tailnet checklist (§10.4). What

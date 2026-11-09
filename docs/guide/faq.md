@@ -1,7 +1,7 @@
 # FAQ
 
 **Does this use my Claude subscription? Is that allowed?**
-Bots run the unmodified `claude` binary on a sign-in you make yourself, on your own machine.
+Bots run the unmodified `claude` binary on your own Claude Code sign-in, on your own machine.
 Anthropic's [legal and compliance page](https://code.claude.com/docs/en/legal-and-compliance) says
 its policy does not "prevent an end user from signing in to the unmodified Claude Code binary with
 their own Claude subscription". It also says Pro and Max limits "assume ordinary, individual
@@ -22,7 +22,8 @@ off is skipped, unless you turn on **Catch up on start** for it (off by default)
 when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
 
 **Does it run on a Mac or Windows?**
-Not yet: OpenBots installs on Linux x64 only. From a Mac, run it on a Linux machine and
+On a Mac with Apple silicon, yes ([On a Mac](install.md#on-a-mac)); the Bots' own browser is Linux
+only. There's no Windows install. From any laptop you can also run OpenBots on another computer and
 [connect](install.md#from-your-laptop) to it over SSH.
 
 **Can my team share one install?**
@@ -37,6 +38,12 @@ Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2
 No native app: the web app installs on your phone, and pushes come by Web Push or ntfy. Voice is
 dictation and read-aloud in the chat. A Bot can answer in a Slack DM or a Telegram chat
 ([Channels](channels.md)); approvals still happen in the app.
+
+**Can a Bot schedule its own work?**
+A Claude Bot can. Ask for a routine in its chat and it saves it itself. It can also start helpers
+that work on part of a task in its folder, and show a Page in its chat. Its permission level
+decides whether each of these needs your tap ([Routines](routines.md#the-cap-on-automatic-work)).
+Codex Bots propose a routine card for you to create instead.
 
 **Can I use the chat server's own web page?**
 It isn't part of OpenBots, and answering a Bot's approvals there skips OpenBots' checks. See

@@ -36,7 +36,7 @@ export function parsePaletteQuery(raw: string): PaletteQuery {
   return { text: inner.trim(), messagesOnly: true };
 }
 
-/** The parts of a Bot the results need (a Bot directory record fits, through `toSearchBot`). */
+/** The parts of a Bot the results need (bot-web's `SearchBotEntry` extends it with the directory record). */
 export interface SearchBot {
   readonly slug: string;
   readonly name: string;

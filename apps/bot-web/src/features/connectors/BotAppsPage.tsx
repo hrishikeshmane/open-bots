@@ -1,7 +1,7 @@
 /**
  * `/bots/$slug/apps`: what a Bot may do in which app. Pick an app, the account, and how far it may
- * go: read runs without asking; write, send and share, and delete each need a toggle (and still ask
- * every time); moving money is off for now; each tool can be turned off for this Bot. Save applies
+ * go: read runs without asking; write, send and share, and delete each need a toggle (then the
+ * Bot's permission level says which of them ask); moving money is off for now; each tool can be turned off for this Bot. Save applies
  * it through the launcher (allowlist, rules bundle, the Bot folder's .mcp.json, the managed rules);
  * Remove revokes one app at once.
  * `?setup=1` (after creating a Bot from a template) starts with its suggested apps.

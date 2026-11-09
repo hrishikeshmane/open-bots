@@ -1,5 +1,9 @@
 # B-DESIGN: opening five T3 tool groups to Bots behind permission levels
 
+> **2026-11-09:** Built. Claude Bots can save routines, start helpers and show Pages through the
+> T3 guard (`apps/openbots/src/control/t3Guard/`). `request_secret` stays closed, and every secret
+> lives in Executor. §2 describes the tree before the build. §6 has what shipped.
+
 *2026-11-08. Research only, nothing in the repo was edited. T3 pin `a9e709f`. All `vendor/` paths
 are relative to `vendor/t3code/`. Owner approval: "T3: we can open five tools behind permission
 levels … yes we should do this." Target rows: research 30 §3 B1-B5. What was built, and how it differs from this design: §6.*
@@ -422,7 +426,7 @@ the tool", and keeps the routine proposal block and the Markdown `out/pages/` pa
 | B1 Routines (S1) | Open, guarded | `schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task` |
 | B2 Helpers (S2) | Open, guarded | `delegate_task`, `task_status`, `task_cancel`, `t3_background_wait` |
 | B3 Pages (S3) | Open, guarded | `html_render`, `html_preview` |
-| B4 Secrets (S4) | Pins written, tool closed (§1.4) | none |
+| B4 Secrets (S4) | Pins written, tool closed (§1.4). **Owner decision 2026-11-09:** every secret is saved in Executor, and `request_secret` stays closed | none |
 | B5 Coding hand-off | Not started, waits on the owner's credential decision | none |
 
 **Deviations from §3, by group.** Each is in the group file's header or its tests.
@@ -479,5 +483,4 @@ the tool", and keeps the routine proposal block and the Markdown `out/pages/` pa
 **Still open:**
 - One real-T3 turn (`verify:bots-permissions`) that checks a guarded call end to end. The offline
   checks run the Claude CLI, and T3 runs Claude through the Agent SDK. This is left for the owner.
-- A per-Bot secret delivery dir before `request_secret` can open.
 - The B5 credential decision.

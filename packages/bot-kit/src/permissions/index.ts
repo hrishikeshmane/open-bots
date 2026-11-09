@@ -49,7 +49,7 @@ export const ACTION_CLASSES = [
   "helper",
   /** Showing a page in the Bot's own chat (html_render): it changes only what that chat shows. */
   "page",
-  /** Asking the owner for a secret on a card (request_secret): the card itself is the consent. */
+  /** Asking the owner for a secret on a card (request_secret, which the T3 guard keeps closed): the card itself is the consent. */
   "secret-card",
 ] as const;
 export type ActionClass = (typeof ACTION_CLASSES)[number];

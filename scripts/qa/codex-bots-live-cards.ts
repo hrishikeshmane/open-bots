@@ -301,7 +301,7 @@ try {
     "setup",
     [
       ...pairing(),
-      // The provider checks are Settings › Usage & providers (v0.4 M5 part B; #codex opens Codex's).
+      // The provider checks are Settings › Usage & providers (#codex opens Codex's).
       { goto: `${web}/settings#codex` },
       { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },
@@ -342,7 +342,7 @@ try {
       { sleep: 900 },
       { type: ["[data-testid=bot-name]", "Live QA"] },
       { type: ["[data-testid=bot-description]", "A short-spoken helper that keeps the owner's notes."] },
-      // The provider sits under More options (v0.4 M5 part B).
+      // The provider sits under More options.
       { eval: `(async () => { if (!document.querySelector("[data-testid=bot-provider]")) { document.querySelector("[data-testid=more-options-toggle]")?.click(); await new Promise((r) => setTimeout(r, 800)); } if (!document.querySelector("[data-testid=bot-provider]")) throw new Error("no provider select under More options"); return true; })()` },
       { eval: pointer(q("[data-testid=bot-provider]")) },
       { sleep: 500 },

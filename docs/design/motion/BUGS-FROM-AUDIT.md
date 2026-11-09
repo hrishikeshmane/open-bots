@@ -1,5 +1,9 @@
 # Bugs found during the motion and break-ui audit
 
+> **2026-11-09:** The `status: open` lines are from 2026-10-14 and were never updated. B3 and B14
+> were fixed before their plans ran (`PLANS/010-connect-apps-moment.md`,
+> `PLANS/011-mobile-native-baseline.md`). The rest were not re-checked here.
+
 - **Commit**: `d928f3d` (build/v1 with F5). Found 2026-10-14 by the motion lead (code reading, compiled-CSS checks) and the break-ui runner (browser on :5179 against the isolated T3 :4773, fake provider). **Not fixed** (read-only phase); each has `status: open`.
 - Screenshots: `~/opne-bots-dev/qa/motion-audit/<name>.png`.
 - Deduplicated against `~/opne-bots-dev/qa/full-qa-1/BUGS.md` (QA-0xx) and `~/opne-bots-dev/qa/full-qa-2-connectors/BUGS.md` (C-0xx). Seen again but already filed, so not repeated here: QA-033 (huge bubbles), QA-038 (phone profile sheet clips), QA-040 (composer placeholder wraps and clips with long names: reproduces with a 31-char name at 390 px), QA-041 (details URL overflow; also in the tablet drawer), QA-004, QA-013.

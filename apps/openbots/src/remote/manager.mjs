@@ -13,7 +13,7 @@
 //     the CLI failing), the record isn't refreshed, so it reads as off once 25 minutes old.
 //   - When the supervisor stops, an `on` record is marked unverified (it reads as off until the
 //     next start has checked Tailscale and its own gate again).
-//   - One origin (v0.4 M4, a record with `layout: "one-origin"`): the router (router.mjs) is held on
+//   - One origin (a record with `layout: "one-origin"`): the router (router.mjs) is held on
 //     `targets.router` exactly as the gate is held on its port (the port is Serve's one target, so a
 //     squatter there would get everything), and "our router is listening" is part of verification
 //     too. It sends the server's paths to this gate, `/v1/*` to the launcher API and the rest to the

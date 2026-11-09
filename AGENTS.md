@@ -67,6 +67,7 @@ apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 serve
   src/events/            event triggers for routines
   src/channels/          a Bot in a Slack DM or a Telegram chat
   src/notify/            push notifications through ntfy and Web Push
+apps/desktop/            the macOS app (Electron): a window on the launcher, installed with npm in its folder
 packages/t3-adapter/     THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
 packages/bot-kit/        pure TS domain logic (no React or DOM), one folder per area
 packages/bot-ui/         UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
@@ -77,8 +78,9 @@ vendor/t3code/           T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
 docs/                    user guides, HLD, build plans, FOUNDATION.md; docs/dev/ for contributors
 ```
 
-`scripts/overlay.mjs` mounts `apps/*` and `packages/*` (except the launcher) into T3's pnpm
-workspace with untracked symlinks under `vendor/t3code/apps|packages/<name>/`. That lets them
+`scripts/overlay.mjs` mounts `apps/*` and `packages/*` into T3's pnpm workspace, except the
+launcher and the desktop app (`"openBots": { "overlay": false }` in their package.json). It
+mounts them with untracked symlinks under `vendor/t3code/apps|packages/<name>/`. That lets them
 depend on T3's workspace packages with `workspace:*`. Their `node_modules` live inside
 `vendor/t3code/…` and are symlinked back. Every folder in detail:
 [docs/dev/repo-layout.md](docs/dev/repo-layout.md).

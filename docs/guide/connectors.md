@@ -4,7 +4,9 @@ Bots can use your apps (Gmail, Google Calendar, Slack, Google Drive and others) 
 [Executor](https://executor.sh/) (MIT), a vault that runs on your computer. Apps are for Claude
 Bots; Codex Bots can't use apps yet.
 
-In one line: reads run; writes, sends and deletes ask you first; Move money is off.
+In one line: a Bot uses only the apps and classes you give it, and its permission level decides
+what asks. By default reads and changes run, sends and deletes ask you first, and Move money is
+off.
 
 Status: connectors are tested end to end against Executor with a stand-in app. A live account
 (a real Gmail or Slack) hasn't been through the full loop in our QA yet.
@@ -21,9 +23,12 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 - **One adapter per Bot.** Each Bot reaches Executor through its own small adapter
   (`connectors-mcp`), which exposes only that Bot's granted tools. Revoking an app is one click,
   and the Bot's running session refuses its next call.
-- **Reads run, everything else asks.** A read-only app tool runs without a card. Anything that
-  writes, sends or deletes shows a card first. An email or a post shows as a draft card with where
-  it goes: **Send**, **Edit** (tell the Bot what to change), or **Discard** in its **⋯** menu.
+- **The Bot's level decides what asks.** A read-only app tool runs without a card at every level.
+  At the default level, **Asks for important things**, a change (a note, a draft, an event) runs
+  too, and a send or a delete shows a card first. **Asks every time** asks for every change, and
+  **Acts without asking** runs sends and deletes too ([the levels](chat.md#approvals)). An email or
+  a post that asks shows as a draft card with where it goes: **Send**, **Edit** (tell the Bot what
+  to change), or **Discard** in its **⋯** menu.
 - **Every app call is logged.** The Bot's activity log records each call without its inputs (only
   a hash). See [Safety](safety.md#every-app-call-is-logged).
 
@@ -35,9 +40,10 @@ Everything happens in the web app. No terminal, no commands.
    in the menu your name opens).
    It's a catalog of about 1,800 apps, each with its own icon. Search, pick a category (Email &
    chat, Calendar, Docs & files, Work, Code, More), or start with **Recommended**.
-2. **Press Connect.** The first time, OpenBots sets apps up by itself. One quiet line says how far
-   it is ("Setting up apps… 40%"). It downloads the pinned Executor release, checked by sha256;
-   a download that doesn't match installs nothing.
+2. **Press Connect.** Apps are on by default: OpenBots gets them ready by itself as it starts.
+   While it does, one quiet line says how far it is ("Getting apps ready… 40%"). It downloads the
+   pinned Executor release, checked by sha256; a download that doesn't match installs nothing.
+   If you turned apps off, the line says "Apps are off." with **Turn on**.
 3. **Sign in.** A small window opens at the service. Sign in and allow; it comes back to OpenBots,
    says "Connected" and closes. OpenBots never sees your password.
    - **Google and Microsoft apps** need a sign-in key you make once ([below](#google)). Connect
@@ -46,8 +52,8 @@ Everything happens in the web app. No terminal, no commands.
      service first. If the check can't run, you can **Connect anyway**.
 4. **Give a Bot the app** ([below](#give-a-bot-an-app)).
 
-Tap an app's card to see its detail: what it can do (reads, and the changes, sends and deletes
-that ask first), which Bots have it (**Give to a Bot**), and its accounts. Each account's **⋯** has
+Tap an app's card to see its detail: what it can do (reads, changes, sends and deletes), which
+Bots have it (**Give to a Bot**), and its accounts. Each account's **⋯** has
 **Sign in again**, **Rename** and **Disconnect**. **Add another account** adds a second one.
 
 **An app that isn't listed:** paste its address into the search box, or press **Add from a URL**.
@@ -91,9 +97,12 @@ openbots executor start   # installs the pinned release if needed, runs it on 12
 openbots executor status  # is it running (it never prints the key)
 ```
 
-From then on `openbots start` and `openbots stop` include it. `openbots executor off` stops it
-and removes OpenBots' Executor config (its data and keys stay); Bots keep their grants, but can't
-reach their apps.
+OpenBots does this by itself as it starts, so you only need these to pick options or retry. From
+then on every start of OpenBots starts it, and `openbots stop` stops it. `openbots executor off`
+stops it, removes OpenBots' Executor config (its data and keys stay) and turns apps off: OpenBots
+leaves them off until `openbots executor setup` or **Turn on** on Connect apps. Bots keep their
+grants, but can't reach their apps. An Executor that crashed 5 times in a row right after
+starting is not started again by itself; `openbots executor start` tries again.
 
 The catalog comes from Executor's public feed. `openbots executor setup --catalog-url <https URL>`
 picks another. **Only use a feed you trust:** each app in it is code that Executor runs next to
@@ -111,7 +120,7 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 Two ways:
 
 - **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: **Apps** in its
-  settings (the gear in its panel). Pick an app and an account, choose the classes, and **Save**.
+  settings (the last row of its panel). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever

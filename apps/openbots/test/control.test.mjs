@@ -280,7 +280,9 @@ describe("control API", () => {
       assert.equal(response.status, 200);
       assert.equal(response.json.instanceId, "claude-bots");
       assert.equal(response.json.credentialsFile, false);
-      assert.match(response.json.loginCommand, /^CLAUDE_CONFIG_DIR=.*claude-bots claude$/);
+      // The Bots sign in with the owner's own Claude Code: plain `claude`, never a config dir of theirs.
+      assert.equal(response.json.loginCommand, "claude");
+      assert.ok(response.json.providerEnvironment.some((entry) => entry.name === "CLAUDE_SECURESTORAGE_CONFIG_DIR"), "the instance gets the owner's login store");
       assert.equal(response.json.sandbox.required, true);
       assert.equal(typeof response.json.sandbox.available, "boolean");
       const settings = JSON.parse(fs.readFileSync(response.json.settingsPath, "utf8"));

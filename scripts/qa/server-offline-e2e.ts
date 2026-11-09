@@ -413,7 +413,7 @@ try {
     { eval: "(() => { const toggle = [...document.querySelectorAll('[data-testid=chat-pill-toggle], [data-testid=details-toggle]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])')) toggle.click(); return null; })()" },
     { waitFor: "[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])" },
     { sleep: 3000 },
-    // Its usage moved to "{Name} settings" › Notifications and usage (G2): that page asks for no summary either.
+    // Its usage is in "{Name} settings" › Notifications (`section=usage`): that page asks for no summary either.
     { goto: `${web}/bots/${slug}/edit?section=usage` },
     { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]" },
     { sleep: 3000 },

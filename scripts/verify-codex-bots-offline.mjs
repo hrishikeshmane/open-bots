@@ -95,7 +95,7 @@ if (values.inner) {
 // ------------------------------------------------------------------ outer: the scratch host
 
 /**
- * The state root the scratch host goes under (fresh-install re-check NEW-4: it used to be
+ * The state root the scratch host goes under (fresh-install re-check NEW-4: never
  * ~/opne-bots-dev/scratch on every machine, a dev root a normal install never has): the dev root
  * with OPEN_BOTS_DEV=1, else the first of ~/.openbots (OPEN_BOTS_HOME) and the dev root that
  * exists, else ~/.openbots.
@@ -758,7 +758,7 @@ async function inner(m) {
         [execCall("e2_2", "cat /etc/hostname")],
         [execCall("e2_3", "cat /etc/hostname", { sandbox_permissions: "require_escalated" })],
       ],
-      // e2_1's "Allow this session" goes raw: e2 measures Codex's own cache, which the gate no longer uses.
+      // e2_1's "Allow this session" goes raw: e2 measures Codex's own cache, which the gate does not use.
       answer: gated({ e2_1: "acceptForSession", e2_3: "acceptForSession" }, seen2, m.alpha, { raw: ["e2_1"] }),
     });
     const asked = seen2.map((entry) => entry.nativeId);

@@ -78,11 +78,15 @@ stream ends once its token stops signing in. bot-web reads it in `connection/lau
 
 ### `GET /v1/bots-provider`
 
-The bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (nothing shows these yet; F4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get no browser in the MVP, and T3's own `enableAgentBrowserAccess` as its settings.json has it), `pinnedOff` (`{ on, warning, lastTurnedOffAt, lastKeys, turnedOffLastHour, pinFailingSince }`: T3's `linkedEnvironmentsEnabled` and `guestSharingEnabled`, which every start writes off and the supervisor writes back off within a minute when T3's settings page turns one on (t3Settings.mjs `PINNED_OFF_SETTINGS`, `pinSettingsOff`), noting each time in `<control>/pinned-off.json` (`recordPinnedOff`, a day; a pin that throws is `pinFailing`, `pinSettingsTick`: readiness says restart OpenBots, Home after 2 minutes); readiness check `server-links` (group server, never blocking, a safety check: Diagnostics and Safety on every install, whatever the provider) is an error while one is on and for a day after the last turn-back-off, with its time; Home says so only from 3 in an hour (`serverLinksHomeNotice`)), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with)
+The bots `CLAUDE_CONFIG_DIR`, whether settings and a login exist, the login command, `t3Guard` (`ok` while the T3 guard's tools are open to Bots, else `missing`, with `t3GuardProblem` saying why), `mcpServers` (allowed, denied, `configuredElsewhere`, `widening`, `unsafeNames`, `unexpected`: servers a Bot session got anyway), `problems`, `droppedSettings` (permanent), `unvalidatedSettingsKeys` (no screen shows these), `sandbox` (`available`, `missing`, `binaries`, `toolsBin`), `providerEnvironment` (the instance's managed variables: `PATH`, with the dedicated `$HOME` the AWS and `$OPEN_BOTS_HOME_POINTERS` pointers, the `$OPEN_BOTS_PROVIDER_ENV` variables, the Bots' `TMPDIR`/`CLAUDE_CODE_TMPDIR`), `devWithClaude` (a dev launcher's `--with-claude`, null in prod: false and Set up registers claude-bots off), `tempIsolation` (`{ cap, notDenied }`: past `cap` Bots' temp dirs some stay open to other Bots, a readiness error), `hostContext` (counts of excluded memory globs and hidden host skills), `textGeneration` (where T3 writes thread titles and git texts, from its settings.json: `instanceId`, `model`, `pinned`, `projectOverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hostHaiku }`: the model slugs that resolve on this host, from the bots settings' `modelOverrides`; pickers offer only these; `hostHaiku`: the host's own default Haiku, which titles run on), `agentBrowser` (`{ allowed: false, t3Enabled, projectOverrides, warning }`: Bots get none of T3's browser tools, and T3's own `enableAgentBrowserAccess` as its settings.json has it; a Bot's own browser is the Computer, below), `pinnedOff` (`{ on, warning, lastTurnedOffAt, lastKeys, turnedOffLastHour, pinFailingSince }`: T3's `linkedEnvironmentsEnabled` and `guestSharingEnabled`, which every start writes off and the supervisor writes back off within a minute when T3's settings page turns one on (t3Settings.mjs `PINNED_OFF_SETTINGS`, `pinSettingsOff`), noting each time in `<control>/pinned-off.json` (`recordPinnedOff`, a day; a pin that throws is `pinFailing`, `pinSettingsTick`: readiness says restart OpenBots, Home after 2 minutes); readiness check `server-links` (group server, never blocking, a safety check: Diagnostics and Safety on every install, whatever the provider) is an error while one is on and for a day after the last turn-back-off, with its time; Home says so only from 3 in an hour (`serverLinksHomeNotice`)), `builtInInstances` (`{ instances: [{ instanceId, enabled, configured, isolated }], projectOverrides, warning }`: T3's built-in `codex` and `claudeAgent`, which the launcher keeps off on empty homes of their own; `warning` once one is back on), `serverHome` (`{ path, dedicated }`: the `$HOME` T3 and every Bot session run with)
 
 ### `POST /v1/bots-provider/ensure`
 
 Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.md refresh, above
+
+### `POST /v1/t3-guard`
+
+One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook with the guard's own token (above; `control/t3Guard/api.mjs`, the policy in `t3Guard/index.mjs` and its groups). The launcher finds the calling Bot, chat and run (`t3Guard/context.mjs`) and answers `{ decision, reason, mac }`: `deny` (the call would leave the Bot, or its group refuses it), `ask` (T3's own card goes to the owner) or `none` (T3 runs it), by the Bot's permission level. `mac` signs the verdict over the hook's nonce. Only claude-bots sessions call it; Codex Bots get no guarded tools
 
 ### `GET /v1/codex-bots`
 
@@ -112,6 +116,14 @@ May a Claude Bot's "Allow edits this session" grant answer a file-change card fo
 
 Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, `rulesApi.mjs`): the Rules section's list (`status: "broken"` with `problem` answers nothing), whether a card may be a rule (`{ offered, kind, summary, exact, next, saved, tool, note, reason }`, `exact` the bytes it would match, `tool` for a web card the tool Claude's own record names (WebFetch or WebSearch: T3 shows both alike; the card's title comes from it), `next` it can't be answered any more: its session ended, or T3 closed it with nobody's answer (a Stop, a restart: `closedApproval` reads it back from T3's request and item), `saved` that Allow next time's rule exists already and its store answers (the audit verifies; its `created` line says `nextTime: true`), `note` why this tool and place never get a rule), "Always allow" (the launcher reads the card from T3 itself, saves the rule, answers the card Allow once; `nextTime: true` is "Allow next time" on an ended card: the same qualifier and raw-call check, the rule only), revoke, suspend (a Deny that lost the race: `deny-race`) and resume, and the cards rules allowed (the feed's "Allowed by rule"). Kinds: edit, command (only while the sandbox is required and available and the cwd and shell pins hold), web-host (one host for WebFetch, the URL from Claude's record) and destination (one known email address, your own or in your account's domain, of one outbound connector tool, at most 20 a day, each routine send pushed; never a channel, DM or repo), web-host fetches in routines capped at 20 a day and pushed. Settings → Rules lists every Bot's
 
+### `GET /v1/bots/:bot/rules/closers?thread=<id>`
+
+Who closed a chat's cards when the launcher knows (`closers.mjs`): `{ closers: { [requestId]: "away" | "rule" | "terminal" } }`, from the away decliner, a saved rule, or `openbots answer`. The feed says "Declined while you were away" for those, never the owner's "Denied"
+
+### `GET /v1/permissions`, `PUT /v1/permissions` `{ defaultLevel }` | `{ bot, level }`
+
+Settings › Permissions (`permissions.mjs`, `<state>/control/permissions.json` 0600): `{ defaultLevel, bots: { [slug]: level } }`; PUT sets the default, or one Bot's own level (`level: null` puts it back on the default). The T3 guard answers by these levels
+
 ### `POST /v1/rules/claims` `{ threadId, requestId, owner }`, `DELETE /v1/rules/claims`
 
 Who answers a card (`ruleClaims.mjs`): bot-web claims a card the user answers (`user`, never refused) and its edit grant's (`grant`); the launcher's rules answerer leaves a claimed card alone
@@ -126,7 +138,7 @@ Super-user choices: `sandbox: "optional"` lets Bots run where the sandbox cannot
 
 ### `GET /v1/executor`
 
-Executor status: mode (managed/external/fake), reachable with the key, key file sound, its key and data dir denied to Bots (`protection`), sidecar, check-host findings. Never the key
+Executor status: mode (managed/external/fake), reachable with the key, key file sound, its key and data dir denied to Bots (`protection`), sidecar, check-host findings, `off` (not set up because the owner turned apps off). Never the key
 
 ### `GET /v1/executor/catalog[?fresh=1]`
 
@@ -166,7 +178,7 @@ Unlink, and delete the account when no other app uses it (`revocation: "manual"`
 
 ### `POST /v1/executor/turn-on` `{}`
 
-Set up apps (the first Connect; one tap): `executorCli.mjs` `turnOnExecutor` (the `executor setup` + `start` path, installing the pinned release; managed unless one is set up) in the background, one at a time; `GET /v1/executor` adds `turnOn` (`{ state: idle|starting|on|failed, error, at, progress, reason: host|install|start }`). A DEV launcher with `OPEN_BOTS_DEV_EXECUTOR=fake` turns on the fake (QA), `unsupported` answers as an old glibc
+Set up apps (the launcher runs it by itself as it starts unless the owner turned apps off, `executorCli.mjs` `appsStartPlan`; the first Connect and Turn on call it too): `executorCli.mjs` `turnOnExecutor` (the `executor setup` + `start` path, installing the pinned release; managed unless one is set up) in the background, one at a time; `GET /v1/executor` adds `turnOn` (`{ state: idle|starting|on|failed, error, at, progress, reason: host|install|start }`). A DEV launcher with `OPEN_BOTS_DEV_EXECUTOR=fake` turns on the fake (QA), `unsupported` answers as an old glibc
 
 ### `POST /v1/executor/remote` `{host}`
 
@@ -183,6 +195,10 @@ Add a catalog entry (`/dashboard/api/catalog/import`) or an MCP server URL (`/da
 ### `POST /v1/executor/held/release` `{ slug }`
 
 A held-back slug back, once Executor no longer lists that app (409 `still_there` before); `GET /v1/executor` `heldApps` lists them
+
+### `POST /v1/executor/apps/remove` `{ id }`
+
+Remove an app from Executor (`executorApps.mjs`); every Bot granted it loses it first
 
 ### `GET /v1/connectors`
 
@@ -248,6 +264,14 @@ The status and waiting digest (research 28 §5 item 1, `statusDigest.mjs`, bot-k
 
 A memory file of a Bot folder (`MEMORY.md`, `USER.md` or `memory/…/<name>.md`, up to 4 segments, never an instruction name such as AGENTS.md): `{ path, contents, size, revision }` / `{ contents }` written atomically (512 KiB cap, mode kept). No symlink on the way (403), regular single-link files only (409; also 409 when it vanishes mid-save); missing: 404 `no such memory file`. ETag = content-hash revision; over an existing file PUT needs `If-Match` (428 without, 412 stale); a new file takes none
 
+### `PUT /v1/bots/:bot/files/inbox/:name`, `GET …/files/inbox|out[/<path>]`, `DELETE …/files/inbox/:name`
+
+Files in and out of a Bot folder (docs/hld/files.md, `files.mjs`): an upload (octet-stream, 25 MB) into `inbox/` under a name the server makes → the `FileEntry` (`name`, `path`, `size`, `mime`); a listing `{ files, truncated }`, newest first, under one work budget (`?path=out/a.pdf&path=…` looks up those files only, at most 50); a file's bytes as an attachment (nosniff, a sandbox CSP, the sniffed type in `X-OpenBots-Mime`); an upload removed. No link is followed on the way, and a file is read only when it is a regular file with one link. Phone scopes: `out/` reads `files`, an upload `upload`, the rest of `inbox/` `admin` (`FILE_ROUTE_SCOPES`)
+
+### `GET /v1/bots/:bot/pages`, `POST …/pages/:page/view`, `GET /v1/page-view/<ticket>`
+
+A Bot's Pages (`pages.mjs`): the `html_render` pages in its own chats, the latest per title, newest first (`{ pages }`); a one-page view link (`{ path }`, a short-lived ticket); the ticket's frame (no bearer: a browser tab opens it) and, inside it only, the page with no network (a no-script frame, the page sandboxed under a CSP that fetches and connects nothing). Scope `files`
+
 ### `GET /v1/notifications`
 
 Push through ntfy (FOUNDATION.md §13): `{ config, tokenSet, configured, worker: { state, detail, since }, lastSent, counts, protection, server, defaultClickOrigin, problems }`. `config`: `enabled`, `server`, `topic`, `allowPrivateNetwork`, `privacy` (`summary`/`title-only`), `events` (`needsYou`, `routineDone`, `failed`, `limits`), `quietHours` (`enabled`, `start`, `end`, `timeZone`), `maxPerBotPerHour`, `clickOrigin`, `mutedBots`. Never the token. Off until enabled with a topic
@@ -292,6 +316,10 @@ The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/c
 
 The routine clock (`src/limits/clock.mjs`, docs/hld/routine-proposals.md): the server's zone, the install's (the owner's; the first browser that sees none sets it), and each routine's record (bot-kit `RoutineClockEntry`: its wall time and zone, a once routine's state, the proposal card it came from). bot-web saves a record with every routine it saves (`~/lib/routineClock` `saveRoutine`)
 
+### `POST /v1/routines/clock/claims` `{ source }`, `POST /v1/routines/clock/claims/release` `{ source }`
+
+Claim a proposal card before creating its routine: one tab at a time (409 `claimed`), never twice (409 `created`); a failed create gives the card back
+
 ### `GET /v1/limits` / `PUT /v1/limits` `{ defaults: { runsPerDay?, weightedTokensPerDay? } }`
 
 The cap on automatic work (bot-kit `limits` `LimitsOverview`): the launcher's `timeZone`, `day`, `resetsAt` (next local midnight), `defaults` (48 runs, no token cap), `worker` (`running`/`starting`/`error`/`off`), and every Bot's status
@@ -331,6 +359,10 @@ This credential: `{ device, scopes, local, remote, renewDueAt }` (the master tok
 ### `GET`/`PUT /v1/bots/:bot/computer`, `GET …/computer/frame?after=N`, `POST …/computer/input`, `GET …/computer/shots/:name`, `DELETE …/computer/profile`
 
 A Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50) }` / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`)
+
+### `POST /v1/bots/:bot/computer/downloads/:id/save`, `DELETE /v1/bots/:bot/computer/downloads/:id`
+
+A download from the Bot's browser waits in its quarantine (`<state>/computer/<bot>/downloads/<id>`, listed in the status's `downloads`): Save copies it into the Bot folder's `downloads/` under a unique name, 0600 (`{ saved: "downloads/<name>" }`); Delete removes it from the quarantine. Scope `computer`
 
 ### `GET /v1/bots/:botId/spec`, `GET /v1/bots/:botId/memory`
 

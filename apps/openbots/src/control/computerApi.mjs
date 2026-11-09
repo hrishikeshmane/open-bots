@@ -35,7 +35,7 @@ import { botRoot } from "./memory.mjs";
 
 /** The longest a frame request waits for a newer frame. Under the API's own 30 s request limit. */
 export const FRAME_WAIT_MS = 25_000;
-/** A screenshot's name (CONTRACT M2): the tool call's id, `.jpg`. */
+/** A screenshot's name (../computer/snapshot.mjs SHOT_NAME): the tool call's id, `.jpg`. */
 export const SHOT_NAME = /^[A-Za-z0-9_-]{1,80}\.jpg$/;
 /** A download's id (the browser's GUID). */
 export const DOWNLOAD_ID = /^[A-Za-z0-9-]{8,64}$/;

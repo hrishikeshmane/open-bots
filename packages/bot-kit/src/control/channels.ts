@@ -1,7 +1,7 @@
 /**
  * Channels (docs/hld/channels.md §5.1): the launcher API's `/v1/channels` routes as the control
- * client returns them. Slack (owner DM, Socket Mode, M1) and Telegram (the owner's private chat
- * with their bot, M2); WhatsApp is an honest "not available". Tokens never come back: only their
+ * client returns them. Slack (owner DM, Socket Mode) and Telegram (the owner's private chat
+ * with their bot); WhatsApp is an honest "not available". Tokens never come back: only their
  * fingerprints (`xapp-…3f9a`). GET is `read`, the session re-arm `approve`, every other route
  * `admin` (a phone may only read and continue a session).
  */
@@ -27,7 +27,7 @@ export interface ChannelBotRef {
   readonly name: string;
 }
 
-/** What every surface's view has (Slack's shape since M1; M2 adds the router's `reachable`/`active` and `chats`). */
+/** What every surface's view has. */
 export interface ChannelViewBase {
   readonly surface: ChannelSurface;
   /** Tokens are saved (validated with the platform). */

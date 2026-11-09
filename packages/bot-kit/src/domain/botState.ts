@@ -6,9 +6,10 @@
  * never read (nothing in open-bots writes it, so only something else could have): the launcher
  * reports it as a problem.
  *
- * Never in BotState (each lives with its owner): OAuth tokens and API keys (Executor),
- * request_secret values (T3's secret store), transcripts (T3), webhook URLs and HMAC secrets
- * (the T3 scheduled task), the tool-call audit (.openbots/audit/, written by the adapter).
+ * Never in BotState (each lives with its owner): OAuth tokens, API keys and other secrets
+ * (Executor; T3's request_secret stays closed to Bots), transcripts (T3), webhook URLs and HMAC secrets
+ * (the T3 scheduled task), the tool-call audit (`<state>/connectors/<bot>/audit.jsonl`, written
+ * by the connectors adapter).
  */
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -262,7 +263,7 @@ const BotStateFields = Schema.Struct({
   placement: RosterPlacement,
   /**
    * The owner's primary Bot (the roster's star; bots/primary.ts): at most one at a time, it offers
-   * a daily Look ahead. Later also the default target for webhooks and channels.
+   * a daily Look ahead.
    */
   primary: Schema.Boolean,
   providerInstanceId: Schema.NullOr(Schema.String),

@@ -283,7 +283,7 @@ try {
   await new Promise((resolve) => child.once("exit", resolve));
 
   // 3. The four screens everywhere. A Bot's Apps live in "{Name} settings" › Apps
-  //    (/bots/<slug>/edit?section=apps), no longer the panel.
+  //    (/bots/<slug>/edit?section=apps), not the panel.
   const details = () => [
     { goto: `${web}/bots/${slug}/edit?section=apps` },
     { waitFor: "[data-testid=bot-settings][data-section=apps] [data-testid=apps-details]" },

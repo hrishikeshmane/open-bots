@@ -6,9 +6,8 @@
 //
 //   node docs/dev/check-coverage.mjs [--old <file> | --old <rev>:AGENTS.md] [--list]
 //
-// `--old` defaults to 23bf84d:AGENTS.md, the last long AGENTS.md (the one the retired list below
-// is checked against), so the check means the same before and after the short one is committed.
-// Use it on a branch that still edits the long AGENTS.md:
+// `--old` defaults to 23bf84d:AGENTS.md, the last long AGENTS.md, which docs/dev/coverage-retired.txt
+// is checked against. Use it on a branch that still edits the long AGENTS.md:
 // `--old <that branch>:AGENTS.md` lists what the branch adds that the docs here lack.
 // Exit 1 when anything is missing. `--list` prints every missing sentence, not only the first 40.
 //

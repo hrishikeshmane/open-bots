@@ -839,7 +839,7 @@ export function writeBotMcpEntry(paths, botId, key, entry) {
  */
 export function removeBotFolder(paths, botId, { knownSessions = null, computerHost = null } = {}) {
   assertBotId(botId);
-  // The Bot's browser state (<state>/computer/<bot>: profile, shots, audit) goes with it (CONTRACT W).
+  // The Bot's browser state (<state>/computer/<bot>: profile, shots, audit) goes with it.
   removeComputer(computerHost, botId);
   // `knownSessions` (a Set) collects the sessions found the Bot's, for the delete's later sweeps.
   const options = { ...transcriptOptions(paths, botId), knownSessions };

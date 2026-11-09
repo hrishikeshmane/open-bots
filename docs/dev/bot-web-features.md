@@ -8,7 +8,7 @@ so **adding a feature never edits a shared file**. Ids must be unique (checked a
 the feature id must equal the folder name.
 
 ```ts
-// apps/bot-web/src/features/roster/register.tsx  (register.ts or .tsx)
+// apps/bot-web/src/features/<id>/register.tsx (register.ts or .tsx): the shape, not a real feature
 import { createRoute, Link } from "@tanstack/react-router";
 import { PlusIcon } from "lucide-react";
 import { defineFeature } from "../../app/registry/types";
@@ -98,16 +98,20 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 ## Details sections
 
 **Details sections** (the panel, shell design §5): rendered in the right column (desktop), T3's right sheet
-(tablet) or a bottom sheet (phone: `{Name}`, the gear, Done), each with `variant="panel"`; `when(selection)`
-filters them. The panel holds what the Bot is doing now and next: Needs you (`details-needs-you`, from the
-sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Screen (`details-screen`,
-`screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only while seen, on the one
-stream per Bot `features/details/screenHub.ts` shares with the Computer page; phones never stream),
-Routines (its panel rows) and the safety foot (`details-safety`). A room's panel: Members and the foot.
+(tablet) or a bottom sheet (phone: `{Name}` and Done), each with `variant="panel"`; `when(selection)`
+filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
+Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, Grok's agent panel): the face
+and name, then two tabs. Activity is what it does now and next: Needs you (`details-needs-you`, from
+the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer's
+screen (`details-screen`, `screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only
+while seen, on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page;
+phones never stream), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
+and Chats. A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
-in (150 ms), and pages without one have no toggle. Its header: the gear (`details-settings`) and Close
-(`details-close`). Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
+in (150 ms), and pages without one have no toggle. Its header holds only Close (`details-close`); the
+panel's last row opens the Bot's settings (`bot-panel-settings-row`; a room's `room-panel-settings`).
+Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
 `[aria-label="Toggle details"]`, or ⌘\).
 
 ## Bot settings
@@ -115,8 +119,10 @@ in (150 ms), and pages without one have no toggle. Its header: the gear (`detail
 **Bot settings** (`botSettings`, shell design §5): "{Name} settings" is the route modal at
 `/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `SettingsModalFrame`; a cold link closes to
 the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
-`{ id, order, title, icon, component }`: profile 10, rules 20, apps 30, computer 40, routines 50, memory 60,
-files 70, chats 80, usage 90, each today's section component. `revealDetailsSection(navigate, slug, id)`
+`{ id, order, title, icon, component }`: profile 10, rules 20 (titled Permissions), apps 30, computer 40
+(only where Bots have one, `requires: "computer"`), routines 50, usage 90 (titled Notifications). Memory,
+Files and Chats are the panel's Library: an old `?section=memory` or `files` link goes to
+`/bots/$slug/memory` or `/files`, and `?section=chats` opens the Library tab. `revealDetailsSection(navigate, slug, id)`
 (lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
 `bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
@@ -142,9 +148,9 @@ back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` N
 Optional `icon`/`detail` render before/after the palette title and `description` under it (a
 message's snippet); `palette: false` keeps a
 shortcut out of the palette (a second key for a listed command); `whileTyping: false` keeps
-even a mod/alt chord from firing in a text field (⌥↑/⌥↓ and ⌘1…9 do this). The `?` sheet and
-the `?` sheet renders `app/shell/ShortcutList` (Settings no longer lists shortcuts) (`shortcutSheet.ts`: one row per
-title, numbered series collapse to "1–9").
+even a mod/alt chord from firing in a text field (⌥↑/⌥↓ and ⌘1…9 do this). The `?` sheet
+renders `app/shell/ShortcutList` (`shortcutSheet.ts`: one row per title, numbered series collapse to
+"1–9"); Settings › Updates › Keyboard only points at the palette and `?`.
 
 ## The empty palette
 
@@ -282,10 +288,10 @@ same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them 
   the next one unseen); Show walks the cards in the order they came; tall cards scroll within the
   room the dock measures (header to composer, the visual viewport). Unlike T3, the composer stays
   usable while a card waits. **Deny and send** (research 29 WP7, T3 #21503): while a running turn
-  waits only on approvals and drafts, the composer says "Deny and redirect <Bot>…" ("Deny all 3 …",
-  or "Deny 1 of 2 …" when a send leaves another card, a handoff, waiting; the typed-words line then
-  names it on any width: "Sending denies Run a command", `RedirectTargets`, `redirectDeniesLine`) and its send
-  button "Deny and send" (bot-kit `redirectPlaceholder`, `REDIRECT_SEND_LABEL`, `redirectsSend`);
+  waits only on approvals and drafts, the send button says "Deny and send" (bot-kit
+  `REDIRECT_SEND_LABEL`, `redirectsSend`); once words are typed, a line under the field says what a
+  send denies when a send leaves another card, a handoff, waiting ("Sending denies Run a command",
+  `RedirectTargets`, `redirectDeniesLine`), and on a phone always (below).
   Enter runs useChat `redirect()`: it declines each card the adapter's `redirectPlan` names (live
   cards minus any the edit grant would allow, `editGrantCandidate`, or a grant has claimed,
   approvalClaims `heldByGrant`) through `respond` (the user's claim, the adapter's gates, the codex
@@ -340,13 +346,12 @@ Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
 
 ## The Bot details pane
 
-**The Bot details pane** (`features/details/`, F3) registers the panel's sections (Needs you, Screen,
-Routines, the safety foot) and Bot settings' Rules, Computer, Routines, Memory, Chats and Notifications
-and usage pages; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
+**The Bot details pane** (`features/details/`) registers the Bot panel (above) and Bot settings' Permissions
+(`rules`), Computer, Routines and Notifications (`usage`) pages; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
 live browser). Its pure parts are bot-kit `routines`, `memory`, `usage` (`botWeekUsage`) and
 `chat` (`routineFeedEvents`, `computerSteps`). Hooks for other features: feed rows carry
 `data-row-key` (`request:<id>` scrolls to a card), `requestRoutineDialog({ slug, routineId })`
-opens the routine dialog, per-Bot prefs are `prefs.bots[botPrefsKey(env, slug)]`. Real vs
+opens the routine dialog. Real vs
 estimated usage, learned-today and the memory write rule: FOUNDATION.md §12. Usage counts every
 turn of the week (older ones from T3's full thread record, stopped ones by their last call) and
 shows tokens without cache reads, with input, cache writes, output and cache reads apart in the
@@ -528,7 +533,7 @@ waiting/active/done/refused/invalid), `handoff-title`, `handoff-status`, `handof
 `handoff-problem`, `handoff-pair`, `handoff-<send|always|decline|stop|send-answer|keep-answer>`
 (buttons, with `data-action`), `handoff-open-other`, `handoff-row`, `handoff-answer-row`
 (`handoff-answer-status`, `handoff-answer-hint`, `handoff-row-<action>`), marks as `[data-peer-mark]`
-chips, an answer's links `[data-peer-link]` and images `[data-peer-image]`, `peer-message` (`data-role` handoff/answer:
+chips, an answer's links `[data-peer-link]`, `peer-message` (`data-role` handoff/answer:
 `peer-label`, `peer-text`, `peer-context`, `peer-consent`, `peer-open`), `queue-handoff`,
 `rule-handoff` (`rule-handoff-scope`: what it covers), `settings-handoffs` (`handoffs-paused`, `handoffs-cap-<sentPerBot|receivedPerBot|perPair>`,
 `handoffs-settings-error`); a withdrawn attempt is an `event-chip` (`kind` `handoff-withdrawn`).
@@ -539,8 +544,8 @@ chips, an answer's links `[data-peer-link]` and images `[data-peer-image]`, `pee
 `/bots/:slug/chats/:threadId` (`BotSideChatPage`: only a thread of the Bot's project, archived
 ones included; the home chat's id opens the home chat; a server-made id is spelled cleanly in the
 URL, `thread:` dropped and `:` as `~`, by bot-kit `chatPathSegment`, read back by
-`chatIdOfSegment`, which also reads an old link's raw id). The details pane's Chats section
-(`features/details/ChatsSection.tsx`, a sheet on phones) lists the Home chat, the owner's chats
+`chatIdOfSegment`, which also reads an old link's raw id). The Chats section of the Bot panel's
+Library (`features/details/ChatsSection.tsx`, a sheet on phones) lists the Home chat, the owner's chats
 newest first, one row per fresh-chat routine (bot-kit `groupChats`: "7 runs · last 7:30 AM";
 tapping it unfolds the runs, named by when they ran, with Done, Failed or Running) and, folded, Archived; "+" starts one (a "New chat…" row at once), each side
 chat has Rename, Archive/Unarchive (a toast with Undo) and Delete (asked first) in its ⋯ menu,
@@ -565,8 +570,8 @@ computer". A Bot's delete sweeps a stored home thread's log only when the captur
 server-made id's (`thread:project:<uuid>:<uuid>`) only for the stored project; an id spelled like
 such a log name (T3 cuts names at 80) never.
 The chat header (shell design §3, `features/chat/ChatHeader.tsx`): the Bot on the left as the title menu
-(`chat-title`, "{Name} chats": Home chat, the five newest side chats, Handoffs ›, New chat, All chats… =
-Bot settings › Chats; `title-menu`, `title-menu-chat`, `title-menu-new`, `title-menu-all`), a side chat as
+(`chat-title`, "{Name} chats": Home chat, the five newest side chats, Handoffs ›, New chat, All chats… (the
+panel's Library tab), Memory, Files and Computer; `title-menu`, `title-menu-chat`, `title-menu-new`, `title-menu-all`), a side chat as
 `Bot › chat` (`side-chat-home`, `side-chat-title`), the panel toggle on the right. On a phone the pill gives
 the Bot's name priority (`features/chat/headerFit.ts` `phoneHeaderFit`, measured by `usePhoneHeaderFit`):
 a side chat's title on the line under it; the back button and the toggle always stay; its menu is a

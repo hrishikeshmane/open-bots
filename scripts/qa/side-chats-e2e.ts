@@ -482,8 +482,8 @@ try {
   }
   const latestRun = runIds.at(-1)!;
 
-  // 2. Desktop again: the grouped runs (the panel's Library, opened cold by the old Bot settings ›
-  // Chats link: beside the home chat), the routine dialog (Bot settings › Routines), a deep link, and Delete.
+  // 2. Desktop again: the grouped runs (the panel's Library, opened cold by the
+  // /bots/<slug>/edit?section=chats deep link: beside the home chat), the routine dialog (Bot settings › Routines), a deep link, and Delete.
   const second = await browse("delete", [
     { viewport: [1440, 900] },
     { goto: `${web}/bots/${slug}/edit?section=chats` },

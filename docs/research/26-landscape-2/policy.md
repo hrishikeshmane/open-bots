@@ -4,6 +4,8 @@ Research date: **2026-10-22**. Slug: `policy`. Diff baseline: `docs/research/11-
 Tags: **[C]** confirmed from a primary source fetched today; **[R]** reported (HN, Reddit, X, press);
 **[I]** inferred. Quotes are verbatim from pages fetched on 2026-10-22 unless a date says otherwise.
 
+> **2026-11-09:** Claude Bots no longer sign in in a dedicated home. They use the owner's own Claude Code login through the unmodified CLI (`CLAUDE_SECURESTORAGE_CONFIG_DIR`), and only Codex Bots still sign in once on their own `CODEX_HOME`. This affects §9's "dedicated homes" row and the bottom line; see `docs/dev/provider-instances.md`.
+
 ## 1. What it is / who it's for
 
 This dossier covers the rules that decide whether OpenBots can keep running Bots on the owner's own

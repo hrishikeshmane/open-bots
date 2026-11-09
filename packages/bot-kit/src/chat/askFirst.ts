@@ -4,8 +4,10 @@
  * session · No apps". One vocabulary everywhere: "Asks first" as the short label, "asks before it
  * acts" in sentences; "Supervised" is T3's name for the mode and never shows. Pure.
  *
- * It never claims more than is true (design review of M1): a Bot asks before it changes or sends
- * anything, except what its saved rules allow and the edits you allowed for this session; reading
+ * It never claims more than is true (design review of M1). With the Bot's permission level known,
+ * the mode part is that level's words (PERMISSION_LEVEL_COPY) and the sentence adds what else runs
+ * without asking. Without it, a Bot asks before it changes or sends anything, except what its
+ * saved rules allow and the edits you allowed for this session; reading
  * (a read-only command, a file read) runs without a card, so the sentence says "changes or sends".
  * A raw chat's line states its mode with T3's descriptions (apps/web/src/components/chat/
  * runtimeModeConfig.ts), so one in another mode says so in the same slot.

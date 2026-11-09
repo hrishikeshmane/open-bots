@@ -194,7 +194,7 @@ export function useChat(
   const threadRules = useThreadRules(threadId, chat, botSlug, options.ruleOfferInstances);
   // Cards the launcher declined while nobody was there: "Declined while you were away", not "Denied".
   const awayDeclined = useAwayDeclined(threadId, chat, botSlug);
-  // The Bot's computer asking to go ahead on Codex: the card's summary comes from the launcher (CONTRACT M3).
+  // The Bot's computer asking to go ahead on Codex: the card's summary comes from the launcher.
   const computerAsks = isBot && (chat?.pending.approvals.some((approval) => approval.requestKind === "mcp-elicitation" && isComputerConfirmApproval(approval, null)) ?? false);
   const computerPendingSummary = useComputerPendingSummary(botSlug, computerAsks);
   // A browser call that failed: was the computer off (the launcher's offSince)? Asked again for each new one.

@@ -1,6 +1,7 @@
 // T3 guard group: Secrets (B-DESIGN §3 B4). The group interface is documented in index.mjs.
 //
-// request_secret stays closed (TOOLS is empty), so `check` below never runs yet. T3 writes a
+// request_secret stays closed (TOOLS is empty), so `check` below never runs; every secret lives
+// in Executor. T3 writes a
 // `delivery: "file"` answer to `<T3 secretsDir>/files/<32 hex>` (SecretRequests.saveToFile, pin
 // a9e709f), a dir every thread of every Bot shares for 24 hours. A sandbox read re-allow there
 // lets one Bot read another Bot's delivered keys. Measured on Claude 2.1.302, macOS:

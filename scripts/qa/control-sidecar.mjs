@@ -7,7 +7,7 @@
 // bots settings. Both APIs then write the same state root; keep the sidecar's use to QA.
 //
 //   node scripts/qa/control-sidecar.mjs [--port 4789] [--web-port 5175]
-//   OPEN_BOTS_CONTROL_PORT=4789 npm run t3 -- pair --web-port 5175 --no-origins   # a link for this API
+//   OPEN_BOTS_CONTROL_PORT=4789 npm run openbots -- pair --web-port 5175 --no-origins   # a link for this API
 //
 // --web-port N allows that bot-web's loopback origins (127.0.0.1:N, localhost:N) for CORS, in memory:
 // the shared <state>/control/origins.json is never written (hence `pair --no-origins`).

@@ -11,7 +11,6 @@ Three read-only audits ran against the running app before the fixes, and drove t
 - `motion-review.md`: every motion reviewed against Emil Kowalski's bar, with logger and trace evidence;
   the P1–P12 plans in `../motion/WAVE-2-PLANS.md` marked done/partial.
 - `flow-walk.md`: an hour as the owner; 3 blocks, 23 annoys, 18 polish items with file:line fixes.
-- `round-2-plan.md`: how the findings were split across the round-2 fixers.
 
 Screenshots and raw logs referenced by the audits live outside the repo (`/tmp/openbots-ux/`).
 

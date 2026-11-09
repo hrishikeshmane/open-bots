@@ -1,5 +1,6 @@
 /**
- * Routine proposals (docs/hld/routine-proposals.md): a Bot that can't schedule anything answers
+ * Routine proposals (docs/hld/routine-proposals.md): a Bot without T3's schedule_task (a Codex
+ * Bot, or a Claude Bot while the launcher's T3 guard isn't ready) answers
  * "remind me…" with a fenced block in its reply, which the chat shows as a card the owner may
  * turn into a routine with one tap. No tool, no power: the block is only text until that tap.
  *

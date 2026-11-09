@@ -45,7 +45,9 @@ const sortClasses = (classes: Iterable<ToolClassName>): Array<ToolClassName> => 
 
 /**
  * One honest line: what a Bot could do in this app with this class, and when it asks. Non-read
- * classes always ask (Allow once / Deny, never "for this session"); read runs without asking.
+ * classes ask (Allow once / Deny, never "for this session"); read runs without asking. These lines
+ * don't know the Bot's permission level, which may run some classes without asking
+ * (permissions/index.ts `connectorAction`).
  */
 export function classConsequence(cls: ToolClassName, app: Pick<ConnectorApp, "label" | "kind">): string {
   const name = app.label;
@@ -300,14 +302,14 @@ export function toolCounts(app: CatalogApp | null, classes: ReadonlyArray<ToolCl
 // ---------------------------------------------------------------- which Bots may have connectors
 
 /**
- * v1: connectors are for Claude Bots only (Codex's sandbox can't keep the Executor key from the
+ * Connectors are for Claude Bots only (Codex's sandbox can't keep the Executor key from the
  * agent). The fake agent counts in dev for QA. `driver` is T3's provider driver for the Bot's instance.
  */
 export function connectorSupport(input: { readonly driver: string | null; readonly instanceId: string | null; readonly dev?: boolean }): { readonly ok: true } | { readonly ok: false; readonly reason: string } {
   if (input.driver === "claudeAgent") return { ok: true };
   if (input.dev === true && (input.instanceId === "fake" || input.driver === "acpRegistry")) return { ok: true };
   if (input.driver === null && input.instanceId === null) return { ok: false, reason: "Pick a provider for this Bot first." };
-  // Said plainly where it matters (M10): a Codex Bot is told it can't have apps yet.
+  // A Codex Bot is told by name that it can't have apps.
   if (input.driver === "codex" || input.instanceId === "codex-bots") return { ok: false, reason: CODEX_NO_APPS };
   return { ok: false, reason: "Apps work with Claude Bots only." };
 }

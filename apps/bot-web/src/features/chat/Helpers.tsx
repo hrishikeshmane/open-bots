@@ -1,5 +1,5 @@
 /**
- * A Bot's helpers in its chat (design B2 "Helper UI"): the `delegate_task` children it started in
+ * A Bot's helpers in its chat (docs/design/t3-tools-for-bots.md B2 "Helper UI"): the `delegate_task` children it started in
  * its own folder. A chip above the composer says how they are doing and opens a sheet with each
  * one's status and Stop; Stop all is the parent's own Stop, which ends every helper too (adapter
  * `stopPlan`). A helper's cards dock in this chat (`HelperDock`), answered in the helper's own chat.

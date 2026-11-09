@@ -25,7 +25,7 @@
 //     and a file no reply links has none;
 //     at 390 the link and rows are 44px, and the search field is at least 44px tall (New Bot's too: the
 //     same SearchField). Shots: <out>/e-library-<1440|390>-<dark|light>.png.
-//   - Side chats (wave 4 C): a side chat's reply makes a file and links the summary again; the Library
+//   - Side chats: a side chat's reply makes a file and links the summary again; the Library
 //     then links both to that side chat (`/bots/<slug>/chats/<segment>#message=<id>`), the home
 //     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; the
 //     Bot panel's Library has the same links (1440: the panel beside the chat; 390: the sheet; Open
@@ -749,7 +749,7 @@ try {
   check("phone: a tap on a row previews it", run4.seen.get("phone-preview") === "Brief v2", run4.seen.get("phone-preview"));
   check("phone: the Library's search field is at least 44px tall", (phoneLibrary?.search ?? 0) >= 44, phoneLibrary?.search);
 
-  // Part 5: side chats (wave 4 C). A side chat of the Bot (a thread in its project, as New chat makes
+  // Part 5: side chats. A side chat of the Bot (a thread in its project, as New chat makes
   // one) writes a report and links the summary again, after the home chat's replies.
   const sideThread = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: "Side work", model: FAKE, runtimeMode: "approval-required" }));
   fs.writeFileSync(path.join(workspaceRoot, "out", "side-report.md"), "# Side report\n\nMade in a side chat.\n");

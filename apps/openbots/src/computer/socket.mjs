@@ -1,4 +1,4 @@
-// The host side of the Bot's way in (CONTRACT "The socket protocol"): a Unix socket per Bot,
+// The host side of the Bot's way in: a Unix socket per Bot,
 // `<state>/computer/<bot>/host.sock` (0600, in a 0700 dir every Bot session is denied), speaking
 // newline-delimited JSON. The `computer` MCP server (mcp.mjs) says hello first; the host trusts
 // the socket's path, not the hello, and refuses a hello naming another Bot. Then each request

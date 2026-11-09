@@ -4,6 +4,8 @@
 Earlier Grok Bot research: 01 (capabilities), 02 (experience), 07 (why people love it), 12 (mobile).
 This report adds a dated, item-by-item reading of the changelog and checks every item against our code.*
 
+> **2026-11-09:** The OpenBots statuses here are from 2026-10-16. Research 25 re-scored them, and research 30 §2 is the newer inventory. The owner's v0.7 direction (`docs/build/v07-plan.md`) reopened §4.2's blocks (research 30 §3). Claude Bots now save routines, start helpers and show Pages through the T3 guard; see `docs/design/t3-tools-for-bots.md` §6.
+
 **Status legend:**
 - **Have**: built, and the cited code does it.
 - **Partial**: some of it is built, or it works with a limit that users will notice.

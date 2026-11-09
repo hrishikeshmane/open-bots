@@ -261,7 +261,7 @@ try {
   check("B0 the thread has a live session before the save", (await liveSessions(threadId)) > 0);
   const rulesB = `- Be brief.\n${RULE_A}\n${RULE_B}`;
   const b = browse("idle-save", [...paired(), ...saveRules(slug, rulesB, "b"), { sleep: 400 }, ...shoot("1-saved-idle"), probe("b.pending", pending)]);
-  // The persona fields carry no helper line now (design review r2): nothing on the form promises
+  // The persona fields carry no helper line (design review r2): nothing on the form promises
   // every turn, and Save says when the change applies (the next check).
   check("B1 the form never promises every turn", b.get("b.hint") === null && b.get("b.everyTurn") === false, [b.get("b.hint"), b.get("b.everyTurn")]);
   check('B1 Save says "Saved · applies from its next turn"', b.get("b.saved") === "Saved · applies from its next turn" && b.get("b.restart") === "applied", [b.get("b.saved"), b.get("b.restart")]);

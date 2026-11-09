@@ -4,6 +4,8 @@
 **Gap:** our pin `88d104a35f` (v0.1.1-nightly.20261019.3348) → upstream HEAD `29f33af7d7` (v0.1.4-nightly.20261028.3841): 1,692 commits, 676 touching `apps/web`.
 **Method:** 8 read-only area workers (files in [`29-t3-ui-catchup/`](29-t3-ui-catchup/)), then 6 arenas (2 proposals + a judge each) on the biggest PORT items ([`29-t3-ui-catchup/arena/`](29-t3-ui-catchup/arena/)). Every breakage claim in §2–§3 was re-checked by grep in this worktree. Nothing was built or run against T3.
 
+> **2026-11-09:** WP0 shipped (the pin moved to .3841 on 2026-10-29), and T3 is now pinned at v0.1.8-nightly.20261107.4340 (`t3-pin.json`). bot-ui renders math and Mermaid, which §5 skipped. For the other work packages, see the 2026-10-29 entries in `docs/build/PLAN.md`.
+
 | Area file | Scope |
 | --- | --- |
 | [01-timeline](29-t3-ui-catchup/01-timeline.md) | messages, work log, status rows, images |

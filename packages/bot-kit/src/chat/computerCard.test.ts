@@ -1,4 +1,4 @@
-// The computer's confirm card (CONTRACT M3, measured in runs/computer-use/m3): Claude asks with kind
+// The computer's confirm card (docs/hld/computer-use.md `preview_confirm`): Claude asks with kind
 // `command` and a prompt that carries the token; Codex with an `mcp-elicitation` from the `computer`
 // server that drops the summary. Both read "Allow this in the browser?" with the summary, Allow once
 // and Deny only, and the token is nowhere: not the card, not View full request, not the steps.

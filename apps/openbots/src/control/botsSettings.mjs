@@ -1,18 +1,21 @@
 // The user-level Claude settings of the "bots" provider instance
-// (<state>/claude-bots/settings.json, its CLAUDE_CONFIG_DIR). Plan-gate
-// decision 3: Bots run approval-first on their own config dir, never the
-// user's ~/.claude, with:
+// (<state>/claude-bots/settings.json, its CLAUDE_CONFIG_DIR). Bots run on
+// their own config dir, never the user's ~/.claude (plan-gate decision 3),
+// with:
 //   - bypass and auto mode disabled, reads outside the working dirs blocked;
-//   - T3's cross-thread tools denied (an agent must not message, launch or
-//     schedule other threads, or answer approval cards); T3's browser and
-//     device tools denied or on ask (they reach the network and local files);
+//   - T3's cross-thread tools denied (an agent must not message other
+//     threads or answer approval cards); the T3 tools a Bot may use (its own
+//     routines, helpers, Pages) open only behind the T3 guard (t3Guard/);
+//     T3's browser and device tools denied (they reach the network and
+//     local files);
 //   - Edit/Write denied on persona and harness files (CLAUDE.md, AGENTS.md,
 //     SOUL.md, .mcp.json, .claude/**, .openbots/** where BotState lived), on
 //     T3's home and the live installs, and on the launcher's own state, for
 //     every spelling of each path ($HOME here is a symlink: /home/u -> /local/home/u);
 //   - Read denied on Executor's data, connector state, Bot state, secrets and T3's state DB;
 //   - Bash denied for the launcher and T3 CLIs (pairing codes, tokens);
-//   - MCP servers: only `t3-code`, `connectors` and opted-in names, fail-closed
+//   - MCP servers: only `t3-code`, `connectors`, `computer` (while a Bot's
+//     Computer is on) and opted-in names, fail-closed
 //     through Claude's `allowedMcpServers` (every source: user, project and
 //     ancestor `.mcp.json`, plugins, --mcp-config); every other name we learn
 //     (a wrapper's seeded server, one in ~/.mcp.json, `$OPEN_BOTS_DENY_MCP`,
@@ -73,13 +76,14 @@ const t3 = (tool) => `mcp__t3-code__${tool}`;
  * rules on Bash, WebFetch and Write/Edit would also beat the grant, but Claude evaluates ask
  * before allow, so they would break "Allow this session" (T3 sends it as a session `allow` rule:
  * every later call asks again; verify:bots-offline (s)). A skill the user types as `/name` is
- * their own act and still runs. Bundled skills go too; no Bot-side skill is shipped yet.
+ * their own act and still runs. Bundled skills go too; OpenBots ships no skill for Bots.
  */
 export const SKILL_TOOL_DENY = "Skill";
 /**
  * Claude's own tools that reach beyond the session (security re-check of 5c16600, 2026-10-15),
- * denied outright and re-asserted by every `ensure`. Plan-gate decision 3 reserves messaging,
- * launching and scheduling for the user and bot-web; these are the same powers under other names:
+ * denied outright and re-asserted by every `ensure`. Messaging other sessions stays with the user
+ * and bot-web, and a Bot schedules its own routines and starts helpers only behind the T3 guard
+ * (t3Guard/routines.mjs, helpers.mjs); these are the same powers under other names:
  *   - `CronCreate`, `CronDelete`, `CronList`, `ScheduleWakeup`: queue a prompt that is typed into
  *     the session later (a route from model output to a typed `/command`, which the Skill deny
  *     and the cards do not see);
@@ -92,7 +96,8 @@ export const SKILL_TOOL_DENY = "Skill";
  *     (a background stream whose lines become events), `PushNotification` (the launcher's
  *     notifier, FOUNDATION §13, is the one channel to the user's devices), `TeamCreate` and
  *     `TeamDelete` (more sessions that message each other).
- * Routines are T3's scheduler driven by bot-web (`schedule_task` through the adapter), not these.
+ * Routines are T3's scheduler, driven by bot-web (`schedule_task` through the adapter) or by the
+ * Bot's own `schedule_task` behind the T3 guard (t3Guard/routines.mjs), not these.
  * A name the build does not offer is harmless. Cost: a background subagent cannot message "main",
  * and a finished one cannot be resumed with a message; the task notification still arrives.
  */
@@ -257,7 +262,7 @@ export const AGENT_TOOL_DENY = Object.freeze(["Agent", "Workflow"]);
 
 /**
  * T3's preview browser tools, by bare name (every `preview_*` tool but `preview_act`, listed
- * with the host-path tools for its `upload` action, and `t3_preview_*`): denied in the MVP
+ * with the host-path tools for its `upload` action, and `t3_preview_*`): denied
  * (T3_DENIED_TOOLS, §11e).
  */
 export const T3_BROWSER_TOOLS = Object.freeze([
@@ -277,7 +282,7 @@ export const T3_BROWSER_TOOLS = Object.freeze([
 ]);
 
 /**
- * T3 tools a T3 guard group opens (t3Guard/index.mjs; empty until slices S1-S4): no rule names
+ * T3 tools a T3 guard group opens (t3Guard/index.mjs): no rule names
  * them while the guard is ready (its hook entry written and its probe answered), so T3's own
  * `allowedTools` runs what the guard leaves alone. Otherwise they are denied with the rest
  * (managedRules `t3Guard`). Never an allow or ask rule: Claude's `ask` beats a hook's answer.
@@ -292,16 +297,17 @@ export const T3_GUARDED_TOOLS = GUARDED_TOOL_NAMES.map(t3);
  * T3 defines is classified in exactly one of the four lists (T3_DENIED_TOOLS, T3_ASK_TOOLS,
  * T3_ALLOWED_TOOLS, T3_GUARDED_TOOLS); `npm test` fails when a T3 bump adds or drops one
  * (test/t3Tools.test.mjs reads vendor/t3code's toolkits), and verify:bots-offline (c) runs a
- * stub t3-code with every name. A tool a guard group opens leaves this list by itself. Nothing in
- * bot-web, the creation intro or routines needs one: routines are T3 scheduled tasks bot-web
- * creates through the adapter, the intro asks through Claude's AskUserQuestion, and Bot state
- * lives in the launcher.
+ * stub t3-code with every name. A tool a guard group opens leaves this list by itself while the
+ * guard is ready (T3_GUARDED_TOOLS). Nothing in bot-web or the creation intro needs one: bot-web
+ * creates the owner's routines as T3 scheduled tasks through the adapter, the intro asks through
+ * Claude's AskUserQuestion, and Bot state lives in the launcher.
  */
 export const T3_DENIED_TOOLS = [
-  // Plan-gate decision 3: no cross-thread messaging, launching or scheduling.
+  // Plan-gate decision 3: no cross-thread messaging, launching or scheduling, except the tools the
+  // Routines and Helpers groups open while the T3 guard is ready (t3Guard/routines.mjs, helpers.mjs:
+  // the Bot's own routines and helpers). run_scheduled_task_now and orchestrator_capabilities stay denied.
   "t3_thread_send",
-  // T3's secret card: the value stays in T3 and only a one-use secretRef reaches the model, which
-  // only schedule_task (denied above) takes. Nothing a Bot runs could use it (research 18 bug 3).
+  // T3's secret card stays closed (t3Guard/secrets.mjs says why); every secret lives in Executor.
   "request_secret",
   "t3_thread_launch",
   "create_threads",
@@ -316,7 +322,7 @@ export const T3_DENIED_TOOLS = [
   "orchestrator_capabilities",
   // Holds this thread in Working while a background task runs (Claude only). Harmless on its own
   // (it names task ids, starts and stops nothing), but a Bot's turn state is the launcher's to keep,
-  // and it is no use without delegate_task and the task tools, which are denied.
+  // so it opens only with delegate_task and the task tools, in the Helpers group (t3Guard/helpers.mjs).
   "t3_background_wait",
   // Linked environments (the user's other machines): list them, link one through a card, forget one.
   // A Bot must never reach or link another machine; the list shows the user's machines. The allowed
@@ -374,7 +380,8 @@ export const T3_DENIED_TOOLS = [
   // could push ~/.aws/credentials, ~/.codex/auth.json or the Executor key into a site), and
   // `html_preview`/`html_render` inline every absolute image path in the page (any image or SVG the
   // user can read, wherever it is; html_preview returns its screenshot and console to the model, and
-  // a rendered page may send what it inlined to a remote host).
+  // a rendered page may send what it inlined to a remote host). The Pages group opens the two html
+  // tools behind its path check (t3Guard/pages.mjs).
   "preview_act",
   "html_preview",
   "html_render",
@@ -398,9 +405,9 @@ export const T3_DENIED_TOOLS = [
   .filter((rule) => !T3_GUARDED_TOOLS.includes(rule));
 
 /**
- * T3 tools a Bot may use after the user says so (a card every time): none in the MVP. The browser
- * tools (the Bot's "computer") asked until the isolation review of 2026-10-15 and are denied now,
- * with the rest of T3_BROWSER_TOOLS: their tabs cannot be kept apart from the user's own sign-ins
+ * T3 tools a Bot may use after the user says so (a card every time): none. The browser tools
+ * (T3's preview tabs) are denied with the rest of T3_BROWSER_TOOLS since the isolation review of
+ * 2026-10-15: their tabs cannot be kept apart from the user's own sign-ins
  * (FOUNDATION.md §11e). A tool added here gets a card on every call (T3 pre-approves its own tools,
  * and ask beats that allow).
  */
@@ -410,8 +417,8 @@ export const T3_ASK_TOOLS = [].map(t3);
  * The only T3 tool that runs with no card (T3 pre-approves its own tools and no rule names it):
  * `t3_environment_read`, this server's identity and preferences, read-only (with an
  * `environmentId` it reads a linked machine, and the launcher keeps links off: PINNED_OFF_SETTINGS); it is also the probe
- * `verify:bots-permissions` (c) puts on ask for its one real turn. `request_secret` is denied: the
- * secretRef it returns is only taken by schedule_task, which Bots can't call.
+ * `verify:bots-permissions` (c) puts on ask for its one real turn. `request_secret` is denied
+ * (t3Guard/secrets.mjs).
  */
 export const T3_ALLOWED_TOOLS = ["t3_environment_read"].map(t3);
 
@@ -830,7 +837,7 @@ export function managedRules(
   //
   // The user's whole home, when Bot sessions run with the dedicated $HOME (FOUNDATION.md §11h):
   // blockReadsOutsideWorkingDirectories hides `$HOME` from a sandboxed shell (a tmpfs, the Bot
-  // folder bound back), which now is the dedicated home, and left the user's home readable outside
+  // folder bound back), which is then the dedicated home, and leaves the user's home readable outside
   // the named secrets (checked on 2.1.296: verify:bots-offline (r-home)). A denyRead on it binds the
   // same way: the home hidden, the Bot folder (inside it) still read and written. Not as a Read()
   // rule, which has no exception for the Bot folder.
@@ -1422,7 +1429,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     guardInstall.problem ??
     folderHooksProblem(botFolders) ??
     (lastGuardProbe === null ? "not checked yet" : lastGuardProbe.command !== guardCommand ? "the hook changed since its last check" : lastGuardProbe.ok === true ? null : `its check failed (${lastGuardProbe.detail ?? "no answer"})`);
-  if (guardProblem !== null && GUARDED_TOOL_NAMES.length > 0) problems.push(`T3 guard missing (${guardProblem}): ${GUARDED_TOOL_NAMES.join(", ")} stay denied to Bots`);
+  if (guardProblem !== null && GUARDED_TOOL_NAMES.length > 0) problems.push(`Tool guard missing (${guardProblem}): ${GUARDED_TOOL_NAMES.join(", ")} stay denied to Bots`);
   const rules = managedRules(paths, {
     askRules: nextAsk,
     options,
@@ -1566,7 +1573,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     settingsPath: path.join(paths.claudeBotsDir, SETTINGS_FILE),
     settingsPresent: settings.value !== null,
     credentialsFile: present && fileExists(paths.claudeBotsDir, ".credentials.json"),
-    loginCommand: `CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude`,
+    /** The owner's own Claude Code sign-in is the Bots' (sandbox.mjs ownerLoginStore): plain `claude`, then /login. */
+    loginCommand: "claude",
     managedAskRules: Array.isArray(state.askRules) ? state.askRules : [],
     /** The T3 guard (t3Guard/index.mjs): `ok` while its tools are open to Bots, else `missing` (`t3GuardProblem` says why). */
     t3Guard: state.managed?.t3Guard?.ready === true ? "ok" : "missing",
@@ -1696,8 +1704,8 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
      */
     textGeneration: textGenerationStatus(t3Settings, { models: botsModelsInfo(settings.value, { env }) }),
     /**
-     * The Bots' browser (the "computer"): `allowed: false` in the MVP (the preview tools are denied,
-     * §11e), plus T3's own `enableAgentBrowserAccess` as its settings.json has it (`agentBrowserStatus`).
+     * T3's agent browser: `allowed: false` (its preview tools are denied, §11e; a Bot's own browser is
+     * the `computer` server), plus T3's own `enableAgentBrowserAccess` as its settings.json has it (`agentBrowserStatus`).
      */
     agentBrowser: { allowed: false, ...agentBrowserStatus(t3Settings) },
     /**

@@ -9,6 +9,8 @@ arenas for the build sketches and the differentiator (artifacts in
 research 11 (2026-10-14), 25 (2026-10-21). The differentiator is research
 [27](./27-differentiator.md). OpenBots at 0.6.0-alpha.6.*
 
+> **2026-11-09:** The owner's v0.7 direction (`docs/build/v07-plan.md`) replaces the approval-first fit used here and in the dossiers. Claude Bots now use the owner's own Claude Code login, not a dedicated sign-in (`docs/dev/provider-instances.md`). Claude Bots show Pages with T3's `html_render` through the T3 guard, so §4 item 4's "denied `html_render`" no longer holds (`docs/design/t3-tools-for-bots.md` §6).
+
 ## 0. TL;DR
 
 1. **Anthropic closed the "no first-party Bot" gap: Claude Duet launched 2026-10-21** — cloud VM,

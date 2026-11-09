@@ -1,22 +1,22 @@
 #!/usr/bin/env node
-// v0.4 M5 part A (docs/design/simplify-v04.md changes 5 and 6, docs/build/v04-plan.md M5 and §5) end
-// to end on a PRIVATE throwaway server (this checkout's launcher, a scratch state dir, its own ports;
-// the shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with the fake agent (no
-// model call), in headless Chrome against the web app the launcher serves from this checkout's
-// PRODUCTION build (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
+// The decisions dock and the folded turn (docs/design/simplify-v04.md changes 5 and 6) end to end on
+// a PRIVATE throwaway server (this checkout's launcher, a scratch state dir, its own ports; the shared
+// :4773/:4779/:5174 and the user's 3773/3774 are never touched) with the fake agent (no model call),
+// in headless Chrome against the web app the launcher serves from this checkout's PRODUCTION build
+// (`node scripts/ws.mjs build @open-bots/bot-web` first) on --web-port.
 //
 // Three Bots: Research Scout waits on a file edit (memory-edit), Chief of Staff on a handoff AND an
 // approval (two decisions in one chat), Inbox Triage has finished a turn with many tool steps. The
-// binding invariants (plan §5, simplify §6), each an explicit check at 1440 and 390:
+// binding invariants (docs/build/v04-plan.md §5, simplify §6), each an explicit check at 1440 and 390:
 //   I1 every pending approval shows its target, Deny and Allow once without scrolling (both cards of
 //      a stack too, once in front or expanded);
 //   I2 Deny is never in "⋯";
 //   I3 Enter never means Always allow (nothing in the dock takes the focus, Enter in the composer
 //      answers nothing, Enter on "⋯" opens a menu and answers nothing);
 //   I4 Always allow names its exact scope in its label;
-//   I5 the "Asks first" line stays one glance away (since G2 the panel's foot, `details-safety`, or
-//      the Permissions row `details-permissions` that replaces it, at Ask every time: the
-//      header shield is gone; opened beside a waiting decision, which stays in view at 1440);
+//   I5 the "Asks first" line stays one glance away (in the panel, not the header: its foot,
+//      `details-safety`, or the Permissions row `details-permissions` that replaces it, at Ask
+//      every time; opened beside a waiting decision, which stays in view at 1440);
 //   I6 decisions are never folded or auto-dismissed (out of the feed, in the dock, still there after
 //      the feed scrolls and time passes; gone only once answered);
 // and change 5's other promises (the composer stays usable, several stack with 1/N) and change 6's
@@ -150,7 +150,7 @@ function dockState() {
         always: buttons(item, "[data-decision=always], [data-action=always]"),
         more: buttons(item, "[data-testid=approval-more], [data-testid=handoff-more]"),
         count: text(item.querySelector("[data-testid=dock-count]")) || null,
-        // Its number as written (only the front card mounts now).
+        // Its number as written (only the front card mounts).
         countText: item.querySelector("[data-testid=dock-count]")?.textContent?.trim() ?? null,
         // A question: its header row and Answer (or, for one tap, its first option) in view.
         question: item.querySelector("[data-testid=question-card]") ? { header: inView(item.querySelector("[data-pending-user-input-toggle]")), answer: inView(item.querySelector("[data-testid=question-submit]") ?? item.querySelector("[data-testid=question-option]")) } : null,
@@ -362,7 +362,7 @@ try {
   const questionStep = (step: number) => `document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')?.dataset.step === '${step}'`;
   const dockOf = (count: number) => `document.querySelector('[data-testid=decision-dock]')?.getAttribute('data-count') === '${count}'`;
   const press = (key: string): Step => ({ eval: `(() => { const target = document.activeElement ?? document.body; for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return 'noop'; })()` });
-  // I5 since G2: the safety line is the panel's foot (`details-safety`, DESIGN §5), no longer a header
+  // I5: the safety line is in the panel (`details-safety` or `details-permissions`), not a header
   // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
   // state, shoot, and close it again so the rest of the run sees the chat at rest.
   const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
@@ -487,7 +487,7 @@ try {
     ...shots("05-approval-docked-390"),
     ...withPanel("scout-390-panel", true, state, "05c-approval-docked-panel-390"),
     ...toastOverDock("390"),
-    // NIT 9: on a phone "View full request" is one 44px control under the target (research 29 #11: the target is a selectable block, no longer the button), no second one (QA v0.4 bug 5 wants the words shown).
+    // NIT 9: on a phone "View full request" is one 44px control under the target (research 29 #11: the target is a selectable block, not the button), no second one (QA v0.4 bug 5 wants the words shown).
     json("phone-link", "const link = document.querySelector('[data-testid=decision-dock] [data-testid=approval-view-request]'); return link ? (link.checkVisibility() && !link.closest('[data-testid=approval-target-toggle]')) : null;"),
     { tap: "[data-testid=decision-dock] [data-testid=approval-target-toggle]" },
     { sleep: 600 },

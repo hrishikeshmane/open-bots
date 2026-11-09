@@ -1,7 +1,7 @@
 # The OpenBots private beta
 
 OpenBots is a web app for one person: a few AI teammates (Bots) that run on your own computer.
-Each has its own job, memory and apps, and it asks before it writes, sends or deletes anything.
+Each has its own job, memory and apps, and it asks before it does anything important.
 
 Thanks for testing it. This page is everything you need: what to expect, how to install, what
 leaves your computer, and how to tell us what broke.
@@ -15,14 +15,20 @@ desktop), and you should be fine with a rough edge or two: this is a beta.
 
 ## What works today
 
-- Chat with your Bots in a browser, on your computer or from a Mac over SSH (`openbots connect`).
-- Every write, send or delete waits for your tap, on a card that shows exactly what it will do.
-  Bot commands run in a sandbox that can only write in the Bot's own folder.
+- Chat with your Bots in a browser, on your computer or from your laptop over SSH
+  (`openbots connect`).
+- A permission level per Bot. By default a Bot reads, searches, edits in its own folder and
+  changes things in your apps without asking. Sends, deletes and commands outside its folder wait
+  for your tap, on a card that shows exactly what it will do. Bot commands run in a sandbox that
+  can only write in the Bot's own folder.
 - Memory in plain files you can read and edit; files in and out of each Bot's folder.
-- Routines on a schedule, with a week view, catch-up and a daily cap on automatic work.
+- Routines on a schedule, with a week view, catch-up and a daily cap on automatic work. Ask a
+  Claude Bot for a routine and it saves it itself. Claude Bots can also start helpers and show
+  Pages (reports and dashboards) in their chat.
 - Handoffs between Bots, and rooms of 2 to 6 Bots in one conversation.
 - 12 templates, sharing a Bot as a file, search, voice dictation and read-aloud.
-- Connected apps (Gmail, Notion, Linear and many more) on newer Linux systems.
+- Connected apps (Gmail, Notion, Linear and many more), on from the start. Their tokens and keys
+  stay in Executor's vault, and Bots never see them.
 - Your phone over [Tailscale](https://tailscale.com/), with pushes.
 
 ## What doesn't work yet
@@ -40,7 +46,9 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   OpenBots' own system libraries; musl systems (Alpine) can't run them. Google and Microsoft apps also
   need a sign-in key you make once (a card walks you through it).
 - **The phone needs Tailscale** on the computer and the phone. There's no public link.
-- **Rooms take Claude Bots only.** Codex Bots offer only Allow once or Deny on their cards.
+- **Rooms take Claude Bots only.** Codex Bots ask for every command and file change, whatever
+  their permission level, offer only Allow once or Deny on their cards, and can't save routines,
+  start helpers or show Pages.
 - **Routines** can't be triggered by a webhook from outside, and there's no cron syntax.
 - **Signing in with an AWS SSO profile is untested.** API keys, Claude plans and plain Bedrock
   profiles work.
@@ -50,9 +58,10 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
 
 ## Install
 
-You need Linux x64, Node 24.13.1 or newer ([how to get Node](guide/install.md#get-node)) and
-[Claude Code](https://code.claude.com/) with a plan that includes it (or an Anthropic API key, or
-Amazon Bedrock).
+You need Linux x64 or an Apple-silicon Mac, Node 24.13.1 or newer
+([how to get Node](guide/install.md#get-node)) and [Claude Code](https://code.claude.com/), signed
+in once, with a plan that includes it (or an Anthropic API key, or Amazon Bedrock). OpenBots
+doesn't install Claude Code, and picks it up within a minute whenever you install it.
 
 You'll get a release file, `openbots-<version>.tgz`, and its sha256. In the folder you saved it to:
 
@@ -83,8 +92,9 @@ to the previous version by itself if the new one doesn't come up. Your Bots and 
 ## Your data
 
 **Stays on your computer:** everything OpenBots keeps, all in `~/.openbots/`, readable only by
-you: Bot folders and memory, chats, routines, approvals and their history, app grants, the Bots'
-own sign-ins, and logs. Bots sign in on their own: your `~/.claude` and `~/.codex` are never used.
+you: Bot folders and memory, chats, routines, approvals and their history, app grants, the Codex
+Bots' own sign-in, and logs. Claude Bots use your Claude Code sign-in and nothing else of
+`~/.claude`. Your `~/.codex` is never used.
 OpenBots has no telemetry and no account with us: we see nothing unless you send it.
 
 **Goes to your model provider** (Anthropic, Amazon Bedrock or OpenAI, under your own plan and
@@ -126,7 +136,7 @@ openbots uninstall
 
 It lists what it removes and asks once. It stops OpenBots and removes its service, the `openbots`
 command and the installed versions, and says what stays: `~/.openbots` (your Bots, chats and
-sign-ins) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
+apps) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
 keeps running.
 
 To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? The release

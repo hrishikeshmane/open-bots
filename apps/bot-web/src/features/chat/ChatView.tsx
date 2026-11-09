@@ -450,7 +450,7 @@ export function ChatView(props: {
   const onModel = useCallback((choice: ModelChoice) => void setModel({ instanceId: choice.instanceId, model: choice.slug }), [setModel]);
 
   const queue = chat?.queue;
-  // A Bot on an instance Bots may not use (v1: claude-bots, the fake agent in dev): no sends. The
+  // A Bot on an instance Bots may not use (any but claude-bots, codex-bots and, in dev, the fake agent): no sends. The
   // thread's model is what runs; its BotState's says where it was put (either one counts).
   const { record: botRecord } = useBotRecord(props.isBot ? (props.botSlug ?? "") : "");
   const threadInstance = chat?.model.instanceId ?? summary?.model.instanceId ?? null;

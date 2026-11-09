@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeVersionsDir, REPO_ROOT, wrappedNativeBinary } from "../paths.mjs";
 import { claudeInstallerDir, claudeNativeResolution } from "../nativeHints.mjs";
 import { codexNativeResolution } from "./codexVerify.mjs";
-import { findOnPath } from "./sandbox.mjs";
+import { cliSearchPath, findOnPath, ownerLoginStore } from "./sandbox.mjs";
 
 export const DEFAULT_CONTROL_PORT = 4779;
 /** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
@@ -275,7 +275,7 @@ function nativeDenyDirs(files, homes) {
  * run (paths.mjs wrappedNativeBinary).
  */
 function nativeBinaryFiles(env, home, userHome) {
-  const codex = findOnPath("codex", env.PATH);
+  const codex = findOnPath("codex", cliSearchPath(env.PATH, userHome));
   const files = [];
   // Claude's in the user's own home, where the verify scripts and status look (its installer's versions too).
   const claude = claudeNativeResolution(env, { home: userHome });
@@ -445,8 +445,8 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
      * the dedicated $HOME, get the user's whole home hidden instead.
      */
     hostPrivatePaths: homes.flatMap((base) => hostPrivatePaths().map((rel) => path.join(base, rel))),
-    /** Claude credential files Bots must never read (the bots dir's own and the user's). */
-    credentialFiles: [path.join(layout.root, "claude-bots", ".credentials.json"), ...homes.map((base) => path.join(base, ".claude", ".credentials.json"))],
+    /** Claude credential files Bots must never read (the bots dir's own, the user's, and the owner's login store they sign in with: sandbox.mjs ownerLoginStore). */
+    credentialFiles: [...new Set([path.join(layout.root, "claude-bots", ".credentials.json"), ...homes.map((base) => path.join(base, ".claude", ".credentials.json")), ...(ownerLoginStore({ env, home }) === "" ? [] : [path.join(ownerLoginStore({ env, home }), ".credentials.json")])])],
     /** The installed releases (`openbots setup`): denied to Bots for reads and writes (a Bot that could write the launcher's code would own its next start). */
     appDir: path.join(layout.root, "app"),
     /** Where the launcher and the T3 binaries live, for the Bash denies on pairing/token commands. */

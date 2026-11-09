@@ -26,9 +26,9 @@
 // server's `claude`, found on the running T3 server's own PATH read from /proc),
 // as the control API does.
 //
-// Readiness is T3's call: the instance must report `authenticated` (a /login
-// in the bots config dir, an API key, or inherited Bedrock). Without it the
-// script stops before any model call and prints how to log in. The bots
+// Readiness is T3's call: the instance must report `authenticated` (the
+// owner's own Claude Code login, an API key, or inherited Bedrock). Without it
+// the script stops before any model call and prints how to sign in. The bots
 // sandbox is required by default; on a host without it (no bwrap/socat) Bot
 // sessions refuse to start, so the script stops too, unless you pass
 // --allow-unsandboxed, which sets the opt-out for this run only and restores

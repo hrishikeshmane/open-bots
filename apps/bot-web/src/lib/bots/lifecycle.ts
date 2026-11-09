@@ -48,8 +48,8 @@ export const { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider
 export const devBotProvider = (): boolean => import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
 
 /**
- * Why a Bot may not run on `instanceId`, or null (v1: only the bots instance, plus the fake agent
- * in dev; t3-adapter `botProviderRefusal`). null for no instance at all.
+ * Why a Bot may not run on `instanceId`, or null (only claude-bots and codex-bots, plus the fake
+ * agent in dev; t3-adapter `botProviderRefusal`). null for no instance at all.
  */
 export const botProviderProblem = (instanceId: string | null | undefined): string | null =>
   instanceId ? botProviderRefusal(instanceId, { dev: devBotProvider() }) : null;

@@ -12,7 +12,11 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
   src/control/         the launcher control API (loopback, bearer): handoffs between Bots (handoffs.mjs the
                        ledger, handoffWorker.mjs, handoffsApi.mjs; freshDelivery.mjs the delivery both use), rooms
                        (roomHost.mjs, roomStore.mjs, roomSeats.mjs, roomsApi.mjs), bots config dir, connector state,
-                       BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs)
+                       BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
+                       the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
+  src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server
+  src/remote/          remote access over Tailscale Serve: the router, the gate, phones' device sessions
+  src/skills/          the `openbots` skill pack that `openbots skills install` copies into an agent's skills folder
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
   src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
@@ -29,6 +33,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
   src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
                        notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
                        (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
+apps/desktop/          the macOS app (Electron): a window on the launcher, a tray and Quick Ask; npm-installed in
+                       its own folder (electron at the version T3's lockfile pins), never mounted
 packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
 packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,
                        control (typed client for the launcher control API), bots (lifecycle: templates,
@@ -42,7 +48,8 @@ vendor/t3code/         T3 Code submodule, pinned (t3-pin.json). NEVER EDIT.
 docs/                  research, HLD, mockup, build plan, FOUNDATION.md
 ```
 
-How it fits together: `apps/*` and `packages/*` (except the launcher) are **mounted into T3's
+How it fits together: `apps/*` and `packages/*` (except the launcher and the desktop app, which
+opt out with `"openBots": { "overlay": false }` in their package.json) are **mounted into T3's
 pnpm workspace** by `scripts/overlay.mjs` (untracked per-entry symlinks under
 `vendor/t3code/apps|packages/<name>/`, excluded via the submodule's `info/exclude`), so they can
 depend on T3's workspace packages with `workspace:*` (only `t3-adapter` may depend on

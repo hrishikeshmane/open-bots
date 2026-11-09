@@ -6,7 +6,9 @@ each under its own licence. Packages installed from npm carry their own licence 
 ## T3 Code
 
 The UI files copied into `packages/bot-ui` (each starts with a "Copied from T3 Code" or "Adapted
-from T3 Code" line; the list is `packages/bot-ui/SYNC.md`), from https://github.com/pingdotgg/t3code.
+from T3 Code" line; the list is `packages/bot-ui/SYNC.md`), and the desktop shell pieces copied or
+adapted into `apps/desktop` (the list is `apps/desktop/SYNC.md`), from
+https://github.com/pingdotgg/t3code.
 
 MIT License. Copyright (c) 2026 T3 Tools Inc.
 

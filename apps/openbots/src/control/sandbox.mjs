@@ -35,6 +35,12 @@ export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
 export const TOOLS_MANIFEST = "sandbox-tools.json";
 /** System dirs, in this order; each kept only when root owns it and nobody else can write it. */
 export const SYSTEM_PATH_DIRS = Object.freeze(["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]);
+/**
+ * Where Claude Code's and Codex's own installers and the usual package managers put the CLIs
+ * (relative ones under the user's home), looked in after PATH. T3 finds them on the login shell's
+ * PATH; a service, or a shell started before the install, has an older PATH.
+ */
+export const CLI_INSTALL_DIRS = Object.freeze([".local/bin", "/opt/homebrew/bin", "/usr/local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin"]);
 const TRIAL_TIMEOUT_MS = 5000;
 const MAX_TRIALS = 16;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -215,11 +221,12 @@ const realOr = (dir) => {
 /**
  * The PATH Bot sessions run with, built from scratch: tools/bin (checked) first, then the system
  * dirs root owns, then node's own bin dir and the dir `claude` is found in on `env.PATH` (the
- * server's; npm's `node_modules/.bin` dirs are skipped), each only when the user owns it and
- * nobody else can write it. Everything else on `env.PATH` is dropped. `{ value, toolsBin,
+ * server's; npm's `node_modules/.bin` dirs are skipped) or else in CLI_INSTALL_DIRS under `home`
+ * (an install made after the server started), each only when the user owns it and nobody else
+ * can write it. Everything else on `env.PATH` is dropped. `{ value, toolsBin,
  * entries: [{ dir, kind }], problems, toolsProblems }`; `kind`: tools | system | node | claude.
  */
-export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude" } = {}) {
+export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = CLI_INSTALL_DIRS } = {}) {
   const entries = [];
   const problems = [];
   const seen = new Set();
@@ -241,8 +248,8 @@ export function botsPath({ env = process.env, toolsBin = null, nodeBin = default
     .split(path.delimiter)
     .filter((dir) => dir !== "" && path.isAbsolute(dir) && !isNodeModulesBin(dir))
     .join(path.delimiter);
-  const found = findOnPath(claude, serverPath);
-  if (found === null) problems.push(`no \`${claude}\` on the server's PATH: the server cannot start Bot sessions`);
+  const found = findOnPath(claude, cliSearchPath(serverPath, home, installDirs));
+  if (found === null) problems.push(`no \`${claude}\` on the server's PATH or in the usual install dirs: the server cannot start Bot sessions`);
   else user(path.dirname(found), "claude");
   return { value: entries.map((entry) => entry.dir).join(path.delimiter), toolsBin: tools.dir, entries, problems, toolsProblems: tools.problems, toolsOutdated: tools.outdated ?? null };
 }
@@ -264,7 +271,26 @@ export function botsPathWriteDenied(result) {
  * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
  * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
  */
-export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR"]);
+export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+
+/**
+ * Where Claude Code keeps its sign-in apart from the rest of its config dir (2.1.319: the
+ * keychain item `Claude Code-credentials[-<sha256(dir)[0,8]>]` on macOS, `<dir>/.credentials.json`
+ * elsewhere). The Bots keep their own CLAUDE_CONFIG_DIR (settings, transcripts, MCP state) and
+ * sign in with the owner's Claude Code login, the one T3's own Claude provider uses: the
+ * owner's `$CLAUDE_CONFIG_DIR` when the launcher has one, else the default (macOS: the empty value
+ * names the unsuffixed keychain item; elsewhere the user's own `~/.claude`, spelled out because
+ * T3 may run with the dedicated `$HOME`). Not in Claude's docs: when a release drops it, the Bots
+ * read their own empty store and readiness says they aren't signed in.
+ */
+export const OWNER_LOGIN_ENV = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
+
+/** The owner's Claude login store as `OWNER_LOGIN_ENV`'s value (see there). */
+export function ownerLoginStore({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
+  const own = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
+  if (own !== "" && path.isAbsolute(own)) return own;
+  return platform === "darwin" ? "" : path.join(home, ".claude");
+}
 
 /** Names the extra environment can never set: the launcher's own, and the homes T3 sets per instance. */
 const RESERVED_ENV_NAMES = Object.freeze(new Set([...MANAGED_BOTS_ENVIRONMENT, "HOME", "CODEX_HOME", "CLAUDE_CONFIG_DIR", "ZDOTDIR"]));
@@ -332,8 +358,8 @@ export function homePointers({ env = process.env, home, serverHome }) {
 
 /**
  * The claude-bots T3 instance `environment` entries the launcher manages: its built `PATH`, the
- * home pointers (`homePointers`, with the dedicated `$HOME` only), and `$OPEN_BOTS_PROVIDER_ENV`
- * (providerExtraEnvironment). With `botTmp` (the launcher's Bots temp
+ * home pointers (`homePointers`, with the dedicated `$HOME` only), `$OPEN_BOTS_PROVIDER_ENV`
+ * (providerExtraEnvironment), and OWNER_LOGIN_ENV (the owner's Claude login). With `botTmp` (the launcher's Bots temp
  * root) also `TMPDIR` and `CLAUDE_CODE_TMPDIR` set to it (real-Claude QA 2 RC2-06): Claude 2.1.296 puts
  * every session's `claude-<uid>/` (task outputs, a sandboxed shell's `$TMPDIR`) under
  * `$CLAUDE_CODE_TMPDIR`, else `os.tmpdir()`, and allows a sandboxed shell to write
@@ -349,7 +375,8 @@ export function botsProviderEnvironment(options = {}) {
   const { value } = botsPath(options);
   const botTmp = typeof options.botTmp === "string" && options.botTmp !== "" ? canonicalPath(options.botTmp) : null;
   const tmp = botTmp === null ? [] : [{ name: "TMPDIR", value: botTmp }, { name: "CLAUDE_CODE_TMPDIR", value: botTmp }];
-  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp];
+  const login = { name: OWNER_LOGIN_ENV, value: ownerLoginStore({ env: options.env, home: options.home, platform: options.platform }) };
+  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login];
 }
 
 /**
@@ -360,6 +387,12 @@ export function botsProviderEnvironment(options = {}) {
  */
 export function botsPathReadAllowed(result) {
   return result.entries.filter((entry) => entry.kind === "node").map((entry) => path.dirname(entry.dir));
+}
+
+/** `pathValue`, then `installDirs` (relative ones under `home`): where a CLI is looked for. */
+export function cliSearchPath(pathValue, home = os.homedir(), installDirs = CLI_INSTALL_DIRS) {
+  const dirs = installDirs.map((dir) => (path.isAbsolute(dir) ? dir : path.join(home, dir)));
+  return [...String(pathValue ?? "").split(path.delimiter).filter(Boolean), ...dirs].join(path.delimiter);
 }
 
 /** The first executable `binary` on `pathValue` (empty entries are skipped), else null. */

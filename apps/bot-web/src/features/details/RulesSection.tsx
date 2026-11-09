@@ -172,7 +172,7 @@ export function RulesSection(props: DetailsSectionProps) {
   const [nowMs] = useState(() => Date.now());
   const list = rules.view?.rules ?? [];
   if (state.status !== "ready" || rules.status === "off") return null;
-  // Quiet at rest: no rules, nothing to say ("Asks first" above already says it asks every time).
+  // Quiet at rest: no rules, nothing to say (the safety line above already says the Bot's level).
   if (rules.status !== "error" && rules.view?.status !== "broken" && list.length === 0) return null;
   return (
     // Under the Rules page's own title and its safety line: what this card holds.

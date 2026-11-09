@@ -6,7 +6,7 @@
 // Default: the fake agent (no model call). A Bot waits on an approval; the composer still says
 // "Message <Bot>" and its send button "Deny and send"; Enter denies the card (the run's line says
 // "Declined a command") and the message reaches the Bot. Then a second card (a send, which the
-// default permission level asks about), and ⌘↵ queues behind it as before ("Sent. It reads this
+// default permission level asks about), and ⌘↵ queues behind it ("Sent. It reads this
 // after you answer.", the card still docked). Shots at 1440 and 390, dark and light.
 //
 // --real: the release blocker's check of the steer-after-decline race. ONE real Claude Bot (Haiku) and

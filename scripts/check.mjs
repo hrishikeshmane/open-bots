@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // `npm run check`: everything a builder must pass before handing work over.
-//   1. vendor/t3code is clean and at the pinned commit (lockstep with npm t3)
+//   1. vendor/t3code is clean, and the submodule, t3-pin.json and the cached server archive
+//      agree (check-lockstep.mjs)
 //   2. every package is mounted and installed (else typecheck/test would skip it silently)
-//   3. the T3 import boundary: only packages/t3-adapter imports @t3tools/*; and no user-facing
-//      string names T3 (an internal abstraction) or says its "thread" (check-no-t3-copy.mjs)
+//   3. the T3 import boundary: only packages/t3-adapter imports @t3tools/*; no user-facing
+//      string names T3 (an internal abstraction) or says its "thread" (check-no-t3-copy.mjs);
+//      every status word is in the troubleshooting table (check-status-words.mjs); nothing a
+//      person reads says `npx openbots` (check-no-npx.mjs)
 //   4. bot-ui copies are not hand-edited; no private word in a tracked file (scan-private.mjs:
 //      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's

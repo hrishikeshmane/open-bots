@@ -99,15 +99,14 @@ promises none and says what the Bot does without them (`BotTemplate.withoutApps`
 `BLANK_WITHOUT_APPS`) and how apps get added later. The fake agent's `intro` echoes that line
 (`{{intro.apps}}`). `createBot({ …, intro })` records
 `BotState.intro` `pending` (or `skipped`: the form's "Skip intro", default from Settings ›
-Intro chat, prefs `newBotIntro`); the bots feature's `IntroSender` overlay sends it with
+General › Intro chat, prefs `newBotIntro`); the bots feature's `IntroSender` overlay sends it with
 `sendIntro` the first time the Bot's home chat itself (`/bots/<slug>`, never `/apps?setup=1`)
 is open, so a template's Connect apps step comes first and the session starts with those
 grants. Once: the T3 command and message ids are `introIds(homeThreadId)` (T3 replays a repeated
 command, no second turn; the adapter's `send` takes a `commandId`), the outcome goes into
 BotState (`sent`), and a chat that already started is `skipped`. Its first line is
-`INTRO_MARKER` (`[open-bots intro]`): the chat deriver shows an unattributed user message with
-it as a centered "Getting to know you" chip (icon `intro`, the prompt on hover) and the roster
-never says "You: …" for it. The persona tells the Bot to record the answers in USER.md and
+`INTRO_MARKER` (`[open-bots intro]`): the chat feed shows nothing for an unattributed user message
+with it (the Bot's reply says it), and the roster never says "You: …" for it. The persona tells the Bot to record the answers in USER.md and
 MEMORY.md. A launcher that refuses the field (`intro: unknown key`) still gets the Bot, without one.
 An intro a server restart or Stop cut off (bot-kit `introCutOff`: the chat's last run is an intro
 attempt's and ended unfinished, nothing running, waiting or queued) gets "Restart intro" above the
@@ -241,7 +240,8 @@ OpenSSH 8.0+), the outcome template cards, and a BotMRR / OpenMausBot team (bot-
 `bots/mausbot.ts`: one ordinary share file per member through `parseImport`). The adapter's
 `createBotFlow` takes plain `knowledge/…` files on create only (`isKnowledgeFile`). Test ids:
 `import-signature` (`data-status`, `data-github`), `import-signer`, `import-knowledge(-file)`,
-`import-team`, `import-team-member`, `import-not-imported`, `template-does|runs|apps|waits`.
+`import-team`, `import-team-member`, `import-not-imported`, `template-does` (a row's
+`template-create-<id>` has `data-runs` and `data-apps`).
 `node scripts/qa/bots-screens.ts --out DIR` screenshots the gallery, create form, import preview
 and delete dialog at the three sizes in both themes in one paired session.
 Scale: `node scripts/qa/bots-scale.ts --count N --extra-threads K --out <scratch>/scale.json`
@@ -258,5 +258,4 @@ form's provider before every Create (the default may be the real `claude-bots`).
 private throwaway stack whose launcher serves the built web app (40 checks; the intro shows no chip
 since simplify-v04 change 2, so a restarted intro is told by its new question card). Test ids: `intro-cut-off` (`data-attempt`), `intro-restart`,
 `delete-transcripts`, `delete-kept`, `bot-intro`, `skip-intro`,
-`skip-intro-note`, Settings `new-bot-intro`, chips `event-chip` (`data-icon`, `intro` for the
-intro); a failed send is an error toast (T3's: `[data-slot=toast-viewport] > [data-position][data-type=error]`) with Retry (`[data-slot=toast-action]`).
+`skip-intro-note`, Settings `new-bot-intro`, chips `event-chip` (`data-icon`); a failed send is an error toast (T3's: `[data-slot=toast-viewport] > [data-position][data-type=error]`) with Retry (`[data-slot=toast-action]`).

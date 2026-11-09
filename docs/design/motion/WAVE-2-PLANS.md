@@ -1,5 +1,10 @@
 # Motion wave 2: audit and plans (Grok-level smoothness)
 
+> **2026-11-09:** These plans ran in UX wave 3, so a plan's `Status: TODO` below predates that.
+> `../ux-wave3/motion-review.md` "WAVE-2 plans P1–P12: status on the integration tree" grades
+> each one. P1 to P10 are done, P11 is done in code but partial in its choreography, and P12 is
+> not done (the owner's call).
+
 - **Skills**: `improve-animations` (procedure, AUDIT.md categories, PLAN-TEMPLATE.md), checked against `find-animation-opportunities`, `review-animations` STANDARDS.md, `choreograph`, `animation-performance`, `emil-design-eng`, `apple-design`, `remove-animations`, the UI and performance cheatsheets.
 - **Commit**: `23bf84d` (0.6.0-alpha.13, "a Grok-simple shell"), 2026-11-07. The working tree had uncommitted edits by other agents in `DecisionDock.tsx`, `RoomDock.tsx`, `ChatView.tsx`, `AppShell.tsx`, `RosterSection.tsx`, `StarterOffer.tsx`, `PrimaryOffer.tsx` and others. **Every plan cites code by content. If the cited content isn't there, stop and report. Don't improvise.**
 - **Read-only**: no app code changed and no message sent. Research Analyst's pending question was left unanswered. OpenBot was in use by another agent during the run.

@@ -26,7 +26,7 @@ These are the cases the chat UI must handle defensively. They come from the fake
    - T3 holds text back until a paragraph boundary, server-wide.
    - Batch renders per frame.
 7. **Claude built-ins.** Grep, Glob, LS and Read arrive as `dynamic_tool`, not `file_search`. Generic tool rows may be titled "Tool".
-8. **Not covered by fixtures; needs an unknown-item fallback plus targeted handling:**
+8. **Not covered by the fake agent's fixtures.** The feed has an unknown-item fallback (the `unknown` item kind) plus targeted handling, and `packages/bot-kit/src/chat/synthetic.test.ts` builds several of these shapes by hand (subagents, notifications, notices, routine runs, retries, usage limits):
    - tool input over 16 KB (arrives as a string preview; fetch with `getTurnItem`)
    - `subagent`, `notification`, and background/wake runs
    - `scheduledTaskId` routine markers on user messages (render as a "Routine ran" chip)

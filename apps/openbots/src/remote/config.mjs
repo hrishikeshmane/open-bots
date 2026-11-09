@@ -13,11 +13,11 @@
 //     "enabledAt", "verifiedAt", "pendingSince", "off": { "at", "reason" } | null, "problem": string | null,
 //     "managed": boolean (this install made the Serve mapping), "resumeOnStart": boolean }
 //
-// Layouts (docs/build/v04-plan.md M4): "one-origin" (v0.4's default) is one Serve mapping, `ports.*`
+// Layouts (docs/build/v04-plan.md M4): "one-origin" (the default) is one Serve mapping, `ports.*`
 // all the same port, to the router (`targets.router`, remote/router.mjs), which sends each request
 // to the web app, the gate or the launcher API in process; so every reader that names a URL by
 // `ports.web`, `ports.server` or `ports.launcher` gets the one origin. "three-origin" (phase C; a
-// record without `layout`) is three mappings, one per port, and goes one release after v0.4.
+// record without `layout`; `remote enable --ports`) is three mappings, one per port.
 import * as path from "node:path";
 
 import { withLockSync } from "../lock.mjs";

@@ -20,8 +20,9 @@ waits for you before it goes back.
    mixes into the Bot's home chat. The home chat shows a chip ("Handoff from <A> ran in its own
    chat · Open"). In that chat the task shows as a message from the first Bot, never as you. The
    Bot runs with its own folder, its own apps and its own approvals, and **asks before each step**:
-   every card offers only **Allow once** and **Deny**, with no "Allow this session" and no saved
-   rule. That holds for messages you type there too, because the chat holds another Bot's words.
+   every card offers only **Allow once** and **Deny**, with no "Allow this session", no saved
+   rule and no permission level answering for you. That holds for messages you type there too,
+   because the chat holds another Bot's words.
    A Bot takes one handoff at a time. If it's busy, the next one waits ("<Bot> is busy; it's next").
 4. **The answer waits for you.** Under its reply, and on the first Bot's card, you get **Send back
    to <A>** or **Keep here**. Only Send back delivers it, into a new chat of the first Bot. An
@@ -42,7 +43,7 @@ waits for you before it goes back.
   handoff's record and the home chat's chip stay.
 - **Daily caps.** By default a Bot sends at most 20 handoffs a day and receives at most 20, and a
   pair of Bots exchanges at most 10 a day in each direction. Change them in **Settings ›
-  Safety › Handoff limits** (1 to 50). Caps reset at midnight your time. Every handoff a Bot receives also counts
+  Permissions › Handoff limits** (1 to 50). Caps reset at midnight your time. Every handoff a Bot receives also counts
   as its automatic work.
 - **"Always allow" is narrow.** It covers one pair in one direction (<A> → <B>), and only chains you
   started by typing: a handoff from a routine always asks. It sends at most 10 a day by itself, then

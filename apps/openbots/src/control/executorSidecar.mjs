@@ -1,15 +1,15 @@
 // The managed Executor: `executor serve` supervised by its own detached sidecar process
-// (src/sidecar.mjs), started by `openbots start` (when executor.json says managed) and by
-// `openbots executor start`, stopped by `openbots stop` / `openbots executor stop`. It runs
+// (src/sidecar.mjs), started as the launcher starts (apps are on by default: executorCli.mjs
+// `appsStartPlan`) and by `openbots executor start`, stopped by `openbots stop` / `openbots executor stop`. It runs
 // apart from the T3 supervisor, so starting, stopping or upgrading Executor never restarts T3.
 //
 // Everything lives in <state>/executor: data/ (PGlite vault, and keys.json: Executor reads its
 // keys from there, EXECUTOR_KEY_STORAGE=file, never from its environment), secrets/{api.key,
 // encryption.key} (minted once, raw, 0600; api.key is what connectors-mcp authenticates with),
 // runtime/<version>-<platform>/ (the pinned release, executorFetch.mjs), logs/executor.log, run/{sidecar.pid,sidecar.json,
-// state.json}. Loopback only, telemetry and update checks off (CONNECTORS.md §8). Executor
-// still runs as the user: a process of the same user can read its memory (ptrace) or these
-// files outside the Bots' rules; its own Unix user is the v1.1 step (CONNECTORS.md).
+// state.json}. Loopback only, telemetry and update checks off. Executor still runs as the user:
+// a process of the same user can read its memory (ptrace) or these files outside the Bots'
+// rules; its own Unix user is the v1.1 step (CONNECTORS.md §5).
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";

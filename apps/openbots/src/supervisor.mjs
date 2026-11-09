@@ -14,6 +14,7 @@ import { listBots, storedBotState } from "./control/bots.mjs";
 import { computerRunsHere } from "./computer/box.mjs";
 import { createComputerHost } from "./computer/host.mjs";
 import { testAllowFromEnv } from "./computer/proxy.mjs";
+import { createProviderSync } from "./control/providerPickup.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
@@ -384,8 +385,12 @@ if (config.control) {
       roomHost,
       // A side chat's delete reads and deletes the thread through the launcher's own session.
       t3Connect: limitsSession === null ? null : t3Connector({ url: config.t3Url, session: limitsSession }),
-      // "Describe a Bot": one line per draft (never the text).
+      // "Describe a Bot": one line per draft (never the text); the apps lines too.
       log: note,
+      // Apps are on by default: Executor is set up, downloaded and started in the background.
+      appsOnStart: true,
+      // Claude Code and Codex picked up while this runs: the Bots instances written through a short server session (providerPickup.mjs).
+      providerSync: createProviderSync({ url: config.t3Url, t3: t3Cli, guard: serverGuard }),
       // A phone's narrowed session on the server, through the pinned server's CLI (remote/deviceSessions.mjs).
       deviceSessions: createDeviceSessions({ command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home }),
       remoteVerifier: () => remoteManager.verifyNow(),

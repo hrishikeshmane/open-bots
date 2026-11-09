@@ -208,7 +208,7 @@ try {
   const DRAWER = "[data-testid=details-drawer]";
   const SETTINGS = "[data-testid=bot-settings][data-section=routines]";
   const ready = `${PANE} [data-testid=limit-card]`;
-  // Routines are in the Bot panel itself since G2 (no More fold); the day's count is Bot settings › Routines'.
+  // Routines are in the Bot panel itself (no More fold); the day's count is Bot settings › Routines'.
   const toRoutines = { eval: "(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('[data-testid=details-routines]')].find((section) => section.checkVisibility())?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   // The .dark class too: after a switch to the phone viewport the emulated color scheme alone didn't take.
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];

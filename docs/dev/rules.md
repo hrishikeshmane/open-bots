@@ -48,22 +48,27 @@ restart --with-claude` or `--with-codex`, then restart without it).
 
 ## OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`)
 
-**OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`).** OpenBots' T3 runs
-with the real `HOME`, and T3 runs its built-in `codex` and `claudeAgent` instances on `~/.codex` and
-`~/.claude` unless settings say otherwise, so the launcher writes both OFF at every start, dev and
+**OpenBots never modifies the agent config homes (`~/.claude`, `~/.codex`, `~/.mcp.json`).** T3 runs
+its built-in `codex` and `claudeAgent` instances on `~/.codex` and `~/.claude` of its `HOME` unless
+settings say otherwise (the user's own with `OPEN_BOTS_DEDICATED_HOME=0`, below), so the launcher writes both OFF at every start, dev and
 prod, each on an empty home of its own (`<t3Home>/builtin-homes/<id>`), and turns off project
 overrides that turn one back on; `--with-claude` enables only `claude-bots` (FOUNDATION.md §11g).
 Never re-enable them, and start every T3 (private QA ones too) through the launcher, never with
 `t3 serve` by hand. `node scripts/qa/t3-builtins-e2e.ts` proves it on a private T3 with a canary
 `HOME` (`scripts/lib/homeCanary.mjs`; by default stand-ins, no real CLI; `--real-cli` probes the PATH `claude`/`codex`).
+One exception, the owner's call (2026-11-09): Claude Bots sign in with the owner's own Claude Code
+login store (`CLAUDE_SECURESTORAGE_CONFIG_DIR`, [provider instances](provider-instances.md)), so
+Claude Code itself may refresh that one login there, as any `claude` the owner runs does. Nothing
+else of `~/.claude` is read or written for Bots, and OpenBots never touches the store.
 
 ## OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`
 
 **OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`** (dev `~/opne-bots-dev/home`, prod
 `~/.openbots/home`; 0700, `resolveT3`'s env, so every T3 process and every claude-bots session,
 wrapper and probe it starts), never the user's (FOUNDATION.md §11h). The wrappers' state,
-caches, telemetry and first-run setup land there. Off by default on macOS only (Claude's keychain
-login lives under `$HOME`); `OPEN_BOTS_DEDICATED_HOME=1|0` forces it. The bots instance gets the
+caches, telemetry and first-run setup land there. On by default, macOS too: there the dedicated home
+links `Library/Keychains` to the user's, where Claude keeps its login (paths.mjs `ensureServerHome`);
+`OPEN_BOTS_DEDICATED_HOME=0` turns it off. The bots instance gets the
 user's AWS profiles by env pointers only (`AWS_CONFIG_FILE`, `AWS_SHARED_CREDENTIALS_FILE`, plus any
 `NAME=path` in `$OPEN_BOTS_HOME_POINTERS` whose target exists, from `providerEnvironment`); never copy or link a credential into the
 dedicated home. With it on, the bots settings hide the user's whole home from sandboxed shells
@@ -112,7 +117,7 @@ Phone bottom sheets: `components/drawer` (our own, on Base UI Drawer:
 `DrawerTitle`, scrolling body in `DrawerContent`; drag, flick, motion tokens built in), not the
 Dialog-based `Sheet` copy. The tablet's Bot panel is T3's own right panel (simplify-v04 change 1):
 `components/RightPanelSheet` with `components/DiffPanelShell` (`mode="sheet"`) inside; the
-desktop column uses `DiffPanelShell` too (`mode="sidebar"`, its header row holds the toggle).
+desktop column uses `DiffPanelShell` too (`mode="sidebar"`, its header row holds Close).
 
 ## Shared logic goes to `packages/bot-kit/src/<area>/`
 

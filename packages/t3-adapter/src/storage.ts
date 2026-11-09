@@ -6,10 +6,10 @@
  * bearer-only client). The connection catalog holds saved servers and their
  * bearer credentials.
  *
- * The orchestration cache (shell/thread snapshots for instant cold start) is
- * in-memory for now: everything still works, it just resynchronizes on reload.
- * Porting T3 web's IndexedDB cache (apps/web/src/connection/storage.ts) is a
- * drop-in follow-up behind the same EnvironmentCacheStore service.
+ * The orchestration cache (shell/thread snapshots for instant cold start)
+ * keeps nothing: the client resynchronizes on every load. T3 web's IndexedDB
+ * cache (apps/web/src/connection/storage.ts) would fit behind the same
+ * EnvironmentCacheStore service.
  */
 import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
@@ -115,7 +115,7 @@ function targetError(
   return new Persistence.ConnectionPersistenceError({ operation, message: error.message });
 }
 
-/** The in-memory orchestration cache (see the module comment). */
+/** The orchestration cache that keeps nothing (see the module comment). */
 const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
   loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(() => Effect.succeedNone),
   saveShell: Effect.fn("Persistence.EnvironmentCacheStore.saveShell")(() => Effect.void),

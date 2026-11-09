@@ -1,6 +1,9 @@
 # 06: T3 Code client layer deep dive (contracts, client-runtime, web, mobile)
 
 Date: 2026-10-14. Source: `~/.t3/scratch/opne-bots-src/t3code` (HEAD `85272eee`, MIT, © 2026 T3 Tools Inc.). This was a read-only review. Nothing was installed, built, or run.
+
+> **2026-11-09:** OpenBots did not take §7.2's fork. It runs an unmodified T3 server from a sha256-pinned release archive (`t3-pin.json`), and T3's client packages are imported only in `packages/t3-adapter`, with shared Bot logic in `packages/bot-kit`; see `docs/dev/t3-adapter.md` and `docs/build/FOUNDATION.md`.
+
 Scope: `packages/contracts`, `packages/client-runtime`, `packages/shared`, `apps/web`, `apps/mobile`, and `apps/desktop` (only how it hosts the web app). Server internals and bot primitives such as scheduling, MCP, and secrets are covered in other reports.
 
 All paths below are relative to the T3 Code repo root.

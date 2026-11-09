@@ -1,9 +1,9 @@
 /**
- * Which Bot answers a channel (docs/hld/channels.md §2.4, M2): one bound Bot per surface (the
+ * Which Bot answers a channel (docs/hld/channels.md §2.4): one bound Bot per surface (the
  * Bot chosen at connect), plus the Bots the owner made reachable from it in the app. A message that
  * is exactly `switch to <name>` (or `/bot <name>`) moves the surface's pointer among those; `/bot`
  * alone lists them. A plain `switch to <something>` that names none of the owner's Bots is an
- * ordinary message ("switch to the staging branch" reaches the Bot as M1 delivered it). It is not an access change: the reachable list is set in the app only, a switch
+ * ordinary message ("switch to the staging branch" reaches the current Bot as typed). It is not an access change: the reachable list is set in the app only, a switch
  * to anything else is refused with the names that work, and the binding is per surface (Slack and
  * Telegram each have their own). One line confirms a switch. Pure.
  */

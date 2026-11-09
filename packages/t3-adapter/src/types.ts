@@ -636,6 +636,8 @@ export interface BotsProviderStatus {
   /** e.g. "bedrock" for inherited Amazon Bedrock, "apiKey", a subscription type. */
   readonly authType?: string | null;
   readonly authLabel?: string | null;
+  /** The server found the CLI (false: not installed where it looks); null without the instance or before a probe. */
+  readonly installed?: boolean | null;
   readonly status: string | null;
   readonly message: string | null;
   readonly homePath: string | null;

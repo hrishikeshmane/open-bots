@@ -10,7 +10,7 @@
 // Host the launcher saw, which settles `hostHeader`). Only then is remote.json `on`. A failed
 // self-test leaves it off. `openbots url` then prints the URL, a terminal QR code of a one-use
 // pairing link (T3's renderer, remote/qr.mjs) and the code; `phoneUrl` is the same for `openbots
-// setup`. `--ports web=…,server=…,launcher=…` still makes phase C's three origins, one release more.
+// setup`. `--ports web=…,server=…,launcher=…` still makes phase C's three origins.
 //
 // Dev launchers only (QA's offline fake Serve): OPEN_BOTS_DEV_TAILNET_ADDRESS (where the tailnet
 // name resolves) and OPEN_BOTS_DEV_TAILNET_CA (a PEM file the self-test trusts).

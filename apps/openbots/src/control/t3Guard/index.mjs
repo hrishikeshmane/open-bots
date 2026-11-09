@@ -18,7 +18,7 @@
 // (botsSettings.mjs) Bash may run outside the sandbox: a Bot can then read the guard token and the
 // credential Claude holds for T3's MCP endpoint, and call T3 past the hook (security review F10).
 //
-// A group module (routines.mjs, helpers.mjs, pages.mjs, secrets.mjs; slices S1 to S4) exports:
+// A group module (routines.mjs, helpers.mjs, pages.mjs, secrets.mjs) exports:
 //
 //   TOOLS              readonly string[]: the bare T3 tool names it opens (no `mcp__t3-code__`).
 //                      Each name in exactly one group; botsSettings.mjs takes them off its deny
@@ -49,8 +49,8 @@
 //                      "important"; `ctx` overrides context fields (origin, subagent). Every opened
 //                      path needs a case that proves the cross-Bot call is "blocked".
 //   SANDBOX_ALLOW_READ readonly ((paths) => string | null)[]: dirs a sandboxed Bot shell may read
-//                      while the group's tools are open (S4: the delivered secret file's dir).
-//   CAPPED_TOOLS       optional readonly string[]: its tools under a count cap (S2: delegate_task).
+//                      while the group's tools are open (e.g. a delivered secret file's dir).
+//   CAPPED_TOOLS       optional readonly string[]: its tools under a count cap (Helpers: delegate_task).
 //                      Their checks run one at a time per Bot, and each call not denied is
 //                      reserved, so `ctx.reserved(tool)` sees the ones before it.
 import * as helpers from "./helpers.mjs";

@@ -42,7 +42,6 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                    # the production build (B1)
 //   node scripts/qa/computer-e2e.ts [--t3-port 4551 --control-port 4552 --web-port 5551 --fixture-port 4553]
-//        (phase 2's QA used --t3-port 4651 --control-port 4652 --web-port 5651 --fixture-port 4653)
 //        [--out DIR] [--shots DIR] [--claude <native binary>] [--keep]
 //
 // About 4 minutes. Stops the private launcher (its browsers with it), the stub, the fixture server
@@ -409,7 +408,7 @@ try {
     const value = token();
     const page = (await chat.evaluate(`({ text: document.body.innerText, html: document.documentElement.outerHTML })`)) as { text: string; html: string };
     check(`${label}: the token is nowhere in the page (text or markup)`, value !== null && !page.text.includes(value) && !page.html.includes(value) && !/"token"\s*:\s*"cu_/.test(page.text), value ?? "no token seen by the stub");
-    // "View full request" too (CONTRACT M3), when the card has it.
+    // "View full request" too (docs/hld/computer-use.md `preview_confirm`), when the card has it.
     const opened = (await chat.evaluate(`(() => { const button = (${CARD})?.querySelector('[data-testid=approval-view-request]'); if (!button) return false; button.click(); return true; })()`)) as boolean;
     if (opened) {
       await sleep(600);

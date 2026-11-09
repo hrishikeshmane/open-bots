@@ -7,7 +7,8 @@
  * the launcher-managed `<home>/claude-bots/` (never the user's ~/.claude).
  * The launcher control API writes that directory's settings.json (deny and
  * ask rules); `ensureProviderInstance` registers the instance with T3 over
- * `server.updateSettings`. The Claude login there is a one-time user action.
+ * `server.updateSettings`. The Bots use the owner's own Claude Code sign-in
+ * (the managed `CLAUDE_SECURESTORAGE_CONFIG_DIR`, botsInstance.ts).
  */
 import { CODEX_BOTS_INSTANCE_ID, codexBotsInstanceEnvironment, codexBotsInstanceProblem, codexBotsProviderInstanceConfig, type CodexInstanceSettings } from "./codexBots.ts";
 import {

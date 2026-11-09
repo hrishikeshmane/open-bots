@@ -127,7 +127,7 @@ try {
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const read = "JSON.stringify({ marker: document.querySelector('[data-testid=routine-row]')?.dataset.marker ?? null, label: document.querySelector('[data-testid=routine-marker]')?.textContent ?? null, line: document.querySelector('[data-testid=routine-missed]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null })";
-  // Routines are in the Bot panel itself since G2 (no More fold): bring them into view.
+  // Routines are in the Bot panel itself (no More fold): bring them into view.
   const toRoutines = { eval: "(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('[data-testid=details-routines]')].find((section) => section.checkVisibility())?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   const steps = [
     { goto: link },

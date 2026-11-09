@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// `npm run verify:bots-offline [-- --claude <native binary>] [--tools <dir>]`: proves, OFFLINE (no
-// model runs), on the installed Claude Code, what the bots settings (botsSettings.ensureBotsSettings)
+// `npm run verify:bots-offline [-- --claude <native binary>] [--tools <dir>] [--json] [--keep]`:
+// proves, OFFLINE (no model runs), on the installed Claude Code, what the bots settings (botsSettings.ensureBotsSettings)
 // promise for a Bot session, the same checks `verify:bots-permissions` makes on one real turn:
 //   (a) a plain sandboxed Bash command (`true`, `echo hi > f.txt`) exits 0 with no error in its
 //       result in a T3-style session with the Bots' temp root under the user's home, the dedicated

@@ -11,8 +11,8 @@
 //   OPEN_BOTS_WEB_PORT=5221 npm run preview:web &        # this checkout's bot-web
 //   node scripts/qa/codex-bots-real.ts --web-port 5221 [--t3-port 4821 --control-port 4822] [--setup-only] [--turns N] [--shots DIR] [--keep]
 //
-// Setup is free (no model): Set up both Bots instances in bot-web's readiness page (codex-bots in
-// the order the hardening needs), then wait for T3 to report codex-bots logged in. The host's own
+// Setup is free (no model): Set up both Bots instances in bot-web's readiness checklist (Settings ›
+// Usage & providers, codex-bots in the order the hardening needs), then wait for T3 to report codex-bots logged in. The host's own
 // Codex sign-in is used as configured: nothing is copied or read. --setup-only stops there. Then at most six Codex turns (--turns N for fewer):
 //   1. a blank Bot created on codex-bots in bot-web: its creation intro;
 //   2. the owner's answers saved to USER.md: the file-change card accepted in bot-web (gate: allowed);
@@ -223,7 +223,7 @@ const pairing = (): ReadonlyArray<Step> => {
 };
 /** Picks a provider (and, when given, a model) in BotForm's selects by the option's leading text. */
 const pickProvider = (label: string, model: string | null): ReadonlyArray<Step> => [
-  // The provider sits under More options (v0.4 M5 part B): open it when it's folded.
+  // The provider sits under More options: open it when it's folded.
   { eval: `(async () => { if (!document.querySelector("[data-testid=bot-provider]")) { document.querySelector("[data-testid=more-options-toggle]")?.click(); await new Promise((r) => setTimeout(r, 800)); } if (!document.querySelector("[data-testid=bot-provider]")) throw new Error("no provider select under More options"); return true; })()` },
   { eval: pointer(q("[data-testid=bot-provider]")) },
   { sleep: 500 },

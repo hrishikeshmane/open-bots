@@ -24,7 +24,7 @@ import { channelsStatusText, channelsSummaries } from "../src/channels/statusLin
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
 import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/control/sandbox.mjs";
-import { executorCommand, managedAppsLine, startManagedExecutor, stopManagedExecutor } from "../src/executorCli.mjs";
+import { executorCommand, managedAppsLine, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
 import { browserLauncher, openInBrowser } from "../src/browser.mjs";
@@ -84,11 +84,11 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--yes] [--check] [--no-service] [--cron] [--no-sign-in] [--url none|tailscale] [--no-apps]
+  setup [--yes] [--check] [--no-service] [--cron] [--url none|tailscale] [--no-apps]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
-                        install this copy and set it up, asking before anything that needs sudo or
-                        signs in: the chat server (downloaded once, checked against this release's
-                        sha256), the sandbox, the Bots' sign-in, always on, your phone, and end on
+                        install this copy and set it up, asking before anything that needs sudo:
+                        the chat server (downloaded once, checked against this release's sha256),
+                        the sandbox, the Bots' Claude Code and Codex, always on, your phone, and end on
                         its URL and QR code (no browser needed; run it again to repair; --check only
                         reports; --cron keeps it running with your crontab; --url tailscale turns
                         the phone URL on without a terminal; --tools-from: another copy of
@@ -330,7 +330,6 @@ try {
       yes: { type: "boolean", short: "y", default: false },
       check: { type: "boolean", default: false },
       "no-service": { type: "boolean", default: false },
-      "no-sign-in": { type: "boolean", default: false },
       "bin-dir": { type: "string" },
       name: { type: "string" },
       cron: { type: "boolean", default: false },
@@ -917,7 +916,7 @@ function serviceWorkerOn() {
 /**
  * Before anything starts: every port this start needs (`keys`) is free, or it dies saying which
  * one another program holds (ports.mjs busyPorts). In dev, a bot-web Vite of this checkout may hold
- * the web app's port (the supervisor then serves nothing there, as before). Returns the keys the
+ * the web app's port (the supervisor then serves nothing there). Returns the keys the
  * start waits on.
  */
 async function checkPortsFree(keys, { justStopped, quiet = false }) {
@@ -1083,7 +1082,6 @@ async function runForeground() {
   }
   markStopped(layout.runDir, false);
   child = await locked(() => startUnlocked({ foreground: true }));
-  await startManagedExecutor(layout, say);
   // A phone URL a stop took away comes back after a boot too (remoteCli.mjs resumeAfterStart).
   if (!stopping) await remoteCli().resumeAfterStart();
   let code;
@@ -1515,10 +1513,7 @@ const serviceCli = () =>
         while (Date.now() < deadline && supervisorAlive(readPid())) await sleep(500);
         return !supervisorAlive(readPid());
       },
-      startDetached: async () => {
-        await locked(startUnlocked);
-        await startManagedExecutor(layout, say);
-      },
+      startDetached: () => locked(startUnlocked),
       stopDetached: () => locked(stopUnlocked),
     },
   });
@@ -1562,7 +1557,6 @@ switch (command) {
     else {
       markStopped(layout.runDir, false);
       await locked(startUnlocked);
-      await startManagedExecutor(layout, say);
     }
     // A phone URL the last stop took away comes back (remoteCli.mjs resumeAfterStart).
     await remoteCli().resumeAfterStart();
@@ -1621,14 +1615,13 @@ switch (command) {
         if (managedService()) return void (await serviceCli().through("start"));
         markStopped(layout.runDir, false);
         await locked(startUnlocked);
-        await startManagedExecutor(layout, say);
       },
       verifyTargets: verifyPairTargets,
       t3Cli,
       printPairing: () => deliverPairing(),
       service: serviceCli(),
       tailscaleFound: () => findOnPath("tailscale", process.env.PATH ?? "") !== null || Boolean(process.env.OPEN_BOTS_TAILSCALE),
-      // `openbots url` as one function (remoteCli.mjs, M4): the URL, a terminal QR code and the code.
+      // `openbots url` as one function (remoteCli.mjs): the URL, a terminal QR code and the code.
       // Its errors come back to setup (which says them and goes on) instead of ending the process.
       phoneUrl: (options) =>
         phoneUrl(
@@ -1686,7 +1679,6 @@ switch (command) {
       }
       await startUnlocked({ justStopped: true });
     });
-    await startManagedExecutor(layout, say);
     await remoteCli().resumeAfterStart();
     if (!values.quiet) await printPairing();
     break;

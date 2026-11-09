@@ -6,7 +6,7 @@
  * escalation gate; docs/hld/codex-bots.md). The adapter and the launcher refuse anything else
  * (`botProviderRefusal`). Dev builds, and a dev-mode launcher's bundle, may also pick the `fake`
  * agent for QA. The user's own Codex instances are listed but disabled (they would inherit the
- * user's ChatGPT apps, GHSA-gqqj-85qm-8qhf), and so is codex-bots before it is set up. The default is the one
+ * user's ChatGPT apps, GHSA-gqqj-85qm-8qhf), and so is codex-bots until the launcher sets it up (once Codex is installed). The default is the one
  * Settings shows when it can run Bots now, else `fake` in dev (bot-kit `pickNewBotModel`), and
  * `defaultNote` says so when they differ.
  */
@@ -42,8 +42,8 @@ export const anyBotProviderAllowed = devBotProvider;
 
 /** Why one of the user's own Codex instances can't run Bots (the provider select shows it disabled). */
 export const CODEX_LATER = "Not for Bots: only Bots (Codex), with its own locked-down Codex home, runs Bots";
-/** Why Bots (Codex) can't be picked yet: it isn't set up on this server. */
-export const CODEX_SET_UP = "Set up Bots (Codex) first: Settings › Computer › Sandbox and tools";
+/** Why Bots (Codex) can't be picked yet: Codex isn't installed, so OpenBots hasn't set it up by itself (launcher providerPickup.mjs). */
+export const CODEX_SET_UP = "Install Codex on the computer your Bots live on: OpenBots sets up Bots (Codex) by itself";
 
 function choiceOf(provider: ProviderView): ProviderChoice {
   const models = provider.models.length > 0 ? provider.models : [{ slug: "default", name: "Default", isDefault: true }];

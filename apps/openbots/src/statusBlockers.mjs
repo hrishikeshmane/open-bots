@@ -4,7 +4,8 @@
 //   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays; macOS: Seatbelt
 //            sandboxes), unless the owner made the sandbox optional
 //   sign-in  the server's own last probe (its status cache, what the web app shows) doesn't say
-//            signed in, the Bots' config dir has no login file and no cloud, API-key or token sign-in
+//            signed in, the owner's Claude Code login store (sandbox.mjs ownerLoginStore: the Bots
+//            sign in with it) has no login file and no cloud, API-key or token sign-in
 //            is set for the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or
 //            in the bots settings.json (`apiKeyHelper`, or its `env`). macOS keeps the login in the
 //            keychain: not judged there; nor on a dev stack (the fake agent)
@@ -17,10 +18,13 @@ import * as path from "node:path";
 
 import { readOptions, SETTINGS_FILE } from "./control/botsSettings.mjs";
 import { controlPaths } from "./control/config.mjs";
-import { botsSandboxSupport, botTmpTooLong } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, ownerLoginStore } from "./control/sandbox.mjs";
 import { managedExecutorTrouble } from "./executorCli.mjs";
 import { readServiceEnv } from "./serviceEnv.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
+
+/** What `status` says while the Bots aren't signed in: they use the owner's own Claude Code sign-in. */
+export const SIGN_IN_BLOCKER = "the Bots aren't signed in: sign in to Claude Code once (run `claude` and type /login); the Bots use that sign-in";
 
 /** A cloud, API-key or token sign-in the Bots inherit: no login file is needed for it. */
 const INHERITED_SIGN_IN = Object.freeze(["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN"]);
@@ -88,8 +92,8 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
     })();
     const inherited = INHERITED_SIGN_IN.some((name) => Boolean(env[name]) || Boolean(saved[name]));
     if (!fs.existsSync(paths.claudeBotsDir)) blockers.push({ id: "sign-in", text: "the Bots aren't set up yet: `openbots setup`" });
-    else if (!inherited && serverBotsAuth(layout) !== "authenticated" && !fs.existsSync(path.join(paths.claudeBotsDir, ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
-      blockers.push({ id: "sign-in", text: `the Bots aren't signed in: \`CLAUDE_CONFIG_DIR=${paths.claudeBotsDir} claude auth login\`` });
+    else if (!inherited && serverBotsAuth(layout) !== "authenticated" && !fs.existsSync(path.join(ownerLoginStore({ env: { ...saved, ...env }, home: layout.userHome, platform }), ".credentials.json")) && !settingsSignIn(paths.claudeBotsDir)) {
+      blockers.push({ id: "sign-in", text: SIGN_IN_BLOCKER });
     }
   }
   // Set up, but the server has them off: nothing runs (QA v0.5). A dev stack keeps them off unless --with-claude.

@@ -1,5 +1,11 @@
 # Why approval-first
 
+> **2026-11-09:** This is the launch page of 2026-10-14, kept as history. The owner's direction of
+> 2026-11-08 ([v07-plan.md](../build/v07-plan.md)) dropped approval-first as the pitch. Each Bot
+> now has a permission level, and the default asks only before sends, deletes, persona edits and
+> commands outside the Bot's folder. "Always allow" saves exact rules, and Claude Bots save their
+> own routines, start helpers and show Pages. What asks today: [Safety](../guide/safety.md).
+
 A Bot that works on your accounts should wait for you before anything that changes something,
 and that wait has to be enforced outside the model. This page says why, what OpenBots does about
 it, what it costs you, and what it doesn't cover.

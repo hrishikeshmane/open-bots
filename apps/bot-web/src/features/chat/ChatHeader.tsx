@@ -5,7 +5,7 @@
  * the Bot's name, `TitleMenu` here). A side chat's header is a breadcrumb, `Sales Outbound › Draft
  * for Acme`: the Bot's name leads back to its home chat, the chat's own title opens the chats menu.
  * The menu lists the chats (docs/hld/side-chats.md): Home chat · the five newest side chats (title +
- * time) · Handoffs › (when there are some) · New chat · All chats… (Bot settings › Chats) · Memory,
+ * time) · Handoffs › (when there are some) · New chat · All chats… (the panel's Library) · Memory,
  * Files and Computer where Bots have one here · Export chat (the whole chat as Markdown, also under Share).
  *
  * Phones: Back | the face and name in a floating pill that opens the panel sheet, as on desktop (its

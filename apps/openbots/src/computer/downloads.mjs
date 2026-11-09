@@ -1,4 +1,4 @@
-// Downloads into a quarantine (CONTRACT item 4): what a page downloads lands in
+// Downloads into a quarantine: what a page downloads lands in
 // `<state>/computer/<bot>/downloads/<id>` (0700 dir, 0600 files, never an exec bit), which the box
 // writes and the Bot's own shell and tools are denied. `downloads.json` (0600) says what each is.
 // The owner saves a file into the Bot folder's `downloads/` or deletes it. The browser names each

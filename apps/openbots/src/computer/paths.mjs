@@ -5,7 +5,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-/** A Bot id as the computer takes it (CONTRACT: the BotState botId, the folder slug). */
+/** A Bot id as the computer takes it: the BotState botId, the folder slug. */
 export const COMPUTER_BOT_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
 
 const PRIVATE_DIR = 0o700;
@@ -23,7 +23,7 @@ export function assertComputerBotId(botId) {
 }
 
 /**
- * One Bot's computer files (CONTRACT "Paths"). `profile/`, `home/`, `tmp/` and `downloads/` are the
+ * One Bot's computer files. `profile/`, `home/`, `tmp/` and `downloads/` are the
  * only dirs the box can write; `shots/` holds the screenshots the chat shows; `host.sock` is the MCP server's way
  * in, `proxy.sock` the box's only way out. The rest are the host's own: the run lock, the audit,
  * the proxy's log, and the generated box wrapper with its synthesized passwd and group.

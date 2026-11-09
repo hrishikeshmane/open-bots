@@ -337,9 +337,9 @@ try {
   ];
   // calm-ui §1.1: the row's state is its face's badge, said in words by its line (no status word).
   type Roster = { title: string; rows: Record<string, { status: string | null; line: string | null; word: string | null; badge: string | null }> };
-  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390). Since G2 (DESIGN §3) it is Back, the
-  // title pill (the Bot's name, its chats menu) and the panel toggle: the name whole, no safety shield in
-  // the header (the safety words moved to the panel's foot, read by safetyJson below).
+  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390). It is Back, the title pill
+  // (the Bot's name, its chats menu) and the panel toggle (DESIGN §3): the name whole, no safety shield in
+  // the header (the safety words are the panel's foot, read by safetyJson below).
   const headerJson = (label: string) =>
     json(
       label,
@@ -348,7 +348,7 @@ try {
        return { phoneHeader: header !== null, name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, titleLabel: title?.getAttribute('aria-label') ?? null, shield: header ? header.querySelectorAll('[data-testid=chat-access]').length : null, back: back !== null && back.getBoundingClientRect().width >= 44, toggle: toggle !== null && toggle.getBoundingClientRect().width >= 44, inside: pill && toggle ? within(pill) === true && within(toggle) === true && box(pill).right <= box(toggle).left : null };`,
     );
   type Header = { phoneHeader: boolean; name: string | null; nameWhole: boolean | null; titleLabel: string | null; shield: number | null; back: boolean; toggle: boolean; inside: boolean | null };
-  // The safety words (calm-ui §1.3) since G2: the panel's foot line, opened from the header's toggle.
+  // The safety words (calm-ui §1.3): the panel's foot line, opened from the header's toggle.
   const safetyJson = (label: string) =>
     json(
       label,
@@ -516,7 +516,7 @@ try {
   const shownFirst = ((first.get("cards") as Array<Card> | undefined) ?? [])[0];
   const firstButtons = first.get("buttons-390") as { count: number; width: number; out: Array<unknown> } | undefined;
   check("1: at 390 every button of the waiting card stays inside the viewport, its label whole (Always allow Research Analyst → Inbox Concierge wraps)", firstButtons !== undefined && firstButtons.count >= 3 && firstButtons.out.length === 0, firstButtons);
-  // Always allow A → B waits in "⋯" since v0.4 M5 (simplify-v04 change 5; dock-e2e checks its label).
+  // Always allow A → B waits in "⋯" (simplify-v04 change 5; dock-e2e checks its label).
   check("1: the card shows the exact task and offers Don't send then Send once (the primary last, FLOW-WALK A9), Always allow in \"⋯\", with the trust line", shownFirst?.task === r1.task && JSON.stringify(shownFirst.actions) === JSON.stringify(["decline", "send"]) && shownFirst.more && shownFirst.trust && shownFirst.title === "Hand off to Inbox Concierge", shownFirst);
   const r1Working = await waitState(r1.id, ["working", "answer-awaiting-owner"]);
   check("1: Send once delivered it: the record is working, with its delivery", r1Working !== null && r1Working.consent?.by === "tap" && r1Working.delivery?.startedAt !== null, r1Working);
@@ -610,7 +610,7 @@ try {
   const typedSeen = typed.get("typed") as { actions: Array<string> | null; note: string | null } | undefined;
   check("M1: the owner's own message in B's handoff chat runs handoff-class: its card offers Allow once and Deny only", typedCard !== null && JSON.stringify([...(typedSeen?.actions ?? [])].sort()) === JSON.stringify(["accept", "decline"]), { typedCard: typedCard?.requestKind, typedSeen });
   check("M1: that chat says, above the composer, \"Research Analyst's request is in this chat, so Inbox Concierge asks before each step.\"", typedSeen?.note === "Research Analyst's request is in this chat, so Inbox Concierge asks before each step.", typedSeen?.note);
-  // B's Chats: the Bot panel's Library (the old Bot settings › Chats link opens it there), and the
+  // B's Chats: the Bot panel's Library (`/bots/<slug>/edit?section=chats` opens it there), and the
   // panel's chats menu keeps handoff chats in a Handoffs group of their own.
   const chatsView = browse("handoff-chats", [
     { goto: `${web}/bots/${B}/edit?section=chats` },

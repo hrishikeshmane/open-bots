@@ -161,7 +161,7 @@ try {
     { sleep: 900 },
     { type: ["[data-testid=bot-name]", "Lifecycle QA"] },
     { type: ["[data-testid=bot-description]", "Checks the intro restart and the delete."] },
-    // The short form (v0.4 M5 B): the provider sits under More options, and only when there is a choice.
+    // The short form (simplify-v04 change 8): the provider sits under More options, and only when there is a choice.
     { click: "[data-testid=more-options-toggle]" },
     { sleep: 500 },
     { eval: `(() => { const select = ${q("[data-testid=bot-provider]")}; if (select && !select.textContent.startsWith('Fake agent')) ${pointer("select")}; return 'noop'; })()` },

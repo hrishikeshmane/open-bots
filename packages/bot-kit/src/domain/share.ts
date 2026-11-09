@@ -51,7 +51,7 @@ export class SharedSpecContainsSecretsError extends Schema.TaggedError<SharedSpe
 }
 
 /**
- * The JSON a user may share (export, template, marketplace later). BotSpec is
+ * The JSON a user may share (an export, a template). BotSpec is
  * portable by construction; this adds a guard against pasted credentials.
  */
 export function toShareableSpec(spec: BotSpec): string {

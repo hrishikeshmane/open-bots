@@ -1,6 +1,6 @@
 /**
- * A Bot whose home thread runs on an instance Bots may not use in v1 (codex, or any but the bots
- * instance and, in dev, the fake agent): say so above the composer, which stays disabled, and
+ * A Bot whose home thread runs on an instance Bots may not use (the user's own Codex, or any but
+ * `claude-bots`, `codex-bots` and, in dev, the fake agent: adapter `botProviderRefusal`): say so above the composer, which stays disabled, and
  * move it, with its routines, to the bots instance in one click (`~/lib/bots` moveBotProvider).
  */
 import { Button } from "@open-bots/bot-ui/components/button";

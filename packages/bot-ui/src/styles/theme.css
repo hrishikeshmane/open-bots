@@ -537,8 +537,8 @@
 }
 
 /* Utilities T3's primitives use (ported from apps/web/src/index.css). */
-/* T3's surface grain (`@utility surface-grain`) is gone: Grok's surfaces are flat, and the shell and
-   sidebar dropped it in UX wave 3 (grok-parity-2 item 7). */
+/* T3's surface grain (`@utility surface-grain`) is not ported: Grok's surfaces are flat
+   (grok-parity-2 item 7). */
 
 @utility surface-glass {
   background: color-mix(in srgb, var(--background) var(--glass-opacity), transparent);
@@ -1230,7 +1230,7 @@
   animation-duration: 0s !important;
 }
 
-/* ---- phone worker (UX wave 3): the space under the composer ----
+/* ---- phones: the space under the composer ----
    --safe-bottom is the home indicator's inset, except while an iOS keyboard takes room (bot-web
    pwa/PhoneViewport sets data-keyboard on <html>): the indicator is under the keyboard then, so the
    composer rests on the keyboard. The chat's composer frame and the feed's bottom padding both use
@@ -1245,7 +1245,7 @@
   }
 }
 
-/* ---- density (sidebar and ⌘K rows, UX wave 3) ----
+/* ---- density (sidebar and ⌘K rows) ----
    Grok's palette sits on a flat dim with no blur (its scrim takes #121212 to #050505 in dark).
    The blur also cost a full-window filter on the action opened 100+ times a day. */
 [data-slot="command-dialog-backdrop"] {
@@ -1256,14 +1256,14 @@
   background: rgb(0 0 0 / 70%);
 }
 
-/* Composer (UX wave 3, composer worker): the right-hand controls swap in place (send, dictate,
+/* Composer: the right-hand controls swap in place (send, dictate,
    stop), a crossfade of opacity and scale(0.9 → 1) on --ease-out; Grok's 120 ms "feedback" step.
    Under reduced motion only the opacity runs (the callers drop scale). */
 :root {
   --duration-swap: 120ms;
 }
 
-/* ── chat feed motion (UX wave 3, chatmotion) ─────────────────────────────────────────────────
+/* ── chat feed motion ─────────────────────────────────────────────────────────────────────────
    A reaction chip landing (the Bot's 👍 on your message, your own reaction): Grok's pop, a spring
    with a small overshoot. Scale rises from --motion-pop-chip on --ease-pop over --duration-pop and
    peaks at 1.062 (Grok's reactionPop: 500 ms, peak 1.078; never over 1.08), opacity eases in over
@@ -1313,7 +1313,7 @@
   margin-top: 1rem;
 }
 
-/* ==== shellfix (UX wave 3, round 2) ====
+/* ==== one focus ring, one menu density ====
    One focus ring (A14): 2px of --ring inside the edge, as the base :focus-visible outline draws
    it. Tailwind's ring utilities used two other looks (the custom controls' ring outside the edge,
    which a scroller clips, and T3's Button's ring 1px in); unlayered, this turns both inward. */
@@ -1330,7 +1330,7 @@
   }
 }
 
-/* chatfix (UX wave 3 round 2, FLOW-WALK Polish 18): your bubble in a Bot's colour reads in white,
+/* FLOW-WALK Polish 18: your bubble in a Bot's colour reads in white,
    as Grok's does. The fill is the Bot's colour darkened in linear light (XYZ scaled, so the hue
    holds) just enough that its luminance is at most 0.175: white on it is 4.67:1 or more. A colour
    already that dark is left as it is. Browsers without relative colours keep the black ink above. */
@@ -1341,7 +1341,7 @@
   }
 }
 
-/* chatfix (UX wave 3 round 2): your messages in a row (bot-web spacing.ts, 4px apart) join with
+/* Your messages in a row (bot-web spacing.ts, 4px apart) join with
    6px corners on your side, as a turn's replies do on the Bot's; a reaction under the upper one
    keeps its room. */
 [data-row="user"][data-joined] [data-message-target] {
@@ -1354,7 +1354,7 @@
   margin-top: 1rem;
 }
 
-/* ==== chatfix2-sub (UX wave 3, round 4) ====
+/* ==== first-run lines ====
    OpenBot's first-run lines (bot-web FirstRun.tsx) are reply bubbles 4px apart, so they join as a
    turn's replies do: 6px corners on the avatar side. Feed marks no first-run row data-joined, so the
    rows' order decides; the app cards after the last line are no bubble and leave its corner round. */

@@ -38,7 +38,10 @@ export function botProviderRefusal(instanceId: string, options: { readonly dev?:
   if (instanceId === BOTS_PROVIDER_INSTANCE_ID || instanceId === CODEX_BOTS || (options.dev === true && isFakeAgentInstance(instanceId))) return null;
   return `Bots run only on "${BOTS_PROVIDER_INSTANCE_ID}" or "${CODEX_BOTS}"${options.dev === true ? ` (or "${FAKE_PROVIDER_INSTANCE_ID}" in dev builds)` : ""}, not "${instanceId}".`;
 }
-/** Bot threads always ask before acting ("Supervised"). */
+/**
+ * Bot threads run Supervised: an act that asks raises a card, and the owner, a saved rule or the
+ * Bot's permission level answers it (the launcher's rulesAnswerer.mjs).
+ */
 export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
 
 /**
@@ -48,7 +51,8 @@ export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
  * program in; T3 SETS an instance variable, no `$PATH` expansion, so the launcher sends the whole
  * value); with the dedicated `$HOME` the pointers to the user's AWS profiles (`AWS_CONFIG_FILE`,
  * `AWS_SHARED_CREDENTIALS_FILE`); and `TMPDIR`/`CLAUDE_CODE_TMPDIR`, the Bots' temp root (never
- * the user's `/tmp/claude-<uid>`). One of these names the launcher stops sending is removed. Every
+ * the user's `/tmp/claude-<uid>`); and `CLAUDE_SECURESTORAGE_CONFIG_DIR`, the owner's own Claude
+ * login (sandbox.mjs ownerLoginStore: the Bots sign in as T3's Claude does). One of these names the launcher stops sending is removed. Every
  * other name in the launcher's list (the host's `$OPEN_BOTS_HOME_POINTERS` and
  * `$OPEN_BOTS_PROVIDER_ENV`) is managed too while the launcher sends it (`managedEnvironmentNames`),
  * as the launcher's own start-time write treats it (t3Settings.mjs withManagedEnvironment): Set up
@@ -56,7 +60,7 @@ export const BOT_RUNTIME_MODE = RUNTIME_MODES.supervised;
  * those variables is NOT removed: it stays on the instance as the user's own and is never flagged
  * (the launcher's start keeps it too). Only the fixed names above are always reconciled.
  */
-export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR"];
+export const MANAGED_BOTS_ENVIRONMENT: ReadonlyArray<string> = ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"];
 
 /**
  * Names no launcher list may set on a Bots instance, refused here again (sandbox.mjs
@@ -167,6 +171,7 @@ export function botsProviderStatus(info: ServerInfo | null, instanceId: string =
     authStatus: provider?.authStatus ?? null,
     authType: provider?.authType ?? null,
     authLabel: provider?.authLabel ?? null,
+    installed: provider?.installed ?? null,
     status: provider?.status ?? null,
     message: provider?.message ?? null,
     homePath: provider?.homePath ?? null,

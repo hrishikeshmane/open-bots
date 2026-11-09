@@ -1,4 +1,4 @@
-// The browser host (docs/hld/computer-use.md "The box", CONTRACT "The host service"): one per
+// The browser host (docs/hld/computer-use.md "The box"): one per
 // launcher, in the supervisor. It gives each Bot whose computer is on a socket (socket.mjs) and,
 // on the first tool call, its own browser in a box (provider.mjs, box.mjs) behind its own proxy
 // (proxy.mjs). Every act goes through the gates (gates.mjs) and leaves a step (audit.mjs). The
@@ -89,7 +89,7 @@ function pointerTarget(args) {
 // ---------------------------------------------------------------- the host
 
 /**
- * The host (CONTRACT). `isEnabled(botId)` reads BotState.computer.enabled; `botIds()` lists the
+ * The host. `isEnabled(botId)` reads BotState.computer.enabled; `botIds()` lists the
  * Bots whose sockets `start()` opens. `provider` defaults to the local box; `testAllow` reaches the
  * proxy (proxy.mjs: used only by a dev launcher with OPEN_BOTS_COMPUTER_TEST_ALLOW set).
  * `siteAllowed(botId, site)`: whether the owner saved "Allow for this site" for that Bot (its
@@ -976,7 +976,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
 
   const KNOWN = new Set([...READ_TOOLS, ...ACT_TOOLS, "preview_confirm"]);
 
-  /** One socket request: `{ ok, result }` or `{ ok: false, error }` (CONTRACT). */
+  /** One socket request: `{ ok, result }` or `{ ok: false, error }`. */
   async function handle(botId, { tool: name, args, ctx }) {
     if (closed) return { ok: false, error: { code: "browser_failed", message: "The launcher is stopping." } };
     if (!enabled(botId)) return { ok: false, error: { code: "refused", message: COMPUTER_OFF } };
@@ -1118,7 +1118,7 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     privateDir(entry.cp.downloads);
   }
 
-  // -------------------------------------------------------------- the API (CONTRACT)
+  // -------------------------------------------------------------- the API
 
   return {
     /** Opens the socket of every enabled Bot (`botIds()`); the browsers stay off until used. */

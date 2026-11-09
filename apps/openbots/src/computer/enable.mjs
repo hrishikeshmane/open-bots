@@ -1,5 +1,5 @@
 // Turning a Bot's Computer on and off, and what the bots settings need to know about it
-// (docs/hld/computer-use.md "Data model", phase 1 item 5; CONTRACT "Enabling").
+// (docs/hld/computer-use.md "Data model", phase 1 item 5).
 //
 //   setComputerEnabled({ paths, botId, enabled, host, ensure })
 //     1. BotState.computer.enabled (bots.mjs setBotComputer: the only writer; a state PUT keeps it);
@@ -25,14 +25,14 @@ const CODEX_BOTS = "codex-bots";
 
 /**
  * `<state>/computer`, the browser host's root: denied to every Bot, never exported. The same
- * formula as the host's computer/paths.mjs `computerRoot` (CONTRACT "Paths"; a test checks they
+ * formula as the host's computer/paths.mjs `computerRoot` (a test checks they
  * agree), kept here so the settings do not load the host's modules.
  */
 export const computerRoot = (paths) => {
   if (typeof paths?.root !== "string" || paths.root === "") throw new Error("internal: computerRoot needs the launcher's state root (paths.root)");
   return path.join(path.resolve(paths.root), "computer");
 };
-/** `<state>/computer/<botId>/host.sock` (CONTRACT "Paths" `sock`). */
+/** `<state>/computer/<botId>/host.sock` (computer/paths.mjs `sock`). */
 export const computerSocket = (paths, botId) => path.join(computerRoot(paths), assertBotId(botId), "host.sock");
 
 /** The `.mcp.json` entry for a Bot whose Computer is on: the only one the settings pin. */

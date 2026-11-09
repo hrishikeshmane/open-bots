@@ -1,6 +1,8 @@
 # 22 — Executor's local API, end to end, for apps as OpenBots' own
 
 Research date: 2026-10-20. Follows `03-executor-connectors.md` (first pass) and answers `docs/design/apps-v2.md` Appendix A.
+
+> **2026-11-09:** OpenBots pins Executor 2.0.0-beta.37, not beta.18. The launcher does most of §11: its own OAuth return, the catalog on by default, icons from its own origin, the key dry run, the owner's sign-in keys, the live feed and MCP import. So the TL;DR's "today we leak Executor" line is out of date; see `docs/build/CONNECTORS.md` (bumping Executor) and `docs/dev/connectors.md`.
 Sources:
 - Executor v2 source, tag `executor@2.0.0-beta.18` (what we pin), compared with `executor@2.0.0-beta.25` (newest, 2026-10-18). `S` = `apps/local/server/src`, `SDK` = `packages/sdk/src`, `CAT` = `packages/catalog/src`.
 - The live binary on :4412, through GET only, including its `/openapi.json`.

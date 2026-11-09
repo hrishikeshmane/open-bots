@@ -21,10 +21,10 @@ const RENEW_BEFORE_MS = 3_600_000;
 const t3Run = ({ command, env = {}, t3Home }, args, timeout) =>
   spawnSync(command, [...args, "--base-dir", t3Home], { cwd: t3Home, encoding: "utf8", env: cleanEnv({ ...env, T3CODE_TELEMETRY_ENABLED: "false" }), timeout });
 
-/** Mints a session with the pinned `t3` (the supervisor's command and env), against the isolated home. */
-export function mintWithT3Cli(t3) {
+/** Mints a session with the pinned `t3` (the supervisor's command and env), against the isolated home: the launcher's own by default. */
+export function mintWithT3Cli(t3, { label = LAUNCHER_SESSION_LABEL, scopes = LAUNCHER_SESSION_SCOPES, ttl = SESSION_TTL } = {}) {
   return () => {
-    const result = t3Run(t3, ["auth", "session", "issue", "--json", "--ttl", SESSION_TTL, "--label", LAUNCHER_SESSION_LABEL, ...LAUNCHER_SESSION_SCOPES.flatMap((scope) => ["--scope", scope])], 60_000);
+    const result = t3Run(t3, ["auth", "session", "issue", "--json", "--ttl", ttl, "--label", label, ...scopes.flatMap((scope) => ["--scope", scope])], 60_000);
     if (result.status !== 0) throw new Error(`the server's \`auth session issue\` failed: ${(result.stderr || result.stdout || "").trim().split("\n").at(-1) ?? result.status}`);
     return parseIssuedSession(result.stdout);
   };

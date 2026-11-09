@@ -62,3 +62,55 @@ launcher's `/v1/codex-bots` `native` and readiness (`codex-native`, the Codex ap
 warning while one was found, error naming the setting when none was) say "Codex: using 0.166.0
 (the configured 0.165.0 is gone)"; the Codex stamp follows the binary used (a fallback version is
 "not verified yet" until its suite passes). OpenBots never writes host.env.
+
+## The rest, by what reads them
+
+The variables above are the ones a person sets most. These are every other `OPEN_BOTS_*` name in
+`apps/`, `packages/` and `scripts/`. A name marked internal is set by one of our programs for its
+own child: never set it yourself.
+
+The launcher:
+
+- `OPEN_BOTS_DEV=1`: the same as `--dev` (`bin/openbots.mjs`). The desktop app's dev build sets it.
+- `OPEN_BOTS_DEDICATED_HOME=0`: T3 and every Bot session run with the user's own `$HOME` instead of `<state>/home` (paths.mjs `dedicatedHomeEnabled`; [Rules](rules.md)).
+- `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`).
+- `OPEN_BOTS_CACHE_DIR`: the download cache for the server archive, Executor and the glibc compat (else `$XDG_CACHE_HOME/openbots`, else `~/.cache/openbots`; compatFetch.mjs `cacheDir`).
+- `OPEN_BOTS_SERVER_ARCHIVE`: the chat server's release archive from a file, as `--server-archive`, checked against `t3-pin.json` (serverFetch.mjs).
+- `OPEN_BOTS_EXECUTOR_ARCHIVE`: Executor's release archive from a file, checked against `executor-pin.json` (executorFetch.mjs).
+- `OPEN_BOTS_EXECUTOR_COMPAT=0|1`: run Executor on OpenBots' own glibc never or always (default: only on a glibc too old for it; control/executor.mjs).
+- `OPEN_BOTS_TAILSCALE`: the `tailscale` command when it isn't on `PATH`.
+- `OPEN_BOTS_SHORT_TMP_DIR`: on macOS, the folder for the short Bot temp root when `<root>/bot-tmp` is too long for Claude (default `/private/tmp`, paths.mjs `botTmpRoot`). The launcher's tests set it.
+- `OPEN_BOTS_SETUP_CHANGES` (internal): `openbots setup` hands the installed copy the list of what it changed, as JSON.
+
+A dev launcher only (QA):
+
+- `OPEN_BOTS_DEV_EXECUTOR=fake|unsupported` and `OPEN_BOTS_DEV_EXECUTOR_SETUP_MS` (default 2400): Turn on apps sets up the fake Executor, or answers as an old glibc ([Connectors](connectors.md)).
+- `OPEN_BOTS_DEV_APP_ICONS_URL`: app icons from a local stand-in (`scripts/qa/fake-executor-http.mjs` `iconsUrl`) instead of the catalog's host.
+- `OPEN_BOTS_DEV_EVENTS_INTERVAL_MS`: how often event triggers look, 2 s to 10 min ([Routines](routines.md)).
+- `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW`: how many room turns in a row may carry no token counts before the room pauses. The fake agent's ACP turns report none ([Bots](bots.md), Rooms).
+- `OPEN_BOTS_DEV_TAILNET_ADDRESS`, `OPEN_BOTS_DEV_TAILNET_CA`: where remote access's self-test resolves the tailnet name, and a PEM file it trusts (remoteCli.mjs; remote-e2e's fake Serve).
+- `OPEN_BOTS_COMPUTER_TEST_ALLOW`: lets a test's fixture servers on loopback through a Bot computer's proxy (computer/proxy.mjs `effectiveTestAllow`).
+
+Processes the launcher starts:
+
+- `OPEN_BOTS_COMPUTER_SOCKET`: the computer MCP server's host socket, as `--socket` (computer/mcp.mjs).
+- The fake agent (`packages/fake-agent/src/main.ts`): `OPEN_BOTS_FAKE_CHUNK_DELAY_MS` (between streamed chunks, default 35), `OPEN_BOTS_FAKE_DEFAULT_SCRIPT` (the script for plain prompts, default echo), `OPEN_BOTS_FAKE_SCRIPT_DIR` (more script folders, path-delimited), `OPEN_BOTS_FAKE_STATE_DIR` (where it keeps each session's history, default the temp dir), `OPEN_BOTS_FAKE_TRACE_DIR` (one JSON line per ACP message in and out) and `OPEN_BOTS_FAKE_RESUME=1` (as `--resume`).
+
+bot-web and the desktop app:
+
+- `OPEN_BOTS_DEFAULT_SERVER_URL`: the server Vite's `/openbots.json` names (default `http://127.0.0.1:4773`, `apps/bot-web/vite.config.ts`).
+- `OPEN_BOTS_WEB_VERSION`: the version `npm run pack` bakes into the build and `openbots-build.json` (`scripts/lib/webVersion.mjs`).
+- `apps/desktop`: `OPEN_BOTS_DESKTOP_WEB_PORT` (the dev build's bot-web Vite, default 5174), `OPEN_BOTS_DESKTOP_NODE` (the Node that runs the dev launcher), `OPEN_BOTS_DESKTOP_USER_DATA` (Electron's user data folder), `OPEN_BOTS_DESKTOP_QUICK_ASK` (Quick Ask's shortcut, default `Alt+Shift+Space`) and `OPEN_BOTS_DESKTOP_QA=1` (a dev build's QA hooks for `apps/desktop/scripts/qa.mjs`).
+
+Scripts and tests:
+
+- `OPEN_BOTS_PRIVATE_SCAN=skip`: the private-word scan says SKIPPED and passes; `--release` refuses it ([Commands](commands.md)).
+- `OPEN_BOTS_CHROME`: the Chrome `scripts/qa/browser.mjs` runs. `OPEN_BOTS_QA_USERNS=1`: browser.mjs as root inside a user namespace (server-offline-e2e sets it). `OPEN_BOTS_QA_BROWSER` (internal): the marker browser.mjs puts on each Chrome it starts, for `scripts/qa/dbus-reaper.mjs`.
+- `OPEN_BOTS_QA_SLACK_APP_TOKEN`, `OPEN_BOTS_QA_SLACK_BOT_TOKEN`, `OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`: `scripts/qa/channels-real.ts` ([Testing and QA](qa.md)).
+- `OPEN_BOTS_QA_MAX_TURNS`: `scripts/qa/handoff-session-allow-real.ts`'s real turns (default 6).
+- `OPEN_BOTS_SMOKE_TOKEN`, `OPEN_BOTS_SMOKE_MANAGE_TOKEN`: the bearers `npm run smoke:fake` mints for `packages/fake-agent/src/smoke.ts`.
+- `OPEN_BOTS_SYNC_UI_T3_ROOT`, `OPEN_BOTS_SYNC_UI_PACKAGE_DIR`: the T3 checkout and the bot-ui folder `scripts/sync-ui.mjs` works on (its tests point them at scratch copies).
+- `OPEN_BOTS_FAKE_FIXTURES`: the fake agent's recorded fixtures bot-kit's feed tests replay (default `packages/fake-agent/fixtures`).
+- `OPEN_BOTS_E2E=1`: the launcher's `test/cli.test.mjs` also runs its end-to-end cases (the server-port squatter).
+- `OPEN_BOTS_TEST_TOOLS_BIN`: a real bwrap and socat for `test/sandbox.test.mjs`.
+- Internal: `OPEN_BOTS_TEST_STAND_INS` (`test/standInPath.mjs`'s folder of stand-in `claude` and `codex`), `OPEN_BOTS_OFFLINE_E2E_INSIDE` (server-offline-e2e inside its network namespace), `OPEN_BOTS_CODEX_VERIFY_RETRY` (verify:codex-bots-offline's one retry run).

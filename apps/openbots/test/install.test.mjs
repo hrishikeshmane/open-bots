@@ -31,7 +31,7 @@ import {
 import { botTmpRoot, ensureBotTmp, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { handOffArgs, newerVersion, osRelease, probeSettled, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { findProviderCli, handOffArgs, installNext, newerVersion, osRelease, probeSettled, sandboxPackagesCommand, setupSummary, SIGN_IN_NEXT } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -521,6 +521,25 @@ function install2(layout) {
 }
 
 describe("setup.mjs helpers", () => {
+  it("finds Claude Code and Codex where their installers put them, offers no installer, and points the sign-in at the owner's own Claude Code", () => {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-setup-cli-"));
+    try {
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), null);
+      const codex = path.join(home, ".local", "bin", "codex");
+      fs.mkdirSync(path.dirname(codex), { recursive: true });
+      fs.writeFileSync(codex, "#!/bin/sh\n", { mode: 0o755 });
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), codex, "an install after this shell read its PATH is still found");
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+    for (const command of ["claude", "codex"]) {
+      assert.match(installNext(command), /install it, then OpenBots picks it up by itself/);
+      assert.doesNotMatch(installNext(command), /curl|install\.sh|npm install/);
+    }
+    assert.match(SIGN_IN_NEXT, /`claude`.*\/login/);
+    assert.doesNotMatch(SIGN_IN_NEXT, /CLAUDE_CONFIG_DIR|auth login/);
+  });
+
   it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {
     const has = (tools) => (tool) => tools.includes(tool);
     assert.equal(sandboxPackagesCommand({ ID: "amzn", VERSION_ID: "2" }, has(["yum"])), null);

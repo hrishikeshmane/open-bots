@@ -83,7 +83,7 @@ const answerIn = (id: string) => `(${q(`[data-testid=first-run][data-bubble=${id
 /** The page's own launcher pairing (the private stack's): BotState and USER.md of the Bot on screen. */
 const inPage = (what: "state" | "user") =>
   `(async () => { const slug = location.pathname.split('/')[2]; const entries = JSON.parse(localStorage.getItem('openbots:launcher-control:v2') || '{}'); const c = Object.values(entries)[0]; const r = await fetch(c.url + '/v1/bots/' + slug + ${what === "state" ? "'/state'" : "'/memory/USER.md'"}, { headers: { authorization: 'Bearer ' + c.token } }); if (!r.ok) return 'HTTP ' + r.status; const v = await r.json(); return ${what === "state" ? "v.firstRun ?? null" : "v.contents"}; })()`;
-// The chat header's name (the title menu's button since the G2 header; the pill before).
+// The chat header's name (the title menu's button).
 const pill = `(${q("[data-testid=chat-header-name]")}?.innerText.trim() ?? document.title)`;
 const rosterNames = `[...document.querySelectorAll('[data-testid=roster-row]')].map((el) => el.innerText.split('\\n')[0])`;
 

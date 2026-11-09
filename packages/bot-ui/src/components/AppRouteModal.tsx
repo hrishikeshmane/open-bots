@@ -18,7 +18,7 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 /**
  * Another layer open above this modal: a sibling dialog (the command palette, a confirm) portaled
  * outside it. Esc belongs to that layer, even while it is still entering and focus is still here
- * (⌘K then Esc at once used to close Settings and leave the palette over the chat).
+ * (otherwise ⌘K then Esc at once closes Settings and leaves the palette over the chat).
  */
 function layerAbove(popup: HTMLElement | null): HTMLElement | null {
   if (popup === null) return null;

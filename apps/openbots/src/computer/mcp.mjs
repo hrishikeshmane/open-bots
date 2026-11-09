@@ -3,7 +3,7 @@
 // gets"). A stdio server (newline-delimited JSON-RPC, hand-rolled like connectors-mcp's
 // McpStdioServer: initialize, ping, tools/list, tools/call) that forwards every call to the
 // launcher's browser host over the Bot's own Unix socket, `<state>/computer/<bot>/host.sock`
-// (CONTRACT "The socket protocol"). It never imports Playwright, never opens Chromium, the
+// (socket.mjs). It never imports Playwright, never opens Chromium, the
 // profile or the network: the socket is the only thing it reaches.
 //
 // Which socket:
@@ -11,7 +11,7 @@
 //   --bots-root <dir> --state <root>   Codex: config.toml is one per instance, so the server finds
 //                                      its Bot from its cwd. Codex 0.163 starts one server per
 //                                      thread with cwd = the thread's cwd (the Bot folder) and an
-//                                      env of HOME, PATH, PWD only (measured offline, b/codex-cwd.mjs).
+//                                      env of HOME, PATH, PWD only (measured offline).
 //   OPEN_BOTS_COMPUTER_SOCKET          the same as --socket.
 // No socket there (the Bot's Computer is off, or the launcher is not running): every tool answers
 // "The computer is off for this Bot." as an error.
@@ -185,7 +185,7 @@ export function hostClient({ socket, botId, timeoutMs = CALL_TIMEOUT_MS, log = (
 
 const textResult = (text, isError = false) => ({ content: [{ type: "text", text }], ...(isError ? { isError: true } : {}) });
 
-/** What the model gets for a host answer (CONTRACT): text, the image when sent, a shot's name last. */
+/** What the model gets for a host answer: text, the image when sent, a shot's name last. */
 export function toolResult(answer) {
   if (answer?.off === true) return textResult(OFF_TEXT, true);
   if (answer?.timeout === true) return textResult("The computer did not answer in time. Try again, or call preview_status.", true);
@@ -207,7 +207,7 @@ export function toolResult(answer) {
   return { content };
 }
 
-/** The ctx of one tools/call (CONTRACT): ids from Claude's or Codex's `_meta`, Claude's session from env. */
+/** The ctx of one tools/call: ids from Claude's or Codex's `_meta`, Claude's session from env. */
 export function callContext(params, env = process.env) {
   const meta = isRecord(params?._meta) ? params._meta : {};
   const codex = isRecord(meta["x-codex-turn-metadata"]) ? meta["x-codex-turn-metadata"] : {};

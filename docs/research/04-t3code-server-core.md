@@ -4,6 +4,8 @@ Research date: 2026-10-14. Source: `pingdotgg/t3code` at commit `85272ee` (MIT),
 `~/.t3/scratch/opne-bots-src/t3code`. All paths below are relative to that clone.
 Nothing was installed, built, or run. All findings come from reading the source.
 
+> **2026-11-09:** OpenBots took option (B) of §6, but not through the user's installed `t3`. The launcher runs its own copy of an unmodified T3 release, pinned by sha256 in `t3-pin.json`, on its own port (4773) and home; see AGENTS.md "Don't disrupt the user's T3".
+
 Scope: the server core (`apps/server`, `packages/contracts`, provider packages), plus enough of the
 auth and remote layer to explain how a bot client reaches it. Scheduling, MCP, secrets, and
 notifications (teammate a) and web, client-runtime, and mobile (teammate b) are covered only where

@@ -2,7 +2,7 @@
 
 # OpenBots
 
-**AI teammates that run on your own computer and ask before they act.**
+**AI teammates that run on your own computer and ask before anything important.**
 
 <p>
   <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
@@ -13,15 +13,15 @@ OpenBots is a web app for one person. You make a few Bots and chat with them.
 Each Bot has its own job, memory and apps.
 They run on the `claude` and `codex` tools you already use, with your own plans.
 
-Status: 0.6.0-alpha.13, a private beta. It installs on Linux x64 only.
-There's no Mac or Windows install yet: from a Mac, [connect](#use-it-from-your-mac) to a Linux machine.
+Status: 0.6.0-alpha.13, a private beta. It installs on Linux x64 and on a Mac with Apple silicon.
+There's no Windows install yet. From a laptop you can also [connect](#use-it-from-your-laptop) to OpenBots on another computer.
 Testing it? Start with [the beta guide](docs/beta.md): what works, what doesn't yet, and how to report a bug.
 
 ## What it does
 
 - Chat with Bots from your browser or phone.
 - **Copy link** on any message opens the chat right at it.
-- Every write, send or delete waits for your tap.
+- **Permissions per Bot:** by default a Bot reads, searches, edits in its own folder and changes things in your apps without asking. It asks before it sends, deletes or runs a command outside its folder, and payments always ask. Pick another level for one Bot or for all in **Settings › Permissions**.
 - **Edit a draft in its card:** change the text of an email, a post or an app write before you allow it. Your changes are highlighted, Reset brings back the Bot's version, and the app gets exactly what you allowed.
 - **Batch approvals:** several writes or sends in a row come as one list. Allow all, Deny all, or untick the ones to skip.
 - **Voice:** Dictate into the draft, and Read aloud a reply in each Bot's own voice. Speech stays on your device unless you allow the cloud once.
@@ -30,7 +30,8 @@ Testing it? Start with [the beta guide](docs/beta.md): what works, what doesn't 
 - Bots keep memory in plain files you can edit.
 - **Fresh start:** a long chat can be tidied up, or started fresh. Memory and routines stay; the old chat is kept.
 - **Primary Bot:** star one Bot. It offers a weekday look-ahead routine, and stays quiet on quiet days.
-- Routines run jobs on a schedule, and catch up on a run they missed.
+- Routines run jobs on a schedule, and catch up on a run they missed. Ask a Bot for one in its chat and it saves the routine itself.
+- A Bot can start helpers that work on part of a task in its folder, and show a Page (a report or a dashboard) in its chat. Saved routines, helpers and Pages are for Claude Bots.
 - A routine can also run "When something happens in…" GitHub, Linear or Sentry (connected apps, checked every 2 minutes, nothing reachable from outside). Events received lists each one.
 - Each routine shows what its runs cost (the last one and a 7-day average), and a Bot knows today's budget, so it can tell you how much it has used.
 - Bots use your apps: about 1,800 of them, like Gmail, Notion or Linear. One tap connects one.
@@ -39,7 +40,8 @@ Testing it? Start with [the beta guide](docs/beta.md): what works, what doesn't 
 
 ## Install
 
-You need Linux x64, Node 24.13.1 or newer ([how to get it](docs/guide/install.md#get-node)), and [Claude Code](https://code.claude.com/).
+You need Linux x64 or a Mac with Apple silicon, Node 24.13.1 or newer ([how to get it](docs/guide/install.md#get-node)), and [Claude Code](https://code.claude.com/), signed in once.
+OpenBots doesn't install Claude Code. Install it before or after OpenBots: OpenBots picks it up within a minute.
 
 The npm package isn't published yet, so install from the release file you were sent,
 `openbots-<version>.tgz`, with its sha256:
@@ -51,7 +53,8 @@ npx --yes --package=./openbots-<version>.tgz openbots
 ```
 
 Setup asks a few questions. Each has a safe default.
-It sets up the sandbox, signs your Bots in, and keeps OpenBots running.
+It sets up the sandbox, gets your apps ready, and keeps OpenBots running.
+Your Bots use your Claude Code sign-in, so there's nothing more to sign in.
 It ends by opening OpenBots in your browser, signed in (with no browser, it prints the link).
 It takes about a minute, most of it one download of about 120 MB.
 
@@ -76,9 +79,9 @@ More Bots: press **+** (New Bot), next to Search. Pick one of 12 templates, star
 
 <img src="docs/showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
 
-## Use it from your Mac
+## Use it from your laptop
 
-OpenBots on a cloud desktop or a server? From your Mac (or a Linux laptop), with Node and ssh:
+OpenBots on a cloud desktop or a server? From your Mac or Linux laptop, with Node and ssh:
 
 ```sh
 node openbots-connect.mjs you@your-server     # the one file that came with the release
@@ -111,7 +114,8 @@ Claude Bots only for now. More: [Rooms](docs/guide/rooms.md).
 4. Give a Bot the app: open the app, then **Give to a Bot**. Or answer the Bot when it asks.
 
 Google and Microsoft apps need a sign-in key you make once. A card walks you through it.
-Apps that use an API key show a form. A new app starts read only; writes, sends and deletes ask.
+Apps that use an API key show a form. A Bot gets an app read only; you turn on changes, sends and deletes.
+Apps are on from the start: OpenBots gets them ready as it starts.
 On a Linux older than glibc 2.35, apps run with OpenBots' own system libraries.
 More: [Connected apps](docs/guide/connectors.md).
 
@@ -120,7 +124,7 @@ More: [Connected apps](docs/guide/connectors.md).
 ## A Bot's own computer
 
 A Bot can use a web browser of its own: open pages, read them, click and type.
-Turn it on per Bot: open its panel (the button at the top right of its chat), then the gear › **Computer**. It's off until you do.
+Turn it on per Bot: open its panel (the button at the top right of its chat), press its last row, **<Bot> settings**, then **Computer**. It's off until you do. It runs on Linux only.
 The first time a Bot opens a new site, sends a form or posts somewhere, it asks you first.
 **Allow for this site** on that card lets it open the site from then on without asking. The sites are listed on the Computer page, each with **Remove**.
 Sign-ins, codes and payments are yours: press **Take over**, do it, then **Give back**. The Bot waits and sees nothing while you hold it.
@@ -132,8 +136,9 @@ Each Bot's browser is apart from your own browser and your other Bots, and it ca
 
 ## Safety
 
-- **It asks before it acts.** Every write, send or delete shows a card first.
+- **It asks before anything important.** Each Bot's permission level says what runs without a card. By default sends, deletes and commands outside its folder show a card first. Payments always do.
 - **It's sandboxed.** A Bot's commands can write only in its own folder.
+- **Your secrets stay in the vault.** App tokens and keys live in Executor. Bots never see them, and can't read your own credential folders.
 - **Your data stays on your machine.** It all lives in `~/.openbots/`.
 - **No telemetry.** OpenBots doesn't track you. Chats go to your model provider.
 

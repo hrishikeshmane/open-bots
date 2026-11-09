@@ -1,5 +1,10 @@
 # Install v0.4: one command, then a URL and a QR code (design)
 
+> **2026-11-09:** Setup has changed since this draft. OpenBots installs neither Claude Code nor
+> Codex. The Claude Bots use the owner's own Claude Code login, so there is no Bots' sign-in step
+> (S6) and no `--no-sign-in`. Apps are on by default: the launcher gets Executor ready as it starts.
+> See `docs/guide/install.md` "What `openbots setup` asks".
+
 Status: draft for review. Read-only research, 2026-10-17, on `build/v1` after f6ef5ff (OpenBots
 0.2.0, server pin `t3@0.0.46-nightly.20261012.3021`). Nothing here is built yet.
 

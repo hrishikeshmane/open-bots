@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// The T3 server primitives OpenBots now uses instead of its own parallels, checked on the shared
+// The T3 server primitives OpenBots uses for once routines, fresh sessions and handoffs, checked on the shared
 // isolated server (:4773, the fake agent), in a throwaway chat of a Bot's project, removed after:
 //   1. a once routine is T3's own one-time schedule: it fires once at its time and has no next run,
 //      and the launcher's routine clock records it ran without touching the row (limits/clock.mjs);

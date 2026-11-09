@@ -1,7 +1,7 @@
 // `openbots status`'s Channels line (QA design note): read from the files alone, so it answers
 // while the launcher is down too: the surface, on or paused, its Bot (or that it was deleted),
 // paired, whether the gateway runs (its status.json and a live pid), and how many messages wait.
-// Every surface (M2: Slack and Telegram), each from its own files (journal.mjs `surfaceFile`).
+// Every surface (Slack and Telegram), each from its own files (journal.mjs `surfaceFile`).
 import { hasTokens, readChannelsConfig, readChannelsJson, SURFACE_NAMES, SURFACES } from "./config.mjs";
 import { channelBots, HOST_FILE } from "./host.mjs";
 import { surfaceFile } from "./journal.mjs";

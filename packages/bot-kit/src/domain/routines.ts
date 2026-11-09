@@ -40,7 +40,7 @@ export function t3ToIsoWeekdays(days: ReadonlyArray<T3Weekday> | undefined): Rea
   return days === undefined ? undefined : [...new Set(days.map(t3ToIsoWeekday))].toSorted((a, b) => a - b);
 }
 
-/** IANA zone name or "UTC". A hint: T3 runs fixed-time tasks in server-local time for now. */
+/** IANA zone name or "UTC". A hint only: T3 runs fixed-time tasks in server-local time. */
 export const TimeZoneHint = Schema.String.check(
   Schema.isPattern(/^(?:UTC|[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+)$/, { expected: 'an IANA time zone like "Europe/Berlin", or "UTC"' }),
   Schema.isMaxLength(64),
@@ -69,8 +69,8 @@ export const RoutineSchedule = Schema.Union([
 export type RoutineSchedule = typeof RoutineSchedule.Type;
 
 /**
- * Where a routine's run lands. Default: the Bot's home thread. A `room` delivery comes back with
- * team bundles (TeamSpec); until then a BotSpec can't aim a routine at a room.
+ * Where a routine's run lands. Default: the Bot's home thread. There is no `room` delivery: a
+ * BotSpec can't aim a routine at a room (TeamSpec, which could, is reserved).
  */
 export const RoutineDelivery = Schema.Union([
   Schema.Struct({ type: Schema.Literal("home") }),

@@ -681,8 +681,8 @@ export function codexBotsPath({ env = process.env, toolsBin = null, ...rest } = 
 }
 
 /** The codex-bots T3 instance `environment` the launcher manages: built PATH plus the host's extra environment. */
-export function codexProviderEnvironment(paths, { env = process.env } = {}) {
-  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
+export function codexProviderEnvironment(paths, { env = process.env, installDirs } = {}) {
+  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths), ...(typeof paths.homes?.[0] === "string" ? { home: paths.homes[0] } : {}), ...(installDirs === undefined ? {} : { installDirs }) });
   return [
     ...(built.value === "" ? [] : [{ name: "PATH", value: built.value }]),
     ...providerExtraEnvironment(env),
@@ -721,7 +721,7 @@ export function ensureCodexBotsConfig(paths, { env = process.env, trial = true, 
   }
   fs.chmodSync(paths.codexZdotdir, 0o555);
 
-  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths) });
+  const built = codexBotsPath({ env, toolsBin: sandboxToolsBin(paths), ...(typeof paths.homes?.[0] === "string" ? { home: paths.homes[0] } : {}) });
   problems.push(...built.problems.map((problem) => problem.replace("cannot start Bot sessions", "cannot start Codex Bot sessions")));
   problems.push(...built.toolsProblems.map((problem) => `sandbox tools changed: ${problem}`));
   const codex = resolveCodex(built.value, { env, ...(typeof paths.serverHome === "string" ? { home: paths.serverHome } : {}) });

@@ -3,7 +3,7 @@
  * open-bots fake agent: a tiny ACP (Agent Client Protocol) agent over stdio.
  *
  * The isolated dev T3 server registers it as an `acpRegistry` provider
- * instance with `source: "local"` (apps/openbots/bin/openbots.mjs), so every
+ * instance with `source: "local"` (apps/openbots/src/t3Settings.mjs), so every
  * turn runs through T3's real orchestration, streaming and approval paths
  * without calling any model. Modeled on T3's own test fixture
  * (vendor/t3code/apps/server/scripts/acp-mock-agent.ts).

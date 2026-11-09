@@ -24,6 +24,9 @@ import {
   bwrapTrial,
   runBwrapTrial,
   checkToolsBin,
+  cliSearchPath,
+  OWNER_LOGIN_ENV,
+  ownerLoginStore,
   SEATBELT_BINARY,
   SEATBELT_TRIAL_SCRIPT,
   seatbeltTrial,
@@ -142,7 +145,7 @@ describe("sandbox tools on the bots PATH", () => {
 
   it("builds the Bots' PATH: tools, root-owned system dirs, node's bin, claude's dir; nothing else from the server's PATH", () => {
     install();
-    const built = botsPath({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM });
+    const built = botsPath({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, installDirs: [] });
     assert.deepEqual(built.entries, [
       { dir: tools, kind: "tools" },
       { dir: "/usr/bin", kind: "system" },
@@ -153,20 +156,23 @@ describe("sandbox tools on the bots PATH", () => {
     assert.ok(!built.value.includes(planted) && !built.value.includes(".local"), "npm's node_modules/.bin and user tool dirs are dropped");
     assert.equal(findOnPath("git", built.value), "/usr/bin/git", "a planted git never wins");
     assert.deepEqual(built.problems, []);
-    // Without a dedicated $HOME: the PATH, no home pointers.
-    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM }), [{ name: "PATH", value: built.value }]);
+    // Without a dedicated $HOME: the PATH, no home pointers; then where the owner's Claude Code login is.
+    const owner = { home: "/home/owner", platform: "linux", installDirs: [] };
+    const login = { name: "CLAUDE_SECURESTORAGE_CONFIG_DIR", value: "/home/owner/.claude" };
+    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, ...owner }), [{ name: "PATH", value: built.value }, login]);
     // The host's extra environment ($OPEN_BOTS_PROVIDER_ENV), never one of the launcher's own names, nor a loader's or shell startup's (review L2).
-    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath(), OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1, PATH=/evil,HOME=/x,bad name=1,=2,EMPTY=,LD_PRELOAD=/x.so,LD_LIBRARY_PATH=/x,DYLD_INSERT_LIBRARIES=/x,NODE_OPTIONS=--require=/x,BASH_ENV=/x,ENV=/x" }, toolsBin: tools, nodeBin, systemDirs: SYSTEM }), [
+    assert.deepEqual(botsProviderEnvironment({ env: { PATH: serverPath(), OPEN_BOTS_PROVIDER_ENV: "WRAPPER_SKIP_SETUP=1, PATH=/evil,HOME=/x,bad name=1,=2,EMPTY=,LD_PRELOAD=/x.so,LD_LIBRARY_PATH=/x,DYLD_INSERT_LIBRARIES=/x,NODE_OPTIONS=--require=/x,BASH_ENV=/x,ENV=/x,CLAUDE_SECURESTORAGE_CONFIG_DIR=/elsewhere" }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, ...owner }), [
       { name: "PATH", value: built.value },
       { name: "WRAPPER_SKIP_SETUP", value: "1" },
+      login,
     ]);
     // Write-denied: every non-system dir, and the install prefix above node's and claude's.
     assert.deepEqual(botsPathWriteDenied(built), [tools, nodeBin, path.dirname(nodeBin), claudeDir, path.dirname(claudeDir)]);
     // Read-allowed in the hidden home (RC2-08): node's install prefix only, never claude's (a wrapper's install).
     assert.deepEqual(botsPathReadAllowed(built), [path.dirname(nodeBin)]);
     // The Bots' temp root (RC2-06): TMPDIR and CLAUDE_CODE_TMPDIR, both managed names.
-    const withTmp = botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, botTmp: "/state/bot-tmp" });
-    assert.deepEqual(withTmp.slice(-2), [
+    const withTmp = botsProviderEnvironment({ env: { PATH: serverPath() }, toolsBin: tools, nodeBin, systemDirs: SYSTEM, botTmp: "/state/bot-tmp", ...owner });
+    assert.deepEqual(withTmp.filter((entry) => entry.name.endsWith("TMPDIR")), [
       { name: "TMPDIR", value: "/state/bot-tmp" },
       { name: "CLAUDE_CODE_TMPDIR", value: "/state/bot-tmp" },
     ]);
@@ -189,12 +195,29 @@ describe("sandbox tools on the bots PATH", () => {
 
   it("leaves off a user dir others can write, and reports a missing claude", () => {
     fs.chmodSync(claudeDir, 0o777);
-    const loose = botsPath({ env: { PATH: serverPath() }, toolsBin: null, nodeBin, systemDirs: SYSTEM });
+    const loose = botsPath({ env: { PATH: serverPath() }, toolsBin: null, nodeBin, systemDirs: SYSTEM, installDirs: [] });
     assert.deepEqual(loose.entries.map((entry) => entry.kind), ["system", "node"]);
     assert.match(loose.problems.join(), /claude dir .* left off the Bots' PATH: writable by group or others/);
     fs.chmodSync(claudeDir, 0o755);
-    const none = botsPath({ env: { PATH: planted }, toolsBin: null, nodeBin, systemDirs: SYSTEM });
+    const none = botsPath({ env: { PATH: planted }, toolsBin: null, nodeBin, systemDirs: SYSTEM, installDirs: [] });
     assert.match(none.problems.join(), /no `claude` on the server's PATH/, "a claude only in node_modules/.bin does not count");
+  });
+
+  it("finds a claude installed after the server's PATH was read in the installers' dirs, and write-denies that dir alone", () => {
+    const home = path.join(root, "later");
+    const installed = path.join(home, ".local", "bin");
+    const before = botsPath({ env: { PATH: "/usr/bin" }, toolsBin: null, nodeBin, systemDirs: SYSTEM, home, installDirs: [".local/bin"] });
+    assert.deepEqual(before.entries.map((entry) => entry.kind), ["system", "node"]);
+    assert.match(before.problems.join(), /no `claude` on the server's PATH or in the usual install dirs/);
+    executable(path.join(installed, "claude"));
+    executable(path.join(installed, "other-tool"));
+    const after = botsPath({ env: { PATH: "/usr/bin" }, toolsBin: null, nodeBin, systemDirs: SYSTEM, home, installDirs: [".local/bin"] });
+    assert.deepEqual(after.entries.at(-1), { dir: installed, kind: "claude" });
+    assert.deepEqual(after.problems, []);
+    assert.deepEqual(botsPathWriteDenied(after).slice(-2), [installed, path.dirname(installed)]);
+    // The server's own PATH still comes first: its claude wins over an installer's.
+    assert.deepEqual(botsPath({ env: { PATH: claudeDir }, toolsBin: null, nodeBin, systemDirs: SYSTEM, home, installDirs: [".local/bin"] }).entries.at(-1), { dir: claudeDir, kind: "claude" });
+    assert.equal(cliSearchPath("/a:/b", "/h", [".local/bin", "/opt/homebrew/bin"]), "/a:/b:/h/.local/bin:/opt/homebrew/bin");
   });
 
   it("finds the binaries Claude would find, requires a bwrap that sandboxes and a socat that relays, and fails closed on changed tools", () => {
@@ -730,10 +753,23 @@ describe("the bots instance's home pointers (dedicated $HOME, FOUNDATION §11h)"
     assert.deepEqual(homePointers({ env: {}, home, serverHome: home }), []);
     assert.deepEqual(homePointers({ env: {}, home }), []);
     const names = (entries) => entries.map((entry) => entry.name);
-    assert.deepEqual(names(botsProviderEnvironment({ env: { PATH: "", ...POINTERS }, home, serverHome: `${home}/` })), ["PATH"]);
+    assert.deepEqual(names(botsProviderEnvironment({ env: { PATH: "", ...POINTERS }, home, serverHome: `${home}/` })), ["PATH", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
     const dedicated = botsProviderEnvironment({ env: { PATH: "" }, home, serverHome });
-    assert.deepEqual(names(dedicated), ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"]);
+    assert.deepEqual(names(dedicated), ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
     for (const entry of dedicated) assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(entry.name), entry.name);
+  });
+
+  it("signs the Bots in with the owner's own Claude Code login store, never a config dir of theirs", () => {
+    // macOS: the empty value names Claude Code's unsuffixed keychain item, the one plain `claude` uses.
+    assert.equal(ownerLoginStore({ env: {}, home, platform: "darwin" }), "");
+    // Elsewhere the login is a file: the user's own ~/.claude, spelled out (T3 may run with the dedicated $HOME).
+    assert.equal(ownerLoginStore({ env: {}, home, platform: "linux" }), path.join(home, ".claude"));
+    // The owner's own CLAUDE_CONFIG_DIR when the launcher has one (absolute only).
+    assert.equal(ownerLoginStore({ env: { CLAUDE_CONFIG_DIR: "/srv/owner-claude" }, home, platform: "darwin" }), "/srv/owner-claude");
+    assert.equal(ownerLoginStore({ env: { CLAUDE_CONFIG_DIR: "relative" }, home, platform: "linux" }), path.join(home, ".claude"));
+    const entry = botsProviderEnvironment({ env: { PATH: "", CLAUDE_CONFIG_DIR: "/srv/owner-claude" }, home, serverHome }).at(-1);
+    assert.deepEqual(entry, { name: OWNER_LOGIN_ENV, value: "/srv/owner-claude" });
+    assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(OWNER_LOGIN_ENV));
   });
 
   it("names the same managed variables as the adapter", () => {

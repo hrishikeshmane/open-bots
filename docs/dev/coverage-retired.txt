@@ -2,7 +2,7 @@
 # docs/dev/check-coverage.mjs does not report them. One "<kind>: <text>" line per fact, as the check
 # prints it, under a comment saying what changed and where the current truth lives.
 # A line that is no fact of the old file fails the check; the check's default old file is
-# 23bf84d:AGENTS.md, so this list stays right after the short AGENTS.md is committed.
+# 23bf84d:AGENTS.md.
 
 # Fresh start's own route is gone: control/freshStart.mjs, bot-kit planFreshStart and its dialog were deleted.
 # Start fresh now sends the next message with T3's freshContext in the same home chat.
@@ -96,3 +96,157 @@ sentence: once per browser (prefs `welcome.openbotat`), so a deleted openbot is 
 # Now: docs/dev/repo-layout.md and docs/dev/bot-web-features.md (the away decliner links routines.md).
 block: src/features/<id>/ one folder per feature; register.ts plugs it in (see below)
 sentence: the launcher's away decliner (below, declined while you were away) is the separate path for cards nobody is there to answer.
+
+# Apps are on by default: the launcher gets Executor ready as it starts (executorCli.mjs appsStartPlan),
+# `openbots setup` asks nothing, and `off` turns apps off (apps-off.json).
+# Now: docs/dev/connectors.md, Apps on by default; control-api.md, GET /v1/executor and POST /v1/executor/turn-on; commands.md.
+bold: apps in one tap (2026-10-20; was v0.4 m10's turn on apps)
+sentence: managed by default: the launcher mints its keys and supervises `executor serve` beside t3 (`start`/`stop` include it).
+sentence: executor status: mode (managed/external/fake), reachable with the key, key file sound, its key and data dir denied to bots (`protection`), sidecar, check-host findings.
+sentence: set up apps (the first connect;
+sentence: one tap): `executorcli.mjs` `turnonexecutor` (the `executor setup` + `start` path, installing the pinned release;
+sentence: the pinned release (`executor-pin.json`) supervised by `src/sidecar.mjs` on loopback, dev port 4399, prod 4312, started and stopped with `openbots start`/`stop`, never by a t3 restart), `--external --url u --key-file f` (you run it, e.g.
+sentence: `openbots setup` asks turn on connected apps?
+sentence: test ids: `apps-setting-up` (`data-progress`), `apps-elsewhere` (`data-kind` host/install), `apps-retry`, `use-another-computer`, `remote-computer-dialog`, `remote-host`, `remote-host-error`, `remote-connect`, `remote-result`, `bot-apps-none`, `app-request-turn-on` (the card's set up apps).
+
+# Grants take per-tool off switches (`off`, PUT /v1/connectors/tools-off), and the app detail's
+# all-actions list became the tool switches. Now: docs/dev/control-api.md and docs/dev/connectors.md.
+code: { version: 1, apps: [{ slug, account?, classes }] }
+code: detail-all-actions
+sentence: every bot's grant, whether it is installed and `paused` (`sandbox`, `mcp_json_changed`), and `policy` (`nonreadallowed`, `sandboxed`, `unsandboxedoptin`, `warning`, `confirm`)
+sentence: `put /v1/connectors/:botid/grants` `{ version: 1, apps: [{ slug, account?, classes }] }`
+
+# Claude Bots use the owner's own Claude Code login (CLAUDE_SECURESTORAGE_CONFIG_DIR): no second sign-in.
+# The Bots' PATH also finds a `claude` in CLI_INSTALL_DIRS. Now: docs/dev/provider-instances.md.
+code: claude_config_dir=<state>/claude-bots claude
+code: /login
+sentence: whether it is logged in is t3's call (`t3.bots.providerstatusatom(env).authenticated`): a one-time `claude_config_dir=<state>/claude-bots claude` then `/login`, an api key, or inherited bedrock (as on the al2 dev host).
+sentence: foundation.md §5a) and reach only `claude-bots`: the instance's t3 `environment` sets a `path` the launcher builds (t3 does not expand `$path`): `tools/bin`, root-owned system dirs, node's own bin dir and the dir of the server's `claude`, never the rest of the server's path (claude runs `git` and bwrap outside the sandbox, so a program planted in a path dir would run with the user's rights);
+
+# The dedicated HOME is on by default on macOS too (it links Library/Keychains); only
+# OPEN_BOTS_DEDICATED_HOME=0 changes it. Now: docs/dev/rules.md and docs/dev/environment.md.
+code: open_bots_dedicated_home=1|0
+sentence: openbots' t3 runs with the real `home`, and t3 runs its built-in `codex` and `claudeagent` instances on `~/.codex` and `~/.claude` unless settings say otherwise, so the launcher writes both off at every start, dev and prod, each on an empty home of its own (`<t3home>/builtin-homes/<id>`), and turns off project overrides that turn one back on;
+sentence: off by default on macos only (claude's keychain login lives under `$home`);
+
+# The desktop app opts out of the overlay like the launcher. Now: docs/dev/repo-layout.md and AGENTS.md.
+sentence: how it fits together: `apps/*` and `packages/*` (except the launcher) are mounted into t3's pnpm workspace by `scripts/overlay.mjs` (untracked per-entry symlinks under `vendor/t3code/apps|packages/<name>/`, excluded via the submodule's `info/exclude`), so they can depend on t3's workspace packages with `workspace:*` (only `t3-adapter` may depend on `@t3tools/*`;
+
+# The T3 guard opens routines, helpers and Pages to Claude Bots (control/t3Guard/); request_secret stays
+# closed; T3's browser tools stay denied and a Bot's browser is the Computer.
+# Now: docs/dev/provider-instances.md, docs/dev/routines.md and docs/dev/control-api.md (POST /v1/t3-guard).
+bold: bots get no browser in the mvp
+sentence: `hosthaiku`: the host's own default haiku, which titles run on), `agentbrowser` (`{ allowed: false, t3enabled, projectoverrides, warning }`: bots get no browser in the mvp, and t3's own `enableagentbrowseraccess` as its settings.json has it), `pinnedoff` (`{ on, warning, lastturnedoffat, lastkeys, turnedofflasthour, pinfailingsince }`: t3's `linkedenvironmentsenabled` and `guestsharingenabled`, which every start writes off and the supervisor writes back off within a minute when t3's settings page turns one on (t3settings.mjs `pinned_off_settings`, `pinsettingsoff`), noting each time in `<control>/pinned-off.json` (`recordpinnedoff`, a day;
+sentence: t3's own `t3-code` tools are denied by default: every tool the pinned t3 defines is in exactly one of `t3_denied_tools`, `t3_ask_tools` (empty in the mvp) and `t3_allowed_tools` (`t3_environment_read`;
+sentence: `request_secret` is denied: only the denied `schedule_task` takes its secretref).
+sentence: bots get no browser in the mvp: every `preview_*`/`t3_preview_*` tool is denied (`t3_browser_tools`) and the launcher sets t3's `enableagentbrowseraccess: false`, because an agent tab opens in the user's persistent t3 browser profile (their sign-ins) and reaches every loopback port (foundation.md §11e);
+sentence: the computer row says not available yet (`get /v1/bots-provider` `agentbrowser.allowed: false`).
+sentence: and `npm test` fails when a t3 bump adds one (`test/t3tools.test.mjs`): classify it there (deny unless a bot needs it;
+sentence: always deny one whose arguments t3's server resolves as host paths, like `preview_act` (its `upload` action) and `html_preview`/`html_render`: t3 reads them outside the sandbox and every read deny).
+sentence: (docs/hld/routine-proposals.md): a bot can't schedule anything, so it proposes: a fenced `openbots-routine` json block in its reply (the working rule in `open_bots_rules` shows the format) that the feed takes out as a `proposal` row (bot-kit `splitproposals`) and the chat shows as a card (bot-ui `proposalcard`, bot-web `features/chat/proposalrow.tsx`).
+
+# CODEX_T3_WARNING and the readiness row codex-t3-approvals no longer exist. Now: docs/dev/provider-instances.md.
+code: codex_t3_warning
+code: codex-t3-approvals
+sentence: answer codex bot approvals only in openbots: t3's own web ui can answer them directly, past the gate (only the user, with their pairing;
+
+# Saved rules are built (no longer in progress). Now: docs/dev/provider-instances.md.
+sentence: saved approval rules (always allow, docs/hld/saved-rules.md §16, in progress) keep each bot's rules in `<state>/rules/<botid>.json` (0600, `rules.mjs`, denied to every bot), matched byte for byte (`rulematch.mjs`), and are answered through the launcher's own t3 session: `node scripts/qa/rules-scope-e2e.ts [--t3-port 4975 --control-port 4976]` (a private throwaway stack) proves that session can answer a card and that `orchestration:read` alone can't (rerun on every t3 bump).
+
+# GET /v1/bots-provider adds t3Guard and no screen shows unvalidatedSettingsKeys. Now: docs/dev/control-api.md.
+sentence: the bots `claude_config_dir`, whether settings and a login exist, the login command, `mcpservers` (allowed, denied, `configuredelsewhere`, `widening`, `unsafenames`, `unexpected`: servers a bot session got anyway), `problems`, `droppedsettings` (permanent), `unvalidatedsettingskeys` (nothing shows these yet;
+sentence: f4 will), `sandbox` (`available`, `missing`, `binaries`, `toolsbin`), `providerenvironment` (the instance's managed variables: `path`, with the dedicated `$home` the aws and `$open_bots_home_pointers` pointers, the `$open_bots_provider_env` variables, the bots' `tmpdir`/`claude_code_tmpdir`), `devwithclaude` (a dev launcher's `--with-claude`, null in prod: false and set up registers claude-bots off), `tempisolation` (`{ cap, notdenied }`: past `cap` bots' temp dirs some stay open to other bots, a readiness error), `hostcontext` (counts of excluded memory globs and hidden host skills), `textgeneration` (where t3 writes thread titles and git texts, from its settings.json: `instanceid`, `model`, `pinned`, `projectoverrides`, `warning` when it is not a bots instance, and its `reason`, which readiness titles it by), `models` (`{ restricted, available, hosthaiku }`: the model slugs that resolve on this host, from the bots settings' `modeloverrides`;
+
+# Milestone labels dropped and wrapCommand's parameters named as in commands.ts. Now: docs/dev/t3-adapter.md.
+code: wrapcommand(atomcommand, tot3input, fromt3result)
+path: f2/f3
+sentence: (f2/f3 and the chat builder do this): add our plain types to `src/types.ts` (never re-export a t3 type;
+sentence: in the area file, map client-runtime atoms with `atom.make((get) => toview(get(…)))` (use `atom.family` per environment, and a constant atom for `null`), and wrap commands with `wrapcommand(atomcommand, tot3input, fromt3result)` so callers get `commandresult`.
+
+# The Bot panel (wave 3): the face and name over Activity and Library tabs, Close alone in its header,
+# the settings row last; Memory, Files and Chats left Bot settings for the Library.
+# Now: docs/dev/bot-web-features.md, Details sections, Bot settings, Side chats; docs/dev/rules.md.
+code: details-settings
+block: // apps/bot-web/src/features/roster/register.tsx (register.ts or .tsx)
+sentence: the desktop column uses `diffpanelshell` too (`mode=sidebar`, its header row holds the toggle).
+sentence: (the panel, shell design §5): rendered in the right column (desktop), t3's right sheet (tablet) or a bottom sheet (phone: `{name}`, the gear, done), each with `variant=panel`;
+sentence: the panel holds what the bot is doing now and next: needs you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx` `usedetailsattention`), screen (`details-screen`, `screen-frame` with `data-state` live/paused/idle/off and `data-frames`;
+sentence: phones never stream), routines (its panel rows) and the safety foot (`details-safety`).
+sentence: a room's panel: members and the foot.
+sentence: its header: the gear (`details-settings`) and close (`details-close`).
+sentence: its pages register `{ id, order, title, icon, component }`: profile 10, rules 20, apps 30, computer 40, routines 50, memory 60, files 70, chats 80, usage 90, each today's section component.
+sentence: (`features/details/`, f3) registers the panel's sections (needs you, screen, routines, the safety foot) and bot settings' rules, computer, routines, memory, chats and notifications and usage pages;
+sentence: the details pane's chats section (`features/details/chatssection.tsx`, a sheet on phones) lists the home chat, the owner's chats newest first, one row per fresh-chat routine (bot-kit `groupchats`: 7 runs · last 7:30 am;
+sentence: the chat header (shell design §3, `features/chat/chatheader.tsx`): the bot on the left as the title menu (`chat-title`, {name} chats: home chat, the five newest side chats, handoffs ›, new chat, all chats… = bot settings › chats;
+
+# Deny and send: the placeholder is the usual one, and the line under the field names what a send denies.
+# Now: docs/dev/bot-web-features.md, The chat.
+code: redirectplaceholder
+sentence: deny and send (research 29 wp7, t3 #21503): while a running turn waits only on approvals and drafts, the composer says deny and redirect <bot>… (deny all 3 …, or deny 1 of 2 … when a send leaves another card, a handoff, waiting;
+sentence: the typed-words line then names it on any width: sending denies run a command, `redirecttargets`, `redirectdeniesline`) and its send button deny and send (bot-kit `redirectplaceholder`, `redirect_send_label`, `redirectssend`);
+
+# Per-Bot prefs are gone (rules.md, Local preferences). Now: docs/dev/bot-web-features.md.
+code: prefs.bots[botprefskey(env, slug)]
+sentence: hooks for other features: feed rows carry `data-row-key` (`request:<id>` scrolls to a card), `requestroutinedialog({ slug, routineid })` opens the routine dialog, per-bot prefs are `prefs.bots[botprefskey(env, slug)]`.
+
+# A peer answer's images are shown as written, so there is no [data-peer-image]. Now: docs/dev/bot-web-features.md, Handoffs.
+code: [data-peer-image]
+sentence: test ids: `handoff-card` (`data-state` waiting/active/done/refused/invalid), `handoff-title`, `handoff-status`, `handoff-task`, `handoff-context`, `handoff-files`, `handoff-answer-line`, `handoff-removed`, `handoff-answer`, `handoff-answer-text` (a `peer-markdown`), `handoff-reason`, `handoff-note`, `handoff-trust`, `handoff-error`, `handoff-hint` (a phone's quiet line), `handoff-paused-link` (`handoff-turn-on`, to `/settings#handoffs`), `handoff-problem`, `handoff-pair`, `handoff-<send|always|decline|stop|send-answer|keep-answer>` (buttons, with `data-action`), `handoff-open-other`, `handoff-row`, `handoff-answer-row` (`handoff-answer-status`, `handoff-answer-hint`, `handoff-row-<action>`), marks as `[data-peer-mark]` chips, an answer's links `[data-peer-link]` and images `[data-peer-image]`, `peer-message` (`data-role` handoff/answer: `peer-label`, `peer-text`, `peer-context`, `peer-consent`, `peer-open`), `queue-handoff`, `rule-handoff` (`rule-handoff-scope`: what it covers), `settings-handoffs` (`handoffs-paused`, `handoffs-cap-<sentperbot|receivedperbot|perpair>`, `handoffs-settings-error`);
+
+# The creation intro's message shows nothing in the feed (its reply says it). Now: docs/dev/bots.md.
+sentence: its first line is `intro_marker` (`[open-bots intro]`): the chat deriver shows an unattributed user message with it as a centered getting to know you chip (icon `intro`, the prompt on hover) and the roster never says you: … for it.
+sentence: test ids: `intro-cut-off` (`data-attempt`), `intro-restart`, `delete-transcripts`, `delete-kept`, `bot-intro`, `skip-intro`, `skip-intro-note`, settings `new-bot-intro`, chips `event-chip` (`data-icon`, `intro` for the intro);
+
+# Settings' sections moved (General › Intro chat, General › Time zone). Now: docs/dev/bot-web-features.md, Settings.
+sentence: `createbot({ …, intro })` records `botstate.intro` `pending` (or `skipped`: the form's skip intro, default from settings › intro chat, prefs `newbotintro`);
+sentence: settings › routines sets the install's zone.
+
+# The sharing outcome cards keep template-does; runs and apps are data-* attributes. Now: docs/dev/bots.md, QA.
+code: template-does|runs|apps|waits
+sentence: test ids: `import-signature` (`data-status`, `data-github`), `import-signer`, `import-knowledge(-file)`, `import-team`, `import-team-member`, `import-not-imported`, `template-does|runs|apps|waits`.
+
+# A sign-in's connection is a stream topic (no pollConnection), Apps is a Bot settings page, and
+# roomSendNeedsOwnerTap has no caller but its tests. Now: docs/dev/connectors.md.
+code: pollconnection
+sentence: `savebotgrants`, `revokebotgrants`, `startsignin`/`completesignin`/`submitsignin`, `pollconnection`, `savesigninkey`, `renameaccount`, `disconnectaccount`, `useappslive`, `userawerrors`);
+sentence: feature `connectors`: `/apps` (connect apps), `/apps/callback` (our sign-in return page, no shell), `/bots/$slug/apps` (`?setup=1` after creating from a template with suggested apps), `/bots/$slug/apps/activity`, details section apps (order 60, after f3's memory).
+sentence: `roomsendneedsownertap` is the rooms hook (todo m3).
+
+# Settings is General, Computer, Permissions, Notifications, Usage & providers, Updates and Advanced
+# (sections.ts settingsTarget); rows are rows.tsx Section, Row, SwitchRow and Fold; a New Bot row opens a
+# preview; Home and setup offer OpenBot; Devices' rows and buttons were renamed. Now: docs/dev/qa.md.
+code: settingssectionof
+code: settingsgroup
+code: foldedsettingssection
+code: template-none-describe
+code: template-customize-<id>
+code: safety-line
+code: settings-notifications
+code: phone-row
+code: data-device
+code: phone-revoke
+code: phones-revoke-all
+sentence: settings is seven sections (general · providers · notifications · phone · safety · advanced · about, `features/settings/sections.ts`) picked by the url hash: `/settings#<section>` or any anchor inside one (`#handoffs`, `#this-device`, `#devices`, `#claude`, `#codex`, `#diagnostics`…, `settingssectionof`);
+sentence: rows sit in t3's `settingsgroup` (copy) through `rows.tsx` `section`;
+sentence: the long tail folds in `foldedsettingssection` (adapted: opens when the hash names its id, `usetargeted`).
+sentence: new bot is the catalog (bot-kit `catalog.ts` `searchtemplates`, `catalogcategories`): `template-search`, `template-category-<all|category>` chips, the fourteen rows (home and setup show the first four, `compact`), `template-none` / `template-none-describe`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the import preview with `draft-notice`;
+sentence: new bot's tiles create in one tap (`bots/templatetiles.tsx` `useonetapcreate`;
+sentence: also on the empty home and in the wizard's step 3);
+sentence: customize opens the short form (`botform fold`: the rest under more options).
+sentence: in settings › advanced › diagnostics), the setup wizard `setup-wizard` (has `data-step`), `wizard-check-<id>` (has `data-status`, `data-next` for a then: line), `wizard-passed`, `wizard-passed-list`, `wizard-skip`, `setup-checking`, new bot `template-tiles` (has `data-instance`: the instance a tap creates on), `template-create-<id>`, `template-customize-<id>`, `template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`), edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), settings `settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`), `safety-line`, `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`, `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has `data-section`), `roster-row` and `roster-pin` (have `data-slug`, `data-status`), `roster-list`, `row-pin`, `row-more`, `row-menu`, `row-sheet`, `shortcut-sheet`, `stop-all-confirm`, `section-dialog`, `details-identity`, `details-computer` (has `data-state`), `details-usage` (has `data-backfill`: `idle`/`loading`/`ready`/`too-large`/`error`, and `data-runs` once the count is complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usage-cache-writes`, `usage-output`, `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`, `memory-message`, `memory-search`, `computer-view` (has `data-state`;
+sentence: folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-notifications`, `push-enabled`, `push-status` (has `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`, `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error` and `push-field-error` (have `data-code` and `data-reason`: the launcher's refusal;
+sentence: this device (settings › this device, `#this-device`): `settings-this-device`, `device-push` (`device-push-row`), `device-push-old`, `device-reply-offer` (`device-reply-yes`, `device-reply-no`), `device-test`, `device-message`, `device-error`, `device-list`, `device-row` (has `data-id`), `device-remove`.
+sentence: remote testids: `pair-phone-route` (`data-step`), `pair-this-phone`, `pair-phone-code`, `pair-phone-submit`, `pair-phone-error`, `pair-phone-install-first`, `pair-phone-copy`, `phone-push-opt-in` (`phone-push-enable`, `phone-push-test`, `phone-push-done`), `remote-first-run`, `settings-devices`, `remote-status`, `remote-address`, `remote-off`, `add-phone`, `add-phone-panel`, `add-phone-code`, `add-phone-expires`, `phone-row` (`data-device`), `phone-revoke`(`-confirm`), `phones-revoke-all`(`-confirm`), `devices-message`, `this-phone`, `phone-sign-out`(`-confirm`), `local-only`, `local-only-page`.
+
+# verify:bots-offline (c) also runs every T3 guard group's VERIFY_CASES. Now: docs/dev/verify-suites.md.
+sentence: of a stub `t3-code` with every pinned t3 tool only the allowed and asked ones are offered and a denied read never reaches it (c);
+
+# Settings › Updates › Keyboard points at the palette and `?` (and the sentence said "the `?` sheet" twice).
+# Now: docs/dev/bot-web-features.md, Commands.
+sentence: the `?` sheet and the `?` sheet renders `app/shell/shortcutlist` (settings no longer lists shortcuts) (`shortcutsheet.ts`: one row per title, numbered series collapse to 1–9).
+
+# The settings modal and quiet-at-rest e2es changed what they check (Home behind a cold link, the panel,
+# Permissions). Now: docs/dev/qa.md, Settings modal and Quiet at rest.
+sentence: about 3 min): at 1440 and 390, ⌘, over a chat with a draft, the chat's composer the same dom node through esc, the x, the backdrop and back (draft, scroll, no extra history entry), esc closing an open select first, no back, the phone's 44px close and chips, a cold `/settings#channels` closing to `/`, and every section and anchor deep link;
+sentence: `node scripts/qa/quiet-e2e.ts [--t3-port 4931 --control-port 4932 --web-port 5331] --out dir [--before]` on a private throwaway stack (three bots: a handoff and an approval waiting, one idle): the bot panel closed by default and only on bot routes, nothing unbuilt on screen, asks first at every bot panel's foot (counting saved rules), status words, and simplify §6's safety invariants as explicit checks;
+sentence: since m5 part b it also checks the setup wizard (a red sandbox on connect, no re-check), the tiles, one tap into a chat, the short form, and settings' six sections (≤10 rows before a fold, the modal's nav and no back, theme and readiness once, safety's line and sandbox) with shots and counts (`counts-m5b.json`;

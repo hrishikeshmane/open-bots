@@ -27,38 +27,60 @@ local custody, "no one-for-one Grok matching") and `v06-plan.md` wherever they c
 - [x] A newly paired browser goes straight to its Bot; setup shows only for a fresh install that
       needs it (no per-browser "seen setup"). Finishing setup says so ("You're all set").
 - [x] The dev stack (fake agent) no longer reports "Your Bots aren't set up yet".
-- [ ] The routine proposal shows once in the chat flow, never docked over replies.
-- [ ] Approval card: Allow is primary, the target is always named, the composer never covers it.
-- [ ] First-run "Connect Gmail" opens a list that has Gmail.
-- [ ] One path to a first Bot (OpenBot); templates under New Bot, with a preview.
-- [ ] One status line above the composer instead of stacked banners; hide unbuilt surfaces (Computer).
-- [ ] Every error as one plain sentence; no bare single-letter shortcuts on New Bot.
+- [x] The routine proposal shows once in the chat flow, never docked over replies (`features/chat/offerPlace.ts`).
+- [x] Approval card: Allow is primary, the target is always named, the composer never covers it
+      (`DecisionDock.tsx` `DockFrame`; `scripts/qa/dock-e2e.ts`).
+- [x] First-run "Connect Gmail" opens a list that has Gmail: the first run offers only apps this
+      install can connect (bot-kit `bots/firstRun.ts`).
+- [x] One path to a first Bot (OpenBot); templates under New Bot, with a preview (`TemplateTiles.tsx`).
+- [x] One status line above the composer instead of stacked banners (`StatusSlot.tsx`); hide unbuilt
+      surfaces (Computer: `ChatHeader.tsx` `titleMenuPlaces`).
+- [x] Every error as one plain sentence (`lib/errorSentence.ts`); no bare single-letter shortcuts on
+      New Bot (`NewBotPage.tsx`).
 
 ### 1. Install like Grok / T3
 - [ ] Desktop app on T3's `apps/desktop` (Electron, the server as a sidecar, electron-builder dmg,
       auto-update); pairing over IPC, no links, tokens or ports in view.
+      Built so far (docs/design/desktop-app.md): an unsigned arm64 .dmg whose window pairs through
+      the launcher's CLI with no link in view. The launcher, not the app, runs the server. Auto-update
+      is not built.
 - [ ] The Mac as a host: Claude Code's own macOS sandbox instead of bwrap; the launcher suite green
       on macOS (today ~50 tests fail there: `/proc`, `/bin/true`, bwrap, dedicated HOME).
+      Built so far: Bots use Claude Code's Seatbelt sandbox on macOS (`seatbeltTrial` in
+      `control/sandbox.mjs`), and `openbots service` installs a launchd agent (`serviceCli.mjs`).
 - [ ] First run = install → open → one Claude sign-in. Apps, the service, phone, Codex: off, offered in the app.
+      > **2026-11-09 (owner):** apps are on by default (CONNECTORS.md, "On by default"). Claude Bots
+      > use the owner's own Claude Code login, so there is no Claude sign-in step
+      > (docs/dev/provider-instances.md).
 - [ ] Server/client: a host's clients pair with T3's pairing links (QR) from Settings › Devices.
 
 ### 2. Chat quality from T3's UI (copy, don't rewrite)
-- [ ] Image lightbox (`ZoomableImage`, `ExpandedImageDialog`); photo downscale/HEIC (`imageCompression`).
-- [ ] Slash-command menu, prompt history, list continuation in the composer.
-- [ ] Markdown: tables with copy, details, alerts, math, Mermaid.
+- [x] Image lightbox (`ZoomableImage`, `ExpandedImageDialog`); photo downscale/HEIC (`imageCompression`).
+- [x] Slash-command menu, prompt history, list continuation in the composer (bot-ui
+      `composer/composerPromptHistory.ts`, `composer/composerListContinuation.ts`).
+- [x] Markdown: tables with copy, details, alerts, math, Mermaid (bot-ui `src/markdown/`).
 - [ ] Per-tool icons, live "working 0:42", selection toolbar, timeline minimap, swipe back.
 
 ### 3. T3 server features instead of our own
 - [ ] `once` schedules; `freshContext` sends (most of `freshDelivery.mjs`); fresh-session routines.
+      Built so far: `once` routines (`RoutineDialog.tsx`) and `freshContext` sends in the adapter
+      (`delivery.ts`, `thread.ts`). `freshDelivery.mjs` is still in use.
 - [ ] Server voice transcription; PDF/file attachments; auto-resume after limits; idle compaction.
+      Built so far: server dictation (`features/voice`) and file attachments (`Composer.tsx`).
 - [ ] Decline with `feedback`; in-thread search; transcript export.
+      Built so far: find in chat and Export chat (`lib/chatFind.ts`, `ChatHeader.tsx`). Only the
+      launcher's away decline sends `feedback` (`awayDecline.mjs`).
 
 ### 4. Grok's desktop surfaces (after 1)
-- [ ] Global quick-ask/capture hotkey, menu-bar tray, pop-out chat, tiered notifications,
-      `openbots://` deep links, Cmd+1–9 / Ctrl+Tab, shortcut sheet, friendly status words.
+- [x] Global quick-ask/capture hotkey, menu-bar tray, pop-out chat, tiered notifications,
+      `openbots://` deep links (`apps/desktop`, docs/design/desktop-app.md "Features"), Cmd+1–9 /
+      Ctrl+Tab (`features/roster/commands.tsx`), shortcut sheet (`ShortcutSheet.tsx`), friendly
+      status words.
 
 ### 5. Scope and developer experience
 - [ ] Freeze or flag channels, event triggers, rooms/handoffs, Codex Bots, Linux computer use.
 - [ ] One launcher event stream instead of ~10 polling timers; split `ChatView`.
-- [ ] `AGENTS.md` down to ~200 lines of rules; per-feature notes next to their code.
-- [ ] `scripts/qa/browser.mjs` finds Chrome on macOS; `dev` stops Vite when it stops.
+      The event stream is built (docs/design/launcher-events.md). `ChatView` is not split.
+- [x] `AGENTS.md` down to ~200 lines of rules; per-feature notes next to their code. The per-area
+      notes went to docs/dev/ guides instead.
+- [x] `scripts/qa/browser.mjs` finds Chrome on macOS; `dev` stops Vite when it stops.

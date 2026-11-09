@@ -169,7 +169,7 @@ describe("Turn on apps (POST /v1/executor/turn-on)", () => {
     assert.equal(again.json.state, "starting");
     assert.equal(calls.length, 1, "one turn-on at a time");
     assert.deepEqual({ dev: calls[0].dev, fake: calls[0].fake }, { dev: true, fake: false }, "the fake only with OPEN_BOTS_DEV_EXECUTOR=fake");
-    // The download's progress shows on GET /v1/executor while it sets up (one tap: "Setting up apps… 40%").
+    // The download's progress shows on GET /v1/executor while it sets up (one tap: "Getting apps ready… 40%").
     calls[0].onProgress(40);
     assert.equal((await request(port, { url: "/v1/executor", headers: auth() })).json.turnOn.progress, 40);
     calls[0].onProgress(12);

@@ -189,7 +189,7 @@ export function ExecutorGate(props: { readonly executor: Loadable<ExecutorStatus
       </p>
     );
   }
-  // Not set up, or Turn on apps is setting it up now.
+  // Not set up, or the launcher is getting apps ready now.
   if (!status.configured || (status.turnOn?.state === "starting" && !status.reachable)) return <div data-testid="connectors-setup">{props.notConfigured(status)}</div>;
   return <>{props.children(status)}</>;
 }

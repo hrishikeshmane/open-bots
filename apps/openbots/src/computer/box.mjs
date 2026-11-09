@@ -3,7 +3,7 @@
 // network namespaces, `/usr` and a few `/etc` files read-only, only the Bot's `profile/`, `home/`,
 // `tmp/` and `downloads/` writable, and no network but `/run/proxy.sock` (proxy.mjs), which socat bridges to
 // the box's 127.0.0.1:3128. playwright-core 1.60 drives it over `--remote-debugging-pipe` (fds 3
-// and 4 survive bwrap; NOTES-m1): `executablePath` is a per-Bot wrapper script that execs bwrap,
+// and 4 survive bwrap): `executablePath` is a per-Bot wrapper script that execs bwrap,
 // then the relay, then the browser with Playwright's arguments. Chrome's own sandbox stays on: never
 // `--no-sandbox` (the wrapper and `assertSandboxed` refuse it), and every launch checks the
 // renderers run under seccomp (`seccompTrial`), failing closed.
@@ -140,7 +140,7 @@ export function loadPlaywright(paths, { repoRoot = REPO_ROOT } = {}) {
 export const shellQuote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
 
 /**
- * bwrap's arguments for one Bot's box (spike c, NOTES-m1): new namespaces of every kind, the
+ * bwrap's arguments for one Bot's box: new namespaces of every kind, the
  * network one empty but for the relay; `/usr` and the few `/etc` files fonts and time zones need,
  * read-only; a synthesized passwd and group (nothing of the host's users); the browser and socat
  * read-only at /opt; the Bot's profile at its own path (Playwright passes `--user-data-dir` as a

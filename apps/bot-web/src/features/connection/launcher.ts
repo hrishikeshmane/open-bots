@@ -75,8 +75,7 @@ export function launcherInfo(current: ControlProbe): BotsProviderInfo | null {
  * Whether Bots get the server's browser (the launcher's `agentBrowser.allowed`; false in this
  * version: its tabs could share your signed-in sites). An older launcher that says nothing: true.
  * While it doesn't answer, what it said last; null when it never did; undefined without a launcher
- * token (the server's own view then). The chat header, the computer page and the details pane all
- * read this, so they say the same.
+ * token (the server's own view then).
  */
 export function useBotBrowser(): { readonly allowed: boolean | null | undefined; readonly checking: boolean } {
   const { probe, last } = useLauncherState();
@@ -99,7 +98,8 @@ export type ActionResult = { readonly ok: true } | { readonly ok: false; readonl
 /**
  * "Set up": creates the bots CLAUDE_CONFIG_DIR and its settings through the launcher
  * (idempotent), registers the instance with T3 (no-op when it is already there) and asks T3
- * to probe its login. Never touches ~/.claude. A dev launcher without `--with-claude`
+ * to probe its login: the owner's own Claude Code login, which the Bots read (launcher sandbox.mjs
+ * `ownerLoginStore`) and never write. A dev launcher without `--with-claude`
  * (`devWithClaude: false`) keeps real Claude off: the instance is registered off and not probed
  * (real-Claude QA RC2-03).
  */

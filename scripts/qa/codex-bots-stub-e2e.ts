@@ -107,7 +107,7 @@ const rowAction = (row: string, button: string) =>
   `(async () => { const r = document.querySelector('[data-testid=check-${row}]'); if (!r) return 'no row'; let b = r.querySelector('[data-testid=${button}]'); if (!b) { r.querySelector('[data-check-toggle]')?.click(); await new Promise((s) => setTimeout(s, 400)); b = r.querySelector('[data-testid=${button}]'); } if (!b) return 'no button (' + r.dataset.status + ')'; b.click(); return 'clicked'; })()`;
 const rowStatus = (row: string) => `document.querySelector('[data-testid=check-${row}]')?.dataset.status`;
 const cardOf = (requestId: string) => `document.querySelector('[data-testid=approval-card][data-request-id=${JSON.stringify(requestId)}]')`;
-// The card's buttons and, once ⋯ is open, its menu's (v0.4: "Allow this session" sits in ⋯, a portal).
+// The card's buttons and, once ⋯ is open, its menu's ("Allow this session" sits in ⋯, a portal).
 const cardState = (requestId: string) =>
   `(() => { const c = ${cardOf(requestId)}; if (!c) return null; const menu = c.querySelector('[data-testid=approval-more]') ? [...document.querySelectorAll('[role=menu] [data-decision]')] : []; return { actions: [...c.querySelectorAll('[data-decision]'), ...menu].map((b) => b.dataset.decision), note: c.querySelector('[data-testid=approval-note]')?.textContent ?? null, text: c.textContent ?? '' }; })()`;
 /** A decision on the card, else in its open ⋯ menu. */

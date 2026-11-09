@@ -415,7 +415,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
         fs.mkdirSync(dir, { mode: 0o755 });
       } catch (error) {
         if (error?.code !== "EEXIST") {
-          problems.push(`${dir} not made (${error.message}): the T3 guard stays off`);
+          problems.push(`${dir} not made (${error.message}): the tool guard stays off`);
           continue;
         }
       }

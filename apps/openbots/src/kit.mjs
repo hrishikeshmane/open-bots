@@ -1,5 +1,5 @@
 // The TypeScript the launcher shares with bot-web (bot-kit, the adapter, connectors-mcp), one name
-// each. In a checkout every one loads from its source under Node's type stripping, as before; in
+// each. In a checkout every one loads from its source under Node's type stripping; in
 // the release package (scripts/pack.mjs) from dist/kit/<name>.mjs, each bundled on its own with
 // everything it imports. One list, so the package bundles exactly what the launcher loads
 // (test/kit.test.mjs checks no loader names a source path of its own).
@@ -47,6 +47,8 @@ export const KIT_ENTRIES = Object.freeze({
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",
   "t3-adapter/botsInstance": "packages/t3-adapter/src/botsInstance.ts",
+  // The codex-bots instance's hardened entry (control/providerPickup.mjs registers it once Codex is found).
+  "t3-adapter/codexBots": "packages/t3-adapter/src/codexBots.ts",
   // T3's QR encoder through the adapter (remote/qr.mjs: `openbots url`'s terminal QR code).
   "t3-adapter/shared/qrCode": "packages/t3-adapter/src/shared/qrCode.ts",
   // Run as its own process (Executor's connectors adapter), never imported by the launcher.

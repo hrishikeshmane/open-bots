@@ -83,7 +83,7 @@ export function inlineScriptHashes(root) {
  * (and its inline theme script, by hash), connections only to the three remote origins, agent HTML
  * frames only from the server origin, nothing framing the app.
  *
- * One origin (v0.4 M4: the server shares the app's origin, so 'self' would cover the server's
+ * One origin (the server shares the app's origin, so 'self' would cover the server's
  * /api/assets/<token>/*, where agent-written scripts, styles and HTML are served): scripts and
  * styles only from the app's own /assets/, the one worker /sw.js, frames only from /api/assets/
  * (agent HTML, which the gate serves under a sandbox CSP). Security review of M4: a sanitizer slip

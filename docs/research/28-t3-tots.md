@@ -2,6 +2,8 @@
 
 Dive of 2026-10-28, three parallel workers: a code dossier (./28-t3-tots/dossier.md), the public footprint (./28-t3-tots/footprint.md), and this comparison. Repo state read: 41 commits, 2026-10-15 → 10-27, v1.4.29, one maintainer.
 
+> **2026-11-09:** The OpenBots column is 0.6.0-alpha.9. OpenBots now also installs on a Mac with Apple silicon (`docs/guide/install.md`), so "Linux x64 only" in §2 and §4 is out of date. Claude Bots use the owner's own Claude Code login instead of a dedicated sign-in (`docs/dev/provider-instances.md`). The owner's v0.7 direction (`docs/build/v07-plan.md`) drops approval-first as the pitch.
+
 
 Sources: T3 Tots clone at v1.4.29 (README, AGENTS, SECURITY, manifest.json, all 22 `skills/*/SKILL.md`, `tools/*`, tests,
 git log) and OpenBots `AGENTS.md`, `docs/hld/open-bots-hld.html`, `FOUNDATION.md` §1–3 and §17, research 27 §0/§2/§6,

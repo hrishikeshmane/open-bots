@@ -1,5 +1,7 @@
 # OpenBots v1 build plan (orchestrated)
 
+> **2026-11-09:** This is the v1 build log and follow-ups backlog (2026-10-14 to 2026-10-29), kept as history. Later plans (v04-plan.md to v07-plan.md) changed many decisions here, and v07-plan.md, the current plan, wins where they conflict (AGENTS.md, "Direction"). A backlog item that is not struck through was open when it was written. Check the code before you act on it.
+
 Source of truth for builders, reviewers and QA. Design reference: `docs/hld/mockup.html` (desktop / tablet / phone, light / dark). Architecture: `docs/hld/open-bots-hld.html`. Repo conventions: `AGENTS.md`, written by Phase 0.
 
 ## Principles for every agent
@@ -8,7 +10,7 @@ Source of truth for builders, reviewers and QA. Design reference: `docs/hld/mock
 - **Users are power users.** Keyboard first, dense, transparent: model, approval mode, files and logs are always one step away. Keep onboarding short and skippable.
 - **Surface-agnostic core.** Domain logic (Bots, rooms, routines, memory, connectors, feed derivation) goes in `packages/bot-kit` as pure TypeScript with no React. Electron, React Native, and Slack/Discord bridges will reuse it later.
 - **Shareable by design.** `BotSpec` is portable: no secrets, no private memory. `BotState` is local. Rooms (group chats) are reserved in the types.
-- **Safety.** Bots run approval-first. Never contact the user's live T3 server (`127.0.0.1:3773`, `~/.t3/userdata`). Tests use the fake provider; across the whole build, at most a handful of tiny real-provider smoke turns.
+- **Safety.** Bots run approval-first (*2026-11-09: no longer the default. v07-plan.md gives each Bot a permission level, and the launcher answers the cards that level allows; docs/design/permissions-v07.md*). Never contact the user's live T3 server (`127.0.0.1:3773`, `~/.t3/userdata`). Tests use the fake provider; across the whole build, at most a handful of tiny real-provider smoke turns.
 - **Design fidelity.** Match the mockup's tokens, spacing and patterns in both themes and at all three breakpoints. Tap targets ≥44pt on phone.
 
 ## Phases
@@ -137,6 +139,8 @@ The user does a lot of other work in their live T3 Code, which also hosts these 
 
 ## Runtime decision (2026-10-14): T3 as an npm dependency
 
+> **2026-11-09:** Replaced in v0.6 ("Runtime fetch merged", below). The server is T3's own release archive, pinned by sha256 in `t3-pin.json` and fetched at setup and update (`apps/openbots/src/serverFetch.mjs`). There is no npm `t3` dependency.
+
 - **Runtime:** open-bots depends on an **exact** `t3@<nightly>` version from npm (T3 publishes every nightly, with per-platform binaries). The `openbots` launcher starts `t3` in the background with an isolated base dir and port, supervises it, and serves the prebuilt bot-web. We never build or modify T3, so the server is always the stock binary.
 - **Build time:** `vendor/t3code` stays as a submodule pinned to the **same tag**. It is used only so bot-web can compile against T3's unpublished client packages (`client-runtime`, `contracts`, `shared`), with a filtered install.
 - **Lockstep:** CI fails if the submodule tag and the `t3` version differ. `t3:bump` moves both together, weekly or sooner, plus a nightly CI job against T3 `main`.
@@ -160,6 +164,8 @@ The user does a lot of other work in their live T3 Code, which also hosts these 
    - Connector allowlists, manifests and keys live outside the Bot folders. The adapter checks that its cwd matches the Bot it was registered for.
    - Codex Bots get no connectors in v1.
    - **Verify with one real tiny turn** that deny rules bind to SDK-injected MCP tools, before F2 relies on them.
+
+   > **2026-11-09:** Changed since. The instance keeps its own `CLAUDE_CONFIG_DIR`, but the Bots sign in with the owner's own Claude Code login (`CLAUDE_SECURESTORAGE_CONFIG_DIR`, sandbox.mjs `ownerLoginStore`), so there is no extra `claude login`. Through the T3 guard (`apps/openbots/src/control/t3Guard/`) a Bot may save its own routines (`schedule_task`), start helpers (`delegate_task`) and show Pages (`html_render`); the other cross-thread tools and `request_secret` stay denied (botsSettings.mjs `T3_DENIED_TOOLS`). Bot threads stay Supervised, and each Bot's permission level decides which cards the launcher answers itself (docs/design/permissions-v07.md).
 4. **Launcher control API (0.6a).** The `openbots` launcher exposes a loopback, bearer-gated API that bot-web uses for writes outside project roots: the bots config dir, connector allowlists and manifests, and later the Executor connect flow and Web Push. It is a thin local helper, not a fork.
 5. **BotSpec v1 (0.6b).** Adopt research 15 §2: schemas, a strict decoder and tests only. Bundles, signing and scanning come in F2.
 6. **Dependencies.** Keep the T3-lockfile constraint. The escape hatch is documented in FOUNDATION.md.
@@ -173,7 +179,7 @@ The user does a lot of other work in their live T3 Code, which also hosts these 
 - **No non-read connectors without the sandbox (decided 16:20, F5 review).** Without the Bash sandbox, an approved shell command can read the Executor keys and control token (`/proc/<pid>/environ`, key files) and call every app directly. So the launcher refuses write, outbound and destructive grants while the sandbox is unavailable or opted out, unless the user sets a separate explicit opt-in (`unsandboxedConnectors`), which comes with its own confirm and the warning "approving any shell command can give this Bot full access to every connected app". Read-only grants stay allowed. On hosts like this AL2 dev box, installing bwrap + socat restores full connectors.
 - The connectors adapter refuses to serve unless the calling session's `CLAUDE_CONFIG_DIR` is the bots config dir.
 - Claude Bots only. Codex Bots get no connectors until a key broker or a verified `deny_read` exists.
-- **Bots run ONLY on the `claude-bots` instance in v1 (decided 2026-10-14, after GHSA-gqqj-85qm-8qhf: Codex inherited the user's ChatGPT-connected Gmail and sent mail), plus `fake` in dev builds.** Enforced by the adapter (`botProviderRefusal`: `t3.bots.createWorkspace`/`update`, a Bot thread's `setModel`) and the launcher (BotState writes: 409 `provider_not_allowed`); the forms offer only those, Codex shows "Coming later", and a Bot already on another instance gets a "provider isn't allowed" state with a one-click move (routines included).
+- **Bots run ONLY on the `claude-bots` instance in v1 (decided 2026-10-14, after GHSA-gqqj-85qm-8qhf: Codex inherited the user's ChatGPT-connected Gmail and sent mail), plus `fake` in dev builds.** Enforced by the adapter (`botProviderRefusal`: `t3.bots.createWorkspace`/`update`, a Bot thread's `setModel`) and the launcher (BotState writes: 409 `provider_not_allowed`); the forms offer only those, Codex shows "Coming later", and a Bot already on another instance gets a "provider isn't allowed" state with a one-click move (routines included). *2026-11-09: Bots also run on the hardened `codex-bots` instance since 2026-10-16 ("Codex Bots merged", below; t3-adapter `botProviderRefusal`). Apps stay Claude-only.*
 - Routines run in the Bot's home thread with the **interactive** connector entry under Supervised mode, so any approval a routine needs waits for the user (expiry and digest UX in F3).
 - v1.1: unattended proposal mode, via a separate routine workspace whose `.mcp.json` uses the unattended entry, and per-class "Always allow" (`--auto app:class`).
 
@@ -277,6 +283,8 @@ T3's agent tabs use the persistent `default` profile, which is shared with the u
 
 Revisit when T3 supports isolated agent tabs. Branch `fix/bot-browser-isolation` is under security review.
 
+> **2026-11-09:** T3's browser tools stay denied to Bots and `enableAgentBrowserAccess` stays off (botsSettings.mjs `T3_BROWSER_TOOLS`, t3Settings.mjs). Instead, each Bot has its own sandboxed browser, the Bot's computer (0.6.0-alpha.2 and alpha.3; `apps/openbots/src/computer/`, docs/hld/computer-use.md).
+
 ## Final smoke: SHIP (2026-10-15)
 The release candidate passed (716cdd2, re-run on 8510611): every flow worked at 3 sizes × 2 themes, with no bugs and no perf-merge regressions. There's nothing left of the rebrand in the UI. Details are in `~/opne-bots-dev/qa/final-smoke/{BUGS,SUMMARY}.md`. Done since round 3: the motion review 2 fixes, the streaming perf pass plus its nits, the rebrand, and this smoke.
 Remaining before release:
@@ -319,6 +327,8 @@ An outbound draft card must account for EVERY destination-bearing value in the t
 - **Decision QA-044:** new Bots default to Sonnet 5.5, with a cost hint in the picker.
 
 ## v1 scope after research 16 (2026-10-14 20:00; data in `docs/research/16-oss-alternatives-and-rakazo.md` §6)
+
+> **2026-11-09:** v07-plan.md replaces this pitch. Grok Bot's seamlessness is the bar, and approval-first is no longer the pitch. Since v1, OpenBots added voice (`apps/bot-web/src/features/voice`), handoffs (v0.2) and Rooms (v0.5), Telegram (0.6.0-alpha.8), saved command and destination rules (`control/rules.mjs`), a browser per Bot (`apps/openbots/src/computer/`), the hardened `codex-bots` instance, and a desktop app (`apps/desktop`).
 
 The field has converged on our product shape, so we compete on DEFAULTS AND POSTURE: approval-first, a required sandbox, official CLIs, per-Bot connectors. We don't race on breadth.
 
@@ -394,14 +404,14 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
 - **PR watches vs session restarts:** leave `pull-request-watch:` task ids out of `toThreadSummary`'s background count. Bots can't create PR watches (the tools are denied), so this is low.
 - **Draft key:** `sessions.tsx` should reuse `composerDraft.ts`'s `draftKey`/`readDraft`.
 - **Retry nits:** hide Retry when our own image pre-check refused (it can't succeed); show a failed bubble's images; count Stops from the roster and T3 web for the refused-steer fallback.
-- **Bot shells and node:** mise's node and a wrapper's bin dir sit under the now-hidden real home, so `node`/`npx` may not run in Bot shells. If Bots need node, re-allow the node install dir read-only (not the wrapper's). Being checked in real-Claude QA round 2.
+- ~~**Bot shells and node:** mise's node and a wrapper's bin dir sit under the now-hidden real home, so `node`/`npx` may not run in Bot shells. If Bots need node, re-allow the node install dir read-only (not the wrapper's). Being checked in real-Claude QA round 2.~~ Done (RC2-08): node's install prefix is re-allowed read-only, never claude's (sandbox.mjs `botsPathReadAllowed`).
 - **Credential helpers under the dedicated HOME:** a host whose AWS credential helper hard-wires a path under `$HOME` would fail login under the dedicated HOME. Readiness flags a failed login; `OPEN_BOTS_HOME_POINTERS` covers helpers that take an env pointer.
-- **Codex usage in the details pane:** it shows "tokens not reported" for Codex Bots; wire Codex's usage reports through.
+- ~~**Codex usage in the details pane:** it shows "tokens not reported" for Codex Bots; wire Codex's usage reports through.~~ Done (v0.6 V5, 2026-10-19): T3 records each Codex turn's tokens ("Codex Bots merged", above).
 - **Codex chats kept in Codex's own SQLite (decision, 2026-10-16):** `state_5.sqlite` and `thread_history_1.sqlite` in codex-bots' `CODEX_HOME` keep a deleted Codex Bot's thread list and history. Codex can't delete a thread, and the files are live and shared, so OpenBots leaves them, as it does T3's database, and the delete dialog lists them under "Kept". Revisit if Codex adds thread deletion.
 - **Decision RC3-08, "Allow this session" on Claude file edits (orchestrator, 2026-10-16):** T3 resets Claude's `acceptEdits` mode before each prompt (`ClaudeAdapterV2.ts:8227-8229`), so the grant silently lasted one turn. Fix on our side: the adapter keeps a session grant for Claude file-change cards. It covers only paths inside the Bot folder, never persona or protected files, never Bash, MCP or connectors. It is keyed to thread plus provider session, ends on restart, Stop or Revoke, and is never persisted. The feed shows auto-allowed edits, and a "Edits allowed this session · Revoke" chip shows the grant.
 - **bot.json compare-and-swap:** saves re-read state and bot.json just before writing (a few ms window remains). A launcher-side conditional bot.json write (CAS on the digest) would close it.
-- **Sandbox trial, host-side namespace check (deferred post-MVP):** compare the sandboxed child's `/proc/<pid>/ns/*` with the launcher's, so a printing fake fails even without the hash pin.
-- **Post-MVP roadmap from research 18 (Grok Bot changelog gap):**
+- ~~**Sandbox trial, host-side namespace check (deferred post-MVP):** compare the sandboxed child's `/proc/<pid>/ns/*` with the launcher's, so a printing fake fails even without the hash pin.~~ Done: `control/bwrapTrialRunner.mjs` compares the trial's `/proc/<pid>/ns/{pid,mnt,net,user}` with the launcher's.
+- **Post-MVP roadmap from research 18 (Grok Bot changelog gap):** *2026-11-09: all ten shipped by 0.6.0-alpha.3. The entries below record each one. Item 9 became a Bot's own computer (`apps/openbots/src/computer/`), not T3's tabs.*
   1. the phone loop: PWA, push, Tailscale Serve;
   2. narrow saved rules;
   3. files in and out;
@@ -483,14 +493,14 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   set up, with a Settings link). bot-kit prefs drop `notifications` and `bots`; old documents keep
   the keys, unread. (A wired version passed its e2e on this branch first; it was taken out once the
   design landed on build/v1.)
-- **Sensitive-file cards in an acceptEdits turn (high priority after MVP):** when a Claude file-change card arrives with no suggestions (for example `.vscode/settings.json`), the user's own "Allow edits this session" makes T3 add a bare session `Write` allow, wider than the label says. Offer only Allow once on such cards.
-- **Saved approval rules: building** (design in `docs/hld/saved-rules.md`; Fable r1 APPROVE WITH CHANGES in `design-review/saved-rules-r1.md`).
+- ~~**Sensitive-file cards in an acceptEdits turn (high priority after MVP):** when a Claude file-change card arrives with no suggestions (for example `.vscode/settings.json`), the user's own "Allow edits this session" makes T3 add a bare session `Write` allow, wider than the label says. Offer only Allow once on such cards.~~ Done: the session edit grant answers each later card with Allow once (`accept`), never `acceptForSession` (t3-adapter `editGrant.ts`).
+- **Saved approval rules: building** (*2026-11-09: built in `control/rules.mjs`, `rulesAnswerer.mjs` and `ruleMatch.mjs`. The permission levels answer through the same answerer*; design in `docs/hld/saved-rules.md`; Fable r1 APPROVE WITH CHANGES in `design-review/saved-rules-r1.md`).
   - **Answerer:** a launcher-side answerer replies Allow once; there are never Claude allow rules.
   - **Command rules:** an allowlist of programs.
   - **Destination rules:** internal destinations and the user's own addresses only.
   - **Deny race:** a user's Deny suspends a rule that raced it.
   - **Build order:** first the shell rc pin (`fix/bot-shell-rc`), then the edit kind, the command kind, and web-host/destination.
-- **Phone loop: building phase 1** (design `docs/hld/phone-loop.md`; Fable r1 APPROVE WITH CHANGES in `design-review/phone-loop-r1.md`).
+- **Phone loop: building phase 1** (*2026-11-09: phases 1, 2 and C merged, see the next two entries*; design `docs/hld/phone-loop.md`; Fable r1 APPROVE WITH CHANGES in `design-review/phone-loop-r1.md`).
   - **Phase 1, loopback only:** the installable app, Web Push (needs-you, test, opt-in reply-ready), the badge, and the "waiting on your computer" banner. The service worker sits behind a launcher flag.
   - **Phase 2:** reminders and presence.
   - **Phase C (remote via Tailscale Serve):** the gate with canonical paths and pipe-after-101, no `filesystem:read` on the phone session, and a mandatory owner check.
@@ -518,7 +528,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
 - **Decision (install):** `openbots update` refuses npm registry updates until the package name is claimed and a verified source is configured (an unclaimed `openbots` would let whoever claims it run code on every updating install); updates take a local tarball or pinned URL with a sha256. Uninstall never disables lingering (it can stop the user's own T3 service). `--purge` removes only directories OpenBots created.
 - **Published** d0cc6c8 to github.com/hrishikeshmane/open-bots main (private), 2026-10-18: one squashed commit on the Initial commit, from `publish/clean` (scrubbed: machine- and company-specific defaults became env vars, see FOUNDATION §11l on that branch). Next: bring `publish/clean`'s generalisation back into build/v1 so there's one codebase, with this host's settings in a local, uncommitted env file. Was: **Publishing** (owner, 2026-10-18): GitHub repo hrishikeshmane/open-bots, private for now, MIT. One squashed commit on top of its Initial commit, authored with the owner's personal email; nothing company-internal or machine-specific in the tree (a detached agent scrubs `publish/clean`). Builders now run detached from the server (`bg-agent`, outside the repo) so restarts stop cancelling them.
 - **One tree** (`feat/v04-one-tree`, 2026-10-18): `publish/clean` merged into build/v1's v0.4 line, so the published generalisation and the newer features (M10, M5a) are one codebase. Host-specific protections live in `<root>/config/host.env` (0600, never committed; install.md "Settings for this machine", FOUNDATION §11l): the launcher applies it on every command, dev and installed, over the shell's values; `openbots status` says `host settings: N`. On this host the file restores build/v1's built-in denies exactly (the Bots' Read and sandbox deny lists and live-T3 refusals match d8c8e24's). Residual: `OPEN_BOTS_CODEX_NATIVE` is a fixed path, where the old code followed a wrapper's current Codex version; after a wrapper updates Codex, edit the path.
-- **v0.4 M10, connectors from the UI** (owner: a MUST feature, 2026-10-18): no CLI needed. Setup and a "Turn on apps" button start Executor; apps are added from OpenBots' own Connect apps page via Executor's API (custom sources if Executor supports them); a clear three-step empty state. Merged 83db0d8 (security r3 SHIP): presets Notion, Linear, Atlassian (vendor docs cited); Slack (no dynamic client registration), GitHub (an app per host) and Google (preview, own Cloud client) point to Executor. A live OAuth sign-in through a preset needs the owner.
+- **v0.4 M10, connectors from the UI** (owner: a MUST feature, 2026-10-18): no CLI needed. Setup and a "Turn on apps" button start Executor; apps are added from OpenBots' own Connect apps page via Executor's API (custom sources if Executor supports them); a clear three-step empty state. Merged 83db0d8 (security r3 SHIP): presets Notion, Linear, Atlassian (vendor docs cited); Slack (no dynamic client registration), GitHub (an app per host) and Google (preview, own Cloud client) point to Executor. A live OAuth sign-in through a preset needs the owner. *2026-11-09: apps are on by default. The launcher gets Executor ready as it starts (executorCli.mjs `appsStartPlan`), and Turn on shows only for apps the owner turned off (`apps-off.json`; CONNECTORS.md "On by default"). Executor is pinned at 2.0.0-beta.37 (executor.mjs `EXECUTOR_VERSION`).*
 - **Decision (apps):** Executor ships no default catalog feed (verified in its binary and docs), and its public registry is unvetted community apps. So OpenBots offers presets in "Add a custom app": vendor-run OAuth MCP servers whose URLs are verified from the vendor's own docs (one tap fills name and URL; adding grants nothing). Copy promises only what's true. A managed Executor runs with loopback http off unless a local app is added.
 - **v0.4: one codebase merged** (81cd055, security r2 SHIP). All v0.4 milestones are in build/v1; this host's settings live in a local, never-committed `<root>/config/host.env`. Next: M9 final QA (fresh install from the packed tarball, every v0.4 flow at 1440 and 390, recounts, docs), then tag v0.4.0 and push a squashed commit.
 - **v0.4 QA** (`runs/qa-v04/REPORT.md`): no-ship on 3 P1s (a docked draft card's "Tap to confirm" does nothing; the red-sandbox fix fails with no download host; the version still reads 0.2.0) plus P2/P3s. Decision: ship the prebuilt pinned sandbox tools inside the npm package (x86_64), so no download host is needed. Fixing on `fix/v04-qa-ui`, `fix/v04-qa-install`, `fix/v04-qa-e2e` (detached), then a recheck and the v0.4.0 tag.
@@ -712,7 +722,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
     - (a) on the fake agent: T3 keeps the session id across a restart and queues a start behind an intervening run. So delivery is reserve (`defer_start`), restart, verify, release, verify by run order. This is a documented deviation from Fable r1 change 1, approved by the orchestrator with five conditions, all met.
     - (b) on real Claude and Codex: a restarted session drops "Allow this session". It took 9 real turns: 3 Codex turns on `openai.gpt-6-luna` failed at once before the rerun on codex-bots-real's model.
   - **Found on the way:** the chat's edit grant could outlive a restart (T3 reuses the session id). It is now bound to the session record's `createdAt`, with a regression test.
-  - **Follow-ups (not in phase 1):**
+  - **Follow-ups (not in phase 1):** *2026-11-09: since built: the push (notify/pipeline.mjs `handoffWaiting`), handoffs in the roster and badge (v0.3 polish 1), Stop all pausing handoffs (handoffWorker.mjs), and Rooms (v0.5 I1).*
     - a push when a handoff waits for the owner (needs-you, privacy modes);
     - roster status lines ("Waiting for you: a handoff to X", "Working on a handoff from X");
     - Stop all pausing the worker;
@@ -724,7 +734,7 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
 - **F1 (roster):** skip roster navigation commands (⌘1…9, ⌥↑↓) while an `aria-modal` dialog is open; retry a failed or timed-out preview fetch with backoff instead of waiting for the next run; the screenshot script should wait for previews before Settings shots.
 - **Upstream asks (user decision pending):** see FOUNDATION.md "Upstream asks" (shell-row `latestVisibleMessage`; `writeFile` refusing symlinks).
 
-- **Codex Bots (moved into the MVP, see above):** a hardened `codex-bots` instance before any Bot may run on Codex: its own `CODEX_HOME` (never `~/.codex`), ChatGPT apps and connectors disabled, the sandbox required, and MCP allowlist parity with `claude-bots`; then lift `botProviderRefusal` for it (adapter and launcher together).
+- ~~**Codex Bots (moved into the MVP, see above):** a hardened `codex-bots` instance before any Bot may run on Codex: its own `CODEX_HOME` (never `~/.codex`), ChatGPT apps and connectors disabled, the sandbox required, and MCP allowlist parity with `claude-bots`; then lift `botProviderRefusal` for it (adapter and launcher together).~~ Done ("Codex Bots merged", 2026-10-16): `botProviderRefusal` allows `codex-bots`.
 
 - **Connectors (v1.1):**
   - ~~`checkMcpJson`: match the server's own entry by its exact argv, reject repeated flags, and resolve the script path. Do this before `--with-unattended` ships.~~ Done (F5): exactly one entry with this process's interpreter, script (resolved), arguments and env, under the key it enforces; repeated value flags refused in `.mcp.json` and on the CLI; the adapter also refuses a cwd other than its Bot folder and stops (`rules_changed`) once its bundle is regenerated or removed.
@@ -752,12 +762,12 @@ The field has converged on our product shape, so we compete on DEFAULTS AND POST
   - a TeamSpec strict decoder plus cross-checks before any team import;
   - ~~a roster entry with null state has no slug;~~ Done (F2): `RosterEntry.slug`.
   - ~~move `RESERVED_SEGMENTS` into bot-kit's slug module.~~ Done (F2); `uniqueSlug` never hands one out.
-  - F2 follow-ups: install bundled skills and knowledge files (listed, not installed yet; skills also need the plugin-only route of FOUNDATION §11c, because Bot sessions deny the Skill tool since 2026-10-15); verify SSH signatures; "Adopt edits into the Bot" for drifted persona files (drift is shown, saving overwrites); fold the five extra avatar shapes into the chat core's `BotAvatar`.
+  - F2 follow-ups: install bundled skills and knowledge files (listed, not installed yet; skills also need the plugin-only route of FOUNDATION §11c, because Bot sessions deny the Skill tool since 2026-10-15); ~~verify SSH signatures~~ (done in v0.5 I4: bot-kit `bots/signature.ts`); "Adopt edits into the Bot" for drifted persona files (drift is shown, saving overwrites); fold the five extra avatar shapes into the chat core's `BotAvatar`.
 
 ### 0.6a decisions (2026-10-14)
-- Keep the extra T3 tool denies for Bots: `t3_pending_request_respond` (an agent could answer its own approval cards), `t3_thread_configure` (it could move its thread to the user's `~/.claude` instance), and 5 others. Put 13 project/thread/queue tools on "ask".
-- **F2 moves BotState out of the Bot folder** into launcher-managed storage behind the control API, so agents can't read or write their own grants or audiences. Until then, `.openbots/**` is deny-write.
+- Keep the extra T3 tool denies for Bots: `t3_pending_request_respond` (an agent could answer its own approval cards), `t3_thread_configure` (it could move its thread to the user's `~/.claude` instance), and 5 others. Put 13 project/thread/queue tools on "ask". *2026-11-09: since real-Claude QA RC-07 every T3 tool is denied by default and none is on ask (botsSettings.mjs `T3_DENIED_TOOLS`, `T3_ASK_TOOLS` is empty). `t3_pending_request` and `t3_thread_configure` stay denied. The T3 guard opens only its groups' tools (`control/t3Guard/`).*
+- **F2 moves BotState out of the Bot folder** into launcher-managed storage behind the control API, so agents can't read or write their own grants or audiences. Until then, `.openbots/**` is deny-write. *Done: BotState is `<state>/bots-state/<botId>/state.json` (control/bots.mjs), and a `.openbots/state.json` in a Bot folder is ignored.*
 - The control API token is persisted per state root, because a shared server across worktrees would otherwise cut paired clients off on every restart.
 - Bots do **not** inherit user-scope MCP servers: a vendor wrapper `claude` may seed its own server into new config dirs. Only `t3-code` and `connectors` are allowed by default, with a configurable allowlist for opt-in.
 - The sandbox is **required by default** (`failIfUnavailable: true`). There is an explicit user-visible opt-out for hosts without bwrap/socat (like this AL2 dev host), and the UI shows sandbox availability.
-- On this host, Claude authenticates via inherited Bedrock (`CLAUDE_CODE_USE_BEDROCK`), so the bots instance needs no `/login`. Readiness is gated on T3's provider auth status, not on a credentials file.
+- On this host, Claude authenticates via inherited Bedrock (`CLAUDE_CODE_USE_BEDROCK`), so the bots instance needs no `/login`. Readiness is gated on T3's provider auth status, not on a credentials file. *2026-11-09: on every host, Claude Bots use the owner's own Claude Code login (sandbox.mjs `ownerLoginStore`), so they need no `/login` of their own.*

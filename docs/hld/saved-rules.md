@@ -1,5 +1,9 @@
 # Saved approval rules ("Always allow"): design
 
+> **2026-11-09:** Built (§16; `apps/openbots/src/control/rules.mjs`, `rulesAnswerer.mjs`). Since
+> v0.7, a card that no saved rule matches can still be answered by the Bot's permission level, so
+> the owner sees far fewer cards (`docs/design/permissions-v07.md`).
+
 Status: design for review (Fable), no feature code. Roadmap item 2 (research 18 §5, row 2).
 Branch `design/saved-rules` from build/v1 8a558c4 (v0.1.1-mvp), 2026-10-16.
 

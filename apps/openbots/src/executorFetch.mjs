@@ -3,9 +3,9 @@
 // in executor-pin.json the way t3-pin.json pins the chat server (serverFetch.mjs):
 //
 //   { "version": "2.0.0-beta.37", "sumsSha256": "<sha256 of SHA256SUMS>",
-//     "archives": { "linux-x64": { "sha256": "…", "size": 185534604 }, "darwin-arm64": { "sha256": "…" } } }
+//     "archives": { "linux-x64": { "sha256": "…", "size": 135029601 }, "darwin-arm64": { "sha256": "…" } } }
 //
-// Turn on apps (the web app's first Connect), `openbots executor start` and `openbots start` call
+// A launcher's start (apps are on by default), `POST /v1/executor/turn-on` and `openbots executor start` call
 // `ensureExecutorRuntime`: an installed runtime that matches the pin is used as it is; otherwise the
 // archive comes from the download cache ($OPEN_BOTS_CACHE_DIR/executor/<sha256>.tgz, checked whole),
 // else from OPEN_BOTS_EXECUTOR_ARCHIVE (a file, checked against the same pin), else the release:

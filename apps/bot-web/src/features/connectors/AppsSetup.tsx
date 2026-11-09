@@ -1,12 +1,13 @@
 /**
- * Apps in one tap (2026-10-20, the owner: "Why do I have to run commands?"). Connect apps always
- * shows the grid; the first Connect or Add sets apps up in the background (`ensureAppsOn`: the
- * launcher installs the pinned Executor release and starts it), one quiet line says how far that
- * is (`AppsSetupLine`), and a computer that can't run apps gets one plain line and "Use another
- * computer" (`UseAnotherComputerDialog`; running them there is coming soon). Adding apps is the
- * grid's (ConnectAppsPage.tsx). Adding an app gives it to no Bot. No command anywhere.
+ * Apps are on by default (2026-11-09, the owner: "seamless, always yes"). Connect apps always
+ * shows the grid; the launcher gets apps ready in the background as it starts (and the first
+ * Connect or Add, where it hasn't: `ensureAppsOn`), one quiet line says how far that is
+ * (`AppsSetupLine`), apps the owner turned off get one line and Turn on, and a computer that
+ * can't run apps gets one plain line and "Use another computer" (`UseAnotherComputerDialog`;
+ * running them there is coming soon). Adding apps is the grid's (ConnectAppsPage.tsx). Adding an
+ * app gives it to no Bot. No command anywhere.
  */
-import { appsElsewhere, appsSetupLine, remoteHostProblem } from "@open-bots/bot-kit/connectors";
+import { appsElsewhere, appsOffLine, appsSetupLine, remoteHostProblem } from "@open-bots/bot-kit/connectors";
 import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
@@ -20,19 +21,35 @@ import { PHONE_INPUT } from "../connection/ui";
 import { SmallButton } from "./parts";
 
 /**
- * While apps set up: "Setting up apps… 40%". A computer that can't run them (or whose setup failed):
- * one plain line, "Use another computer" and, after a failed download, Try again. Else nothing.
+ * While apps get ready: "Getting apps ready… 40%". Turned off by the owner: "Apps are off." and
+ * Turn on. A computer that can't run them (or whose setup failed): one plain line, "Use another
+ * computer" and, after a failed download, Try again. Else nothing.
  */
 export function AppsSetupLine(props: { readonly status: ExecutorStatus | null }) {
   const [remote, setRemote] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const setting = appsSetupLine(props.status);
+  const off = appsOffLine(props.status);
   const elsewhere = appsElsewhere(props.status);
+  const retry = () => {
+    setRetrying(true);
+    void turnOnApps().finally(() => setRetrying(false));
+  };
   if (setting !== null) {
     return (
       <p className="inline-flex items-center gap-2 px-1 text-xs text-muted-foreground" data-progress={props.status?.turnOn?.progress ?? 0} data-testid="apps-setting-up" role="status">
         <Spinner className="size-3.5" /> {setting}
       </p>
+    );
+  }
+  if (off !== null && elsewhere === null) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-testid="apps-off">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]">{off}</p>
+        <SmallButton className="rounded-full" data-testid="apps-turn-on" disabled={retrying} onClick={retry} variant="secondary">
+          {retrying ? <Spinner className="size-3.5" /> : null} Turn on
+        </SmallButton>
+      </div>
     );
   }
   if (elsewhere === null) return null;
@@ -42,15 +59,7 @@ export function AppsSetupLine(props: { readonly status: ExecutorStatus | null })
         {elsewhere.line}
       </p>
       {elsewhere.retry ? (
-        <SmallButton
-          data-testid="apps-retry"
-          disabled={retrying}
-          onClick={() => {
-            setRetrying(true);
-            void turnOnApps().finally(() => setRetrying(false));
-          }}
-          variant="ghost"
-        >
+        <SmallButton data-testid="apps-retry" disabled={retrying} onClick={retry} variant="ghost">
           {retrying ? <Spinner className="size-3.5" /> : null} Try again
         </SmallButton>
       ) : null}

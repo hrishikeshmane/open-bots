@@ -2,7 +2,7 @@
 // rule (match*), docs/hld/saved-rules.md §5 with Fable round 1's changes. Matching is byte for
 // byte, never normalized: Claude's own "exact" rules trim, strip wrappers and comments, allow read-
 // only pipeline segments and compare paths case-insensitively (measured on 2.1.296, §3), and that
-// is exactly what this module does not do (ruleMatch.test.mjs fuzzes it). Every match re-runs the
+// is exactly what this module does not do (test/rules.test.mjs fuzzes it). Every match re-runs the
 // qualifier, so a rule saved under an older, wider qualifier never matches.
 import * as fs from "node:fs";
 import * as path from "node:path";

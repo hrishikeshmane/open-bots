@@ -21,9 +21,8 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 export const ALLOWED = ["packages/t3-adapter/"];
 
 /**
- * Temporary, TODO-marked exceptions (repo-relative path prefixes). Empty: bot-kit's domain
- * ids moved behind the adapter (packages/bot-kit/src/domain/t3.ts → @open-bots/t3-adapter/ids).
- * Add an entry only with a TODO naming who removes it and when.
+ * Temporary, TODO-marked exceptions (repo-relative path prefixes). Add an entry only with a TODO
+ * naming who removes it and when.
  */
 export const TEMPORARY_EXCEPTIONS = [];
 

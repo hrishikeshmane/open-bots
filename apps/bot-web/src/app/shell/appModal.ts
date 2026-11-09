@@ -1,6 +1,7 @@
 /**
- * Route modals (T3 #24847, research 29 WP6): Settings, and later a Bot's settings, open as a large
- * modal over the page that opened it. A route says it is one with `staticData: { modal: { behind } }`
+ * Route modals (T3 #24847, research 29 WP6): Settings, a Bot's or a room's settings, and the Bot
+ * and room tasks (New Bot, Import, Export, New room) open as a large modal over the page that
+ * opened it. A route says it is one with `staticData: { modal: { behind } }`
  * (below); the shell keeps the page that opened it mounted behind it (AppShell) and Esc, the X, the
  * backdrop or Back lands on it again. After T3's `sidebar/mainAppLocation.ts`, which we can't
  * import: the last page that wasn't a modal is remembered on every resolved navigation, with its

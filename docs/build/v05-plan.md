@@ -3,6 +3,13 @@
 *Fable, 2026-10-18. Inputs: PLAN.md, v04-plan.md, handoffs-rooms.md (phase 1 shipped; Rooms
 deferred), the as-built r2 (APPROVE), research 15, 18, 19, 20.*
 
+> **2026-11-09:** v0.5.0 shipped on 2026-10-19 (`1052f61`) with I1 (Rooms), I3 (the routine week
+> and catch-up runs) and I4 (knowledge files, SSH signatures and the Mausbot importer). I2 (the
+> public link) and I5 (macOS) moved to v06-plan.md, and neither shipped there: remote access still
+> refuses Funnel (`remoteCli.mjs`), and v07-plan.md §1 tracks the Mac as a host. Voice and a Bot's
+> own computer, deferred in §2, shipped in the 0.6.0 alphas. v07-plan.md is the current plan; its
+> direction replaces D4's approval-first posture.
+
 **Verdict: v0.5 is "Together" — Rooms on the shipped handoffs is the spine, the public link turns
 one URL into a truly-anywhere URL, and the routine calendar, catch-up runs and the sharing finish
 are small wins on rails we already built; voice, the per-Bot browser and Codex apps wait on

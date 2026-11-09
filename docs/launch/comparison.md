@@ -2,6 +2,12 @@
 
 _As of 2026-10-14._
 
+> **2026-11-09:** The OpenBots column is OpenBots as of 2026-10-14. Since the owner's direction of
+> 2026-11-08 ([v07-plan.md](../build/v07-plan.md)), approvals are no longer "always Supervised":
+> each Bot has a permission level, and the default asks only before sends, deletes, persona edits
+> and commands outside its folder. Claude Bots save their own routines, start helpers and show
+> Pages, and OpenBots installs on a Mac too. Today's behavior: [Safety](../guide/safety.md).
+
 This page puts OpenBots v1 (unreleased, MIT) next to six open-source projects in the same space: rakazo, OpenMausBot, OpenClaw, Hermes Agent, paperclip and CopilotKit OpenBot. The OpenBots column describes v1 as built, not the roadmap. Every claim about another project links to its evidence: a file at the commit we read on 2026-10-14, or a page as it read that day. These projects move weekly. Stars, commit counts and defaults change, so follow the link before you quote a cell. "n/c" means our research didn't cover it or found no source we could link. How OpenBots uses your Claude subscription is in [compliance-contract.md](compliance-contract.md); why Bots ask first is in [why-approval-first.md](why-approval-first.md).
 
 Commits read: rakazo [`9cf5fdd`](https://github.com/elie222/rakazo/tree/9cf5fdd), OpenMausBot [`9cedd31`](https://github.com/milind-soni/OpenMausBot/tree/9cedd31), OpenClaw [`75f1e1b1`](https://github.com/openclaw/openclaw/tree/75f1e1b1) and [`43b0c02`](https://github.com/openclaw/openclaw/tree/43b0c02) (read earlier the same day), Hermes Agent [`311155fa`](https://github.com/NousResearch/hermes-agent/tree/311155fa), paperclip [`8288444`](https://github.com/paperclipai/paperclip/tree/8288444), CopilotKit OpenBot [`8c9ad4c`](https://github.com/CopilotKit/OpenBot/tree/8c9ad4c).

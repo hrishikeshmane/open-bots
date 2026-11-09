@@ -606,6 +606,8 @@ export type ExecutorMode = "managed" | "external" | "fake";
 /** `GET /v1/executor`: never the key, only whether its file is sound and denied to Bots. */
 export interface ExecutorStatus {
   readonly configured: boolean;
+  /** Not set up because the owner turned apps off (`openbots executor off`, `setup --no-apps`); absent on an older launcher. Apps are on otherwise. */
+  readonly off?: boolean;
   readonly mode: ExecutorMode | null;
   readonly url: string | null;
   /** The pinned Executor release (managed mode). */
@@ -640,7 +642,7 @@ export interface ExecutorStatus {
   readonly hostProblem?: string | null;
   /** A managed Executor on OpenBots' own system libraries (an old glibc): the one line to show. */
   readonly compat?: { readonly glibc: string; readonly line: string } | null;
-  /** Turn on apps (`POST /v1/executor/turn-on`), this launcher run; absent on an older launcher. */
+  /** Getting apps ready this launcher run: as it starts (apps are on by default), or after `POST /v1/executor/turn-on`; absent on an older launcher. */
   readonly turnOn?: ExecutorTurnOn;
   /**
    * Apps held back from every Bot: Executor made one under a slug a Bot's grant names and OpenBots
@@ -649,7 +651,7 @@ export interface ExecutorStatus {
   readonly heldApps?: ReadonlyArray<{ readonly slug: string; readonly appId: string; readonly name: string; readonly at: string | null }>;
 }
 
-/** Turn on apps as the launcher runs it: in the background, one at a time. */
+/** Getting apps ready, as the launcher runs it: in the background, one at a time. */
 export interface ExecutorTurnOn {
   readonly state: "idle" | "starting" | "on" | "failed";
   readonly error: string | null;

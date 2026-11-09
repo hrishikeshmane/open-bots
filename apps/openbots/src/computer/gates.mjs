@@ -124,7 +124,7 @@ export function createGates({ now = () => Date.now(), random = crypto.randomByte
       return { token, summary, site, method, url };
     },
     /**
-     * What a waiting token asks, without spending it (the rule card's check, CONTRACT item 2):
+     * What a waiting token asks, without spending it (the rule card's check):
      * `{ site, kind, method, url, summary }`, or null for a token this Bot wasn't issued, one used
      * or expired.
      */
@@ -173,7 +173,7 @@ export function createGates({ now = () => Date.now(), random = crypto.randomByte
       const list = grants.get(botId);
       if (list) grants.set(botId, list.filter((grant) => !(grant.key === key && grant.scope === "once")));
     },
-    /** The unexpired, unused tokens of a Bot, without their values (CONTRACT M3 `pending`). */
+    /** The unexpired, unused tokens of a Bot, without their values. */
     pending(botId) {
       sweep();
       return [...tokens.values()].filter((entry) => entry.botId === botId).map(({ summary, site, method, url, issuedAt }) => ({ summary, site, method, url, issuedAt: new Date(issuedAt).toISOString() }));

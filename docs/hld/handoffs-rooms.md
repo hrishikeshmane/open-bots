@@ -1,5 +1,12 @@
 # Handoffs, then Rooms (research 18 item 8)
 
+> **2026-11-09:** Rooms phase 1 had its Fable round (`design-review/rooms-phase1-r1.md`) and was
+> built: see "Rooms phase 1 as built" and "Rooms as a team" at the end. `delegate_task` and
+> `schedule_task` are no longer simply denied to Claude Bots. The T3 guard opens them, pinned to
+> the Bot's own project and provider, from the owner's chat (helpers also from a routine), and
+> never in a room seat or a handoff run (`docs/design/t3-tools-for-bots.md` §6). `t3_thread_send`
+> and `SendMessage` stay denied, so a Bot still has no direct channel to another Bot.
+
 Status: phase 1 (handoffs) built on `feat/handoffs-1` (2026-10-16), per Fable r1
 (`design-review/handoffs-rooms-r1.md`, APPROVE WITH CHANGES) and the measurements below; see
 "Phase 1 as built" near the end. Rooms phase 1 (v0.5) is designed in "Rooms phase 1 (v0.5)" at the

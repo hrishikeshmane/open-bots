@@ -4,7 +4,8 @@
 // A child that keeps dying young (`maxQuickFailures` exits in a row, each within a minute of its
 // start, default 5) is not started again: the sidecar records `gaveUp` in the state file, which it
 // keeps, and exits 1 (QA v0.4 bug 4: an Executor that can't run on this glibc restarted forever).
-// The next `openbots start` or Turn on apps tries again.
+// A launcher start leaves it so (executorCli.mjs `appsStartPlan`); `openbots executor start`, or
+// Start apps on Connect apps, tries again.
 //
 // Config: { name, command, args, cwd, env, secretEnvFiles: { VAR: file }, logFile, pidFile, stateFile, maxQuickFailures? }.
 // Secrets never sit in the config: each `secretEnvFiles` entry is read (trimmed) from its file,

@@ -86,8 +86,8 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 - `openbots url status` and `openbots url check` show and re-test it; `openbots url --plain`
   prints just the address, for scripts.
-- `openbots url off` turns it off and removes the Tailscale Serve mapping it made (**Settings ›
-  Phone › Turn off** turns it off too; the mapping then goes at the next `openbots stop`). Phones
+- `openbots url off` turns it off and removes the Tailscale Serve mapping it made (**Turn off** under
+  **Settings › Computer › Remote access** turns it off too; the mapping then goes at the next `openbots stop`). Phones
   stay paired for when you turn it on again.
 - `openbots stop` removes that mapping too, so nothing answers your phone's address while OpenBots
   is stopped, and the next `openbots start` brings it back.

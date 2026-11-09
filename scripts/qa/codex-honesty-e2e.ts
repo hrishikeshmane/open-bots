@@ -5,7 +5,7 @@
 // runs codex-bots on the native Codex binary with `model_provider` at a loopback Responses stub.
 // In one Codex Bot's chat:
 //   U. a plain reply (the stub reports usage, as the Responses API does): T3 records the turn's
-//      tokens, and bot-web's Bot settings › Notifications and usage shows them (not "no tokens");
+//      tokens, and bot-web's Bot settings › Notifications shows them (not "no tokens");
 //   M. the chat moved to another model T3 lists for codex-bots, which the stub refuses as the
 //      OpenAI API does (404 `model_not_found`): the run fails at once, and bot-web's chat shows the
 //      "This model isn't available" card, never silence. Codex can't move that chat to another model
@@ -278,8 +278,8 @@ try {
   dump(`usage-projection${real ? "-real" : ""}`, uRaw);
   const turns = (uRaw as { providerTurns: ReadonlyArray<{ turnTokenUsage?: unknown; tokenUsage?: unknown; status: string }> }).providerTurns;
   info("U: T3's provider turns", turns.map((turn) => ({ status: turn.status, turnTokenUsage: turn.turnTokenUsage, tokenUsage: turn.tokenUsage })));
-  // Usage lives in "{Name} settings" › Notifications and usage since G2 (the panel holds what the
-  // Bot does now): the same `details-usage` row, opened at its page.
+  // Usage lives in "{Name} settings" › Notifications (`section=usage`; the panel holds what the
+  // Bot does): the same `details-usage` row, opened at its page.
   const usagePage = `${web}/bots/${slug}/edit?section=usage`;
   const usageRow = "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]";
   const usage = await browse("U: Bot settings › usage", [

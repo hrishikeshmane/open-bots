@@ -1,5 +1,7 @@
 # Connect an app from the chat (research 18 item 6)
 
+> **2026-11-09:** Built (bot-kit `connectors/appRequest.ts`, `scripts/qa/connect-from-chat-e2e.ts`).
+
 Status: building on `feat/connect-from-chat`, 2026-10-16. One page; the code says the rest.
 
 ## What the user gets

@@ -3,6 +3,8 @@
 *Research date: 2026-11-08. OpenBots 0.6.0-alpha.13 plus the uncommitted v0.7 tree. T3 is pinned
 at `a9e709f` (v0.1.8-nightly.20261107.4340). Executor is pinned at 2.0.0-beta.18.*
 
+> **2026-11-09:** Executor is pinned at 2.0.0-beta.37 (C1 done), and an app's tools can be turned off for one Bot or every Bot (C2 done). Claude Bots save routines, start helpers and show Pages through the T3 guard (B1-B3), so §0's "exactly one T3 tool" and §2's "Bots can't schedule themselves" and "per-tool toggles" gaps hold only for Codex Bots now; see `docs/build/CONNECTORS.md` and `docs/design/t3-tools-for-bots.md` §6.
+
 *This doc follows research 18 (Oct 16) and 25 (Oct 21). Computer use is research 24 and the
 Marketplace is research 23.*
 
@@ -180,7 +182,7 @@ is blocked and B5 waits on the owner.
 | B1 | **Built (guarded).** **Bots schedule their own routines** with T3's `schedule_task`. The routine still shows in Routines with pause and delete, and the 48-run cap still counts it. "Saving its own routines isn't risky" (0.75.8) | 0.51, 0.75.8 | T3 `scheduledTasks/*` | S |
 | B2 | **Built (guarded).** **Helpers.** A Bot fans work out to subagents in its own project with `delegate_task`. Stop cascades to them | 0.56, 0.57 (Projects) | T3 orchestrator toolkit. T3 has no depth or fan-out cap (design `docs/design/t3-tools-for-bots.md`), so the launcher enforces one level and 3 live helpers | S-M |
 | B3 | **Built (guarded).** **Pages-lite.** The Bot renders an HTML report or dashboard with `html_render`. It lands in the Library as a Page, refreshed by a routine | 0.75.2 | T3 `htmlRender/*` (bot-web already copies the display) | S-M |
-| B4 | **Blocked.** T3 delivers every secret file into one dir shared by all Bots, so a sandbox re-allow would let one Bot read another's keys (design §1.4). Needs a per-Bot delivery dir. **Secret cards.** Bots ask for an API key with `request_secret`, a one-use card whose value never reaches the model. The 1Password provider supplies references | 0.54, 0.64 | T3 `secrets/*`, `secret-provider-onepassword` | S |
+| B4 | **Decided (2026-11-09): secrets live in Executor; `request_secret` stays closed.** T3 delivers every secret file into one dir shared by all Bots, so a sandbox re-allow would let one Bot read another's keys (design §1.4). API keys are entered in Connect apps and held in Executor's vault, and the Bot calls the app without seeing them. The follow-up is an "Add your own API" path in Connect apps, for services that aren't in the catalog. **Secret cards (not built).** Bots ask for an API key with `request_secret`, a one-use card whose value never reaches the model. The 1Password provider supplies references | 0.54, 0.64 | T3 `secrets/*`, `secret-provider-onepassword` | S |
 | B5 | **Waits on the owner's credential decision** (design §3 B5). **A coding hand-off.** "Fix this bug in repo X" becomes a T3 coding thread on your host, with worktree, PR link and PR watch. The result comes back to the Bot's chat as a card | Cloud Agents, 0.31, 0.56, 0.77 | T3 `delegate_task` worktree isolation, `pullRequest/*`, `PullRequestWatchReactor` | M |
 | B6 | **Any T3 provider as a Bot engine** (Grok CLI, Cursor, OpenCode…), each behind a readiness check. Grok can't do this | n/a | T3 `builtInDrivers.ts` (refused today by `botProviderRefusal`) | M |
 | B7 | **Plan mode** for long jobs: a "plan first" card before the Bot starts | n/a | T3 `interactionMode: "plan"` | S |

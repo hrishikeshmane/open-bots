@@ -597,8 +597,11 @@ export async function disconnectAccount(app: CatalogApp, requirement: string, ac
 }
 
 /**
- * Turn on apps: the launcher runs `executor setup` + `start` in the background. Resolves once it
- * is no longer starting (on, or failed with its reason), re-reading the status every 1.5 s.
+ * Sets apps up and starts Executor (POST /v1/executor/turn-on: `executor setup` + `start` in the
+ * background). The launcher already does this as it starts; this is Turn on for apps the owner
+ * turned off, Start apps, Try again, a chat card's Set up apps, Connect apps restarting a managed
+ * Executor that is down, and a first Connect or Add before the launcher's start finished. Resolves
+ * once it is no longer starting (on, or failed with its reason), re-reading the status every 1 s.
  */
 export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?: number } = {}): Promise<ActionResult<ExecutorTurnOn>> {
   const control = launcherControlClient();
@@ -610,7 +613,7 @@ export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?:
   let state: ExecutorTurnOn = started.value;
   while (state.state === "starting" && Date.now() < deadline) {
     await new Promise((resolve) => setTimeout(resolve, 1000));
-    // Through the shared cache, so the page's "Setting up apps… N%" moves with it.
+    // Through the shared cache, so the page's "Getting apps ready… N%" moves with it.
     let status: ExecutorStatus | null = null;
     if (fetchers.has("executor")) {
       await refreshConnectors("executor");
@@ -631,7 +634,7 @@ export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?:
 /**
  * One tap (2026-10-20): what the first Connect or Add calls before it goes on. Apps already
  * answering: at once. Otherwise the launcher sets them up in the background (the dialog shows
- * "Setting up apps… N%" from `useExecutor`) and this resolves once they answer, or with why not.
+ * "Getting apps ready… N%" from `useExecutor`) and this resolves once they answer, or with why not.
  */
 export async function ensureAppsOn(): Promise<ActionResult<null>> {
   const result = await appsOnNow();

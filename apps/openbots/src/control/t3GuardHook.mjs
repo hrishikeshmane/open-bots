@@ -20,7 +20,7 @@ const derive = (token, label) => crypto.createHmac("sha256", token).update(label
 
 function block(reason) {
   try {
-    fs.writeSync(2, `OpenBots blocked this T3 tool: ${String(reason).replace(/\s+/g, " ").slice(0, 300)}\n`);
+    fs.writeSync(2, `OpenBots blocked this tool: ${String(reason).replace(/\s+/g, " ").slice(0, 300)}\n`);
   } finally {
     process.exit(2);
   }

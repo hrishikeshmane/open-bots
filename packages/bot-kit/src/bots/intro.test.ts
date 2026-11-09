@@ -273,7 +273,7 @@ describe("the persona", () => {
   });
 
   // Real-Claude QA RC2-07: after declining a one-off reminder, a Bot offered a repeating one it had
-  // no tool for. Claude Bots now save their own routines with T3's schedule_task when the guard is
+  // no tool for. Claude Bots save their own routines with T3's schedule_task when the guard is
   // ready (B-DESIGN B1); Codex Bots and a guard that isn't never get it, so the rules say "if you have".
   it("saves a routine with schedule_task when it has it, and proposes a routine card otherwise (RC2-07)", () => {
     const agents = renderPersonaFiles(plan().spec)["AGENTS.md"]!;

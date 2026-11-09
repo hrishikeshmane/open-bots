@@ -87,7 +87,7 @@ export function BotForm(props: {
   readonly onChange: (patch: Partial<BotDraft>) => void;
   readonly issues: DraftIssues;
   readonly providers: ReadonlyArray<ProviderChoice>;
-  /** Listed after them, disabled: instances Bots can't use yet (Codex). */
+  /** Listed after them, disabled: the user's own Codex instances, and Bots (Codex) until it is set up (./providers). */
   readonly comingLater?: ReadonlyArray<ProviderChoice>;
   readonly sections: ReadonlyArray<string>;
   readonly autoFocusName?: boolean;

@@ -2,7 +2,7 @@
 /**
  * ⌘F through the server: the count is every match in the chat, loaded or not; stepping to one
  * that isn't loaded loads older pages until its message is on the page; a word the chat doesn't
- * have loads nothing (it used to page FIND_PAGE_BUDGET pages to find that out).
+ * have loads nothing.
  */
 import { findOccurrences } from "@open-bots/bot-kit/search";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";

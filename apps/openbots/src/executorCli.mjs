@@ -1,6 +1,6 @@
 // `openbots executor <setup|start|stop|status|off>`: the Executor lifecycle for a self-hoster.
 //
-//   openbots executor setup [--port N] [--data-dir D] [--catalog-url U] managed (default): the launcher mints Executor's
+//   openbots executor setup [--executor-port N] [--data-dir D] [--catalog-url U] managed (default): the launcher mints Executor's
 //                                                   keys in <state>/executor/secrets and supervises
 //                                                   `executor serve` (pinned) next to T3
 //   openbots executor setup --external --url U --key-file F [--data-dir D]
@@ -8,7 +8,9 @@
 //   openbots executor setup --fake [--fixture F]    dev only: the connectors-mcp fake backend (QA)
 //   openbots executor start | stop | status [--json] | off
 //
-// `openbots start`/`stop` start and stop a managed Executor too. Setup rewrites the bots
+// Apps are on by default: a launcher that starts gets them ready in the background
+// (`appsStartPlan`, control/server.mjs) unless `off` turned them off; `openbots stop` stops a
+// managed Executor too. Setup rewrites the bots
 // settings so the key file and data dir are read- and write-denied to Bots before any Bot uses
 // connectors.
 import * as fs from "node:fs";
@@ -27,8 +29,10 @@ import {
   holdFakeExecutor,
   installFakeFixture,
   probeExecutor,
+  readAppsOff,
   readExecutorConfig,
   removeExecutorConfig,
+  writeAppsOff,
   writeExecutorConfig,
 } from "./control/executor.mjs";
 import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
@@ -78,25 +82,24 @@ export function managedExecutorTrouble(layout) {
   return executorTrouble(sidecarStatus(paths, config));
 }
 
-/** The managed Executor, if configured: start it (used by `openbots start`). Never fatal. */
-export async function startManagedExecutor(layout, say) {
-  const paths = controlPaths(layout);
-  const { config } = readExecutorConfig(paths, { dev: layout.dev });
-  if (config?.mode !== "managed") return;
-  const hostProblem = executorHostProblem();
-  if (hostProblem) {
-    say(`Executor not started: ${hostProblem}`);
-    return;
+/**
+ * Whether a launcher that just started gets apps ready by itself (`turnOnExecutor` in the
+ * background: set up, download, check, start), as `{ ensure: true }` or `{ ensure: false, why }`.
+ * Apps are on unless the owner turned them off (`readAppsOff`). Left alone: a computer that can't
+ * run a managed Executor, and one whose sidecar gave up after crashing (sidecar.mjs: its crash
+ * limit holds across launcher starts; `openbots executor start` tries again). A dev launcher
+ * starts the Executor it has and never sets one up by itself (QA scripts own its apps).
+ */
+export function appsStartPlan(paths, { dev = false, hostProblem = executorHostProblem() } = {}) {
+  const { config, problem } = readExecutorConfig(paths, { dev });
+  if (problem) return { ensure: false, why: problem };
+  if (config === null && readAppsOff(paths) !== null) return { ensure: false, why: "you turned them off (`openbots executor setup` turns them on)" };
+  if (config === null && dev) return { ensure: false, why: "not set up (a dev launcher never sets them up by itself)" };
+  if (config === null || config.mode === "managed") {
+    if (hostProblem) return { ensure: false, why: hostProblem };
+    if (config !== null && sidecarStatus(paths, config).gaveUp) return { ensure: false, why: "Executor gave up after crashing right after each start; `openbots executor start` tries again" };
   }
-  try {
-    const runtime = await managedRuntime(paths, { log: say });
-    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime, timeoutMs: 90_000 });
-    say(result.started ? `Executor ${config.executorVersion} starting at ${config.url} (sidecar pid ${result.pid})` : `Executor already running (sidecar pid ${result.pid})`);
-    if (runtime.compat) say(`apps: ${compatWords()}`);
-    if (result.keys?.problem) say(`warning: ${result.keys.problem}`);
-  } catch (error) {
-    say(`could not start Executor: ${error.message}`);
-  }
+  return { ensure: true, why: null };
 }
 
 /** `openbots status`' words for a managed Executor on OpenBots' own system libraries, or null (`compat`: executorCompat's answer). */
@@ -119,8 +122,8 @@ export async function stopManagedExecutor(layout, say) {
 }
 
 /**
- * `openbots executor setup` as a function (the CLI, `openbots setup` and the launcher's Turn on
- * apps share it): writes executor.json for `mode` (managed by default: keys minted once in
+ * `openbots executor setup` as a function (the CLI, `openbots setup` and `turnOnExecutor` share
+ * it): writes executor.json for `mode` (managed by default: keys minted once in
  * <state>/executor/secrets), then rewrites the bots settings so the key file and data dir are
  * denied to Bots before any Bot uses an app. `{ config, keys, reapplied }`. Throws on a bad input.
  */
@@ -155,8 +158,8 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
 }
 
 /**
- * Turn on apps (v0.4 M10): what `openbots executor setup` then `openbots executor start` do, in
- * one step, for `openbots setup` and the launcher's `POST /v1/executor/turn-on`. An Executor
+ * Turn on apps: what `openbots executor setup` then `openbots executor start` do, in one step,
+ * for the launcher's start (`appsStartPlan`) and its `POST /v1/executor/turn-on`. An Executor
  * already set up is kept as it is (managed: started if it is down; external or fake: nothing to
  * start); none yet is set up managed (`fake: true`, a dev launcher's QA, the fake instead).
  * A managed one runs the pinned release (executorFetch.mjs: downloaded and checked on the first
@@ -277,11 +280,12 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       let removed;
       try {
         removed = removeExecutorConfig(paths);
+        writeAppsOff(paths, "openbots executor off");
       } finally {
         release();
       }
       reapply(paths);
-      say(removed ? "Executor config removed (its data and keys stay in place); Bots keep their grants but their adapters can't reach it" : "Executor was not set up");
+      say(`${removed ? "Executor config removed (its data and keys stay in place); Bots keep their grants but their adapters can't reach it" : "Executor was not set up"}. Apps stay off until you turn them on: \`openbots executor setup\`, or Connect apps in the web app`);
       return;
     }
     default:

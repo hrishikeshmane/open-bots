@@ -7,11 +7,12 @@ app refuse any other provider.
 
 ## Set it up
 
-1. Install the Codex CLI so `codex` is on your `PATH`, and restart OpenBots if it was running
-   (`openbots restart`).
-2. In **Settings › Usage & providers**, click **Set up** on the **Codex** row. It writes the
-   instance's config, runs `codex sandbox` once (no model call) and registers the instance.
-3. Log in once for it, in a terminal on the server's computer:
+1. Install the Codex CLI. OpenBots doesn't install it, and needs no restart: within a minute it
+   finds `codex` (on your `PATH` or in the usual install folders, such as `~/.local/bin` or
+   Homebrew's), writes the instance's config, runs `codex sandbox` once (no model call) and
+   registers **Bots (Codex)**. If it doesn't show up, **Set up** on the **Codex** row in
+   **Settings › Usage & providers** does the same by hand.
+2. Log in once for it, in a terminal on the server's computer:
 
    ```sh
    CODEX_HOME=~/.openbots/codex-bots codex login
@@ -27,14 +28,14 @@ app refuse any other provider.
    the one the launcher runs) and `openbots status` and Settings say so: "Codex: using 0.166.0
    (the configured 0.165.0 is gone)". The new version offers Allow once only until the offline
    checks below pass on it. OpenBots never edits `host.env`: update the path when you can.
-4. In the checkout, run the offline checks once (about a minute, no model call):
+3. In the checkout, run the offline checks once (about a minute, no model call):
 
    ```sh
    npm run verify:codex-bots-offline
    ```
 
    Until they've passed on this machine's Codex, Codex cards offer **Allow once** only.
-5. Create a Bot and pick **Bots (Codex)** as its provider, or move an existing Bot in its settings
+4. Create a Bot and pick **Bots (Codex)** as its provider, or move an existing Bot in its settings
    (its routines move with it).
 
 ## What's different from a Claude Bot
@@ -46,11 +47,14 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
 - **A read-only shell.** Commands run in Codex's sandbox, which can't write files or reach the
   network. Writes go through file changes (patches), each on a card. A command card whose command
   would write says it will likely fail. A command that asks to leave the sandbox is Deny only.
-- **Every command and every file change asks.** Cards offer only **Allow once** until
+- **Every command and every file change asks**, whatever the Bot's permission level. Cards offer
+  only **Allow once** until
   `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
   session** appears for the calls that can have it. The **Codex approvals** check (open the Codex row
   in **Settings › Usage & providers**) says which, with the command to copy.
 - **No saved rules.** "Always allow" isn't offered on Codex cards.
+- **No saved routines, helpers or Pages.** Codex has no hooks for OpenBots to check those calls, so
+  a Codex Bot proposes a routine card for you to create instead ([Routines](routines.md)).
 - **Files:** a Codex Bot reads `inbox/` with commands and writes `out/` with file changes, so it
   writes text files only.
 - **The same read denies** as Claude Bots, and only the Bot's own `AGENTS.md` (no host

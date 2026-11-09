@@ -9,9 +9,18 @@ whose `CLAUDE_CONFIG_DIR` is `<state>/claude-bots/`, never `~/.claude`. T3's own
 and `codex` stay off in OpenBots' T3 ([Rules](rules.md); FOUNDATION.md §11g). The control API owns the
 directory and its settings (see FOUNDATION.md §11); the adapter registers the instance with T3
 (`server.updateSettings`, needs `providers:manage` and `orchestration:operate`). Whether it is
-logged in is T3's call (`t3.bots.providerStatusAtom(env).authenticated`): a one-time
-`CLAUDE_CONFIG_DIR=<state>/claude-bots claude` then `/login`, an API key, or inherited Bedrock
-(as on the AL2 dev host). Never copy or symlink credentials. Bot threads are always Supervised
+logged in is T3's call (`t3.bots.providerStatusAtom(env).authenticated`): the owner's own Claude
+Code login, an API key, or inherited Bedrock (as on the AL2 dev host). **There is no second
+sign-in.** The instance keeps its own `CLAUDE_CONFIG_DIR` (settings, rules, transcripts, MCP state)
+and gets `CLAUDE_SECURESTORAGE_CONFIG_DIR` (`OWNER_LOGIN_ENV`, sandbox.mjs `ownerLoginStore`),
+which Claude Code 2.1.319 reads for its sign-in alone: macOS, the empty value (the unsuffixed
+keychain item `Claude Code-credentials` that plain `claude` and T3's own Claude use, reached through
+the dedicated `$HOME`'s linked `Library/Keychains`); elsewhere `<user home>/.claude`, spelled out
+because T3 may run with the dedicated `$HOME`; the owner's `$CLAUDE_CONFIG_DIR` (kept in
+service.env) when set. One store, never a copy: a refresh by either side is the other's too. The
+variable isn't in Claude's docs; a release that drops it leaves the Bots on their own empty store,
+and readiness says they aren't signed in. Its `.credentials.json` is Read-denied (`credentialFiles`).
+Never copy or symlink credentials. Bot threads are always Supervised
 (`RUNTIME_MODES.supervised`). **Bots run ONLY on `claude-bots` or `codex-bots`** (plus `fake` in dev builds):
 `botProviderRefusal` in the adapter refuses anything else in `t3.bots.createWorkspace`/`update` and a Bot
 thread's `setModel`, the launcher refuses it in BotState writes (409 `provider_not_allowed`), and a client
@@ -38,8 +47,9 @@ launcher's own live in `<state>/tools/bin` (this AL2 host: bubblewrap 0.12.0 bui
 SRPM, socat from AL2; 0555, sha256-checked against `<state>/tools/sandbox-tools.json` on every
 probe, "sandbox tools changed" fails closed; FOUNDATION.md §5a) and reach only `claude-bots`: the
 instance's T3 `environment` sets a `PATH` the launcher BUILDS (T3 does not expand `$PATH`):
-`tools/bin`, root-owned system dirs, node's own bin dir and the dir of the server's `claude`,
-never the rest of the server's PATH (Claude runs `git` and bwrap outside the sandbox, so a
+`tools/bin`, root-owned system dirs, node's own bin dir and the dir of the server's `claude` (on
+the server's PATH, else in `CLI_INSTALL_DIRS`: `~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`,
+`~/.npm-global/bin`, `~/.bun/bin`, `~/.volta/bin`), never the rest of the server's PATH (Claude runs `git` and bwrap outside the sandbox, so a
 program planted in a PATH dir would run with the user's rights); those non-system dirs and their
 install prefixes are write-denied to Bots. `GET /v1/bots-provider` hands it out as
 `providerEnvironment` (with the dedicated `HOME` also the `AWS_CONFIG_FILE`/
@@ -68,17 +78,27 @@ the whole dir is sandbox-denyRead, and each Bot folder's root `.claude/settings.
 project dir under `projects/` (other Bots', leftovers; their tool outputs and memory); `projects/` itself
 stays readable because a session reads its own large tool outputs back from it (FOUNDATION.md §11f,
 `verify:bots-offline` (x)). T3's own `t3-code` tools are denied by default:
-every tool the pinned T3 defines is in exactly one of `T3_DENIED_TOOLS`, `T3_ASK_TOOLS` (empty in
-the MVP) and `T3_ALLOWED_TOOLS` (`t3_environment_read`; `request_secret` is denied: only the denied
-`schedule_task` takes its secretRef). **Bots get no browser in
-the MVP:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
+every tool the pinned T3 defines is in exactly one of `T3_DENIED_TOOLS`, `T3_ASK_TOOLS` (empty),
+`T3_ALLOWED_TOOLS` (`t3_environment_read`) and `T3_GUARDED_TOOLS`. **The T3 guard** opens the
+guarded ones to Claude Bots (`control/t3Guard/`, docs/design/t3-tools-for-bots.md): routines
+(`schedule_task`, `list_scheduled_tasks`, `delete_scheduled_task`), helpers (`delegate_task`,
+`task_status`, `task_cancel`, `t3_background_wait`) and Pages (`html_render`, `html_preview`).
+While the guard is ready (its PreToolUse hook entry written and its probe answered) no rule names
+them, and the hook asks `POST /v1/t3-guard` about every `mcp__t3-code__*` call the settings don't
+deny: the launcher denies
+a call that would leave the Bot (another project, another Bot's task, a host path, an
+`environmentId`) and answers the rest by the Bot's permission level. Otherwise they are denied with
+the rest. `request_secret` stays denied (`secrets.mjs` opens nothing): every secret lives in
+Executor. Codex Bots keep `t3_environment_read` alone (`T3_CODEX_ENABLED_TOOLS`). **Bots get none
+of T3's browser tools:** every `preview_*`/`t3_preview_*` tool is denied (`T3_BROWSER_TOOLS`) and the launcher sets
 T3's `enableAgentBrowserAccess: false`, because an agent tab opens in the user's persistent T3
-browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e); the Computer
-row says "Not available yet" (`GET /v1/bots-provider` `agentBrowser.allowed: false`). And
-`npm test` fails when a T3 bump adds one (`test/t3Tools.test.mjs`): classify it there (deny unless a
-Bot needs it; always deny one whose arguments T3's server resolves as host paths, like
-`preview_act` (its `upload` action) and `html_preview`/`html_render`: T3 reads them outside the sandbox and every
-read deny). The settings' `env` turns background tasks, workflows and background MCP tasks off
+browser profile (their sign-ins) and reaches every loopback port (FOUNDATION.md §11e;
+`GET /v1/bots-provider` `agentBrowser.allowed: false`). A Bot's own browser is the Computer
+(`src/computer/`, docs/hld/computer-use.md). And
+`npm test` fails when a T3 bump adds or drops one (`test/t3Tools.test.mjs`): classify it there (deny unless a
+Bot needs it; a tool whose arguments T3's server resolves as host paths, like `preview_act` (its
+`upload` action), stays denied unless a guard group checks those paths, as `pages.mjs` does for
+`html_render` and `html_preview`: T3 reads them outside the sandbox and every read deny). The settings' `env` turns background tasks, workflows and background MCP tasks off
 (`MANAGED_ENV`: a background `sleep && echo` gave a Bot a turn of its own, RC-01), and every
 `ensure` drops a wrapper's `model`/`fallbackModel` and sets `outputStyle: "default"` (the Bedrock
 `modelOverrides` stay; `GET /v1/bots-provider` `models` lists what resolves, and bot-web's pickers
@@ -146,6 +166,9 @@ Codex's own and an approved command's temp files never go to `/tmp`; the profile
 user's Claude temp dirs and `<state>/bot-tmp` when they exist, FOUNDATION.md §11j).
 Set up runs `POST /v1/codex-bots/ensure` first, then `t3.bots.ensureCodexProviderInstance`, then a
 provider refresh (`lib/codexBots.ts` `setUpCodexBots`); never register it before the config exists.
+The launcher does the same by itself once `codex` is found (below), so Set up is only a repair.
+Codex Bots still sign in once on their own (`CODEX_HOME=<state>/codex-bots codex login`): Codex has no
+setting that moves only its login, and a copied `auth.json` would split one ChatGPT login in two.
 The launcher's `config.toml` (`codexBotsConfig.mjs`) selects the `openbots` permission profile (the
 same host-secret read denies, resolved spellings, plus the user's browser profiles and shell histories
 by name, config.mjs `hostPrivatePaths`: Codex can't hide the whole home as the dedicated `$HOME` does
@@ -162,8 +185,8 @@ refuses everything but `sandboxed` commands and `allowed` file changes, a repeat
 second answer, and any runtime mode but Supervised on a Bot thread. bot-web shows the same verdict on
 the card (Deny only otherwise) and a Codex run blocker (sandbox, instance, login, T3's entry drifting
 from the managed one, a Bot folder holding `.codex/` and the rest). Answer Codex Bot approvals only in
-OpenBots: T3's own web UI can answer them directly, past the gate (only the user, with their pairing;
-`CODEX_T3_WARNING`, readiness `codex-t3-approvals`). The approval check is bound to the asking
+OpenBots: T3's own web UI can answer them directly, past the gate (only the user, with their
+pairing). The approval check is bound to the asking
 thread's Bot folder (`folder`), and the config is ensured again every 12 minutes. Codex Bots get no connectors.
 The Computer switch (`PUT /v1/bots/:bot/computer`) ensures `config.toml` too and then restarts the Bot's quiet
 sessions (T3 keeps one Codex app-server per instance, and a loaded thread keeps its MCP set; its resume reads the
@@ -184,7 +207,7 @@ An e2e whose stub model answers from its own process must run the browser as an 
 (`scripts/lib/browserRun.mjs` `runBrowser`), never `execFileSync`: a blocked loop holds every model
 request until the browser run ends, so no tab sees a reply live. `node scripts/qa/new-chat-live-e2e.ts
 [--codex] --web-port N` checks that a home chat's and a new side chat's replies show live in the tab that sent them.
-Saved approval rules ("Always allow", docs/hld/saved-rules.md §16, in progress) keep
+Saved approval rules ("Always allow", docs/hld/saved-rules.md §16) keep
 each Bot's rules in `<state>/rules/<botId>.json` (0600, `rules.mjs`, denied to every Bot), matched
 byte for byte (`ruleMatch.mjs`), and are answered through the launcher's own T3 session:
 `node scripts/qa/rules-scope-e2e.ts [--t3-port 4975 --control-port 4976]` (a private throwaway stack) proves that session can answer a card and that
@@ -197,3 +220,27 @@ provider move each way picking the lightest model (no turn); exit 0/1/2. Private
 codexVerify.mjs `seedCodexVerifyStamp`; the private launcher's own check still decides, an install never reads it). Codex denies name only existing paths: its bwrap creates a missing
 deny target as an empty 0444 file on the host (FOUNDATION.md §11i). Approval cards carry
 `data-request-id`.
+
+## Picked up while running
+
+`control/providerPickup.mjs`: OpenBots never installs Claude Code or Codex. Every 30 seconds the
+control API looks for both the way the Bots' PATH does (the launcher's PATH, then
+`CLI_INSTALL_DIRS`), and compares each binary's path, real path, size and mtime with the last look.
+T3 re-probes a provider by itself (every 5 minutes while a client watches, and on
+`server.refreshProviders`), but it runs the CLI from the instance's own `PATH`, which the launcher
+built before the install, so a CLI installed later would stay "not found". On a change the
+launcher, in this order:
+
+1. ensures the claude-bots settings (`ensure()`: their write denies name the new dir) or the
+   codex-bots `config.toml` (`ensureCodexBotsConfig`), before any session can run from there;
+2. upserts each Bots instance whose managed environment T3's settings.json doesn't hold
+   (`pickupUpserts`, pure: an existing entry keeps its on/off and the owner's own variables), and
+   registers claude-bots or codex-bots once its CLI is found and T3 has no entry (off on a dev
+   launcher without `--with-claude`/`--with-codex`);
+3. asks T3 to probe the instances whose CLI changed.
+
+T3 is written only through its RPC, with a 10-minute `openbots-providers` session
+(`PICKUP_SESSION`: `orchestration:read`, `orchestration:operate`, `providers:manage`) minted by the
+pinned CLI while this install's server holds the port (serverGuard.mjs), and revoked after. An
+unreadable settings.json skips the look; a failed one is tried again on the next.
+

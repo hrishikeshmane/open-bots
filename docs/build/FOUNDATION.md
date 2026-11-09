@@ -1,10 +1,14 @@
 # Phase 0 foundation: decisions, commands, gotchas
 
-Date: 2026-10-14. T3 pin: `v0.0.46-nightly.20261012.3021` (`7b6d90757415`), in lockstep with
-npm `t3@0.0.46-nightly.20261012.3021`. Day-to-day rules for agents are in `AGENTS.md`; this file
-records why things are the way they are.
+Started 2026-10-14 at T3 pin `v0.0.46-nightly.20261012.3021` (`7b6d90757415`). Each section
+carries its own date, and T3 citations are at the pin of that date. The current pin is in
+`t3-pin.json`. Day-to-day rules for agents are in `AGENTS.md`; this file records why things are the
+way they are.
 
 ## What exists
+
+> **2026-11-09:** This table is the Phase 0 snapshot of 2026-10-14. Today's layout is in
+> docs/dev/repo-layout.md.
 
 | Piece | Where | Status |
 | --- | --- | --- |
@@ -198,7 +202,7 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
   dirs root owns and nobody else can write (`/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`,
   `/sbin`, deduplicated by realpath), node's own bin dir (realpath of the launcher's node), and the
   dir the server's `claude` is in (looked up on the server's PATH, npm's `node_modules/.bin` dirs
-  skipped). Here: `tools/bin:/usr/local/bin:/usr/bin:/usr/sbin:<mise node 24.15.0>/bin:<claude's dir>`
+  skipped, then in the usual install dirs, `CLI_INSTALL_DIRS`). Here: `tools/bin:/usr/local/bin:/usr/bin:/usr/sbin:<mise node 24.15.0>/bin:<claude's dir>`
   (a wrapper's bin dir may also hold the helpers its credential export needs; `aws` is in
   `/usr/local/bin`). Each non-system dir must be the user's with no group/world write bit
   (else it is left off and reported in `problems`), and the bots settings Edit/Write- and
@@ -207,8 +211,10 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
   never a home or a folder above the Bot folders. The control API computes it in the supervisor
   that started T3 (whose PATH is the server's); `verify:bots-permissions` and `verify:bots-offline`
   read the server's PATH from `/proc/<t3Pid>/environ`.
-- The value is a frozen copy: it is rebuilt on every Set up (and verify run), so a newly installed
-  `claude` location applies after that. It holds directory names only (no secrets).
+- The value is a frozen copy. It is rebuilt at every launcher start, Set up and verify run, and
+  when the launcher's CLI pickup (`src/control/providerPickup.mjs`, every 30 s) sees `claude` or
+  `codex` installed, updated or moved, so a new location applies without a restart. It holds
+  directory names only (no secrets).
 - **The tools are checked every time** (`checkToolsBin`): `tools/bin` must be a plain directory
   (not a symlink) of the user's, writable by nobody else; each binary a regular file of the user's
   with no group/world write bit whose sha256 equals `<state>/tools/sandbox-tools.json`
@@ -445,7 +451,10 @@ are disabled in dev (Codex would also run thread-title generation).
 - CORS: only origins in `<state>/control/origins.json`, written by `start` (its web port) and
   `pair --web-port N`; a remote page cannot add one. Requests with a foreign `Origin` are refused
   even with a token; `Host` must be loopback (DNS rebinding); peers must be loopback.
-- Writes only inside `claude-bots/`, `connectors/`, `control/`, `bots-state/`, `executor/`, `notifications/` under the state root, checked at
+- Writes only inside its managed roots under the state root (`assertManagedRoots` in
+  `src/control/config.mjs`: `control/`, `claude-bots/`, `codex-bots/`, `connectors/`,
+  `connectors-archive/`, `bots-state/`, `rules/`, `executor/`, `notifications/`, `channels/`,
+  `rooms/`, `drafts/` and the two empty zdotdirs), checked at
   start against `~/.t3`, the live install, the repo and the T3 projects dir. Every path is
   validated segments; existing components are `lstat`ed, files opened `O_NOFOLLOW`, written by
   temp file + rename (a planted symlink at the target is replaced, not followed), and the result
@@ -514,23 +523,27 @@ are disabled in dev (Codex would also run thread-title generation).
     `allowedTools: ["mcp__t3-code__*"]`, so every `t3-code` tool not denied or asked ran with no card:
     `t3_thread_read` of any thread in the environment (every other Bot's chat), `t3_thread_search`,
     the project and pending-request reads, `task_cancel`, the pull-request writes. Every tool the
-    pinned T3 defines (83 in `apps/server/src/mcp/toolkits/*/tools.ts`) is now in exactly one list
-    (`botsSettings.mjs`): `T3_DENIED_TOOLS` (81: decision 3's messaging, launching and scheduling,
+    pinned T3 defines (71 at `v0.1.8-nightly.20261107.4340`, in
+    `apps/server/src/mcp/toolkits/*/tools.ts`) is in exactly one list (`botsSettings.mjs`):
+    `T3_DENIED_TOOLS` (61: decision 3's messaging and launching, `run_scheduled_task_now`,
     reads of other threads, projects, queues, worktrees and pending requests, every project, thread
-    and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, the three
-    tools whose host paths T3's SERVER reads, below, and since §11e every browser tool), `T3_ASK_TOOLS`
-    (none since §11e) and `T3_ALLOWED_TOOLS` (1: `t3_environment_read`, read-only, the probe of
-    `verify:bots-permissions` (c)). Since §11m the T3 guard's tools (`T3_GUARDED_TOOLS`: routines,
-    helpers, Pages) leave the deny list only while the guard is ready. `request_secret` was allowed until research 18 (bug 3): its value
-    never reaches the model, but the one-use secretRef it returns is taken only by `schedule_task`,
-    which is denied, so a Bot could ask for a secret nothing it runs can use; it is denied now. Nothing in bot-web,
-    the intro or routines needs another (routines are T3 scheduled tasks bot-web creates through the
-    adapter). `test/t3Tools.test.mjs` reads the pinned toolkits and fails when a T3 bump adds or drops
-    a tool (`scripts/lib/t3McpTools.mjs`); `verify:bots-offline` (c) runs a stub `t3-code` with every
-    name: only the 2 allowed are offered, a denied call never reaches it (control: with the old lists
-    `t3_thread_read` runs with no card and one approved card sends `preview_upload` of
-    `~/.codex/auth.json` to T3). **Tools whose host paths T3's server reads are denied, not asked**
-    (security review of this branch): `preview_upload` (absolute `paths` handed to a page: one approved
+    and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, `request_secret`,
+    `preview_act`, whose host paths T3's SERVER reads, below, and since §11e every browser tool),
+    `T3_ASK_TOOLS` (none since §11e), `T3_ALLOWED_TOOLS` (1: `t3_environment_read`, read-only, the
+    probe of `verify:bots-permissions` (c)) and `T3_GUARDED_TOOLS` (9: the T3 guard's routines,
+    helpers and Pages, §11m), which leave the deny list only while the guard is ready.
+    `request_secret` was allowed until research 18 (bug 3). Its value never reaches the model, and
+    the one-use secretRef it returns is taken only by `schedule_task`, which Bots could not call
+    then. It stays denied for the reason in §11m ("Why secrets stay closed"). Routines are T3
+    scheduled tasks that bot-web creates through the adapter, or that a Claude Bot saves with
+    `schedule_task` through the guard. `test/t3Tools.test.mjs` reads the pinned toolkits and fails
+    when a T3 bump adds or drops a tool (`scripts/lib/t3McpTools.mjs`); `verify:bots-offline` (c)
+    runs a stub `t3-code` with every name: while the guard is unchecked only `t3_environment_read`
+    is offered, a denied call never reaches it (control: with the old lists `t3_thread_read` runs
+    with no card and one approved card sends `preview_act`'s `upload` of `~/.codex/auth.json` to
+    T3). **Tools whose host paths T3's server reads are denied, not asked**
+    (security review of this branch): `preview_act`'s `upload` (it was `preview_upload`; absolute
+    `paths` handed to a page: one approved
     card could push `~/.aws/credentials`, `~/.codex/auth.json` or the Executor key into a site), and
     `html_preview`/`html_render`, which inline every absolute image path in the page server-side
     (`apps/server/src/htmlRender/HtmlRender.ts` `inlineLocalImages`: any image or SVG the user can
@@ -565,8 +578,9 @@ are disabled in dev (Codex would also run thread-title generation).
     denied always since RC-01);
   - on `ask` (`T3_ASK_TOOLS`): nothing since the browser isolation review (§11e). The browser tools
     (`T3_BROWSER_TOOLS`: every `preview_*` and `t3_preview_*` tool), the project, thread and queue
-    mutators, `t3_attachment_prepare_upload`, `preview_upload` and `html_preview`/`html_render`
-    asked before and are denied now;
+    mutators, `t3_attachment_prepare_upload`, `preview_upload` (now `preview_act`'s `upload`) and
+    `html_preview`/`html_render` asked before. They are denied now, and the two Pages tools open
+    only through the T3 guard (§11m);
   - `Edit`/`Write` denies: `bot.json`, `CLAUDE.md`, `AGENTS.md`, `SOUL.md`, `IDENTITY.md`, `BOOTSTRAP.md`, `.mcp.json`, `.claude/**` (cwd,
     and both spellings of `$HOME` and the projects dir), `.openbots/**` (cwd and the projects dir
     only: home-wide it would cover the prod state root `~/.openbots`), the bots dir itself
@@ -729,14 +743,19 @@ are disabled in dev (Codex would also run thread-title generation).
   still sets extra ask rules. The configured Executor key file and data dir (external mode) are
   read/edit-denied like `<state>/executor` and `~/.executor`; `executor/` is a managed root (keys,
   the fake fixture).
-- **BotState** (`.openbots/state.json`, grants and memory audiences) stays in the Bot folder for
-  now, protected by the `.openbots/**` write denies; F2 moves it to launcher-managed storage
-  behind the control API (PLAN.md, 0.6a decisions), which also hides it from reads.
+- **BotState** (grants and memory audiences) lives in the launcher,
+  `<state>/bots-state/<botId>/state.json` behind the control API (§10; PLAN.md, 0.6a decisions),
+  read- and write-denied to Bots. A `.openbots/state.json` in a Bot folder is never read
+  (`src/control/bots.mjs`). `.openbots/**` stays write-denied: the tool audit lives there.
 - **Login is T3's call**: the instance is ready when T3's provider status says `authenticated`
-  (a `/login` in the dir via `CLAUDE_CONFIG_DIR=<state>/claude-bots claude`, an API key, or
-  inherited Bedrock: on this host `CLAUDE_CODE_USE_BEDROCK` reaches the server, so it is
-  authenticated without any `/login`). The launcher only reports whether a `.credentials.json`
-  exists (never reads, copies or links it).
+  (the owner's own Claude Code login, an API key, or inherited Bedrock: on this host
+  `CLAUDE_CODE_USE_BEDROCK` reaches the server, so it is authenticated without any `/login`).
+  Since 2026-11-09 (the owner's call) there is no second sign-in: the instance's
+  `CLAUDE_SECURESTORAGE_CONFIG_DIR` points Claude Code's sign-in, and nothing else, at the owner's
+  store (docs/dev/provider-instances.md). Measured on 2.1.319 in a scratch `HOME`: with
+  `CLAUDE_CONFIG_DIR` on a dir of its own and that variable on another, `claude auth status`
+  reads the login from the second, and `.claude.json` lands in the first. The launcher never
+  reads, copies or links a credential.
 - **Verification** (`npm run verify:bots-permissions`): ensures the dir and settings; stops (exit
   2, no model call) if the required sandbox is unavailable unless `-- --allow-unsandboxed`
   (opt-out for that run only, restored after); registers the instance and stops (exit 2) unless
@@ -1062,9 +1081,9 @@ are disabled in dev (Codex would also run thread-title generation).
   another name (plan-gate decision 3). All of them are denied by name (`SELF_DRIVING_TOOLS`, re-asserted
   by every `ensure`, `hostContext.selfDrivingTools: "denied"`), the first six are absent from the
   session's tool list (`m-tools`), nothing arrives anywhere (`m`), and without the denies it does
-  (`m-control`). Routines do not depend on any of them: they are T3 scheduled tasks created by
-  bot-web through the adapter (`schedule_task` is denied to the agent), and nothing in this repo names
-  these tools. Cost: a background subagent cannot message "main" and a finished one cannot be
+  (`m-control`). Routines do not depend on any of them: they are T3 scheduled tasks, created by
+  bot-web through the adapter or by a Claude Bot's own `schedule_task` through the T3 guard (§11m),
+  and nothing in this repo names these tools. Cost: a background subagent cannot message "main" and a finished one cannot be
   resumed with a message (T3 tracks that resume, but nothing here needs it); task notifications
   still arrive. Also read in the tool list and left alone: `TaskStop`, `EnterWorktree`/`ExitWorktree`
   (no git checkout in a Bot folder), `EnterPlanMode`/`ExitPlanMode`, `AskUserQuestion`,
@@ -1113,7 +1132,7 @@ are disabled in dev (Codex would also run thread-title generation).
   | Commit message, PR title/body | `git.runStackedAction` from T3's UI only (`git/GitManager.ts:2051-2089`, `:2215-2283`, `:2913-2937`) | writer ?? the above | n/a (no git); pin |
   | PR review guide | `pullRequests.generateReviewGuide` or MCP `write_pull_request_guides` (`pullRequest/PullRequestReviewGuideService.ts:328-332`) | `reviewGuideModelSelection` ?? writer ?? the above | off by default (`reviewGuidesEnabled`, `:397`), the tool denied to Bots; pin |
   | Context handoff | a thread's own instance changes (`ContextHandoffService.ts:410-480`) | no model | Bot threads cannot change instance (adapter `botProviderRefusal`, `t3_thread_configure` denied); routines keep the thread's model (`routineMapping.ts` `withModel`) |
-  | Compaction, `auto` reviewer, delegated or scheduled thread titles | in the thread's own instance, or derived without a model | n/a | Bots are Supervised; `delegate_task`, `create_threads`, `schedule_task` denied |
+  | Compaction, `auto` reviewer, delegated or scheduled thread titles | in the thread's own instance, or derived without a model | n/a | Bots are Supervised; `create_threads` denied; a helper (`delegate_task`) and a saved routine (`schedule_task`) open only through the T3 guard (§11m), which keeps a helper on the Bot's own instance |
 
   Nothing else (summaries, digests, prompt enhancement, transcription) exists in this T3.
 - **Fix: the launcher pins it** (`src/t3Settings.mjs` `launcherT3Settings`, written by `openbots start`
@@ -1194,6 +1213,12 @@ are disabled in dev (Codex would also run thread-title generation).
   `codexBotsInstanceProblem` takes `{ enabled }`, so an entry that is on is then the problem).
 
 #### 11e. The Bots' browser ("computer") is off in the MVP (2026-10-15, isolation review)
+
+> **2026-11-09:** T3's browser tools stay denied (13 in `T3_BROWSER_TOOLS` at today's pin). A
+> Bot's computer is now the launcher's own browser per Bot, behind the `computer` MCP server
+> (`src/computer/`, docs/hld/computer-use.md), not T3's preview tools. The "Not available yet"
+> Computer row below is gone.
+
 - **What a Bot's tab shares** (citations relative to `vendor/t3code/apps/server/src/preview/`):
   - Every tab T3's server opens lives in one headless Chromium per server (Playwright, T3's own
     `chrome-headless-shell`, never the user's installed browser). A tab's storage is a CONTEXT:
@@ -1411,9 +1436,10 @@ are disabled in dev (Codex would also run thread-title generation).
   `awsCredentialExport` in the bots settings vends credentials for the same identity with the
   dedicated `HOME` as with the real one (checked with STS GetCallerIdentity). A wrapper whose
   credential helper hard-wires a path under `$HOME` would fail login here; readiness flags a failed
-  login. A plain user's login (`.credentials.json` in the
-  bots config dir, Linux) is found under the dedicated `HOME` (native Claude 2.1.282, T3 says
-  authenticated). Git identity: none, Bots do not commit.
+  login. A plain user's login is the owner's own (`CLAUDE_SECURESTORAGE_CONFIG_DIR` from
+  sandbox.mjs `ownerLoginStore`, §11 "Login is T3's call"). On Linux that is the user's
+  `~/.claude`, spelled out so the dedicated `HOME` does not move it. On macOS it is the login
+  keychain, through the `Library/Keychains` link above. Git identity: none, Bots do not commit.
 - **Bot shells:** `~` was the dedicated home (hidden, so no `$HOME` at all: each Bot shell has its own
   since §11j, and node's install folder is re-allowed there). `blockReadsOutsideWorkingDirectories` hides `$HOME` from
   a sandboxed shell (a tmpfs, the Bot folder bound back), so it now hid the dedicated home and left
@@ -1481,9 +1507,10 @@ are disabled in dev (Codex would also run thread-title generation).
   bundled skills off, each host skill disabled by path; `project_root_markers = []`; `[history]
   persistence = "none"` (rollouts are still written, which the gate needs: t1);
   `shell_environment_policy` filters plus `set.ZDOTDIR` to an empty `0555` dir; `[mcp_servers.t3-code]`
-  with a placeholder URL, deny-by-default like claude-bots (`enabled_tools` = T3_ALLOWED_TOOLS +
-  T3_ASK_TOOLS, `disabled_tools` = T3_DENIED_TOOLS, the allowed ones on `approve`, the rest on
-  `prompt`); trust entries for the Bot folders only. Required keys are rewritten on every ensure;
+  with a placeholder URL, deny-by-default with lists of its own (`codexBotsConfig.mjs`:
+  `enabled_tools` = `T3_CODEX_ENABLED_TOOLS`, only `t3_environment_read`, on `approve`;
+  `disabled_tools` = every other tool claude-bots classifies, the T3 guard's included, since Codex
+  has no hooks); trust entries for the Bot folders only. Required keys are rewritten on every ensure;
   dotted top-level keys and unknown MCP servers are dropped and reported. Codex refuses its helper
   aliases in a `CODEX_HOME` under `/tmp`, so never put one there.
 - The folder: an empty `0400` `AGENTS.md` in `CODEX_HOME`, no `AGENTS.override.md`, `rules/`
@@ -1971,14 +1998,12 @@ adapter `usage.threadAtom`, `files.list`, `computer.ts`.
   with `mode: "queue"`), and it "expires" only when its session ends (`live: false`: run it
   again). One digest line on the Routines block covers every waiting run, with a jump to the
   oldest answerable card (feed rows carry `data-row-key`).
-- **Computer.** When the server has `capabilities.serverBrowser`, T3 keeps per-thread browser
-  tabs (`preview.*`, `runtime: "server"`) that any client can stream (`/api/preview-stream`,
-  JPEG frames). The computer view watches with a passive stream (an interactive one would take
-  control of an idle tab at once) and reconnects as an interactive viewer on Take control
-  (needs `preview:operate`, which bot-web's standard pairing has). No tab: an honest empty
-  screen; no server browser: "not available on this server". A Bot opens tabs with T3's preview
-  tools, each call asking first (they are on the bots settings' ask list, `T3_ASK_TOOLS`); QA
-  opens one with the script client's `openPreview` (needs a `preview:operate` token).
+- **Computer.** A Bot's computer is the launcher's own browser for that Bot (`src/computer/`,
+  docs/hld/computer-use.md), not T3's server browser, whose tools stay denied (§11e). The Bot
+  drives it through the `computer` MCP server. The Computer page
+  (`features/details/ComputerPage.tsx`) gets its frames, Take over and the Bot's steps from the
+  launcher's routes (`connection/launcherComputer.ts`). With no computer on this host the launcher
+  answers 503 and the page does not show (docs/dev/qa.md).
 
 ### 13. Push notifications: launcher-sent ntfy (v1 scope after research 16, item 1)
 
@@ -1988,7 +2013,7 @@ the user's own server). **The launcher sends, not the Bot** (this replaces the H
 sends ntfy"): a Bot's sandboxed shell reaches a host only after the owner approves it (§5a
 "Network"), so a Bot can't send on its own schedule, and only the launcher can guarantee what a
 push may say. **Off until configured:** no worker runs and no T3 session exists before the user turns
-push on with a topic. Web Push to the PWA is the next step (research 16 §6.1 #2).
+push on with a topic. Web Push to the installed app goes through the same pipeline (§13a).
 
 - **Pieces.** `apps/openbots/src/notify/`: `notifier.mjs` (in the supervisor: runs the worker
   while the config says push is on, restarts it with backoff, "unavailable" after 5 quick exits),
@@ -2165,8 +2190,8 @@ push on with a topic. Web Push to the PWA is the next step (research 16 §6.1 #2
   private scalar with its own label, so the push service's per-Bot pseudonym can't be matched to a
   guessable slug; no key, no Topic.
 - **Known limits.** iPhone and iPad get Web Push only in a Home Screen app, which needs the remote
-  path: they keep ntfy for now. Subscriptions and pairings belong to the loopback origin, so the
-  later `.ts.net` origin means pairing and subscribing again on each device. Headless Chrome denies
+  path (§16). Subscriptions and pairings belong to their origin, so moving from the loopback origin
+  to the `.ts.net` one means pairing and subscribing again on each device. Headless Chrome denies
   notifications outright, so `scripts/qa/phone-loop-e2e.ts` stubs the page's permission and records
   the worker's `showNotification` from inside it; real delivery to APNs and FCM is on the design's
   manual checklist (§10.3).
@@ -2478,9 +2503,10 @@ Timings on this machine: fresh worktree `npm run setup` 28 s, `npm run check` 13
 
 ## Bumping T3
 
-`npm run t3:bump` picks the newest `v*-nightly.*` tag (or takes one), checks it is on npm,
-moves submodule + `t3-pin.json` + launcher dependency, reinstalls, runs lockstep, typecheck,
-tests, build, and prints the bot-ui copy report and the commit command. Then
+`npm run t3:bump` picks the newest `v*-nightly.*` tag (or takes one), moves the submodule and
+`t3-pin.json` together, pins the release's server archives (§4), reinstalls, runs lockstep,
+typecheck, tests, build, and prints the bot-ui copy report and the commit command. Every step:
+docs/dev/t3-bump.md. Then
 `npm run sync-ui -- update` and `npm run check -- --build --smoke`. Suggested cadence: weekly,
 plus whenever a needed upstream fix lands. CI: `ci.yml` on every push; `t3-canary.yml` compiles
 against T3 main daily (`t3-bump --main`, pin untouched) and tries the newest nightly weekly.
@@ -2545,21 +2571,23 @@ against T3 main daily (`t3-bump --main`, pin untouched) and tries the newest nig
   permission checks — only Edit(path) rules are" (debug log of the offline sessions): the `Edit(…)`
   twins are what binds (Edit rules cover every file-editing tool; the offline (b) shows it). The
   `Write` rules are dead weight, kept for older versions.
-- The claude-bots PATH is built at Set up (§5a): a program the Bots need from a user dir other than
-  node's and claude's is not on it (they get the system's `python3`, not mise's). After moving
-  `claude`, Set up again. `blockReadsOutsideWorkingDirectories` refuses Bash commands that name
+- The claude-bots PATH is built by the launcher (§5a): a program the Bots need from a user dir other
+  than node's and claude's is not on it (they get the system's `python3`, not mise's). A moved
+  `claude` is picked up at the launcher's next look, every 30 s (`src/control/providerPickup.mjs`). `blockReadsOutsideWorkingDirectories` refuses Bash commands that name
   a path outside the working dirs before they run (why the sandbox probe is `ps`, not `cat /proc/…`).
 
 ## Decisions for the orchestrator
 
-1. Accept the dependency rule (only versions already in T3's lockfile/catalog) or allow a
-   generated overlay lockfile kept outside vendor when we need new packages.
+1. ~~Accept the dependency rule (only versions already in T3's lockfile/catalog) or allow a
+   generated overlay lockfile kept outside vendor when we need new packages.~~ Decided: the rule
+   holds (docs/dev/rules.md, "Dependencies must already exist in T3's lockfile or catalog").
 2. ~~The AL2 runtime path copies the user's `~/.t3/compat` glibc once (read-only).~~ Decided
    (fresh-install QA FI-07, 2026-10-16): the launcher downloads the pinned Debian packages itself.
 3. Persisting the orchestration cache (IndexedDB) for instant cold start: now or with the chat
    view?
-4. Prod hosting: the launcher serves bot-web on its own port today; a hosted static URL needs
-   HTTPS on the T3 side (Tailscale Serve), per the HLD.
+4. ~~Prod hosting: the launcher serves bot-web on its own port today; a hosted static URL needs
+   HTTPS on the T3 side (Tailscale Serve), per the HLD.~~ Decided (phone loop phase C, §16): the
+   launcher still serves bot-web on loopback, and Tailscale Serve gives it HTTPS on the tailnet.
 
 ## Upstream asks
 

@@ -1,5 +1,5 @@
 /**
- * Settings › Usage & providers, after T3's Providers settings (settings.providers.tsx, ProviderSettingsPanel):
+ * Settings › Usage & providers, after T3's Providers settings (_chat.settings.providers.tsx, ProviderSettingsPanel):
  * one row per provider the Bots run on, T3's list row (bot-ui `ProviderRow`: icon, name, status dot,
  * "Signed in · Amazon Bedrock") with the one action that moves it on, and what it opens to: its
  * readiness checks (they left Advanced › Diagnostics). Over them, Usage: the figure the account

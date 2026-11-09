@@ -195,7 +195,7 @@ try {
     const before = { turn: usageOf(first.view.providerTurns.at(-1)), context: first.chat.context ? { used: first.chat.context.usedTokens, max: first.chat.context.maxTokens } : null };
     say(`  reply: ${okReply.slice(0, 200)}  usage: ${JSON.stringify(before)}`);
     check("1: the short turn completed with a reply", first.status === "completed" && okReply.trim().length > 0, { status: first.status, okReply: okReply.slice(0, 120) });
-    // bot-web's Tidy up: `send(TIDY_UP_COMMAND, { dispatch: "start" })`, a turn of its own (freshStart.ts tidyUpChat).
+    // bot-web's Tidy up: `send(TIDY_UP_COMMAND, { dispatchMode: "start" })`, a turn of its own (lib/bots/tidyUp.ts tidyUpChat).
     realCalls += 1;
     const runsBefore = first.view.runs.length;
     await withT3Script(t3(), (client) => client.send(tidy.threadId, TIDY_UP_COMMAND, { mode: "start" }));

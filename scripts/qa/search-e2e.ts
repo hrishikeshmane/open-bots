@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Search (roadmap item 5) and the removed in-browser notifications (research 18 bug 1), end to end on a PRIVATE
+// Search (roadmap item 5) and the absence of in-browser notifications (research 18 bug 1), end to end on a PRIVATE
 // throwaway server (this checkout's launcher, a scratch state dir, its own ports; the shared :4773
 // is never touched) with the fake agent (echo replies, no model call), in headless Chrome against
 // the web app the launcher serves from this checkout's build (`node scripts/ws.mjs build
@@ -13,10 +13,10 @@
 //     letters searches no messages;
 //   - ⌘F in a chat finds within the loaded messages, pages back for older ones, counts newest first;
 //   - the phone home has a search field that opens /bots/search, whose results open the chat;
-//   - Settings has no "In this browser" switches any more, the page never creates a Notification
-//     (the browser's stubbed to record any), and the per-Bot switch (Bot settings › Notifications
-//     and usage) is OFF and DISABLED while push isn't set up, says how to set it up with a
-//     link to /settings#notifications, and a click changes nothing (the launcher's mutedBots as before).
+//   - Settings has no "In this browser" switches, the page never creates a Notification
+//     (the browser's stubbed to record any), and the per-Bot switch (Bot settings ›
+//     Notifications) is OFF and DISABLED while push isn't set up, says how to set it up with a
+//     link to /settings#notifications, and a click changes nothing (the launcher's mutedBots stays as it was).
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/search-e2e.ts --web-port 5197 [--t3-port 4821 --control-port 4822] --out /tmp/search-shots
@@ -365,7 +365,7 @@ try {
     { sleep: 700 },
     json("settings", "return { browserSection: !!document.getElementById('browser-notifications'), switches: [...document.querySelectorAll('[data-testid^=notifications-]')].map((node) => node.getAttribute('data-testid')), text: document.getElementById('settings-root')?.innerText ?? document.body.innerText };"),
     ...shots("08-settings-notifications-1440", [{ eval: "document.getElementById('push')?.scrollIntoView({ block: 'start' }), 'noop'" }]),
-    // The per-Bot Notifications row lives in "{Name} settings" › Notifications and usage (G2).
+    // The per-Bot Notifications row lives in "{Name} settings" › Notifications (`section=usage`).
     { goto: `${web}/bots/chief/edit?section=usage` },
     { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-notifications-switch]" },
     { sleep: 900 },
@@ -381,7 +381,7 @@ try {
     { eval: "document.getElementById('push')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 700 },
     ...shots("09-settings-notifications-390", [{ eval: "document.getElementById('push')?.scrollIntoView({ block: 'start' }), 'noop'" }]),
-    // A reply while the tab is hidden (the server side sends one now): still no Notification.
+    // A reply while the tab is hidden (the server side sends one): still no Notification.
     { eval: "Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }), document.dispatchEvent(new Event('visibilitychange')), 'noop'" },
     { sleep: 12_000 },
     notes("notes"),

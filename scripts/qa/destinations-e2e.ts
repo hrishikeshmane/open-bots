@@ -315,8 +315,8 @@ try {
   const granted = await control.applyGrants(slug, { version: 1, apps: [{ slug: "gmail", classes: ["read", "write", "outbound"] }, { slug: "slack", classes: ["read", "outbound"] }] });
   check("grant: Gmail read+write+outbound, Slack read+outbound", granted.ok, granted.ok ? granted.value.tools : granted.error);
 
-  // 1. Can access: the Bot panel's foot, Bot settings' full line, the roster tooltip. Since G2 the
-  // header has no safety line: "Asks first · <compact>" is the panel's foot (`details-safety`), and
+  // 1. Can access: the Bot panel's foot, Bot settings' full line, the roster tooltip. The header
+  // has no safety line: "Asks first · <compact>" is the panel's foot (`details-safety`), and
   // the full "Can access: …" is Bot settings › Rules (the foot opens it). The Permissions row
   // (`details-permissions`) replaces that foot: it says the Bot's level, and Rules keeps the full line.
   const row = ":is([data-testid=details-safety], [data-testid=details-permissions])";

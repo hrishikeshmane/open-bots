@@ -3,7 +3,7 @@
 // light and dark, each next to the mockup's render of the same screen (docs/hld/mockup.html),
 // plus the interaction states (palette, shortcut sheet, row menu, phone action sheet).
 //
-//   node scripts/qa/roster-bots.ts --root <scratch>/bots --out <scratch>/manifest.json   (first)
+//   node scripts/qa/roster-bots.ts --out <scratch>/manifest.json   (first)
 //   node scripts/qa/roster-screens.mjs --manifest <scratch>/manifest.json --out <dir> [--web-port 5175] [--only desktop-light,interactions]
 //
 // Each run pairs a fresh headless profile (scripts/qa/browser.mjs) with a one-time link from
@@ -88,7 +88,7 @@ if (wanted("interactions")) {
     { sleep: 400 },
     { screenshot: shot("row-menu-desktop-light") },
     { press: "Escape" },
-    // Settings lists no shortcuts any more (the ? sheet has them); "Show other chats" is in Advanced.
+    // Settings lists no shortcuts (the ? sheet has them); "Show other chats" is in Advanced.
     { goto: `${web}/settings#advanced` },
     { waitFor: "[data-testid=show-raw-t3-projects]" },
     { sleep: 500 },

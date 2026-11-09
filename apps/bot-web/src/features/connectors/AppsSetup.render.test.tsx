@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Apps in one tap (2026-10-20): no Turn on step and no command anywhere. Setting up shows one quiet
- * progress line; a computer that can't run apps gets "Use another computer", whose dialog checks
+ * Apps are on by default, with no command anywhere. While the launcher gets them ready, one quiet
+ * progress line and no Turn on; apps the owner turned off get one line and Turn on; a computer that
+ * can't run apps gets "Use another computer", whose dialog checks
  * user@host and says it's coming soon; a held-back app says what to remove. (The grid, its cards and
  * adding apps: AppsDialog.render.test.tsx.)
  */
@@ -97,10 +98,36 @@ const type = (testId: string, value: string) =>
 const OLD: ExecutorStatus = { ...OFF, hostProblem: "Connected apps need a newer system (glibc 2.35+); this machine has glibc 2.26" };
 
 describe("apps in one tap", () => {
-  it("setting up is one quiet line with its progress", async () => {
+  it("while the launcher gets apps ready: one quiet line with its progress, and no Turn on", async () => {
     await render(createElement(AppsSetupLine, { status: { ...OFF, turnOn: { state: "starting", error: null, at: null, progress: 40 } } }));
-    expect($("apps-setting-up")?.textContent?.trim()).toBe("Setting up apps… 40%");
+    expect($("apps-setting-up")?.textContent?.trim()).toBe("Getting apps ready… 40%");
+    expect($("apps-setting-up")?.getAttribute("data-progress")).toBe("40");
+    expect($("apps-off")).toBeNull();
+    expect($("apps-turn-on")).toBeNull();
     expect($("use-another-computer")).toBeNull();
+  });
+
+  it("before the download says how far it is: Getting apps ready…", async () => {
+    await render(createElement(AppsSetupLine, { status: { ...OFF, turnOn: { state: "starting", error: null, at: null, progress: 0 } } }));
+    expect($("apps-setting-up")?.textContent?.trim()).toBe("Getting apps ready…");
+  });
+
+  it("not set up and never turned off shows no gate", async () => {
+    await render(createElement(AppsSetupLine, { status: OFF }));
+    expect(document.body.textContent).toBe("");
+  });
+
+  it("apps the owner turned off: one line and Turn on, the way back", async () => {
+    await render(createElement(AppsSetupLine, { status: { ...OFF, off: true } }));
+    expect($("apps-off")?.textContent).toContain("Apps are off.");
+    await act(async () => $("apps-turn-on")!.click());
+    expect(calls.turnOn).toBe(1);
+  });
+
+  it("turned off on a computer that can't run apps says the computer, not Turn on", async () => {
+    await render(createElement(AppsSetupLine, { status: { ...OLD, off: true } }));
+    expect($("apps-turn-on")).toBeNull();
+    expect($("apps-elsewhere")?.getAttribute("data-kind")).toBe("host");
   });
 
   it("a computer that can't run apps: one plain line and Use another computer, whose dialog says it's coming soon", async () => {

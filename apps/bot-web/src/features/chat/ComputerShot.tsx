@@ -1,5 +1,5 @@
 /**
- * A browser step's screenshot in the chat (docs/hld/computer-use.md, CONTRACT M2): the launcher's
+ * A browser step's screenshot in the chat (docs/hld/computer-use.md): the launcher's
  * `GET …/computer/shots/<item native id>.jpg`, fetched with this browser's control bearer into a
  * blob URL (an <img src> can't carry it). Nothing shows while it loads, and nothing when there is
  * none (404) or the launcher can't be reached.

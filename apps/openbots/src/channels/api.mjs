@@ -1,5 +1,5 @@
 // Control API routes for channels (docs/hld/channels.md §5.1; served by control/server.mjs; the
-// service and host do the work). `:surface` is slack or telegram (M2), each its own service:
+// service and host do the work). `:surface` is slack or telegram, each its own service:
 //
 //   GET    /v1/channels                              { surfaces: [SlackView, TelegramView], whatsapp }
 //   GET    /v1/channels/:surface/manifest?profile=&name=   { profile, manifest, json, createUrl } (Slack only)
@@ -72,7 +72,7 @@ function serviceFor(service, surface) {
   return (service.surface ?? "slack") === surface ? service : null;
 }
 
-/** What Settings shows for a surface (never a token). Slack's shape since M1; Telegram's adds `startLink` and `files`. */
+/** What Settings shows for a surface (never a token). Telegram's adds `startLink` and `files`. */
 export async function surfaceView(paths, service, surface, { nowMs = Date.now() } = {}) {
   const config = (await readChannelsConfig(paths)).surfaces[surface];
   const name = SURFACE_NAMES[surface];

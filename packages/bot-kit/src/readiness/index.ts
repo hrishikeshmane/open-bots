@@ -477,12 +477,21 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   if (info?.devWithClaude === false && (!bots.configured || !bots.enabled)) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the Bots are set up." });
   if (bots.authenticated) return check({ ...base, status: "ok", summary: describeLogin(bots) });
+  if (bots.installed === false) {
+    return check({
+      ...base,
+      status: "error",
+      summary: "Claude Code isn't installed on the computer your Bots live on.",
+      hint: "Install Claude Code there. OpenBots picks it up by itself within a minute: no restart, no setup again.",
+      action: "refresh-bots",
+    });
+  }
   if (bots.authStatus === "unauthenticated") {
     return check({
       ...base,
       status: "error",
       summary: "Your Bots aren't signed in to Claude.",
-      hint: `Sign in once in the Bots' own Claude folder (not your ~/.claude). ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
+      hint: `Your Bots use your own Claude Code sign-in (never its settings, hooks or tools): sign in to Claude Code once by running \`claude\` and typing /login. ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
       commands: login,
       action: "refresh-bots",
     });
@@ -495,7 +504,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
     summary: `Unverified: ${bots.message ?? "The server could not check the login."}`,
     hint: info?.bedrock === true
       ? "OpenBots asks the server again by itself; this moves on once it answers. Inherited Amazon Bedrock shows up as signed in once the check finishes."
-      : "OpenBots asks the server again by itself; this moves on once it answers. If it stays unverified, sign in once in the Bots' own Claude folder (not your ~/.claude).",
+      : "OpenBots asks the server again by itself; this moves on once it answers. If it stays unverified, sign in to Claude Code once: your Bots use that sign-in.",
     commands: login,
     action: "refresh-bots",
   });

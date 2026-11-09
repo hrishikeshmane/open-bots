@@ -7,7 +7,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots setup` | Install and set up, or check and repair (`--check` only reports, `--yes` takes every default). |
 | `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, or not at a terminal (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
-| `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. |
+| `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. Claude Code and Codex need no restart: OpenBots picks them up within a minute. |
 | `openbots status` | First what keeps Bots from working (the sandbox, the sign-in, Executor), then: is it running, on which ports, where its data is, and what keeps it running. |
 | `openbots status --bots` | One line per Bot: its health in one word (failing, paused, waiting, working, ok), its last run and how it went, today's automatic runs against the cap, its next routine; then what waits on you (approvals and questions in any of its chats, held Slack or Telegram messages, handoffs, or a last reply that asks you something). `--json` for scripts. |
 | `openbots answer <card> --decision allow\|decline [--user-approved]` | Answer an approval card from the terminal (its id from `openbots status --bots --json`). Decline needs nothing; allow sends only with `--user-approved`, your yes for that card, else `NEEDS_USER_APPROVAL` and nothing is sent; then you type `allow` on your terminal (no terminal: `REFUSED`, allow it in the app). Allow is Allow once. |
@@ -22,7 +22,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots connect [user@]host` | From your Mac or Linux laptop: reach OpenBots on another computer over SSH. It starts OpenBots there if it's stopped, forwards its three ports to the same ports on your laptop and opens a pairing link in your browser. Ctrl-C disconnects. `--remote-home DIR` names a non-default install there; `--print` prints the link and a QR code instead. |
 | `openbots logs [lines] [--raw] [--service]` | The last lines of the launcher's and the server's logs, secrets removed. `--raw` shows the server's lines exactly as it wrote them (still without secrets); `--service` adds the service's log. Logs rotate at 10 MB. |
 | `openbots sessions` | List paired browsers; `--revoke <id>` signs one out. |
-| `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps, for scripts: Connect apps sets it up by itself (`off` removes OpenBots' Executor setup and keeps its data). |
+| `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps, for scripts and retries: OpenBots sets it up by itself as it starts (`off` turns apps off and removes OpenBots' Executor setup, keeping its data). |
 | `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
 | `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
 | `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
@@ -30,7 +30,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots devices` | List paired phones; `--revoke <id>` or `--revoke-all` signs them out. |
 | `openbots sign <file>.openbots.json --github <you>` | Add your SSH signature to an exported Bot (OpenSSH 8.0 or newer). The import preview then says who signed it. `--key` picks the key (default `~/.ssh/id_ed25519`). |
 | `openbots token` | A short-lived, scoped key for your own scripts (`--scope`, `--ttl`; `--revoke <id>` ends one). |
-| `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders and sign-ins. It asks first. |
+| `openbots reset` | Delete every chat, routine and paired browser, keeping the Bots' folders, their apps and the Codex Bots' sign-in. It asks first. |
 | `openbots help` | Every command and option. `openbots --version` prints the release. |
 
 Updating, removing and other ports: [Install in detail](install.md).

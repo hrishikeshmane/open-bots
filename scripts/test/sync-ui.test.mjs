@@ -80,7 +80,7 @@ describe("sync-ui and entries recorded after the pin (research 29 §2 gaps a and
       assert.match(checked.out, /POST-PIN: components\/ui\/fresh\.tsx \[copy\]/);
       assert.match(checked.out, /0 changed upstream, 0 hand-edited, 1 post-pin/);
 
-      // A hand edit of a post-pin copy no longer passes silently.
+      // A hand edit of a post-pin copy fails the check.
       fs.appendFileSync(path.join(ctx.pkg, "src/components/fresh.tsx"), "// edited\n");
       const edited = run(ctx, ["check"]);
       assert.equal(edited.code, 1);

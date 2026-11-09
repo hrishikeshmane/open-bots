@@ -9,7 +9,7 @@
 //   1. a Bot with 3 runs: the window covers them; Usage counts 3 and reads no full record;
 //   2. 16 runs: T3's window holds fewer; the full record (the script client's
 //      `threadRecordUsage`, the same decoder bot-web uses) has all 16 runs and their turns;
-//   3. Bot settings › Usage (/bots/<slug>/edit?section=usage; usage left the panel; this checkout's production build of bot-web, served by `vp preview`, in a headless
+//   3. Bot settings › Notifications (/bots/<slug>/edit?section=usage, not the panel; this checkout's production build of bot-web, served by `vp preview`, in a headless
 //      browser; `node scripts/ws.mjs build @open-bots/bot-web` first) reads it
 //      (`data-backfill=ready`) and counts all 16, with no "at least".
 // The fake agent reports no tokens (ACP has no per-turn usage), so tokens are checked by the unit

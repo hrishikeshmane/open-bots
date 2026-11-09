@@ -1,5 +1,10 @@
 # Codex Bots: the hardened `codex-bots` instance (design)
 
+> **2026-11-09:** Built (FOUNDATION §11i, `apps/openbots/src/control/codexBotsConfig.mjs`;
+> reviewed in `design-review/codex-bots-r2.md`). §2's "Auth" row no longer holds for `claude-bots`:
+> the Claude Bots keep their own config dir but sign in with the owner's Claude Code login. Codex
+> Bots still sign in once on their own `CODEX_HOME` (`docs/guide/codex-bots.md`).
+
 Status: **design, for Fable review.** No feature code. Author: design agent, 2026-10-15.
 Plan item: PLAN.md "MVP: real Claude and Codex calls", item 2. Order after this doc: Fable review, build,
 security review, then QA with real Codex.

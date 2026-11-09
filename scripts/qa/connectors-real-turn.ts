@@ -6,7 +6,10 @@
 // outbound call stops at an approval card (declined: nothing reaches the mock API), which the
 // chat renders as a draft card (bot-kit with the Bot's manifest).
 //
-//   node scripts/qa/connectors-real-turn.ts [--allow-unsandboxed]
+//   node scripts/qa/connectors-real-turn.ts [--allow-unsandboxed] [--dry-run] [--allow-unverified-login]
+//
+// --dry-run does everything but the model call (the installed entry starts as Claude would start
+// it). --allow-unverified-login goes ahead when T3 has not confirmed the instance's sign-in yet.
 //
 // Not ready (no login for claude-bots, no Haiku, the required sandbox missing without
 // --allow-unsandboxed): exit 2 before any model call. Everything is restored and removed after:

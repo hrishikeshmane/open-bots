@@ -5,6 +5,8 @@
 independent reviewers (Fable + Opus), whose findings reshaped this final pick (§4). Artifacts:
 `~/opne-bots-dev/runs/dive-landscape/arena-diff/`. Legend: [C] primary, [R] reported, [I] inference.*
 
+> **2026-11-09:** The owner's v0.7 direction (2026-11-08) supersedes this pick. Grok Bot's seamlessness is the bar, "approval-first, local custody" is no longer the pitch, and safety rules that cost seamlessness are loosened; see `docs/build/v07-plan.md`.
+
 ## 0. The pick
 
 **OpenBots is the always-on AI team whose keys stay on your machine: Bots read and watch your

@@ -25,13 +25,13 @@
 //             also the notifier's for the cards its sink pinged here), never a second ping.
 //   outbox    every post persisted first (outbox.json), handed to the gateway, retried on
 //             Retry-After, dropped after an hour.
-//   router    (M2) `switch to <name>` / `/bot <name>` moves this surface's pointer among the Bots
+//   router    `switch to <name>` / `/bot <name>` moves this surface's pointer among the Bots
 //             the owner made reachable in the app (config `reachable`, plus the bound Bot); `/bot`
 //             alone lists them; one line confirms. Each message is delivered to the Bot that was
 //             current when it arrived, each Bot in its own channel chat; replies carry the Bot's
 //             name while more than one is reachable. With nothing reachable but the bound Bot (and
-//             no switch ever sent) it is M1's one-bound-Bot path, unchanged.
-// One host per surface (service.mjs): Slack's files keep M1's names, another surface's are its own
+//             no switch ever sent) it is the one-bound-Bot path.
+// One host per surface (service.mjs): Slack's files keep their plain names, another surface's are its own
 // (`host-telegram.json`, `outbox-telegram.json`: journal.mjs `surfaceFile`); chats.json and
 // words.json are shared, each entry naming its surface.
 // The ONLY T3 commands this file makes are `deliver` into the binding's chat and `launchThread`
@@ -65,7 +65,7 @@ export const CHATS_FILE = "chats.json";
 export const WORDS_FILE = "words.json";
 const MAX_WORDS = 20_000;
 export const CHANNEL_CHAT_TITLE = "Slack";
-/** The chats.json key of a Bot's chat on a surface: M1's `<surface>` for the first, `<surface>:<botId>` for the router's others. */
+/** The chats.json key of a Bot's chat on a surface: the plain `<surface>` for the first, `<surface>:<botId>` for the router's others. */
 export const chatKeyOf = (surface, botId) => `${surface}:${botId}`;
 const HOURGLASS = "hourglass_flowing_sand";
 /** Records and deliveries kept this long after they finish. */
@@ -346,7 +346,7 @@ export function createChannelsHost({
     return { bot: pointed ?? bound, bound, reachable, config, problem: null, gone: false, stalePointer: pointer !== null && pointed === null };
   }
 
-  /** This surface's chat for a Bot in chats.json: `[key, entry]` (M1's `<surface>` key, or `<surface>:<botId>`), or null. */
+  /** This surface's chat for a Bot in chats.json: `[key, entry]` (the plain `<surface>` key, or `<surface>:<botId>`), or null. */
   function chatEntryOf(chats, botId) {
     const own = chats[chatKeyOf(surface, botId)];
     if (own && own.botId === botId) return [chatKeyOf(surface, botId), own];
@@ -373,7 +373,7 @@ export function createChannelsHost({
     const model = home?.model ?? null;
     if (model === null || typeof model.instanceId !== "string") throw new Error(`no model for ${bot.botId}'s chat`);
     const threadId = await connect((t3) => t3.launchThread({ projectId: bot.projectId, title: surfaceName, model: { instanceId: model.instanceId, model: model.model } }));
-    // M1's key while it is this Bot's or free (a rebind replaces it); a router's other Bot gets its own.
+    // The plain key while it is this Bot's or free (a rebind replaces it); a router's other Bot gets its own.
     const first = readChats()[surface];
     const key = found?.[0] ?? (!first || first.botId === bot.botId || !reachable.some((other) => other.botId === first.botId) ? surface : chatKeyOf(surface, bot.botId));
     writeChannelsJson(paths, [CHATS_FILE], { ...readChats(), [key]: { surface, botId: bot.botId, identity: bot.identity, threadId, projectId: bot.projectId, createdAt: nowIso(now()) } });

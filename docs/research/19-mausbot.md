@@ -46,6 +46,8 @@ mausbot.com.
   6. It is a signed `.dmg`, an `.exe` or a `.deb`, or `npx openmausbot` (a 4-question wizard).
   Bots use the CLI login you already have.
   - **OpenBots:** 7 steps and Linux only, including a terminal `/login` in a separate config folder.
+
+    > **2026-11-09:** OpenBots also installs on a Mac with Apple silicon, and Claude Bots use the owner's own Claude Code login with no second sign-in. This holds for §2.7's Platforms and Model sign-in rows too; see `docs/guide/install.md` and `docs/dev/provider-instances.md`.
 - **It reaches phones without Tailscale.** There are native iOS and Android companions (handed out
   on Discord) and a PWA. Remote access comes three ways:
   - same Wi-Fi;

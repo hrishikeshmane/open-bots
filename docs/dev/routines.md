@@ -38,8 +38,12 @@ applies to a new Bot made on the slug. bot-web shows the
 
 ## Routines you can ask for
 
-**Routines you can ask for** (docs/hld/routine-proposals.md): a Bot can't schedule anything, so
-it proposes: a fenced `openbots-routine` JSON block in its reply (the working rule in
+**Routines you can ask for** (docs/hld/routine-proposals.md): a Claude Bot whose T3 guard is
+ready saves a routine itself with T3's `schedule_task` (`control/t3Guard/routines.mjs`: only in a
+chat with the owner, never from a helper, only in its own project, at most `MAX_BOT_ROUTINES` of
+its own, no webhook triggers, nothing more often than every 15 minutes); it lists only its own
+project's routines and deletes only routines it made. In a run of one of them the guard answers
+every guarded call at Ask (origin `bot-routine`). Otherwise, and on Codex, it proposes: a fenced `openbots-routine` JSON block in its reply (the working rule in
 `OPEN_BOTS_RULES` shows the format) that the feed takes out as a `proposal` row (bot-kit
 `splitProposals`) and the chat shows as a card (bot-ui `ProposalCard`, bot-web
 `features/chat/ProposalRow.tsx`). The card checks the block strictly on the owner's clock
@@ -81,7 +85,7 @@ marks it missed when its time passed, and corrects a drifted interval. `saveRout
 row paused, saves the record, then resumes it (a failed create deletes the row), and a card is
 claimed with the launcher first (`claimProposal`). The pane and the
 dialog show times on the routine's own clock (older routines read from the server's zone exactly,
-`whenOfSchedule`), never the server's "UTC"; Settings › Routines sets the install's zone.
+`whenOfSchedule`), never the server's "UTC"; Settings › General › Time zone (`#routines`) sets the install's zone.
 
 ## The week and Catch up on start
 
