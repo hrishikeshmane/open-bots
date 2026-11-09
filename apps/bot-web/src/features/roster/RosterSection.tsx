@@ -1,10 +1,10 @@
 /**
  * The roster in the sidebar's main slot (docs/hld/mockup.html):
  *   desktop/tablet  sections (Daily / Projects / …, then "Bots"; headings once the user made one,
- *                   shown while the pointer is in the sidebar), rows with a big face (its badge
- *                   carries the state), the name, its time on the right and one line (Grok; shell
- *                   design §1: no word, tag or dot at rest); right-click or the hover "…" for row
- *                   actions, Pin and More taking the time's place. Each
+ *                   shown while the pointer is in the sidebar), rows with a big face (its one
+ *                   badge carries the state: rowView `avatarBadge`), the name and the last line,
+ *                   the time only in the tooltip (Grok, grok-visual-gap §1.2); right-click or the
+ *                   hover "…" for row actions, Pin and More at the name line's end. Each
  *                   row is one tab stop: ←/→ reach its Pin and More buttons, Shift+F10 or the
  *                   context-menu key opens the actions. On a touch screen (pointer: coarse) the
  *                   "…" always shows and a long-press opens the action sheet
@@ -49,13 +49,14 @@ import { HandoffsPausedNote } from "./HandoffsPausedNote";
 import { botPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { BADGE, dotMotion, RosterAvatar } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
-import { TemplateTiles } from "../bots/TemplateTiles";
+import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { RailRoster } from "./RailRow";
-import { PrimaryStar, RowBody, ROW_GRID, SurfaceMark } from "./RowBody";
+import { RowBody, ROW_GRID, SurfaceMark } from "./RowBody";
+import { rowLabel, rowTooltip } from "./rowView";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
-import { useSidebarQuery } from "../search/sidebarSearch";
+import { useSidebarQuery } from "../search/sidebarSearchState";
 
 export function RosterSection() {
   const { mode, sidebarForm, selection } = useShell();
@@ -157,17 +158,13 @@ function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly re
   const current = selection.kind === "bot" ? selection.slug : null;
   // Headings only once the user made a section (simplify-v04 change 4).
   const headings = showsSectionHeadings(view);
-  // A hairline means "another group" only once there are two named groups to tell apart (one
-  // section beside the rest reads as noise: design review 14).
-  const lines = view.sections.filter((section) => section.name !== null).length >= 2;
   return (
     <div data-roster-ready={ready || undefined} data-testid="roster" onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
       <HandoffsPausedNote />
       {view.sections.map((section, index) => (
-        // Mockup `.section { margin-top: 18px }` between sections.
-        // Groups split by a hairline at rest (the section's name is its tooltip).
-        <div className="mt-1 first:mt-0" data-section={section.title} data-testid="roster-section" key={section.id}>
-          {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} line={lines && index > 0} section={section} /> : null}
+        // Groups split by a 10px gap, no hairline (Grok; the section's name is its tooltip).
+        <div className="mt-2.5 first:mt-0" data-section={section.title} data-testid="roster-section" key={section.id}>
+          {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} section={section} /> : null}
           <SectionRows current={current} environmentId={roster.environmentId} now={now} onLongPress={setSheetFor} rows={rowsOf(section)} sections={view.sectionNames} />
         </div>
       ))}
@@ -203,10 +200,10 @@ function SectionRows(props: {
   );
 }
 
-function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean; readonly line: boolean }) {
+function SectionHeading(props: { readonly section: RosterSectionView; readonly first: boolean; readonly last: boolean }) {
   const { section } = props;
   const heading = (
-    <SidebarSectionHeading first={!props.line} quiet title={section.title}>
+    <SidebarSectionHeading first quiet title={section.title}>
       <span dir="auto">{section.title}</span>
     </SidebarSectionHeading>
   );
@@ -246,7 +243,6 @@ function DesktopRow(props: {
   const press = useLongPress(props.onLongPress, { touchOnly: true });
   const [menuOpen, setMenuOpen] = useState(false);
   const linkRef = useRef<HTMLAnchorElement>(null);
-  const status = STATUS_TEXT[row.status];
   // The row's tooltip says what the Bot can reach ("Can access: Gmail (read) · Slack (read)").
   const access = useBotAccess(row.slug);
   // One tab stop per row (QA-032): the buttons are reached with the arrows from the link.
@@ -278,7 +274,7 @@ function DesktopRow(props: {
         <Link
           aria-current={active ? "page" : undefined}
           aria-keyshortcuts="Shift+F10"
-          aria-label={`${[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null].filter(Boolean).join(", ")}: ${row.statusLine}`}
+          aria-label={rowLabel(row)}
           className={cn(
             // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
             // else at rest. The state is the badge on the face (named by the line and the label).
@@ -291,15 +287,15 @@ function DesktopRow(props: {
           data-unread={row.unread || undefined}
           draggable={false}
           ref={linkRef}
-          title={[row.name, row.statusWord, row.waitingOnYou ? WAITING_ON_YOU : null, row.label, time, access?.line].filter(Boolean).join(" · ")}
+          title={rowTooltip(row, time, access?.line ?? null)}
           to={botPath(row.slug)}
         >
-          <RowBody row={row} time={time} />
+          <RowBody row={row} />
         </Link>
         <span
           className={cn(
-            // Pin and More take the time's place on the name line, at once (T3 #22303 #25251), over a
-            // fade of the row's colour where they are wider than the time; nothing moves.
+            // Pin and More show at the name line's end, at once (T3 #22303 #25251), over a fade of
+            // the row's colour; nothing moves.
             "pointer-events-none absolute end-2 top-1.5 hidden h-6 items-center gap-0.5 rounded-e-md ps-4 group-hover/row:flex group-focus-within/row:flex group-has-[[data-popup-open]]/row:flex",
             "bg-linear-to-l from-70% to-transparent",
             active ? "from-row-active" : "from-row-hover",
@@ -430,13 +426,13 @@ function PhoneEmpty() {
           </Button>
         </div>
       ) : (
-        // Bots can run: the templates straight away, one tap each (simplify-v04 §4).
+        // Bots can run: one path to a first Bot, OpenBot (v0.7 §0); the templates are under New Bot.
         <div className="grid gap-3 px-1 pt-2">
           <div className="px-1">
             <p className="text-[17px] font-semibold text-strong">No Bots yet</p>
-            <p className="text-[15px] text-muted-foreground">Pick one to start. One tap creates it and opens its chat.</p>
+            <p className="text-[15px] text-muted-foreground">Start with OpenBot, your assistant.</p>
           </div>
-          <TemplateTiles compact />
+          <FirstBotOffer className="px-1" />
         </div>
       )}
     </div>
@@ -518,10 +514,9 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
   const time = rowTime(row.activityAt, props.now);
   const previewRef = usePreviewRequest(props.environmentId, row);
   const press = useLongPress(props.onActions);
-  const status = STATUS_TEXT[row.status];
   return (
     <Link
-      aria-label={[row.name, row.primary ? "primary" : null, row.label, status.toLowerCase(), row.waitingOnYou ? WAITING_ON_YOU : null, row.statusLine, time].filter(Boolean).join(", ")}
+      aria-label={time ? `${rowLabel(row)}, ${time}` : rowLabel(row)}
       className="grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
       data-slug={row.slug}
       data-status={row.status}
@@ -541,7 +536,6 @@ export function PhoneRow(props: { readonly row: RosterRow; readonly now: number;
           <span className={cn("min-w-0 truncate", row.unread ? "font-semibold text-strong" : "font-medium text-strong/78")} data-testid="roster-name" dir="auto">
             {row.name}
           </span>
-          <PrimaryStar primary={row.primary} />
           <SurfaceMark slug={row.slug} />
           <time className={cn("ms-auto shrink-0 ps-2 text-[13px] whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
             {time}

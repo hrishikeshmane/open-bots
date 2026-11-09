@@ -3,8 +3,9 @@
  * quote, copy, copy link, read aloud on a reply, and for your own messages send again and edit), your reaction under it, the quote
  * card in a bubble and above the composer. Props only; bot-web keeps the reactions and the quote.
  *
- * Motion: the toolbar shows with no animation (it appears dozens of times a session); a reaction
- * pops in (enter-pop, the rare "it worked"); nothing animates on the keyboard.
+ * Motion: the toolbar fades in on a mouse's hover only (--duration-color, the hover tier: it
+ * appears dozens of times a session) and shows at once on focus or a touch; a reaction pops in
+ * (enter-pop, the rare "it worked"); nothing animates on the keyboard.
  */
 import { CheckIcon, CopyIcon, LinkIcon, PencilIcon, QuoteIcon, RotateCcwIcon, SmilePlusIcon, SquareIcon, Volume2Icon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -126,9 +127,10 @@ export function MessageToolbar(props: {
     <div
       aria-label="Message actions"
       className={cn(
-        // Shown, never animated (it appears on every hover); kept in place by the layout.
+        // Kept in place by the layout. The fade is the hover's alone (a fine pointer): focus shows it at once, and leaving hides it at once.
         "pointer-events-none flex items-center gap-0.5 rounded-lg border border-border-soft bg-popover p-0.5 opacity-0 shadow-float",
         "group-hover/message:pointer-events-auto group-hover/message:opacity-100 group-focus-within/message:pointer-events-auto group-focus-within/message:opacity-100",
+        "pointer-fine:group-hover/message:transition-opacity pointer-fine:group-hover/message:duration-(--duration-color) pointer-fine:group-hover/message:ease-out",
         (picking || props.readingAloud) && "pointer-events-auto opacity-100",
         props.className,
       )}
@@ -209,22 +211,31 @@ export function MessageToolbar(props: {
   );
 }
 
-/** Your reaction under a message: `animate` pops it in (only when you just reacted); a tap takes it back. */
+/**
+ * Your reaction, hanging off the message's bottom corner (Grok's pill; the message is its
+ * positioned parent): 16px under it (clear of its last line), inside the next row's top margin,
+ * so it moves nothing when it lands. `animate` pops it in (only when you just reacted); a tap
+ * takes it back, on a 44px target.
+ */
 export function ReactionPill(props: { readonly emoji: string; readonly onRemove: () => void; readonly align: "start" | "end"; readonly animate?: boolean | undefined }) {
   return (
-    <div className={cn("flex", props.align === "end" ? "justify-end" : "justify-start")}>
-      <button
-        aria-label={`Your reaction ${props.emoji}. Remove it`}
-        className={cn(props.animate && "enter-pop", "inline-flex h-7 items-center rounded-full border border-border-soft bg-surface px-2 text-[14px] leading-none shadow-card hover:bg-row-hover max-md:h-9 max-md:px-3 max-md:text-[16px]")}
-        data-pop={props.animate || undefined}
-        data-testid="reaction-pill"
-        onClick={props.onRemove}
-        title="Remove your reaction"
-        type="button"
-      >
-        {props.emoji}
-      </button>
-    </div>
+    <button
+      aria-label={`Your reaction ${props.emoji}. Remove it`}
+      className={cn(
+        props.animate && "enter-pop",
+        "absolute -bottom-4 z-[1] inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-[13px] leading-none ring-2 ring-canvas select-none hover:bg-row-hover",
+        "before:absolute before:-inset-x-2 before:-inset-y-2.5 before:content-['']",
+        props.align === "end" ? "end-2.5" : "start-2.5",
+      )}
+      data-find-skip=""
+      data-pop={props.animate || undefined}
+      data-testid="reaction-pill"
+      onClick={props.onRemove}
+      title="Remove your reaction"
+      type="button"
+    >
+      {props.emoji}
+    </button>
   );
 }
 

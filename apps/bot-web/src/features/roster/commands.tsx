@@ -1,27 +1,28 @@
 /**
  * The roster's commands and palette entries.
  *
- *   ⌥↑ / ⌥↓    previous / next Bot in roster order        ⌘1…⌘9   pinned Bots
- *   ?          the shortcut sheet (outside text fields)    G then H home
- *   palette    jump to any Bot (avatar and status, what needs you first), Stop all running
- *              Bots (confirms when more than one runs), Mark all read, Settings sections, and
- *              this Bot's row actions (pin, read state, section)
+ *   ⌥↑ / ⌥↓, ⌃Tab / ⌃⇧Tab   previous / next Bot in roster order     ⌘1…⌘9   the sidebar's Bot 1…9
+ *   ⌘/ or ?                  the shortcut sheet (? outside text fields)  G then H home
+ *   palette    jump to any Bot (avatar, its last message and status, what needs you first), Stop
+ *              all running Bots (confirms when more than one runs), Mark all read, and this
+ *              Bot's row actions (pin, read state, section). Settings' entries are its own.
  *
  * Other features add palette entries with `paletteSources` (F3: routines), see registry/types.ts.
  */
-import { stepRoster, triageOrder, type RosterRow } from "@open-bots/bot-kit/roster";
+import { stepRoster, type RosterRow } from "@open-bots/bot-kit/roster";
+import { KeyboardIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Command, CommandContext, PaletteSource } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { markAllRead, markRead, markUnread, moveToSection, setPinned, setPrimaryBot, showStopNotice, stopBots } from "./actions";
 import { botPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./model";
-import { RosterAvatar, StatusDot } from "./parts";
+import { RosterAvatar } from "./parts";
 import { isPhoneCredential } from "../../connection/control";
 import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
 import { currentRooms, stopAllRooms } from "../../lib/rooms";
 import { promptNewSection, promptTag, shortcutSheet, stopAllPrompt } from "./ui";
-import { currentRoster, useRosterSnapshot } from "./useRoster";
+import { currentRoster, useRoster, useRosterSnapshot } from "./useRoster";
 
 const currentSlug = ({ selection }: CommandContext) => (selection.kind === "bot" ? selection.slug : null);
 
@@ -30,56 +31,36 @@ function step(context: CommandContext, delta: 1 | -1) {
   if (target !== null && target !== currentSlug(context)) context.navigate(botPath(target));
 }
 
-const pinnedCommands: ReadonlyArray<Command> = Array.from({ length: 9 }, (_, index) => ({
-  id: `roster.pinned-${index + 1}`,
-  title: `Open pinned Bot ${index + 1}`,
+/** ⌘1…⌘9: the sidebar's Bots in its order (Grok), pins first. */
+const botNumberCommands: ReadonlyArray<Command> = Array.from({ length: 9 }, (_, index) => ({
+  id: `roster.bot-${index + 1}`,
+  title: `Go to Bot ${index + 1}`,
   group: "Bots",
   shortcut: `mod+${index + 1}`,
   palette: false,
   // In the composer the key belongs to the field (and leaving would lose the draft).
   whileTyping: false,
-  // No pinned Bot there: let the key do whatever it does otherwise.
-  when: () => currentRoster().view.pinned[index] !== undefined,
+  // No Bot there: let the key do whatever it does otherwise.
+  when: () => currentRoster().navOrder[index] !== undefined,
   run: ({ navigate }) => {
-    const row = currentRoster().view.pinned[index];
+    const row = currentRoster().navOrder[index];
     if (row) navigate(botPath(row.slug));
   },
 }));
 
-/** Settings sections the palette jumps to (ids of the Settings page's anchors). */
-const SETTINGS: ReadonlyArray<readonly [id: string, title: string, keywords: ReadonlyArray<string>]> = [
-  ["new-bots", "Default model for new Bots", ["provider", "model", "runtime", "supervised"]],
-  ["routines", "Routine time zone", ["routines", "time zone", "timezone", "reminders", "clock"]],
-  ["appearance", "Appearance", ["theme", "dark", "light", "system"]],
-  ["providers", "Providers", ["claude", "codex", "sign in", "login", "bedrock", "plan", "usage"]],
-  ["notifications", "Notifications", ["alerts", "sound", "push"]],
-  ["bots-runtime", "Bots runtime", ["sandbox", "mcp", "settings.json", "launcher"]],
-  ["shortcuts", "Keyboard shortcuts", ["keys", "hotkeys"]],
-  ["servers", "Servers", ["connections", "pair", "host"]],
-  ["advanced", "Advanced", ["other chats", "threads", "projects"]],
-];
-
-/** Opens /settings and scrolls to a section once it has rendered. */
-function openSettings(navigate: (to: string) => void, id: string) {
-  // The #hash picks the section the anchor is in (settingsSectionOf).
-  navigate(`/settings#${id}`);
-  const started = performance.now();
-  const reveal = () => {
-    const element = document.getElementById(id);
-    if (element) element.scrollIntoView({ block: "start" });
-    else if (performance.now() - started < 2_000) requestAnimationFrame(reveal);
-  };
-  requestAnimationFrame(reveal);
-}
-
 export const rosterCommands: ReadonlyArray<Command> = [
   { id: "roster.previous", title: "Previous Bot", group: "Bots", shortcut: "alt+arrowup", palette: false, whileTyping: false, run: (context) => step(context, -1) },
   { id: "roster.next", title: "Next Bot", group: "Bots", shortcut: "alt+arrowdown", palette: false, whileTyping: false, run: (context) => step(context, 1) },
-  ...pinnedCommands,
+  // Grok's other pair (a browser tab keeps it for its own tabs; an app window gets it).
+  { id: "roster.previous-tab", title: "Previous Bot", group: "Bots", shortcut: "ctrl+shift+tab", palette: false, run: (context) => step(context, -1) },
+  { id: "roster.next-tab", title: "Next Bot", group: "Bots", shortcut: "ctrl+tab", palette: false, run: (context) => step(context, 1) },
+  ...botNumberCommands,
   {
     id: "roster.stop-all",
     title: "Stop all running Bots",
     group: "Actions",
+    // In the short list only while something runs (its `when`).
+    rest: 60,
     keywords: ["interrupt", "cancel", "halt", "kill", "working"],
     when: () => stoppableRows(currentRoster().view.order).length > 0 || currentRooms().rooms.some((room) => room.working !== null) || handoffRunsWorking(),
     run: () => {
@@ -102,48 +83,52 @@ export const rosterCommands: ReadonlyArray<Command> = [
     when: () => unreadRows(currentRoster().view.order).length > 0,
     run: () => void markAllRead(),
   },
-  { id: "roster.shortcuts", title: "Keyboard shortcuts", group: "Help", shortcut: "?", inModal: true, keywords: ["keys", "hotkeys", "cheat sheet", "help"], run: () => shortcutSheet.set(true) },
+  {
+    id: "roster.shortcuts",
+    title: "Keyboard shortcuts",
+    group: "Actions",
+    rest: 40,
+    icon: <KeyboardIcon />,
+    shortcut: "mod+/",
+    inModal: true,
+    keywords: ["keys", "hotkeys", "cheat sheet", "help"],
+    run: () => shortcutSheet.set(true),
+  },
+  { id: "roster.shortcuts-key", title: "Keyboard shortcuts", group: "Actions", shortcut: "?", palette: false, inModal: true, run: () => shortcutSheet.set(true) },
   // A second key for Go home (⌥H is the home feature's): listed in the sheet, not twice in the palette.
   { id: "roster.go-home", title: "Go home", group: "Navigation", shortcut: "g h", palette: false, run: ({ navigate }) => navigate("/") },
-  ...SETTINGS.map(([id, title, keywords]): Command => ({
-    id: `roster.settings.${id}`,
-    title: `Settings: ${title}`,
-    group: "Settings",
-    keywords: ["settings", "preferences", ...keywords],
-    run: ({ navigate }) => openSettings(navigate, id),
-  })),
 ];
 
+/** The face with the sidebar's badge: "needs you" is the badge, not a chip (Grok). */
 function BotIcon(props: { readonly row: RosterRow }) {
-  return <RosterAvatar badge="none" row={props.row} size={18} />;
+  return <RosterAvatar badge="list" row={props.row} size={28} />;
 }
 
-/** A word only where it says more than the dot (needs you, failed, working); unread is just the dot. */
-function BotStatus(props: { readonly row: RosterRow }) {
-  const { status } = props.row;
-  if (status === "idle") return null;
-  return (
-    <span className="inline-flex items-center gap-1.5" title={STATUS_TEXT[status]}>
-      <StatusDot status={status} />
-      {status === "unread" ? null : STATUS_TEXT[status]}
-    </span>
-  );
-}
-
-/** "Chief of Staff" → open it; what needs you first, then roster order (Grok: unread first). */
+/**
+ * Every Bot in the sidebar's order (Grok's palette), its face, name and last message, with ⌘1…⌘9 on
+ * the first nine: the same keys as "Go to Bot n", so the numbers never lie.
+ */
 function useBotJumpCommands(): ReadonlyArray<Command> {
-  const { view } = useRosterSnapshot();
+  // With the sidebar's cached message previews (the palette's list mounts only while it shows).
+  const roster = useRoster({ previews: true });
+  const order = useRosterSnapshot().navOrder;
+  const rows = useMemo(() => {
+    const fresh = new Map(roster.view.order.map((row) => [row.slug, row]));
+    return order.map((row) => fresh.get(row.slug) ?? row);
+  }, [roster.view.order, order]);
   return useMemo(
     () =>
-      triageOrder(view.order).map((row) => ({
+      rows.map((row, index) => ({
         id: row.slug,
         title: row.name,
+        // Its last message, as the sidebar row says it.
+        ...(row.statusLine ? { description: row.statusLine } : {}),
+        ...(index < 9 ? { shortcut: `mod+${index + 1}` } : {}),
         keywords: ["bot", "open", "jump", row.slug, row.label ?? "", row.section ?? "", STATUS_TEXT[row.status]],
         icon: <BotIcon row={row} />,
-        detail: <BotStatus row={row} />,
         run: ({ navigate }: CommandContext) => navigate(botPath(row.slug)),
       })),
-    [view.order],
+    [rows],
   );
 }
 
@@ -175,7 +160,6 @@ function useCurrentBotCommands(): ReadonlyArray<Command> {
 }
 
 export const rosterPaletteSources: ReadonlyArray<PaletteSource> = [
-  // Five before typing (what needs you first), every Bot once typing.
-  { id: "roster.jump", group: "Jump to", placement: "top", emptyLimit: 5, useCommands: useBotJumpCommands },
+  { id: "roster.jump", group: "Bots", placement: "top", useCommands: useBotJumpCommands },
   { id: "roster.this-bot", group: "This Bot", useCommands: useCurrentBotCommands },
 ];

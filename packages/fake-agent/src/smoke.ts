@@ -30,9 +30,9 @@ import { replayMismatch } from "@open-bots/t3-adapter/fixtures";
 import { withT3Script, type ScriptClient } from "@open-bots/t3-adapter/script";
 import { RUNTIME_MODES } from "@open-bots/t3-adapter/types";
 import * as Clock from "effect/Clock";
-import * as Data from "effect/Data";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { checkExpect } from "./dev/expect.ts";
@@ -311,7 +311,12 @@ const releaseThreadOn = Effect.fn("releaseThreadOn")(function* (t3: ScriptClient
 /** `releaseThreadOn` with this run's socket, or a fresh one if that socket is gone. */
 const releaseThread = (t3: ScriptClient, threadId: string, options: { readonly stopActive: boolean }): Effect.Effect<Released> =>
   releaseThreadOn(t3, threadId, options).pipe(
-    Effect.catchCause(() => Effect.tryPromise(() => script((fresh) => releaseThreadOn(fresh, threadId, options)))),
+    Effect.catchCause(() =>
+      Effect.tryPromise({
+        try: () => script((fresh) => releaseThreadOn(fresh, threadId, options)),
+        catch: (cause) => new CaseError({ message: `a fresh connection could not release it either: ${String(cause)}` }),
+      }),
+    ),
     Effect.catchCause((cause) =>
       Effect.sync(() => {
         log(`could not release thread ${threadId}: ${String(cause).split("\n")[0]}`);
@@ -361,7 +366,7 @@ interface CaseResult {
   readonly elapsedMs: number;
 }
 
-class CaseError extends Data.TaggedError("CaseError")<{ readonly message: string }> {}
+class CaseError extends Schema.TaggedError<CaseError>()("CaseError", { message: Schema.String }) {}
 
 const inline = (steps: ReadonlyArray<Record<string, unknown>>) => `/script ${JSON.stringify({ steps })}`;
 

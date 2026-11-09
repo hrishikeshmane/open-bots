@@ -1,7 +1,9 @@
 // "Declined while you were away" (research 28 §5 item 3; bot-kit routines/away.ts): a card in a
-// run nobody can answer where it started waits its time, then the launcher declines it and sends
-// that run ONE fixed note (`AWAY_REDIRECT_TEXT`: don't retry, don't work around it, use a safer way
-// or skip the step, carry on). Two kinds of run qualify:
+// run nobody can answer where it started waits its time, then the launcher declines it with ONE
+// fixed note (`AWAY_REDIRECT_TEXT`: don't retry, don't work around it, use a safer way or skip the
+// step, carry on). Where the provider takes words with a decline (T3's `feedback`, Claude's cards:
+// the chat view's `feedback`), the note IS the decline's reason, read in the same turn; elsewhere
+// (Codex, the ACP agents) it follows the decline as a message into that run. Two kinds of run qualify:
 //   routine   a routine's run (the handoff ledger's `runOrigin` says `routine`), after the routine
 //             wait: the limits config's `defaults.awayDeclineMinutes` (10 by default, 0 = off),
 //             and a run the note itself started (a follow-up: declined, no second note);
@@ -195,7 +197,7 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
   /** Declines tried per card (a refused one is tried again, a few times). */
   const tries = new Map();
 
-  /** The wait is over: decline, record it once it went through, then the note, once (never into an ended run). */
+  /** The wait is over: decline (with the note as its reason when the provider takes one), record it once it went through, then the note, once (never into an ended run). */
   async function fire(key, threadId, requestId) {
     if (stopping) return;
     const bot = botOf(threadId);
@@ -210,8 +212,11 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
     const { AWAY_REDIRECT_TEXT, awayCardWhat, awayMessageId } = await loadAwayKit();
     const what = awayCardWhat(card.chat, requestId, card.approval.nativeId ?? null);
     const base = { threadId, requestId, runId: card.runId, kind: card.approval.requestKind, class: card.cls.kind, ...(card.cls.surface ? { surface: card.cls.surface } : {}) };
+    // A follow-up run (the note started it) is declined bare: no second note.
+    const withFeedback = card.approval.feedback === true && !card.cls.followUp;
     try {
-      await open.respond(threadId, requestId, AWAY_DECISION);
+      if (withFeedback) await open.declineWithFeedback(threadId, requestId, AWAY_REDIRECT_TEXT);
+      else await open.respond(threadId, requestId, AWAY_DECISION);
     } catch (error) {
       // Not declined: nothing recorded, tried again later (a card the owner answers meanwhile is gone by then).
       const tried = (tries.get(key) ?? 0) + 1;
@@ -234,6 +239,15 @@ export function createAwayDecliner({ paths, claims, attribution, lookups, botOf,
     // A run the note started gets no second note: the card is declined and the run ends (no loop).
     if (card.cls.followUp) return;
     const messageId = awayMessageId(requestId);
+    if (withFeedback) {
+      notes += 1;
+      try {
+        appendRuleAudit(paths, bot.botId, { event: "away-note", threadId, requestId, runId: card.runId, messageId, delivered: true, via: "feedback" });
+      } catch (error) {
+        log(`away: couldn't record the note with ${requestId}'s decline: ${error?.message ?? error}`);
+      }
+      return;
+    }
     // Its run already ended (a card T3 left open): a note would start a new run. Recorded, never sent.
     const ran = card.chat.runs?.find((candidate) => candidate.id === card.runId) ?? null;
     if (ran !== null && ran.completedAt) {

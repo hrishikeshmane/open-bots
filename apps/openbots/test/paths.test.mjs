@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { assertIsolated, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, wrappedNativeBinary } from "../src/paths.mjs";
+import { assertIsolated, botTmpRoot, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, sweepShortBotTmps, wrappedNativeBinary } from "../src/paths.mjs";
 
 /** A fake machine: /real/home is the user's home and /link-home is a symlink to it. */
 function fakeHome() {
@@ -112,7 +112,7 @@ describe("assertIsolated", () => {
 
 describe("the server's data dir (fix/cli-polish)", () => {
   it("is <root>/t3 (prod) or <root>/t3home (dev), else OPEN_BOTS_SERVER_HOME or its older name OPEN_BOTS_T3_HOME; the two disagreeing throw", () => {
-    const at = (dev, env) => resolveLayout({ dev, env: { OPEN_BOTS_HOME: "/s/prod", OPEN_BOTS_DEV_DIR: "/s/dev", ...env }, home: "/u", platform: "linux" }).t3Home;
+    const at = (dev, env) => resolveLayout({ dev, env: { OPEN_BOTS_HOME: "/s/prod", OPEN_BOTS_DEV_DIR: "/s/dev", ...env }, home: "/u" }).t3Home;
     assert.equal(at(false, {}), "/s/prod/t3");
     assert.equal(at(true, {}), "/s/dev/t3home");
     assert.equal(at(false, { OPEN_BOTS_SERVER_HOME: "/data/server" }), "/data/server");
@@ -124,25 +124,54 @@ describe("the server's data dir (fix/cli-polish)", () => {
 });
 
 describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => {
-  it("is <root>/home in dev and prod, except on macOS, unless OPEN_BOTS_DEDICATED_HOME says otherwise", () => {
-    const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: "/s/dev" }, home: "/u", platform: "linux" });
+  it("is <root>/home in dev and prod, macOS too, unless OPEN_BOTS_DEDICATED_HOME=0", () => {
+    const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: "/s/dev" }, home: "/u" });
     assert.equal(dev.dedicatedHome, true);
     assert.equal(dev.serverHome, "/s/dev/home");
     assert.equal(dev.userHome, "/u");
-    const prod = resolveLayout({ dev: false, env: {}, home: "/u", platform: "linux" });
-    assert.equal(prod.serverHome, "/u/.openbots/home");
-    const mac = resolveLayout({ dev: false, env: {}, home: "/Users/u", platform: "darwin" });
-    assert.equal(mac.dedicatedHome, false);
-    assert.equal(mac.serverHome, "/Users/u");
-    assert.equal(dedicatedHomeEnabled({ OPEN_BOTS_DEDICATED_HOME: "1" }, "darwin"), true);
-    assert.equal(dedicatedHomeEnabled({ OPEN_BOTS_DEDICATED_HOME: "0" }, "linux"), false);
-    assert.equal(dedicatedHomeEnabled({}, "linux"), true);
+    const prod = resolveLayout({ dev: false, env: {}, home: "/Users/u" });
+    assert.equal(prod.serverHome, "/Users/u/.openbots/home");
+    const off = resolveLayout({ dev: false, env: { OPEN_BOTS_DEDICATED_HOME: "0" }, home: "/Users/u" });
+    assert.deepEqual([off.dedicatedHome, off.serverHome], [false, "/Users/u"]);
+    assert.equal(dedicatedHomeEnabled({ OPEN_BOTS_DEDICATED_HOME: "1" }), true);
+    assert.equal(dedicatedHomeEnabled({}), true);
+  });
+
+  it("on macOS keeps the Bots temp root in the state root while Claude's 44 bytes allow, else a short one per root in /private/tmp", () => {
+    assert.equal(botTmpRoot("/Users/ihrishi/.openbots", { platform: "darwin", uid: 501 }), "/Users/ihrishi/.openbots/bot-tmp");
+    const long = botTmpRoot("/Users/hrishikeshmane/.openbots", { platform: "darwin", uid: 501, parent: "/private/tmp" });
+    assert.match(long, /^\/private\/tmp\/o501-[0-9a-f]{6}$/);
+    assert.ok(Buffer.byteLength(`${long}/claude-501`) <= 44);
+    assert.notEqual(long, botTmpRoot("/Users/hrishikeshmane/other", { platform: "darwin", uid: 501, parent: "/private/tmp" }), "one per state root");
+    assert.equal(botTmpRoot("/Users/hrishikeshmane/.openbots", { platform: "linux", uid: 501 }), "/Users/hrishikeshmane/.openbots/bot-tmp");
+  });
+
+  it("sweeps only this user's marked short temp roots whose state root is gone", () => {
+    const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sweep-")));
+    try {
+      const uid = process.getuid();
+      const make = (hex, root) => {
+        const dir = path.join(parent, `o${uid}-${hex}`);
+        fs.mkdirSync(path.join(dir, `claude-${uid}`), { recursive: true });
+        if (root !== null) fs.writeFileSync(path.join(dir, ".openbots-root"), `${root}\n`);
+        return dir;
+      };
+      const gone = make("aaaaaa", path.join(parent, "removed-root"));
+      const live = make("bbbbbb", parent);
+      const unmarked = make("cccccc", null);
+      fs.symlinkSync(gone, path.join(parent, `o${uid}-dddddd`));
+      fs.mkdirSync(path.join(parent, "oother-eeeeee"));
+      assert.deepEqual(sweepShortBotTmps({ parent, uid }), [gone]);
+      assert.deepEqual(fs.readdirSync(parent).sort(), [path.basename(live), path.basename(unmarked), `o${uid}-dddddd`, "oother-eeeeee"].sort());
+    } finally {
+      fs.rmSync(parent, { recursive: true, force: true });
+    }
   });
 
   it("is created owner-only with the other dirs, and never inside a live T3 install", () => {
     const home = fakeHome();
     try {
-      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(home.realHome, "opne-bots-dev") }, home: home.realHome, platform: "linux" });
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(home.realHome, "opne-bots-dev") }, home: home.realHome });
       ensureDirs(layout);
       assert.equal(fs.statSync(layout.serverHome).mode & 0o777, 0o700);
       assert.deepEqual(fs.readdirSync(layout.serverHome), []);
@@ -152,6 +181,51 @@ describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => 
       assert.doesNotThrow(() => assertIsolated(layout, [4773], options(home)));
     } finally {
       home.cleanup();
+    }
+  });
+
+  it("on macOS links only Library/Keychains to the user's, remakes a link pointed elsewhere, and leaves a real folder there", () => {
+    const home = fakeHome();
+    try {
+      const keychains = path.join(home.realHome, "Library", "Keychains");
+      fs.mkdirSync(keychains, { recursive: true });
+      const layout = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(home.realHome, "opne-bots-dev") }, home: home.realHome });
+      const link = path.join(layout.serverHome, "Library", "Keychains");
+      ensureServerHome(layout, { platform: "linux" });
+      assert.deepEqual(fs.readdirSync(layout.serverHome), [], "Linux: nothing linked");
+      ensureServerHome(layout, { platform: "darwin" });
+      assert.equal(fs.readlinkSync(link), keychains);
+      assert.deepEqual(fs.readdirSync(layout.serverHome), ["Library"]);
+      assert.deepEqual(fs.readdirSync(path.dirname(link)), ["Keychains"]);
+      fs.unlinkSync(link);
+      fs.symlinkSync(home.realHome, link);
+      ensureServerHome(layout, { platform: "darwin" });
+      assert.equal(fs.readlinkSync(link), keychains, "a link to somewhere else is remade");
+      fs.unlinkSync(link);
+      fs.mkdirSync(link);
+      ensureServerHome(layout, { platform: "darwin" });
+      assert.equal(fs.lstatSync(link).isDirectory(), true, "a real folder is left");
+      const bare = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(home.realHome, "bare") }, home: path.join(home.realHome, "nobody") });
+      ensureServerHome(bare, { platform: "darwin" });
+      assert.deepEqual(fs.readdirSync(bare.serverHome), [], "no keychains folder to link to: nothing");
+    } finally {
+      home.cleanup();
+    }
+  });
+
+  it("on this Mac: the dedicated home finds the login keychain, as Claude's `security` calls do", { skip: process.platform !== "darwin" && "macOS only: the login keychain" }, () => {
+    const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-keychain-")));
+    try {
+      const layout = { dedicatedHome: true, userHome: os.homedir(), serverHome: path.join(scratch, "home") };
+      const keychain = (homeDir) => spawnSync("/usr/bin/security", ["default-keychain", "-d", "user"], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: homeDir } });
+      fs.mkdirSync(path.join(scratch, "bare"));
+      assert.notEqual(keychain(path.join(scratch, "bare")).status, 0, "control: a moved $HOME alone finds no keychain");
+      ensureServerHome(layout, { platform: "darwin" });
+      const found = keychain(layout.serverHome);
+      assert.equal(found.status, 0, found.stderr);
+      assert.match(found.stdout, /login\.keychain/);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
     }
   });
   // Another live T3 build, named by $OPEN_BOTS_LIVE_T3_DIRS (paths.mjs liveT3Entries).

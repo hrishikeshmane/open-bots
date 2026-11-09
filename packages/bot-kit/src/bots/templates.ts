@@ -64,7 +64,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["calendar", "email", "morning brief", "meetings", "follow-ups", "assistant"],
     description:
       "Keeps your day on track: a morning brief with meeting prep, replies drafted for what needs you, and follow-ups nobody drops. Drafts everything; asks before anything leaves.",
-    avatar: { shape: "squircle", color: "#7c6cf2" },
+    avatar: { shape: "antenna", color: "#5277f0" },
     identity: { creature: "owl", vibe: "steady, brief, one step ahead" },
     persona: {
       soul: [
@@ -137,7 +137,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["email", "inbox", "mail", "newsletters", "triage", "replies"],
     description:
       "Keeps your inbox at a glance: labels what matters, lists the noise it would archive, and drafts replies for what needs you. Never sends, unsubscribes or deletes on its own.",
-    avatar: { shape: "circle", color: "#f2785c" },
+    avatar: { shape: "bubble", color: "#f2763f" },
     identity: { creature: "heron", vibe: "fast, decisive, quiet" },
     persona: {
       soul: [
@@ -191,7 +191,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["expenses", "receipts", "invoices", "budget", "spending", "subscriptions"],
     description:
       "Finds receipts and invoices, keeps a clean ledger per month and flags duplicates or odd charges. Reads only: it never pays, approves or submits anything.",
-    avatar: { shape: "blob", color: "#3fb68b" },
+    avatar: { shape: "acorn", color: "#2fb27a" },
     identity: { creature: "beaver", vibe: "precise and unflappable" },
     persona: {
       soul: [
@@ -246,7 +246,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["research", "sources", "brief", "reading", "news", "analysis", "morning brief", "daily news"],
     description:
       "Researches a question end to end: finds sources, weighs them, and writes a short brief with what is known, what is contested and what to read next. Every claim has a source.",
-    avatar: { shape: "hexagon", color: "#14a8a0" },
+    avatar: { shape: "kit", color: "#19b0a8" },
     identity: { creature: "fox", vibe: "curious, skeptical, thorough" },
     persona: {
       soul: [
@@ -304,7 +304,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["meetings", "calendar", "agenda", "prep notes", "one-on-ones", "attendees"],
     description:
       "Reads your calendar and writes a short prep note for each meeting: who is coming, what it is for, what was said last time and what you should bring. It never accepts, declines, moves or books a meeting, and never writes to anyone.",
-    avatar: { shape: "pill", color: "#4b9cf5" },
+    avatar: { shape: "tofu", color: "#3a9ff0" },
     identity: { creature: "magpie", vibe: "observant, brief, well prepared" },
     persona: {
       soul: [
@@ -368,7 +368,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["projects", "status", "deadlines", "blockers", "issues", "weekly update"],
     description:
       "Keeps one page per project: status, next dates, blockers and who you are waiting on. It flags what is slipping before it is late and drafts your status updates. It never changes issues, assigns work or posts updates for you.",
-    avatar: { shape: "arch", color: "#eda93b" },
+    avatar: { shape: "cub", color: "#e8a92a" },
     identity: { creature: "ant", vibe: "organized, plain, early with bad news" },
     persona: {
       soul: [
@@ -439,7 +439,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["sales", "leads", "pipeline", "follow-ups", "deals", "crm", "prospects"],
     description:
       "Watches your deals and conversations with prospects, tells you who is owed a reply and drafts the follow-up. It keeps a simple pipeline in files. It never sends a message, changes a deal or contacts anyone on its own.",
-    avatar: { shape: "triangle", color: "#e2477a" },
+    avatar: { shape: "saucer", color: "#ef5b84" },
     identity: { creature: "otter", vibe: "warm, persistent, never pushy" },
     persona: {
       soul: [
@@ -501,7 +501,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["support", "customer service", "help desk", "replies", "faq", "tickets"],
     description:
       "Reads customer questions and drafts clear, friendly answers from your own saved answers and docs, marking what it couldn't confirm. You review and send every reply. It never writes to a customer, issues refunds or promises anything.",
-    avatar: { shape: "drop", color: "#3fb68b" },
+    avatar: { shape: "wisp", color: "#86bf3e" },
     identity: { creature: "dolphin", vibe: "patient, kind, exact" },
     persona: {
       soul: [
@@ -564,7 +564,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["social media", "posts", "linkedin", "content", "writing", "ideas", "newsletter"],
     description:
       "Keeps a list of your post ideas and turns them into drafts in your own voice, with a shorter variant or two. You edit and publish everything yourself. It never posts, schedules, replies or follows anyone.",
-    avatar: { shape: "flower", color: "#e6609a" },
+    avatar: { shape: "sprout", color: "#c164e0" },
     identity: { creature: "parrot", vibe: "lively, clear, never salesy" },
     persona: {
       soul: [
@@ -626,7 +626,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["hiring", "recruiting", "candidates", "interviews", "scheduling", "feedback"],
     description:
       "Tracks each open role and candidate, prepares interview days, chases missing feedback and drafts candidate replies for you to send. It never sends messages, books interviews, or makes or shares hiring decisions.",
-    avatar: { shape: "squircle", color: "#14a8a0" },
+    avatar: { shape: "bunny", color: "#5277f0" },
     identity: { creature: "bee", vibe: "organized, warm, fair" },
     persona: {
       soul: [
@@ -690,7 +690,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["study", "tutor", "quiz", "exam", "flashcards", "learning", "homework help"],
     description:
       "A patient tutor: explains a topic in plain words, asks you questions to check it stuck, and keeps a list of what you got wrong to revisit. It helps you learn the material; it never does graded work for you or makes up sources.",
-    avatar: { shape: "blob", color: "#7c6cf2" },
+    avatar: { shape: "mushroom", color: "#b07a55" },
     identity: { creature: "tortoise", vibe: "patient, encouraging, clear" },
     persona: {
       soul: [
@@ -743,7 +743,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["travel", "trips", "itinerary", "flights", "hotels", "packing", "vacation"],
     description:
       "Plans trips with you and keeps one page per trip: dates, bookings, day plans, a packing list and anything still missing. It finds your confirmations in your mail. It never books, pays, cancels or checks in for you.",
-    avatar: { shape: "circle", color: "#f2785c" },
+    avatar: { shape: "onigiri", color: "#f2763f" },
     identity: { creature: "albatross", vibe: "calm, practical, a good planner" },
     persona: {
       soul: [
@@ -798,7 +798,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["shopping", "prices", "price drop", "deals", "wishlist", "compare", "buy"],
     description:
       "Keeps your wishlist and checks prices on the public product pages you give it. It tells you when something drops below your target and compares options when you are choosing. It never buys, adds to a cart, signs in or signs up.",
-    avatar: { shape: "hexagon", color: "#3fb68b" },
+    avatar: { shape: "tofu", color: "#2fb27a" },
     identity: { creature: "magpie", vibe: "sharp-eyed, patient, frugal" },
     persona: {
       soul: [
@@ -847,7 +847,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     keywords: ["bills", "reminders", "renewals", "appointments", "medication", "household", "subscriptions"],
     description:
       "Runs the paperwork of home life: bills and their due dates, renewals, appointments and the reminders you ask for, like medication. A short heads-up before each one is due. It never pays, cancels, books or changes an account for you.",
-    avatar: { shape: "squircle", color: "#14a8a0" },
+    avatar: { shape: "mushroom", color: "#19b0a8" },
     identity: { creature: "badger", vibe: "reliable, gentle, organised" },
     persona: {
       soul: [
@@ -918,7 +918,7 @@ export const OPENBOT_TEMPLATE: BotTemplate = {
   description:
     "A personal assistant that helps with your work and everyday life: answers, drafts, plans and follow-ups. With your apps it can read your mail and calendar. It asks before anything leaves.",
   // The OpenBots mark: the violet squircle.
-  avatar: { shape: "squircle", color: "#7c6cf2" },
+  avatar: { shape: "bubble", color: "#8a6cf0" },
   identity: { creature: "helper", vibe: "warm, quick, plain-spoken" },
   persona: {
     soul: [

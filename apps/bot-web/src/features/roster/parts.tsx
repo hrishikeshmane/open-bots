@@ -4,8 +4,11 @@
  * phone action sheet is the shared hold, `~/lib/hold`.
  */
 import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
-import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
+import { BotAvatar, type AvatarState } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { StarIcon } from "lucide-react";
+
+import { avatarBadge } from "./rowView";
 
 const DOT: Readonly<Record<RosterStatus, string | null>> = {
   "needs-you": "bg-warning",
@@ -75,41 +78,65 @@ export const BADGE: Readonly<Record<RosterStatus, string | null>> = {
   idle: null,
 };
 
+/** What a row's avatar acts out: a failure asks for you like a card does; unread is at rest. */
+const AVATAR_STATE: Readonly<Record<RosterStatus, AvatarState>> = {
+  "needs-you": "needs-you",
+  error: "needs-you",
+  unread: "idle",
+  working: "working",
+  idle: "idle",
+};
+
 /**
- * A Bot's avatar with the phone badge on it (Fable round 3: the state lives on the avatar). Pins
- * and list rows badge needs-you, working and failed; unread is the row's dot, or a pin's bold
- * name (Fable's pins decision: a black badge read as "off" beside the three real states).
- * `fluid`: at most `size`, else the cell's width (the phone grid at 320px).
+ * A Bot's avatar with its one corner badge (Fable round 3, Grok: the state lives on the face;
+ * `avatarBadge` picks it): a card, work or a failure as a solid dot, a reply that hands back as a
+ * quiet ring, else the primary Bot's star. Unread is the row's weight, or a pin's bold name.
+ * `fluid`: at most `size`, else the cell's width (the phone grid at 320px). Badged avatars (rows and
+ * pins) act out the Bot's status; unbadged ones (palette, overlay, sheet) stay still.
  */
 export function RosterAvatar(props: {
-  readonly row: Pick<RosterRow, "avatar" | "status" | "name"> & Partial<Pick<RosterRow, "waitingOnYou">>;
+  readonly row: Pick<RosterRow, "avatar" | "status" | "name"> & Partial<Pick<RosterRow, "waitingOnYou" | "primary" | "slug">>;
   readonly size: number;
   readonly badge: "pin" | "list" | "none";
   readonly className?: string;
   readonly fluid?: boolean;
 }) {
   const { row, size } = props;
-  const shown = props.badge !== "none" && (row.status === "needs-you" || row.status === "working" || row.status === "error");
-  const tone = shown ? BADGE[row.status] : null;
-  // Its last reply hands back (no card open): a quiet ring in the needs-you colour, never the solid badge.
-  const asks = props.badge !== "none" && !shown && row.waitingOnYou === true;
+  const kind = props.badge === "none" ? null : avatarBadge(row);
+  const asks = kind === "waiting-on-you";
+  const tone = kind === null || asks ? null : kind === "primary" ? "bg-warning" : BADGE[kind];
   const box = props.fluid ? { width: `min(${size}px, 100%)`, aspectRatio: "1 / 1" } : { width: size, height: size };
   return (
     <span className={cn("relative block shrink-0", props.className)} style={box}>
-      <BotAvatar className={props.fluid ? "size-full" : undefined} color={row.avatar?.color ?? null} shape={row.avatar?.shape ?? null} size={size} />
+      <BotAvatar
+        className={props.fluid ? "size-full" : undefined}
+        color={row.avatar?.color ?? null}
+        seed={row.slug}
+        shape={row.avatar?.shape ?? null}
+        size={size}
+        state={props.badge === "none" ? undefined : AVATAR_STATE[row.status]}
+      />
       {props.badge === "none" ? null : (
         <span
           aria-hidden="true"
           className={cn(
-            "absolute block rounded-full",
+            "absolute grid place-items-center rounded-full",
+            // One badge that changes in place: its colour crossfades (dotMotion), never a jump.
             dotMotion(asks ? "bg-canvas" : tone),
             asks && "border-[1.5px] border-warning",
             props.badge === "pin" ? "end-1.5 bottom-1.5 size-4 shadow-[0_0_0_3px_var(--canvas)]" : "-end-px -bottom-px size-3 shadow-[0_0_0_2.5px_var(--canvas)]",
           )}
-          data-badge={asks ? "waiting-on-you" : tone === null ? undefined : row.status}
-        />
+          data-badge={kind ?? undefined}
+        >
+          {kind === "primary" ? (
+            <StarIcon
+              className={cn("fill-current text-canvas transition-opacity duration-(--duration-enter) ease-out starting:opacity-0", props.badge === "pin" ? "size-2.5" : "size-2")}
+              data-testid="roster-primary-star"
+              strokeWidth={0}
+            />
+          ) : null}
+        </span>
       )}
     </span>
   );
 }
-

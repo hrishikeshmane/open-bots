@@ -6,8 +6,8 @@
 //      (`acceptForSession`: T3 turns it into Claude's session `addRules` / `setMode`, Codex's
 //      `approved_for_session`);
 //   T2 (the owner, the same session; the control): the same command must NOT ask;
-//   T3 (a handoff delivery, exactly as the worker delivers: reserve, restart, verify, release,
-//      verify; adapter delivery.ts): the same command must ask again.
+//   T3 (a handoff delivery, exactly as the worker delivers: T3's fresh-context send into the quiet
+//      chat, freshDelivery.mjs): the same command must ask again.
 // On a PRIVATE throwaway server: this checkout's launcher with --with-claude --with-codex, a
 // scratch state under ~/opne-bots-dev/scratch (Codex refuses its helper aliases in a CODEX_HOME
 // under /tmp), its own ports. Never the shared 4773/4779 or the user's 3773/3774. The bots
@@ -26,7 +26,7 @@ import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/pla
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { botsProviderInstanceConfig, cheapestClaudeModel } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { codexBotsInstanceEnvironment, codexBotsProviderInstanceConfig } from "../../packages/t3-adapter/src/codexBots.ts";
-import { deliveryReadiness, reservationCheck, startCheck } from "../../packages/t3-adapter/src/delivery.ts";
+import { deliveryReadiness, runOfMessage } from "../../packages/t3-adapter/src/delivery.ts";
 import { linkApprovalTool } from "../../packages/t3-adapter/src/policy.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { checkApprovalDecision } from "../../packages/t3-adapter/src/thread.ts";
@@ -219,34 +219,18 @@ try {
     }
   };
 
-  /** The worker's delivery: reserve, restart, verify, release, verify (delivery.ts). */
+  /** The worker's delivery: T3's fresh-context send into a quiet chat (freshDelivery.mjs). */
   const deliverFresh = async (threadId: string, text: string) => {
     const messageId = `handoff-real-${Date.now()}`;
     const p0 = await withT3Script(t3(), (client) => client.projection(threadId));
     const ready = deliveryReadiness(p0);
     if (ready.kind !== "ready") throw new Error(`not quiet: ${ready.reason}`);
-    await withT3Script(t3(), (client) => client.deliver({ threadId, messageId, commandId: `${messageId}:reserve`, text, senderThreadId: threadId, mode: "reserve" }));
-    let detached = false;
+    await withT3Script(t3(), (client) => client.deliver({ threadId, messageId, commandId: `${messageId}:send`, text, senderThreadId: threadId, freshContext: true }));
     const until = Date.now() + 30_000;
     for (;;) {
-      const p = await withT3Script(t3(), (client) => client.projection(threadId));
-      const state = reservationCheck(p, { messageId, baseline: ready.baseline });
-      if (state.kind === "ready") {
-        await withT3Script(t3(), (client) => client.releasePreparedRun(threadId, state.runId, `${messageId}:release`));
-        break;
-      }
-      if (state.kind === "reserved" && !detached) {
-        detached = true;
-        await withT3Script(t3(), (client) => client.detachSessions(threadId));
-      } else if (state.kind !== "reserved" && state.kind !== "missing") throw new Error(`reservation ${state.kind}`);
-      if (Date.now() > until) throw new Error("the reservation didn't become ready in 30 s");
-      await sleep(250);
-    }
-    for (;;) {
-      const p = await withT3Script(t3(), (client) => client.projection(threadId));
-      const started = startCheck(p, { messageId, baseline: ready.baseline });
-      if (started.kind === "fresh") return { messageId, detached };
-      if (started.kind === "stale") throw new Error(`stale start: ${started.reason}`);
+      const run = runOfMessage(await withT3Script(t3(), (client) => client.projection(threadId)), messageId);
+      if (run !== null && run.status !== "queued") return { messageId, runId: run.id };
+      if (Date.now() > until) throw new Error("the delivery made no run in 30 s");
       await sleep(250);
     }
   };
@@ -294,14 +278,14 @@ try {
     const t2Command = t2.cards.filter((card) => isProbe(card.what) && card.requestKind === "command");
     check(`${provider} T2 (control): in the same session the allowed command ran without a card`, t2Command.length === 0 && t2.status === "completed", { cards: t2.cards, status: t2.status });
 
-    // T3: the handoff delivery (reserve, restart, verify, release, verify): the same command must ask again.
-    let delivered: { messageId: string; detached: boolean } | null = null;
+    // T3: the handoff delivery (T3's fresh-context send): the same command must ask again.
+    let delivered: { messageId: string; runId: string } | null = null;
     const t3r = await runTurn(`${provider} T3 (handoff delivery): after the restart`, bot.threadId, async () => {
       delivered = await deliverFresh(bot.threadId, prompt);
     }, async (_chat, _approval, what) => (isProbe(what) ? { decision: "accept" } : { decision: "decline", refusal: "not the probe" }));
     info(`${provider} T3`, { delivered, cards: t3r.cards, reply: t3r.reply, status: t3r.status });
     const t3Command = t3r.cards.filter((card) => isProbe(card.what) && card.requestKind === "command");
-    check(`${provider} T3: the delivery restarted the session (it detached a live one) and started fresh`, delivered !== null && (delivered as { detached: boolean }).detached);
+    check(`${provider} T3: the fresh-context delivery made its run`, delivered !== null);
     check(`${provider} T3: after the restart the same command asks again (the session allow is gone)`, t3Command.length >= 1, { cards: t3r.cards });
     if (provider === "claude") {
       info("claude: file-change cards per turn (T3 resets acceptEdits before every prompt, so T2 asks too)", {

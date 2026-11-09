@@ -3,7 +3,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentId } from "./ids.ts";
-import { makeSearch, messageSearchQuery, toMessageSearchMatch } from "./search.ts";
+import { makeSearch, messageSearchQuery, toChatFindState, toChatTranscript, toMessageSearchMatch } from "./search.ts";
 
 const env = "env-1" as EnvironmentId;
 const match = { threadId: "thread-1", projectId: "project-1", source: "user", snippet: "…the quarterly report draft…", messageCreatedAt: "2026-10-16T08:00:00.000Z", messageId: "message-7", quality: 1, hits: 2 };
@@ -15,7 +15,7 @@ function fakeRuntime(answer: (input: { readonly query: string; readonly limit?: 
     asked.push(target);
     return Atom.make(answer(target.input));
   };
-  return { rt: { core: { orchestration: { threadSearch } } } as never, asked };
+  return { rt: { core: { orchestration: { threadSearch, threadTranscript: { label: "transcript" } } } } as never, asked };
 }
 
 describe("message search (T3 orchestration.searchThreads)", () => {
@@ -54,5 +54,36 @@ describe("message search (T3 orchestration.searchThreads)", () => {
     expect(registry.get(loading.messagesAtom(env, "report"))).toMatchObject({ status: "loading", query: "report", matches: [] });
     const failed = makeSearch(fakeRuntime(() => AsyncResult.failure(Cause.fail({ message: "Thread search query failed." }))).rt);
     expect(registry.get(failed.messagesAtom(env, "report"))).toMatchObject({ status: "error", error: "Chat search query failed.", matches: [] });
+  });
+});
+
+describe("find in one chat and its transcript", () => {
+  it("reads T3's find result: the count, the active match and where it is", () => {
+    expect(toChatFindState("lisbon", { totalMatches: 3, activeIndex: 1, match: { entryId: "entry-7", runId: "run-2" as never, occurrence: 0 } })).toEqual({ status: "ready", query: "lisbon", total: 3, activeIndex: 1, match: { entryId: "entry-7", runId: "run-2", occurrence: 0 }, error: null });
+    expect(toChatFindState("zzz", { totalMatches: 0, activeIndex: 0, match: null })).toMatchObject({ total: 0, match: null });
+  });
+
+  it("keeps only the finished user and assistant messages, in order, for export", () => {
+    const base = { completedAt: null, startedAt: null, updatedAt: "2026-11-07T10:00:00.000Z" };
+    const transcript = toChatTranscript({
+      threadId: "t1" as never,
+      title: "Chief",
+      updatedAt: "2026-11-07T10:05:00.000Z" as never,
+      items: [
+        { item: { ...base, type: "user_message", text: "Plan Lisbon", completedAt: "2026-11-07T10:00:00.000Z" } },
+        { item: { ...base, type: "reasoning", text: "thinking", streaming: false } },
+        { item: { ...base, type: "assistant_message", text: "Here's the plan.", streaming: false } },
+        { item: { ...base, type: "assistant_message", text: "Still typ", streaming: true } },
+      ] as never,
+    });
+    expect(transcript).toEqual({
+      threadId: "t1",
+      title: "Chief",
+      updatedAt: "2026-11-07T10:05:00.000Z",
+      messages: [
+        { role: "user", text: "Plan Lisbon", at: "2026-11-07T10:00:00.000Z" },
+        { role: "assistant", text: "Here's the plan.", at: "2026-11-07T10:00:00.000Z" },
+      ],
+    });
   });
 });

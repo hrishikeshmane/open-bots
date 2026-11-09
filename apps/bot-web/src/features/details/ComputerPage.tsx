@@ -102,7 +102,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
   const navigate = useNavigate();
   const nowMs = useMinuteNow();
   const threadId = bot.homeThread?.id ?? null;
-  const computer = useLauncherComputer(bot.slug, { fast: true });
+  const computer = useLauncherComputer(bot.slug);
   const info = computer.status === "ready" || computer.status === "error" ? computer.info : null;
   const chat = useAtomValue(t3.thread.chatOutlineAtom(bot.environmentId, threadId));
   const phone = useIsPhoneCredential();

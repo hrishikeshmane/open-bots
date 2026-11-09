@@ -1,9 +1,9 @@
 /**
- * `/bots/new`: one tap on a template creates the Bot (simplify-v04 change 8); Customize opens the form.
+ * `/bots/new`: a tap on a template previews what it makes, Create there makes it (v0.7 §0); Customize opens the form.
  *
- *   /bots/new              the gallery: a search and category chips over the template rows (a tile or
- *                          1–9 creates, / searches, B starts blank, I imports, D describes; New room once
- *                          there are two Bots)
+ *   /bots/new              the gallery: a search and category chips over the template rows (a tile
+ *                          previews; 1–9 move to a row while the gallery has focus, / searches; New room
+ *                          once there are two Bots)
  *   /bots/new/describe     Describe a Bot: one model turn drafts it into the import preview (bot-kit describe.ts)
  *   /bots/new/<template>   the form, from a template (chief-of-staff, inbox-triage…): short, the rest under More options
  *   /bots/new/blank        the form, blank (power users go straight here)
@@ -16,7 +16,6 @@ import {
   draftFromTemplate,
   findTemplate,
   hiddenInDraft,
-  PlanError,
   planNewBot,
   sectionsInUse,
   suggestAvatar,
@@ -51,6 +50,7 @@ import { DescribeBot } from "./DescribeBot";
 import { TemplateTiles } from "./TemplateTiles";
 import { sameModel, useBotProviderChoices } from "./providers";
 import { templateStartsLine } from "./templateCopy";
+import { errorSentence } from "../../lib/errorSentence";
 
 export function NewBotPage() {
   const { template: start } = useParams({ strict: false }) as { template?: string };
@@ -82,36 +82,26 @@ export function NewBotPage() {
   );
 }
 
-/** The catalog (a search, category chips, one tap per template), "Start blank" (B) and "Describe" (D); I imports. */
+/** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
 function TemplateGallery() {
-  const navigate = useNavigate();
   const visibleBots = useBotDirectory().records.filter((record) => record.state?.placement.hidden !== true).length;
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<TemplateCategory | null>(null);
   const search = useRef<HTMLInputElement>(null);
   const shown = useMemo(() => searchTemplates(query, category), [query, category]);
+  // "/" searches (the gallery's one shortcut, as T3's lists); no bare letters: B, I and D fired from
+  // anywhere on the page (v0.7 §0). Start blank, Describe and Import are rows and a header button.
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
+      if (event.key !== "/" || event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
-      if (event.key === "/") {
-        event.preventDefault();
-        search.current?.focus();
-      } else if (event.key.toLowerCase() === "d") {
-        event.preventDefault();
-        void navigate({ to: "/bots/new/describe" });
-      } else if (event.key.toLowerCase() === "b") {
-        event.preventDefault();
-        void navigate({ to: "/bots/new/blank" });
-      } else if (event.key.toLowerCase() === "i") {
-        event.preventDefault();
-        void navigate({ to: "/bots/import" });
-      }
+      if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
+      event.preventDefault();
+      search.current?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // navigate is stable for the page's life.
   }, []);
 
   return (
@@ -150,11 +140,11 @@ function TemplateGallery() {
         </div>
       </SettingsSection>
       <SettingsSection title="Or start your own">
-        <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" titleHint="Start blank (B)" to="/bots/new/blank" />
+        <OwnRow description="Name, persona and model; nothing else." icon={<PlusIcon />} testId="template-blank" title="Start blank" to="/bots/new/blank" />
         {/* The quiet way into New room besides ⌘K (v0.5 QA design note): where you go to make
             something, and only once there are Bots enough for one. Nothing on the resting screens. */}
-        {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to six of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New room" to="/rooms/new" /> : null}
-        <OwnRow description="Say what it should do; you check the draft before it's created." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" titleHint="Describe the Bot you want (D)" to="/bots/new/describe" />
+        {visibleBots >= MIN_ROOM_BOTS ? <OwnRow description="Two to six of your Bots in one conversation." icon={<UsersIcon />} testId="template-new-room" title="New group chat" to="/rooms/new" /> : null}
+        <OwnRow description="Say what it should do; you check the draft before it's created." icon={<SparklesIcon />} testId="template-describe" title="Describe the Bot you want" to="/bots/new/describe" />
       </SettingsSection>
     </div>
   );
@@ -242,7 +232,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
       // Straight into its chat (simplify-v04 change 8): a Bot that needs an app asks there, with the connect-app card.
       void navigate({ to: `/bots/${result.value.slug}` });
     } catch (cause) {
-      setError(cause instanceof PlanError ? cause.message : String(cause));
+      setError(errorSentence(cause));
     } finally {
       setSaving(false);
     }

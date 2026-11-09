@@ -160,7 +160,7 @@ try {
   const openCopiedLink = (dark: boolean) => [
     { dark },
     { goto: `${web}/settings` },
-    waitFor("document.querySelector('[data-testid=tinted-bubbles]')"),
+    waitFor("document.querySelector('[data-testid=accent-select]')"),
     { eval: "location.assign(localStorage.getItem('e2e-message-link')), 'noop'" },
     waitFor("document.querySelector('[data-linked]')", 15_000),
     ...theme(dark),
@@ -284,24 +284,26 @@ try {
     showToolbar(rowOf("user", "-2")),
     { sleep: 300 },
     { screenshot: path.join(out, "07-chat-1440-light.png") },
-    // Colored bubbles on (Settings › Appearance; off by default since calm-ui §1.4).
+    // Accent: Neutral (Settings › Appearance; Bot color is Grok's default).
     { goto: `${web}/settings` },
-    waitFor("document.querySelector('[data-testid=tinted-bubbles]')"),
+    waitFor("document.querySelector('[data-testid=accent-select]')"),
     ...theme(false),
     { eval: "document.getElementById('appearance')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "08-settings-appearance-1440-light.png") },
-    { click: "[data-testid=tinted-bubbles]" },
+    { click: "[data-testid=accent-select]" },
     { sleep: 300 },
-    json("pref", "return JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}').chat ?? null;"),
+    { eval: "[...document.querySelectorAll('[role=option]')].find((option) => option.textContent?.includes('Neutral'))?.click(), 'noop'" },
+    { sleep: 300 },
+    json("pref", "return JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}').accent ?? null;"),
     { goto: `${web}/bots/${slug}` },
     waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
     ...theme(false),
     { sleep: 800 },
-    { ...bubbleColor, eval: bubbleColor.eval.replace('"bubble-color"', '"bubble-tinted"') },
+    { ...bubbleColor, eval: bubbleColor.eval.replace('"bubble-color"', '"bubble-neutral"') },
     { eval: `${rowOf("user", "-1")}?.scrollIntoView({ block: 'center' }), 'noop'` },
     { sleep: 300 },
-    { screenshot: path.join(out, "09-colored-bubbles-1440-light.png") },
+    { screenshot: path.join(out, "09-neutral-accent-1440-light.png") },
     // The phone: a long press opens the sheet.
     { viewport: [390, 844] },
     ...theme(true),
@@ -349,8 +351,8 @@ try {
     waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
     ...theme(true),
     { sleep: 600 },
-    // Your bubbles neutral again (the default), and an empty composer (a draft was kept).
-    { eval: "(() => { const prefs = JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}'); localStorage.setItem('openbots.prefs.v1', JSON.stringify({ ...prefs, chat: { ...prefs.chat, tintedBubbles: false } })); return 'noop'; })()" },
+    // Your bubbles in the Bot's color again (the default), and an empty composer (a draft was kept).
+    { eval: "(() => { const prefs = JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}'); localStorage.setItem('openbots.prefs.v1', JSON.stringify({ ...prefs, accent: 'bot' })); return 'noop'; })()" },
     { goto: `${web}/bots/${slug}` },
     waitFor("document.querySelectorAll('[data-testid=assistant-message]').length >= 4"),
     ...theme(true),
@@ -428,11 +430,11 @@ try {
     if (srgb) return srgb.slice(1).map((part) => Math.round(Number(part) * 255));
     return (/rgba?\((\d+), (\d+), (\d+)/u.exec(text) ?? []).slice(1).map(Number);
   };
-  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-color"));
-  check("by default your bubble is T3's neutral gray, not the Bot's color (calm-ui §1.4)", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-color"));
-  check("Settings › Appearance › Colored bubbles on is saved", JSON.stringify(seen.get("pref")) === JSON.stringify({ tintedBubbles: true }), seen.get("pref"));
-  const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-tinted"));
-  check("…and with it on your bubble takes the Bot's color (a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-tinted"));
+  const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
+  check("by default your bubble takes the Bot's color (Accent: Bot color; a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-color"));
+  check("Settings › Appearance › Accent: Neutral is saved", seen.get("pref") === "neutral", seen.get("pref"));
+  const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-neutral"));
+  check("…and with it your bubble is the neutral gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-neutral"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));
   const sheet = seen.get("sheet") as { time: string | null; picks: Array<number>; rows: Array<[string, number]>; text: string } | null | undefined;
   check("a long press opens the sheet with the time, six reactions, Quote, Copy, Copy link and Select text", sheet !== null && sheet !== undefined && /\d{1,2}:\d{2}/u.test(sheet.time ?? "") && sheet.picks.length === 6 && JSON.stringify(sheet.rows.map((row) => row[0]).filter((label) => label !== "Read aloud")) === JSON.stringify(["Quote in reply", "Copy", "Copy link", "Select text"]), sheet);

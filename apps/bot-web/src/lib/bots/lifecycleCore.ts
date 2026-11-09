@@ -40,7 +40,6 @@ import {
   introTemplateOf,
   newBotState,
   normalizeFolder,
-  PlanError,
   planDuplicate,
   planEdit,
   specGate,
@@ -63,7 +62,12 @@ import { BOT_SPEC_FILE, decodeBotState, integrityOf, type BotFirstRun, type BotI
 import { modelUnavailableHere } from "@open-bots/bot-kit/prefs";
 import { BOTS_PROVIDER_INSTANCE_ID, sendFailure, type BotWorkspace, type ChatSendInput, type CommandResult, type CreateBotWorkspaceInput, type EnvironmentId, type ModelRef, type UpdateBotInput } from "@open-bots/t3-adapter";
 
+import { errorSentence } from "../errorSentence";
+
 export type ActionResult<A = undefined> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string };
+
+/** A Bot's saved state that doesn't decode: said plainly (the decode error is no help to a person). */
+export const STATE_UNREADABLE = "This Bot's saved settings can't be read, so nothing changed.";
 
 /** A save refused because the Bot changed since it was read (`changedSince`). */
 export const CHANGED_ELSEWHERE = "This Bot was changed elsewhere (another tab or device) since it was loaded, so nothing was saved. Try again.";
@@ -186,7 +190,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       });
     } catch (cause) {
       await undo(made.value.projectId);
-      return failed(`Couldn't create the Bot's state: ${String(cause)}`);
+      return failed(errorSentence(cause, "Couldn't set up the Bot. Try again."));
     }
     let stored = await control.putBotState(plan.slug, botStateJson(state), { create: true });
     if (!stored.ok && stored.status === 400 && state.intro !== undefined && /\bintro\b/.test(stored.error)) {
@@ -229,7 +233,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     try {
       plan = planDuplicate({ record: input.record, name: input.name, model: input.model, context: input.context });
     } catch (cause) {
-      return failed(cause instanceof PlanError ? cause.message : String(cause));
+      return failed(errorSentence(cause));
     }
     return createBot({ environmentId: input.environmentId, control: input.control, plan });
   }
@@ -255,7 +259,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     try {
       return { ok: true, value: withPlacement(state, placement, deps.now()) };
     } catch (cause) {
-      return failed(cause instanceof PlanError ? cause.message : `Couldn't change the placement: ${String(cause)}`);
+      return failed(errorSentence(cause, "Couldn't change where it shows. Try again."));
     }
   }
 
@@ -406,7 +410,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       // The model always (a partial move before left the routines behind), and bot.json alone.
       plan = { ...full, files: { [BOT_SPEC_FILE]: full.files[BOT_SPEC_FILE]! }, model };
     } catch (cause) {
-      return failed(cause instanceof PlanError ? cause.message : String(cause));
+      return failed(errorSentence(cause));
     }
     const saved = await saveBot({ environmentId: input.environmentId, control: input.control, record, plan });
     return saved.ok ? { ok: true, value: undefined } : saved;
@@ -459,7 +463,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     try {
       state = decodeBotState(read.value);
     } catch (cause) {
-      return failed(`Its stored state is invalid: ${String(cause)}`);
+      return failed(STATE_UNREADABLE);
     }
     const next = placed(state, placement);
     if (!next.ok) return next;
@@ -533,7 +537,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       try {
         state = decodeBotState(read.value);
       } catch (cause) {
-        return failed(`Its stored state is invalid: ${String(cause)}`);
+        return failed(STATE_UNREADABLE);
       }
       const next = update(state);
       if (next === null) return { ok: true, value: { changed: false } };
@@ -609,7 +613,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       try {
         state = decodeBotState(read.value);
       } catch (cause) {
-        return failed(`Its stored state is invalid: ${String(cause)}`);
+        return failed(STATE_UNREADABLE);
       }
       const before = state.knownDestinations ?? [];
       const knownDestinations = rememberDestinations(before, keys, salt);
@@ -665,7 +669,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
       try {
         state = decodeBotState(read.value);
       } catch (cause) {
-        return failed(`Its stored state is invalid: ${String(cause)}`);
+        return failed(STATE_UNREADABLE);
       }
       if (state.firstRun === undefined) return { ok: true, value: undefined };
       const next = update(state.firstRun);
@@ -701,7 +705,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     try {
       plan = planEdit({ spec: record.spec, state: record.state, draft: { ...draftFromBot(record.spec, record.state, model), name: input.name }, driver: input.driver });
     } catch (cause) {
-      return failed(cause instanceof PlanError ? cause.message : String(cause));
+      return failed(errorSentence(cause));
     }
     const saved = await saveBot({ environmentId: input.environmentId, control: input.control, record, plan });
     return saved.ok ? { ok: true, value: undefined } : saved;

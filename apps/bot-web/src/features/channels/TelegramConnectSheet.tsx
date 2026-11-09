@@ -251,7 +251,7 @@ export function telegramResumeStep(view: TelegramView | null): TelegramConnectSt
  */
 export function TelegramConnectSheet(props: { readonly open: boolean; readonly session: number; readonly startAt: TelegramConnectStep; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
   // While open, every 2 s: the pairing step watches for the code.
-  const channels = useChannels(props.open ? 2_000 : null);
+  const channels = useChannels();
   const view = telegramOf(channels);
   const flow = useTelegramFlow(props.session, props.startAt, view, channels.status !== "loading", props.open);
   return (

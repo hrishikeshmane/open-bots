@@ -23,7 +23,7 @@ export async function turnOnStarter(input: {
 }): Promise<SaveRoutineResult> {
   const { offer, task } = input;
   const zone = offer.zone !== null && isTimeZone(offer.zone) ? offer.zone : input.zone;
-  const draft = { ...draftFromWhen({ title: task.title, prompt: task.prompt, enabled: true }, offer.when), ...(task.threadId === null ? { freshChat: true } : {}) };
+  const draft = { ...draftFromWhen({ title: task.title, prompt: task.prompt, enabled: true }, offer.when), ...(task.threadId === null ? { runsIn: "fresh-chat" as const } : {}) };
   const check = checkDraft(draft, { timeZone: zone, nowMs: Date.now() });
   if (!check.ok) return { ok: false, error: Object.values(check.errors)[0] ?? "It can't be saved as it is." };
   const saved = await saveRoutine({ slug: input.slug, target: input.target, draft, when: check.when, zone, id: offer.taskId, source: null });

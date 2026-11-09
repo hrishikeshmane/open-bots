@@ -1,10 +1,12 @@
 /**
  * Rooms, phase 1 (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)"): the sidebar's rooms (after the
- * Bots, only once one exists), `/rooms/new`, and the palette's New room and Stop room. The room
+ * Bots, only once one exists), `/rooms/new` (New group chat, a dialog), and the palette's New group
+ * chat and Stop this group chat. The room
  * itself (`/rooms/:slug`) is the chat core's (features/chat/RoomChatPage.tsx): one feed, the
  * chat's own parts. Making and deleting rooms stays on the computer.
  */
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
+import { UsersIcon } from "lucide-react";
 
 import { defineFeature, type CommandContext } from "../../app/registry/types";
 import { isPhoneCredential } from "../../connection/control";
@@ -17,7 +19,13 @@ const inRoom = ({ selection }: CommandContext) => selection.kind === "room";
 export default defineFeature({
   id: "rooms",
   routes: ({ shell }) => [
-    createRoute({ getParentRoute: () => shell, path: "/rooms/new", component: lazyRouteComponent(() => import("./NewRoomPage"), "NewRoomPage") }),
+    // New group chat: a dialog over the page that opened it (opened cold: over Home).
+    createRoute({
+      getParentRoute: () => shell,
+      path: "/rooms/new",
+      component: lazyRouteComponent(() => import("./NewRoomPage"), "NewRoomPage"),
+      staticData: { modal: { behind: () => ({ path: "/", params: {} }) } },
+    }),
     // "{Room} settings": the panel's gear, a modal over the room (shell design §5).
     createRoute({
       getParentRoute: () => shell,
@@ -35,15 +43,17 @@ export default defineFeature({
   commands: [
     {
       id: "rooms.new",
-      title: "New room…",
-      group: "Bots",
-      keywords: ["group chat", "team", "together"],
+      title: "New group chat…",
+      group: "Actions",
+      rest: 20,
+      icon: <UsersIcon />,
+      keywords: ["room", "team", "together"],
       when: () => !isPhoneCredential(),
       run: ({ navigate }) => navigate("/rooms/new"),
     },
     {
       id: "rooms.stop",
-      title: "Stop this room",
+      title: "Stop this group chat",
       group: "Actions",
       keywords: ["interrupt", "halt", "pause"],
       when: inRoom,

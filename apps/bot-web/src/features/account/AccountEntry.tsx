@@ -1,9 +1,10 @@
 import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@open-bots/bot-ui/components/drawer";
-import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
-import { Button } from "@open-bots/bot-ui/components/button";
+import { recommendedCards } from "@open-bots/bot-kit/connectors";
+import { Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon, PlugIcon } from "lucide-react";
+import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { SidebarSection, ToolbarItemProps } from "../../app/registry/types";
@@ -14,21 +15,29 @@ import { useIsPhoneCredential } from "../../connection/control";
 import { ownerDisplayName, useOwnerName } from "../../lib/owner";
 import { useActiveServer } from "../connection/health";
 import { useRegistry } from "../settings/useRegistry";
+import { toast } from "~/lib/toast";
+import { useExecutor } from "../../lib/connectors";
+import { ForgetServerDialog } from "../connection/ServerList";
+import { useAppCards } from "../connectors/appsModel";
+import { AppMark } from "../connectors/parts";
+import { AccountMenuPopup } from "./AccountMenu";
 import { AccountPanel, HostAvatar, openConnectAppsFor, useConnectApps } from "./AccountPanel";
 
 
 /**
- * The sidebar's owner row (desktop/tablet; shell design §2): your initials and name, opening the
- * account menu above it (Connect apps, Providers, Hidden Bots, appearance, readiness, Settings,
- * the version), then the plug: Connect apps in one tap. Only while an app a Bot uses needs you,
- * one quiet amber line sits above it ("Gmail is signed out"), opening the dialog on that app. The
- * avatar's dot shows only while the connection isn't healthy. Phones show the sheet from the home
- * bar instead.
+ * The sidebar's owner row (desktop/tablet; Grok's footer, grok-visual-gap §1.4): your 36px avatar
+ * opening the account menu above it (AccountMenu.tsx), then
+ *   no app connected yet   a wide "Connect apps" pill with three recommended apps' icons
+ *   apps connected         your full name and a round apps button
+ * both opening Connect apps. Only while an app a Bot uses needs you, one quiet amber line sits
+ * above it ("Gmail is signed out"), opening the dialog on that app. The avatar's dot shows only
+ * while the connection isn't healthy. Phones show the sheet from the home bar instead.
  */
 export function AccountFooterRow() {
   const { environment, health } = useActiveServer();
   const owner = useOwnerName();
   const [open, setOpen] = useState(false);
+  const [forget, setForget] = useState(false);
   const registry = useRegistry();
   const apps = useConnectApps();
   const phoneCredential = useIsPhoneCredential();
@@ -67,30 +76,52 @@ export function AccountFooterRow() {
   }
   const name = ownerDisplayName(owner.name, environment.label);
   const appsLine = phoneCredential ? null : apps.line;
-  const menu = <AccountPanel className="min-w-0" extraRows={<AccountMenuRows onNavigate={() => setOpen(false)} sections={registry?.sidebar.account ?? []} />} onNavigate={() => setOpen(false)} />;
+  const menu = (
+    <AccountMenuPopup
+      environmentId={environment.environmentId}
+      onForget={() => {
+        setOpen(false);
+        setForget(true);
+      }}
+      sections={registry?.sidebar.account ?? []}
+      side={rail ? "right" : "top"}
+    />
+  );
+  const forgetDialog = (
+    <ForgetServerDialog
+      active
+      environment={environment}
+      onError={(error) => toast({ type: "error", title: `Couldn't forget this server: ${error}` })}
+      onOpenChange={setForget}
+      open={forget}
+    />
+  );
   if (rail) {
     // The rail (shell design §4): your avatar only, with an amber dot while an app needs you (the
     // attention line's rail form); the menu opens beside it.
     return (
-      <Popover onOpenChange={setOpen} open={open}>
-        <PopoverTrigger
-          aria-label={appsLine === null ? `Account: ${name}` : `Account: ${name}, ${appsLine}`}
-          className="press relative grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
-          data-testid="account-button"
-          title={appsLine ?? name}
-        >
-          <HostAvatar className="size-8! text-[11.5px]!" dot="problems" size="row" />
-          {appsLine !== null ? <span aria-hidden="true" className="absolute end-2 top-2 size-2.5 rounded-full bg-warning shadow-[0_0_0_2px_var(--sidebar)]" data-testid="apps-attention-dot" /> : null}
-          <span className="sr-only" data-state={health.state} data-testid="connection-status">
-            {health.label}
-          </span>
-        </PopoverTrigger>
-        <PopoverPopup align="end" data-testid="account-popover" side="right" sideOffset={8} width="md">
+      <>
+        <Menu onOpenChange={setOpen} open={open}>
+          <MenuTrigger
+            aria-label={appsLine === null ? `Account: ${name}` : `Account: ${name}, ${appsLine}`}
+            className="press relative grid size-12 place-items-center rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
+            data-testid="account-button"
+            title={appsLine ?? name}
+          >
+            <HostAvatar className="size-9! text-[12.5px]!" dot="problems" size="row" />
+            {appsLine !== null ? <span aria-hidden="true" className="absolute end-1.5 top-1.5 size-2.5 rounded-full bg-warning shadow-[0_0_0_2px_var(--sidebar)]" data-testid="apps-attention-dot" /> : null}
+            <span className="sr-only" data-state={health.state} data-testid="connection-status">
+              {health.label}
+            </span>
+          </MenuTrigger>
           {menu}
-        </PopoverPopup>
-      </Popover>
+        </Menu>
+        {forgetDialog}
+      </>
     );
   }
+  // The pill until something is connected (Grok's first-run footer); a phone's token can't connect apps.
+  const pill = !phoneCredential && apps.connected === 0;
   return (
     <div className="grid min-w-0 gap-1">
       {appsLine !== null ? (
@@ -106,49 +137,88 @@ export function AccountFooterRow() {
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
         </button>
       ) : null}
-      <div className="flex min-w-0 items-center gap-1" data-testid="account-row">
-        <Popover onOpenChange={setOpen} open={open}>
-          <PopoverTrigger
+      <div className="flex min-h-11 min-w-0 items-center gap-2" data-state={pill ? "connect-apps" : "apps"} data-testid="account-row">
+        <Menu onOpenChange={setOpen} open={open}>
+          <MenuTrigger
             aria-label={`Account: ${name}`}
-            className="press flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] px-1.5 py-1 text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
+            className={cn(
+              "press flex min-w-0 items-center gap-2.5 rounded-full text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover",
+              pill ? "shrink-0" : "flex-1 py-1 ps-0.5 pe-2",
+            )}
             data-testid="account-button"
             title={environment.label}
           >
-            <HostAvatar className="size-7! text-[11px]!" dot="problems" size="row" />
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium text-strong" data-testid="account-row-name" dir="auto">
-              {name}
-            </span>
+            <HostAvatar className="size-9! border-0! bg-surface! text-[12.5px]!" dot="problems" size="row" />
+            {pill ? null : (
+              <span className="enter-fade min-w-0 flex-1 truncate text-[15px] text-strong" data-testid="account-row-name" dir="auto">
+                {name}
+              </span>
+            )}
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
               {health.label}
             </span>
-          </PopoverTrigger>
-          <PopoverPopup align="start" data-testid="account-popover" side="top" sideOffset={8} width="md">
-            {menu}
-          </PopoverPopup>
-        </Popover>
-        {phoneCredential ? null : (
-          // Grok's apps dialog (the connectors feature's one dialog, loaded on first open), one tap away.
+          </MenuTrigger>
+          {menu}
+        </Menu>
+        {phoneCredential ? null : pill ? (
+          <ConnectAppsPill onOpen={() => openConnectAppsFor(apps.needsYou)} />
+        ) : (
+          // Grok's apps button (the connectors feature's one dialog, loaded on first open).
           <Tooltip>
             <TooltipTrigger
               render={
-                <Button
+                <button
                   aria-label={appsLine === null ? "Connect apps" : `Connect apps, ${appsLine}`}
-                  className="size-8 shrink-0 text-muted-foreground hover:text-foreground"
+                  className="press grid size-9 shrink-0 place-items-center rounded-full bg-surface text-muted-foreground outline-none hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
                   data-attention={appsLine !== null || undefined}
                   data-testid="connect-apps"
                   onClick={() => openConnectAppsFor(apps.needsYou)}
-                  size="icon-sm"
-                  variant="ghost"
+                  type="button"
                 />
               }
             >
-              <PlugIcon className="size-4" />
+              <AppsGlyph />
             </TooltipTrigger>
             <TooltipPopup side="top">Connect apps</TooltipPopup>
           </Tooltip>
         )}
       </div>
+      {forgetDialog}
     </div>
+  );
+}
+
+/** A 2×2 grid with a plus in its last cell (Grok's apps glyph), drawn so the plus reads at 16px. */
+function AppsGlyph() {
+  return (
+    <svg aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
+      <rect height="7" rx="1.5" width="7" x="3" y="3" />
+      <rect height="7" rx="1.5" width="7" x="14" y="3" />
+      <rect height="7" rx="1.5" width="7" x="3" y="14" />
+      <path d="M17.5 14v7M14 17.5h7" />
+    </svg>
+  );
+}
+
+/** "Connect apps" with the first three recommended apps' icons overlapping (bot-kit `recommendedCards`). */
+function ConnectAppsPill(props: { readonly onOpen: () => void }) {
+  const executor = useExecutor();
+  const { cards } = useAppCards("value" in executor ? executor.value : null);
+  const shown = recommendedCards(cards ?? [], { limit: 3 });
+  return (
+    <button
+      className="press enter-fade flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full bg-surface ps-4 pe-3 text-start text-[15px] text-strong outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring"
+      data-testid="connect-apps"
+      onClick={props.onOpen}
+      type="button"
+    >
+      <span className="min-w-0 flex-1 truncate">Connect apps</span>
+      <span aria-hidden="true" className="flex shrink-0 -space-x-1.5" data-testid="connect-apps-icons">
+        {shown.map((card) => (
+          <AppMark className="rounded-full shadow-[0_0_0_2px_var(--surface)]" icons={card.icons} key={card.key} size={20} slug={card.app?.slug ?? card.tile} />
+        ))}
+      </span>
+    </button>
   );
 }
 

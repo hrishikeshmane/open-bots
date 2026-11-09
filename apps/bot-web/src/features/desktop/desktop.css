@@ -1,0 +1,49 @@
+/*
+ * The desktop app's title bar (apps/desktop: a hidden inset title bar, macOS traffic lights at
+ * x 18, y 19 inside the 52px top bar). Only under `.openbots-desktop-darwin`, set by ./register.ts
+ * when the app's bridge is there; a browser never matches these rules.
+ *
+ * The top bars drag the window. Electron 44 inherits app-region, so the rule is T3 Code's
+ * (apps/web/src/index.css `.drag-region`): children reset to `initial`, controls are no-drag.
+ */
+.openbots-desktop-darwin {
+  /* Room for the three traffic lights (18 + 3 × 14 + 2 × 6, and a gap). */
+  --desktop-traffic-lights: 80px;
+}
+
+.openbots-desktop-darwin [data-testid="sidebar-search"],
+.openbots-desktop-darwin [data-testid="main-pane"] header,
+.openbots-desktop-darwin nav[data-form="rail"] {
+  -webkit-app-region: drag;
+}
+
+@layer base {
+  .openbots-desktop-darwin [data-testid="sidebar-search"] > *,
+  .openbots-desktop-darwin [data-testid="main-pane"] header > *,
+  .openbots-desktop-darwin nav[data-form="rail"] > * {
+    -webkit-app-region: initial;
+  }
+}
+
+.openbots-desktop-darwin [data-testid="sidebar-search"] :is(button, input, textarea, select, a, [role="button"]),
+.openbots-desktop-darwin [data-testid="main-pane"] header :is(button, input, textarea, select, a, [role="button"]),
+.openbots-desktop-darwin nav[data-form="rail"] :is(button, input, textarea, select, a, [role="button"]) {
+  -webkit-app-region: no-drag;
+}
+
+/* The open roster: its search row starts after the lights, as Grok's does. */
+.openbots-desktop-darwin nav[data-form="open"] [data-testid="sidebar-search"] {
+  padding-inline-start: calc(var(--desktop-traffic-lights) - 0.5rem);
+}
+
+/* The rail is narrower than the lights: its avatars start below them. */
+.openbots-desktop-darwin nav[data-form="rail"] {
+  padding-top: 52px;
+}
+
+/* No sidebar (a popped-out chat, a narrow window): the page's own top bar starts after the lights. */
+@media (max-width: 767px) {
+  .openbots-desktop-darwin [data-testid="main-pane"] header {
+    padding-inline-start: var(--desktop-traffic-lights);
+  }
+}

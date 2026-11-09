@@ -1,14 +1,14 @@
 /**
- * One tap creates a Bot (simplify-v04 change 8, T3's P12 "create at once when the choice is
- * obvious"): a template tile makes the Bot with the template's defaults (routines paused, no apps,
- * the intro as Settings › General says) and opens its chat. "Customize" on the tile opens the
- * form. Shared by New Bot, the empty Home and the setup wizard's First Bot step. A tap is easy to
- * make by accident, so a taken name becomes "Name 2" and the toast offers Undo (a clean delete).
+ * New Bot's templates (v0.7 §0: OpenBot is the first-run path; templates live here): a tap on a row
+ * opens its preview (what it makes: the Bot, its paused routines, its apps, its intro) and Create
+ * there makes the Bot with the template's defaults and opens its chat. "Customize" opens the form.
+ * A taken name becomes "Name 2" and the toast offers Undo (a clean delete).
  * The model it will run on is a chip above the rows (the Settings default, else the server's), one
  * tap to change; the Bot and its intro run on what the chip showed (QA alpha.13 P2).
  */
-import { APPROVAL_PROMISE, BOT_TEMPLATES, draftFromTemplate, freeBotName, PlanError, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
+import { APPROVAL_PROMISE, BOT_TEMPLATES, describeSchedule, draftFromTemplate, freeBotName, appName, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -16,7 +16,7 @@ import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
-import { ChevronDownIcon, EllipsisIcon, ShieldCheckIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, EllipsisIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CREATED_WITH } from "../../app/version";
@@ -25,6 +25,7 @@ import { createBot, deleteBot, knownBotRoots, lastBotRecord, refreshBotDirectory
 import { usePrefs } from "../../lib/prefs";
 import { BotAvatar } from "./Avatar";
 import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
+import { errorSentence } from "../../lib/errorSentence";
 
 /** The providers a tap may create on now: ready, and the bots instance only once T3 verified it. */
 export function oneTapChoices(providers: BotProviderChoices): ReadonlyArray<ProviderChoice> {
@@ -76,7 +77,7 @@ export function useOneTapCreate() {
       void navigate({ to: `/bots/${slug}` });
       toast({ title: `Created ${name}`, actionProps: { children: "Undo", onClick: () => void undoCreate(slug, name, environmentId) } });
     } catch (cause) {
-      setError(cause instanceof PlanError ? cause.message : String(cause));
+      setError(errorSentence(cause));
     } finally {
       setBusy(null);
     }
@@ -166,8 +167,8 @@ export const COMPACT_TEMPLATES = 4;
 /**
  * The templates as rows on T3's settings markup (SettingsGroup; a row's title `text-sm
  * font-medium`, lines `text-xs`): the Bot's face, its name, what it does, when it runs and its apps;
- * the whole row is Create and Customize is its "⋯". The approval
- * promise is said once, under the rows. `keys`: 1–9 move to a row's Create (the New Bot page; the
+ * the whole row opens its preview (Create is there) and Customize is its "⋯". The approval
+ * promise is said once, under the rows. `keys`: 1–9 move to a row while the gallery has focus (the New Bot page; the
  * tooltip says so). `templates`: the rows to show (New Bot's search and chips); `compact` (Home, the
  * phone home, the setup wizard): the first four.
  */
@@ -183,6 +184,9 @@ export function TemplateTiles(props: {
   const count = templates.length;
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
   const onCreated = props.onCreated;
+  // The template whose preview is open (a tap shows what it makes before anything is made).
+  const [preview, setPreview] = useState<BotTemplate | null>(null);
+  const intro = usePrefs().newBotIntro;
 
   useEffect(() => {
     // A ring only for keyboard entry: an autofocus at rest shows none (focusVisible: false).
@@ -193,9 +197,11 @@ export function TemplateTiles(props: {
       const target = event.target as HTMLElement | null;
       if (target && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))) return;
       if (document.querySelector("[role=dialog],[role=alertdialog]") !== null) return;
+      // Only while the gallery has focus (a tile, a chip): a digit pressed anywhere else on the page does nothing.
+      if (target === null || target.closest("[data-testid=template-gallery], [data-testid=template-tiles]") === null) return;
       const index = Number(event.key) - 1;
       if (Number.isInteger(index) && index >= 0 && index < Math.min(9, count)) {
-        // A digit only moves to its row: Enter or a tap creates (a stray key never makes a Bot).
+        // A digit only moves to its row: Enter or a tap opens its preview (a stray key never makes a Bot).
         event.preventDefault();
         refs.current[index]?.focus();
       }
@@ -250,12 +256,13 @@ export function TemplateTiles(props: {
             // The whole row is Create (design review r2): a tap makes the Bot; Customize waits in its "⋯".
             <div className="relative flex min-w-0 items-center" data-busy={busy || undefined} data-slot="settings-row" data-testid={`template-${template.id}`} key={template.id}>
               <button
-                aria-label={`Create ${template.name}: ${outcome.does} When: ${outcome.runs}. Apps: ${outcome.apps}.`}
+                aria-haspopup="dialog"
+                aria-label={`${template.name}: ${outcome.does} When: ${outcome.runs}. Apps: ${outcome.apps}.`}
                 className={cn("flex min-w-0 flex-1 items-center gap-3 py-3 ps-3 pe-12 text-start outline-none hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:cursor-not-allowed sm:ps-4", unavailable && "opacity-50")}
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
                 disabled={disabled}
-                onClick={() => void oneTap.create(template, onCreated ? { onCreated } : {})}
+                onClick={() => setPreview(template)}
                 onKeyDown={onKeyDown(index)}
                 ref={(element) => {
                   refs.current[index] = element;
@@ -263,7 +270,7 @@ export function TemplateTiles(props: {
                 // When it runs and which apps it uses: the tooltip and the name, not a third line (calm-ui §1.8, QA MVP).
                 data-apps={outcome.apps}
                 data-runs={outcome.runs}
-                title={`${outcome.runs} · ${outcome.apps}${props.keys && index < 9 ? ` · Create (${index + 1})` : ""}`}
+                title={`${outcome.runs} · ${outcome.apps}${props.keys && index < 9 ? ` · ${index + 1}` : ""}`}
                 type="button"
               >
                 <span className="shrink-0">
@@ -296,11 +303,21 @@ export function TemplateTiles(props: {
         })}
       </SettingsGroup>
       )}
-      {oneTap.error ? (
+      {oneTap.error && preview === null ? (
         <p className="px-3 text-xs text-destructive-foreground sm:px-4" data-testid="template-error" role="alert">
           {oneTap.error}
         </p>
       ) : null}
+      <TemplatePreview
+        busy={preview !== null && oneTap.busy === preview.id}
+        disabled={disabled}
+        error={preview !== null ? oneTap.error : null}
+        intro={intro}
+        modelName={oneTap.model === null ? null : modelName(oneTap.choices, oneTap.model)}
+        onClose={() => setPreview(null)}
+        onCreate={(template) => void oneTap.create(template, { onCreated: (slug) => { setPreview(null); onCreated?.(slug); } })}
+        template={preview}
+      />
       {/* The promise, once: true of every Bot, so not on every row. */}
       {unavailable ? null : (
         <p className="flex items-start gap-1.5 px-3 text-xs text-muted-foreground sm:px-4" data-testid="template-promise">
@@ -311,5 +328,98 @@ export function TemplateTiles(props: {
         </p>
       )}
     </div>
+  );
+}
+
+/**
+ * A template's preview before it is made (v0.7 §0): what Create makes, in plain lines (the Bot and
+ * its chat, each starter routine with its time, paused; the apps it works best with, none connected;
+ * its intro), then Create, Customize or Cancel. T3's Dialog parts.
+ */
+function TemplatePreview(props: {
+  readonly template: BotTemplate | null;
+  readonly busy: boolean;
+  readonly disabled: boolean;
+  readonly error: string | null;
+  readonly intro: boolean;
+  readonly modelName: string | null;
+  readonly onCreate: (template: BotTemplate) => void;
+  readonly onClose: () => void;
+}) {
+  // The last template shown stays while the popup closes (its exit animates over the same words).
+  const [shown, setShown] = useState<BotTemplate | null>(props.template);
+  useEffect(() => {
+    if (props.template !== null) setShown(props.template);
+  }, [props.template]);
+  const template = props.template ?? shown;
+  const apps = template?.requiredConnectors.map((connector) => appName(connector.app)) ?? [];
+  return (
+    <Dialog onOpenChange={(open) => (open || props.busy ? undefined : props.onClose())} open={props.template !== null}>
+      <DialogPopup data-testid="template-preview">
+        {template === null ? null : (
+          <>
+            <DialogHeader>
+              <div className="flex items-center gap-3">
+                <BotAvatar color={template.avatar.color} shape={template.avatar.shape} size={40} />
+                <div className="min-w-0">
+                  <DialogTitle>{template.name}</DialogTitle>
+                  <DialogDescription>{template.tagline}</DialogDescription>
+                </div>
+              </div>
+            </DialogHeader>
+            <DialogPanel>
+              <ul className="grid gap-3 text-sm text-foreground" data-testid="template-preview-list">
+                <li className="flex gap-2.5">
+                  <MessageCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>
+                    {template.name} with its own chat and memory{props.modelName ? `, on ${props.modelName}` : ""}.
+                  </span>
+                </li>
+                {template.starterRoutines.length > 0 ? (
+                  <li className="flex gap-2.5" data-testid="template-preview-routines">
+                    <Repeat2Icon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span className="grid gap-0.5">
+                      <span>
+                        {template.starterRoutines.length === 1 ? "1 routine" : `${template.starterRoutines.length} routines`}, paused until you turn them on:
+                      </span>
+                      {template.starterRoutines.map((routine) => (
+                        <span className="text-muted-foreground" key={routine.id}>
+                          {routine.title} · {describeSchedule(routine.schedule)}
+                        </span>
+                      ))}
+                    </span>
+                  </li>
+                ) : null}
+                <li className="flex gap-2.5">
+                  <PlugIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                  <span>{apps.length === 0 ? "No apps. You can give it some later." : `Works best with ${apps.join(", ")}. Nothing is connected until you say so.`}</span>
+                </li>
+                {props.intro ? (
+                  <li className="flex gap-2.5">
+                    <SparklesIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                    <span>It says hello in its chat and asks a few questions.</span>
+                  </li>
+                ) : null}
+              </ul>
+              {props.error ? (
+                <p className="mt-3 text-sm text-destructive-foreground" data-testid="template-error" role="alert">
+                  {props.error}
+                </p>
+              ) : null}
+            </DialogPanel>
+            <DialogFooter>
+              <DialogClose render={<Button className="max-md:h-11" disabled={props.busy} variant="ghost" />}>Cancel</DialogClose>
+              <Button className="max-md:h-11" data-testid="template-preview-customize" disabled={props.busy} render={<Link to={`/bots/new/${template.id}`} />} variant="outline">
+                Customize
+              </Button>
+              <Button className="max-md:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>
+                {props.busy ? <Spinner className="size-4" /> : null}
+                {props.busy ? "Creating…" : `Create ${template.name}`}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogPopup>
+    </Dialog>
   );
 }

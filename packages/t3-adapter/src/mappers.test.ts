@@ -187,7 +187,15 @@ describe("routines mapping", () => {
       timeOfDay: "07:30",
       weekdays: [1, 2],
     });
+    expect(toRoutineSchedule({ type: "once", runAt: "2026-10-17T07:00:00.000Z" } as never)).toEqual({ type: "once", runAt: "2026-10-17T07:00:00.000Z" });
     expect(toRoutineSchedule({ type: "cron", expr: "* * * * *" } as never)).toMatchObject({ type: "unknown" });
+  });
+
+  it("upserts a once routine as T3's one-time schedule, and says where each run goes", () => {
+    const base = { environmentId: "e" as never, title: "Dentist", prompt: "Remind me", enabled: true, projectId: "p1" as never, model: { instanceId: "claude-bots", model: "claude-haiku-5-5" } };
+    expect(toUpsertInput({ ...base, schedule: { type: "once", runAt: "2026-10-17T07:00:00.000Z" }, threadId: "t1" as never })).toMatchObject({ schedule: { type: "once", runAt: "2026-10-17T07:00:00.000Z" }, threadId: "t1", threadMode: "continue" });
+    expect(toUpsertInput({ ...base, schedule: { type: "interval", everyMs: 3_600_000 }, threadId: "t1" as never, freshSession: true })).toMatchObject({ threadId: "t1", threadMode: "fresh_session" });
+    expect(toUpsertInput({ ...base, schedule: { type: "interval", everyMs: 3_600_000 }, threadId: null, freshSession: true })).toMatchObject({ threadId: null, threadMode: "new_thread" });
   });
 
   it("always upserts Supervised, on the thread's root workspace", () => {
@@ -236,6 +244,8 @@ describe("routines mapping", () => {
       id: "task-1",
       enabled: false,
       schedule: { type: "interval" },
+      // A server from before thread modes: a thread-less task makes a new chat per run.
+      threadMode: "new_thread",
       model: { instanceId: "claude-bots" },
       createdAt: "2026-10-14T09:00:00.000Z",
       createdBy: "user",
@@ -292,7 +302,7 @@ describe("bots provider instance", () => {
       driver: "claudeAgent",
       displayName: "Bots (Claude)",
       enabled: true,
-      config: { homePath: "/s/claude-bots" },
+      config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" },
     });
     const settings = { providerInstances: { "claude-bots": botsProviderInstanceConfig("/s/claude-bots") } } as never;
     expect(hasBotsProviderInstance(settings, "claude-bots", "/s/claude-bots")).toBe(true);
@@ -384,7 +394,7 @@ describe("Set up's ensure decisions (input → the registered instance)", () => 
   ];
   it("claude-bots: registers every launcher name and value, then is a no-op", () => {
     const first = botsInstanceUpsert(null, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher });
-    expect(first).toEqual({ driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: launcher, config: { homePath: "/s/claude-bots" } });
+    expect(first).toEqual({ driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: launcher, config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" } });
     const settings = { providerInstances: { "claude-bots": first } } as never;
     expect(botsInstanceUpsert(settings, { instanceId: "claude-bots", configDir: "/s/claude-bots", environment: launcher })).toBeNull();
     // Off for a dev launcher without --with-claude: still the same environment.

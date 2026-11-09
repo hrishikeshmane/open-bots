@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 import { findSecretKinds } from "../secrets/index.ts";
 import type { BotSpec } from "./botSpec.ts";
 
@@ -40,12 +42,11 @@ export function findPersonalData(value: unknown, path = "$"): ReadonlyArray<Secr
   return [];
 }
 
-export class SharedSpecContainsSecretsError extends Error {
-  readonly findings: ReadonlyArray<SecretFinding>;
-  constructor(findings: ReadonlyArray<SecretFinding>) {
-    super(`refusing to share a Bot spec that contains secrets: ${findings.map((f) => `${f.kind} at ${f.path}`).join(", ")}`);
-    this.name = "SharedSpecContainsSecretsError";
-    this.findings = findings;
+export class SharedSpecContainsSecretsError extends Schema.TaggedError<SharedSpecContainsSecretsError>()("SharedSpecContainsSecretsError", {
+  findings: Schema.Array(Schema.Struct({ path: Schema.String, kind: Schema.String })),
+}) {
+  override get message(): string {
+    return `refusing to share a Bot spec that contains secrets: ${this.findings.map((f) => `${f.kind} at ${f.path}`).join(", ")}`;
   }
 }
 
@@ -55,6 +56,6 @@ export class SharedSpecContainsSecretsError extends Error {
  */
 export function toShareableSpec(spec: BotSpec): string {
   const findings = findSecrets(spec);
-  if (findings.length > 0) throw new SharedSpecContainsSecretsError(findings);
+  if (findings.length > 0) throw new SharedSpecContainsSecretsError({ findings });
   return `${JSON.stringify(spec, null, 2)}\n`;
 }

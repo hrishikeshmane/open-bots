@@ -238,7 +238,7 @@ export const RoomTurn = Schema.Struct({
   handoff: Schema.optional(Schema.Struct({ from: BotSlug, task: Text(500), context: Text(4000) })),
   /** Set when the room host first tried to wake it. */
   wokenAt: Schema.optional(IsoDateTime),
-  /** The delivery in flight (handoffWorker's shape: messageId, attempt, nonce, runId, baseline, priorNatives, …). */
+  /** The delivery in flight (handoffWorker's shape: messageId, attempt, nonce, runId, baseline, …). */
   delivery: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   /** Stop room was pressed while this turn ran: whatever it says is logged, never routed. */
   stopped: Schema.optional(Schema.Boolean),

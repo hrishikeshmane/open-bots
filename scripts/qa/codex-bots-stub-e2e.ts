@@ -235,7 +235,7 @@ try {
     "setup",
     [
       ...pairing(),
-      // The Bots\' providers and their checks are Settings › Providers (#codex opens Codex; a Claude that needs you opens by itself).
+      // The Bots\' providers and their checks are Settings › Usage & providers (#codex opens Codex; a Claude that needs you opens by itself).
       { goto: `${web}/settings#codex` },
       { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },

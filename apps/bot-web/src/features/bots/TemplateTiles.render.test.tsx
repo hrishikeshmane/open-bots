@@ -111,7 +111,7 @@ describe("New Bot's tiles", () => {
     expect(view.querySelectorAll("[data-testid^=template-more-]").length).toBe(rows.length);
   });
 
-  it("show the model a tap runs on before Create, and create on the one picked there (QA alpha.13 P2)", async () => {
+  it("show the model a tap runs on before Create, preview what a tap makes, and create on the one picked there (QA alpha.13 P2)", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     state.path = "/bots/new";
     state.control = true;
@@ -126,7 +126,13 @@ describe("New Bot's tiles", () => {
     expect(options.map((option) => option.textContent)).toEqual(["Sonnet 5.5", "Haiku 5.5"]);
     await act(async () => options[1]!.click());
     expect(view.querySelector("[data-testid=template-model-chip]")?.getAttribute("data-model")).toBe("claude-haiku-5-5");
+    // A tap previews first (v0.7 §0): nothing is made until Create in the preview.
     await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!.click());
+    expect(state.plans.length).toBe(0);
+    const preview = document.querySelector<HTMLElement>("[data-testid=template-preview]");
+    expect(preview?.textContent).toContain("3 routines, paused until you turn them on");
+    expect(preview?.textContent).toContain("on Haiku 5.5");
+    await act(async () => document.querySelector<HTMLButtonElement>("[data-testid=template-preview-create]")!.click());
     expect(state.plans.length).toBe(1);
     expect(JSON.stringify(state.plans[0])).toContain("claude-haiku-5-5");
     expect(JSON.stringify(state.plans[0])).not.toContain("claude-sonnet-5-5");

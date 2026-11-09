@@ -2,7 +2,7 @@
  * The sidebar's inline search (shell design §1, T3's SidebarThreadHeader): what is typed in the
  * field above the roster, which result is highlighted, and the results' options, shared by the
  * field (sidebar top) and the listbox that replaces the roster while a query is typed (sidebar
- * main). Pure helpers below the store, tested in sidebarSearch.test.ts.
+ * main). Pure helpers below the store, tested in sidebarSearchState.test.ts.
  *
  *   useSidebarQuery()                    the query as typed ("" when none: the roster shows)
  *   sidebarSearch.setQuery(text)         a new query starts the highlight at the top

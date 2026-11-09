@@ -8,9 +8,11 @@
  * code block, followed by a line that starts at column 0 (an indented line continues a list item
  * or indented code) and is not a list item while the block above has a list (it would continue
  * that list, as one loose list). Constructs whose reach is not local are merged instead:
- * - raw HTML (`<tag`, `</`, `<!`, `<?`, autolinks), container directives (`:::`) and fences not at
- *   column 0 (inside a list or quote): an unclosed element, a formatting tag or a container
- *   carries into every later block, so their block and everything after it are one;
+ * - raw HTML (`<tag`, `</`, `<!`, `<?`, autolinks), container directives (`:::`), display math
+ *   (`$$` opening a line: its formula may hold blank lines, as in T3's markdownStreamBlocks) and
+ *   fences not at column 0 (inside a list or quote): an unclosed element, a formatting tag, a
+ *   formula or a container carries into every later block, so their block and everything after
+ *   it are one;
  * - link reference and footnote definitions (`[x]: …`): they change references anywhere, so every
  *   block from the first one with a `[` (where a reference could be) to the end is one;
  * - a carriage return or a BOM anywhere: the whole text is one block.
@@ -22,8 +24,8 @@ const FENCE_CLOSE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/;
 /** A fence anywhere but column 0 (indented, or inside a list item or block quote). */
 const NESTED_FENCE = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*[ \t>]*(?:`{3,}|~{3,})/;
 const LIST_ITEM = /^(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
-/** Raw HTML, an autolink, a container directive: they reach into what follows. */
-const CARRIES = /<[A-Za-z!/?]|:::/;
+/** Raw HTML, an autolink, a container directive, display math: they reach into what follows. */
+const CARRIES = /<[A-Za-z!/?]|:::|^ {0,3}\$\$/;
 /** A definition may sit in a list or quote, and its label may span lines: any `]:` counts. */
 const DEFINITION = /\]:/;
 const BLANK = /^[ \t]*$/;

@@ -21,6 +21,57 @@ import { hostOf, shortHostLabel, useServerHealth } from "./health";
 import { launcherCli } from "./ui";
 import { HealthDot, PHONE_TAP } from "./ui";
 
+/**
+ * "Forget {server}?": this browser drops the server, its credentials and its launcher token (the
+ * server list's Forget, and the account menu's Forget this browser).
+ */
+export function ForgetServerDialog(props: {
+  readonly environment: SavedEnvironment;
+  readonly active: boolean;
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+  readonly onError: (error: string) => void;
+}) {
+  const { environment, active } = props;
+  return (
+    <AlertDialog onOpenChange={props.onOpenChange} open={props.open}>
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Forget {shortHostLabel(environment.label)}?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This browser drops the server, its credentials and its launcher token; Bots and chats stay on the server. The server has no way for a
+            browser to end its own session, so the session itself stays valid on the server for up to 30 days. If this device is not yours,
+            sign it out on the server host: <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions</code> lists the paired browsers, then{" "}
+            <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions --revoke &lt;id&gt;</code>.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Cancel</AlertDialogClose>
+          <Button
+            onClick={() => {
+              props.onOpenChange(false);
+              void runCommand(t3.servers.remove, environment.environmentId).then((result) => {
+                if (!result.ok) {
+                  props.onError(result.error);
+                  return;
+                }
+                // The launcher token belongs to this server: it goes with it.
+                setLauncherControl(environment.environmentId, null);
+                if (active) setActiveEnvironment(null);
+              });
+            }}
+            className={PHONE_TAP}
+            data-testid="forget-confirm"
+            variant="destructive"
+          >
+            Forget server
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+}
+
 function ServerRow(props: { readonly environment: SavedEnvironment; readonly active: boolean }) {
   const { environment, active } = props;
   const health = useServerHealth(environment);
@@ -82,41 +133,7 @@ function ServerRow(props: { readonly environment: SavedEnvironment; readonly act
           Forget
         </Button>
       </div>
-      <AlertDialog onOpenChange={setConfirm} open={confirm}>
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Forget {shortHostLabel(environment.label)}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This browser drops the server, its credentials and its launcher token; Bots and chats stay on the server. The server has no way for a
-              browser to end its own session, so the session itself stays valid on the server for up to 30 days. If this device is not yours,
-              sign it out on the server host: <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions</code> lists the paired browsers, then{" "}
-              <code className="font-mono text-[0.92em]">{launcherCli().cli} sessions --revoke &lt;id&gt;</code>.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button className={PHONE_TAP} variant="ghost" />}>Cancel</AlertDialogClose>
-            <Button
-              onClick={() => {
-                setConfirm(false);
-                void runCommand(t3.servers.remove, environment.environmentId).then((result) => {
-                  if (!result.ok) {
-                    setError(result.error);
-                    return;
-                  }
-                  // The launcher token belongs to this server: it goes with it.
-                  setLauncherControl(environment.environmentId, null);
-                  if (active) setActiveEnvironment(null);
-                });
-              }}
-              className={PHONE_TAP}
-              data-testid="forget-confirm"
-              variant="destructive"
-            >
-              Forget server
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+      <ForgetServerDialog active={active} environment={environment} onError={setError} onOpenChange={setConfirm} open={confirm} />
     </li>
   );
 }

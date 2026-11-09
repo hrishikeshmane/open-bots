@@ -2,7 +2,7 @@
  * A Bot's channel chat (docs/hld/channels.md §5.2): the feed's `channel` option. The chat is a
  * channel's when the launcher says so (a surface's `chats`/`chat` in `GET /v1/channels`, or the
  * handoff ledger names it with a `channel:<surface>` record); then the owner's own words come from
- * `GET /v1/channels/<that surface>/messages` (every 5 s while the chat is on screen, and on focus),
+ * `GET /v1/channels/<that surface>/messages` (a topic of the launcher's stream while the chat is on screen),
  * so their bubbles read "via Slack" or "via Telegram" instead of the delivered envelope. Never
  * decided from a message's text. Until it is known (the list hasn't answered, or this chat's words
  * haven't been read once) the feed is told `pending`: a frame-shaped server message renders
@@ -10,12 +10,12 @@
  */
 import { CHANNEL_SURFACES, type ChannelMessages, type ChannelSurface, type HandoffList } from "@open-bots/bot-kit/control";
 import type { FeedOptions } from "@open-bots/bot-kit/chat";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
-import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { useLauncherTopic } from "../../connection/launcherEvents";
+import { channelMessagesTopic } from "../../connection/launcherTopics";
 import { useChannels, type ChannelsState } from "./store";
 
-const MESSAGES_EVERY_MS = 5_000;
 const NO_MESSAGES: ChannelMessages["messages"] = [];
 
 /**
@@ -34,54 +34,17 @@ export function channelSurfaceOf(list: ChannelsState["list"], slug: string | nul
 }
 
 export function useChannelFeed(slug: string | null, threadId: string, ledgerChats: HandoffList["chats"]): FeedOptions["channel"] | null {
-  const channels = useChannels(slug === null ? null : 30_000);
+  const channels = useChannels();
   const surface = channelSurfaceOf(channels.list, slug, threadId, ledgerChats);
   // Not known yet whether this chat is a channel's: the list is still loading.
   const listPending = slug !== null && surface === null && channels.status === "loading";
-  const control = useLauncherControl();
-  const [messages, setMessages] = useState<{ readonly key: string; readonly list: ChannelMessages["messages"]; readonly threadId: string | null }>({ key: "", list: NO_MESSAGES, threadId: null });
-
-  useEffect(() => {
-    if (surface === null || slug === null) return;
-    const client = launcherControlClient(control);
-    if (client === null) return;
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const read = async () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      if (document.visibilityState === "visible") {
-        const result = await client.channels.messages(surface, slug);
-        if (!live) return;
-        // Only this chat's: an answer about another chat (the Bot's channel chat moved) is not ours.
-        if (result.ok && (result.value.threadId === null || result.value.threadId === threadId)) {
-          const list = result.value.messages;
-          const key = list.map((message) => `${message.messageId}\u0000${message.text}`).join("\u0001");
-          setMessages((current) => (current.key === key && current.threadId === threadId ? current : { key, list, threadId }));
-        } else if (!result.ok) {
-          // A failed read still ends the wait: the placeholder shows, never nothing for good.
-          setMessages((current) => (current.threadId === threadId ? current : { key: "", list: NO_MESSAGES, threadId }));
-        }
-      }
-      if (live) timer = setTimeout(() => void read(), MESSAGES_EVERY_MS);
-    };
-    const onFocus = () => {
-      if (document.visibilityState === "visible") void read();
-    };
-    void read();
-    window.addEventListener("focus", onFocus);
-    document.addEventListener("visibilitychange", onFocus);
-    return () => {
-      live = false;
-      if (timer !== null) clearTimeout(timer);
-      window.removeEventListener("focus", onFocus);
-      document.removeEventListener("visibilitychange", onFocus);
-    };
-  }, [surface, slug, threadId, control]);
-
-  const list = messages.list;
-  // This chat's words have been read once (a read for another chat doesn't count).
-  const read = messages.threadId === threadId;
+  const words = useLauncherTopic(channelMessagesTopic, surface === null || slug === null ? null : { surface, bot: slug });
+  // Only this chat's: an answer about another chat (the Bot's channel chat moved) is not ours.
+  const ours = words.status === "ready" && (words.value.threadId === null || words.value.threadId === threadId);
+  const list = ours ? words.value.messages : NO_MESSAGES;
+  // This chat's words have been read once (a read for another chat doesn't count); a failed read
+  // still ends the wait: the placeholder shows, never nothing for good.
+  const read = ours || words.status === "error";
   return useMemo(
     () =>
       surface !== null

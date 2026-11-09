@@ -1,4 +1,4 @@
-// The version a built web app shows (Settings › About, a spec's `provenance.createdWith`), for
+// The version a built web app shows (Settings › Updates, a spec's `provenance.createdWith`), for
 // `npm run pack`: bot-web's vite.config.ts bakes `OPEN_BOTS_WEB_VERSION` (else its package.json
 // version) into the bundle and stamps it in dist/openbots-build.json, so pack can tell a dist
 // built under another version (`--version`, or a bump since the last build) and rebuild it.

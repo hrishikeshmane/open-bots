@@ -1,17 +1,21 @@
 /**
- * Settings › General › Your name (design-grok-shell §2): blank by default; the launcher keeps it
- * for the whole install (`~/lib/owner`), so the phone and the computer agree. Saved on blur and
- * Enter (Escape puts the saved one back); a phone only reads it, like the other computer settings.
+ * Settings › General › Account, Grok's card: your initials, your name and the computer you are on,
+ * and Add a computer. The name (design-grok-shell §2) is blank by default; the launcher keeps it
+ * for the whole install (`~/lib/owner`), so the phone and the computer agree. It is edited in
+ * place, saved on blur and Enter (Escape puts the saved one back); a phone only reads it, like the
+ * other computer settings.
  */
+import { Button } from "@open-bots/bot-ui/components/button";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
-import { clampOwnerName, ownerDisplayName, saveOwnerName, useOwnerName } from "../../lib/owner";
-import { useActiveServer } from "../connection/health";
-import { PHONE_INPUT } from "../connection/ui";
-import { Row, Section } from "./rows";
+import { clampOwnerName, ownerDisplayName, ownerInitials, saveOwnerName, useOwnerName } from "../../lib/owner";
+import { hostInitials, useActiveServer } from "../connection/health";
+import { PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { Section } from "./rows";
 
 /** As the launcher keeps it (it trims and collapses too): so an unchanged name isn't sent again. */
 const tidy = (value: string) => value.replace(/\s+/gu, " ").trim();
@@ -42,14 +46,33 @@ export function OwnerNameSection() {
 
   const fallback = ownerDisplayName(null, environment?.label);
   const readOnly = phone || owner.status !== "ready";
+  const line =
+    error !== null ? (
+      <span className="text-error-foreground" data-testid="owner-name-error" role="alert">
+        {error}
+      </span>
+    ) : phone ? (
+      "Change your name on your computer."
+    ) : owner.status === "unavailable" ? (
+      "Can't reach the launcher right now, so the computer's name shows."
+    ) : (
+      `On ${environment?.label ?? "this computer"}`
+    );
   return (
-    <Section id="your-name" title="You">
-      <Row
-        control={
+    <Section id="account" title="Account">
+      <div className="flex items-center gap-3.5 px-4 py-4 max-sm:flex-wrap" data-testid="account-card">
+        <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-control text-[15px] text-muted-foreground">
+          {ownerInitials(owner.name) ?? hostInitials(environment?.label)}
+        </span>
+        <div className="min-w-0 flex-1">
           <Input
             aria-label="Your name"
             autoComplete="name"
-            className={cn("w-56 max-sm:w-full", PHONE_INPUT)}
+            // The name as text until it is edited: no field border, Grok's 15px name.
+            className={cn(
+              "-ms-2 max-w-72 rounded-lg border-transparent bg-transparent text-[15px] text-strong shadow-none has-disabled:opacity-100 sm:text-[15px] not-focus-within:hover:bg-row-hover dark:bg-transparent [&_[data-slot=input]]:px-2 before:hidden",
+              PHONE_INPUT,
+            )}
             data-testid="owner-name"
             disabled={readOnly}
             onBlur={(event) => void save(event.currentTarget.value)}
@@ -73,22 +96,14 @@ export function OwnerNameSection() {
             placeholder={fallback}
             value={draft}
           />
-        }
-        description={
-          error !== null ? (
-            <span className="text-error-foreground" data-testid="owner-name-error" role="alert">
-              {error}
-            </span>
-          ) : phone ? (
-            "Change this on your computer."
-          ) : owner.status === "unavailable" ? (
-            "Can't reach the launcher right now, so the computer's name shows."
-          ) : (
-            "Shown at the bottom of the sidebar. Blank uses the computer's name."
-          )
-        }
-        title="Your name"
-      />
+          <p className="truncate text-[13.5px] text-muted-foreground">{line}</p>
+        </div>
+        {phone ? null : (
+          <Button className={cn("bg-control max-sm:basis-full", PHONE_TAP)} data-testid="account-add-computer" render={<Link to="/connect" />} size="sm" variant="ghost">
+            Add a computer
+          </Button>
+        )}
+      </div>
     </Section>
   );
 }

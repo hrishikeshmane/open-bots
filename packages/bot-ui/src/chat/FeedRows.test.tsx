@@ -21,9 +21,9 @@ describe("the Bot's reaction pill (DESIGN §6)", () => {
     // Nothing reserved under the bubble: it lands without moving anything (it hangs into the next row's margin).
     expect(html).toMatch(/class="flex w-full items-start justify-end gap-2"/u);
     expect(html).not.toMatch(/\bmb-3\b/u);
-    expect(html).toMatch(/class="absolute -bottom-3 [^"]*right-2\.5[^"]*" data-corner="right"/u);
-    // Beside your own reaction (under the right corner) it takes the left one.
-    expect(renderToStaticMarkup(<BotReactionPill corner="left" emoji="👍" name="Sales Outbound" />)).toMatch(/left-2\.5[^"]*" data-corner="left"/u);
+    expect(html).toMatch(/class="absolute -bottom-4 [^"]*end-2\.5[^"]*" data-corner="right"/u);
+    // Beside your own reaction (on the end corner) it takes the start one.
+    expect(renderToStaticMarkup(<BotReactionPill corner="left" emoji="👍" name="Sales Outbound" />)).toMatch(/start-2\.5[^"]*" data-corner="left"/u);
   });
 
   it("pops from --motion-pop-from over --duration-release on --ease-out, and only fades under reduced motion", () => {
@@ -48,7 +48,7 @@ describe("\"Messages from …\" (DESIGN §7)", () => {
     const four = caption(["Account Manager", "Chief", "Ops", "Legal"]);
     expect(words(four)).toBe("Messages from Account Manager, Chief and 2 others");
     expect(four.match(/data-sender=""/gu)).toHaveLength(2);
-    expect(four.match(/<svg[^>]*height="14"/gu)).toHaveLength(2);
+    expect(four.match(/data-avatar-shape="[a-z]+"[^>]*--avatar-size:14px/gu)).toHaveLength(2);
     expect(four).toMatch(/class="inline-flex items-center gap-1 align-bottom font-medium text-strong" data-sender=""/u);
   });
 
@@ -73,8 +73,8 @@ describe("\"Messages from …\" (DESIGN §7)", () => {
       <BotMarkdown mentions={[bot("Account Manager", "#2f9e44"), bot("Chief", null)]} text={"Account Manager sent the threads; Chief flagged two. Ops said nothing.\n\n`Chief` stays code.\n\n```\nAccount Manager\n```"} />,
     );
     expect(html.match(/data-mention=""/gu)).toHaveLength(2);
-    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-bot" data-mention="" data-mention-name="Account Manager" style="--bot:#2f9e44"><span data-mention-face=""><svg[^>]*height="14"[\s\S]*?<\/svg><\/span>Account Manager<\/span>/u);
-    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-strong" data-mention="" data-mention-name="Chief"><span data-mention-face=""><svg[\s\S]*?<\/svg><\/span>Chief<\/span>/u);
+    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-bot" data-mention="" data-mention-name="Account Manager" style="--bot:#2f9e44"><span data-mention-face=""><(?:span|svg)[^>]*data-avatar-shape="[a-z]+"[^>]*--avatar-size:14px[\s\S]*?<\/span>Account Manager<\/span>/u);
+    expect(html).toMatch(/<span class="font-medium whitespace-nowrap text-strong" data-mention="" data-mention-name="Chief"><span data-mention-face=""><(?:span|svg)[^>]*data-avatar-shape="[a-z]+"[\s\S]*?<\/span>Chief<\/span>/u);
     expect(html).toMatch(/<code[^>]*>Chief<\/code>/u);
     expect(html).not.toContain('data-mention-name="Ops"');
     // Without names nothing is marked.

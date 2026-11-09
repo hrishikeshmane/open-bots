@@ -12,7 +12,8 @@ const { calls, control, runCommand } = vi.hoisted(() => {
   const control = {
     put: { ok: true as boolean, error: "" },
     client: {
-      routineClock: async () => ({ ok: true, value: info }),
+      // GET /v1/routines/clock, read as the launcher stream's topic.
+      read: async () => ({ ok: true, value: info }),
       setRoutineZone: async () => ({ ok: true, value: info }),
       putRoutineClock: async (id: string, entry: unknown) => {
         calls.push(["put", { id, entry }]);

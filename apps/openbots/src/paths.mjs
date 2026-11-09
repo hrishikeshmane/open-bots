@@ -1,6 +1,7 @@
 // Where the launcher keeps state, and the guards that keep it away from the
 // user's own T3 installs.
 import { spawnSync } from "node:child_process";
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -20,14 +21,69 @@ export const RESERVED_PORTS = Object.freeze(new Set([3773, 3774]));
 /**
  * Whether OpenBots' T3, and so every provider process it starts (claude-bots, codex-bots, any
  * wrapper around their CLIs), runs with the dedicated `$HOME` `<root>/home` instead of the user's
- * (FOUNDATION.md §11h). On by default except on macOS, where Claude keeps a login in the login
- * keychain under `$HOME/Library/Keychains` (T3's ClaudeHome.ts says so) and a moved `$HOME`
- * would read as logged out. `OPEN_BOTS_DEDICATED_HOME=1|0` forces it either way.
+ * (FOUNDATION.md §11h). On by default; on macOS too, where Claude keeps its login in the login
+ * keychain, which `security` finds through `$HOME/Library/Keychains` (ensureServerHome links that
+ * one folder). `OPEN_BOTS_DEDICATED_HOME=0` turns it off.
  */
-export function dedicatedHomeEnabled(env = process.env, platform = process.platform) {
-  if (env.OPEN_BOTS_DEDICATED_HOME === "1") return true;
+export function dedicatedHomeEnabled(env = process.env) {
   if (env.OPEN_BOTS_DEDICATED_HOME === "0") return false;
-  return platform !== "darwin";
+  return true;
+}
+
+/**
+ * The longest `<CLAUDE_CODE_TMPDIR>/claude-<uid>` Claude Code keeps a sandboxed shell's temp in
+ * (2.1.319: `HNr = 44`, for its sockets). Past it the shell's `$TMPDIR` falls back to
+ * `/tmp/claude-<uid>`, which the macOS sandbox does not let it write: every Bash command then ends
+ * "Exit code 1 … operation not permitted: /tmp/claude-<uid>/cwd-<id>" after it ran (measured).
+ */
+export const CLAUDE_UID_TMP_MAX_BYTES = 44;
+
+const uidTmpBytes = (dir, uid) => Buffer.byteLength(path.join(canonicalPath(dir), `claude-${uid}`));
+
+/**
+ * Every Bot session's temp root: `<root>/bot-tmp`; on macOS, where that is too long for Claude
+ * (CLAUDE_UID_TMP_MAX_BYTES; a home or user name past a dozen letters), a short owner-only folder
+ * `/private/tmp/o<uid>-<root hash>` instead (ensureBotTmp checks it is this user's own).
+ * `$OPEN_BOTS_SHORT_TMP_DIR` puts those in another (short) folder: the tests' own scratch.
+ */
+export function botTmpRoot(root, { platform = process.platform, uid = process.getuid?.() ?? 0, parent = shortTmpParent() } = {}) {
+  const inRoot = path.join(root, "bot-tmp");
+  if (platform !== "darwin" || uidTmpBytes(inRoot, uid) <= CLAUDE_UID_TMP_MAX_BYTES) return inRoot;
+  return path.join(parent, `o${uid}-${crypto.createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 6)}`);
+}
+
+const shortTmpParent = () => process.env.OPEN_BOTS_SHORT_TMP_DIR || "/private/tmp";
+/** In a temp root outside its state root (botTmpRoot): the state root it belongs to. */
+const TMP_OWNER_MARKER = ".openbots-root";
+
+/**
+ * Removes this user's short temp roots (botTmpRoot) whose state root is gone (a removed install, a
+ * test's scratch root): only real folders of this user with the marker naming a root that no longer
+ * exists. Returns what it removed.
+ */
+export function sweepShortBotTmps({ parent = shortTmpParent(), uid = process.getuid?.() } = {}) {
+  const removed = [];
+  let names = [];
+  try {
+    names = fs.readdirSync(parent);
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    if (!new RegExp(`^o${uid}-[0-9a-f]{6}$`).test(name)) continue;
+    const dir = path.join(parent, name);
+    try {
+      const st = fs.lstatSync(dir);
+      if (!st.isDirectory() || st.uid !== uid) continue;
+      const root = fs.readFileSync(path.join(dir, TMP_OWNER_MARKER), "utf8").trim();
+      if (!path.isAbsolute(root) || fs.existsSync(root)) continue;
+      fs.rmSync(dir, { recursive: true, force: true });
+      removed.push(dir);
+    } catch {
+      // no marker, gone, or not ours to read: left
+    }
+  }
+  return removed;
 }
 
 /**
@@ -43,7 +99,7 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     // An empty variable is unset (path.resolve("") would be the working directory).
     dev ? (env.OPEN_BOTS_DEV_DIR || path.join(home, "opne-bots-dev")) : (env.OPEN_BOTS_HOME || path.join(home, ".openbots")),
   );
-  const dedicatedHome = dedicatedHomeEnabled(env, platform);
+  const dedicatedHome = dedicatedHomeEnabled(env);
   const serverData = aliasedEnv(env, "OPEN_BOTS_SERVER_HOME", { same: (a, b) => path.resolve(a) === path.resolve(b) });
   return {
     dev,
@@ -62,7 +118,7 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     /** Room seats' folders, `<room>/<bot>/` (rooms phase 1, handoffs-rooms.md R2): beside the projects dir. */
     roomsDir: path.join(root, "rooms"),
     /** Every Bot session's temp root (`TMPDIR`/`CLAUDE_CODE_TMPDIR`, never the user's `/tmp/claude-<uid>`), FOUNDATION §11j. */
-    botTmpDir: path.join(root, "bot-tmp"),
+    botTmpDir: botTmpRoot(root, { platform }),
     /** The codex-bots instance's `TMPDIR` (Codex Bots' temp files, never `/tmp`), FOUNDATION §11j. */
     codexTmpDir: path.join(root, "codex-bots-tmp"),
   };
@@ -533,7 +589,15 @@ export function ensureBotTmp(layout) {
   const dir = layout.botTmpDir ?? path.join(layout.root, "bot-tmp");
   for (const each of [dir, layout.codexTmpDir ?? path.join(layout.root, "codex-bots-tmp")]) {
     fs.mkdirSync(each, { recursive: true, mode: 0o700 });
+    // Outside the state root (botTmpRoot, in the shared /private/tmp) another user could have made it first.
+    const st = fs.lstatSync(each);
+    const uid = process.getuid?.();
+    if (!st.isDirectory() || (uid !== undefined && st.uid !== uid)) throw new Error(`${each} is not a folder of yours; remove it, then start OpenBots again`);
     fs.chmodSync(each, 0o700);
+  }
+  if (path.dirname(dir) === shortTmpParent()) {
+    fs.writeFileSync(path.join(dir, TMP_OWNER_MARKER), `${path.resolve(layout.root)}\n`, { mode: 0o600 });
+    sweepShortBotTmps();
   }
   return dir;
 }
@@ -621,12 +685,35 @@ export function hardenStateTree(layout) {
   return changed;
 }
 
-/** Creates the dedicated `$HOME` (0700, owner only), when there is one. Returns it, or null. */
-export function ensureServerHome(layout) {
+/**
+ * Creates the dedicated `$HOME` (0700, owner only), when there is one. Returns it, or null. On
+ * macOS it also links `<home>/Library/Keychains` to the user's: Claude reads and refreshes its
+ * login with `security`, which finds the login keychain only through `$HOME/Library/Keychains`
+ * (moved without it: "A default keychain could not be found", and every Bot reads as logged out).
+ * The only link in the dedicated home (§11h); Bot shells can't follow it (the sandbox denies the
+ * user's home, which it resolves to). Remade when it points elsewhere; anything else there is left.
+ */
+export function ensureServerHome(layout, { platform = process.platform } = {}) {
   if (!layout.dedicatedHome) return null;
   fs.mkdirSync(layout.serverHome, { recursive: true, mode: 0o700 });
   fs.chmodSync(layout.serverHome, 0o700);
+  if (platform === "darwin") linkKeychains(layout);
   return layout.serverHome;
+}
+
+function linkKeychains(layout) {
+  const target = path.join(layout.userHome, "Library", "Keychains");
+  const link = path.join(layout.serverHome, "Library", "Keychains");
+  if (!fs.existsSync(target)) return;
+  try {
+    const st = fs.lstatSync(link);
+    if (!st.isSymbolicLink() || fs.readlinkSync(link) === target) return;
+    fs.unlinkSync(link);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+  fs.mkdirSync(path.dirname(link), { recursive: true, mode: 0o700 });
+  fs.symlinkSync(target, link);
 }
 
 /**

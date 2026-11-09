@@ -14,10 +14,12 @@ import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBanner } from "@open-bots/bot-ui/chat/ComposerBanner";
 import { DockAlsoWaiting } from "@open-bots/bot-ui/chat/DockAlsoWaiting";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
+import { readCssDuration } from "../../lib/cssTime";
 import { batchItemViews, batchLook, useBatchAnswers, type HeldBatch } from "./DockBatch";
 import { assessDraft, CardWaiting, FeedRowView, NO_FETCH, type DraftDestinationContext, type FeedActions, type RowController } from "./Feed";
 import type { ChatController } from "./useChat";
@@ -102,16 +104,28 @@ export function useArrivedBehind(items: ReadonlyArray<{ readonly key: string; re
   return arrived !== null && arrived.front === frontKey && arrived.key !== frontKey && items.some((item) => item.key === arrived.key) ? arrived.label : null;
 }
 
+/** The banner as a card of its own: no overlap under the composer, all four corners round, no seam mask. */
+const DETACHED = "[--chat-composer-attachment-overlap:0px] before:rounded-2xl before:mask-none";
+/** A question sits like a Bot's bubble (grok-visual-gap §5): a 20px radius, roomier, no hairline in dark. */
+const BUBBLE = "px-2 [--composer-banner-padding-block:--spacing(2)] before:rounded-[20px] dark:before:border-transparent";
+
 /**
  * The one docked card's frame: T3's attached banner (as its composer's question drawer, ChatComposer
  * `ComposerBanner.Attachment > Root`), in our warning tint (T3's drawer is `info`). Keyed by the card,
- * so a new card in front fades in (only fades: styles/index.css under reduced motion).
+ * so a new card in front rises in through a light blur, once the chat is open (a card there when
+ * it opens just appears). Reduced motion: the fade only.
  */
-export function DockFrame(props: { readonly cardKey: string; readonly children: ReactNode }) {
+export function DockFrame(props: { readonly cardKey: string; readonly kind?: string | undefined; readonly children: ReactNode }) {
   return (
-    <ComposerBanner.Attachment data-chat-composer-collapsed-controls="true" data-composer-banner-drawer="true">
-      <div className="relative z-10 transition-opacity duration-150 ease-out starting:opacity-0" key={props.cardKey}>
-        <ComposerBanner.Root density="comfortable" variant="warning">
+    // Detached from the composer (v0.7 §0): the whole card, its bottom edge too, sits above the
+    // composer with a gap; T3's drawer tucks its last 17px under the composer, which hid the card's foot.
+    <ComposerBanner.Attachment className="mb-2" data-chat-composer-collapsed-controls="true" data-composer-banner-drawer="true">
+      <div
+        className="relative z-10 transition-[opacity,translate,filter] duration-(--duration-enter) ease-(--ease-out) in-data-[chat-ready]:starting:translate-y-(--motion-rise) in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:starting:blur-[2px] motion-reduce:transition-opacity"
+        key={props.cardKey}
+      >
+        {/* A question is a conversation, not a warning: T3's neutral drawer. The rest keep the tint. */}
+        <ComposerBanner.Root className={cn(DETACHED, props.kind === "question" && BUBBLE)} density="comfortable" variant={props.kind === "question" ? "default" : "warning"}>
           {props.children}
         </ComposerBanner.Root>
       </div>
@@ -217,7 +231,7 @@ export function DecisionDock(props: {
       const settlingNow = settling !== null && settling.startsWith(`${batch.key}|`);
       return (
         <div className="relative min-w-0 px-1.5 pt-1 pb-1.5" data-dock-item="batch" data-row="batch" data-row-key={batch.key}>
-          <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settlingNow || undefined} disabled={settlingNow}>
+          <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settlingNow || undefined} inert={settlingNow}>
             <DockedCard value>
               <BatchApproval
                 app={look.app}
@@ -263,8 +277,8 @@ export function DecisionDock(props: {
             {dockPositionLabel({ index: arrival(entry), count: ordered.length })}
           </span>
         ) : null}
-        {/* A disabled fieldset turns off every control of the card at once, whatever its kind. */}
-        <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} disabled={settling === row.key}>
+        {/* An inert fieldset takes no tap or key for the whole card at once, whatever its kind, and looks the same. */}
+        <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} inert={settling === row.key}>
           <DockedCard value>{TALL.has(row.kind) && row.kind !== "question" ? <ComposerBanner.Scroll className="max-h-(--dock-room)">{view}</ComposerBanner.Scroll> : view}</DockedCard>
         </fieldset>
       </div>
@@ -279,19 +293,11 @@ export function DecisionDock(props: {
   })();
   const next = rest[0];
   const also = alsoWaitingText(rest.map(labelOf));
-  if (ordered.length === 0) return null;
-  return (
-    <div
-      // Cards, as "1 of N" counts them (a batch is one decision; review WP4 r1); `data-count` stays the rows.
-      aria-label={ordered.length === 1 ? "Waiting on you" : `${ordered.length} decisions waiting on you`}
-      className="relative"
-      data-cards={ordered.length}
-      data-count={rows.length}
-      data-testid="decision-dock"
-      ref={root}
-      role="region"
-      style={{ "--dock-room": `${room}px` } as React.CSSProperties}
-    >
+  const present = ordered.length > 0;
+  const leaving = useDockExit(present);
+  if (!present) return leaving.last === null ? null : <div {...dockLeaving("decision-dock-leaving")}>{leaving.last}</div>;
+  const body = (
+    <>
       <span aria-live="polite" className="sr-only" data-testid="dock-announcement">
         {announcement}
       </span>
@@ -301,7 +307,76 @@ export function DecisionDock(props: {
         </p>
       ) : null}
       {next !== undefined && also !== null ? <DockAlsoWaiting next={labelOf(next)} onShow={() => setFront(next.key)} text={also} /> : null}
-      <DockFrame cardKey={`${props.threadId}:${ordered[0]!.key}`}>{card}</DockFrame>
+      <DockFrame cardKey={`${props.threadId}:${ordered[0]!.key}`} kind={"row" in ordered[0]! ? ordered[0]!.row.kind : undefined}>
+        {card}
+      </DockFrame>
+    </>
+  );
+  leaving.keep(body);
+  return (
+    <div
+      // Cards, as "1 of N" counts them (a batch is one decision; review WP4 r1); `data-count` stays the rows.
+      aria-label={ordered.length === 1 ? "Waiting on you" : `${ordered.length} decisions waiting on you`}
+      // It rises in once the chat has rendered (a card there when the chat opens just appears).
+      className="relative in-data-[chat-ready]:enter-rise"
+      data-cards={ordered.length}
+      data-count={rows.length}
+      data-testid="decision-dock"
+      ref={root}
+      role="region"
+      style={{ "--dock-room": `${room}px` } as React.CSSProperties}
+    >
+      {body}
     </div>
   );
 }
+
+/**
+ * The dock leaves on the tokens (v0.7 §0 motion): what it last showed stays, inert, while it fades
+ * and drops a little, faster than it came (--duration-exit; reduced motion: the fade only). Then it
+ * unmounts, so the next card rises in again. `keep` what the dock shows while present.
+ */
+export function useDockExit(present: boolean): { readonly last: ReactNode; readonly keep: (body: ReactNode) => void } {
+  const last = useRef<ReactNode>(null);
+  const [, setLeft] = useState(0);
+  useLayoutEffect(() => {
+    if (present || last.current === null) return;
+    const timer = window.setTimeout(() => {
+      last.current = null;
+      setLeft((count) => count + 1);
+    }, readCssDuration("--duration-exit", 150));
+    return () => window.clearTimeout(timer);
+  }, [present]);
+  return {
+    last: present ? null : last.current,
+    keep: (body) => {
+      last.current = body;
+    },
+  };
+}
+
+/**
+ * The leaving copy's root: spread on the dock's own root `div` (the same element in the same
+ * place), so its opacity transitions from the shown card. It steps out of the layout at once
+ * (choreography: what leaves stops taking space): no height, its content hanging upward from the
+ * composer's top edge, so the composer box shrinks in this commit and the transcript glides down
+ * (Feed) while it fades.
+ */
+export function dockLeaving(testId: string) {
+  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  return {
+    "aria-hidden": true,
+    className: "pointer-events-none relative flex h-0 flex-col justify-end *:shrink-0",
+    "data-testid": testId,
+    inert: true,
+    style: { ...dockExit, ...(reduce ? {} : { translate: "0 var(--motion-rise)" }) },
+  } as const;
+}
+
+/** The dock's exit: opacity (and, with motion, a small drop), on --duration-exit and --ease-out. */
+const dockExit: React.CSSProperties = {
+  opacity: 0,
+  transitionProperty: "opacity, translate",
+  transitionDuration: "var(--duration-exit)",
+  transitionTimingFunction: "var(--ease-out)",
+};

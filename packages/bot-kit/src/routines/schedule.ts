@@ -26,6 +26,8 @@ export interface ScheduleText {
   readonly sentence: string;
 }
 
+const CUSTOM: ScheduleText = { when: "Custom schedule", time: null, line: "Custom schedule", sentence: "A schedule this version can't show" };
+
 export function scheduleText(schedule: RoutineSchedule, locale?: string): ScheduleText {
   switch (schedule.type) {
     case "daily": {
@@ -40,8 +42,16 @@ export function scheduleText(schedule: RoutineSchedule, locale?: string): Schedu
     }
     case "webhook":
       return { when: "When something happens", time: null, line: "When something happens", sentence: "When something happens" };
+    case "once": {
+      // A row with no record of its own: its instant on this viewer's clock.
+      const atMs = Date.parse(schedule.runAt);
+      if (!Number.isFinite(atMs)) return CUSTOM;
+      const day = new Intl.DateTimeFormat(locale ?? "en-US", { weekday: "short", month: "short", day: "numeric" }).format(atMs);
+      const time = new Intl.DateTimeFormat(locale ?? "en-US", { hour: "numeric", minute: "2-digit" }).format(atMs);
+      return { when: "Once", time, line: `Once · ${day}, ${time}`, sentence: `Once, on ${day} at ${time}` };
+    }
     default:
-      return { when: "Custom schedule", time: null, line: "Custom schedule", sentence: "A schedule this version can't show" };
+      return CUSTOM;
   }
 }
 

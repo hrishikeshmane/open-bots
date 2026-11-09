@@ -56,7 +56,7 @@ import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
 import { routinesAttention } from "./routinesAttention";
-import { browserZone, PaneNote, PaneSection, RowButton, RowList, useMinuteNow } from "./ui";
+import { browserZone, PaneNote, PaneSection, PanelGroup, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
 
@@ -233,49 +233,9 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
       <PlusIcon />
     </Button>
   );
-  return (
-    <PaneSection
-      data-panel={panel || undefined}
-      data-routines-ready={ready || undefined}
-      data-testid="details-routines"
-      style={bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined}
-      variant={panel ? "plain" : "grouped"}
-      // The panel's heading is a quiet label (Grok's), drawn below; a page keeps T3's section title.
-      hideTitle={panel}
-      headerAction={
-        <span className="flex items-center gap-1.5 text-muted-foreground">
-        {panel ? null : (
-        <>
-        {/* With the launcher's clock: the install's zone, only when it isn't this browser's. Else only a zone a saved routine showed. */}
-        {clockInfo !== null ? (
-          installZone(clockInfo) !== zone ? (
-            <span className="text-xs text-muted-foreground" data-testid="routines-zone" title="Routines run on this install's time zone unless one says otherwise.">
-              {installZone(clockInfo)}
-            </span>
-          ) : null
-        ) : clock.basis !== "assumed" ? (
-          <span className="text-xs text-muted-foreground" data-clock={clock.basis} data-testid="routines-zone" title={clock.note}>
-            {clock.label}
-          </span>
-        ) : null}
-        {routines.length > 0 ? (
-          <Button aria-label="This week" className="text-muted-foreground max-md:size-11" data-testid="routines-week-open" onClick={() => setWeekOpen(true)} size="icon-xs" title="This week" variant="ghost">
-            <CalendarDaysIcon />
-          </Button>
-        ) : null}
-        </>
-        )}
-        {newRoutine}
-        </span>
-      }
-      title="Routines"
-    >
-      {panel ? (
-        <div className="flex h-7 items-center justify-between px-3 sm:px-4" data-testid="routines-heading">
-          <h2 className="text-xs font-medium text-muted-foreground">Routines</h2>
-          {newRoutine}
-        </div>
-      ) : null}
+  const botTint = bot.color ? ({ "--bot": bot.color } as React.CSSProperties) : undefined;
+  const body = (
+    <>
       {digest ? (
         <button
           className="flex w-full items-start gap-3 bg-warning-surface px-3 py-3 text-start text-xs text-foreground hover:bg-warning-surface/80 sm:px-4 max-md:min-h-11 max-md:items-center in-data-[routines-ready]:enter-drop"
@@ -331,7 +291,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const costText = costLine(cost);
             const title = `${routineTitle(routine.title)}: ${sentence}${zoneSuffix}.${ownChat ? " Runs in a fresh chat each time." : ""} ${marker.title}${costText !== null ? ` ${costTitle(cost)}` : ""}${modelMissing ? ` ${routine.enabled ? `Its model, ${routine.model.model}, isn't available on this computer: Claude would quietly use its own default, so OpenBots pauses it.` : `Paused: ${routine.model.model} isn't available on this computer.`} Open it and save it again to put it on the Bot's model, then resume it.` : ""}`;
             if (panel) {
-              // The panel's row (shell design §5, T3's SidebarThreadRow): h-9, a clock in the Bot's colour,
+              // The panel's row (shell design §5, T3's SidebarThreadRow): 44px in its card, a clock in the Bot's colour,
               // the name, the when on the right; today's marker takes the when's place while it applies.
               // The name comes first (dogfood day one: "Look ahe…" beside "Weekdays 8:30 AM"): its column grows
               // to the whole name, the when keeps at least 4.5rem and is cut instead (the row's title says it in full).
@@ -339,7 +299,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
               const shown = PANEL_MARKERS.has(marker.kind) || modelMissing;
               return (
                 <button
-                  className={cn("grid h-9 w-full items-center gap-2.5 rounded-lg px-3 text-start sm:px-4 outline-none hover:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring max-md:h-11", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
+                  className={cn("grid h-11 w-full items-center gap-2.5 px-3.5 text-start outline-none hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset", shown ? "grid-cols-[1rem_minmax(0,1fr)_auto]" : "grid-cols-[1rem_minmax(0,max-content)_minmax(4.5rem,1fr)]", fresh.has(routine.id) && "fresh-highlight")}
                   data-marker={marker.kind}
                   data-model-unavailable={modelMissing ? "" : undefined}
                   data-routine-id={routine.id}
@@ -445,6 +405,10 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
           {note}
         </p>
       ) : null}
+    </>
+  );
+  const dialogs = (
+    <>
       <RoutineDialog
         bot={bot}
         clock={clock}
@@ -476,6 +440,54 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
         serverZone={clockInfo?.serverTimeZone ?? limits?.timeZone ?? null}
         timeZone={zone}
       />
+    </>
+  );
+  if (panel) {
+    // Grok's panel: no Routines group until there is one (Suggested offers "Create a routine"). The
+    // dialogs stay mounted either way: the palette's "New routine…" opens them here.
+    if (routines.length === 0 && digest === null && list.status !== "error") return dialogs;
+    return (
+      <>
+        <PanelGroup action={newRoutine} label="Routines" testId="details-routines">
+          <div data-panel="" data-routines-ready={ready || undefined} style={botTint}>
+            {body}
+          </div>
+        </PanelGroup>
+        {dialogs}
+      </>
+    );
+  }
+  return (
+    <PaneSection
+      data-routines-ready={ready || undefined}
+      data-testid="details-routines"
+      style={botTint}
+      headerAction={
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+        {/* With the launcher's clock: the install's zone, only when it isn't this browser's. Else only a zone a saved routine showed. */}
+        {clockInfo !== null ? (
+          installZone(clockInfo) !== zone ? (
+            <span className="text-xs text-muted-foreground" data-testid="routines-zone" title="Routines run on this install's time zone unless one says otherwise.">
+              {installZone(clockInfo)}
+            </span>
+          ) : null
+        ) : clock.basis !== "assumed" ? (
+          <span className="text-xs text-muted-foreground" data-clock={clock.basis} data-testid="routines-zone" title={clock.note}>
+            {clock.label}
+          </span>
+        ) : null}
+        {routines.length > 0 ? (
+          <Button aria-label="This week" className="text-muted-foreground max-md:size-11" data-testid="routines-week-open" onClick={() => setWeekOpen(true)} size="icon-xs" title="This week" variant="ghost">
+            <CalendarDaysIcon />
+          </Button>
+        ) : null}
+        {newRoutine}
+        </span>
+      }
+      title="Routines"
+    >
+      {body}
+      {dialogs}
     </PaneSection>
   );
 }

@@ -19,7 +19,7 @@
  *                                .mcp.json, managed rules); an empty grant revokes all
  *   revokeBotGrants(slug)        revoke every app of the Bot
  *   startSignIn(app, req, opts)  sign in inside OpenBots (a popup to the service, back to /apps/callback;
- *                                a key form; the sign-in key card), then pollConnection(id) as the fallback
+ *                                a key form; the sign-in key card), then the connection on the launcher's stream as the fallback
  *   completeSignIn(url)          the return page's URL → the account; submitSignIn(…) a key
  *   saveSignInKey / removeSignInKey / useSignInKeys   the owner's Google / Microsoft sign-in key
  *   renameAccount(id, label), disconnectAccount(app, req, account)
@@ -455,15 +455,6 @@ export async function renameAccount(id: string, label: string): Promise<ActionRe
 let liveUsers = 0;
 let liveAbort: AbortController | null = null;
 let liveRefresh: ReturnType<typeof setTimeout> | null = null;
-let liveUp = false;
-const liveListeners = new Set<() => void>();
-/** Whether the launcher's live stream is open (flows poll less while it is). */
-export const appsLiveUp = () => liveUp;
-/** Called on every live event (a sign-in flow looks again at once). */
-export function onAppsChange(listener: () => void): () => void {
-  liveListeners.add(listener);
-  return () => liveListeners.delete(listener);
-}
 
 function openLive() {
   const control = readLauncherControl();
@@ -476,7 +467,6 @@ function openLive() {
       try {
         const response = await fetch(`${control.url.replace(/\/+$/, "")}/v1/executor/live`, { headers: { authorization: `Bearer ${control.token}`, accept: "text/event-stream" }, signal: abort.signal });
         if (!response.ok || response.body === null) throw new Error(`live ${response.status}`);
-        liveUp = true;
         retry = 1_000;
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer = "";
@@ -489,7 +479,6 @@ function openLive() {
             const block = buffer.slice(0, at);
             buffer = buffer.slice(at + 2);
             if (/^event: (apps|change)$/m.test(block)) {
-              for (const listener of liveListeners) listener();
               if (liveRefresh !== null) clearTimeout(liveRefresh);
               // Several frames in a burst (an add, then its sign-in) read the catalog once.
               liveRefresh = setTimeout(() => {
@@ -503,7 +492,6 @@ function openLive() {
       } catch {
         // offline, the launcher restarting: try again below
       }
-      liveUp = false;
       if (abort.signal.aborted) return;
       await new Promise((resolve) => setTimeout(resolve, retry));
       retry = Math.min(retry * 2, 30_000);
@@ -525,21 +513,13 @@ export function useAppsLive(): void {
       if (liveUsers === 0) {
         liveAbort?.abort();
         liveAbort = null;
-        liveUp = false;
       }
     };
   }, [owner]);
 }
 
-/** One poll of a connection; a completed one refreshes the catalog and the Bots it unlocked. */
-export async function pollConnection(id: string): Promise<ActionResult<ConnectionState>> {
-  const control = launcherControlClient();
-  if (control === null) return missing;
-  const result = await control.connection(id);
-  // Report first, then refresh (the refreshed catalog moves the row; the flow outlives it).
-  if (result.ok && result.value.state !== "pending") void afterWrite().catch(() => undefined);
-  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status };
-}
+/** A sign-in finished (its connection is no longer pending): the catalog and the Bots it unlocked, read again. */
+export const connectionSettled = (): Promise<void> => afterWrite().catch(() => undefined);
 
 export async function cancelConnect(id: string): Promise<void> {
   await launcherControlClient()?.cancelConnection(id);

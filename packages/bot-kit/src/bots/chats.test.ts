@@ -304,14 +304,22 @@ describe("a routine in a fresh chat each time", () => {
   const schedule = { type: "daily" as const, timeOfDay: "07:30" };
   it("saves without a thread (T3 then starts a new one per run in the Bot's project); otherwise in the home chat", () => {
     const draft = { ...NEW_ROUTINE_DRAFT, title: "Morning brief", prompt: "Brief me." };
-    expect(routineInput({ ...draft, freshChat: true }, schedule, target).threadId).toBeNull();
+    expect(routineInput({ ...draft, runsIn: "fresh-chat" }, schedule, target).threadId).toBeNull();
     expect(routineInput(draft, schedule, target).threadId).toBe("t-home");
-    expect(routineInput({ ...draft, freshChat: false }, schedule, target).threadId).toBe("t-home");
+    expect(routineInput({ ...draft, runsIn: "home" }, schedule, target).threadId).toBe("t-home");
   });
   it("reads back from a routine without a thread", () => {
     const routine = { title: "Morning brief", prompt: "Brief me.", enabled: true, schedule } as const;
-    expect(draftFromRoutine({ ...routine, threadId: null } as never)?.freshChat).toBe(true);
-    expect(draftFromRoutine({ ...routine, threadId: "t-home" } as never)?.freshChat).toBeUndefined();
+    expect(draftFromRoutine({ ...routine, threadId: null } as never)?.runsIn).toBe("fresh-chat");
+    expect(draftFromRoutine({ ...routine, threadId: "t-home" } as never)?.runsIn).toBeUndefined();
+  });
+  it("runs in the home chat in a new agent session each time when asked (T3's fresh_session), and reads it back", () => {
+    const draft = { ...NEW_ROUTINE_DRAFT, title: "Morning brief", prompt: "Brief me.", runsIn: "fresh-session" as const };
+    expect(routineInput(draft, schedule, target)).toMatchObject({ threadId: "t-home", freshSession: true });
+    expect(routineInput({ ...draft, runsIn: "home" }, schedule, target)).not.toHaveProperty("freshSession");
+    const routine = { title: "Morning brief", prompt: "Brief me.", enabled: true, schedule } as const;
+    expect(draftFromRoutine({ ...routine, threadId: "t-home", threadMode: "fresh_session" } as never)?.runsIn).toBe("fresh-session");
+    expect(draftFromRoutine({ ...routine, threadId: "t-home", threadMode: "continue" } as never)?.runsIn).toBeUndefined();
   });
 });
 

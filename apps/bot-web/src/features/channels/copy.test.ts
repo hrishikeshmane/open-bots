@@ -59,7 +59,7 @@ const view = (patch: Record<string, unknown> = {}): SlackView =>
     ...patch,
   });
 
-describe("Settings › Channels words", () => {
+describe("Settings › Notifications › Channels words", () => {
   it("says the Slack row's state in one line", () => {
     expect(slackStatusLine(null)).toBe("Not connected");
     expect(slackStatusLine(view({ connected: false }))).toBe("Not connected");
@@ -160,8 +160,8 @@ describe("Settings › Channels words", () => {
     expect(continuedText({ released: 0, discarded: 1 })).toBe("You're set. 1 waiting message was discarded.");
     expect(continuedText({ released: 0, discarded: 0 })).toBe("You're set. Your Bot answers what you send in Slack again.");
     // Held after the list was read: not touched, and said so (sec2).
-    expect(continuedText({ released: 2, discarded: 0, remaining: 1 })).toBe("You're set. 2 waiting messages are going through. 1 more message came in since; it waits in Settings › Channels.");
-    expect(CONTINUE_HOW_TO_PAIR).toContain("Settings › Phone › Add a phone");
+    expect(continuedText({ released: 2, discarded: 0, remaining: 1 })).toBe("You're set. 2 waiting messages are going through. 1 more message came in since; it waits in Settings › Notifications › Channels.");
+    expect(CONTINUE_HOW_TO_PAIR).toContain("Settings › Computer › Add a phone");
     expect([fileTypeWord("application/pdf"), fileTypeWord("image/png"), fileTypeWord("text/plain"), fileTypeWord("application/octet-stream"), fileTypeWord(null)]).toEqual(["PDF", "Image", "Text", "File", "File"]);
     expect(continueResultText({ ok: false, status: 400, error: "bad", code: "bad_link" }).text).toBe("This link has expired or was used. Send your Bot a new message in Slack to get a fresh one.");
     expect(continueResultText({ ok: false, status: 401, error: "no" }).text).toBe("Open this link on a phone or computer that's already paired with OpenBots.");
@@ -188,7 +188,7 @@ const telegram = (patch: Record<string, unknown> = {}): TelegramView =>
     ...patch,
   });
 
-describe("Settings › Channels › Telegram words", () => {
+describe("Settings › Notifications › Channels › Telegram words", () => {
   it("says the Telegram row's state in one line", () => {
     expect(telegramStatusLine(null)).toBe("Not connected");
     expect(telegramStatusLine(telegram({ connected: false }))).toBe("Not connected");

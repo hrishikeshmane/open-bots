@@ -16,7 +16,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { controlPaths } from "./control/config.mjs";
-import { bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkToolsBin, findOnPath, recordedSha256, SANDBOX_BINARIES, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
+import { botsSandboxSupport, bwrapBelowFloor, BWRAP_FLAW_MESSAGE, BWRAP_MIN_VERSION, bwrapTrial, bwrapVersionText, checkToolsBin, findOnPath, recordedSha256, SANDBOX_BINARIES, sandboxToolsBin, socatTrial, TOOLS_MANIFEST } from "./control/sandbox.mjs";
 import { bundledToolsDir, fetchPrebuiltTools, parseToolsSource, PREBUILT_SANDBOX_TOOLS, prebuiltOrigin, prebuiltWorkDir } from "./prebuiltTools.mjs";
 import { wordOf } from "./statusWords.mjs";
 
@@ -254,10 +254,10 @@ const NO_SOURCE =
 export const UNSUPPORTED = (arch = process.arch, platform = process.platform) =>
   `OpenBots' prebuilt sandbox tools are for Linux x64 only, and this computer is ${platform} ${arch}: build bubblewrap and socat once (docs/guide/sandbox-without-root.md), then \`openbots tools record --bwrap <file> --socat <file>\``;
 
-async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled }) {
+async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform }) {
   let result;
   try {
-    result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), ...(bundled !== undefined ? { bundled } : {}), log: say });
+    result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), ...(bundled !== undefined ? { bundled } : {}), ...(platform ? { platform } : {}), log: say });
   } catch (error) {
     die(`could not install the prebuilt tools: ${error.message}`, wordOf(error, "TOOLS_MISSING"));
     return;
@@ -285,8 +285,15 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
 }
 
 /** `openbots tools <sub>`; `install` returns a promise (it may download), the others finish synchronously. */
-export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled } = {}) {
-  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled });
+export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial } = {}) {
+  if (platform === "darwin") {
+    // Nothing to install or record on a Mac: Claude Code runs Bots' commands in Seatbelt (sandbox.mjs seatbeltTrial).
+    const support = botsSandboxSupport(controlPaths(layout), { platform, ...(macTrial ? { macTrial } : {}) });
+    say(support.available ? "macOS's own sandbox (Seatbelt) passed its trial: Bots need no other sandbox tools on a Mac" : `macOS's own sandbox fails its trial: ${support.missing.join(", ")}`);
+    if (!support.available) process.exitCode = 1;
+    return undefined;
+  }
+  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform });
   const paths = controlPaths(layout);
   if (sub === "record") {
     const sources = Object.fromEntries(SANDBOX_BINARIES.filter((name) => typeof values[name] === "string").map((name) => [name, path.resolve(values[name])]));

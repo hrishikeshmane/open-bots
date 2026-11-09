@@ -3,9 +3,9 @@
  * newest few behind "+N more queued", and the list never grows past 40% of the screen (it
  * scrolls instead), so the composer and the newest queued message always stay in reach. A routine's
  * fire queued behind the work (T3 queues scheduled prompts) reads as that routine, not as a
- * message you wrote, and offers no Steer now (it would push the routine's prompt into the run).
+ * message you wrote, and offers no Send now (it would push the routine's prompt into the run).
  * Another agent's queued message reads as theirs ("Another agent · <its first line>", never a raw
- * `<handoff-…>` envelope: bot-kit foldSummary) and offers no Steer now either: it would push
+ * `<handoff-…>` envelope: bot-kit foldSummary) and offers no Send now either: it would push
  * someone else's words into your run (research 29 arena E).
  */
 import { foldSummary, messageSender, senderAuthor, withoutQuote } from "@open-bots/bot-kit/chat";
@@ -20,7 +20,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { queueWindow } from "./queueWindow";
 
 export function QueueTray(props: {
-  /** A card holds the turn (the decisions dock): no "Steer now", which would close it with nobody's answer. */
+  /** A card holds the turn (the decisions dock): no "Send now", which would close it with nobody's answer. */
   readonly steerBlocked?: boolean;
   readonly queue: ThreadChatView["queue"];
   readonly onResume: () => void;
@@ -128,7 +128,7 @@ export function QueueTray(props: {
                 )}
                 {canPromoteToSteer && props.steerBlocked !== true && !message.scheduledTaskId && sender === null ? (
                   <Button className="max-md:h-11" onClick={() => props.onSteer(message.runId)} size="xs" variant="ghost">
-                    Steer now
+                    Send now
                   </Button>
                 ) : null}
                 <Button aria-label="Cancel queued message" className="max-md:size-11" onClick={() => props.onCancel(message.runId)} size="icon-xs" variant="ghost-muted">

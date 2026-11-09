@@ -6,9 +6,9 @@
  * `ownChipSchedule`, and the chat redraws every chip whose routine has a record with
  * `chipsOnOwnClock`: the same helper both ways. Pure.
  */
-import type { RoutineClockEntry, RoutineWhen } from "@open-bots/bot-kit/routines";
+import { onceInstant, type RoutineClockEntry, type RoutineWhen } from "@open-bots/bot-kit/routines";
 
-/** A routine's schedule as its chip shows it (a once routine is an interval in T3), and its zone when it isn't the viewer's. */
+/** A routine's schedule as its chip shows it (a once routine at its wall time), and its zone when it isn't the viewer's. */
 export function ownChipSchedule(when: RoutineWhen, zone: string, viewerZone: string): { readonly schedule: unknown; readonly zone: string | null } {
   const schedule =
     when.kind === "daily"
@@ -35,7 +35,7 @@ const daysOf = (days: unknown): string => {
  */
 function isRecorded(schedule: unknown, entry: RoutineClockEntry): boolean {
   if (!schedule || typeof schedule !== "object") return false;
-  const row = schedule as { readonly type?: unknown; readonly timeOfDay?: unknown; readonly weekdays?: unknown; readonly everyMs?: unknown; readonly at?: unknown };
+  const row = schedule as { readonly type?: unknown; readonly timeOfDay?: unknown; readonly weekdays?: unknown; readonly everyMs?: unknown; readonly at?: unknown; readonly runAt?: unknown };
   const { when, wrote } = entry;
   if (when.kind === "daily") {
     if (row.type !== "daily" && row.type !== "fixed_time") return false;
@@ -44,7 +44,11 @@ function isRecorded(schedule: unknown, entry: RoutineClockEntry): boolean {
     const server = wrote !== null && "timeOfDay" in wrote && minutesOf(wrote.timeOfDay) === time && daysOf(wrote.weekdays) === days;
     return server || (minutesOf(when.time) === time && daysOf(when.weekdays) === days);
   }
-  if (when.kind === "once") return (row.type === "once" && row.at === when.at) || (row.type === "interval" && wrote !== null && "everyMs" in wrote && row.everyMs === wrote.everyMs);
+  if (when.kind === "once") {
+    // A chip's own snapshot (`at`), T3's row (`runAt`), or an earlier build's interval row.
+    if (row.type === "once") return row.at === when.at || (typeof row.runAt === "string" && Date.parse(row.runAt) === onceInstant(when.at, entry.timeZone));
+    return row.type === "interval" && wrote !== null && "everyMs" in wrote && row.everyMs === wrote.everyMs;
+  }
   return false;
 }
 

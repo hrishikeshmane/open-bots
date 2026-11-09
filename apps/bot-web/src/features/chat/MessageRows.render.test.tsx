@@ -133,10 +133,10 @@ describe("message actions", () => {
     expect(pill.getAttribute("aria-label")).toBe("Chief of Staff reacted 👍");
     expect(pill.textContent).toBe("👍");
     expect(pill.closest("button")).toBeNull();
-    // On the bubble's bottom-right corner, in the bubble's colour with a canvas ring (T3's pill shape).
+    // On the bubble's bottom end corner, in the Bot's soft bubble colour with a canvas ring (T3's pill shape).
     expect(pill.parentElement?.getAttribute("data-message-target")).toBe("");
-    expect(pill.className).toMatch(/\bh-6\b.*\brounded-full\b.*\bbg-user-bubble\b.*\btext-xs\b.*\bring-2\b.*\bring-canvas\b/u);
-    expect(pill.className).toMatch(/\bright-2\.5\b/u);
+    expect(pill.className).toMatch(/\bh-6\b.*\brounded-full\b.*\bbg-bot-bubble\b.*\btext-xs\b.*\bring-2\b.*\bring-canvas\b/u);
+    expect(pill.className).toMatch(/\bend-2\.5\b/u);
     // History: it was there when the row mounted, so it doesn't pop.
     expect(pill.hasAttribute("data-pop")).toBe(false);
     expect(pill.className).not.toContain("reaction-pop");
@@ -144,7 +144,7 @@ describe("message actions", () => {
     expect(pill.hasAttribute("data-find-skip")).toBe(true);
   });
 
-  it("beside your own reaction (under the bubble's right corner) the Bot's 👍 takes the left corner", async () => {
+  it("beside your own reaction (on the bubble's end corner) the Bot's 👍 takes the start corner", async () => {
     const { toggleMessageReaction } = await import("./reactions");
     toggleMessageReaction("env|thread|user:11", "👍");
     await render([{ ...user("11", "Send it."), reaction: { emoji: "👀", by: "i2", at: "2026-10-16T14:14:05.000Z" } } as BotFeedRow]);

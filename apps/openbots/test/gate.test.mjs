@@ -211,6 +211,16 @@ describe("gate: the allowlist is the pinned client's real paths (Fable change 6)
       assert.equal(matchRoute(method, literal), null, `${method} ${literal}`);
     }
   });
+  it("a paired phone can dictate: the voice routes it uses, and no other voice route (cloud keys, model removal)", () => {
+    for (const [method, literal] of [["GET", "/api/voice/status"], ["GET", "/api/voice/models"], ["POST", "/api/voice/models/download"], ["POST", "/api/voice/transcribe"], ["POST", "/api/voice/post-process"]]) {
+      assert.notEqual(matchRoute(method, literal), null, `${method} ${literal}`);
+    }
+    // Five minutes of 16 kHz float PCM fits; the small-body cap would refuse a minute of it.
+    assert.ok(matchRoute("POST", "/api/voice/transcribe").body >= 16_000 * 4 * 300 + 128_004);
+    for (const [method, literal] of [["POST", "/api/voice/cloud/openai/key"], ["GET", "/api/voice/cloud/keys"], ["POST", "/api/voice/models/remove"], ["POST", "/api/voice/acceleration"], ["GET", "/api/voice/transcribe"], ["GET", "/ws/voice"]]) {
+      assert.equal(matchRoute(method, literal), null, `${method} ${literal}`);
+    }
+  });
 });
 
 describe("gate: over HTTP", () => {

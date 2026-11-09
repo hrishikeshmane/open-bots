@@ -126,7 +126,8 @@ describe("prebuilt sandbox tools: when setup and `tools install` use them (ensur
   const pin = makeBundle(bundle);
   const pins = { [process.arch]: pin };
   // Downloads land in a scratch dir under `root`, so the trials (test files only) pass there too.
-  const ensure = (options = {}) => ensureSandboxTools(layout, { pins, trials: ownOnly(root), tmpdir: root, ...options });
+  // The Linux flow (macOS has nothing to install): its own platform, so it runs on a Mac too.
+  const ensure = (options = {}) => ensureSandboxTools(layout, { pins, trials: ownOnly(root), tmpdir: root, platform: "linux", ...options });
   const recorded = () => fs.readFileSync(path.join(toolsDir, TOOLS_MANIFEST), "utf8");
   const recordOwn = async (name, bwrapVersionLine) => {
     const own = path.join(root, name);
@@ -251,6 +252,7 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
       ...(bundled !== undefined ? { bundled } : {}),
       trials: ownOnly(root, { bwrap: bwrapTrial, socat: socatTrial }),
       tmpdir: root,
+      platform: "linux",
     });
     const code = process.exitCode;
     process.exitCode = before;
@@ -258,7 +260,8 @@ describe("openbots tools install runs the trials (a bwrap that sandboxes, a soca
   };
 
   it("says where to get them when this copy carries none", async () => {
-    const { died } = await run({}, undefined, null);
+    // The x64 pin under this machine's architecture: what is checked here is "no copy carried", not "no pin".
+    const { died } = await run({}, { [process.arch]: PREBUILT_SANDBOX_TOOLS.x64 }, null);
     assert.match(died ?? "", /this copy of OpenBots doesn't carry its prebuilt sandbox tools: pass --from <dir \| file:\/\/ URL \| https:\/\/ URL>/);
   });
 
@@ -313,7 +316,7 @@ describe("the prebuilt tools this package carries (sandbox-tools/linux-x64)", ()
   it("are the source when no --from is given, checked against the pin like any other", async () => {
     const own = path.join(root, "carried");
     const carried = makeBundle(own, { bwrap: "#!/bin/sh\necho 'bubblewrap 9.9.8'\n" });
-    const options = { bundled: own, trials: ownOnly(root), tmpdir: root, force: true };
+    const options = { bundled: own, trials: ownOnly(root), tmpdir: root, force: true, platform: "linux" };
     const result = await ensureSandboxTools(layout, { ...options, pins: { [process.arch]: carried } });
     assert.equal(result.action, "installed");
     assert.equal(result.source.label, own);

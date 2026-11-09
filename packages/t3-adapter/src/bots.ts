@@ -42,9 +42,9 @@ import {
   type EnvironmentId,
   type ServerSettings,
 } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { Atom, type AtomRegistry } from "effect/reactivity";
 
@@ -168,7 +168,7 @@ export function codexInstanceUpsert(
   return { problem, instance: codexBotsProviderInstanceConfig(input.codexHome, codexBotsInstanceEnvironment(current, input.environment), enabled) };
 }
 
-export class BotWorkspaceError extends Data.TaggedError("BotWorkspaceError")<{ readonly message: string }> {}
+export class BotWorkspaceError extends Schema.TaggedError<BotWorkspaceError>()("BotWorkspaceError", { message: Schema.String }) {}
 
 /**
  * The server's scheduled tasks, once. T3 removed `scheduledTasks.list` (#26238); the live

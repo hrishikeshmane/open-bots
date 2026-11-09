@@ -1,8 +1,8 @@
 // What keeps Bots from working, for the top of `openbots status` (QA v0.4: it buried a red sandbox,
 // a missing sign-in and a crashing Executor under ports and paths). From local facts only, so
 // status stays fast and needs no server session:
-//   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays), unless the
-//            owner made the sandbox optional; macOS: Claude Code's own, not checked here
+//   sandbox  the same trial the Bots' readiness runs (bwrap sandboxes, socat relays; macOS: Seatbelt
+//            sandboxes), unless the owner made the sandbox optional
 //   sign-in  the server's own last probe (its status cache, what the web app shows) doesn't say
 //            signed in, the Bots' config dir has no login file and no cloud, API-key or token sign-in
 //            is set for the service (Bedrock, Vertex, ANTHROPIC_API_KEY, CLAUDE_CODE_OAUTH_TOKEN) or
@@ -69,11 +69,12 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
       return false;
     }
   })();
-  if (platform !== "darwin" && !optional) {
-    const support = sandbox ?? botsSandboxSupport(paths, { env });
-    const tooLong = sandbox === undefined && platform === "linux" ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true }) : null;
+  if (!optional) {
+    const support = sandbox ?? botsSandboxSupport(paths, { env, platform });
+    const tooLong = sandbox === undefined ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, platform }) : null;
+    const fix = platform === "darwin" ? "`openbots setup` says what to do" : "`openbots tools install` or `openbots setup`";
     if (tooLong !== null) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${tooLong}` });
-    else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): \`openbots tools install\` or \`openbots setup\`` });
+    else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): ${fix}` });
   }
   // A dev stack runs the fake agent unless asked: no sign-in to need. The server's own probe saying
   // signed in settles it (a Bedrock login through a `claude` wrapper has no file to see, QA MVP).

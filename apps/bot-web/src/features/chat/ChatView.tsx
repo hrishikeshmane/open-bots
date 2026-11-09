@@ -18,7 +18,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, RUNTIME_MODES, type EnvironmentId, type ProjectId, type ThreadId } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import { ArchiveRestoreIcon, PencilIcon, ShieldAlertIcon, ShieldCheckIcon, XIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import { useInBackground } from "../../app/shell/BackgroundChat";
 import { useShell } from "../../app/shell/ShellContext";
@@ -54,6 +54,7 @@ import type { ProposalContext } from "./ProposalRow";
 import { useAppChat } from "./appChat";
 import { FindBar } from "./find/FindBar";
 import { useFirstRun } from "./FirstRun";
+import { offerAnchor, placeOffers, type OfferAnchor } from "./offerPlace";
 import { usePrimaryOffer } from "./PrimaryOffer";
 import { useStarterOffer } from "./StarterOffer";
 import { useChatFind } from "./find/useChatFind";
@@ -61,6 +62,7 @@ import { IntroRestart, type IntroFailure } from "./IntroRestart";
 import { ModelBlockedCard, type ModelSwitchAction } from "./ModelSwitch";
 import { ProviderNotAllowed } from "./ProviderNotAllowed";
 import { QueueTray } from "./QueueTray";
+import { StatusSlot, type StatusEntry } from "./StatusSlot";
 import { SafetyLineControl } from "./SafetyLine";
 import type { ChatIdentity } from "./useBot";
 import { useProvenModels } from "../account/usePlan";
@@ -69,6 +71,7 @@ import { useRunContext } from "../onboarding/useReadiness";
 import { useChat } from "./useChat";
 import { ContextRing } from "./ContextRing";
 import { useFreshStart } from "./FreshStart";
+import { useComposerExtras } from "./composerExtras";
 
 function useDelayed(flag: boolean, ms: number): boolean {
   const [value, setValue] = useState(false);
@@ -92,7 +95,10 @@ function useDelayed(flag: boolean, ms: number): boolean {
 const NO_IDS: ReadonlyArray<string> = [];
 /** What every send path of a chat whose model can't run here gets (QA-2 B3): nothing sent. */
 const refuseSend = async (): Promise<boolean> => false;
-/** A queued message's Resume or Steer now while the chat's model can't run here (QA-2 B3 review): it stays queued. */
+/** A turn under way (not one still queued behind it): an offer keeps the rest of it before itself. */
+const UNDER_WAY_RUN: ReadonlySet<string> = new Set(["starting", "running", "waiting"]);
+
+/** A queued message's Resume or Send now while the chat's model can't run here (QA-2 B3 review): it stays queued. */
 const refuseQueued = () => toast({ type: "error", title: "Not sent: switch to a model that works here first. It stays queued." });
 function useDraftDestinations(slug: string | null, accepted: RefObject<Map<string, ReadonlyArray<string>>>): DraftDestinationContext | null {
   const connectors = useBotConnectors(slug);
@@ -596,7 +602,7 @@ export function ChatView(props: {
   useLayoutEffect(() => {
     endFirstRun.current = firstRunSkip;
   }, [firstRunSkip]);
-  // The primary Bot's Look ahead offer (PrimaryOffer.tsx): after the home chat's rows, zero model turns.
+  // The primary Bot's Look ahead offer (PrimaryOffer.tsx): once in the home chat's flow, zero model turns.
   const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
   const primaryOfferContext = primaryOffer.context;
   // A template Bot's paused starter routine (StarterOffer.tsx): "Morning brief is ready · Turn on", zero model turns.
@@ -623,9 +629,23 @@ export function ChatView(props: {
   const primaryRows = primaryOffer.rows;
   const starterRows = starterOffer.rows;
   const offerRows = useMemo(() => (starterRows.length === 0 ? primaryRows : primaryRows.length === 0 ? starterRows : [...starterRows, ...primaryRows]), [primaryRows, starterRows]);
+  // An offer shows once in the flow (offerPlace.ts): after what was there when it first showed (and
+  // the rest of a turn then under way), once the chat is in sync, so later messages come after it
+  // and it scrolls away, never pinned under them.
+  const [offerSeen, setOfferSeen] = useState<{ readonly scope: string; readonly anchor: OfferAnchor } | null>(null);
+  const offersShown = offerRows.length > 0;
+  const chatSynced = chat !== null && chat.sync.status !== "cached" && chat.sync.status !== "synchronizing";
+  const settledFeed = decisions.feed;
+  const offerRuns = chat?.runs;
+  useLayoutEffect(() => {
+    if (!offersShown || !chatSynced || offerSeen?.scope === chatScope) return;
+    const active = (offerRuns ?? []).filter((run) => UNDER_WAY_RUN.has(run.status)).map((run) => run.id);
+    setOfferSeen({ scope: chatScope, anchor: offerAnchor(settledFeed, active) });
+  }, [offersShown, chatSynced, offerSeen, chatScope, settledFeed, offerRuns]);
+  const offerKeys = offerSeen?.scope === chatScope ? offerSeen.anchor : null;
   const feedRows = useMemo(
-    () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...decisions.feed, ...offerRows]),
-    [firstRunRows, decisions.feed, offerRows],
+    () => (firstRunRows.length === 0 && offerRows.length === 0 ? decisions.feed : [...firstRunRows, ...placeOffers(decisions.feed, offerRows, offerKeys)]),
+    [firstRunRows, decisions.feed, offerRows, offerKeys],
   );
   // Cards that hold the turn (a handoff's doesn't: its run is over): while one waits a steer would
   // restart the turn and close it with nobody's answer, so messages queue and nothing offers to steer.
@@ -672,88 +692,97 @@ export function ChatView(props: {
     if (card?.cause === "model-unavailable") return { kind: "model", stillOn: card.model !== null && (card.model === modelSlug || card.model === storedModel), model: modelName };
     return { kind: "error", stillOn: false, model: modelName };
   }, [introCut, rows, modelSlug, modelName, storedModel]);
-  const above = useMemo(
-    () => (
-      <>
-        {providerProblem !== null && botInstance !== null && botSlug ? (
-          <ProviderNotAllowed environmentId={environmentId} instanceId={botInstance} providers={providers ?? []} slug={botSlug} />
-        ) : null}
-        {modelBlocked && providerProblem === null && !archived ? <ModelBlockedCard action={modelSwitch} botName={bot.name} modelName={blockedName} /> : null}
-        {props.isBot && providerProblem === null && botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null ? (
-          <div
-            className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-[13px] text-warning-foreground shadow-float max-md:text-[15px]"
-            data-check={codexRunBlocker.checkId}
-            data-testid="codex-blocked"
-            role="status"
-          >
-            <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning max-md:hidden" />
-            <div className="min-w-0 flex-1">
-              <p className="font-medium">{codexRunBlocker.title}</p>
-              <p className="text-warning-foreground/80">{codexRunBlocker.message}</p>
-            </div>
+  // One status slot (StatusSlot.tsx, v0.7 §0): the most important line shows, the rest wait behind
+  // "+N more" in this order: what stops the chat, what you are doing (an edit, the queue), the intro,
+  // links you followed, paused rules and grants, then the quiet notes.
+  const above = useMemo(() => {
+    const entries: Array<StatusEntry> = [];
+    const add = (id: string, node: ReactNode) => entries.push({ id, node });
+    if (providerProblem !== null && botInstance !== null && botSlug) add("provider", <ProviderNotAllowed environmentId={environmentId} instanceId={botInstance} providers={providers ?? []} slug={botSlug} />);
+    if (archived)
+      add(
+        "archived",
+        <div className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-control px-3.5 py-2.5 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="side-chat-archived" role="status">
+          <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
+          <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
+            <ArchiveRestoreIcon /> Unarchive
+          </Button>
+        </div>,
+      );
+    if (modelBlocked && providerProblem === null && !archived) add("model", <ModelBlockedCard action={modelSwitch} botName={bot.name} modelName={blockedName} />);
+    if (props.isBot && providerProblem === null && botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null)
+      add(
+        "codex",
+        <div
+          className="mx-auto flex w-full items-start gap-3 rounded-2xl border border-warning/32 bg-warning-surface px-3.5 py-3 text-[13px] text-warning-foreground shadow-float max-md:text-[15px]"
+          data-check={codexRunBlocker.checkId}
+          data-testid="codex-blocked"
+          role="status"
+        >
+          <ShieldAlertIcon className="mt-0.5 size-4 shrink-0 text-warning max-md:hidden" />
+          <div className="min-w-0 flex-1">
+            <p className="font-medium">{codexRunBlocker.title}</p>
+            <p className="text-warning-foreground/80">{codexRunBlocker.message}</p>
           </div>
-        ) : null}
-        {archived ? (
-          <div className="mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl bg-control px-3.5 py-2.5 text-[13px] text-muted-foreground max-md:text-[15px]" data-testid="side-chat-archived" role="status">
-            <span className="min-w-0 flex-1">{unarchiving !== null && unarchiving !== "…" ? unarchiving : "This chat is archived. Unarchive it to continue."}</span>
-            <Button className="max-md:h-11" disabled={unarchiving === "…"} onClick={() => void unarchive()} size="sm" variant="outline">
-              <ArchiveRestoreIcon /> Unarchive
-            </Button>
-          </div>
-        ) : null}
-        {handoffNote !== null && !archived && !(phone && decisions.dock.length > 0) ? (
-          // Every run here is handoff-class, the owner's own too (security review M1): said once, quietly
-          // (on a phone with cards waiting, inside the dock instead: design r2).
-          <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-chat-note">
-            {handoffNote}
-          </p>
-        ) : null}
-        {cardLink !== null ? <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} /> : null}
-        {messageLink !== null ? <CardLinkNotice kind="message" onDismiss={messageLink.dismiss} text={messageLink.text} /> : null}
-        {introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null) ? (
-          <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />
-        ) : null}
-        {queue && (queue.held || queue.messages.length > 0) ? (
-          <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />
-        ) : null}
-        {editGrant !== null ? (
-          // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
-          <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="edit-grant-chip">
-            <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
-            Edits allowed this session
-            <span aria-hidden="true">·</span>
-            <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="edit-grant-revoke" onClick={revokeEditGrant} type="button">
-              Revoke
-            </button>
-          </div>
-        ) : null}
-        {rulesSuspendedByDeny.map((entry) => (
-          // A saved rule answered a card before the user's Deny reached it (saved rules, Fable round 1
-          // change 5): the rule is suspended until the user chooses.
-          <div className="flex flex-wrap items-center gap-2 self-start rounded-2xl bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="rule-deny-race-chip" key={entry.ruleId}>
-            <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
-            Allowed by rule before your Deny{entry.summary ? ` (${entry.summary})` : ""}. The rule is paused.
-            <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-revoke" onClick={() => void revokeRule(entry.ruleId)} type="button">
-              Revoke
-            </button>
-            <button className="rounded-full px-2 py-0.5 hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-resume" onClick={() => void resumeRule(entry.ruleId)} type="button">
-              Keep it
-            </button>
-          </div>
-        ))}
-        {editing ? (
-          <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="editing-chip">
-            <PencilIcon aria-hidden="true" className="size-3.5" />
-            {editing.label}
-            <button aria-label="Cancel editing" className="grid size-6 place-items-center rounded-full hover:bg-row-hover max-md:size-11" onClick={() => setEditing(null)} type="button">
-              <XIcon className="size-3.5" />
-            </button>
-          </div>
-        ) : null}
-      </>
-    ),
-    [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting],
-  );
+        </div>,
+      );
+    if (editing)
+      add(
+        "editing",
+        <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="editing-chip">
+          <PencilIcon aria-hidden="true" className="size-3.5" />
+          {editing.label}
+          <button aria-label="Cancel editing" className="grid size-6 place-items-center rounded-full hover:bg-row-hover max-md:size-11" onClick={() => setEditing(null)} type="button">
+            <XIcon className="size-3.5" />
+          </button>
+        </div>,
+      );
+    if (queue && (queue.held || queue.messages.length > 0))
+      add("queue", <QueueTray explained={sentWhileWaiting && blocking > 0} steerBlocked={blocking > 0} onCancel={cancelQueued} onResume={modelBlocked ? refuseQueued : resumeQueue} onSteer={modelBlocked ? refuseQueued : steerQueued} queue={queue} routineTitles={routineTitles} waitingFor={handoffHolding} />);
+    if (introAttempt !== null && introRecord !== null && providerProblem === null && !modelBlocked && !(botInstance === CODEX_BOTS_INSTANCE_ID && codexRunBlocker !== null))
+      add("intro", <IntroRestart attempt={introAttempt} driver={driver} environmentId={environmentId} failure={introFailure} record={introRecord} />);
+    if (cardLink !== null) add("card-link", <CardLinkNotice onDismiss={cardLink.dismiss} text={cardLink.text} />);
+    if (messageLink !== null) add("message-link", <CardLinkNotice kind="message" onDismiss={messageLink.dismiss} text={messageLink.text} />);
+    for (const entry of rulesSuspendedByDeny)
+      // A saved rule answered a card before the user's Deny reached it (saved rules, Fable round 1
+      // change 5): the rule is suspended until the user chooses.
+      add(
+        `rule:${entry.ruleId}`,
+        <div className="flex flex-wrap items-center gap-2 self-start rounded-2xl bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm" data-testid="rule-deny-race-chip">
+          <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
+          Allowed by rule before your Deny{entry.summary ? ` (${entry.summary})` : ""}. The rule is paused.
+          <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-revoke" onClick={() => void revokeRule(entry.ruleId)} type="button">
+            Revoke
+          </button>
+          <button className="rounded-full px-2 py-0.5 hover:bg-row-hover max-md:py-2" data-testid="rule-deny-race-resume" onClick={() => void resumeRule(entry.ruleId)} type="button">
+            Keep it
+          </button>
+        </div>,
+      );
+    if (editGrant !== null)
+      // "Allow edits this session" holds for this Claude session (RC3-08): said, and revocable at once.
+      add(
+        "edit-grant",
+        <div className="flex items-center gap-2 self-start rounded-full bg-control py-1 ps-2.5 pe-1 text-[12.5px] text-muted-foreground max-md:text-sm in-data-[chat-ready]:enter-rise" data-testid="edit-grant-chip">
+          <ShieldCheckIcon aria-hidden="true" className="size-3.5" />
+          Edits allowed this session
+          <span aria-hidden="true">·</span>
+          <button className="rounded-full px-2 py-0.5 font-medium text-strong hover:bg-row-hover max-md:py-2" data-testid="edit-grant-revoke" onClick={revokeEditGrant} type="button">
+            Revoke
+          </button>
+        </div>,
+      );
+    if (handoffNote !== null && !archived && !(phone && decisions.dock.length > 0))
+      // Every run here is handoff-class, the owner's own too (security review M1): said once, quietly
+      // (on a phone with cards waiting, inside the dock instead: design r2).
+      add(
+        "handoff-note",
+        <p className="px-1 text-xs text-muted-foreground max-md:text-[13px]" data-testid="handoff-chat-note">
+          {handoffNote}
+        </p>,
+      );
+    return <StatusSlot entries={entries} />;
+  }, [providerProblem, botInstance, botSlug, environmentId, providers, queue, cancelQueued, resumeQueue, steerQueued, routineTitles, editing, props.isBot, codexRunBlocker, introAttempt, introRecord, driver, introFailure, archived, handoffNote, phone, decisions.dock.length, unarchiving, unarchive, modelBlocked, modelSwitch, bot.name, blockedName, blocking, cardLink, messageLink, handoffHolding, editGrant, revokeEditGrant, rulesSuspendedByDeny, revokeRule, resumeRule, sentWhileWaiting]);
 
   // "Asks first" (simplify-v04 change 3): a Bot's chat says it at the panel's foot and in Bot
   // settings › Rules (shell design §5); a raw chat, which has no panel, states its mode in the header.
@@ -779,6 +808,7 @@ export function ChatView(props: {
   const tidyUp = canTidyUp(listed, launcherInfo(useLauncher())?.devCompactInstances);
   const tidyUpReason = offline ? "Offline" : tidyUpUnavailable(chat, tidyUp);
   const onTidyUp = useCallback(() => void send(TIDY_UP_COMMAND, { dispatch: "start" }), [send]);
+  const composerExtras = useComposerExtras({ environmentId, botSlug: props.isBot ? slugOfBot : null, provider, onStartFresh: freshStart.open, onTidyUp: tidyUp && !archived && tidyUpReason === null ? onTidyUp : null });
   const context = chat?.context ?? null;
   const ring =
     context === null ? null : (
@@ -803,7 +833,7 @@ export function ChatView(props: {
     <div
       className="relative flex min-h-0 flex-1 flex-col"
       data-bot-scope=""
-      data-bubbles={prefs.chat.tintedBubbles ? "tinted" : "plain"}
+      data-bubbles={prefs.accent === "bot" ? "tinted" : "plain"}
       data-chat-ready={ready || undefined}
       data-testid="chat-view"
       style={botStyle}
@@ -883,6 +913,7 @@ export function ChatView(props: {
               )
             }
             botName={bot.name}
+            {...composerExtras}
             canAttachImages={provider?.imageAttachments === true}
             onUploadFile={uploadFile}
             onQuoteRemove={clearQuote}

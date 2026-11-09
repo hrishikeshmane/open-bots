@@ -10,8 +10,11 @@
 //   /regex/flags       a JavaScript regex, for whole-word or exact-case rules: `/\bterm\b/i`
 //                      (whole word, any case), `/Term/` (this case only); `g`/`y` are ignored
 // A hit prints `file:line: "term"` (a regex rule: its line in the list); the list itself is never
-// printed. Missing or empty list: PRIVATE_WORDS_MISSING, a failure, so a release can't skip the scan
-// by accident. Binary files (a NUL in the first 8 KiB) and symlinks are not read.
+// printed. Binary files (a NUL in the first 8 KiB) and symlinks are not read.
+//
+// No list file (an outside contributor's checkout): the scan is SKIPPED with a loud line and passes.
+// An empty list is PRIVATE_WORDS_MISSING, a failure. With `--release` a missing list fails too, so a
+// release can't skip the scan by accident.
 //
 // CI has no list: its workflow sets OPEN_BOTS_PRIVATE_SCAN=skip, which skips the scan with a loud
 // line. `--release` refuses that (PRIVATE_SCAN_SKIP_REFUSED): a published package is always scanned.
@@ -105,8 +108,10 @@ function main() {
   try {
     text = fs.readFileSync(listFile, "utf8");
   } catch (error) {
-    if (error?.code === "ENOENT") stop(missing);
-    throw error;
+    if (error?.code !== "ENOENT") throw error;
+    if (values.release) stop(missing);
+    say(`private-word scan SKIPPED: there is no private-word list at ${listFile}, so nothing was checked for private words (a release with --release refuses to skip)`);
+    return;
   }
   let rules;
   try {

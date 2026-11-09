@@ -1,6 +1,7 @@
 import { fuzzyScore } from "@open-bots/bot-kit/search";
 
 import type { Command as RegistryCommand, CommandContext } from "../registry/types";
+import { matchesChord, parseChord, type KeyEventLike } from "./shortcuts";
 
 export interface PaletteItem {
   readonly value: string;
@@ -75,4 +76,28 @@ export function paletteGroups(
 }
 
 /** Group order of the empty palette; groups not listed follow in registration order. */
-export const EMPTY_GROUP_ORDER: ReadonlyArray<string> = ["Jump to", "Actions", "Bots", "Navigation", "Settings"];
+export const EMPTY_GROUP_ORDER: ReadonlyArray<string> = ["Bots", "Actions", "Settings"];
+
+/**
+ * Everything the palette ranks: "top" sources (the Bots) before the registered commands, the
+ * other sources after. Until the user types, the palette is Grok's short list: the top sources,
+ * then only the commands that say `rest`, in that order (the rest appear once typed).
+ */
+export function listedCommands(input: {
+  readonly top: ReadonlyArray<RegistryCommand>;
+  readonly registered: ReadonlyArray<RegistryCommand>;
+  readonly bottom: ReadonlyArray<RegistryCommand>;
+  readonly typing: boolean;
+}): ReadonlyArray<RegistryCommand> {
+  if (input.typing) return [...input.top, ...input.registered, ...input.bottom];
+  const atRest = input.registered.filter((command) => command.rest !== undefined).toSorted((a, b) => a.rest! - b.rest!);
+  return [...input.top, ...atRest];
+}
+
+/**
+ * A key the palette answers itself: a source command's shortcut (⌘1…⌘9 on the Bots), which the
+ * global shortcuts never see while the palette's field has the focus. Null for any other key.
+ */
+export function commandForKey(event: KeyEventLike, commands: ReadonlyArray<RegistryCommand>, mac?: boolean): RegistryCommand | null {
+  return commands.find((command) => command.shortcut !== undefined && !command.shortcut.includes(" ") && matchesChord(event, parseChord(command.shortcut), mac)) ?? null;
+}

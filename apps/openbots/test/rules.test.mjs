@@ -242,7 +242,8 @@ describe("command rules: one exact simple command", () => {
     } catch {
       // It then fails to remove `link/` itself ("Not a directory"): the contents are gone already.
     }
-    assert.deepEqual(fs.readdirSync(path.join(scratch, "target")), [], "rm -r link/ emptied the link's target");
+    // GNU rm empties the target; BSD rm (macOS) removes it whole.
+    assert.equal(fs.existsSync(path.join(scratch, "target", "keep.txt")), false, "rm -r link/ removed what the link points at");
     // The rules: saved while these were plain files and folders.
     const rmRule = rule("command", { command: "rm -r notes/old", folder: m.folder });
     const cpRule = rule("command", { command: "cp notes/a.md notes/b.md", folder: m.folder });

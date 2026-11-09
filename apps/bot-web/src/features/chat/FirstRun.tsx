@@ -7,11 +7,10 @@
  * BotState.firstRun, so a reload resumes and a finished script never plays again. The composer
  * stays live: the owner's first message ends the script (`skip`) and is the first real turn.
  */
-import { answerBotName, answerOwnerName, appName, FIRST_RUN_COPY, FIRST_RUN_NAME_MAX, FIRST_RUN_PACE_MS, firstRunBubbles, firstRunWaiting, skipFirstRun, withOwnerName, type BotRecord, type FirstRunBubble, type FirstRunField } from "@open-bots/bot-kit/bots";
-import { appsHostProblem } from "@open-bots/bot-kit/connectors";
+import { answerBotName, answerOwnerName, FIRST_RUN_COPY, firstRunAppOffer, FIRST_RUN_NAME_MAX, FIRST_RUN_PACE_MS, firstRunBubbles, firstRunWaiting, skipFirstRun, withOwnerName, type BotRecord, type FirstRunBubble, type FirstRunField } from "@open-bots/bot-kit/bots";
+import { appsHostProblem, RECOMMENDED_FIRST, type AppCard } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
-import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@open-bots/bot-ui/components/input-group";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -27,15 +26,8 @@ import { useConnectorCatalog, useExecutor } from "../../lib/connectors";
 import { saveOwnerName } from "../../lib/owner";
 import { connectCard } from "../connectors/AppCard";
 import { useAppCards } from "../connectors/appsModel";
+import { ChatAppCard } from "../connectors/ChatAppCard";
 import { openConnectApps } from "../connectors/dialogStore";
-import { AppMark } from "../connectors/parts";
-
-
-/** What each offered app does, in Grok's one line. */
-const APP_LINES: Readonly<Record<string, string>> = {
-  gmail: "Search, read and draft email.",
-  "google-calendar": "See your events and plan your day.",
-};
 
 export interface FirstRunContext {
   /** Saves an answer; the error to show, or null. */
@@ -43,10 +35,18 @@ export interface FirstRunContext {
   /** This computer can't run apps: the cards say so instead of offering Connect. */
   readonly appsElsewhere: boolean;
   readonly connected: ReadonlySet<string>;
+  /**
+   * What the last bubbles offer: the apps this install can connect now (v0.7 §0: never a Connect
+   * that opens a list without its app) and the line before them; null while the list is read.
+   * Absent (a test, an older caller): the script's own Gmail and Google Calendar.
+   */
+  readonly offer?: { readonly apps: ReadonlyArray<string>; readonly connect: string; readonly cards: ReadonlyMap<string, AppCard> } | null;
   /** Connect on a card: Connect apps opens at that app and its sign-in starts (apps-v2 §5). */
   readonly openApps: (slug: string) => void;
   /** Phones don't pull the keyboard up by themselves. */
   readonly autoFocus: boolean;
+  /** The Bot the cards are for (their "Let OpenBot use Gmail" and caption). */
+  readonly bot?: { readonly slug: string; readonly name: string } | null;
 }
 
 /** The first bubble's wait (after the chat shows), and the one after an answer. */
@@ -151,9 +151,22 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
   const apps = "value" in catalog ? (catalog.value?.apps ?? null) : null;
   const connected = useMemo(() => new Set((apps ?? []).filter((app) => app.state === "connected").map((app) => app.slug)), [apps]);
   const { cards } = useAppCards(status);
+  // Only apps that can be connected here, best first (Connect apps' own order: RECOMMENDED_FIRST).
+  const offer = useMemo(() => {
+    if (cards === null) return null;
+    const bySlug = new Map<string, AppCard>();
+    for (const card of cards) {
+      if (card.state === "unavailable" || card.state === "down") continue;
+      const slug = card.app?.slug ?? card.tile;
+      if (!bySlug.has(slug)) bySlug.set(slug, card);
+    }
+    const rank = (slug: string) => (RECOMMENDED_FIRST.includes(slug) ? RECOMMENDED_FIRST.indexOf(slug) : RECOMMENDED_FIRST.length);
+    const slugs = [...bySlug.keys()].toSorted((a, b) => rank(a) - rank(b));
+    return { ...firstRunAppOffer(slugs), cards: bySlug };
+  }, [cards]);
   const openApps = useCallback(
     (slug: string) => {
-      const card = (cards ?? []).find((candidate) => candidate.key === `entry:${slug}` || candidate.app?.slug === slug) ?? null;
+      const card = (cards ?? []).find((candidate) => candidate.key === `entry:${slug}` || candidate.app?.slug === slug || candidate.tile === slug) ?? null;
       openConnectApps(card === null ? { kind: "grid" } : { kind: "detail", key: card.key });
       // Started during the click, so its window may open.
       if (card !== null && (card.state === "connect" || card.state === "not_signed_in" || card.state === "signed_out")) void connectCard(card, status);
@@ -162,7 +175,10 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
   );
   const appsElsewhere = appsHostProblem(status) !== null;
   const autoFocus = shell.mode !== "phone";
-  const context = useMemo((): FirstRunContext | null => (current === null ? null : { answer, appsElsewhere, connected, openApps, autoFocus }), [current, answer, appsElsewhere, connected, openApps, autoFocus]);
+  const botSlug = record?.slug ?? null;
+  const botName = record?.spec?.name ?? null;
+  const bot = useMemo(() => (botSlug === null ? null : { slug: botSlug, name: botName ?? "OpenBot" }), [botSlug, botName]);
+  const context = useMemo((): FirstRunContext | null => (current === null ? null : { answer, appsElsewhere, connected, offer, openApps, autoFocus, bot }), [current, answer, appsElsewhere, connected, offer, openApps, autoFocus, bot]);
   const dialog: ReactNode = null;
   return { rows, active: current !== null && bubbles.length > 0, waiting: firstRunWaiting(current), skip, context, dialog };
 }
@@ -182,18 +198,25 @@ function Bubble(props: { readonly children: ReactNode; readonly id: string; read
 
 export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly context: FirstRunContext | null }) {
   const { bubble, context } = props;
+  // What can be connected here decides the last two bubbles (apps elsewhere: the script's own, saying so).
+  const offer = context?.appsElsewhere || context?.offer === undefined ? undefined : context.offer;
   if (bubble.apps) {
+    const apps = offer === undefined ? bubble.apps : (offer?.apps ?? []);
+    if (apps.length === 0) return null;
     return (
       <div className="grid w-full max-w-[min(100%,34rem)] gap-2" data-bubble={bubble.id} data-testid="first-run">
-        {bubble.apps.map((slug) => (
-          <FirstRunApp context={context} key={slug} slug={slug} />
+        {apps.map((slug, index) => (
+          <FirstRunApp card={offer?.cards.get(slug) ?? null} context={context} key={slug} last={index === apps.length - 1} slug={slug} />
         ))}
       </div>
     );
   }
+  // Still reading what can be connected: the line waits with its cards.
+  if (bubble.id === "connect" && offer === null) return null;
+  const text = bubble.id === "connect" && offer ? offer.connect : bubble.text;
   return (
     <Bubble className={bubble.field ? "w-full" : undefined} id={bubble.id}>
-      <p dir="auto">{bubble.text}</p>
+      <p dir="auto">{text}</p>
       {bubble.bullets ? (
         <ul className="mt-1.5 grid list-disc gap-1 ps-5 marker:text-faint">
           {bubble.bullets.map((line) => (
@@ -271,28 +294,18 @@ function FirstRunFieldView(props: { readonly id: "ask-name" | "ask-bot-name"; re
   );
 }
 
-/** Grok's app card in the chat, the Connect apps tile's look: a 40px icon, the name and one line, the one action. */
-function FirstRunApp(props: { readonly slug: string; readonly context: FirstRunContext | null }) {
-  const { slug, context } = props;
-  const connected = context?.connected.has(slug) === true;
+/** Grok's app card in the chat (the connectors feature's ChatAppCard); the last one carries the caption. */
+function FirstRunApp(props: { readonly slug: string; readonly card: AppCard | null; readonly context: FirstRunContext | null; readonly last: boolean }) {
+  const { slug, card, context } = props;
   return (
-    <div className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-2xl border border-border-soft bg-surface px-3.5 py-3" data-app={slug} data-testid="first-run-app">
-      <AppMark className="rounded-xl" size={40} slug={slug} />
-      <div className="min-w-0">
-        <div className="truncate text-sm font-medium text-strong">{appName(slug)}</div>
-        <div className="text-xs text-muted-foreground" data-testid={context?.appsElsewhere ? "first-run-apps-elsewhere" : undefined}>
-          {context?.appsElsewhere ? FIRST_RUN_COPY.appsElsewhere : (APP_LINES[slug] ?? "")}
-        </div>
-      </div>
-      {context?.appsElsewhere ? null : connected ? (
-        <Badge data-testid="first-run-app-connected" size="sm" variant="outline">
-          Connected
-        </Badge>
-      ) : (
-        <Button className="rounded-full max-md:h-11" data-testid="first-run-connect" disabled={context === null} onClick={() => context?.openApps(slug)} size="sm" variant="secondary">
-          Connect
-        </Button>
-      )}
-    </div>
+    <ChatAppCard
+      bot={context?.bot ?? null}
+      caption={props.last}
+      card={card}
+      connected={context?.connected.has(slug) === true || card?.state === "connected"}
+      elsewhere={context?.appsElsewhere ? FIRST_RUN_COPY.appsElsewhere : null}
+      onConnect={context === null ? null : () => context.openApps(slug)}
+      slug={slug}
+    />
   );
 }

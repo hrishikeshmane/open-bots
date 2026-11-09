@@ -64,7 +64,7 @@ function RecentUsageLine(props: { readonly environmentId: EnvironmentId; readonl
 }
 
 /**
- * The plan meter card (mockup `.plan`), under its provider in Settings › Providers: plan name and
+ * The plan meter card (mockup `.plan`), under its provider in Settings › Usage & providers: plan name and
  * reset time, the bar, "38% of this week". `breakdown` is the footer's right side, where F3 puts the
  * per-Bot shares. The provider row above names the login, so the card never says it again.
  */
@@ -74,7 +74,7 @@ export function PlanCard(props: {
   readonly showRecent?: boolean | undefined;
   readonly className?: string | undefined;
   /**
-   * Settings › Providers: one card per provider, its own instance's account only (no meter when T3
+   * Settings › Usage & providers: one card per provider, its own instance's account only (no meter when T3
    * reports none for it) and its own Bots' tokens (CP-08). Absent: the bots instance first, as before.
    */
   readonly provider?: { readonly id: "claude" | "codex"; readonly instanceId: string };
@@ -135,7 +135,7 @@ export function PlanCard(props: {
 }
 
 /**
- * Settings › Providers under a signed-in provider (review S1): its account's plan card when T3
+ * Settings › Usage & providers under a signed-in provider (review S1): its account's plan card when T3
  * reports a meter for that instance, else one muted line with its Bots' tokens over 7 days. No
  * card that only says there is nothing to show.
  */

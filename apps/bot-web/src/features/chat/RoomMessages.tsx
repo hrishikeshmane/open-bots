@@ -8,10 +8,9 @@
  * actions' `threadId` is `room:<slug>` (this browser's reactions are kept under it).
  */
 import { quoteOf, REACTIONS, reactionKey, splitQuote, type Reaction } from "@open-bots/bot-kit/chat";
-import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { BotRow, UserBubble } from "@open-bots/bot-ui/chat/FeedRows";
 import { MessageToolbar, QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
-import { PeerMarkdown } from "@open-bots/bot-ui/markdown/PeerMarkdown";
+import { PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerMarkdown";
 import { toast } from "~/lib/toast";
 
 import type { RoomLine } from "../../lib/rooms";
@@ -22,8 +21,18 @@ import type { ChatIdentity } from "./useBot";
 
 const time = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
-/** A member's reply: face and name, the safe Markdown subset, its actions. */
-export function RoomBotMessage(props: { readonly line: RoomLine; readonly text: string; readonly face: ChatIdentity; readonly continued: boolean; readonly phone: boolean }) {
+/**
+ * A member's reply: its name above the first bubble of a run (no face per message: Grok), the safe
+ * Markdown subset with the other members it names as chips (`mentions`), its actions.
+ */
+export function RoomBotMessage(props: {
+  readonly line: RoomLine;
+  readonly text: string;
+  readonly face: ChatIdentity;
+  readonly continued: boolean;
+  readonly phone: boolean;
+  readonly mentions?: ReadonlyArray<PeerMention> | undefined;
+}) {
   const { line, face } = props;
   const actions = useMessageActions();
   const key = reactionKey(actions?.environmentId ?? "", actions?.threadId ?? "", line.id);
@@ -33,20 +42,11 @@ export function RoomBotMessage(props: { readonly line: RoomLine; readonly text: 
   const hold = useHold(line.id, () => (actions ? { rowKey: line.id, author, time: at, reactionKey: key, copyText: props.text, quoteText: quoteOf(props.text), sendAgain: null, edit: null } : null));
   return (
     <div data-row-key={line.id}>
-      <BotRow bot={face} header={props.continued ? null : { at: null }} testId="room-reply">
-        {props.phone && !props.continued ? (
-          <div className="mb-1 flex items-center gap-1.5 text-[13px] font-semibold text-strong">
-            <BotAvatar color={face.color} shape={face.shape} size={18} />
-            {face.name}
-          </div>
-        ) : null}
-        <div {...hold} className="group/message relative -mx-2.5 -my-1.5 rounded-xl px-2.5 py-1.5" data-author={line.author.kind === "bot" ? line.author.slug : undefined} data-line={line.id} data-message-target="" title={time(line.createdAt)}>
-          <PeerMarkdown testId="room-reply-text" text={props.text} />
-          {reaction ? (
-            <div className="mt-1.5">
-              <YourReaction align="start" emoji={reaction} reactionKey={key} />
-            </div>
-          ) : null}
+      <BotRow bot={face} named={!props.continued} testId="room-reply">
+        {/* The Bot's soft bubble, as in a 1:1 chat (MessageRows ReplyMessage); the toolbar over its top corner. */}
+        <div {...hold} className="group/message relative w-fit max-w-[min(100%,40rem)] rounded-[20px] bg-bot-bubble px-4 py-3" data-author={line.author.kind === "bot" ? line.author.slug : undefined} data-line={line.id} data-message-target="" title={time(line.createdAt)}>
+          <PeerMarkdown className="text-[15px] leading-[1.38] max-md:text-[16px] max-md:leading-[1.45]" mentions={props.mentions} testId="room-reply-text" text={props.text} />
+          {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
           {actions && !props.phone ? (
             <MessageToolbar
               className="absolute end-2.5 -top-4 z-10"
@@ -91,7 +91,7 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
             />
           ) : undefined
         }
-        footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
+        badge={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
         holdProps={hold}
         quote={
           split.quote !== null ? (

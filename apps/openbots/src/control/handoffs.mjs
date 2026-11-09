@@ -44,7 +44,7 @@ export const MAX_NAMED_CHATS = 50_000;
  * Where the launcher starts to warn (QA v0.5): a fifth under either reader limit. The named chats
  * are never trimmed while their chats exist, so a busy install could grow them into a ledger that
  * reads broken (and stops every handoff); the owner hears of it first, once in the log and quietly
- * in Settings › Safety › Handoffs.
+ * in Settings › Permissions › Handoffs.
  */
 export const WARN_NAMED_CHATS = 40_000;
 export const WARN_LEDGER_BYTES = Math.floor(MAX_LEDGER_BYTES * 0.8);

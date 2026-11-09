@@ -1,7 +1,8 @@
 /**
  * The routine form: a draft the UI edits, its checks, and the RoutineInput it becomes. A Bot's
- * routine runs in the Bot's home thread, or in a fresh chat of the Bot each time (`freshChat`:
- * T3's thread-less task, docs/hld/side-chats.md), Supervised (the adapter sets the runtime mode),
+ * routine runs in the Bot's home thread, there in a new agent session each time (`fresh-session`:
+ * T3's `fresh_session`), or in a fresh chat of the Bot each time (`fresh-chat`: T3's thread-less
+ * task, docs/hld/side-chats.md), Supervised (the adapter sets the runtime mode),
  * on the Bot's current model. T3's own floor for intervals is one minute; the form asks for at
  * least 15 (F2's spec lint warns below that: every run is a full turn), but lets an existing
  * routine keep the shorter interval it already has.
@@ -10,10 +11,17 @@ import type { EnvironmentId, ModelRef, ProjectId, RoutineInput, RoutineView, Thr
 
 import { T3_MIN_INTERVAL_MS } from "../domain/routines.ts";
 import { maintenancePromptProblem } from "../chat/maintenance.ts";
-import { onceEveryMs, onceInstant, type RoutineWhen } from "./clock.ts";
+import { onceInstant, onceSchedule, type RoutineWhen } from "./clock.ts";
 import { cleanRoutineTitle } from "./titles.ts";
 
 export type RoutineCadence = "daily" | "interval" | "once";
+
+/**
+ * Where each run goes: the home chat with everything said there (`home`); the home chat, but each
+ * run in a new agent session (`fresh-session`: a short context, so cheaper; what the chat says next
+ * carries on from that run); or a new chat of the Bot each time (`fresh-chat`).
+ */
+export type RoutineRunsIn = "home" | "fresh-session" | "fresh-chat";
 
 export interface RoutineDraft {
   readonly title: string;
@@ -29,8 +37,8 @@ export interface RoutineDraft {
   readonly everyUnit: "minutes" | "hours";
   /** Once: the wall time it runs at, `YYYY-MM-DDTHH:MM` in the routine's zone ("" until picked). */
   readonly at: string;
-  /** Each run in a new chat of the Bot (a short context), not its home chat. Absent: the home chat. */
-  readonly freshChat?: boolean;
+  /** Absent: `home`. */
+  readonly runsIn?: RoutineRunsIn;
 }
 
 export const NEW_ROUTINE_DRAFT: RoutineDraft = Object.freeze({
@@ -53,8 +61,9 @@ export const MAX_ROUTINE_PROMPT = 8_000;
 const pad = (value: number) => String(value).padStart(2, "0");
 
 /** The form for an existing routine, or null when its trigger can't be edited here (webhook, unknown). */
-export function draftFromRoutine(routine: Pick<RoutineView, "title" | "prompt" | "enabled" | "schedule"> & { readonly threadId?: string | null }): RoutineDraft | null {
-  const base = { title: cleanRoutineTitle(routine.title), prompt: routine.prompt, enabled: routine.enabled, ...(routine.threadId === null ? { freshChat: true } : {}) };
+export function draftFromRoutine(routine: Pick<RoutineView, "title" | "prompt" | "enabled" | "schedule"> & Partial<Pick<RoutineView, "threadId" | "threadMode">>): RoutineDraft | null {
+  const runsIn = routineRunsIn(routine);
+  const base = { title: cleanRoutineTitle(routine.title), prompt: routine.prompt, enabled: routine.enabled, ...(runsIn === "home" ? {} : { runsIn }) };
   if (routine.schedule.type === "daily") {
     const match = /^(\d{1,2}):(\d{2})$/.exec(routine.schedule.timeOfDay.trim());
     const time = match ? `${pad(Number(match[1]))}:${match[2]}` : routine.schedule.timeOfDay;
@@ -67,6 +76,12 @@ export function draftFromRoutine(routine: Pick<RoutineView, "title" | "prompt" |
     return { ...NEW_ROUTINE_DRAFT, ...base, cadence: "interval", every: hours ? minutes / 60 : minutes, everyUnit: hours ? "hours" : "minutes" };
   }
   return null;
+}
+
+/** Where a stored routine's runs go (a routine with no thread runs in a new chat each time). */
+export function routineRunsIn(routine: Partial<Pick<RoutineView, "threadId" | "threadMode">>): RoutineRunsIn {
+  if (routine.threadId === null || routine.threadMode === "new_thread") return "fresh-chat";
+  return routine.threadMode === "fresh_session" ? "fresh-session" : "home";
 }
 
 /** The form for a routine on its own clock (the launcher's record, or a proposal). */
@@ -120,12 +135,12 @@ export function checkDraft(draft: RoutineDraft, options: { readonly keepEveryMs?
     // A once draft is checked against the caller's now (bot-kit takes time as input): without it nothing passes.
     const nowMs = options.nowMs ?? Number.NaN;
     const atMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(draft.at) ? onceInstant(draft.at, zone) : null;
-    const everyMs = atMs === null ? null : onceEveryMs(atMs, nowMs);
+    const once = atMs === null ? null : onceSchedule(atMs, nowMs);
     if (atMs === null) errors.at = "Pick a day and a time.";
-    else if (everyMs === null) errors.at = "Pick a time at least a minute from now.";
+    else if (once === null) errors.at = "Pick a time at least a minute from now.";
     else if (atMs - nowMs > ONCE_MAX_MS) errors.at = "Pick a time within a year.";
     else {
-      schedule = { type: "interval", everyMs };
+      schedule = once;
       when = { kind: "once", at: draft.at };
     }
   } else if (draft.cadence === "daily") {
@@ -184,7 +199,8 @@ export function routineInput(draft: RoutineDraft, schedule: RoutineInput["schedu
     schedule,
     projectId: target.projectId,
     // A fresh chat each time: T3 launches a new thread in the Bot's project (its folder) per run.
-    threadId: draft.freshChat === true ? null : target.homeThreadId,
+    threadId: draft.runsIn === "fresh-chat" ? null : target.homeThreadId,
+    ...(draft.runsIn === "fresh-session" ? { freshSession: true } : {}),
     model: target.model,
   };
 }

@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
 import { refreshCatalogFresh, refreshConnectors, turnOnApps, useExecutor } from "../../lib/connectors";
+import { AppMark } from "../connectors/parts";
 import { useConnectFlow } from "../connectors/useConnectFlow";
 import { AppGrantDialog } from "./AppGrantDialog";
 import type { AppChatContext } from "./appChat";
@@ -188,7 +189,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
 
   return (
     <>
-      <AppRequestCard {...view} app={tile} asks={view.tone === "ask" ? asks : null} error={error} why={why} />
+      <AppRequestCard {...view} app={tile} asks={view.tone === "ask" ? asks : null} error={error} mark={<AppMark className="rounded-[12px]" icons={app?.icons} size={44} slug={tile.slug} />} verified={app?.copiedFrom != null} why={why} />
       {context !== null && state?.kind === "grant" ? (
         <AppGrantDialog
           app={state.app}

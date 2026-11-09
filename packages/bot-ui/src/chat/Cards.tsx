@@ -666,7 +666,13 @@ function focusSite(): FocusSite {
 const keyTargets: Array<symbol> = [];
 
 /** What a question card and the dock's question panel share: the drafts, the keys and the answer. */
-export function useQuestionForm(props: { readonly row: QuestionRow; readonly onAnswer: CardCommand<[ChatAnswers]>; readonly autoFocus?: boolean }) {
+export function useQuestionForm(props: {
+  readonly row: QuestionRow;
+  readonly onAnswer: CardCommand<[ChatAnswers]>;
+  readonly autoFocus?: boolean;
+  /** One question at a time (the dock's stepper): its keys pick for this question. */
+  readonly activeIndex?: number;
+}) {
   const { request } = props.row;
   const [drafts, setDraftsState] = useState<Readonly<Record<string, QuestionDraft>>>(() => seedDrafts(request.questions, {}));
   // Every change reads the newest drafts, not the render's: two picks before React renders again
@@ -691,7 +697,10 @@ export function useQuestionForm(props: { readonly row: QuestionRow; readonly onA
   const pick = (questionIndex: number, optionIndex: number) => {
     const question = request.questions[questionIndex];
     if (!question) return;
-    setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], question.options[optionIndex]!.value) }));
+    const value = question.options[optionIndex]!.value;
+    // One question at a time, the picked single choice again means "that one" (it moves on), not "none".
+    if (props.activeIndex !== undefined && !question.multiSelect && latest.current[question.id]?.selected.includes(value)) return;
+    setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], value) }));
   };
   // A card that appears while nothing is being typed takes focus, so A, B, C… pick at once and
   // Enter answers (QA-008). No scroll: the feed already shows it above the composer.
@@ -704,8 +713,8 @@ export function useQuestionForm(props: { readonly row: QuestionRow; readonly onA
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request.requestId]);
   // With nothing focused (Esc, a click on empty space), letters still go to the newest card.
-  const answerRef = useRef({ answerable, pick, questions: request.questions });
-  answerRef.current = { answerable, pick, questions: request.questions };
+  const answerRef = useRef({ answerable, pick, questions: request.questions, activeIndex: props.activeIndex });
+  answerRef.current = { answerable, pick, questions: request.questions, activeIndex: props.activeIndex };
   useEffect(() => {
     if (!props.row.answerable || !hasOptions) return;
     const token = Symbol("question-card");
@@ -715,14 +724,14 @@ export function useQuestionForm(props: { readonly row: QuestionRow; readonly onA
       if (focusSite().kind !== "body") return;
       const current = answerRef.current;
       if (!current.answerable) return;
-      const questionIndex = current.questions.findIndex((question) => question.options.length > 0);
+      const questionIndex = current.activeIndex ?? current.questions.findIndex((question) => question.options.length > 0);
       const question = current.questions[questionIndex];
       const index = question ? optionIndexForKey(event.key, question.options.length) : -1;
       if (index < 0) return;
       event.preventDefault();
       current.pick(questionIndex, index);
       // Focus the picked option, so Enter answers from here.
-      cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${questionIndex + 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
+      cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${current.activeIndex === undefined ? questionIndex + 1 : 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -754,36 +763,27 @@ export function useQuestionForm(props: { readonly row: QuestionRow; readonly onA
 }
 
 /**
- * A radio's look for a row that is itself the button (T3 ComposerPendingUserInputPanel.tsx
- * `OptionRadio` @ 9e09926d97: ui/radio-group's Radio only checks inside a RadioGroup, whose arrow
- * keys would pick options and trip the one-tap answer).
- */
-function OptionRadio({ checked }: { readonly checked: boolean }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "relative inline-flex size-4.5 shrink-0 items-center justify-center rounded-full border border-input bg-background not-dark:bg-clip-padding sm:size-4 dark:bg-input/32",
-        checked ? "shadow-none" : "shadow-xs/5",
-      )}
-      data-checked={checked || undefined}
-    >
-      {checked ? <span className="absolute -inset-px flex items-center justify-center rounded-full bg-primary before:size-2 before:rounded-full before:bg-primary-foreground sm:before:size-1.5" /> : null}
-    </span>
-  );
-}
-
-/**
- * The questions' fields: options with a radio or a checkbox and their key (A, B, C…), free text when allowed. `onPicked`: a
+ * The questions' fields: options led by their key (A, B, C…), which is the option's mark (Grok's
+ * question card: no radio; the picked key fills), a checkbox at the end when several can be
+ * picked; free text when allowed. `onPicked`: a
  * single-choice option was tapped (the dock answers a one-question, one-choice card at once,
  * as T3's panel advances on a tap).
  */
-export function QuestionFields(props: { readonly form: ReturnType<typeof useQuestionForm>; readonly onPicked?: ((drafts: Readonly<Record<string, QuestionDraft>>) => void) | undefined }) {
+export function QuestionFields(props: {
+  readonly form: ReturnType<typeof useQuestionForm>;
+  readonly onPicked?: ((drafts: Readonly<Record<string, QuestionDraft>>) => void) | undefined;
+  /** Only this question, without its legend (the dock's stepper says it above). */
+  readonly only?: number;
+  /** Focus the free-text field when it shows (a step reached by the person, not by a new card). */
+  readonly focusText?: boolean;
+}) {
   const { form } = props;
-  const { request, drafts, disabled, single, titleId } = form;
+  const { request, drafts, disabled, titleId } = form;
+  const single = props.only === undefined ? form.single : request.questions[props.only]!;
+  const questions = props.only === undefined ? request.questions : [request.questions[props.only]!];
   return (
     <>
-      {request.questions.map((question) => {
+      {questions.map((question) => {
         const draft = drafts[question.id];
         const groupId = `${titleId}-${question.id}`;
         return (
@@ -797,33 +797,44 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
               </legend>
             )}
             {question.options.length > 0 ? (
-              <div aria-label={question.question} className="-ms-2 grid" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
+              <div aria-label={question.question} className="-ms-2 grid gap-0.5" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
                 {question.options.map((option, index) => {
                   const selected = draft?.selected.includes(option.value) === true;
                   return (
                     <button
                       aria-checked={selected}
-                      // T3 #23255: a radio (pick one) or checkbox (pick many) first, the key last, unpicked rows dimmed.
+                      // The key first, as the option's mark, then the label (and a checkbox when several can be picked); unpicked rows dimmed.
                       className={cn(
-                        "group/option flex w-full items-start gap-2.5 rounded-md py-1.5 ps-2 pe-1 text-start transition-colors duration-150 outline-none focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset max-md:min-h-11 max-md:items-center",
+                        "group/option grid w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors duration-(--duration-color) outline-none focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset min-h-10 max-md:min-h-11",
+                        question.multiSelect ? "grid-cols-[24px_1fr_auto]" : "grid-cols-[24px_1fr]",
                         selected ? "text-foreground" : "text-foreground/70 hover:bg-row-hover",
                         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
                       data-testid="question-option"
                       key={option.value}
                       onClick={() => {
-                        const next = form.setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], option.value) }));
+                        // One question at a time (`only`): the picked single choice again keeps it, and moves on.
+                        const keep = props.only !== undefined && !question.multiSelect && selected;
+                        const next = keep ? form.drafts : form.setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], option.value) }));
                         if (!question.multiSelect) props.onPicked?.(next);
                       }}
                       role={question.multiSelect ? "checkbox" : "radio"}
                       type="button"
                     >
-                      {/* The h-5 slots match the label's first line, so the mark and the key sit on it. */}
-                      <span className="pointer-events-none flex h-5 shrink-0 items-center max-md:h-auto" data-testid="question-mark">
-                        {question.multiSelect ? <CheckboxMark checked={selected} /> : <OptionRadio checked={selected} />}
+                      {/* Letters, not digits (digits are the composer's). Hidden from a screen reader: it reads the option, not "Tea A". */}
+                      <span aria-hidden="true" className="flex size-6 items-center justify-center" data-testid="question-mark">
+                        <Kbd
+                          className={cn(
+                            "size-6 rounded-[6px] text-[13px] font-medium transition-colors duration-(--duration-color)",
+                            selected ? "bg-primary text-primary-foreground" : "bg-control text-muted-foreground ring-1 ring-border-soft ring-inset dark:ring-0",
+                          )}
+                          data-testid="question-key"
+                        >
+                          {index < 26 ? optionLetter(index) : "·"}
+                        </Kbd>
                       </span>
-                      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                        <span className="text-[13.5px] font-medium max-md:text-[15px]" dir="auto">
+                      <span className="flex min-w-0 flex-col gap-0.5">
+                        <span className="text-[15px] leading-snug" dir="auto">
                           {option.label}
                         </span>
                         {option.description && option.description !== option.label ? (
@@ -832,10 +843,9 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
                           </span>
                         ) : null}
                       </span>
-                      {/* Our keys are letters (A, B, C…: digits are the composer's). No keyboard on a phone, so no key. */}
-                      {index < 26 ? (
-                        <span aria-hidden="true" className="flex h-5 w-7 shrink-0 items-center justify-center max-md:hidden sm:w-6">
-                          <Kbd data-testid="question-key">{optionLetter(index)}</Kbd>
+                      {question.multiSelect ? (
+                        <span className="pointer-events-none flex items-center" data-testid="question-check">
+                          <CheckboxMark checked={selected} />
                         </span>
                       ) : null}
                     </button>
@@ -846,6 +856,7 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
             {question.allowCustomAnswer ? (
               <Input
                 aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
+                autoFocus={props.focusText === true && question.options.length === 0}
                 className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
                 data-testid="question-custom"
                 onChange={(event) => {
@@ -856,7 +867,7 @@ export function QuestionFields(props: { readonly form: ReturnType<typeof useQues
                 value={draft?.custom ?? ""}
               />
             ) : null}
-            {!question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
+            {props.only === undefined && !question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
           </fieldset>
         );
       })}

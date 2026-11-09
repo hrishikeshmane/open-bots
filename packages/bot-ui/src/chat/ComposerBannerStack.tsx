@@ -44,7 +44,7 @@ export function ComposerBannerStack({
     <ComposerBanner.Attachment
       key={item.id}
       data-composer-banner-stack="true"
-      className="transition-opacity duration-150 ease-out starting:opacity-0 motion-reduce:transition-none"
+      className="transition-opacity duration-150 ease-out in-data-[chat-ready]:starting:opacity-0 motion-reduce:transition-none"
     >
       <NoticeCard item={item} />
     </ComposerBanner.Attachment>

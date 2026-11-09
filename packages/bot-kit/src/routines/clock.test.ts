@@ -7,12 +7,13 @@ import {
   localAt,
   nextOccurrence,
   nextRuns,
-  onceEveryMs,
   onceInstant,
+  onceSchedule,
   parseClockEntry,
   runsPerDay,
   safeServerSchedule,
   t3NextRun,
+  t3ScheduleFor,
   serverScheduleFor,
   wallInZone,
   wallParts,
@@ -72,14 +73,18 @@ describe("a routine's time in its zone, on the server's clock", () => {
 });
 
 describe("once", () => {
-  it("is an instant in its zone, and a T3 interval of the time left", () => {
+  it("is an instant in its zone, and T3's one-time schedule at it", () => {
     expect(isoOf(onceInstant("2026-10-17T09:00", "Europe/Berlin")!)).toBe("2026-10-17T07:00:00.000Z");
     expect(isoOf(onceInstant("2026-12-17T09:00", "Europe/Berlin")!)).toBe("2026-12-17T08:00:00.000Z");
     expect(onceInstant("2026-02-30T09:00", "UTC")).toBeNull();
     expect(onceInstant("2026-10-17 09:00", "UTC")).toBeNull();
     expect(localAt(at("2026-10-17T07:00:00Z"), "Europe/Berlin")).toBe("2026-10-17T09:00");
-    expect(onceEveryMs(at("2026-10-17T07:00:00Z"), at("2026-10-16T07:00:00Z"))).toBe(86_400_000);
-    expect(onceEveryMs(at("2026-10-17T07:00:30Z"), at("2026-10-17T07:00:00Z"))).toBeNull();
+    expect(onceSchedule(at("2026-10-17T07:00:00Z"), at("2026-10-16T07:00:00Z"))).toEqual({ type: "once", runAt: "2026-10-17T07:00:00.000Z" });
+    // Saving takes a moment and T3 refuses a past time: under a minute ahead is too soon.
+    expect(onceSchedule(at("2026-10-17T07:00:30Z"), at("2026-10-17T07:00:00Z"))).toBeNull();
+    expect(onceSchedule(at("2026-10-16T07:00:00Z"), at("2026-10-17T07:00:00Z"))).toBeNull();
+    expect(t3ScheduleFor({ kind: "once", at: "2026-10-17T09:00" }, "Europe/Berlin", "UTC", at("2026-10-16T07:00:00Z"))).toEqual({ type: "once", runAt: "2026-10-17T07:00:00.000Z" });
+    expect(whenOfSchedule({ type: "once", runAt: "2026-10-17T07:00:00.000Z" }, { serverZone: "UTC", zone: "Europe/Berlin", nowMs: at("2026-10-16T07:00:00Z") })).toEqual({ kind: "once", at: "2026-10-17T09:00" });
   });
 });
 
@@ -139,21 +144,37 @@ describe("the launcher's record and its worker", () => {
     expect(clockActions({ r1: entry() }, [], { serverZone: "UTC", nowMs: now })).toEqual([{ type: "forget", id: "r1" }]);
   });
 
-  it("finishes a once routine after it ran, or when its time passed, and corrects a drifted interval", () => {
-    const once = entry({ when: { kind: "once", at: "2026-10-17T09:00" }, state: "pending", baseRunCount: 0, wrote: { everyMs: 86_400_000 } });
-    const interval = { type: "interval", everyMs: 86_400_000 };
+  it("records a once routine's run, or that it was paused past its time; T3 keeps its one-time schedule", () => {
+    const once = entry({ when: { kind: "once", at: "2026-10-17T09:00" }, state: "pending", baseRunCount: 0, wrote: null });
+    const t3Once = { type: "once", runAt: "2026-10-17T07:00:00.000Z" };
     const due = "2026-10-17T07:00:00.000Z";
-    expect(clockActions({ r1: once }, [row({ schedule: interval, runCount: 1, lastRunAt: due })], { serverZone: "UTC", nowMs: at("2026-10-17T07:01:00Z") })).toEqual([{ type: "finish", id: "r1", state: "done", disable: true }]);
-    expect(clockActions({ r1: once }, [row({ schedule: interval, runCount: 0, enabled: false })], { serverZone: "UTC", nowMs: at("2026-10-17T08:00:00Z") })).toEqual([{ type: "finish", id: "r1", state: "missed", disable: false }]);
-    // Still to come and on time: nothing; a minute off (a slow browser clock, a resume): corrected.
-    expect(clockActions({ r1: once }, [row({ schedule: interval, runCount: 0, nextRunAt: due })], { serverZone: "UTC", nowMs: at("2026-10-16T07:00:00Z") })).toEqual([]);
-    expect(clockActions({ r1: once }, [row({ schedule: interval, runCount: 0, nextRunAt: "2026-10-17T07:05:00.000Z" })], { serverZone: "UTC", nowMs: at("2026-10-16T07:00:00Z") })).toEqual([{ type: "interval", id: "r1", everyMs: 86_400_000 }]);
-    // A Run now before its time is no "done": the reminder still comes (its interval is corrected).
-    expect(clockActions({ r1: once }, [row({ schedule: interval, runCount: 1, lastRunAt: "2026-10-16T09:00:00.000Z", nextRunAt: "2026-10-17T09:00:00.000Z" })], { serverZone: "UTC", nowMs: at("2026-10-16T09:00:30Z") })).toEqual([{ type: "interval", id: "r1", everyMs: at(due) - at("2026-10-16T09:00:30Z") }]);
-    // Done stays done; resumed after it ran or was missed, it's paused again (it needs a new time, never a repeat).
-    expect(clockActions({ r1: { ...once, state: "done" } }, [row({ schedule: interval, runCount: 1, enabled: false })], { serverZone: "UTC", nowMs: at("2026-10-18T00:00:00Z") })).toEqual([]);
-    expect(clockActions({ r1: { ...once, state: "done" } }, [row({ schedule: interval, runCount: 1, enabled: true })], { serverZone: "UTC", nowMs: at("2026-10-18T00:00:00Z") })).toEqual([{ type: "finish", id: "r1", state: "done", disable: true }]);
-    expect(clockActions({ r1: { ...once, state: "missed" } }, [row({ schedule: interval, runCount: 0, enabled: true })], { serverZone: "UTC", nowMs: at("2026-10-18T00:00:00Z") })).toEqual([{ type: "finish", id: "r1", state: "missed", disable: true }]);
+    const look = (r1: RoutineClockEntry, rows: ReadonlyArray<ClockRow>, nowIso: string) => clockActions({ r1 }, rows, { serverZone: "UTC", nowMs: at(nowIso) });
+    // Ran at its time: done, and nothing to pause (T3 runs a once schedule once).
+    expect(look(once, [row({ schedule: t3Once, runCount: 1, lastRunAt: due })], "2026-10-17T07:01:00Z")).toEqual([{ type: "finish", id: "r1", state: "done", disable: false }]);
+    // Still to come: nothing to correct, ever (no interval to drift).
+    expect(look(once, [row({ schedule: t3Once, runCount: 0, nextRunAt: due })], "2026-10-16T07:00:00Z")).toEqual([]);
+    // A Run now before its time is no "done": the reminder still comes.
+    expect(look(once, [row({ schedule: t3Once, runCount: 1, lastRunAt: "2026-10-16T09:00:00.000Z", nextRunAt: due })], "2026-10-16T09:00:30Z")).toEqual([]);
+    // Paused past its time: missed. Enabled and late (the server was off): T3 still runs it, so nothing yet.
+    expect(look(once, [row({ schedule: t3Once, runCount: 0, enabled: false })], "2026-10-17T08:00:00Z")).toEqual([{ type: "finish", id: "r1", state: "missed", disable: false }]);
+    expect(look(once, [row({ schedule: t3Once, runCount: 0, nextRunAt: due })], "2026-10-17T08:00:00Z")).toEqual([]);
+    // Done stays done; edited elsewhere into a repeating schedule: theirs wins.
+    expect(look({ ...once, state: "done" }, [row({ schedule: t3Once, runCount: 1 })], "2026-10-18T00:00:00Z")).toEqual([]);
+    expect(look(once, [row({ schedule: { type: "daily", timeOfDay: "09:00", weekdays: null } })], "2026-10-16T00:00:00Z")).toEqual([{ type: "forget", id: "r1" }]);
+  });
+
+  it("moves an earlier build's interval once routine to T3's once, and never lets it repeat", () => {
+    const legacy = entry({ when: { kind: "once", at: "2026-10-17T09:00" }, state: "pending", baseRunCount: 0, wrote: { everyMs: 86_400_000 } });
+    const interval = { type: "interval", everyMs: 86_400_000 };
+    const look = (r1: RoutineClockEntry, rows: ReadonlyArray<ClockRow>, nowIso: string) => clockActions({ r1 }, rows, { serverZone: "UTC", nowMs: at(nowIso) });
+    expect(look(legacy, [row({ schedule: interval, runCount: 0 })], "2026-10-16T07:00:00Z")).toEqual([{ type: "once", id: "r1", schedule: { type: "once", runAt: "2026-10-17T07:00:00.000Z" } }]);
+    // Paused and still ahead: it waits (re-timing a paused row would read as the owner's change).
+    expect(look(legacy, [row({ schedule: interval, runCount: 0, enabled: false })], "2026-10-16T07:00:00Z")).toEqual([]);
+    expect(look(legacy, [row({ schedule: interval, runCount: 1, lastRunAt: "2026-10-17T07:00:00.000Z" })], "2026-10-17T07:01:00Z")).toEqual([{ type: "finish", id: "r1", state: "done", disable: true }]);
+    expect(look(legacy, [row({ schedule: interval, runCount: 0 })], "2026-10-17T08:00:00Z")).toEqual([{ type: "finish", id: "r1", state: "missed", disable: true }]);
+    // Resumed after it ran or was missed: paused again (it needs a new time, never a repeat).
+    expect(look({ ...legacy, state: "done" }, [row({ schedule: interval, runCount: 1, enabled: true })], "2026-10-18T00:00:00Z")).toEqual([{ type: "finish", id: "r1", state: "done", disable: true }]);
+    expect(look({ ...legacy, state: "missed" }, [row({ schedule: interval, runCount: 0, enabled: false })], "2026-10-18T00:00:00Z")).toEqual([]);
   });
 });
 

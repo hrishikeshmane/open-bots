@@ -33,7 +33,7 @@ vi.mock("../../lib/connectors", () => ({
     return { ok: true, value: { snapshot: "s", tools: { read: 1, ask: 0 } } };
   },
   startConnect: async () => ({ ok: false, error: "no", status: 0 }),
-  pollConnection: async () => ({ ok: false, error: "no", status: 0 }),
+  connectionSettled: async () => undefined,
   cancelConnect: async () => undefined,
   useExecutor: () => ({ status: "ready", value: OFF, at: 0 }),
   turnOnApps: async () => {
@@ -41,7 +41,7 @@ vi.mock("../../lib/connectors", () => ({
     return { ok: true, value: { state: "on", error: null, at: null } };
   },
 }));
-vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => device.phone }));
+vi.mock("../../connection/control", () => ({ useIsPhoneCredential: () => device.phone, useLauncherControl: () => null, readLauncherControl: () => null, launcherControlClient: () => null }));
 vi.mock("../../lib/bots/sessions", () => ({
   restartBotSessions: async () => {
     calls.restarts += 1;

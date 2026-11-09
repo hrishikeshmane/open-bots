@@ -36,7 +36,7 @@ export function ownIconTileClass(icon: AppIcon): string {
  * The app's icon: its own (the catalog's, from our origin; an installed app's `data:` image) for
  * the theme, in a tile with a hairline ring in dark (apps-v2 §6), else bot-ui's brand tile from its slug.
  */
-export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20 | 32 | 40 | 48; readonly className?: string | undefined; readonly icons?: ReadonlyArray<AppIcon> | undefined }) {
+export function AppMark(props: { readonly slug: string; readonly size?: 14 | 16 | 20 | 32 | 40 | 44 | 48; readonly className?: string | undefined; readonly icons?: ReadonlyArray<AppIcon> | undefined }) {
   const { resolved } = useTheme();
   const icon = iconFor(props.icons ?? [], resolved === "dark" ? "dark" : "light");
   const src = useAppIconSrc(icon?.url ?? null);
@@ -171,7 +171,7 @@ export function appsProblems(status: ExecutorStatus): ReadonlyArray<string> {
   if (!status.reachable && status.mode === "external") problems.push(`Your apps server at ${status.url?.replace(/^https?:\/\//, "") ?? "its address"} isn't answering. Start it again on its computer.`);
   else if (!status.reachable && status.mode === "managed" && appsHostProblem(status) === null && status.turnOn?.state === "failed" && status.turnOn.reason === "start") problems.push(`Apps didn't start${status.turnOn.error ? `: ${status.turnOn.error}` : "."}`);
   if (status.keyFile && !status.keyFile.ok) problems.push(`The apps key file ${status.keyFile.problem}.`);
-  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Providers › Claude to rewrite the bots settings.");
+  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Usage & providers › Claude to rewrite the bots settings.");
   for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push(finding.message);
   for (const problem of status.problems) problems.push(problem);
   return problems;
@@ -202,7 +202,7 @@ const optionalOnly = (policy: Pick<SandboxPolicy, "available" | "required">) => 
 function sandboxRemedy(policy: SandboxPolicy): string {
   const escapes = policy.escapes ?? [];
   if (escapes.length > 0) return `${escapes.join(", ")} ${escapes.length === 1 ? "is" : "are"} removed from the bots settings.json (they run commands outside the sandbox)`;
-  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Advanced › Bots runtime)";
+  if (optionalOnly(policy)) return "the sandbox is set back to required (Settings › Computer › Bot's computer)";
   const missing = policy.missing && policy.missing.length > 0 ? policy.missing.join(" and ") : "bubblewrap and socat";
   return `${missing} ${policy.missing?.length === 1 ? "is" : "are"} on the server host`;
 }
@@ -237,7 +237,7 @@ export function SandboxNotice(props: { readonly policy: SandboxPolicy; readonly 
           <span data-testid="sandbox-warning">{policy.warning}</span>
           <span className="text-[12.5px] opacity-90" data-testid="sandbox-remedy">
             {policy.nonReadAllowed
-              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Advanced › Bots runtime)" : "the sandbox works on the server host"}.`
+              ? `You allowed apps that send, change or delete anyway. Turn this off once ${optionalOnly(policy) ? "the sandbox is required again (Settings › Computer › Bot's computer)" : "the sandbox works on the server host"}.`
               : props.paused
                 ? "Its saved grant can send, change or delete, so all its apps are paused, reads included, until you make it read-only or allow it anyway."
                 : `${props.botName ?? "A Bot"} can read, but not send, change or delete, until ${sandboxRemedy(policy)}.`}
@@ -283,7 +283,7 @@ export function AllowUnsandboxedDialog(props: { readonly policy: Pick<SandboxPol
             {(props.policy.escapes?.length ?? 0) > 0
               ? `Removing ${props.policy.escapes?.join(", ")} from the bots settings.json avoids this.`
               : optionalOnly(props.policy)
-                ? "Setting the sandbox back to required (Settings › Advanced › Bots runtime) avoids this."
+                ? "Setting the sandbox back to required (Settings › Computer › Bot's computer) avoids this."
                 : "Installing bubblewrap and socat on the server host avoids this."}
           </DialogDescription>
         </DialogHeader>

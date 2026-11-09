@@ -35,7 +35,7 @@ import {
   type BotTrust,
   type InstallSource,
   type RosterPlacement,
-  type SpecIssue,
+  SpecIssue,
 } from "../domain/index.ts";
 import { specGate, type BotRecord } from "./directory.ts";
 import { findHiddenChars, hiddenKinds, stripHiddenChars, stripHiddenJson } from "./hidden.ts";
@@ -264,7 +264,7 @@ export function startOverSpec(slug: string, createdWith: string): BotSpec {
     persona: { soul: BLANK_PERSONA.soul, rules: BLANK_PERSONA.rules },
     provenance: { createdWith },
   });
-  if (Result.isFailure(decoded)) throw new PlanError(decoded.failure.issues);
+  if (Result.isFailure(decoded)) throw new PlanError({ issues: decoded.failure.issues });
   return decoded.success;
 }
 
@@ -340,14 +340,17 @@ export function withoutHiddenChars(draft: BotDraft): BotDraft {
   };
 }
 
-export class PlanError extends Error {
-  readonly issues: ReadonlyArray<SpecIssue>;
-  constructor(issues: ReadonlyArray<SpecIssue>, message?: string) {
-    super(message ?? `the Bot can't be saved: ${issues.map((issue) => `${pathText(issue.path) || "(root)"}: ${issue.message}`).join("; ")}`);
-    this.name = "PlanError";
-    this.issues = issues;
+/** Why a plan was refused: its `issues`, and `detail` when a person should read that instead of the issue list. */
+export class PlanError extends Schema.TaggedError<PlanError>()("PlanError", {
+  issues: Schema.Array(SpecIssue),
+  detail: Schema.optional(Schema.String),
+}) {
+  override get message(): string {
+    return this.detail ?? `the Bot can't be saved: ${this.issues.map((issue) => `${pathText(issue.path) || "(root)"}: ${issue.message}`).join("; ")}`;
   }
 }
+
+export const isPlanError = Schema.is(PlanError);
 
 /** The folder plan for a decoded spec: its files, generated digests and routines to create. */
 export function planFolder(
@@ -389,7 +392,7 @@ export function planNewBot(input: { readonly draft: BotDraft; readonly template?
           requiredConnectors: template.requiredConnectors,
         };
   const built = buildSpec(draft, base, { id: slug, version: "1.0.0", provenance: { createdWith: context.createdWith }, driver: context.driver });
-  if (Result.isFailure(built)) throw new PlanError(built.failure);
+  if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
   return planFolder(built.success, slug, context, {
     placement: placementOf(draft),
     model: draft.model,
@@ -412,9 +415,9 @@ export function planDuplicate(input: {
 }): NewBotPlan {
   const { record, context } = input;
   const refused = specGate(record, "duplicate");
-  if (refused !== null || record.spec === null) throw new PlanError([{ path: ["bot.json"], message: refused ?? "unreadable" }], refused ?? undefined);
+  if (refused !== null || record.spec === null) throw new PlanError({ issues: [{ path: ["bot.json"], message: refused ?? "unreadable" }], detail: refused ?? undefined });
   const { spec, state } = record;
-  if (stripHiddenChars(input.name).trim() === "") throw new PlanError([{ path: ["name"], message: "Give the copy a name." }], "Give the copy a name (invisible characters don't count).");
+  if (stripHiddenChars(input.name).trim() === "") throw new PlanError({ issues: [{ path: ["name"], message: "Give the copy a name." }], detail: "Give the copy a name (invisible characters don't count)." });
   const draft: BotDraft = { ...draftFromBot(spec, state, input.model), name: input.name, model: input.model, pinned: false };
   const slug = freeSlug(draft.name, context.taken);
   // Bundle files (skills, knowledge) are not copied in this version, so neither are their refs.
@@ -432,7 +435,7 @@ export function planDuplicate(input: {
     },
     driver: context.driver,
   });
-  if (Result.isFailure(built)) throw new PlanError(built.failure);
+  if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
   return planFolder(built.success, slug, context, {
     placement: { ...placementOf(draft), pinned: false },
     model: input.model,
@@ -463,7 +466,7 @@ export function planEdit(input: {
   const { persona, ...rest } = spec;
   const base: SpecBase = { ...rest, persona };
   const built = buildSpec(draft, base, { id: spec.id, version: spec.version, provenance: spec.provenance, driver: input.driver });
-  if (Result.isFailure(built)) throw new PlanError(built.failure);
+  if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
   const next = built.success;
   const files = { "bot.json": renderBotJson(next), ...renderPersonaFiles(next, { driver: input.driver ?? null }) };
   const previousModel = state?.providerInstanceId && state.model ? { instanceId: state.providerInstanceId, model: state.model } : null;
@@ -616,7 +619,7 @@ export function placementIssue(patch: unknown): string | null {
 /** The state with a placement change (pin, hide, section, tag). Throws PlanError (see placementIssue). */
 export function withPlacement(state: BotState, patch: Partial<RosterPlacement>, now: string): BotState {
   const issue = placementIssue(patch);
-  if (issue !== null) throw new PlanError([{ path: ["placement"], message: issue }], issue);
+  if (issue !== null) throw new PlanError({ issues: [{ path: ["placement"], message: issue }], detail: issue });
   return decodeBotState({ ...encodeBotState(state), placement: { ...state.placement, ...patch }, updatedAt: now });
 }
 

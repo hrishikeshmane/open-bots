@@ -73,7 +73,7 @@ export function RulesSettings() {
     return result.ok ? null : (result.error ?? "failed");
   };
   return (
-    <Section id="rules" title="Rules">
+    <Section id="rules" title="Allow without asking">
       <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-rules-list">
         {problems.map((bot) => (
           <p className="text-xs text-error-foreground" data-testid="settings-rules-problem" key={bot.slug}>
@@ -86,7 +86,7 @@ export function RulesSettings() {
           </p>
         ) : rows.length === 0 ? (
           <p className="text-sm text-muted-foreground" data-testid="settings-rules-empty">
-            No saved rules. "Always allow" on a card saves one for exactly what it showed; Revoke stops it.
+            No rules yet. "Always allow" on a card adds one for exactly what it showed; Revoke stops it.
           </p>
         ) : (
           <RowList label="Saved rules of every Bot">

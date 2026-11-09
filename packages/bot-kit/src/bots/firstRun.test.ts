@@ -7,6 +7,7 @@ import {
   cleanFirstRunName,
   FIRST_RUN_COPY,
   FIRST_RUN_START,
+  firstRunAppOffer,
   firstRunBubbles,
   firstRunWaiting,
   OPENBOT_NAME,
@@ -141,3 +142,12 @@ const baseState = {
 function context() {
   return { root: "/home/u/.openbots/projects", taken: new Set<string>(), now: NOW, createdWith: "OpenBots@0.0.0", driver: "claudeAgent" };
 }
+
+describe("the apps the first run offers", () => {
+  it("offers Gmail and Calendar only where they can be connected, else what can, else none", () => {
+    expect(firstRunAppOffer(["notion", "gmail", "google-calendar", "linear"])).toEqual({ apps: ["gmail", "google-calendar"], connect: FIRST_RUN_COPY.connect });
+    expect(firstRunAppOffer(["notion", "linear", "atlassian"])).toEqual({ apps: ["notion", "linear"], connect: FIRST_RUN_COPY.connectOther });
+    expect(firstRunAppOffer(["google-calendar", "notion"])).toEqual({ apps: ["google-calendar", "notion"], connect: FIRST_RUN_COPY.connectOther });
+    expect(firstRunAppOffer([])).toEqual({ apps: [], connect: FIRST_RUN_COPY.connectNone });
+  });
+});

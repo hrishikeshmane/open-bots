@@ -235,6 +235,17 @@ describe("the limits worker", () => {
     assert.equal(events.at(-1).text, "Resumed automatic work: a new day; Inbox sweep stayed paused (changed while paused)");
   });
 
+  it("leaves a once routine whose time passed while the limit paused it (the server can't resume it)", async () => {
+    const a2 = t3.routines.find((row) => row.id === "a2");
+    a2.schedule = { type: "once", runAt: "2026-10-15T03:00:00.000Z" };
+    await service.cycle();
+    assert.deepEqual(t3.calls, [["a1", false], ["a2", false]]);
+    time.set("2026-10-15T07:00:30Z");
+    await service.cycle();
+    assert.deepEqual(t3.calls.slice(2), [["a1", true]]);
+    assert.equal(a2.enabled, false);
+  });
+
   it("re-pauses a routine resumed by hand once it fires again", async () => {
     await service.cycle();
     const a1 = t3.routines.find((row) => row.id === "a1");

@@ -76,6 +76,8 @@ export interface BotSettingsPage {
   readonly title: string;
   readonly icon: ComponentType<{ readonly className?: string }>;
   readonly component: ComponentType<DetailsSectionProps>;
+  /** Listed only where the install has it: "computer" (a Bot's browser; none on macOS today). */
+  readonly requires?: "computer";
 }
 
 export interface ShellControls {
@@ -106,18 +108,20 @@ export interface ToolbarItem {
 }
 
 /**
- * Palette entries computed at render time (e.g. "Jump to <Bot>" for every
- * Bot). `useCommands` is a React hook called by the palette on every render
- * while it is open: read atoms with hooks, return a stable array. Ids are
- * namespaced as "<source id>:<command id>".
+ * Palette entries computed at render time (e.g. every Bot). `useCommands` is a React hook called
+ * by the palette on every render while it is open: read atoms with hooks, return a stable array.
+ * Ids are namespaced as "<source id>:<command id>". A source command's `shortcut` is shown and
+ * works inside the palette, never globally: it must be a registered command's key (the Bots show
+ * ⌘1…⌘9, the roster's "Go to Bot n").
  */
 export interface PaletteSource {
   readonly id: string;
   /** Default group for its commands. */
   readonly group: string;
   /**
-   * "top" lists its commands before the registered ones when nothing is typed (Bot jumps, like
-   * Grok's palette); default "bottom". With a query, everything ranks by match.
+   * "top" lists its commands first, and in the empty palette (the Bots, like Grok's palette);
+   * default "bottom": after the registered ones, and only once the user types. With a query,
+   * everything ranks by match.
    */
   readonly placement?: "top" | "bottom";
   /** While nothing is typed, list only this many of its commands (all of them once typing). */
@@ -175,6 +179,11 @@ export interface Command {
    * lists it), e.g. a second key for a command that is already listed.
    */
   readonly palette?: boolean;
+  /**
+   * Listed in the empty palette, in this order (Grok's few actions and the Settings sections);
+   * without it a command appears only once the user types.
+   */
+  readonly rest?: number;
   readonly when?: (context: CommandContext) => boolean;
   /**
    * true: the shortcut also fires while the Settings modal is open (`[data-app-modal]`). Every

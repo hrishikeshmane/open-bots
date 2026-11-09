@@ -75,8 +75,8 @@ describe("templates", () => {
     expect(template.requiredConnectors.every((connector) => connector.optional === true)).toBe(true);
     expect(Result.isSuccess(decodeForeignBotSpec(JSON.parse(JSON.stringify(encodeBotSpec(plan.spec)))))).toBe(true);
     expect(lintSpec(plan.spec)).toEqual([]);
-    // The OpenBots mark: the violet squircle.
-    expect(template.avatar).toEqual({ shape: "squircle", color: "#7c6cf2" });
+    // The OpenBots mark: the iris speech bubble.
+    expect(template.avatar).toEqual({ shape: "bubble", color: "#8a6cf0" });
     // The standard safety rules come with it (every Bot's AGENTS.md).
     expect(plan.files["AGENTS.md"]).toContain("OpenBots");
     expect(plan.installSource).toEqual({ kind: "template", uri: "template:openbot" });
@@ -101,8 +101,8 @@ describe("templates", () => {
 describe("avatars", () => {
   it("suggest a stable shape and a color no other Bot uses", () => {
     expect(suggestAvatar("Travel Planner")).toEqual(suggestAvatar("travel planner "));
-    const used = BOT_COLORS.slice(0, 7).map((color) => color.hex);
-    expect(suggestAvatar("Anything", used).color).toBe(BOT_COLORS[7]!.hex);
+    const used = BOT_COLORS.slice(0, -1).map((color) => color.hex);
+    expect(suggestAvatar("Anything", used).color).toBe(BOT_COLORS.at(-1)!.hex);
   });
 });
 

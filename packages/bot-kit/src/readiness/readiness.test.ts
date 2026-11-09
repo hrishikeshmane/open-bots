@@ -278,6 +278,17 @@ describe("readinessReport", () => {
     expect(warned.blocked.map((item) => item.id)).not.toContain("sandbox");
   });
 
+  it("on macOS, a failed Seatbelt trial blocks with no install command, and opted out says how to sandbox again", () => {
+    const failed = "sandbox-exec (fails the sandbox trial: Seatbelt can't apply a profile here (sandbox-exec: sandbox_apply: Operation not permitted))";
+    const blocked = readinessReport(input({ control: okControl(devInfo({ sandbox: { available: false, missing: [failed], required: true, reported: true } })) }));
+    expect(byId(blocked, "sandbox")).toMatchObject({ status: "error", blocking: true, commands: [] });
+    expect(byId(blocked, "sandbox")?.summary).toContain("macOS's sandbox failed its check");
+    expect(byId(blocked, "sandbox")?.hint).toContain("inside another sandbox");
+    const optedOut = readinessReport(input({ control: okControl(devInfo({ options: { version: 1, sandbox: "optional", userMcpServers: [] }, sandbox: { available: false, missing: [failed], required: false } })) }));
+    expect(byId(optedOut, "sandbox")?.hint).toContain("outside any other sandbox");
+    expect(byId(optedOut, "sandbox")?.hint).not.toContain("Install the missing tools");
+  });
+
   it("offers set-up when the bots instance or its settings are missing", () => {
     const noSettings = readinessReport(input({ control: okControl(devInfo({ settingsPresent: false })), bots: bots({ configured: false, authenticated: false, authStatus: null }) }));
     expect(byId(noSettings, "bots-instance")).toMatchObject({ status: "todo", action: "ensure-bots", blocking: true });
@@ -292,7 +303,7 @@ describe("readinessReport", () => {
       for (const id of ["bots-instance", "bots-login"]) expect(byId(report, id)?.summary).not.toMatch(/claude-bots|instance|CLAUDE_CONFIG_DIR/);
     }
     expect(byId(notRegistered, "bots-instance")?.summary).toBe("Your Bots aren't set up yet.");
-    // Settings › Providers before setup: no jargon or paths in the row (QA alpha.13, shot 10).
+    // Settings › Usage & providers before setup: no jargon or paths in the row (QA alpha.13, shot 10).
     for (const report of [noSettings, notRegistered]) {
       const row = byId(report, "bots-instance")!;
       expect(`${row.title} ${row.summary} ${row.hint ?? ""}`).not.toMatch(/instance|chat server|~\/|\/\./);
@@ -362,6 +373,11 @@ describe("readinessReport", () => {
     expect(byId(off, "bots-instance")?.summary).toMatch(/fake agent.*titles go nowhere/);
     expect(byId(off, "bots-login")).toMatchObject({ status: "off", action: null });
     expect(off.blocked.map((item) => item.id)).not.toContain("bots-instance");
+    // Not set up yet either: the fake agent runs Bots, so a new browser is never sent through setup for it.
+    const fresh = readinessReport(input({ bots: bots({ configured: false, enabled: false, authenticated: false, authStatus: "unknown" }), control: okControl(devInfo({ devWithClaude: false })) }));
+    expect(byId(fresh, "bots-instance")).toMatchObject({ status: "off", blocking: false, action: null });
+    expect(byId(fresh, "bots-login")).toMatchObject({ status: "off" });
+    expect(fresh.blocked.map((item) => item.id)).not.toContain("bots-instance");
     // With --with-claude (or a prod launcher, or one that does not say) a disabled instance is still an error Set up fixes.
     for (const devWithClaude of [true, null]) {
       const on = readinessReport(input({ bots: bots({ enabled: false }), control: okControl(devInfo({ devWithClaude })) }));
@@ -841,7 +857,7 @@ describe("executorCheck (connectors)", () => {
     expect(off.hint).toMatch(/Install bwrap and socat on the server host/);
     const optional = executorCheck({ executor: ok, cli: "openbots" }, installed);
     expect(optional.summary).toMatch(/apps are read-only: the sandbox is not required$/);
-    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Advanced › Bots runtime\)/);
+    expect(optional.hint).toMatch(/Set the sandbox back to required \(Settings › Computer › Bot's computer\)/);
     expect(optional.hint).not.toMatch(/Install/);
     // Settings that run commands outside the sandbox: the remedy is removing them.
     const escaping = normalizeBotsProviderInfo({ options: { sandbox: "required" }, sandbox: { available: true, missing: [], required: true }, connectors: { sandboxed: false, nonReadAllowed: false, escapes: ["sandbox.excludedCommands"] } });
@@ -875,7 +891,7 @@ describe("the 80% plan-window warning", () => {
 });
 
 describe("run failures a readiness blocker explains (QA-045)", () => {
-  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.";
+  const SANDBOX = "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.";
 
   const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
   const SINCE = "2026-10-14T18:50:00.000Z";
@@ -932,7 +948,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
   it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
     const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
     const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
-    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Providers." });
+    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Usage & providers." });
     const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
     expect(both?.checkId).toBe("sandbox");
     // The server and launcher checks stop everything, not a run: not a run's cause.

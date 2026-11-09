@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from "vite-plus/test";
 
 import type { DiffsHighlighter } from "@pierre/diffs";
 
-import { CodeBlock } from "./CodeBlock";
+import { HighlightedCode, MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import {
   createIncrementalHighlightedDocument,
   getSyntaxHighlighterPromise,
@@ -41,7 +41,7 @@ describe("syntax highlighting", () => {
   let highlighter: DiffsHighlighter;
   beforeAll(async () => {
     highlighter = await getSyntaxHighlighterPromise("typescript");
-    // CodeBlock asks for the fence language as written.
+    // A fence asks for its language as written.
     await getSyntaxHighlighterPromise("ts");
   });
 
@@ -85,7 +85,14 @@ describe("syntax highlighting", () => {
 
   it("renders a streaming code block colored once the highlighter is loaded", () => {
     const html = renderToStaticMarkup(
-      createElement(CodeBlock, { code: SNIPPET, language: "ts", streaming: true, theme: "dark" }),
+      createElement(MarkdownCodeBlock, {
+        code: SNIPPET,
+        language: "ts",
+        fenceTitle: null,
+        theme: "dark",
+        isStreaming: true,
+        children: createElement(HighlightedCode, { code: SNIPPET, language: "ts", themeName: resolveDiffThemeName("dark"), streaming: true }),
+      }),
     );
     expect(html).toContain('data-language="ts"');
     expect(html).toContain('class="diffs"');

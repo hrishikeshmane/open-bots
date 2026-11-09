@@ -923,19 +923,6 @@ try {
   const peerCount = bLedger.filter((record) => record.target.botId === B && record.delivery?.startedAt && (record.delivery.threadId ?? homes[B]) === homes[B]).length;
   check("7: B's home chat's peer bubbles are exactly the ledger's deliveries into it (none, as built)", (bubbles?.peers ?? []).length === peerCount, { peers: bubbles?.peers.length, ledger: peerCount });
 
-  // ---- 8. a reservation nobody holds is swept ----------------------------------------------------------
-  const stray = `stray-${Date.now()}`;
-  await withT3Script(t3(), (client) => client.deliver({ threadId: homes[B]!, messageId: stray, commandId: `${stray}:reserve`, text: "a reservation a stopped launcher left", senderThreadId: homes[A]!, mode: "reserve" }));
-  let strayStatus: string | null = null;
-  for (let tries = 0; tries < 60; tries += 1) {
-    strayStatus = (await projection(B)).runs.find((run) => run.userMessageId === stray)?.status ?? null;
-    if (strayStatus !== "preparing") break;
-    await sleep(1000);
-  }
-  check("8: the sweep interrupts a reservation the launcher doesn't hold (it never ran)", strayStatus === "interrupted" || strayStatus === "cancelled", strayStatus);
-  await ownerSend(B, "/persona");
-  check("8: and B's chat is usable after it", (await withT3Script(t3(), (client) => client.thread(homes[B]!))).messages.at(-1)?.role === "assistant");
-
   // ---- 9. handoff runs are automatic work ----------------------------------------------------------------
   // Read until the count covers every delivery (the limits worker counts a run some seconds after it ends).
   let automatic = 0;

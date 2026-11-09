@@ -54,7 +54,13 @@ export function describeSchedule(schedule: unknown, locale?: string): string | n
     case "webhook":
       return "When something happens";
     case "once": {
-      // A once routine on its own clock (routines/clock.ts): its wall time as written.
+      // A once routine on its own clock (routines/clock.ts): its wall time as written; T3's row (`runAt`) on this viewer's clock.
+      if (typeof record.runAt === "string" && record.at === undefined) {
+        const atMs = Date.parse(record.runAt);
+        if (!Number.isFinite(atMs)) return null;
+        const runDay = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric" }).format(atMs);
+        return `Once, on ${runDay} at ${new Intl.DateTimeFormat(locale, { hour: "numeric", minute: "2-digit" }).format(atMs)}`;
+      }
       const at = typeof record.at === "string" ? /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(record.at) : null;
       if (!at) return null;
       const day = new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(Date.UTC(Number(at[1]), Number(at[2]) - 1, Number(at[3])));

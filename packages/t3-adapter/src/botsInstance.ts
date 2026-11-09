@@ -107,12 +107,12 @@ export function withLauncherEnvironment(
 /** `current` carries exactly the launcher's managed entries (and no other fixed managed name); never for a refused list. */
 export function launcherEnvironmentMatches(
   fixed: ReadonlyArray<string>,
-  current: ReadonlyArray<{ readonly name: string; readonly value?: string }>,
+  current: ReadonlyArray<{ readonly name: string; readonly value?: InstanceEnvironmentEntry["value"] }>,
   managed: ReadonlyArray<InstanceEnvironmentEntry>,
 ): boolean {
   if (launcherEnvironmentRefusal(managed) !== null) return false;
   const names = managedEnvironmentNames(fixed, managed);
-  const key = (entries: ReadonlyArray<{ readonly name: string; readonly value?: string }>) =>
+  const key = (entries: ReadonlyArray<{ readonly name: string; readonly value?: InstanceEnvironmentEntry["value"] }>) =>
     JSON.stringify(
       entries
         .filter((entry) => names.has(entry.name))
@@ -136,6 +136,13 @@ export function botsEnvironmentMatches(current: ReadonlyArray<InstanceEnvironmen
 }
 
 /**
+ * How claude-bots compacts an idle chat (T3 instance `idleCompaction`): just before Claude's prompt
+ * cache expires, over 200,000 tokens, so a long home chat's next message skips a full uncached read.
+ * The launcher's start writes the same (t3Settings.mjs BOTS_IDLE_COMPACTION).
+ */
+export const BOTS_IDLE_COMPACTION = "beforeCacheExpires";
+
+/**
  * The settings envelope for the bots instance (driver claudeAgent, its own CLAUDE_CONFIG_DIR),
  * with `environment` when there is any (see `botsInstanceEnvironment`). `enabled: false`: registered
  * off (a dev launcher without `--with-claude`).
@@ -146,7 +153,7 @@ export function botsProviderInstanceConfig(configDir: string, environment: Reado
     displayName: "Bots (Claude)",
     enabled,
     ...(environment.length > 0 ? { environment } : {}),
-    config: { homePath: configDir },
+    config: { homePath: configDir, idleCompaction: BOTS_IDLE_COMPACTION },
   };
 }
 

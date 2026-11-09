@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 /**
- * The docked question (simplify-v04 change 5): picks in several questions all count, however fast
- * they come (d8c8e24: two picks before a render kept only the last, so Answer stayed off and the
- * intro couldn't be answered); one question with one choice answers on a tap; free text answers.
+ * The docked question (simplify-v04 change 5), one question at a time as T3's panel: a single-choice
+ * tap moves on a beat later, Back keeps the picks (d8c8e24: every pick counts, however fast), the
+ * last step sends them all; one question with one choice answers on a tap; free text answers.
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 class Observer {
   observe() {}
@@ -39,67 +39,97 @@ async function render(row: QuestionRow) {
   await act(async () => root!.render(createElement(PendingUserInput, { row, onAnswer })));
   return { host: host!, onAnswer };
 }
-const submit = (scope: HTMLElement) => scope.querySelector<HTMLButtonElement>("[data-testid=question-submit]")!;
+const submit = (scope: HTMLElement) => scope.querySelector<HTMLButtonElement>("[data-testid=question-submit]");
+const step = (scope: HTMLElement) => scope.querySelector<HTMLElement>("[data-testid=question-card]")!.dataset.step;
+const options = (scope: HTMLElement) => [...scope.querySelectorAll<HTMLElement>("[data-testid=question-option]")];
+/** A tap on a single-choice option moves on a beat later (T3's auto-advance). */
+async function tap(element: HTMLElement) {
+  await act(async () => element.click());
+  await act(async () => vi.advanceTimersByTime(400));
+}
 
 describe("the docked question", () => {
-  it("counts picks in three questions made in one go, and the typed answer: Answer works", async () => {
-    const { host, onAnswer } = await render(rowOf([question("Role", ["Plans your day"]), question("Updates", ["Short bullets"]), question("Hours", [], { allowCustomAnswer: true })]));
-    expect(submit(host).disabled).toBe(true);
-    await act(async () => {
-      for (const set of host.querySelectorAll("fieldset")) set.querySelector<HTMLElement>("[data-testid=question-option]")?.click();
-    });
-    const input = host.querySelector<HTMLInputElement>("fieldset:nth-of-type(3) input")!;
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("asks one question at a time: a tap moves on, Back keeps the pick, the typed last answer sends them all", async () => {
+    const { host, onAnswer } = await render(rowOf([question("Role", ["Plans your day"]), question("Updates", ["Short bullets", "A paragraph"]), question("Hours", [], { allowCustomAnswer: true })]));
+    expect(host.querySelectorAll("fieldset")).toHaveLength(1);
+    expect(host.querySelector("[data-testid=question-steps]")!.getAttribute("aria-label")).toBe("Question 1 of 3");
+    // No "Required" labels and no Answer button while a tap finishes the step.
+    expect(host.textContent).not.toContain("Required");
+    expect(submit(host)).toBeNull();
+    await tap(options(host)[0]!);
+    expect(step(host)).toBe("1");
+    await tap(options(host)[1]!);
+    expect(step(host)).toBe("2");
+    // Back to Updates: the pick is kept, and it doesn't bounce forward on its own.
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=question-back]")!.click());
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(step(host)).toBe("1");
+    expect(options(host).map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    // A revisited answer offers Next; a tap on the same choice moves on too.
+    expect(submit(host)!.textContent).toBe("Next");
+    await tap(options(host)[1]!);
+    // The free-text last step: Send waits for an answer.
+    expect(step(host)).toBe("2");
+    expect(submit(host)!.textContent).toBe("Send");
+    expect(submit(host)!.disabled).toBe(true);
+    const input = host.querySelector<HTMLInputElement>("fieldset input")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Weekdays 9–5");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(submit(host).disabled).toBe(false);
-    await act(async () => submit(host).click());
-    expect(onAnswer).toHaveBeenCalledWith({ Role: "Plans your day", Updates: "Short bullets", Hours: "Weekdays 9–5" });
+    expect(submit(host)!.disabled).toBe(false);
+    await act(async () => submit(host)!.click());
+    expect(onAnswer).toHaveBeenCalledWith({ Role: "Plans your day", Updates: "A paragraph", Hours: "Weekdays 9–5" });
   });
 
   it("answers one question with one choice on a tap", async () => {
     const { host, onAnswer } = await render(rowOf([question("Venue", ["Lisbon", "Porto"], { allowCustomAnswer: false })]));
     expect(submit(host)).toBeNull();
-    await act(async () => host.querySelector<HTMLElement>("[data-testid=question-option]")!.click());
+    expect(host.querySelector("[data-testid=question-steps]")).toBeNull();
+    await tap(options(host)[0]!);
     expect(onAnswer).toHaveBeenCalledWith({ Venue: "Lisbon" });
   });
 
-  it("leads each option with a radio (pick one) or a checkbox (pick many) and ends it with its key", async () => {
+  it("leads each option with its lettered key as its mark; a checkbox only when several can be picked", async () => {
     const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Snacks", ["Tea", "Cake", "Fruit"], { multiSelect: true })]));
-    const [venue, snacks] = [...host.querySelectorAll("fieldset")];
-    // A radio is the row itself (role radio, not a nested input); a checkbox is T3's CheckboxMark.
-    expect([...venue!.querySelectorAll("[data-testid=question-option]")].map((option) => option.getAttribute("role"))).toEqual(["radio", "radio"]);
-    expect(venue!.querySelectorAll("[data-slot=checkbox]")).toHaveLength(0);
-    expect(snacks!.querySelectorAll("[data-testid=question-option] [data-slot=checkbox]")).toHaveLength(3);
-    expect([...snacks!.querySelectorAll("[data-testid=question-key]")].map((key) => [key.tagName, key.textContent])).toEqual([
+    // Pick one: the row itself is the radio (no nested input), and no radio circle or checkbox is drawn.
+    expect(options(host).map((option) => option.getAttribute("role"))).toEqual(["radio", "radio"]);
+    expect(host.querySelectorAll("fieldset [data-slot=checkbox]")).toHaveLength(0);
+    expect(options(host).map((option) => option.firstElementChild!.textContent)).toEqual(["A", "B"]);
+    await tap(options(host)[0]!);
+    const snacks = host.querySelector("fieldset")!;
+    expect(snacks.querySelectorAll("[data-testid=question-option] [data-slot=checkbox]")).toHaveLength(3);
+    expect([...snacks.querySelectorAll("[data-testid=question-key]")].map((key) => [key.tagName, key.textContent])).toEqual([
       ["KBD", "A"],
       ["KBD", "B"],
       ["KBD", "C"],
     ]);
     // A screen reader reads the option, not its key ("Tea", never "Tea A").
-    expect(snacks!.querySelector("[data-testid=question-key]")!.closest("[aria-hidden=true]")).not.toBeNull();
-    // The key is the row's last part, after the label (aligned in its own column).
-    const option = snacks!.querySelector("[data-testid=question-option]")!;
-    expect(option.lastElementChild!.querySelector("kbd")).not.toBeNull();
-    expect(option.firstElementChild!.getAttribute("data-testid")).toBe("question-mark");
-    // The old hint line is gone: each key sits beside its option.
-    expect(host.textContent).not.toContain("to pick");
+    expect(snacks.querySelector("[data-testid=question-key]")!.closest("[aria-hidden=true]")).not.toBeNull();
+    // The key leads the row, the label follows, the checkbox ends it.
+    const option = snacks.querySelector("[data-testid=question-option]")!;
+    expect(option.firstElementChild!.querySelector("kbd")?.textContent).toBe("A");
+    expect(option.children[1]!.textContent).toBe("Tea");
+    expect(option.lastElementChild!.querySelector("[data-slot=checkbox]")).not.toBeNull();
   });
 
-  it("checks what you pick: the picked row at full contrast, the others dimmed", async () => {
-    const { host } = await render(rowOf([question("Snacks", ["Tea", "Cake"], { multiSelect: true }), question("Venue", ["Lisbon"])]));
-    const tea = host.querySelector<HTMLElement>("fieldset [data-testid=question-option]")!;
+  it("checks what you pick: the picked row at full contrast, the others dimmed; several choices need Send", async () => {
+    const { host, onAnswer } = await render(rowOf([question("Snacks", ["Tea", "Cake"], { multiSelect: true, allowCustomAnswer: false })]));
+    const tea = options(host)[0]!;
     expect(tea.getAttribute("aria-checked")).toBe("false");
     expect(tea.className).toContain("text-foreground/70");
     expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-unchecked")).toBe(true);
-    await act(async () => tea.click());
+    await tap(tea);
     expect(tea.getAttribute("aria-checked")).toBe("true");
     expect(tea.className).not.toContain("text-foreground/70");
     expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-checked")).toBe(true);
-    const lisbon = host.querySelector<HTMLElement>("fieldset:nth-of-type(2) [data-testid=question-option]")!;
-    await act(async () => lisbon.click());
-    expect(lisbon.querySelector("[data-checked]")).not.toBeNull();
+    // Picking many never sends by itself.
+    expect(onAnswer).not.toHaveBeenCalled();
+    await act(async () => submit(host)!.click());
+    expect(onAnswer).toHaveBeenCalledWith({ Snacks: ["Tea"] });
   });
 
   it("folded, the header reads title · question", async () => {

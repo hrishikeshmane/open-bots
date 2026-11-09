@@ -419,3 +419,12 @@ describe("the computer's scopes and checks", () => {
     assert.equal(computerView({ enabled: false }, []).offSince, null);
   });
 });
+
+describe("where a Bot's browser can run", () => {
+  it("Linux only: elsewhere the launcher makes no computer host, so its routes answer 503 and the app hides Computer", async () => {
+    const { computerRunsHere } = await import("../src/computer/box.mjs");
+    assert.equal(computerRunsHere("linux"), true);
+    assert.equal(computerRunsHere("darwin"), false);
+    assert.equal(computerRunsHere("win32"), false);
+  });
+});

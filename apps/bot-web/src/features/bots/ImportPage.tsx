@@ -28,7 +28,6 @@ import {
   lintSummary,
   MAX_OPENBOT_BYTES,
   parseImport,
-  PlanError,
   planImport,
   planRoutines,
   revealSegments,
@@ -70,6 +69,7 @@ import { Field, FormSection } from "./BotForm";
 import { createBot, useBotDirectory } from "../../lib/bots";
 import { ActionBar, ChordHint, ConnectorList, DirectoryGate, isSubmitChord, RoutineList, sameNameHint } from "./parts";
 import { sameModel, useBotProviderChoices } from "./providers";
+import { errorSentence } from "../../lib/errorSentence";
 
 export function ImportPage() {
   const directory = useBotDirectory();
@@ -396,7 +396,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
       const open = made.find((entry) => entry.lead) ?? made[0];
       if (open !== undefined) void navigate({ to: `/bots/${open.slug}` });
     } catch (cause) {
-      setError(cause instanceof PlanError ? cause.message : String(cause));
+      setError(errorSentence(cause));
     } finally {
       setBusy(false);
     }

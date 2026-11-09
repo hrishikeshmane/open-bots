@@ -198,8 +198,8 @@ export function restoreVendorLockfile() {
 /**
  * The projects we install: ours with their workspace dependencies
  * (@t3tools/contracts, client-runtime, shared, effect-acp for the fake agent,
- * and what they need), plus the T3 root for its toolchain (vp, and `tsc`, which
- * T3's catalog maps to @tsc-rs/typescript) and its `prepare` hook. The T3 server,
+ * and what they need), plus the T3 root for its toolchain (vp, and `effect-tsgo`,
+ * whose `tsrs` command is every package's typecheck) and its `prepare` hook. The T3 server,
  * web, desktop, mobile and infra are never installed here: the server is the
  * pinned release archive (apps/openbots), and the rest would pull Electron and Expo.
  */

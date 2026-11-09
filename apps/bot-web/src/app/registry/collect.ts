@@ -1,3 +1,5 @@
+import * as Schema from "effect/Schema";
+
 import { canonicalChord } from "../shell/shortcuts";
 import type {
   BotSettingsPage,
@@ -24,17 +26,12 @@ export interface Registry {
   readonly mainHosts: ReadonlyArray<MainHost>;
 }
 
-export class RegistryError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "RegistryError";
-  }
-}
+export class RegistryError extends Schema.TaggedError<RegistryError>()("RegistryError", { message: Schema.String }) {}
 
 function assertUnique(kind: string, ids: ReadonlyArray<string>): void {
   const seen = new Set<string>();
   for (const id of ids) {
-    if (seen.has(id)) throw new RegistryError(`duplicate ${kind} id "${id}"`);
+    if (seen.has(id)) throw new RegistryError({ message: `duplicate ${kind} id "${id}"` });
     seen.add(id);
   }
 }
@@ -54,11 +51,11 @@ export function collectFeatures(
   for (const [file, module] of Object.entries(modules).toSorted(([a], [b]) => a.localeCompare(b))) {
     const feature = module.default;
     if (!feature || typeof feature.id !== "string") {
-      throw new RegistryError(`${file} must default-export defineFeature({ id, … })`);
+      throw new RegistryError({ message: `${file} must default-export defineFeature({ id, … })` });
     }
     const folder = /\/([^/]+)\/register\.tsx?$/.exec(file)?.[1];
     if (folder !== undefined && folder !== feature.id) {
-      throw new RegistryError(`${file} declares id "${feature.id}"; use its folder name "${folder}"`);
+      throw new RegistryError({ message: `${file} declares id "${feature.id}"; use its folder name "${folder}"` });
     }
     features.push(feature);
   }
@@ -88,13 +85,13 @@ export function collectFeatures(
     try {
       chord = canonicalChord(command.shortcut);
     } catch (error) {
-      throw new RegistryError(`command "${command.id}": ${(error as Error).message}`);
+      throw new RegistryError({ message: `command "${command.id}": ${(error as Error).message}` });
     }
     const taken = chords.get(chord);
-    if (taken) throw new RegistryError(`shortcut "${command.shortcut}" of "${command.id}" is already used by "${taken}"`);
+    if (taken) throw new RegistryError({ message: `shortcut "${command.shortcut}" of "${command.id}" is already used by "${taken}"` });
     for (const [other, owner] of chords) {
       if (`${other} `.startsWith(`${chord} `) || `${chord} `.startsWith(`${other} `)) {
-        throw new RegistryError(`shortcut "${command.shortcut}" of "${command.id}" overlaps the key sequence of "${owner}"`);
+        throw new RegistryError({ message: `shortcut "${command.shortcut}" of "${command.id}" overlaps the key sequence of "${owner}"` });
       }
     }
     chords.set(chord, command.id);

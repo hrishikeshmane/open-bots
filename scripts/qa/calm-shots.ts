@@ -448,7 +448,7 @@ try {
     // "{Name} settings" › Rules (shell design §5): the modal over the chat, its nav and the safety line.
     { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-settings-safety]", "[data-testid=bot-settings]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
-    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=channels]", "[data-testid=settings]", "[data-testid=main-pane]"] },
+    { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=notifications]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
     { name: "new-bot", path: "/bots/new", ready: () => ["[data-testid=template-tiles]", "[data-testid=main-pane]"] },
   ];

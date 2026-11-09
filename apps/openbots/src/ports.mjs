@@ -11,7 +11,7 @@ import * as net from "node:net";
 import * as path from "node:path";
 
 import { aliasedEnv } from "./env.mjs";
-import { loopbackListeners, processesHolding, processInfo } from "./listener.mjs";
+import { loopbackListeners, netstatListeners, processesHolding, processInfo } from "./listener.mjs";
 
 export const DEFAULT_PORTS = Object.freeze({ t3: 4773, web: 5174, control: 4779 });
 // `env`: the variable a person sets (OPEN_BOTS_SERVER_PORT's older name, OPEN_BOTS_T3_PORT, works too: env.mjs ENV_ALIASES).
@@ -117,21 +117,25 @@ const PORT_CODES = new Set(["EADDRINUSE", "EACCES"]);
 /**
  * Why 127.0.0.1:`port` can't be listened on now ("EADDRINUSE", "EACCES"…), or null when it can.
  * Binds the way the server, the web app and the launcher API do (127.0.0.1), then lets go: a
- * program listening on 0.0.0.0 or [::] holds the port as well.
+ * program listening on 0.0.0.0 or [::] holds the port as well. macOS lets 127.0.0.1 bind beside
+ * such a program, so there netstat says whether anything listens there (never a probe on every
+ * address, which could raise the firewall's prompt).
  */
-export function portBindError(port, host = "127.0.0.1") {
+export function portBindError(port, host = "127.0.0.1", { platform = process.platform, listeners = netstatListeners } = {}) {
   return new Promise((resolve) => {
     const probe = net.createServer();
     probe.once("error", (error) => resolve(error?.code ?? "EUNKNOWN"));
-    probe.listen({ port, host, exclusive: true }, () => probe.close(() => resolve(null)));
+    probe.listen({ port, host, exclusive: true }, () =>
+      probe.close(() => resolve(platform === "darwin" && (listeners(port, { v6Loopback: host === "::1" }) ?? []).length > 0 ? "EADDRINUSE" : null)),
+    );
   });
 }
 
 const RUNTIMES = new Set(["node", "nodejs", "bun", "deno", "python", "ruby", "perl", "java"]);
 
 /** "pid 4242, python3 http.server": a process of this user, as a message names it. */
-function describeProcess(pid, { procRoot }) {
-  const info = processInfo(pid, { procRoot });
+function describeProcess(pid, { procRoot, platform }) {
+  const info = processInfo(pid, { procRoot, platform });
   if (info === null || info.argv.length === 0) return `pid ${pid}`;
   const [exe, ...rest] = info.argv;
   if (rest.some((arg) => /[/\\]apps[/\\]openbots[/\\]src[/\\]supervisor\.mjs$/.test(arg))) return `pid ${pid}, another OpenBots install's launcher`;
@@ -143,16 +147,23 @@ function describeProcess(pid, { procRoot }) {
 }
 
 /**
- * Who holds 127.0.0.1:`port`, for a message ("pid 4242, python3"), from Linux's /proc: this user's
- * processes only. "a program of another user" when no listener is this user's; null when it can't
- * tell (no /proc/net, or nothing listens any more).
+ * Who holds 127.0.0.1:`port`, for a message ("pid 4242, python3"), from Linux's /proc or macOS's
+ * netstat: this user's processes only. "a program of another user" when no listener is this
+ * user's; null when it can't tell (no listener table, or nothing listens any more).
  */
-export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() ?? null } = {}) {
+export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() ?? null, platform = process.platform } = {}) {
+  if (platform === "darwin") {
+    const listeners = netstatListeners(port, { v6Loopback: true });
+    if (listeners === null || listeners.length === 0) return null;
+    const own = listeners.find((listener) => uid !== null && listener.uid === uid);
+    if (own === undefined) return uid !== null && listeners.every((listener) => listener.uid !== null) ? "a program of another user" : null;
+    return describeProcess(own.pid, { procRoot, platform });
+  }
   const listeners = loopbackListeners(port, { procRoot, v6Loopback: true });
   if (listeners === null || listeners.length === 0) return null;
   if (uid !== null && listeners.every((listener) => listener.uid !== uid)) return "a program of another user";
   const pids = processesHolding(listeners.map((listener) => listener.inode), { procRoot });
-  return pids.length === 0 ? null : describeProcess(pids[0], { procRoot });
+  return pids.length === 0 ? null : describeProcess(pids[0], { procRoot, platform });
 }
 
 /** Keys among `keys` that share a port: `[{ keys: [a, b], labels, port }]` (the server and the web app on one port can't both listen). */

@@ -9,6 +9,8 @@
  * (`issues.listForRepo`), and the vendors' MCP servers (`list_issues`). Several spellings are listed
  * per read because Executor's naming of an imported spec isn't fixed; every one is a read.
  */
+import * as Schema from "effect/Schema";
+
 import type { EventApp, EventFilter } from "./types.ts";
 
 export type EventRead = "github.issues" | "github.pulls" | "github.reviews" | "linear.issues" | "sentry.issues";
@@ -46,12 +48,8 @@ export function isAllowedReadTool(name: string): boolean {
   return !name.split(/[._/-]/).some((segment) => WRITE_WORDS.test(segment));
 }
 
-export class ReadRefused extends Error {
+export class ReadRefused extends Schema.TaggedError<ReadRefused>()("ReadRefused", { message: Schema.String }) {
   readonly code = "read_refused";
-  constructor(message: string) {
-    super(message);
-    this.name = "ReadRefused";
-  }
 }
 
 /**
@@ -60,10 +58,10 @@ export class ReadRefused extends Error {
  */
 export function assertReadCall(call: { readonly read: EventRead; readonly tool: string; readonly kind: string }): void {
   const list = READ_TOOLS[call.read];
-  if (list === undefined) throw new ReadRefused(`not a read the events worker makes: ${String(call.read)}`);
-  if (!list.includes(call.tool)) throw new ReadRefused(`${call.tool} is not on the read list for ${call.read}`);
-  if (!isAllowedReadTool(call.tool)) throw new ReadRefused(`${call.tool} is not a read-only tool`);
-  if (call.kind !== "query") throw new ReadRefused(`${call.tool} is not a query in this app's catalog`);
+  if (list === undefined) throw new ReadRefused({ message: `not a read the events worker makes: ${String(call.read)}` });
+  if (!list.includes(call.tool)) throw new ReadRefused({ message: `${call.tool} is not on the read list for ${call.read}` });
+  if (!isAllowedReadTool(call.tool)) throw new ReadRefused({ message: `${call.tool} is not a read-only tool` });
+  if (call.kind !== "query") throw new ReadRefused({ message: `${call.tool} is not a query in this app's catalog` });
 }
 
 /** One read the worker makes for a filter: which, and its input. */

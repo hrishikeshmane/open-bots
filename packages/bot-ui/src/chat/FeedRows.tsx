@@ -40,14 +40,13 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Spinner } from "../components/spinner";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { cn } from "../lib/utils";
 import { textDirection } from "../lib/textDirection";
-import { observeVisibleAnimation } from "../lib/visibleAnimation";
 import { BotMarkdown, type MarkdownMention } from "../markdown/BotMarkdown";
 import { AppTile } from "./AppTile";
 import { BotAvatar } from "./BotAvatar";
@@ -62,31 +61,31 @@ export interface BotIdentity {
 }
 
 /**
- * A row in the Bot's column (mockup `.msg`): a 28px avatar gutter and the body. The first row of
- * a turn shows the avatar, the Bot's name and the time; phones drop both (mockup).
+ * A Bot's message in a group chat (Grok, grok-visual-gap §10): the first of a run carries the Bot's
+ * name as a muted label above its bubble, coloured in the Bot's colour on hover; no avatar per
+ * message, on any screen. `named` false: a later message of the same run.
  */
 export function BotRow(props: {
   readonly bot: BotIdentity;
-  readonly header: { readonly at: string | null } | null;
+  readonly named: boolean;
   readonly children: ReactNode;
   readonly className?: string | undefined;
   readonly testId?: string | undefined;
 }) {
   return (
-    <div className={cn("grid grid-cols-[28px_minmax(0,1fr)] gap-x-3 max-md:block", props.className)} data-testid={props.testId}>
-      <div className="max-md:hidden">{props.header ? <BotAvatar color={props.bot.color} shape={props.bot.shape} size={28} /> : null}</div>
-      <div className="min-w-0">
-        {props.header ? (
-          <div className="mt-[3px] mb-1 flex min-w-0 items-baseline gap-2 max-md:hidden">
-            {/* A long name truncates; the time never wraps ("5:45 / PM", B9). */}
-            <span className="min-w-0 truncate text-[13.5px] font-semibold text-strong" title={props.bot.name}>
-              {props.bot.name}
-            </span>
-            {props.header.at ? <time className="shrink-0 text-xs whitespace-nowrap text-faint tabular-nums">{props.header.at}</time> : null}
-          </div>
-        ) : null}
-        {props.children}
-      </div>
+    <div className={cn("min-w-0", props.className)} data-testid={props.testId}>
+      {props.named ? (
+        <div
+          className="mb-1 truncate ps-4 text-[13.5px] text-muted-foreground transition-colors duration-(--duration-color) hover:text-bot"
+          data-testid="bot-row-name"
+          dir="auto"
+          style={props.bot.color ? ({ "--bot": props.bot.color } as CSSProperties) : undefined}
+          title={props.bot.name}
+        >
+          {props.bot.name}
+        </div>
+      ) : null}
+      {props.children}
     </div>
   );
 }
@@ -95,8 +94,12 @@ export function BotRow(props: {
 const COLLAPSE_AT_PX = 720;
 const COLLAPSED_PX = 440;
 
+/** A reply's type in its bubble (Grok: 15px on a tighter 1.38 leading; phones keep 16px). */
+const REPLY_TYPE = "text-[15px] leading-[1.38] max-md:text-[16px] max-md:leading-[1.45]";
+
 /**
- * Bubble-less assistant text (mockup `.body`). `data-find-text`: the chat's find searches it.
+ * Assistant text, in the type of the reply bubble around it (bot-web MessageRows ReplyMessage).
+ * `data-find-text`: the chat's find searches it.
  * `collapsible`: a long reply folds (the chat passes it for replies that weren't the newest when
  * they came, so the one you just got is never folded under you).
  */
@@ -130,7 +133,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
   if (!collapsible) {
     return (
       <div className="contents" data-find-text="">
-        <BotMarkdown mentions={props.mentions} streaming={props.streaming} text={props.text} />
+        <BotMarkdown className={REPLY_TYPE} mentions={props.mentions} streaming={props.streaming} text={props.text} />
       </div>
     );
   }
@@ -148,7 +151,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
         ref={ref}
         style={folded ? { maxHeight: COLLAPSED_PX } : undefined}
       >
-        <BotMarkdown mentions={props.mentions} streaming={false} text={props.text} />
+        <BotMarkdown className={REPLY_TYPE} mentions={props.mentions} streaming={false} text={props.text} />
       </div>
       {tall ? (
         <button
@@ -166,7 +169,10 @@ export const AssistantBody = memo(function AssistantBody(props: {
   );
 });
 
-/** The user's bubble (T3's `rounded-2xl bg-message`, calm-ui §1.4): neutral, or the Bot's tint when Settings asks. */
+/**
+ * The user's bubble (T3's `rounded-2xl` shape): Grok's accent fill (theme.css `bubble-accent`), the
+ * primary inverted, or the Bot's own colour with the ink that reads on it when Settings asks.
+ */
 export const UserBubble = memo(function UserBubble(props: {
   readonly text: string;
   readonly steered?: boolean | undefined;
@@ -181,9 +187,9 @@ export const UserBubble = memo(function UserBubble(props: {
   readonly quote?: ReactNode | undefined;
   /** Beside the bubble, at its start: the message toolbar (desktop). */
   readonly aside?: ReactNode | undefined;
-  /** Under the bubble: your reaction. */
+  /** Under the bubble. */
   readonly footer?: ReactNode | undefined;
-  /** On the bubble's bottom corner: the Bot's acknowledgement (BotReactionPill). */
+  /** On the bubble's bottom corners: the Bot's acknowledgement (BotReactionPill) and your reaction (ReactionPill). */
   readonly badge?: ReactNode | undefined;
   /** On the bubble: the phone's long-press handlers. */
   readonly holdProps?: HTMLAttributes<HTMLDivElement> | undefined;
@@ -239,7 +245,7 @@ export const UserBubble = memo(function UserBubble(props: {
       {props.aside}
       <div
         {...props.holdProps}
-        className={cn("relative min-w-0 max-w-[72%] rounded-2xl bg-user-bubble text-strong max-md:max-w-[82%]", open && "w-full")}
+        className={cn("relative min-w-0 max-w-[75%] rounded-[20px] bubble-accent max-md:max-w-[82%]", open && "w-full")}
         data-message-target=""
       >
         {props.badge}
@@ -264,7 +270,7 @@ export const UserBubble = memo(function UserBubble(props: {
       <div
         {...props.holdProps}
         className={cn(
-          "relative max-w-[72%] rounded-2xl bg-user-bubble px-3.5 py-2.5 text-sm leading-[1.6] break-words whitespace-pre-wrap text-strong max-md:max-w-[82%] max-md:text-base",
+          "relative max-w-[75%] rounded-[20px] bubble-accent px-4 py-2.5 text-[15px] leading-[1.38] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
           props.local === "sending" && "opacity-75",
         )}
         // The text reads in the direction of most of its words (an Arabic message right-to-left,
@@ -306,8 +312,8 @@ export const UserBubble = memo(function UserBubble(props: {
 
 /**
  * The Bot's one-emoji acknowledgement on your message (DESIGN §6): T3's PullRequestReactions pill
- * shape (`h-6 rounded-full px-2 text-xs`) on the bubble's bottom corner, the bubble's own colour
- * with a 2px canvas ring. Not a button (you can't react back). `animate`: it just arrived (a live
+ * shape (`h-6 rounded-full px-2 text-xs`) on the bubble's bottom corner, in the Bot's soft bubble
+ * colour with a 2px canvas ring (Grok's pill, apart from your accent-coloured bubble). Not a button (you can't react back). `animate`: it just arrived (a live
  * turn, never a history load): it pops in once (`reaction-pop`; reduced motion fades only).
  */
 export function BotReactionPill(props: {
@@ -316,8 +322,8 @@ export function BotReactionPill(props: {
   readonly animate?: boolean | undefined;
   /**
    * Which bottom corner: the right one, or the left one where your own reaction sits under the
-   * right. It hangs 12px under the bubble, inside the next row's top margin (20px, 16px on a
-   * phone), so it never moves anything when it lands.
+   * right. It hangs 16px under the bubble (clear of its last line), inside the next row's top
+   * margin (20px, 16px on a phone), so it never moves anything when it lands.
    */
   readonly corner?: "right" | "left" | undefined;
 }) {
@@ -328,8 +334,8 @@ export function BotReactionPill(props: {
           <span
             aria-label={`${props.name} reacted ${props.emoji}`}
             className={cn(
-              "absolute -bottom-3 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-user-bubble px-2 text-xs leading-none whitespace-nowrap ring-2 ring-canvas select-none",
-              props.corner === "left" ? "left-2.5" : "right-2.5",
+              "absolute -bottom-4 inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-bot-bubble px-2 text-xs leading-none whitespace-nowrap ring-2 ring-canvas select-none",
+              props.corner === "left" ? "start-2.5" : "end-2.5",
               props.animate && "reaction-pop",
             )}
             data-corner={props.corner ?? "right"}
@@ -446,7 +452,7 @@ export const EventChip = memo(function EventChip(props: {
 /** "Today" (mockup `.caption`). */
 export function DayCaption(props: { readonly text: string }) {
   return (
-    <div className="self-center text-xs font-medium text-faint max-md:text-[13px]" role="separator">
+    <div className="self-center text-xs text-faint max-md:text-[13px]" role="separator">
       {props.text}
     </div>
   );
@@ -743,9 +749,19 @@ export const PendingRow = memo(function PendingRow(props: {
   // The same number the fold will show: the run's work time, minus waiting on you.
   const elapsed = start !== null && Number.isFinite(start) ? now - start - (props.waitedMs ?? 0) : null;
   const canToggle = props.onToggle !== undefined && (props.stepCount ?? 0) > 0;
+  // Once it has changed ("Thinking" to "Running a command"), each new label crossfades in place
+  // through a light blur; the first one arrives with the row (rowMotion), and the timer never moves.
+  const [firstLabel] = useState(props.label);
+  const [relabelled, setRelabelled] = useState(false);
+  if (!relabelled && props.label !== firstLabel) setRelabelled(true);
   const content = (
     <>
-      <span>{props.label}</span>
+      <span
+        className={cn(relabelled && "inline-block transition-[opacity,filter] duration-(--duration-reveal) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0 in-data-[chat-ready]:motion-safe:starting:blur-[2px]")}
+        key={props.label}
+      >
+        {props.label}
+      </span>
       {props.progress ? <span className="ms-1.5 text-faint tabular-nums">{props.progress}</span> : null}
       {elapsed !== null ? <time className="ms-1.5 text-xs text-faint tabular-nums">{formatTimer(elapsed)}</time> : null}
       {canToggle ? (
@@ -755,10 +771,7 @@ export const PendingRow = memo(function PendingRow(props: {
   );
   return (
     <div className="grid grid-cols-[28px_1fr] items-center gap-3 text-[13px] text-muted-foreground max-md:grid-cols-[20px_1fr] max-md:gap-2.5 max-md:text-[14.5px]" data-testid="pending-row">
-      {/* The bob pauses off screen and in a hidden tab (the observer sets the play state it reads). */}
-      <span className="ms-1 max-md:ms-0" ref={observeVisibleAnimation}>
-        <BotAvatar className="animate-bot-bob" color={props.bot.color} shape={props.bot.shape} size={20} />
-      </span>
+      <BotAvatar className="ms-1 max-md:ms-0" color={props.bot.color} shape={props.bot.shape} size={20} state="working" />
       {canToggle ? (
         <button
           aria-expanded={props.expanded}

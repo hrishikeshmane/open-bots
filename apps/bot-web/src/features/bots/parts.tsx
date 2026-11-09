@@ -57,7 +57,8 @@ export function DirectoryGate(props: { readonly directory: BotDirectory; readonl
 
 export function Notice(props: { readonly title: string; readonly children: ReactNode; readonly action?: ReactNode; readonly testId?: string }) {
   return (
-    <Empty className="rounded-xl border border-border-soft bg-surface py-10 shadow-card" data-testid={props.testId}>
+    // A full-page notice in the page's own space, with no card around it (grok-visual-gap §11).
+    <Empty className="py-10" data-testid={props.testId}>
       <EmptyHeader>
         <EmptyTitle className="text-[15px] font-semibold text-strong">{props.title}</EmptyTitle>
         <EmptyDescription className="text-[13px]">{props.children}</EmptyDescription>

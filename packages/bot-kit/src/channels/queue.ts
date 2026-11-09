@@ -45,7 +45,7 @@ export function staleNotice(input: { readonly count: number; readonly fromMs: nu
 /** Every line OpenBots posts in the channel itself (never the Bot's words). */
 export const CHANNEL_LINES = Object.freeze({
   continue: (link: string) => `Tap to continue: ${link}`,
-  continueNoLink: "Open OpenBots on your computer and press Continue in Settings › Channels.",
+  continueNoLink: "Open OpenBots on your computer and press Continue in Settings › Notifications › Channels.",
   stillWorking: "Still working on it.",
   expired: "I couldn't get to these in time; send again.",
   // The daily limit on automatic work is one cap for everything (routines, handoffs, Slack): three ways to meet it.
@@ -59,7 +59,7 @@ export const CHANNEL_LINES = Object.freeze({
   botGone: "The Bot this DM talked to is gone; pick another in the app.",
   noBot: "No Bot is chosen for this DM; pick one in the app.",
   /** Once a Bot is picked: what came while none was there (or was for a deleted one) still waits for Review; new messages don't. */
-  reviewWaits: (count: number, bot: string) => `${count === 1 ? "Your earlier message waits" : `Your ${count} earlier messages wait`} for you to review in the app (Settings › Channels). New messages go to ${bot}.`,
+  reviewWaits: (count: number, bot: string) => `${count === 1 ? "Your earlier message waits" : `Your ${count} earlier messages wait`} for you to review in the app (Settings › Notifications › Channels). New messages go to ${bot}.`,
   needsYou: (bot: string) => `${bot} needs you. Open the app to answer.`,
   accessChange: "Change this in the app.",
   failed: "I couldn't finish that. Open the app to see what happened.",

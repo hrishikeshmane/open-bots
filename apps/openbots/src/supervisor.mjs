@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { createChatSweeper } from "./control/chatSweep.mjs";
 import { listBots, storedBotState } from "./control/bots.mjs";
+import { computerRunsHere } from "./computer/box.mjs";
 import { createComputerHost } from "./computer/host.mjs";
 import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { startControlServer } from "./control/server.mjs";
@@ -357,7 +358,8 @@ if (config.control) {
   });
   // Each Bot's own browser (computer/host.mjs): sockets for the Bots whose computer is on; browsers start on first use.
   const computerPaths = config.control.paths;
-  computerHost = createComputerHost({
+  // None where a Bot's browser can't run (macOS today): the computer routes answer 503 and the app hides it.
+  computerHost = !computerRunsHere() ? null : createComputerHost({
     paths: computerPaths,
     log: note,
     isEnabled: (botId) => storedBotState(computerPaths, botId)?.computer?.enabled === true,
@@ -440,10 +442,12 @@ if (config.control) {
   } catch (error) {
     note(`channels not started: ${error.message}`);
   }
-  computerHost.start().then(
-    () => note("computer host started (each Bot's own browser)"),
-    (error) => note(`computer host not started: ${error?.message ?? error}`),
-  );
+  if (computerHost === null) note("computer host off (a Bot's browser runs on Linux only)");
+  else
+    computerHost.start().then(
+      () => note("computer host started (each Bot's own browser)"),
+      (error) => note(`computer host not started: ${error?.message ?? error}`),
+    );
   try {
     notifier?.reload();
   } catch (error) {

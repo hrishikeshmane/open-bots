@@ -301,7 +301,7 @@ try {
     "setup",
     [
       ...pairing(),
-      // The provider checks are Settings › Providers (v0.4 M5 part B; #codex opens Codex's).
+      // The provider checks are Settings › Usage & providers (v0.4 M5 part B; #codex opens Codex's).
       { goto: `${web}/settings#codex` },
       { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },

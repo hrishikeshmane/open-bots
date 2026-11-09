@@ -42,6 +42,8 @@ export const GATE_DEFAULT_PORT = 4776;
 const LOOPBACK_PEERS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const SMALL_BODY = 1024 * 1024;
 const UPLOAD_BODY = 64 * 1024 * 1024;
+/** A dictation: five minutes of 16 kHz float PCM plus its options (the server's MAX_TRANSCRIBE_BODY_BYTES, ~19.3 MB). */
+const SPEECH_BODY = 20 * 1024 * 1024;
 export const TOKEN_RATE_PER_MINUTE = 10;
 
 /**
@@ -66,6 +68,13 @@ export const GATE_ROUTES = Object.freeze([
   { method: "GET", prefix: "/api/orchestration/threads/", literal: "packages/contracts/src/environmentHttp.ts" },
   { method: "GET", prefix: "/api/assets/", open: true, asset: true, literal: "apps/server/src/assets/AssetAccess.ts" },
   { method: "POST", prefix: "/api/attachments/upload/", body: UPLOAD_BODY, literal: "apps/server/src/assets/AttachmentUpload.ts" },
+  // Dictation from a paired phone (the server's speech-to-text, scope orchestration:operate): what
+  // it can do, its model's one-time download and progress, a recording's text, the cleanup pass.
+  { method: "GET", path: "/api/voice/status", literal: "packages/contracts/src/environmentHttp.ts" },
+  { method: "GET", path: "/api/voice/models", literal: "packages/contracts/src/environmentHttp.ts" },
+  { method: "POST", path: "/api/voice/models/download", literal: "packages/contracts/src/environmentHttp.ts" },
+  { method: "POST", path: "/api/voice/transcribe", body: SPEECH_BODY, literal: "packages/contracts/src/environmentHttp.ts" },
+  { method: "POST", path: "/api/voice/post-process", literal: "packages/contracts/src/environmentHttp.ts" },
 ]);
 
 /** Request headers forwarded upstream (lowercase); everything else is dropped. */

@@ -1,13 +1,14 @@
 /**
- * The panel's Screen (shell design §5 row 3; T3's ThreadPreviewMiniPlayer frame, adapted: its
- * source is T3's browser atoms, ours the launcher's stream). Hidden when the install has no launcher
- * computer. A 16:10 frame, `{Name}'s screen · {status}` under it:
+ * The panel's Computer row (Grok's "Bot's computer / Asleep" with the screen at its right; T3's
+ * ThreadPreviewMiniPlayer frame, adapted: its source is T3's browser atoms, ours the launcher's
+ * stream). Hidden when the install has no launcher computer. `{Name}'s computer` over its status,
+ * and a 96×60 thumbnail:
  *   live      view-only frames at ≤2 a second, only while the frame and the tab are visible
  *             (IntersectionObserver + visibilitychange), on the one stream per Bot the Computer page
  *             also uses (./screen); a green dot top-right
- *   paused    on a card: the last frame with a "Needs you" chip
- *   on, idle  the last frame dimmed to 60%; with none yet, "Nothing on screen"
- *   off       a flat frame, "Computer is off"
+ *   paused    on a card: the last frame with an amber dot (the status says "needs you")
+ *   on, idle  the last frame dimmed to 60%; with none yet, an empty frame
+ *   off       a flat frame with the off icon
  * A click in any state opens the Computer page. Phones never stream: the last frame this tab saw, or
  * one still fetched once. `data-frames` counts the frames painted (QA).
  */
@@ -67,7 +68,7 @@ function ScreenPreview(props: { readonly bot: DetailsBot }) {
   const navigate = useNavigate();
   const phone = useShell().mode === "phone";
   const nowMs = useMinuteNow();
-  const computer = useLauncherComputer(bot.slug, { fast: false });
+  const computer = useLauncherComputer(bot.slug);
   const chat = useAtomValue(t3.thread.chatOutlineAtom(bot.environmentId, bot.homeThread?.id ?? null));
   const status = computerStatus(computer, chat, { nowMs, timeZone: browserZone() });
   const info = computer.status === "ready" || computer.status === "error" ? computer.info : null;
@@ -126,45 +127,40 @@ function ScreenPreview(props: { readonly bot: DetailsBot }) {
   }, [streaming, canvas, bot.slug, canOperate]);
 
   if (!status.available || computer.status === "loading") return null;
-  const caption = `${bot.name}'s screen · ${status.text}`;
   return (
-    <section aria-label={`${bot.name}'s screen`} className="grid gap-2 px-3 sm:px-4" data-testid="details-screen">
-      <button
-        aria-label={`Open ${bot.name}'s screen`}
-        className={cn(
-          "relative aspect-[16/10] w-full overflow-hidden rounded-xl bg-control text-start shadow-[inset_0_0_0_1px_var(--border-soft)] outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          screen !== "off" && "bg-computer-bg",
-        )}
+    <button
+      aria-label={`Open ${bot.name}'s computer`}
+      className="flex min-h-19 w-full items-center gap-3 py-2 ps-3.5 pe-2 text-start outline-none hover:bg-row-hover focus-visible:bg-row-hover focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset"
+      data-testid="details-screen"
+      onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })}
+      type="button"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[15px] text-foreground">{bot.name}'s computer</span>
+        <span className={cn("block truncate text-[13px]", status.waiting ? "text-warning-foreground" : "text-muted-foreground")} data-testid="screen-caption" title={status.text}>
+          {status.text}
+        </span>
+      </span>
+      {/* Grok's thumbnail: 96×60, the screen itself (T3's mini player frame, scaled down). */}
+      <span
+        aria-hidden="true"
+        className={cn("relative h-15 w-24 shrink-0 overflow-hidden rounded-[10px] bg-control shadow-[inset_0_0_0_1px_var(--border-soft)]", screen !== "off" && "bg-computer-bg")}
         data-frames={frames}
         data-state={screen}
         data-streaming={streaming || undefined}
         data-testid="screen-frame"
-        onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })}
         ref={setFrame}
-        type="button"
       >
         {screen === "off" ? (
-          <span className="absolute inset-0 grid place-items-center content-center gap-1.5 text-xs text-muted-foreground">
-            <MonitorOffIcon aria-hidden="true" className="size-5" />
-            Computer is off
-          </span>
+          <MonitorOffIcon className="absolute inset-0 m-auto size-5 text-muted-foreground" />
         ) : (
           <>
-            <canvas aria-hidden="true" className={cn("block size-full object-contain", !painted && "opacity-0", painted && screen === "idle" && "opacity-60")} ref={setCanvas} />
-            {!painted ? <span className="absolute inset-0 grid place-items-center text-xs text-computer-muted">Nothing on screen</span> : null}
-            {screen === "live" ? <span aria-hidden="true" className="absolute end-2 top-2 size-2 rounded-full bg-success motion-safe:animate-status-pulse" data-testid="screen-live" /> : null}
-            {screen === "paused" ? (
-              <span className="absolute start-2 bottom-2 inline-flex h-6 items-center gap-1.5 rounded-full bg-surface px-2.5 text-xs font-medium text-warning-foreground shadow-float" data-testid="screen-needs-you">
-                <span aria-hidden="true" className="size-1.5 rounded-full bg-warning" />
-                Needs you
-              </span>
-            ) : null}
+            <canvas className={cn("block size-full object-cover", !painted && "opacity-0", painted && screen === "idle" && "opacity-60")} ref={setCanvas} />
+            {screen === "live" ? <span className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-success motion-safe:animate-status-pulse" data-testid="screen-live" /> : null}
+            {screen === "paused" ? <span className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-warning" data-testid="screen-needs-you" /> : null}
           </>
         )}
-      </button>
-      <p className="truncate text-xs text-muted-foreground" data-testid="screen-caption" title={caption}>
-        {caption}
-      </p>
-    </section>
+      </span>
+    </button>
   );
 }

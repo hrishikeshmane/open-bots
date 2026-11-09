@@ -70,13 +70,13 @@ function machine() {
  * owner's own turn (`owner: true`). T3's side: `respond` closes the card with its decision,
  * `deliver` adds the note as a user message (or throws, `refuse`).
  */
-function fakeT3({ owner = false, threadId = "thread-1", refuse = false, failResponds = 0 } = {}) {
+function fakeT3({ owner = false, threadId = "thread-1", refuse = false, failResponds = 0, feedback = false } = {}) {
   const now = new Date().toISOString();
   const chat = {
     threadId,
     model: { instanceId: "fake", model: "fake" },
     providerSession: { id: "session-1", instanceId: "fake", status: "running" },
-    pending: { approvals: [{ requestId: "req-c", requestKind: "command", live: true, providerSessionId: "session-1", nativeId: "call-c", runId: "run-1", createdAt: now, prompt: null, appName: null, options: null, providerTurnId: null }], questions: [] },
+    pending: { approvals: [{ requestId: "req-c", requestKind: "command", live: true, providerSessionId: "session-1", nativeId: "call-c", runId: "run-1", createdAt: now, prompt: null, appName: null, options: null, providerTurnId: null, feedback }], questions: [] },
     runs: [{ id: "run-1", ordinal: 1, status: "running", userMessageId: "m1", requestedAt: now, startedAt: now, completedAt: null, workStartedAt: null, queueHeld: false, scheduledTaskId: owner ? null : "task-1" }],
     items: [
       { kind: "user", id: "u-1", messageId: "m1", runId: "run-1", text: owner ? "clean up" : "Nightly clean-up", createdBy: "user", creationSource: owner ? "web" : "server", scheduledTaskId: owner ? null : "task-1", senderThreadId: null },
@@ -98,6 +98,11 @@ function fakeT3({ owner = false, threadId = "thread-1", refuse = false, failResp
       }
       chat.pending.approvals = chat.pending.approvals.filter((approval) => approval.requestId !== requestId);
       for (const request of chat.requests) if (request.id === requestId) Object.assign(request, { status: "resolved", decision });
+    },
+    declineWithFeedback: async (thread, requestId, words) => {
+      responds.push([thread, requestId, "decline", words]);
+      chat.pending.approvals = chat.pending.approvals.filter((approval) => approval.requestId !== requestId);
+      for (const request of chat.requests) if (request.id === requestId) Object.assign(request, { status: "resolved", decision: "decline" });
     },
     deliver: async (input) => {
       delivers.push(input);
@@ -168,6 +173,23 @@ describe("declined while you were away: routine runs", () => {
     await run(m, t3);
     assert.equal(t3.responds.length, 1);
     assert.equal(t3.delivers.length, 1);
+  });
+
+  it("puts the note in the decline itself where the provider takes words with it (T3's feedback, Claude): no second message", async () => {
+    const m = machine();
+    const t3 = fakeT3({ feedback: true });
+    const status = await run(m, t3);
+    assert.deepEqual(t3.responds, [["thread-1", "req-c", "decline", away.AWAY_REDIRECT_TEXT]]);
+    assert.deepEqual(t3.delivers, [], "no separate note message");
+    assert.deepEqual(status.away, { declined: 1, notes: 1, undelivered: 0 });
+    assert.deepEqual(
+      awayAudit(m).map((entry) => [entry.event, entry.delivered ?? null, entry.via ?? null]),
+      [
+        ["away-declined", null, null],
+        ["away-note", true, "feedback"],
+      ],
+    );
+    assert.equal(readRuleAudit(m.paths, "scout").status, "verified");
   });
 
   it("records a note T3 refused as REDIRECT_NOT_DELIVERED, tries it once, and the report says so", async () => {

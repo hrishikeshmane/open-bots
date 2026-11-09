@@ -1,5 +1,5 @@
 /**
- * Settings › Providers (T3's Providers settings, calm): one row per provider OpenBots runs Bots on
+ * Settings › Usage & providers (T3's Providers settings, calm): one row per provider OpenBots runs Bots on
  * (Claude on claude-bots, Codex on codex-bots), its status in a few words and the one action that
  * moves it on, over the readiness checks it owns. Those checks leave Advanced › Diagnostics.
  */
@@ -34,7 +34,7 @@ export interface ProviderRow {
 const CLAUDE_CHECKS = ["bots-instance", "bots-login"];
 const CODEX_CHECKS = ["codex-bots-instance", "codex-bots-login", "codex-sandbox", "codex-approvals"];
 
-/** The checks Settings › Providers shows (the server's own providers too): Diagnostics leaves them out. */
+/** The checks Settings › Usage & providers shows (the server's own providers too): Diagnostics leaves them out. */
 export function isProviderCheck(check: Pick<ReadinessCheck, "id" | "group">): boolean {
   return check.group === "providers" || CLAUDE_CHECKS.includes(check.id) || CODEX_CHECKS.includes(check.id);
 }

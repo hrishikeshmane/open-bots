@@ -1,0 +1,109 @@
+/* A small panel over everything: the app's colours (bot-ui theme.css canvas and ink), system font. */
+:root {
+  color-scheme: light dark;
+  --panel: rgb(252 252 252 / 0.86);
+  --ink: #111;
+  --faint: rgb(17 17 17 / 0.5);
+  --line: rgb(17 17 17 / 0.1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --panel: rgb(18 18 18 / 0.86);
+    --ink: #f4f4f5;
+    --faint: rgb(244 244 245 / 0.5);
+    --line: rgb(244 244 245 / 0.12);
+  }
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+}
+body {
+  display: flex;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.panel {
+  flex: 1;
+  align-self: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px 10px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.28);
+  -webkit-app-region: drag;
+  transition:
+    opacity 160ms var(--ease-out),
+    transform 160ms var(--ease-out);
+}
+@starting-style {
+  .panel {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+.panel[data-state="sent"] {
+  opacity: 0;
+  transform: scale(0.98);
+  transition-duration: 220ms;
+}
+textarea {
+  -webkit-app-region: no-drag;
+  resize: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 17px;
+  line-height: 1.45;
+  max-height: 140px;
+  padding: 0;
+}
+textarea::placeholder {
+  color: var(--faint);
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--faint);
+  user-select: none;
+}
+.status {
+  flex: 1;
+  text-align: right;
+}
+.panel[data-state="error"] .status {
+  color: #d9480f;
+}
+kbd {
+  font: inherit;
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+}
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    transition-property: opacity;
+  }
+  @starting-style {
+    .panel {
+      transform: none;
+    }
+  }
+  .panel[data-state="sent"] {
+    transform: none;
+  }
+}

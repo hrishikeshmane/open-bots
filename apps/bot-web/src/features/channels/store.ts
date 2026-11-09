@@ -1,14 +1,13 @@
 /**
- * The launcher's channels (`GET /v1/channels`) as one live store for the whole app: Settings ›
- * Channels and every Bot chat read the same copy. Each reader says how fresh it needs it
- * (`useChannels(everyMs)`: the pairing step 2 s, the settings list 5 s, a chat 30 s); the store
- * polls at the shortest, re-reads on focus, and stops when nobody reads. A launcher older than
- * channels (404) is asked again only every 5 minutes.
+ * The launcher's channels (`GET /v1/channels`) for the whole app: Settings › Notifications › Channels and every
+ * Bot chat read the same copy, a topic of the launcher's stream (connection/launcherEvents.ts), so
+ * a change shows at once and nothing polls. A launcher older than channels answers 404.
  */
-import { isSurfaceView, type ChannelsList, type ChannelSurface, type ChannelView, type ChannelViewOf, type ControlClient, type SlackView, type TelegramView } from "@open-bots/bot-kit/control";
-import { useEffect, useSyncExternalStore } from "react";
+import { isSurfaceView, type ChannelsList, type ChannelSurface, type ChannelView, type ChannelViewOf, type SlackView, type TelegramView } from "@open-bots/bot-kit/control";
 
-import { launcherControlClient, useLauncherControl, type LauncherControl } from "../../connection/control";
+import { useLauncherControl } from "../../connection/control";
+import { applyTopic, peekTopic, refreshTopic, useLauncherTopic, type Resource } from "../../connection/launcherEvents";
+import { channelsTopic } from "../../connection/launcherTopics";
 
 export interface ChannelsState {
   /** no-control: this browser has no launcher token. unsupported: the launcher predates channels. */
@@ -19,106 +18,42 @@ export interface ChannelsState {
 
 const NO_CONTROL: ChannelsState = { status: "no-control", list: null, error: null };
 const LOADING: ChannelsState = { status: "loading", list: null, error: null };
-const UNSUPPORTED_EVERY_MS = 5 * 60_000;
+const UNSUPPORTED: ChannelsState = { status: "unsupported", list: null, error: "This launcher is older than channels: restart it from a current checkout." };
 
-let state: ChannelsState = LOADING;
-let stateKey: string | null = null;
-let client: ControlClient | null = null;
-const listeners = new Set<() => void>();
-const demands = new Map<symbol, number>();
-let timer: ReturnType<typeof setTimeout> | null = null;
-let inFlight: Promise<void> | null = null;
-
-const keyOf = (control: LauncherControl) => `${control.environmentId}\u0000${control.url}\u0000${control.token}`;
-
-function emit(next: ChannelsState): void {
-  state = next;
-  for (const listener of listeners) listener();
+function channelsState(resource: Resource<ChannelsList>): ChannelsState {
+  switch (resource.status) {
+    case "no-control":
+      return NO_CONTROL;
+    case "loading":
+      return LOADING;
+    case "ready":
+      return { status: "ready", list: resource.value, error: null };
+    case "error":
+      if (resource.httpStatus === 404) return UNSUPPORTED;
+      // Keep the last list through a blip; say so only when there is none.
+      return resource.value !== null ? { status: "ready", list: resource.value, error: resource.error } : { status: "error", list: null, error: resource.error };
+  }
 }
 
-/** Points the store at this browser's launcher (a server switch or a new pairing starts over). */
-function bind(control: LauncherControl | null): void {
-  const key = control === null ? null : keyOf(control);
-  if (key === stateKey) return;
-  stateKey = key;
-  client = launcherControlClient(control);
-  emit(control === null ? NO_CONTROL : LOADING);
-  if (control !== null) void refreshChannels();
-}
+/** Reads the list now (after a write whose answer isn't the list). */
+export const refreshChannels = (): Promise<void> => refreshTopic(channelsTopic, true);
 
-/** Reads the list now (one request at a time; a second caller waits for the same answer). */
-export function refreshChannels(): Promise<void> {
-  if (client === null) return Promise.resolve();
-  if (inFlight !== null) return inFlight;
-  const asked = client;
-  const key = stateKey;
-  inFlight = (async () => {
-    const result = await asked.channels.list();
-    if (stateKey !== key) return;
-    if (result.ok) emit({ status: "ready", list: result.value, error: null });
-    else if (result.status === 404) emit({ status: "unsupported", list: null, error: "This launcher is older than channels: restart it from a current checkout." });
-    // Keep the last list through a blip; say so only when there is none.
-    else emit(state.list !== null ? { ...state, error: result.error } : { status: "error", list: null, error: result.error });
-  })().finally(() => {
-    inFlight = null;
-    schedule();
-  });
-  return inFlight;
-}
-
-/** A write answered with the surface's new view: show it at once, in its place (the next read confirms it). */
+/** A write answered with the surface's new view: show it at once, in its place (the stream confirms it). */
 export function setChannelView(view: ChannelView): void {
-  if (state.list === null) return;
-  const known = state.list.surfaces.some((surface) => surface.surface === view.surface);
-  const surfaces = known ? state.list.surfaces.map((surface) => (surface.surface === view.surface ? view : surface)) : [...state.list.surfaces, view];
-  emit({ ...state, status: "ready", list: { ...state.list, surfaces } });
+  const current = peekTopic(channelsTopic, true);
+  const list = current.status === "ready" || current.status === "error" ? current.value : null;
+  if (list === null) return;
+  const known = list.surfaces.some((surface) => surface.surface === view.surface);
+  const surfaces = known ? list.surfaces.map((surface) => (surface.surface === view.surface ? view : surface)) : [...list.surfaces, view];
+  applyTopic(channelsTopic, true, { ...list, surfaces });
 }
 
 /** Slack's (M1 callers). */
 export const setSlackView: (view: SlackView) => void = setChannelView;
 
-function schedule(): void {
-  if (timer !== null) clearTimeout(timer);
-  timer = null;
-  if (demands.size === 0 || client === null) return;
-  const every = Math.min(...demands.values());
-  timer = setTimeout(() => void refreshChannels(), state.status === "unsupported" ? Math.max(every, UNSUPPORTED_EVERY_MS) : every);
-}
-
-function onFocus(): void {
-  if (document.visibilityState === "visible" && demands.size > 0) void refreshChannels();
-}
-
-function subscribe(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-/** The channels of the active server's launcher, kept at least `everyMs` fresh while mounted (null: read only). */
-export function useChannels(everyMs: number | null = 15_000): ChannelsState {
-  const control = useLauncherControl();
-  // Bound during render's effect, so the first reader of a new launcher starts the read.
-  useEffect(() => bind(control), [control]);
-  useEffect(() => {
-    if (everyMs === null) return;
-    const id = Symbol("channels");
-    const first = demands.size === 0;
-    demands.set(id, everyMs);
-    if (first) {
-      window.addEventListener("focus", onFocus);
-      document.addEventListener("visibilitychange", onFocus);
-    }
-    schedule();
-    return () => {
-      demands.delete(id);
-      if (demands.size === 0) {
-        window.removeEventListener("focus", onFocus);
-        document.removeEventListener("visibilitychange", onFocus);
-      }
-      schedule();
-    };
-  }, [everyMs]);
-  return useSyncExternalStore(subscribe, () => (control === null ? NO_CONTROL : stateKey === keyOf(control) ? state : LOADING), () => NO_CONTROL);
+/** The channels of the active server's launcher, live while mounted. */
+export function useChannels(): ChannelsState {
+  return channelsState(useLauncherTopic(channelsTopic, true, useLauncherControl()));
 }
 
 /** One surface's view, or null (not known yet, an older launcher without it, or no launcher). */

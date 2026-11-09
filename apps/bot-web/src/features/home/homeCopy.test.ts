@@ -8,9 +8,9 @@ describe("homeEmptyCopy (simplify-v04 change 4)", () => {
     expect(homeEmptyCopy(null).title).toBe("Pick a Bot to chat with");
   });
 
-  it("says what a Bot is when there is none", () => {
+  it("points at the one path to a first Bot when there is none (v0.7: OpenBot)", () => {
     expect(homeEmptyCopy(0).title).toBe("No Bots yet");
-    expect(homeEmptyCopy(0).description).toMatch(/asks before it acts/);
+    expect(homeEmptyCopy(0).description).toMatch(/^Start with OpenBot/);
   });
 
   it("never names plumbing", () => {

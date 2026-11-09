@@ -21,6 +21,7 @@
 import {
   approvalDetail,
   isPermissionRequest,
+  isPlaceholderText,
   linkApprovalTool,
   mcpApprovalQuestion,
   safePermissionForm,
@@ -130,7 +131,7 @@ export type BotFeedRow =
        * An offer OpenBots makes in a Bot's home chat (bots/primary.ts: the primary Bot's Look ahead;
        * bots/starter.ts: a template Bot's paused starter routine):
        * its own words and an existing card, never a model turn. The deriver never makes one; the
-       * chat puts it after the thread's rows.
+       * chat places it once in the flow (bot-web offerPlace.ts).
        */
       readonly kind: "offer";
       readonly key: string;
@@ -750,8 +751,23 @@ export { linkApprovalTool, type ApprovalToolLink } from "@open-bots/t3-adapter/p
 export { realCommand } from "./steps.ts";
 
 /** What an approval card says when the provider gave nothing concrete (never an empty card). */
-export const NO_COMMAND_DETAIL = "The Bot didn't say which command.";
+export const NO_COMMAND_DETAIL = "A command. The Bot didn't share the exact line.";
 export const NO_DETAIL = "The Bot didn't say what this does.";
+
+/**
+ * A card's target when the provider sent nothing concrete (T3's "Ran command" placeholder): what is
+ * known instead, so the card always names something (v0.7 §0). The tool by name, else what the run
+ * was working on (the message that started it, or its routine), else the plain fallback.
+ */
+export function unnamedTargetDetail(input: { readonly requestKind: string; readonly command: boolean; readonly toolName: string | null; readonly workingOn: string | null }): string {
+  const tool = input.toolName !== null && !isPlaceholderText(input.toolName) ? input.toolName.trim() : null;
+  if (!input.command && tool !== null) return `Uses ${tool}. The Bot didn't share the details.`;
+  const task = input.workingOn === null ? "" : clampWords(input.workingOn, 60);
+  // An envelope (a channel's frame, a handoff, the intro's marker) is not the owner's words.
+  if (task === "" || /^[<[]/.test(task)) return input.command ? NO_COMMAND_DETAIL : NO_DETAIL;
+  const what = input.command ? "A command" : input.requestKind === "file-change" ? "A file change" : input.requestKind === "file-read" ? "A file read" : "A step";
+  return `${what} for “${task}”. The Bot didn't share the exact ${input.command ? "line" : "details"}.`;
+}
 /** The note on a permission form that can only be denied here. */
 export const UNSAFE_FORM_NOTE = "This form would remember the permission, so it can't be allowed from here.";
 /**
@@ -1045,6 +1061,15 @@ export function createBotFeedDeriver() {
       if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt });
     };
 
+    /** What a run was for, in the owner's words: its routine's title, else the message that started it (a card's fallback target). */
+    const workingOnOf = (runId: string | null): string | null => {
+      if (runId === null) return null;
+      const routine = routineTitleOf(runId, routineOfRunId.get(runId) ?? null);
+      if (routine !== null) return routine;
+      const messageId = runsById.get(runId)?.userMessageId ?? null;
+      const message = messageId === null ? undefined : items.find((item) => item.kind === "user" && item.messageId === messageId);
+      return message?.kind === "user" ? message.text : null;
+    };
     const approvalRow = (
       approval: ChatPendingApproval,
       approvalItem: ChatItem | null,
@@ -1087,7 +1112,12 @@ export function createBotFeedDeriver() {
       const patchFiles = approval.requestKind === "file-change" && approval.nativeId !== null ? codexCalls?.get(approval.nativeId) : undefined;
       const shown = approvalDetail(approval, link) ?? (patchFiles?.kind === "file-change" && patchFiles.paths.length > 0 ? { text: patchFiles.paths.join("\n"), isCommand: false } : null);
       // … and the card is never empty: a connector card names its action in the title.
-      const detail = shown?.text ?? (tool?.kind === "command" ? NO_COMMAND_DETAIL : connector ? null : NO_DETAIL);
+      // Nothing concrete (T3's "Ran command"): the card still names what is known (the tool, or what the run was for).
+      const detail =
+        shown?.text ??
+        (connector && tool?.kind !== "command"
+          ? null
+          : unnamedTargetDetail({ requestKind: approval.requestKind, command: tool?.kind === "command" || (tool === null && approval.requestKind === "command"), toolName: tool?.kind === "tool" ? (tool.toolName ?? tool.title) : null, workingOn: workingOnOf(runId) }));
       // Fail closed (allowlist): "Allow this session" only for a native-linked, known non-connector
       // call that says what it runs. The adapter's gate runs the same check.
       // A handoff run (or one nobody can attribute) gets no "Allow this session" and no edit grant.

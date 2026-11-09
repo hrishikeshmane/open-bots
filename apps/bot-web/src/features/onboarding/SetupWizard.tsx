@@ -22,14 +22,15 @@ import { useLauncherControl } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { writePrefs } from "../../lib/prefs";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
-import { TemplateTiles } from "../bots/TemplateTiles";
-import { recheck, refreshLauncher } from "../connection/launcher";
+import { FirstBotOffer } from "../bots/FirstBotOffer";
+import { takeJustPaired } from "../connection/firstRun";
+import { recheck } from "../connection/launcher";
+import { toast } from "../../lib/toast";
 import { CommandLine, launcherCli, PHONE_TAP, StatusGlyph } from "../connection/ui";
 import { ActionButton } from "./ReadinessChecklist";
 import { useReadiness } from "./useReadiness";
 
 /** How often the open wizard reads the launcher again, and asks the server to probe the Bots' sign-in. */
-const POLL_MS = 4000;
 const LOGIN_PROBE_MS = 12_000;
 
 /** One line under the title; Connect's rows speak for themselves (calm, review r1). */
@@ -48,20 +49,19 @@ const focusTitle = (): HTMLElement | boolean => {
   return title;
 };
 
-/** Polls while the wizard is open and the tab is visible: the launcher every 4 s, the sign-in probe every 12 s on that step. */
-function usePolling(environmentId: EnvironmentId | null, active: boolean, signIn: boolean) {
+/**
+ * On the sign-in step, while the tab is visible, T3 is asked to probe the Bots' login every 12 s:
+ * a sign-in in a terminal is nothing the launcher or T3 hears about by itself. Everything else
+ * the wizard shows arrives on the launcher's stream.
+ */
+function useSignInProbe(environmentId: EnvironmentId | null, active: boolean) {
   useEffect(() => {
     if (!active) return;
-    let last = Date.now();
     const timer = window.setInterval(() => {
-      if (document.hidden) return;
-      if (signIn && Date.now() - last >= LOGIN_PROBE_MS) {
-        last = Date.now();
-        void recheck(environmentId);
-      } else void refreshLauncher({ fresh: true });
-    }, POLL_MS);
+      if (!document.hidden) void recheck(environmentId);
+    }, LOGIN_PROBE_MS);
     return () => window.clearInterval(timer);
-  }, [environmentId, active, signIn]);
+  }, [environmentId, active]);
 }
 
 /** Actions whose button is the fix itself (Set up, Connect, Pair): the row needs no hint beside it. */
@@ -136,20 +136,35 @@ export function SetupWizard() {
   const toBot = firstBot ? `/bots/${firstBot.slug}` : null;
   // No Bots yet: OpenBot is made here and opened (OpenBotStarter), so setup waits for it.
   const openBot = useOpenBotStart().due;
+  // Opened by a pairing (not from Home's "Finish setting up"): a new browser on an install that
+  // already has Bots goes to them, never through setup again; what is left shows on Home.
+  const [paired] = useState(takeJustPaired);
+  const announced = useRef(false);
   useEffect(() => {
     if (!answered) return;
     if (blocked) {
+      if (paired && !shown && directory.records.length > 0) {
+        finish(toBot ?? "/");
+        return;
+      }
       setShown(true);
       return;
     }
     // Nothing blocks: straight into the first Bot's chat, or Home (its empty state offers the templates).
     // Once the wizard was on screen and only the first Bot is left, it stays for step 3.
     if (toBot === null && openBot) return;
-    if (!shown || toBot !== null) finish(toBot ?? "/");
-  }, [answered, blocked, shown, toBot, finish, openBot]);
+    if (!shown || toBot !== null) {
+      // Setup was on screen and is done now (a Set up, a sign-in): say so before it closes.
+      if (shown && !announced.current) {
+        announced.current = true;
+        toast({ type: "success", title: "You're all set", description: "Your Bots can run now." });
+      }
+      finish(toBot ?? "/");
+    }
+  }, [answered, blocked, shown, toBot, finish, openBot, paired, directory.records.length]);
 
   const current = wizard.steps[Math.min(wizard.current, wizard.steps.length - 1)]!;
-  usePolling(environmentId, shown, current.id === "sign-in");
+  useSignInProbe(environmentId, shown && current.id === "sign-in");
 
   // Esc skips: the Dialog's close calls the latest finish.
   const skipRef = useRef(finish);
@@ -184,7 +199,7 @@ export function SetupWizard() {
               <Spinner className="size-4" /> Setting up OpenBot…
             </p>
           ) : current.id === "first-bot" ? (
-            <TemplateTiles compact onCreated={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} />
+            <FirstBotOffer onCreated={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} />
           ) : current.state === "checking" ? (
             <p className="flex items-center gap-2 text-[13px] text-muted-foreground" data-testid="wizard-checking">
               <Spinner className="size-4" /> Checking…

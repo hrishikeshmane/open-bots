@@ -100,7 +100,7 @@ export function channelDeleteLines(surface: "slack" | "telegram", input: { reado
   const place = surface === "telegram" ? "Your chat in Telegram" : "Your DM in Slack";
   return {
     goes: input.hasChat ? `Its ${name} chat, and this computer's copy of what you sent it from ${name}` : null,
-    kept: input.bound ? `${place} (${name} keeps its copy) and the ${name} connection: it waits until you pick another Bot in Settings › Channels` : `${place}: ${name} keeps its copy`,
+    kept: input.bound ? `${place} (${name} keeps its copy) and the ${name} connection: it waits until you pick another Bot in Settings › Notifications › Channels` : `${place}: ${name} keeps its copy`,
   };
 }
 

@@ -2,17 +2,17 @@ import type { PlanNotice } from "@open-bots/bot-kit/limits";
 import { serverLinksHomeNotice } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from "@open-bots/bot-ui/components/empty";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate, useRouterState } from "@tanstack/react-router";
 import { ChevronRightIcon, GaugeIcon, PlusIcon, ShieldAlertIcon } from "lucide-react";
 
-import { useBotCount } from "../../lib/bots";
+import { useBotCount, useBotDirectory } from "../../lib/bots";
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
 import { launcherInfo, useReadiness } from "../onboarding/useReadiness";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
-import { TemplateTiles } from "../bots/TemplateTiles";
+import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { BrandMark } from "../../app/shell/BrandMark";
 import { homeEmptyCopy } from "./homeCopy";
@@ -67,6 +67,10 @@ export function HomePage() {
   const linksLine = serverLinksHomeNotice(launcherInfo(probe), Date.now());
   const plan = usePlanNotice(environment?.environmentId ?? null);
   const bots = useBotCount();
+  const directory = useBotDirectory();
+  // The one Bot to open when there is only one (what `useBotCount` counts, and not hidden).
+  const atHome = useRouterState({ select: (state) => state.location.pathname === "/" });
+  const onlyBot = bots === 1 ? (directory.records.find((record) => (record.spec !== null || record.project !== null) && record.state?.placement.hidden !== true)?.slug ?? null) : null;
   const connected = environment !== null && health.state === "connected";
   const copy = homeEmptyCopy(bots);
   // An install with no Bots opens into OpenBot (OpenBotStarter): a quiet wait, not the templates.
@@ -100,14 +104,18 @@ export function HomePage() {
             </span>
           </div>
         ) : connected && bots === 0 && report.ready ? (
-          // No Bots yet (setup skipped the first one): the templates straight away, one tap each (simplify-v04 §4).
+          // No Bots (the first one was deleted, or setup skipped it): one path, OpenBot (v0.7 §0); the templates are under New Bot.
           <div className="mx-auto grid w-full max-w-xl gap-4 px-4 py-10 sm:px-6" data-testid="home-empty" data-empty="no-bots">
             <div className="px-1">
               <h2 className="text-[17px] font-semibold text-strong">{copy.title}</h2>
-              <p className="text-[13.5px] text-muted-foreground">Pick one to start. One tap creates it and opens its chat.</p>
+              <p className="text-[13.5px] text-muted-foreground">{copy.description}</p>
             </div>
-            <TemplateTiles compact />
+            <FirstBotOffer className="px-1" />
           </div>
+        ) : connected && onlyBot !== null && atHome ? (
+          // One Bot: Home is that Bot (v0.7 §0: no "Pick a Bot" with one to pick). Only on "/" itself:
+          // Home also renders behind a route modal (Settings), whose address must stay.
+          <Navigate params={{ slug: onlyBot }} replace to="/bots/$slug" />
         ) : connected ? (
           <Empty data-testid="home-empty">
             <EmptyHeader>

@@ -109,7 +109,13 @@ function Area(props: {
       ) : list.status === "error" ? (
         <p className="text-sm text-error-foreground">{list.error}</p>
       ) : list.files.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-border-soft px-3 py-4 text-[13px] text-muted-foreground max-md:text-[15px]">{props.empty}</p>
+        // An empty list is a sentence in its place, with the way to fill it (grok-visual-gap §11).
+        <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="files-empty">
+          {props.empty}{" "}
+          <Link className="font-medium text-foreground underline-offset-4 hover:underline" params={{ slug: props.slug }} to="/bots/$slug">
+            Open the chat
+          </Link>
+        </p>
       ) : (
         <>
           <Days area={props.area} files={files} label={props.title} slug={props.slug} {...(props.messages ? { messages: props.messages } : {})} />

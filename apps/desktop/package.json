@@ -1,0 +1,23 @@
+{
+  "name": "@open-bots/desktop",
+  "version": "0.6.0-alpha.13",
+  "private": true,
+  "type": "module",
+  "description": "OpenBots for macOS: an Electron window on the OpenBots launcher, signed in on open.",
+  "license": "MIT",
+  "productName": "OpenBots",
+  "main": "src/main.mjs",
+  "openBots": {
+    "overlay": false,
+    "note": "Installed with npm in this directory, never through T3's pnpm workspace (T3 tracks its own apps/desktop there). electron and electron-builder stay at the versions vendor/t3code/pnpm-lock.yaml pins."
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "dist": "node scripts/dist.mjs"
+  },
+  "devDependencies": {
+    "electron": "44.10.1",
+    "electron-builder": "26.16.1"
+  }
+}

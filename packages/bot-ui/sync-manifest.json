@@ -15,10 +15,23 @@
       "note": "kept as a copy for NoticeText (upstream ThreadNow builds on it); bot-web never imports it (dockImports.test.ts)"
     },
     {
+      "upstream": "components/chat/ComposerCommandMenu.tsx",
+      "local": "src/chat/ComposerCommandMenu.tsx",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "the drawer on the composer's top edge (ComposerBanner Attachment and Surface), rows, scroll-into-view, press that keeps the field's focus and the empty line as upstream; a plain listbox the textarea drives instead of Base UI's Command; OpenBots' items (bot-ui composer/composerSlashCommandSearch); files, pull requests, threads, machines and skill badges dropped; a one-time rise from the composer's edge"
+    },
+    {
       "upstream": "components/chat/ComposerControl.tsx",
       "local": "src/chat/ComposerControl.tsx",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/chat/ComposerImageThumbnail.tsx",
+      "local": "src/chat/ComposerImageThumbnail.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
     },
     {
       "upstream": "components/chat/ComposerPrimaryActions.tsx",
@@ -131,7 +144,7 @@
       "local": "src/components/AppRouteModal.tsx",
       "mode": "adapted",
       "commit": "29f33af7d7e81ced8d0c3098ea0fe0ff1895d6a7",
-      "note": "post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits)"
+      "note": "post-pin (T3 #24847; newer than the 9e09926d97 pin, so `sync-ui check` lists it as POST-PIN until a bump reaches it): onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px)"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
@@ -267,6 +280,13 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "components/MorphIcon.tsx",
+      "local": "src/components/MorphIcon.tsx",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "the same props (icon: a lucide IconNode, className); the morph between icons is a keyed swap with the enter-pop entrance (OpenBots motion tokens; a fade under reduced motion) instead of morphicons, which pulls react-native into the install"
+    },
+    {
       "upstream": "components/ui/number-field.tsx",
       "local": "src/components/number-field.tsx",
       "mode": "copy",
@@ -309,6 +329,12 @@
       "local": "src/components/radio-group.tsx",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
+    },
+    {
+      "upstream": "components/RenderErrorBoundary.tsx",
+      "local": "src/components/RenderErrorBoundary.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
     },
     {
       "upstream": "components/RightPanelSheet.tsx",
@@ -461,6 +487,33 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "composer-list-continuation.ts",
+      "local": "src/composer/composerListContinuation.ts",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "as upstream, for a plain textarea: no inline chips, so inlineTokenRanges is empty"
+    },
+    {
+      "upstream": "components/chat/composerMenuHighlight.ts",
+      "local": "src/composer/composerMenuHighlight.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/composerPromptHistory.ts",
+      "local": "src/composer/composerPromptHistory.ts",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "stepComposerPromptHistory as upstream; entries from the chat's sent texts with a host recall rule (a quote's lines) instead of T3's context-reference and plan stripping"
+    },
+    {
+      "upstream": "components/chat/composerSlashCommandSearch.ts",
+      "local": "src/composer/composerSlashCommandSearch.ts",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "upstream's ranking (bases, tie-breaks) over OpenBots' items: actions (the chat's own), prompts (provider commands and skills, written as /name) and a room's mentions; the textarea's trigger detection and pick replacement added"
+    },
+    {
       "upstream": "hooks/useCommitOnBlur.ts",
       "local": "src/hooks/useCommitOnBlur.ts",
       "mode": "copy",
@@ -485,6 +538,12 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "hooks/useResizeDrag.ts",
+      "local": "src/hooks/useResizeDrag.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
       "upstream": "hooks/useSoftwareKeyboardOpen.ts",
       "local": "src/hooks/useSoftwareKeyboardOpen.ts",
       "mode": "copy",
@@ -503,6 +562,18 @@
       "mode": "adapted",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "isElectron is always false in bot-web"
+    },
+    {
+      "upstream": "lib/lruCache.ts",
+      "local": "src/lib/lruCache.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "markdown-clipboard.ts",
+      "local": "src/lib/markdown-clipboard.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
     },
     {
       "upstream": "lib/observeResize.ts",
@@ -595,11 +666,118 @@
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1"
     },
     {
+      "upstream": "components/chat/markdownActionFailure.ts",
+      "local": "src/markdown/markdownActionFailure.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/MarkdownCodeBlock.logic.ts",
+      "local": "src/markdown/MarkdownCodeBlock.logic.ts",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "extractFenceTitle, extractPreCodeMeta and isClosedCodeFence verbatim; the cache key, plain-text and React-children helpers dropped (highlight.ts keys the cache, our pre reads the hast)"
+    },
+    {
+      "upstream": "components/chat/MarkdownCodeBlock.tsx",
+      "local": "src/markdown/MarkdownCodeBlock.tsx",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame"
+    },
+    {
+      "upstream": "components/chat/MarkdownDetails.tsx",
+      "local": "src/markdown/MarkdownDetails.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/markdownFindContext.ts",
+      "local": "src/markdown/markdownFindContext.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/MarkdownMath.tsx",
+      "local": "src/markdown/MarkdownMath.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/MarkdownMermaidCodeBlock.tsx",
+      "local": "src/markdown/MarkdownMermaidCodeBlock.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/MarkdownTable.tsx",
+      "local": "src/markdown/MarkdownTable.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
       "upstream": "components/chat/markdownTextDirection.ts",
       "local": "src/markdown/markdownTextDirection.ts",
       "mode": "copy",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
       "note": "post-pin (#22777), placed by hand: the rehype plugin in BotMarkdown"
+    },
+    {
+      "upstream": "components/chat/MathTypeset.tsx",
+      "local": "src/markdown/MathTypeset.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/MermaidDiagram.tsx",
+      "local": "src/markdown/MermaidDiagram.tsx",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "lib/imageCompression.ts",
+      "local": "src/lib/imageCompression.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "components/chat/ExpandedImageDialog.tsx",
+      "local": "src/media/ExpandedImageDialog.tsx",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "the lightbox: dialog, close, previous/next with arrow keys, name (i/n) caption, failure state and focus return as upstream, with props (images, index, origin, onClose) for T3's preview atom; video, MediaActions, SnapShot details, MorphIcon, context-menu checks, composerFloatingLayerProps and the thread overlay registry dropped; added the grow-from-thumbnail morph and touch swipe-to-dismiss (lightboxMotion.ts)"
+    },
+    {
+      "upstream": "components/chat/ZoomableImage.tsx",
+      "local": "src/media/ZoomableImage.tsx",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "zoom, wheel, drag pan and keys as upstream; a plain <img> for AttachmentImage (no HEIC/TIFF decode); added isZoomed on the handle, onSized, and touch-action none while fitted for the lightbox's swipe"
+    },
+    {
+      "upstream": "speech/pcmResampler.ts",
+      "local": "src/voice/pcmResampler.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "speech/pcmWorklet.test.ts",
+      "local": "src/voice/pcmWorklet.test.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "speech/pcmWorklet.ts",
+      "local": "src/voice/pcmWorklet.ts",
+      "mode": "copy",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7"
+    },
+    {
+      "upstream": "speech/browserPcmCapture.ts",
+      "local": "src/voice/browserPcmCapture.ts",
+      "mode": "adapted",
+      "commit": "a9e709f15f825cacac1b6d665fa1920c328d68b7",
+      "note": "the voice-input types imported from @open-bots/t3-adapter/voice; otherwise as upstream"
     }
   ]
 }

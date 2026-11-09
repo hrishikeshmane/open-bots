@@ -48,10 +48,10 @@ export const ROUTER_LINES = Object.freeze({
   already: (bot: string) => `You're already talking to ${bot}.`,
   unknown: (asked: string, names: ReadonlyArray<string>) => `I can't switch to ${asked.trim().slice(0, 60)} here. You can switch to: ${names.join(", ")}.`,
   list: (current: string, names: ReadonlyArray<string>) => `You're talking to ${current}. Send "switch to <name>" to talk to: ${names.join(", ")}.`,
-  only: (current: string) => `You're talking to ${current}. To reach your other Bots here, add them in the app (Settings › Channels).`,
-  none: "No Bot is chosen for this chat yet: choose one in the app (Settings › Channels).",
+  only: (current: string) => `You're talking to ${current}. To reach your other Bots here, add them in the app (Settings › Notifications › Channels).`,
+  none: "No Bot is chosen for this chat yet: choose one in the app (Settings › Notifications › Channels).",
   ambiguous: (asked: string, slugs: ReadonlyArray<string>) => `More than one of your Bots is called ${asked.trim().slice(0, 60)}. Switch by name: ${slugs.map((slug) => `switch to ${slug}`).join(" or ")}.`,
   switchedAfter: (bot: string, busy: string) => `Now talking to ${bot}, after ${busy} finishes.`,
   back: (left: string, bot: string, waiting: number) =>
-    `${left} isn't here any more; you're talking to ${bot}.${waiting > 0 ? ` ${waiting === 1 ? "The message you sent it waits" : `The ${waiting} messages you sent it wait`} in the app (Settings › Channels).` : ""}`,
+    `${left} isn't here any more; you're talking to ${bot}.${waiting > 0 ? ` ${waiting === 1 ? "The message you sent it waits" : `The ${waiting} messages you sent it wait`} in the app (Settings › Notifications › Channels).` : ""}`,
 });

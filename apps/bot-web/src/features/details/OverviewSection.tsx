@@ -27,7 +27,7 @@ function ComputerRow(props: { readonly bot: DetailsBot; readonly nowMs: number }
   const threadId = props.bot.homeThread?.id ?? null;
   const chat = useAtomValue(t3.thread.chatOutlineAtom(props.bot.environmentId, threadId));
   // The Bot's own browser, from the launcher (never T3's: its tabs could share your sign-ins).
-  const computer = useLauncherComputer(props.bot.slug, { fast: false });
+  const computer = useLauncherComputer(props.bot.slug);
   const status = computerStatus(computer, chat, { nowMs: props.nowMs, timeZone: browserZone() });
   // Nothing that isn't built is on screen (simplify-v04 change 2): no row without a launcher computer.
   if (!status.available) return null;

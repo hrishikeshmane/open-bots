@@ -3,7 +3,7 @@
  * Bot). Everything goes through the control API (`@open-bots/bot-kit/control`); the access token
  * is write-only from here (the launcher answers `tokenSet`, never the value).
  *
- *   usePush()                 the launcher's NotificationsInfo for the active server (cached, shared)
+ *   usePush()                 the launcher's NotificationsInfo for the active server (its stream's topic)
  *   savePush(patch)           PUT a patch; writes run one after another, so two quick toggles
  *                             never overwrite each other
  *   setBotPush(slug, on)      mute or unmute one Bot (computed from the newest state at write time)
@@ -16,9 +16,11 @@
 import { legacyBrowserMutes, withBotPush, withMutedBots, type NotificationsInfo, type PushConfigInput, type PushTestResult } from "@open-bots/bot-kit/notify";
 import { PREFS_KEY } from "@open-bots/bot-kit/prefs";
 import type { ControlClient } from "@open-bots/bot-kit/control";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect } from "react";
 
-import { launcherControlClient, readLauncherControl, useLauncherControl } from "../connection/control";
+import { launcherControlClient, useLauncherControl } from "../connection/control";
+import { applyTopic, peekTopic, refreshTopic, useLauncherTopic, type Resource } from "../connection/launcherEvents";
+import { notificationsTopic } from "../connection/launcherTopics";
 
 export type PushState =
   | { readonly status: "no-control" }
@@ -28,47 +30,22 @@ export type PushState =
 
 export type PushResult<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly error: string; readonly status: number; readonly code?: string; readonly reason?: string };
 
-const NO_CONTROL: PushState = { status: "no-control" };
 const LOADING: PushState = { status: "loading", value: null };
-const REFRESH_MS = 30_000;
 
-let state: PushState = LOADING;
-let owner: string | null = null;
-let loadedAt = 0;
-let inflight: Promise<void> | null = null;
-const listeners = new Set<() => void>();
-
-function set(next: PushState) {
-  state = next;
-  for (const listener of listeners) listener();
-}
-
-const ownerOf = (control: ReturnType<typeof readLauncherControl>) => (control === null ? null : `${control.environmentId} ${control.url}`);
-const valueOf = (current: PushState) => ("value" in current ? current.value : null);
-
-function load(control: ReturnType<typeof readLauncherControl>): Promise<void> {
-  const client = launcherControlClient(control);
-  const key = ownerOf(control);
-  if (client === null || key === null) {
-    owner = null;
-    set(NO_CONTROL);
-    return Promise.resolve();
+function pushState(resource: Resource<NotificationsInfo>): PushState {
+  switch (resource.status) {
+    case "no-control":
+      return resource;
+    case "loading":
+      return LOADING;
+    case "ready":
+      return resource;
+    case "error":
+      return { status: "error", value: resource.value, error: resource.error, httpStatus: resource.httpStatus };
   }
-  if (inflight !== null && owner === key) return inflight;
-  if (owner !== key) set(LOADING);
-  owner = key;
-  const previous = valueOf(state);
-  const promise = client.notifications().then((result) => {
-    if (owner !== key) return;
-    loadedAt = Date.now();
-    set(result.ok ? { status: "ready", value: result.value } : { status: "error", value: previous, error: result.error, httpStatus: result.status });
-    if (result.ok && control !== null) moveBrowserMutes(control.environmentId, result.value);
-  });
-  inflight = promise.finally(() => {
-    inflight = null;
-  });
-  return inflight;
 }
+
+const valueOf = (current: Resource<NotificationsInfo>) => (current.status === "ready" || current.status === "error" ? current.value : null);
 
 const MOVED_KEY = "openbots.browser-mutes-moved.v1";
 
@@ -116,27 +93,23 @@ function moveBrowserMutes(environmentId: string, info: NotificationsInfo): void 
   });
 }
 
-/** Re-reads the launcher's state (after a write elsewhere, or a retry). */
-export const refreshPush = (): Promise<void> => load(readLauncherControl());
+/** Reads the launcher's push state now (after a Web Push write, so the screen has it before the stream echoes it). */
+export const refreshPush = (): Promise<void> => refreshTopic(notificationsTopic, true);
 
-/** The launcher's push state for the active server, loaded on mount and every 30 s while shown. */
+/** Environments whose browser mutes were offered to the launcher on this page. */
+const offered = new Set<string>();
+
+/** The launcher's push state for the active server, live on the launcher's stream while shown. */
 export function usePush(): PushState {
   const control = useLauncherControl();
-  const key = ownerOf(control);
-  const current = useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => (key === null ? NO_CONTROL : owner === key ? state : LOADING),
-  );
+  const resource = useLauncherTopic(notificationsTopic, true, control);
+  const ready = resource.status === "ready" ? resource.value : null;
   useEffect(() => {
-    if (owner !== key || state.status !== "ready" || Date.now() - loadedAt > REFRESH_MS / 2) void load(control);
-    const timer = setInterval(() => void load(control), REFRESH_MS);
-    return () => clearInterval(timer);
-    // control is identified by key.
-  }, [key]);
-  return current;
+    if (control === null || ready === null || offered.has(control.environmentId)) return;
+    offered.add(control.environmentId);
+    moveBrowserMutes(control.environmentId, ready);
+  }, [control, ready]);
+  return pushState(resource);
 }
 
 const missing = { ok: false, status: 0, error: "This browser has no launcher token: pair with a link from the pair command." } as const;
@@ -152,8 +125,7 @@ function serialized<A>(task: () => Promise<A>): Promise<A> {
 function write(client: ControlClient, patch: PushConfigInput): Promise<PushResult<NotificationsInfo & { readonly warning: string | null }>> {
   return client.saveNotifications(patch).then((result) => {
     if (!result.ok) return { ok: false, error: result.error, status: result.status, ...(result.code ? { code: result.code } : {}), ...(result.reason ? { reason: result.reason } : {}) };
-    loadedAt = Date.now();
-    set({ status: "ready", value: result.value });
+    applyTopic(notificationsTopic, true, result.value);
     return { ok: true, value: result.value };
   });
 }
@@ -171,7 +143,7 @@ export function setBotPush(slug: string, on: boolean): Promise<PushResult<Notifi
   return serialized(async (): Promise<PushResult<NotificationsInfo>> => {
     const client = launcherControlClient();
     if (client === null) return missing;
-    let current = valueOf(state);
+    let current = valueOf(peekTopic(notificationsTopic, true));
     if (current === null) {
       const read = await client.notifications();
       if (!read.ok) return { ok: false, error: read.error, status: read.status };

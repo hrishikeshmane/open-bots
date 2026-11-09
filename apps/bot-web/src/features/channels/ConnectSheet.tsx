@@ -373,7 +373,7 @@ function ConnectFlow(props: { readonly flow: Flow; readonly view: SlackView | nu
  */
 export function ConnectSheet(props: { readonly open: boolean; readonly session: number; readonly startAt: ConnectStep; readonly phone: boolean; readonly onClose: () => void; readonly onDone: () => void }) {
   // While open, every 2 s: the pairing step watches for the code's DM.
-  const channels = useChannels(props.open ? 2_000 : null);
+  const channels = useChannels();
   const view = slackOf(channels);
   const flow = useConnectFlow(props.session, props.startAt, view, channels.status !== "loading", props.open);
   return (

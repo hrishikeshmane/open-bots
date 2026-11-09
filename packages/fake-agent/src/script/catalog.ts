@@ -35,9 +35,9 @@ function scriptFile(name: string, dirs: ReadonlyArray<string>): string | undefin
 
 /** Loads and validates one script; throws `ScriptError` with a readable message. */
 export function loadScript(name: string, dirs: ReadonlyArray<string> = scriptDirs()): Script {
-  if (!NAME.test(name)) throw new ScriptError(`"${name}" is not a script name`);
+  if (!NAME.test(name)) throw new ScriptError({ message: `"${name}" is not a script name` });
   const file = scriptFile(name, dirs);
-  if (file === undefined) throw new ScriptError(`no script named "${name}"`);
+  if (file === undefined) throw new ScriptError({ message: `no script named "${name}"` });
   return parseScriptText(NodeFS.readFileSync(file, "utf8"), name);
 }
 

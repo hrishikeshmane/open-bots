@@ -1,0 +1,43 @@
+/**
+ * The launcher resources bot-web watches (docs/design/launcher-events.md), one atom family each.
+ * A topic is the GET path that answers it; the launcher's `WATCHABLE` table
+ * (apps/openbots/src/control/launcherEvents.mjs) lists the same routes.
+ */
+import {
+  normalizeBotsProviderInfo,
+  normalizeChannelMessages,
+  normalizeChannelsList,
+  normalizeComputerInfo,
+  type ChannelSurface,
+  type ConnectionState,
+  type ControlHealth,
+  type DeviceView,
+  type RemoteStatus,
+  type RoutineClockInfo,
+} from "@open-bots/bot-kit/control";
+import type { BotEvents, EventSources } from "@open-bots/bot-kit/events";
+import type { BotLimitsResponse } from "@open-bots/bot-kit/limits";
+import type { NotificationsInfo } from "@open-bots/bot-kit/notify";
+
+import { topicFamily } from "./launcherEvents";
+
+const segment = encodeURIComponent;
+/** Answers the launcher shapes itself (bot-kit's client casts them the same way). */
+const asIs = <A>(raw: unknown) => raw as A;
+
+export const healthTopic = topicFamily<true, ControlHealth>({ path: () => "/v1/health", normalize: asIs });
+export const botsProviderTopic = topicFamily({ path: (_: true) => "/v1/bots-provider", normalize: normalizeBotsProviderInfo });
+export const routineClockTopic = topicFamily<true, RoutineClockInfo>({ path: () => "/v1/routines/clock", normalize: asIs });
+export const notificationsTopic = topicFamily<true, NotificationsInfo>({ path: () => "/v1/notifications", normalize: asIs });
+export const channelsTopic = topicFamily({ path: (_: true) => "/v1/channels", normalize: normalizeChannelsList });
+export const channelMessagesTopic = topicFamily({
+  path: ({ surface, bot }: { readonly surface: ChannelSurface; readonly bot: string }) => `/v1/channels/${segment(surface)}/messages?bot=${segment(bot)}`,
+  normalize: normalizeChannelMessages,
+});
+export const devicesTopic = topicFamily<true, { readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>({ path: () => "/v1/devices", normalize: asIs });
+export const remoteTopic = topicFamily<true, RemoteStatus>({ path: () => "/v1/remote", normalize: asIs });
+export const computerTopic = topicFamily({ path: (bot: string) => `/v1/bots/${segment(bot)}/computer`, normalize: normalizeComputerInfo });
+export const botLimitsTopic = topicFamily<string, BotLimitsResponse>({ path: (bot) => `/v1/bots/${segment(bot)}/limits`, normalize: asIs });
+export const eventSourcesTopic = topicFamily<true, EventSources>({ path: () => "/v1/events/sources", normalize: asIs });
+export const botEventsTopic = topicFamily<string, BotEvents>({ path: (bot) => `/v1/bots/${segment(bot)}/events`, normalize: asIs });
+export const connectionTopic = topicFamily<string, ConnectionState>({ path: (id) => `/v1/executor/connections/${segment(id)}`, normalize: asIs });

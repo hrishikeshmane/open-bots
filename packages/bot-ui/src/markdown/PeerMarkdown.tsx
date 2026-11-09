@@ -8,9 +8,41 @@
  * mark in its title; a joiner kept as spelling (Persian, Arabic, Indic) is a chip in code.
  */
 import { isScriptJoiner, peerMarkLabel, peerMarkdown, peerText, type PeerBlock, type PeerInline, type PeerText } from "@open-bots/bot-kit/handoffs";
-import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { createContext, Fragment, memo, use, useMemo, type CSSProperties, type ReactNode } from "react";
 
+import { BotAvatar } from "../avatar/BotAvatar";
 import { cn } from "../lib/utils";
+import { mentionMatcher, type MentionMatcher, type PeerMention } from "./peerMentions";
+
+export type { PeerMention } from "./peerMentions";
+
+/** The group chat's members a message may name (text only: never in code). */
+const MentionsContext = createContext<MentionMatcher | null>(null);
+
+/** Another Bot named in a group chat message: its 16px face and the words as written, in its colour. */
+function MentionChip(props: { readonly text: string; readonly mention: PeerMention }) {
+  const { mention } = props;
+  return (
+    <span
+      className={cn("font-medium whitespace-nowrap", mention.color ? "text-bot" : "text-strong")}
+      data-mention={mention.slug}
+      style={mention.color ? ({ "--bot": mention.color } as CSSProperties) : undefined}
+      title={`@${mention.mentionName}`}
+    >
+      <BotAvatar className="me-1 inline-block align-[-3px]" color={mention.color ?? null} shape={mention.shape ?? null} size={16} />
+      {props.text}
+    </span>
+  );
+}
+
+/** Plain text with the members it names as chips. */
+function Mentioned(props: { readonly text: string; readonly matcher: MentionMatcher }) {
+  return (
+    <>
+      {props.matcher.split(props.text).map((piece, index) => (typeof piece === "string" ? <Fragment key={index}>{piece}</Fragment> : <MentionChip key={index} mention={piece.mention} text={piece.text} />))}
+    </>
+  );
+}
 
 /** A mark as a chip: what it is in words, the exact mark in its title and `data-peer-mark`. */
 export function PeerMarkChip(props: { readonly mark: string; readonly label?: string; readonly joiner?: string | undefined; readonly gap?: boolean | undefined }) {
@@ -30,10 +62,12 @@ export function PeerMarkChip(props: { readonly mark: string; readonly label?: st
 
 /** Text with its marks as chips; in code, a joiner `peerText` kept as spelling is a chip too. */
 function Runs(props: { readonly text: PeerText; readonly code?: boolean }) {
+  const matcher = use(MentionsContext);
   return (
     <>
       {props.text.map((segment, index) => {
         if (segment.mark) return <PeerMarkChip gap={segment.gap} key={index} mark={segment.text} />;
+        if (!props.code && matcher !== null) return <Mentioned key={index} matcher={matcher} text={segment.text} />;
         if (!props.code || !/[\u200C\u200D]/u.test(segment.text)) return <Fragment key={index}>{segment.text}</Fragment>;
         const parts: Array<ReactNode> = [];
         let last = 0;
@@ -180,11 +214,18 @@ function Blocks(props: { readonly blocks: ReadonlyArray<PeerBlock> }) {
   );
 }
 
-export const PeerMarkdown = memo(function PeerMarkdown(props: { readonly text: string; readonly className?: string; readonly testId?: string }) {
+/**
+ * `mentions`: a group chat's members; the ones the text names (`@MentionName`, `@slug`, or the
+ * display name as written) are chips with their face, in their colour, the words unchanged.
+ */
+export const PeerMarkdown = memo(function PeerMarkdown(props: { readonly text: string; readonly className?: string; readonly testId?: string; readonly mentions?: ReadonlyArray<PeerMention> | undefined }) {
   const blocks = useMemo(() => peerMarkdown(peerText(props.text).text), [props.text]);
+  const matcher = useMemo(() => (props.mentions === undefined ? null : mentionMatcher(props.mentions)), [props.mentions]);
   return (
     <div className={cn("min-w-0 text-[14px] leading-[1.6] text-foreground [overflow-wrap:anywhere] max-md:text-[15.5px]", props.className)} data-testid={props.testId ?? "peer-markdown"}>
-      <Blocks blocks={blocks} />
+      <MentionsContext value={matcher}>
+        <Blocks blocks={blocks} />
+      </MentionsContext>
     </div>
   );
 });

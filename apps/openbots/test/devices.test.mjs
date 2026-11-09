@@ -18,6 +18,7 @@ import { assertDeviceStateChange } from "../src/control/stateScope.mjs";
 import { assertQuieterOnly, startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
 import { createPresence } from "../src/notify/presence.mjs";
+import { fdChecksAvailable } from "../src/control/fsguard.mjs";
 import { updateRemote } from "../src/remote/config.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -411,7 +412,8 @@ describe("control API over remote access", () => {
     const spec = await request(port, { url: "/v1/bots/scout/spec", headers: { ...remote(), ...bearer } });
     assert.deepEqual(spec.json, { contents: '{"id":"scout"}' });
     const listed = await request(port, { url: "/v1/bots/scout/memory", headers: { ...remote(), ...bearer } });
-    assert.deepEqual(listed.json.files.map((file) => file.path), ["MEMORY.md", "memory/people/ana.md"]);
+    // Without fd paths (macOS) a phone gets root-level files only: a folder could be swapped mid-read (fsguard.mjs).
+    assert.deepEqual(listed.json.files.map((file) => file.path), fdChecksAvailable() ? ["MEMORY.md", "memory/people/ana.md"] : ["MEMORY.md"]);
     assert.equal((await request(port, { url: "/v1/bots/nobody/spec", headers: { ...remote(), ...bearer } })).status, 404);
     assert.equal((await request(port, { url: "/v1/bots/..%2Fx/spec", headers: { ...remote(), ...bearer } })).status, 400);
   });

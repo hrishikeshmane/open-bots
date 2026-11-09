@@ -89,6 +89,10 @@ describe("status blockers", () => {
     write(false);
     assert.deepEqual(blockers(), [{ id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" }]);
     assert.deepEqual(blockers({ platform: "darwin" }).map((blocker) => blocker.id), ["bots-off"]);
+    assert.deepEqual(blockers({ platform: "darwin", sandbox: { available: false, missing: ["sandbox-exec (fails the sandbox trial: x)"] } }), [
+      { id: "sandbox", text: "the sandbox isn't ready (sandbox-exec (fails the sandbox trial: x)): `openbots setup` says what to do" },
+      { id: "bots-off", text: "the Bots are turned off on the server: `openbots setup` turns them on" },
+    ]);
     write(true);
     assert.deepEqual(blockers(), []);
     fs.rmSync(settings);
@@ -99,8 +103,8 @@ describe("status blockers", () => {
     fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"));
   });
 
-  it("leaves out what it can't judge: macOS (Claude's sandbox, the keychain login), a dev stack's sign-in", () => {
-    assert.deepEqual(blockers({ platform: "darwin", sandbox: { available: false, missing: ["x"] } }), []);
+  it("leaves out what it can't judge: macOS's keychain login, a dev stack's sign-in", () => {
+    assert.deepEqual(blockers({ platform: "darwin", sandbox: ok }), []);
     const dev = resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: path.join(root, "dev") } });
     assert.deepEqual(statusBlockers(dev, { env: {}, platform: "linux", sandbox: ok, executorTrouble: () => null, serviceEnv: {} }), []);
   });

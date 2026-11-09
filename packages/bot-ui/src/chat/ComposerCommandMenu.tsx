@@ -1,0 +1,89 @@
+/**
+ * The composer's `/` and `@` menu: an adapted port of T3's components/chat/ComposerCommandMenu.tsx.
+ * As upstream: a drawer attached to the composer's top edge (ComposerBanner's Attachment and
+ * Surface), one row per item (label, then a muted description), the highlighted row scrolled into
+ * view, a press that never takes the field's focus, an empty line when nothing matches. The field
+ * drives it (↑↓ move, ↵/⇥ pick, Esc closes), so it is a plain listbox instead of Base UI's
+ * Command; files, pull requests, threads and machines are T3's and gone.
+ *
+ * Motion (Emil): it rises out of the composer's edge (origin at its bottom) once, when it opens;
+ * typing that filters it, or ↑↓ through it, moves nothing. Reduced motion: a fade.
+ */
+import { useLayoutEffect, useRef } from "react";
+
+import type { ComposerMenuItem, ComposerTriggerKind } from "../composer/composerSlashCommandSearch";
+import { cn } from "../lib/utils";
+import { ComposerBanner } from "./ComposerBanner";
+
+const LISTBOX_LABEL: Readonly<Record<ComposerTriggerKind, string>> = { slash: "Commands", mention: "Mention" };
+const EMPTY: Readonly<Record<ComposerTriggerKind, string>> = { slash: "No matching command.", mention: "No one by that name here." };
+
+export function composerSuggestionOptionId(listId: string, itemId: string): string {
+  return `${listId}-${encodeURIComponent(JSON.stringify(itemId))}`;
+}
+
+export function ComposerCommandMenu(props: {
+  readonly listId: string;
+  readonly items: ReadonlyArray<ComposerMenuItem>;
+  readonly triggerKind: ComposerTriggerKind;
+  readonly activeItemId: string | null;
+  readonly onHighlightedItemChange: (itemId: string | null) => void;
+  readonly onSelect: (item: ComposerMenuItem) => void;
+  readonly testId?: string | undefined;
+  readonly itemTestId?: string | undefined;
+}) {
+  const listRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!props.activeItemId || !listRef.current) return;
+    const element = listRef.current.querySelector<HTMLElement>(`[data-composer-item-id="${CSS.escape(props.activeItemId)}"]`);
+    element?.scrollIntoView?.({ block: "nearest" });
+  }, [props.activeItemId]);
+
+  return (
+    <ComposerBanner.Attachment
+      className="relative z-0 origin-bottom transition-[opacity,translate,scale] duration-(--duration-popover) ease-out starting:opacity-0 motion-safe:starting:translate-y-2 motion-safe:starting:scale-y-[0.97]"
+      data-testid={props.testId ?? "composer-menu"}
+    >
+      <ComposerBanner.Surface className="flex min-h-0 w-full flex-col overflow-hidden pb-(--chat-composer-attachment-overlap)">
+        {props.items.length > 0 ? (
+          <div aria-label={LISTBOX_LABEL[props.triggerKind]} className="max-h-72 min-h-0 overflow-y-auto overscroll-contain p-1.5 scroll-pb-6" id={props.listId} ref={listRef} role="listbox">
+            {props.items.map((item) => {
+              const active = props.activeItemId === item.id;
+              return (
+                <div
+                  aria-selected={active}
+                  className={cn(
+                    "flex min-h-8 cursor-default items-center gap-2 rounded-lg px-2.5 py-1.5 text-start select-none max-md:min-h-11",
+                    active ? "bg-row-hover text-strong" : "text-foreground",
+                  )}
+                  data-composer-item-id={item.id}
+                  data-item-type={item.type}
+                  data-testid={props.itemTestId ?? "composer-menu-item"}
+                  id={composerSuggestionOptionId(props.listId, item.id)}
+                  key={item.id}
+                  onClick={() => props.onSelect(item)}
+                  // The field keeps the focus (and its caret) through the press.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseMove={() => {
+                    if (!active) props.onHighlightedItemChange(item.id);
+                  }}
+                  role="option"
+                >
+                  {item.icon ? <span className="grid size-5 shrink-0 place-items-center text-muted-foreground [&_svg]:size-4">{item.icon}</span> : null}
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="min-w-0 max-w-[55%] shrink-0 truncate text-[13px] font-medium max-md:text-[15px]">{item.label}</span>
+                    <span className="min-w-0 flex-1 truncate text-start text-xs text-muted-foreground max-md:text-[13px]">{item.description}</span>
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-5 pt-3.5 pb-7">
+            <p className="text-xs text-muted-foreground">{EMPTY[props.triggerKind]}</p>
+          </div>
+        )}
+      </ComposerBanner.Surface>
+    </ComposerBanner.Attachment>
+  );
+}

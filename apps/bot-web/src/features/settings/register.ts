@@ -1,15 +1,42 @@
 import { resolveTheme, readThemePreference, setThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { createRoute } from "@tanstack/react-router";
+import { createElement } from "react";
+import { SettingsIcon } from "lucide-react";
 
-import { defineFeature } from "../../app/registry/types";
+import { defineFeature, type Command } from "../../app/registry/types";
+import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingsSearch } from "./sections";
 import { SettingsPage } from "./SettingsPage";
+import "./settings.css";
+
+const icon = createElement(SettingsIcon);
+
+/**
+ * The palette's Settings entries: each section in the empty palette (Grok's few), and each titled
+ * row once you type ("theme", "devices"). Each opens Settings at that row (`/settings#<row>`).
+ */
+const paletteEntries: ReadonlyArray<Command> = [
+  ...SETTINGS_SECTIONS.map(({ id, title, keywords }, index): Command => ({
+    id: `settings.section.${id}`,
+    title: `Settings › ${title}`,
+    group: "Settings",
+    rest: 100 + index,
+    icon,
+    keywords: ["settings", "preferences", ...keywords],
+    run: ({ navigate }) => navigate(`/settings#${id}`),
+  })),
+  ...SETTINGS_ROWS.flatMap(({ id, section, title, keywords }): ReadonlyArray<Command> => {
+    if (title === undefined) return [];
+    const sectionTitle = SETTINGS_SECTIONS.find((entry) => entry.id === section)?.title ?? "";
+    return [{ id: `settings.row.${id}`, title: `Settings › ${title}`, description: sectionTitle, group: "Settings", icon, keywords: ["settings", sectionTitle, ...(keywords ?? [])], run: ({ navigate }) => navigate(`/settings#${id}`) }];
+  }),
+];
 
 export default defineFeature({
   id: "settings",
-  // A large modal over the page that opened it (T3 #24847): its nav is the modal's left column.
-  // Opened cold (a deep link), Home is behind it.
+  // A modal over the page that opened it (T3 #24847, Grok's Settings). Opened cold (a deep link),
+  // Home is behind it. `?row=` names a row to bring into view (./sections).
   routes: ({ shell }) => [
-    createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage, staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
+    createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage, validateSearch: settingsSearch, staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
   ],
   commands: [
     { id: "settings.open", title: "Open settings", group: "Navigation", shortcut: "mod+,", run: ({ navigate }) => navigate("/settings") },
@@ -22,5 +49,6 @@ export default defineFeature({
       keywords: ["theme", "dark mode", "appearance"],
       run: () => setThemePreference(resolveTheme(readThemePreference()) === "dark" ? "light" : "dark"),
     },
+    ...paletteEntries,
   ],
 });

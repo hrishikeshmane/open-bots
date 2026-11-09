@@ -131,7 +131,7 @@ export default defineFeature({
     },
   ],
   commands: [
-    { id: "bots.new", title: "New Bot…", group: "Bots", shortcut: "mod+n", keywords: ["create", "template"], when: onComputer, run: ({ navigate }) => navigate("/bots/new") },
+    { id: "bots.new", title: "New Bot…", group: "Actions", rest: 10, icon: <PlusIcon />, shortcut: "mod+n", keywords: ["create", "template"], when: onComputer, run: ({ navigate }) => navigate("/bots/new") },
     { id: "bots.new-blank", title: "New blank Bot", group: "Bots", keywords: ["create", "empty"], when: onComputer, run: ({ navigate }) => navigate("/bots/new/blank") },
     { id: "bots.import", title: "Import Bot…", group: "Bots", keywords: ["openbot", "file", "json", "paste"], when: onComputer, run: ({ navigate }) => navigate("/bots/import") },
     { id: "bots.hidden", title: "Hidden Bots", group: "Bots", keywords: ["unhide", "show"], run: ({ navigate }) => navigate("/bots/hidden") },

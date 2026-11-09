@@ -142,33 +142,51 @@ export function modelImageType(file: Pick<PickedFile, "name" | "type">): string 
 
 /**
  * Where one attachment goes (docs/hld/files.md): to the model as an image when its provider takes
- * images and it is one of T3's image types within T3's image limits; otherwise, in a Bot's chat,
- * into the Bot's inbox/ (any file up to MAX_UPLOAD_BYTES: a PDF, an SVG or HEIC, a video, which T3
- * would stage as files too), with a thumbnail for a raster image or a video; else refused, with
- * why, refusing what T3 refuses (an empty file, an image type no provider takes).
+ * images and it is one of T3's image types within T3's image limits; a PDF, where the server keeps
+ * files (T3's file attachments, `fileAttachmentBytes`), to T3 with the message (Claude reads it as
+ * a document); otherwise, in a Bot's chat, into the Bot's inbox/ (any file up to MAX_UPLOAD_BYTES:
+ * an SVG or HEIC, a video, a CSV: inside the Bot's folder, where its tools may read it), with a
+ * thumbnail for a raster image or a video; elsewhere any file to T3 with the message; else
+ * refused, with why, refusing what T3 refuses (an empty file, an image type no provider takes).
  */
 export type AttachmentRoute =
   | { readonly kind: "image"; readonly mimeType: string }
+  | { readonly kind: "attachment"; readonly thumbnail: "image" | "video" | null }
   | { readonly kind: "inbox"; readonly thumbnail: "image" | "video" | null }
   | { readonly kind: "refused"; readonly reason: string };
 
+const isPdf = (file: Pick<PickedFile, "name" | "type">) => bareType(file.type) === "application/pdf" || (bareType(file.type) === "" && /\.pdf$/iu.test(file.name));
+const megabytes = (bytes: number) => `${Math.floor(bytes / (1024 * 1024))} MB`;
+
 export function attachmentRoute(
   file: PickedFile,
-  options: { readonly canAttachImages: boolean; readonly canUpload: boolean; readonly imageBytesHeld: number },
+  options: {
+    readonly canAttachImages: boolean;
+    readonly canUpload: boolean;
+    readonly imageBytesHeld: number;
+    /** The server keeps files a message references, up to this many bytes (T3's `fileAttachments`); null: it doesn't. */
+    readonly fileAttachmentBytes?: number | null;
+  },
 ): AttachmentRoute {
   const imageType = modelImageType(file);
+  const fileBytes = options.fileAttachmentBytes ?? null;
   const fits = file.size <= MAX_IMAGE_BYTES && options.imageBytesHeld + file.size <= MAX_IMAGE_TOTAL_BYTES;
+  const thumbnail = isRasterImage(imageType ?? file.type) ? "image" : isVideoFile(file) ? "video" : null;
+  const toT3 = (): AttachmentRoute =>
+    fileBytes !== null && file.size > fileBytes ? { kind: "refused", reason: `${file.name} is over ${megabytes(fileBytes)}.` } : { kind: "attachment", thumbnail };
   if (file.size === 0) return { kind: "refused", reason: `${file.name} is empty.` };
-  if (options.canAttachImages && imageType !== null && (fits || !options.canUpload)) {
+  if (options.canAttachImages && imageType !== null && (fits || (!options.canUpload && fileBytes === null))) {
     if (file.size > MAX_IMAGE_BYTES) return { kind: "refused", reason: `${file.name} is over 10 MB.` };
     if (!fits) return { kind: "refused", reason: "Images can total 80 MB a message." };
     return { kind: "image", mimeType: imageType };
   }
-  if (!options.canUpload) {
-    return { kind: "refused", reason: bareType(file.type).startsWith("image/") ? `${file.name} can't be attached here: attach GIF, JPEG, PNG or WebP images.` : "Only images can be attached here." };
+  if (fileBytes !== null && isPdf(file)) return toT3();
+  if (options.canUpload) {
+    if (file.size > MAX_UPLOAD_BYTES) return { kind: "refused", reason: `${file.name} is over 25 MB.` };
+    return { kind: "inbox", thumbnail };
   }
-  if (file.size > MAX_UPLOAD_BYTES) return { kind: "refused", reason: `${file.name} is over 25 MB.` };
-  return { kind: "inbox", thumbnail: isRasterImage(imageType ?? file.type) ? "image" : isVideoFile(file) ? "video" : null };
+  if (fileBytes !== null) return toT3();
+  return { kind: "refused", reason: bareType(file.type).startsWith("image/") ? `${file.name} can't be attached here: attach GIF, JPEG, PNG or WebP images.` : "Only images can be attached here." };
 }
 
 /** The first ones that fit beside `held` under MAX_FILES_PER_MESSAGE, and how many were left out. */

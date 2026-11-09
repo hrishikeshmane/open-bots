@@ -72,6 +72,7 @@ const sessions = new SessionRegistry(undefined, (cwd) => loadSessionInstructions
  * read back on `session/resume`, so `/recall` shows what carried over (security review L4).
  */
 const resumes = process.argv.includes("--resume") || process.env.OPEN_BOTS_FAKE_RESUME === "1";
+const defaultScript = process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT;
 const historyDir = NodePath.join(process.env.OPEN_BOTS_FAKE_STATE_DIR ?? NodeOS.tmpdir(), "openbots-fake-sessions");
 const historyFile = (id: string) => NodePath.join(historyDir, `${id.replace(/[^A-Za-z0-9_-]/g, "_")}.json`);
 function loadHistory(id: string): Array<string> {
@@ -181,9 +182,7 @@ const program = Effect.gen(function* () {
       const asked = extractUserRequest(promptText(request));
       const earlier = [...session.history];
       const selection = selectScript(asked, {
-        ...(process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT === undefined
-          ? {}
-          : { defaultScript: process.env.OPEN_BOTS_FAKE_DEFAULT_SCRIPT }),
+        ...(defaultScript === undefined ? {} : { defaultScript }),
         personaReply: () => instructionsReply(session.instructions, session.token),
         recallReply: () => recallReply(earlier),
       });

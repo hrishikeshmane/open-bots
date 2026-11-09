@@ -5,7 +5,7 @@
  *   starting   the click opened a 520×680 popup ("Opening Google…") while the launcher starts it
  *   waiting    the popup is at the service's page; it comes back to /apps/callback (our page), which
  *              finishes the sign-in and tells every tab over BroadcastChannel("openbots:apps").
- *              The live feed and a poll of the connection are the fallbacks; 10 minutes, then
+ *              The connection on the launcher's stream is the fallback; 10 minutes, then
  *              "Sign-in timed out."
  *   fields     a key or credentials: the dialog's key form (its fields from the app)
  *   needs-key  Google's (or Microsoft's) sign-in key comes first: the guided card (§2.2)
@@ -20,7 +20,9 @@ import { signInErrorLine, type ErrorLine } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, SignInField } from "@open-bots/bot-kit/control";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 
-import { appsLiveUp, cancelConnect, onAppsChange, pollConnection, startSignIn, submitSignIn } from "../../lib/connectors";
+import { useLauncherTopic } from "../../connection/launcherEvents";
+import { connectionTopic } from "../../connection/launcherTopics";
+import { cancelConnect, connectionSettled, startSignIn, submitSignIn } from "../../lib/connectors";
 import { openConnectApps, pushView } from "./dialogStore";
 
 export type ConnectFlow =
@@ -36,8 +38,6 @@ export const SIGN_IN_CHANNEL = "openbots:apps";
 export const RETURN_KEY = "openbots.apps.return";
 /** A sign-in lasts 10 minutes (Executor's own limit on an authorization). */
 const SIGN_IN_MS = 10 * 60_000;
-const POLL_MS = 3_000;
-const POLL_LIVE_MS = 9_000;
 /** How long "Connected as …" stays once seen. */
 const DONE_MS = 8_000;
 const IDLE: ConnectFlow = { status: "idle" };
@@ -234,47 +234,34 @@ export function useConnectFlow(app: CatalogApp | null, requirement: string | nul
     () => IDLE,
   );
 
-  // While the service's page is open: the return page's message, the live feed, a poll; then the time limit.
+  // While the service's page is open: the return page's message, or the connection's state on the
+  // launcher's stream (it re-reads a watched sign-in every 3 s and at once when Executor changes); then the time limit.
   const waiting = flow.status === "waiting" ? flow : null;
+  const connection = useLauncherTopic(connectionTopic, waiting?.connection ?? null);
+  useEffect(() => {
+    if (waiting === null || connection.status !== "ready") return;
+    const current = flows.get(key);
+    if (current?.status !== "waiting" || current.connection !== waiting.connection) return;
+    const { state, account, failure } = connection.value;
+    if (state !== "pending") void connectionSettled();
+    if (state === "completed") {
+      closePopupSoon(key);
+      return setAppFlow(key, { status: "done", account: account ?? null, seen: pageVisible() });
+    }
+    if (state === "expired") return setAppFlow(key, failedWith(key, "timeout"));
+    if (state === "cancelled") return setAppFlow(key, IDLE);
+    if (failure) setAppFlow(key, failedWith(key, failureCode(failure)));
+  }, [key, waiting, connection]);
   useEffect(() => {
     if (waiting === null) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const tick = async () => {
-      if (stopped) return;
+    const timer = setTimeout(() => {
       const current = flows.get(key);
       if (current?.status !== "waiting" || current.connection !== waiting.connection) return;
-      if (Date.now() > waiting.expiresAt) {
-        closePopup(key);
-        void cancelConnect(waiting.connection);
-        return setAppFlow(key, failedWith(key, "timeout"));
-      }
-      const result = await pollConnection(waiting.connection);
-      if (stopped) return;
-      const again = flows.get(key);
-      if (again?.status !== "waiting" || again.connection !== waiting.connection) return;
-      if (result.ok) {
-        const state = result.value.state;
-        if (state === "completed") {
-          closePopupSoon(key);
-          return setAppFlow(key, { status: "done", account: result.value.account ?? null, seen: pageVisible() });
-        }
-        if (state === "expired") return setAppFlow(key, failedWith(key, "timeout"));
-        if (state === "cancelled") return setAppFlow(key, IDLE);
-        if (result.value.failure) return setAppFlow(key, failedWith(key, failureCode(result.value.failure)));
-      }
-      timer = setTimeout(() => void tick(), appsLiveUp() ? POLL_LIVE_MS : POLL_MS);
-    };
-    timer = setTimeout(() => void tick(), 1_500);
-    const off = onAppsChange(() => {
-      if (timer !== null) clearTimeout(timer);
-      timer = setTimeout(() => void tick(), 200);
-    });
-    return () => {
-      stopped = true;
-      off();
-      if (timer !== null) clearTimeout(timer);
-    };
+      closePopup(key);
+      void cancelConnect(waiting.connection);
+      setAppFlow(key, failedWith(key, "timeout"));
+    }, Math.max(0, waiting.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
   }, [key, waiting]);
 
   const start = useCallback(

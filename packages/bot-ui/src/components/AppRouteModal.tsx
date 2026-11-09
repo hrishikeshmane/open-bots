@@ -1,12 +1,15 @@
 // Ported by hand from T3 Code apps/web/src/components/AppRouteModal.tsx @ 29f33af7d7 (adapted, see
 // sync-manifest.json): `onClose` is a prop instead of `useCloseAppModal()`, the phone's full-screen
 // layout uses env() safe areas (we have no `pt-safe` utility) and switches at `md` (our phone layout,
-// < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, and Esc is ignored
-// while another layer (a palette, a dialog) is open above it.
+// < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, Esc is ignored
+// while another layer (a palette, a dialog) is open above it, it mounts closed and opens before
+// paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), and a
+// page may size the popup.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 
+import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { DialogBackdrop } from "./dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
@@ -30,8 +33,24 @@ function layerAbove(popup: HTMLElement | null): HTMLElement | null {
  * `[data-app-modal]`, because these pages own their shortcuts.
  */
 
-export function AppRouteModal({ label, onClose, onBeforeClose, children }: { label: string; onClose: () => void; onBeforeClose?: () => boolean; children: ReactNode }) {
-  const [open, setOpen] = useState(true);
+export function AppRouteModal({
+  label,
+  onClose,
+  onBeforeClose,
+  className,
+  children,
+}: {
+  label: string;
+  onClose: () => void;
+  onBeforeClose?: () => boolean;
+  /** The popup's size and surface from `md` up (Settings is Grok's 820px; the default is T3's 80rem). */
+  className?: string;
+  children: ReactNode;
+}) {
+  // Base UI doesn't animate a dialog that mounts open: mount it closed and open it before paint, so
+  // its starting style runs. theme.css moves it only after a pointer (⌘,, Esc, a page load: at once).
+  const [open, setOpen] = useState(false);
+  useLayoutEffect(() => setOpen(true), []);
   // Text selection that ends on the backdrop is not a dismissal.
   const backdropPressRef = useRef(false);
   // Focus the surface, not its first control: no stray focus ring, no phone keyboard.
@@ -89,7 +108,10 @@ export function AppRouteModal({ label, onClose, onBeforeClose, children }: { lab
             aria-label={label}
             data-slot="dialog-popup"
             data-app-modal=""
-            className="relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] text-foreground outline-none transition-[opacity,scale] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-[0.985] motion-safe:data-starting-style:scale-[0.985] md:max-h-[60rem] md:max-w-[80rem] md:rounded-2xl md:border md:shadow-2xl/40"
+            className={cn(
+              "relative flex size-full min-h-0 min-w-0 flex-col overflow-hidden bg-background max-md:pt-[env(safe-area-inset-top)] max-md:pb-[env(safe-area-inset-bottom)] text-foreground outline-none transition-[opacity,scale,translate] duration-150 ease-out [-webkit-app-region:no-drag] data-ending-style:opacity-0 data-starting-style:opacity-0 motion-safe:data-ending-style:scale-[0.985] motion-safe:data-starting-style:scale-[0.985] max-md:motion-safe:data-ending-style:scale-none max-md:motion-safe:data-starting-style:scale-none max-md:motion-safe:data-ending-style:translate-y-4 max-md:motion-safe:data-starting-style:translate-y-4 md:max-h-[60rem] md:max-w-[80rem] md:rounded-2xl md:border md:shadow-2xl/40",
+              className,
+            )}
           >
             {children}
           </DialogPrimitive.Popup>

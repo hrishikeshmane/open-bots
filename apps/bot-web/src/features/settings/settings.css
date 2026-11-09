@@ -1,0 +1,50 @@
+/*
+ * Settings in Grok's shape (docs/design/grok-visual-gap.md §0, §8), for what the page holds from
+ * other features too (channels, the runtime panels): pill buttons, and switches in system blue
+ * with a white thumb. Only inside the Settings page (`[data-settings-scroll]`, ./SettingsNav.tsx).
+ */
+[data-settings-scroll] [data-slot="button"],
+[data-settings-scroll] [data-slot="button"]::before {
+  border-radius: 9999px;
+}
+
+[data-settings-scroll] [data-slot="switch"][data-checked] {
+  background-color: var(--info);
+}
+[data-settings-scroll] [data-slot="switch"][data-checked] [data-slot="switch-thumb"] {
+  background-color: var(--color-white);
+}
+
+/*
+ * Where a deep link lands (./reveal.ts): a ring that fades in and out twice, on its own layer so
+ * only opacity animates (T3's settings-search-target-pulse animated the box-shadow). Reduced motion:
+ * one slower fade.
+ */
+@keyframes settings-target {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+[data-settings-target] {
+  position: relative;
+}
+[data-settings-target]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 14px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--info) 70%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  animation: settings-target 650ms var(--ease-in-out) 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-target]::after {
+    animation-duration: 1300ms;
+    animation-iteration-count: 1;
+  }
+}

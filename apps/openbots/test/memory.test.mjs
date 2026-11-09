@@ -12,6 +12,7 @@ import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
+import { fdChecksAvailable } from "../src/control/fsguard.mjs";
 import { MAX_MEMORY_BYTES, memorySegments } from "../src/control/memory.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -287,7 +288,8 @@ describe("the memory list's work is bounded across the walk (security review of 
         for (let inner = 0; inner < 50; inner += 1) fs.mkdirSync(path.join(bot, "memory", `o${outer}`, `i${inner}`), { recursive: true });
       }
       const started = Date.now();
-      const listed = listMemory(paths, "scout", { strict: true });
+      // A strict (phone's) list walks folders only where fd paths can be checked (fsguard.mjs); elsewhere the computer's own list walks.
+      const listed = listMemory(paths, "scout", { strict: fdChecksAvailable() });
       assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
       assert.equal(listed.truncated, true, `6000 folders exceed the ${MEMORY_LIST_WORK} budget`);
       assert.deepEqual(listed.files.map((file) => file.path), ["MEMORY.md"]);

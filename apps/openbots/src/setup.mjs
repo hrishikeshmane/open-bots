@@ -10,7 +10,8 @@
 //
 //   1. This computer, the installed copy (install.mjs) and the command, the chat server (the
 //      pinned release archive: downloaded once or --server-archive, runtime.mjs installServerRuntime), the ports
-//   2. Sandbox: the existing bwrap/socat trial; the distro's packages after a yes (sudo)
+//   2. Sandbox: the existing bwrap/socat trial; the distro's packages after a yes (sudo). macOS:
+//      the Seatbelt trial only (nothing to install)
 //   3. Claude for your Bots: Claude Code, the provider variables the service keeps (service.env),
 //      the server started, the Bots' config dir and instance set up, the sign-in
 //  3b. Connected apps: Executor set up and started after a yes (executorCli.mjs `turnOnExecutor`)
@@ -200,11 +201,17 @@ export async function runSetup(ctx) {
 
   // 2. Sandbox.
   out();
-  out("Sandbox: Bots run their commands inside bubblewrap.");
+  out(`Sandbox: Bots run their commands inside ${process.platform === "darwin" ? "macOS's own sandbox (Seatbelt)" : "bubblewrap"}.`);
   const paths = controlPaths(layout);
-  const tooLong = process.platform === "linux" ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true }) : null;
+  const tooLong = botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true });
   if (process.platform === "darwin") {
-    ok("Sandbox", "Claude Code's own sandbox on macOS (OpenBots doesn't check it yet)");
+    // Part of macOS: nothing to install or ask, only the trial (sandbox.mjs seatbeltTrial).
+    const support = botsSandboxSupport(paths);
+    if (support.available) ok("Sandbox", "macOS's sandbox passed the sandbox check");
+    else {
+      warn("Sandbox", `not ready: ${support.missing.join(", ")}`);
+      nexts.push(tooLong !== null ? "the sandbox: set OPEN_BOTS_HOME to a shorter folder, then run `openbots setup` again" : "the sandbox: run OpenBots from a plain Terminal or its service, not from inside another sandbox, then `openbots setup` again");
+    }
   } else if (tooLong !== null) {
     // No tool fixes a path that is too long: say so first, offer nothing.
     warn("Sandbox", `not ready: ${tooLong}`);

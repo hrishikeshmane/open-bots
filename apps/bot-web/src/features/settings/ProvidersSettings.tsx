@@ -1,5 +1,5 @@
 /**
- * Settings › Providers, after T3's Providers settings (settings.providers.tsx, ProviderSettingsPanel):
+ * Settings › Usage & providers, after T3's Providers settings (settings.providers.tsx, ProviderSettingsPanel):
  * one row per provider the Bots run on, T3's list row (bot-ui `ProviderRow`: icon, name, status dot,
  * "Signed in · Amazon Bedrock") with the one action that moves it on, and what it opens to: its
  * readiness checks (they left Advanced › Diagnostics). Each provider has its own usage card: its
@@ -8,7 +8,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { builtinProviderChecks, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { ClaudeAI, OpenAI } from "@open-bots/bot-ui/components/Icons";
 import { ProviderRow } from "@open-bots/bot-ui/components/ProviderRow";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
@@ -21,7 +20,7 @@ import { launcherInfo } from "../connection/launcher";
 import { PHONE_TAP } from "../connection/ui";
 import { ActionButton, CheckRow } from "../onboarding/ReadinessChecklist";
 import { useReadiness } from "../onboarding/useReadiness";
-import { Section, useTargeted } from "./rows";
+import { Fold, Section, useTargeted } from "./rows";
 
 function RowAction(props: { readonly row: ProviderRowModel; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const { row } = props;
@@ -91,9 +90,7 @@ export function ProvidersSettings() {
   const codex = useAtomValue(t3.bots.codexProviderStatusAtom(environmentId));
   const rows = providerRows(report, { claude, codex });
   const info = launcherInfo(probe);
-  const claudeTargeted = useTargeted("claude");
-  const fileTargeted = useTargeted("settings-file");
-  const targeted = { claude: claudeTargeted || fileTargeted, codex: useTargeted("codex"), builtins: useTargeted("builtin-providers") };
+  const targeted = { claude: useTargeted("claude"), codex: useTargeted("codex") };
   const builtins = builtinProviderChecks(report);
   const allOff = builtins.length > 0 && builtins.every((item) => item.status === "off");
   return (
@@ -115,7 +112,7 @@ export function ProvidersSettings() {
         ))}
       </Section>
       {builtins.length > 0 ? (
-        <FoldedSettingsSection id="builtin-providers" summary={allOff ? "Off, so nothing here uses your own Claude or Codex" : null} targeted={targeted.builtins} title="Built-in providers">
+        <Fold id="builtin-providers" summary={allOff ? "Off, so nothing here uses your own Claude or Codex" : null} title="Built-in providers">
           <div className="grid gap-2 px-3 py-3 sm:px-4">
             <p className="text-xs text-muted-foreground">The server's own, which Bots never use: OpenBots keeps them off.</p>
             <ul className="overflow-hidden rounded-xl border border-border-soft bg-surface">
@@ -124,7 +121,7 @@ export function ProvidersSettings() {
               ))}
             </ul>
           </div>
-        </FoldedSettingsSection>
+        </Fold>
       ) : null}
     </>
   );

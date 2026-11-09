@@ -37,14 +37,30 @@
       "types": "./src/chat/*.tsx",
       "default": "./src/chat/*.tsx"
     },
+    "./composer/*": {
+      "types": "./src/composer/*.ts",
+      "default": "./src/composer/*.ts"
+    },
+    "./media/*": {
+      "types": "./src/media/*.tsx",
+      "default": "./src/media/*.tsx"
+    },
     "./styles/*": "./src/styles/*",
     "./avatar/*": {
       "types": "./src/avatar/*.tsx",
       "default": "./src/avatar/*.tsx"
+    },
+    "./voice/*": {
+      "types": "./src/voice/*.ts",
+      "default": "./src/voice/*.ts"
+    },
+    "./voice/VoiceWaveform": {
+      "types": "./src/voice/VoiceWaveform.tsx",
+      "default": "./src/voice/VoiceWaveform.tsx"
     }
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {
@@ -53,11 +69,17 @@
     "@open-bots/t3-adapter": "workspace:*",
     "@pierre/diffs": "catalog:",
     "class-variance-authority": "^0.7.1",
+    "dompurify": "^3.4.16",
     "effect": "catalog:",
     "hast-util-to-html": "^9.0.5",
     "hast-util-to-jsx-runtime": "^2.3.6",
+    "heic-to": "^1.5.2",
+    "katex": "^0.16.47",
+    "lucide": "^0.564.0",
     "lucide-react": "^0.564.0",
+    "pele": "^1.8.0",
     "react-markdown": "^10.1.0",
+    "remark-math": "6.0.0",
     "tailwind-merge": "^3.4.0"
   },
   "peerDependencies": {
@@ -69,6 +91,7 @@
     "@types/node": "catalog:",
     "@types/react": "~19.3.0",
     "@types/react-dom": "~19.2.3",
+    "jsdom": "^30.0.1",
     "react": "19.2.6",
     "react-dom": "19.2.6",
     "unified": "catalog:",

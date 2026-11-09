@@ -87,6 +87,7 @@ describe("the ports an install runs on (fresh-install QA FI-03)", () => {
 
 describe("a port another program holds fails start fast, naming the port (fix/cli-polish)", () => {
   const linux = fs.existsSync("/proc/net/tcp");
+  const mac = process.platform === "darwin";
   const hold = (host) =>
     new Promise((resolve, reject) => {
       const server = net.createServer();
@@ -97,17 +98,20 @@ describe("a port another program holds fails start fast, naming the port (fix/cl
   const resolved = (t3, web, control) => ({ t3: { port: t3 }, web: { port: web }, control: { port: control } });
 
   it("finds a port held on 127.0.0.1 or on every address, and lets a free one go again", async () => {
-    for (const host of ["127.0.0.1", "0.0.0.0"]) {
+    for (const host of ["127.0.0.1", "0.0.0.0", "::"]) {
       const server = await hold(host);
       const { port } = server.address();
-      assert.equal(await portBindError(port), "EADDRINUSE", host);
-      await close(server);
+      try {
+        assert.equal(await portBindError(port), "EADDRINUSE", host);
+      } finally {
+        await close(server);
+      }
       assert.equal(await portBindError(port), null, `${host}, after it closed`);
       assert.equal(await portBindError(port), null, "the probe itself let go");
     }
   });
 
-  it("names who holds it on Linux: this test's own node process", { skip: !linux }, async () => {
+  it("names who holds it (Linux's /proc, macOS's netstat): this test's own node process", { skip: !linux && !mac }, async () => {
     const server = await hold("127.0.0.1");
     const { port } = server.address();
     try {
@@ -138,7 +142,7 @@ describe("a port another program holds fails start fast, naming the port (fix/cl
     for (const code of ["EADDRNOTAVAIL", "EAFNOSUPPORT", null]) assert.deepEqual(await v6(code), [], String(code));
   });
 
-  it("finds a program on [::1] only (where a browser's localhost goes)", { skip: !linux }, async () => {
+  it("finds a program on [::1] only (where a browser's localhost goes)", { skip: !linux && !mac }, async () => {
     let server;
     try {
       server = await hold("::1");

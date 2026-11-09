@@ -3,6 +3,8 @@
  * creates exactly one (`~/connection/client.ts`) so all features share the
  * same subscriptions.
  */
+import { makeAccess } from "./access.ts";
+import { makeAttachments } from "./attachments.ts";
 import { makeBots, type BotsOptions } from "./bots.ts";
 import { makeComputer } from "./computer.ts";
 import { makeFiles } from "./files.ts";
@@ -14,6 +16,7 @@ import { makeShell } from "./shell.ts";
 import { makeThread, type EditCheck } from "./thread.ts";
 import type { CodexApprovalCheck } from "./codexBots.ts";
 import { makeUsage } from "./usage.ts";
+import { makeVoice } from "./voice.ts";
 
 export interface T3ClientOptions {
   readonly bots?: BotsOptions;
@@ -36,11 +39,14 @@ export function makeT3Client(host: T3Host, options: T3ClientOptions = {}) {
       ...(options.editCheck === undefined ? {} : { editCheck: options.editCheck }),
     }),
     files: makeFiles(runtime),
+    attachments: makeAttachments(runtime),
     routines: makeRoutines(runtime),
     search: makeSearch(runtime),
     bots: makeBots(runtime, servers, options.bots),
     usage: makeUsage(runtime),
     computer: makeComputer(runtime),
+    access: makeAccess(runtime),
+    voice: makeVoice(runtime),
   };
 }
 

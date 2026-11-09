@@ -13,7 +13,6 @@
  */
 import type { OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { MessageId, OrchestrationV2ThreadProjection as ThreadProjectionSchema, ScheduledTaskId, ThreadId as ThreadIdBrand } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -24,7 +23,7 @@ import { isoOrNull } from "./time.ts";
 import type { RunUsageView, ThreadUsageView, TurnUsageView } from "./types.ts";
 
 /** Why older history or the full record couldn't be read for usage (the row then says "at least"). */
-export class UsageHistoryError extends Data.TaggedError("UsageHistoryError")<{ readonly message: string }> {}
+export class UsageHistoryError extends Schema.TaggedError<UsageHistoryError>()("UsageHistoryError", { message: Schema.String }) {}
 
 /** User-message intents that start a run (a steer joins the running one). */
 const RUN_STARTS: ReadonlySet<string> = new Set(["turn_start", "queued_turn"]);

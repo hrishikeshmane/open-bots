@@ -316,7 +316,7 @@ describe("files API", () => {
       assert.equal(saved.status, 200, "written through the open folder");
       assert.deepEqual(fs.readdirSync(path.join(bot, "inbox-was")), ["swap.txt"]);
     } else {
-      assert.equal(saved.status, 409);
+      assert.equal(saved.status, 409, JSON.stringify(saved.json ?? saved.body ?? null));
     }
   });
 

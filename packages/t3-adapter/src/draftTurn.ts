@@ -6,6 +6,8 @@
  * go, whatever happened. Never a Bot's own chat. Pure over `DraftTurnOps` (plain promises), so it
  * runs under Node's type stripping and tests with a stand-in; script.ts wires it to the client.
  */
+import * as Schema from "effect/Schema";
+
 import { TERMINAL_RUN_STATUSES, type ThreadView } from "./threadView.ts";
 import type { ApprovalDecision, ModelRef } from "./types.ts";
 
@@ -35,14 +37,13 @@ export interface DraftTurnResult extends DraftTurnIds {
 }
 
 /** A draft turn that didn't give a reply: why (short, plain), and what it ran. */
-export class DraftTurnError extends Error {
-  readonly draft: DraftTurnIds;
-  constructor(message: string, draft: DraftTurnIds, options?: { readonly cause?: unknown }) {
-    super(message, options);
-    this.name = "DraftTurnError";
-    this.draft = draft;
-  }
-}
+export class DraftTurnError extends Schema.TaggedError<DraftTurnError>()("DraftTurnError", {
+  message: Schema.String,
+  draft: Schema.Struct({ projectId: Schema.NullOr(Schema.String), threadId: Schema.NullOr(Schema.String), nativeIds: Schema.Array(Schema.String) }),
+  cause: Schema.optional(Schema.Defect()),
+}) {}
+
+const isDraftTurnError = Schema.is(DraftTurnError);
 
 export interface DraftTurnOps {
   readonly ensureProject: (input: { readonly workspaceRoot: string; readonly title: string }) => Promise<string>;
@@ -82,7 +83,7 @@ export async function runDraftTurn(ops: DraftTurnOps, input: DraftTurnInput): Pr
       ran.projectId = projectId;
       ran.threadId = await ops.launchThread({ projectId, title: input.title, model: input.model, text: input.prompt });
     } catch (error) {
-      throw new DraftTurnError(`the server didn't start the chat (${short(error)})`, ids(), { cause: error });
+      throw new DraftTurnError({ message: `the server didn't start the chat (${short(error)})`, draft: ids(), cause: error });
     }
     const chat = ran.threadId;
     const deadline = now() + input.timeoutMs;
@@ -92,7 +93,7 @@ export async function runDraftTurn(ops: DraftTurnOps, input: DraftTurnInput): Pr
       try {
         view = await ops.thread(chat);
       } catch (error) {
-        throw new DraftTurnError(`the server didn't show the chat (${short(error)})`, ids(), { cause: error });
+        throw new DraftTurnError({ message: `the server didn't show the chat (${short(error)})`, draft: ids(), cause: error });
       }
       // Nothing is allowed: a tool asks and is declined, a question or a secret is turned down.
       for (const request of view.requests) {
@@ -108,13 +109,13 @@ export async function runDraftTurn(ops: DraftTurnOps, input: DraftTurnInput): Pr
       if (view.runStatus !== null && TERMINAL_RUN_STATUSES.has(view.runStatus)) break;
       if (now() >= deadline) {
         await ops.interrupt(chat).catch(() => undefined);
-        throw new DraftTurnError(`it took longer than ${Math.round(input.timeoutMs / 1000)} s`, ids());
+        throw new DraftTurnError({ message: `it took longer than ${Math.round(input.timeoutMs / 1000)} s`, draft: ids() });
       }
       await sleep(pollMs);
     }
-    if (view.runStatus !== "completed") throw new DraftTurnError(`the turn ${view.runStatus}`, ids());
+    if (view.runStatus !== "completed") throw new DraftTurnError({ message: `the turn ${view.runStatus}`, draft: ids() });
     const reply = lastReply(view);
-    if (reply === null) throw new DraftTurnError("the reply was empty", ids());
+    if (reply === null) throw new DraftTurnError({ message: "the reply was empty", draft: ids() });
     return reply;
   };
   let outcome: { readonly reply: string } | { readonly error: unknown };
@@ -133,8 +134,8 @@ export async function runDraftTurn(ops: DraftTurnOps, input: DraftTurnInput): Pr
   if (projectId !== null) await ops.deleteProject(projectId).catch(() => undefined);
   if ("error" in outcome) {
     const error = outcome.error;
-    throw error instanceof DraftTurnError ? new DraftTurnError(error.message, ids(), { cause: error.cause }) : new DraftTurnError(short(error), ids(), { cause: error });
+    throw isDraftTurnError(error) ? new DraftTurnError({ message: error.message, draft: ids(), cause: error.cause }) : new DraftTurnError({ message: short(error), draft: ids(), cause: error });
   }
-  if (threadId === null) throw new DraftTurnError("the server didn't start the chat", ids());
+  if (threadId === null) throw new DraftTurnError({ message: "the server didn't start the chat", draft: ids() });
   return { reply: outcome.reply, projectId, threadId, nativeIds: ran.nativeIds };
 }

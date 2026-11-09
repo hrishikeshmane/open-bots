@@ -131,6 +131,9 @@ export function botsTextGenerationModel(models) {
   return ranked[0] ?? BOTS_TEXT_GENERATION.model;
 }
 
+/** claude-bots' idle compaction (T3 instance `idleCompaction`; the adapter's botsInstance.ts writes the same on Set up). */
+export const BOTS_IDLE_COMPACTION = "beforeCacheExpires";
+
 /** The fake agent's instance and model: the dev server's default for new threads. */
 export const FAKE_MODEL_SELECTION = Object.freeze({ instanceId: "fake", model: "default" });
 
@@ -182,6 +185,13 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   if (Array.isArray(botsEnvironment) && isRecord(instances["claude-bots"])) {
     instances["claude-bots"] = { ...instances["claude-bots"], environment: withManagedEnvironment(instances["claude-bots"].environment, botsEnvironment, MANAGED_BOTS_ENVIRONMENT, env) };
   }
+  // Long home chats compact themselves while idle, just before Claude's prompt cache expires (T3's
+  // IdleCompactionService, over 200,000 tokens), so the owner's next message doesn't pay a full
+  // uncached read. Only while the instance says "default" or nothing: a mode set in its settings stays.
+  const bots = instances["claude-bots"];
+  if (isRecord(bots) && (!isRecord(bots.config) || bots.config.idleCompaction === undefined || bots.config.idleCompaction === "default")) {
+    instances["claude-bots"] = { ...bots, config: { ...(isRecord(bots.config) ? bots.config : {}), idleCompaction: BOTS_IDLE_COMPACTION } };
+  }
   // codex-bots the same (codexBotsConfig.mjs codexProviderEnvironment: its PATH, the home pointers
   // and the host's extra environment).
   if (Array.isArray(codexEnvironment) && isRecord(instances["codex-bots"])) {
@@ -203,6 +213,10 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
     next.defaultModelSelection = { ...FAKE_MODEL_SELECTION };
   }
   next.providerInstances = instances;
+  // A run stopped by the plan's usage limit continues by itself once the limit resets (T3's
+  // UsageLimitRecoveryWorker: "Continue where you left off."), so a routine or a handoff doesn't
+  // just stop. On unless the settings file says otherwise.
+  if (typeof next.autoResumeLimitedThreads !== "boolean") next.autoResumeLimitedThreads = true;
   const projectOverrides = builtInsOffInProjects(next.projectSettingsOverrides);
   if (projectOverrides !== next.projectSettingsOverrides) next.projectSettingsOverrides = projectOverrides;
   // A dev launcher without `--with-claude` keeps real Claude off, but T3 runs a requested title on

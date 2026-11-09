@@ -26,7 +26,7 @@
 //            bar, Pair this phone, the push opt-in; same-origin reads with the device token; the phone
 //            chats with the Bot and answers its card (no gate or router 404 for any phone flow); it
 //            can't make a Bot (Change this on your computer);
-//   computer Settings › Devices lists the phone; Add a phone shows a QR code and the code;
+//   computer Settings › Computer › Manage devices lists the phone; Add a phone shows a QR code and the code;
 //   revoke   from the computer: the phone's launcher calls are 401, its server session is gone;
 //   drift    the user's own server mapped on another port keeps remote on; Funnel switched on → a
 //            check turns remote off and the router stops answering; `url off` removes its own mapping;
@@ -377,10 +377,10 @@ try {
   check("Settings on the phone: This phone, no Bots runtime", !((await phone.evaluate(`!!document.querySelector("[data-testid=settings-bots-runtime]")`)) as boolean));
   await shoot(phone, "phone-settings-devices", { widths: [390], scrollTo: "[data-testid=settings-devices]" });
 
-  // ---- the computer's Settings › Devices --------------------------------------------------------
+  // ---- the computer's Settings › Computer › Manage devices --------------------------------------------------------
   await desk.goto(`${web}/settings#devices`);
-  await desk.waitFor("[data-testid=phone-row]", { timeout: 20_000 });
-  check("Settings › Devices on the computer lists the phone, remote access on at the one URL", (await desk.evaluate(`document.querySelector("[data-testid=remote-address]")?.textContent ?? ""`)) === REMOTE);
+  await desk.waitFor("[data-testid=device-row]:not([data-current])", { timeout: 20_000 });
+  check("Settings › Computer › Manage devices on the computer lists the phone, remote access on at the one URL", (await desk.evaluate(`document.querySelector("[data-testid=remote-address]")?.textContent ?? ""`)) === REMOTE);
   await shoot(desk, "devices", { scrollTo: "[data-testid=settings-devices]" });
   await desk.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await desk.click("[data-testid=add-phone]");

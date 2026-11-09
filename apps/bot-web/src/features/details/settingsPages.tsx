@@ -99,7 +99,7 @@ export function BotComputerPage(props: DetailsSectionProps) {
 
 function ComputerSettings(props: { readonly bot: DetailsBot }) {
   const { bot } = props;
-  const computer = useLauncherComputer(bot.slug, { fast: false });
+  const computer = useLauncherComputer(bot.slug);
   const chat = useAtomValue(t3.thread.chatOutlineAtom(bot.environmentId, bot.homeThread?.id ?? null));
   const nowMs = useMinuteNow();
   const phone = useIsPhoneCredential();

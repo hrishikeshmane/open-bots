@@ -40,7 +40,7 @@ describe("turnOnStarter", () => {
 
   it("keeps a template's own zone and a fresh-chat routine fresh", async () => {
     await turnOnStarter({ slug: "chief", target, offer: { ...offer, zone: "Asia/Tokyo" }, task: { ...task, threadId: null }, zone: "Europe/Berlin" });
-    expect(saveRoutine.mock.calls[0]![0]).toMatchObject({ zone: "Asia/Tokyo", draft: { freshChat: true } });
+    expect(saveRoutine.mock.calls[0]![0]).toMatchObject({ zone: "Asia/Tokyo", draft: { runsIn: "fresh-chat" } });
   });
 
   it("refuses what the form would (an empty prompt) and marks nothing when the save fails", async () => {

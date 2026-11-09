@@ -56,6 +56,34 @@ describe("openbots tools record (no-root sandbox tools, fresh-install QA FI-07)"
   });
 });
 
+/** The bwrap trial compares namespaces in /proc/<pid>/ns: Linux only. */
+const PROC_NS = fs.existsSync("/proc/self/ns") ? false : "Linux only: the bwrap trial reads /proc/<pid>/ns";
+
+describe("openbots tools on macOS: nothing to install, the Seatbelt trial says how it stands", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-mac-"));
+  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
+  after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const command = (sub, macTrial) => {
+    const lines = [];
+    const before = process.exitCode;
+    process.exitCode = undefined;
+    toolsCommand(sub, {}, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message), platform: "darwin", macTrial });
+    const code = process.exitCode;
+    process.exitCode = before;
+    return { text: lines.join("\n"), code };
+  };
+
+  it("says no tools are needed when Seatbelt passes, and why not with exit 1 when it fails, for every subcommand", () => {
+    for (const sub of ["status", "install", "record"]) {
+      assert.deepEqual(command(sub, () => null), { text: "macOS's own sandbox (Seatbelt) passed its trial: Bots need no other sandbox tools on a Mac", code: undefined });
+      const failed = command(sub, () => "sandbox_apply: Operation not permitted");
+      assert.equal(failed.code, 1);
+      assert.match(failed.text, /^macOS's own sandbox fails its trial: sandbox-exec \(fails the sandbox trial: sandbox_apply: Operation not permitted\)/);
+      assert.doesNotMatch(failed.text, /bubblewrap|apt|Linux/);
+    }
+  });
+});
+
 describe("openbots tools status and record run the trials (a bwrap that sandboxes, a socat that relays)", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-trial-"));
   const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") } });
@@ -69,13 +97,13 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     const lines = [];
     const before = process.exitCode;
     process.exitCode = undefined;
-    toolsCommand(sub, values, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message) });
+    toolsCommand(sub, values, layout, { say: (line) => lines.push(line), die: (message) => assert.fail(message), platform: "linux" });
     const code = process.exitCode;
     process.exitCode = before;
     return { text: lines.join("\n"), code };
   };
 
-  it("refuses /bin/true recorded as bwrap and as socat, saying why, and exits 1", () => {
+  it("refuses /bin/true recorded as bwrap and as socat, saying why, and exits 1", { skip: PROC_NS }, () => {
     const { text, code } = command("record", { bwrap: "/bin/true", socat: "/bin/true" });
     assert.equal(code, 1);
     assert.match(text, new RegExp(`sandbox trial with ${bin}/bwrap: FAILS: ${bin}/bwrap exited 0 but nothing ran inside it \\(the trial command printed nothing\\): not a working bubblewrap`));
@@ -84,7 +112,7 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
     assert.doesNotMatch(text, /PATH gets this dir first/);
   });
 
-  it("refuses a bwrap that only prints the right answers (the host sees it in the launcher's namespaces)", () => {
+  it("refuses a bwrap that only prints the right answers (the host sees it in the launcher's namespaces)", { skip: PROC_NS }, () => {
     const bwrap = writeExecutable(path.join(root, "stand-ins", "printing-bwrap"), BWRAP_PRINTING_STAND_IN);
     const socat = writeExecutable(path.join(root, "stand-ins", "socat"), SOCAT_STAND_IN);
     const { text, code } = command("record", { bwrap, socat });
@@ -106,6 +134,8 @@ describe("openbots tools status and record run the trials (a bwrap that sandboxe
   });
 
   it("never tries a recorded binary whose sha256 changed", () => {
+    // Its own recorded pair, not an earlier test's (those are Linux only).
+    recordTools(path.join(root, "state", "tools"), { bwrap: writeExecutable(path.join(root, "stand-ins", "own-bwrap"), BWRAP_PRINTING_STAND_IN), socat: writeExecutable(path.join(root, "stand-ins", "own-socat"), SOCAT_STAND_IN) });
     fs.chmodSync(bin, 0o755);
     fs.chmodSync(path.join(bin, "bwrap"), 0o755);
     fs.writeFileSync(path.join(bin, "bwrap"), `${BWRAP_PRINTING_STAND_IN}# swapped\n`);

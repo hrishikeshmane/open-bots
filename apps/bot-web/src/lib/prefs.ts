@@ -1,7 +1,7 @@
 /**
  * bot-web's local preferences (@open-bots/bot-kit/prefs over localStorage,
- * key `openbots.prefs.v1`): default model for new Bots, notification
- * choices, first-run state. One store per app; other tabs' writes arrive
+ * key `openbots.prefs.v1`): default model for new Bots, the accent, spelling,
+ * first-run state. One store per app; other tabs' writes arrive
  * through the `storage` event.
  *
  *   const prefs = usePrefs();                        // re-renders on change
@@ -20,6 +20,12 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === null || event.key === PREFS_KEY) store.refresh();
   });
+  // Settings › Appearance › Check spelling, on <html>: every text field without its own setting follows it.
+  const applySpellcheck = () => {
+    document.documentElement.spellcheck = store.get().spellcheck;
+  };
+  applySpellcheck();
+  store.subscribe(applySpellcheck);
 }
 
 export function readPrefs(): Prefs {

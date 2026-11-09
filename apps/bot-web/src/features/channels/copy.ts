@@ -1,5 +1,5 @@
 /**
- * The words of Settings › Channels and the continue page (docs/hld/channels.md §5;
+ * The words of Settings › Notifications › Channels and the continue page (docs/hld/channels.md §5;
  * docs/guide/channels-slack-locked-down.md is the owner-facing source: match it). Slack's and
  * Telegram's. Pure, tested.
  */
@@ -147,7 +147,7 @@ export function stoodDownTitle(view: Pick<ChannelView, "surface" | "gateway">): 
   return view.surface === "telegram" && view.gateway.other !== "same-root" ? "Another program (or another OpenBots) is using this bot's token" : "Another OpenBots is connected";
 }
 
-/** A surface row's one line in Settings › Channels (the Bot that answers now: the one switched to, else the bound one). */
+/** A surface row's one line in Settings › Notifications › Channels (the Bot that answers now: the one switched to, else the bound one). */
 function statusLine(view: ChannelView | null, paired: (principal: NonNullable<ChannelView["principal"]>) => string): string {
   if (view === null || !view.connected) return "Not connected";
   if (view.gateway.state === "stood-down") return stoodDownTitle(view);
@@ -162,7 +162,7 @@ function statusLine(view: ChannelView | null, paired: (principal: NonNullable<Ch
   return `On · ${bot} · ${paired(view.principal)}`;
 }
 
-/** The Slack row's one line in Settings › Channels. */
+/** The Slack row's one line in Settings › Notifications › Channels. */
 export function slackStatusLine(view: SlackView | null): string {
   return statusLine(view, (principal) => `paired with you${principal.teamName ? ` in ${principal.teamName}` : ""}`);
 }
@@ -283,8 +283,8 @@ export const continueTitle = (surface: ChannelSurface) => `Continue in ${SURFACE
 export const continueLine = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_LINE : `Your Bot stopped acting on your ${SURFACE_NAMES[surface]} messages for a while. Continue, and it answers what you send there again.`);
 export const continueBadLink = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_BAD_LINK : `This link has expired or was used. Send your Bot a new message in ${SURFACE_NAMES[surface]} to get a fresh one.`);
 export const CONTINUE_NOT_PAIRED = "Open this link on a phone or computer that's already paired with OpenBots.";
-/** Under CONTINUE_NOT_PAIRED: how this device gets paired (Settings › Phone on the computer). */
-export const CONTINUE_HOW_TO_PAIR = "To pair this phone: on your computer, open Settings › Phone › Add a phone, then enter its code in Pair this phone. Then tap the link in Slack again.";
+/** Under CONTINUE_NOT_PAIRED: how this device gets paired (Settings › Computer on the computer). */
+export const CONTINUE_HOW_TO_PAIR = "To pair this phone: on your computer, open Settings › Computer › Add a phone, then enter its code in Pair this phone. Then tap the link in Slack again.";
 export const continueHowToPair = (surface: ChannelSurface) => (surface === "slack" ? CONTINUE_HOW_TO_PAIR : CONTINUE_HOW_TO_PAIR.replace("in Slack", `in ${SURFACE_NAMES[surface]}`));
 
 /**
@@ -346,7 +346,7 @@ export function heldTime(iso: string, nowMs: number = Date.now()): string | null
 
 /** What Continue did, in a line (Settings' note and the continue page). `remaining`: held since the list was read, not touched. */
 export function continuedText(result: { readonly released: number; readonly discarded: number; readonly remaining?: number }, surface: ChannelSurface = "slack"): string {
-  const more = (result.remaining ?? 0) > 0 ? ` ${plural(result.remaining ?? 0, "more message")} came in since; ${result.remaining === 1 ? "it waits" : "they wait"} in Settings › Channels.` : "";
+  const more = (result.remaining ?? 0) > 0 ? ` ${plural(result.remaining ?? 0, "more message")} came in since; ${result.remaining === 1 ? "it waits" : "they wait"} in Settings › Notifications › Channels.` : "";
   if (result.released > 0) return `You're set. ${plural(result.released, "waiting message")} ${result.released === 1 ? "is" : "are"} going through.${more}`;
   if (result.discarded > 0) return `You're set. ${plural(result.discarded, "waiting message")} ${result.discarded === 1 ? "was" : "were"} discarded.${more}`;
   return `You're set. Your Bot answers what you send in ${SURFACE_NAMES[surface]} again.${more}`;

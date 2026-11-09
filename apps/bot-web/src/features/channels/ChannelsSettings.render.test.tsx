@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings › Channels with Telegram (Channels M2): the real Telegram row (its status line, Connect),
+ * Settings › Notifications › Channels with Telegram (Channels M2): the real Telegram row (its status line, Connect),
  * the connect sheet's BotFather step and its pairing step ("Open in Telegram", the /start
  * fallback, the confirm card), and the detail's router list and files switch writing `reachable`
  * and `files`.
@@ -42,6 +42,9 @@ const world = {
 const list = (): ChannelsList => ({ surfaces: world.slackOnly ? [normalizeSlackView({ surface: "slack" })] : [normalizeSlackView({ surface: "slack" }), world.telegram], whatsapp: { available: false, reason: "WhatsApp doesn't allow personal AI assistants." } });
 
 const client = {
+  // The launcher stream's topic `/v1/channels`, read with plain GETs (this launcher has no stream).
+  read: async () => ({ ok: true, value: list() }),
+  stream: async () => ({ ok: false, status: 404, error: "not found" }),
   channels: {
     list: async () => ({ ok: true, value: list() }),
     update: async (surface: string, patch: unknown) => {
@@ -59,8 +62,10 @@ const client = {
   },
 };
 
+const CONTROL = { environmentId: "env", url: "http://127.0.0.1:4779", token: "tok" };
 vi.mock("../../connection/control", () => ({
-  useLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4779", token: "tok" }),
+  useLauncherControl: () => CONTROL,
+  readLauncherControl: () => CONTROL,
   launcherControlClient: () => client,
   useIsPhoneCredential: () => false,
 }));
@@ -82,7 +87,7 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
     ...actual,
     Link: (props: { readonly children?: unknown; readonly "data-testid"?: string }) => createElement("a", { "data-testid": props["data-testid"] }, props.children as never),
     useNavigate: () => async () => undefined,
-    useLocation: (options: { readonly select: (location: { readonly hash: string }) => unknown }) => options.select({ hash: world.hash }),
+    useLocation: (options: { readonly select: (location: { readonly hash: string; readonly search: Record<string, unknown> }) => unknown }) => options.select({ hash: world.hash, search: {} }),
   };
 });
 
@@ -124,7 +129,7 @@ const click = async (element: HTMLElement | null) => {
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 };
 
-describe("Settings › Channels: Telegram", () => {
+describe("Settings › Notifications › Channels: Telegram", () => {
   it("is a real row: its line, then its switch once paired", async () => {
     await render();
     expect($("channels-telegram-status")?.textContent).toBe("On · Ana · paired with @the_owner");

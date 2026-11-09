@@ -15,7 +15,7 @@ import { recheckCodexBots, setUpCodexBots } from "../../lib/codexBots";
 import { useReadiness } from "./useReadiness";
 
 
-// The providers' checks (the Bots' Claude and Codex, the server's own) are Settings › Providers'.
+// The providers' checks (the Bots' Claude and Codex, the server's own) are Settings › Usage & providers'.
 const GROUPS: ReadonlyArray<{ readonly id: ReadinessCheck["group"]; readonly title: string; readonly note?: string }> = [
   { id: "server", title: "Server" },
   { id: "bots", title: "Bots runtime" },
@@ -58,7 +58,7 @@ export function ActionButton(props: { readonly item: ReadinessCheck; readonly en
     setError(null);
     const result = await setUpCodexBots(environmentId);
     // As after the Claude Set up: the launcher's report (text generation, Bot folders) from now.
-    if (result.ok) await refreshLauncher({ fresh: true });
+    if (result.ok) await refreshLauncher();
     setBusy(false);
     if (!result.ok) setError(result.error);
   };
@@ -215,7 +215,7 @@ export function CheckRow(props: {
   );
 }
 
-/** The grouped checklist: every check but the providers' (Settings › Providers). Settings › Advanced › Diagnostics. */
+/** The grouped checklist: every check but the providers' (Settings › Usage & providers). Settings › Advanced › Diagnostics. */
 export function ReadinessChecklist(props: { readonly report: ReadinessReport; readonly info: ReturnType<typeof launcherInfo>; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
   const codexWarnings = codexWarningsOf(props.report.warnings);
   return (
@@ -242,7 +242,7 @@ export function ReadinessChecklist(props: { readonly report: ReadinessReport; re
 }
 
 /**
- * Settings › Advanced › Diagnostics: the checklist (the providers' checks are Settings › Providers),
+ * Settings › Advanced › Diagnostics: the checklist (the providers' checks are Settings › Usage & providers),
  * with its Re-check (the setup wizard polls instead).
  */
 export function Diagnostics() {

@@ -1,0 +1,38 @@
+/**
+ * The menu bar item: each Bot with its state, then Open, Quick ask and Quit. The Bots come from
+ * the web app (`report.bots`, the roster's rows), so the menu says what the sidebar says.
+ */
+const STATE_WORDS = {
+  "needs-you": "Needs you",
+  error: "Failed",
+  working: "Working",
+  unread: "Unread",
+  idle: null,
+};
+
+const MAX_BOTS = 12;
+
+/** "Ana · Needs you", "● Ben" (unread), "Cleo". */
+export function botLabel(bot) {
+  const word = STATE_WORDS[bot.status] ?? null;
+  const shown = bot.status === "unread" ? null : word;
+  return `${bot.unread ? "● " : ""}${bot.name}${shown ? ` · ${shown}` : ""}`;
+}
+
+/** How many Bots need you: the menu bar's count and the Dock's badge. */
+export const needsYouCount = (bots) => bots.filter((bot) => bot.status === "needs-you").length;
+
+/**
+ * The tray menu as Electron menu items. `actions` opens a path, opens the quick-ask window and quits.
+ * Before the web app reports (still signing in), the menu has no Bots, only the app's own items.
+ */
+export function trayTemplate(bots, actions, { quickAskAccelerator = null } = {}) {
+  const rows = bots.slice(0, MAX_BOTS).map((bot) => ({ label: botLabel(bot), click: () => actions.open(`/bots/${encodeURIComponent(bot.slug)}`) }));
+  return [
+    ...(rows.length > 0 ? [{ label: "Bots", enabled: false }, ...rows, ...(bots.length > MAX_BOTS ? [{ label: `${bots.length - MAX_BOTS} more…`, click: () => actions.open("/") }] : []), { type: "separator" }] : []),
+    { label: "Open OpenBots", click: () => actions.open(null) },
+    { label: "Quick Ask…", accelerator: quickAskAccelerator ?? undefined, registerAccelerator: false, click: () => actions.quickAsk() },
+    { type: "separator" },
+    { label: "Quit OpenBots", click: () => actions.quit() },
+  ];
+}

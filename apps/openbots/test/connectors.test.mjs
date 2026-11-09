@@ -98,7 +98,8 @@ const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
  * sha256 manifest) make it "available" for a test, `off()` takes them away again. The trials,
  * which these stand-ins would fail (they sandbox nothing; sandbox.test.mjs tries the trials for
  * real), answer "works" through `paths.sandboxTrials`, for this process only: these tests are about
- * connectors, and must pass on hosts without unprivileged user namespaces too.
+ * connectors, and must pass on hosts without unprivileged user namespaces too. On macOS, where
+ * there are no tools, the Seatbelt trial (`macTrial`) says on or off.
  */
 function fakeSandbox(paths) {
   const bin = path.join(paths.toolsDir, "bin");
@@ -109,13 +110,15 @@ function fakeSandbox(paths) {
     fs.mkdirSync(bin, { recursive: true, mode: 0o755 });
     for (const [name, script] of Object.entries(scripts)) writeExecutable(path.join(bin, name), script);
     fs.writeFileSync(manifest, JSON.stringify({ bin: { bwrap: { sha256: sha256(scripts.bwrap) }, socat: { sha256: sha256(scripts.socat) } } }));
-    paths.sandboxTrials = { trial: () => null, relayTrial: () => null };
+    paths.sandboxTrials = { trial: () => null, relayTrial: () => null, macTrial: () => null };
   };
+  // macOS has no tools to take away: its Seatbelt trial fails instead.
   const off = () => {
     fs.rmSync(bin, { recursive: true, force: true });
     fs.rmSync(manifest, { force: true });
-    delete paths.sandboxTrials;
+    paths.sandboxTrials = { macTrial: () => "turned off by this test" };
   };
+  paths.sandboxTrials = { macTrial: () => "turned off by this test" };
   return { on, off };
 }
 

@@ -6,7 +6,7 @@ import { useShell } from "../../app/shell/ShellContext";
 import { useActiveEnvironment, useShellState } from "../../connection/hooks";
 import { usePrefs } from "../../lib/prefs";
 import { groupThreadsByProject } from "./model";
-import { useSidebarQuery } from "../search/sidebarSearch";
+import { useSidebarQuery } from "../search/sidebarSearchState";
 
 /**
  * Raw T3 projects and threads from the live shell stream, under the Bots: a power-user view,

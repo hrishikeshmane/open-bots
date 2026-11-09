@@ -297,12 +297,25 @@ export const Audience = Schema.Literals(["private", "owner-shared", "room", "pub
 export type Audience = typeof Audience.Type;
 
 /**
- * The mockup's character set (docs/hld/mockup.html `av-*` symbols). circle, squircle, hexagon
- * ("hex") and blob ("cloud") were v1's first four; arch, pill, flower, drop and triangle ("tri")
- * complete the set (amended in place: nothing has shipped).
+ * OpenBots' own character set (packages/bot-ui/src/avatar/shapes.ts draws them). It replaced the
+ * mockup's nine shapes, which came from Grok Bot's set; those names stay valid in stored specs and
+ * each draws as its successor (`LEGACY_AVATAR_SHAPES`), so no spec on disk needs rewriting.
  */
-export const AVATAR_SHAPES = ["squircle", "circle", "arch", "pill", "flower", "drop", "hexagon", "triangle", "blob"] as const;
-export const AvatarShape = Schema.Literals(AVATAR_SHAPES);
+export const AVATAR_SHAPES = ["bubble", "antenna", "kit", "cub", "sprout", "onigiri", "wisp", "saucer", "acorn", "mushroom", "tofu", "bunny"] as const;
+export type AvatarShapeId = (typeof AVATAR_SHAPES)[number];
+export const LEGACY_AVATAR_SHAPES = {
+  squircle: "bubble",
+  circle: "cub",
+  arch: "wisp",
+  pill: "antenna",
+  flower: "sprout",
+  drop: "acorn",
+  hexagon: "tofu",
+  triangle: "onigiri",
+  blob: "mushroom",
+} as const satisfies Readonly<Record<string, AvatarShapeId>>;
+const LEGACY_NAMES = ["squircle", "circle", "arch", "pill", "flower", "drop", "hexagon", "triangle", "blob"] as const satisfies ReadonlyArray<keyof typeof LEGACY_AVATAR_SHAPES>;
+export const AvatarShape = Schema.Literals([...AVATAR_SHAPES, ...LEGACY_NAMES]);
 export type AvatarShape = typeof AvatarShape.Type;
 export const BotAvatar = Schema.Struct({
   shape: AvatarShape,

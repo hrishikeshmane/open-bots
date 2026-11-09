@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * The panel's Screen (shell design §5): a frame counter (`data-frames`) proves frames are painted
- * only while the frame is in view and the tab is visible; out of view or a hidden tab, the shared
- * stream is let go (it stops with its last subscriber) and the counter stands still. Off reads
- * "Computer is off"; a card waiting shows "Needs you"; no launcher computer, no section.
+ * The panel's Computer row (shell design §5): a frame counter (`data-frames`) proves frames are
+ * painted only while the thumbnail is in view and the tab is visible; out of view or a hidden tab,
+ * the shared stream is let go (it stops with its last subscriber) and the counter stands still. Off
+ * reads "Off"; a card waiting says it needs you; no launcher computer, no row.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -118,21 +118,23 @@ describe("the panel's Screen", () => {
     setTabHidden(false);
     act(() => push());
     expect(frames()).toBe(5);
-    expect(host.querySelector("[data-testid=screen-caption]")?.textContent).toBe("Scout's screen · Open · news.test");
-    act(() => frame()!.click());
+    expect(host.querySelector("[data-testid=details-screen]")?.textContent).toContain("Scout's computer");
+    expect(host.querySelector("[data-testid=screen-caption]")?.textContent).toBe("Open · news.test");
+    act(() => host.querySelector<HTMLElement>("[data-testid=details-screen]")!.click());
     expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/computer", params: { slug: "scout" } });
   });
 
-  it("says Computer is off when off, and shows the last frame with Needs you when a card waits (no stream)", () => {
+  it("says Off when off, and shows the last frame and that it needs you when a card waits (no stream)", () => {
     computer = { status: "ready", info: info({ enabled: false, running: false }) };
     render();
     expect(frame()?.getAttribute("data-state")).toBe("off");
-    expect(frame()?.textContent).toContain("Computer is off");
+    expect(host.querySelector("[data-testid=screen-caption]")?.textContent).toBe("Off");
     computer = { status: "ready", info: info({ pending: [{ summary: "Open shop.test?" }] }) };
     render();
     setInView(true);
     expect(frame()?.getAttribute("data-state")).toBe("paused");
-    expect(host.querySelector("[data-testid=screen-needs-you]")?.textContent).toBe("Needs you");
+    expect(host.querySelector("[data-testid=screen-needs-you]")).not.toBeNull();
+    expect(host.querySelector("[data-testid=screen-caption]")?.textContent).toBe("Paused on news.test · needs you");
     expect(fake.state.opened).toBe(0);
   });
 

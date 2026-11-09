@@ -46,9 +46,11 @@ export function FindBar(props: { readonly find: ChatFind; readonly phone: boolea
   return (
     <div
       className={cn(
-        "absolute z-20 flex items-center gap-1 rounded-xl bg-surface shadow-float enter-rise",
+        "absolute z-20 flex items-center gap-1 rounded-xl bg-surface shadow-float enter-drop",
         phone ? "inset-x-3 top-[calc(env(safe-area-inset-top)+96px)] h-13 ps-3 pe-1" : "end-5 top-[60px] h-10 w-[min(26rem,calc(100%-2.5rem))] ps-2.5 pe-1",
       )}
+      // Drops in from a search result you clicked; from ⌘F it is there at once (theme.css).
+      data-pointer-motion=""
       data-testid="chat-find"
       role="search"
     >

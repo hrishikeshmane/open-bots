@@ -13,7 +13,8 @@ import { CHAT_HOSTS, loadBotChatPage, loadRoomChatPage } from "./hosts";
  * the chat's find bar while a chat is on screen (else the browser's own find runs).
  * The chat (markdown pipeline, highlighter) loads as its own chunk; the shell renders the pages
  * (`mainHosts`, ./hosts.tsx), so a chat stays mounted under the Settings modal. Dev builds also get
- * `/dev/chat-cases`: real-provider-only shapes rendered through the real feed, for QA.
+ * `/dev/chat-cases`: real-provider-only shapes rendered through the real feed, for QA; `/dev/chat-look`:
+ * two Bots' 1:1 chats in their colours, for comparing the chat's look.
  */
 export default defineFeature({
   id: "chat",
@@ -33,7 +34,10 @@ export default defineFeature({
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/chats/$threadId", component: hostedPage(loadBotChatPage) }),
     createRoute({ getParentRoute: () => shell, path: "/rooms/$slug", component: hostedPage(loadRoomChatPage) }),
     ...(import.meta.env.DEV
-      ? [createRoute({ getParentRoute: () => shell, path: "/dev/chat-cases", component: lazyRouteComponent(() => import("./dev/ChatCasesPage"), "ChatCasesPage") })]
+      ? [
+          createRoute({ getParentRoute: () => shell, path: "/dev/chat-cases", component: lazyRouteComponent(() => import("./dev/ChatCasesPage"), "ChatCasesPage") }),
+          createRoute({ getParentRoute: () => shell, path: "/dev/chat-look", component: lazyRouteComponent(() => import("./dev/ChatLookPage"), "ChatLookPage") }),
+        ]
       : []),
   ],
   mainHosts: CHAT_HOSTS,

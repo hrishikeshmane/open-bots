@@ -6,7 +6,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { checkListener, loopbackListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
+import { checkListener, loopbackListeners, netstatListeners, processesHolding, processGroup, processInfo, socketHolders } from "../src/listener.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /** An address as /proc/net/tcp{,6} prints it: 32-bit words in host byte order. */
@@ -71,37 +71,67 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
       tcp: [row(v4("127.0.0.1"), 4861, "0A", me, 111), row(v4("127.0.0.1"), 4862, "0A", me, 222), row(v4("0.0.0.0"), 4863, "0A", 4242, 333), row(v4("127.0.0.1"), 4863, "0A", me, 334)],
       pids: { 700: { sockets: [111, 334], pgrp: 700 }, 701: { sockets: [], pgrp: 700 }, 900: { sockets: [222], pgrp: 900, cwd: "/repo/vendor/t3code/apps/bot-web", argv: ["node", "/repo/vite/cli.js", "dev"] } },
     });
-    assert.deepEqual(checkListener(4861, { pids: [700], uid: me, procRoot }), { supported: true, listening: true, ok: true, reason: null, holders: [] });
-    const other = checkListener(4862, { pids: [700, 701], uid: me, procRoot });
+    assert.deepEqual(checkListener(4861, { pids: [700], uid: me, procRoot, platform: "linux" }), { supported: true, listening: true, ok: true, reason: null, holders: [] });
+    const other = checkListener(4862, { pids: [700, 701], uid: me, procRoot, platform: "linux" });
     assert.equal(other.ok, false);
     // It names the process that holds the port (900), then this install's.
     assert.match(other.reason, /another process of yours \(pid 900\) listens on 127\.0\.0\.1:4862, not this install's \(pid 700, 701\)/);
     assert.deepEqual(other.holders, [900]);
     assert.deepEqual(processesHolding([222, 111], { procRoot }), [700, 900]);
-    assert.deepEqual(processInfo(900, { procRoot }), { cwd: "/repo/vendor/t3code/apps/bot-web", argv: ["node", "/repo/vite/cli.js", "dev"] });
-    assert.equal(processInfo(12345, { procRoot }), null);
-    assert.equal(checkListener(4862, { pids: null, uid: me, procRoot }).ok, true, "any process of this user (a dev sidecar)");
-    const foreign = checkListener(4863, { pids: [700], uid: me, procRoot });
+    assert.deepEqual(processInfo(900, { procRoot, platform: "linux" }), { cwd: "/repo/vendor/t3code/apps/bot-web", argv: ["node", "/repo/vite/cli.js", "dev"] });
+    assert.equal(processInfo(12345, { procRoot, platform: "linux" }), null);
+    assert.equal(checkListener(4862, { pids: null, uid: me, procRoot, platform: "linux" }).ok, true, "any process of this user (a dev sidecar)");
+    const foreign = checkListener(4863, { pids: [700], uid: me, procRoot, platform: "linux" });
     assert.equal(foreign.ok, false, "another user's 0.0.0.0 listener next to ours");
     assert.match(foreign.reason, /a process of another user \(uid 4242\) listens on 127\.0\.0\.1:4863/);
-    assert.match(checkListener(4863, { pids: null, uid: me, procRoot }).reason, /another user/);
-    const none = checkListener(4869, { pids: [700], uid: me, procRoot });
+    assert.match(checkListener(4863, { pids: null, uid: me, procRoot, platform: "linux" }).reason, /another user/);
+    const none = checkListener(4869, { pids: [700], uid: me, procRoot, platform: "linux" });
     assert.deepEqual([none.listening, none.ok], [false, false]);
-    assert.match(checkListener(4861, { pids: [], uid: me, procRoot }).reason, /not this install's \(it is not running\)/);
-    assert.equal(checkListener(4861, { pids: [700], uid: me, procRoot: path.join(procRoot, "nope") }).supported, false);
+    assert.match(checkListener(4861, { pids: [], uid: me, procRoot, platform: "linux" }).reason, /not this install's \(it is not running\)/);
+    assert.equal(checkListener(4861, { pids: [700], uid: me, procRoot: path.join(procRoot, "nope"), platform: "linux" }).supported, false);
     assert.deepEqual([...socketHolders([111, 222], [700, 900], { procRoot })].toSorted(), [["socket:[111]", 700], ["socket:[222]", 900]]);
-    assert.deepEqual(processGroup(700, { procRoot }).toSorted(), [700, 701]);
-    assert.deepEqual(processGroup(1, { procRoot }), [], "never group 1");
+    assert.deepEqual(processGroup(700, { procRoot, platform: "linux" }).toSorted(), [700, 701]);
+    assert.deepEqual(processGroup(1, { procRoot, platform: "linux" }), [], "never group 1");
     fs.rmSync(procRoot, { recursive: true, force: true });
+  });
+
+  it("on macOS reads netstat's listeners, every user's, with ps for the owner, to the same verdicts", () => {
+    const me = 501;
+    const netstat = [
+      "Active Internet connections (including servers)",
+      "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat          process:pid    state  options",
+      "tcp4       0      0  127.0.0.1.4861         *.*                    LISTEN                 0            0  131072  131072               t3:700  00100 00000106",
+      "tcp4       0      0  127.0.0.1.4862         *.*                    LISTEN                 0            0  131072  131072  T3 Code (Nightly:900  00100 00000106",
+      "tcp46      0      0  *.4863                 *.*                    LISTEN                 0            0  131072  131072           python:333  00100 00000106",
+      "tcp4       0      0  127.0.0.1.4863         *.*                    LISTEN                 0            0  131072  131072               t3:700  00100 00000106",
+      "tcp6       0      0  ::1.4864               *.*                    LISTEN                 0            0  131072  131072             node:701  00100 00000106",
+      "tcp4       0      0  127.0.0.1.4861         127.0.0.1.50000        ESTABLISHED            0            0  131072  131072             node:702  00102 00000108",
+      "tcp4       0      0  10.0.0.2.4865          *.*                    LISTEN                 0            0  131072  131072             node:703  00100 00000106",
+    ].join("\n");
+    const owners = { 700: me, 701: me, 900: me, 333: 4242 };
+    const run = (command, args) => {
+      if (command === "/usr/sbin/netstat") return { status: 0, stdout: netstat };
+      if (command === "/bin/ps" && args[1] === "pid=,uid=") return { status: 0, stdout: args[3].split(",").filter((pid) => pid in owners).map((pid) => `${pid} ${owners[pid]}`).join("\n") };
+      return { status: 1, stdout: "" };
+    };
+    const at = (port, pids) => checkListener(port, { pids, uid: me, platform: "darwin", run });
+    assert.deepEqual(at(4861, [700]), { supported: true, listening: true, ok: true, reason: null, holders: [] }, "an ESTABLISHED row is no listener");
+    assert.match(at(4862, [700]).reason, /another process of yours \(pid 900\) listens on 127\.0\.0\.1:4862, not this install's \(pid 700\)/);
+    assert.deepEqual(at(4862, [700]).holders, [900]);
+    assert.match(at(4863, [700]).reason, /a process of another user \(uid 4242\) listens on 127\.0\.0\.1:4863/, "another user's listener on every address");
+    assert.deepEqual([at(4864, [701]).listening, at(4865, [703]).listening], [false, false], "[::1] and another address don't take 127.0.0.1");
+    assert.deepEqual(netstatListeners(4864, { v6Loopback: true, run }), [{ uid: me, pid: 701 }]);
+    assert.match(checkListener(4861, { pids: [702], uid: me, platform: "darwin", run: (command) => (command === "/usr/sbin/netstat" ? { status: 0, stdout: netstat } : { status: 1, stdout: "" }) }).reason, /a process that is gone or can't be read/, "no owner from ps: refused");
+    assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: () => ({ status: 1, stdout: "" }) }).supported, false, "no netstat: unsupported");
   });
 
   it("reads a command name with spaces and parentheses in /proc/<pid>/stat", () => {
     const procRoot = fakeProc({ pids: { 800: { pgrp: 800, comm: "t3 (main) x" }, 801: { pgrp: 800, comm: "a) 9 9 9" } } });
-    assert.deepEqual(processGroup(800, { procRoot }).toSorted(), [800, 801]);
+    assert.deepEqual(processGroup(800, { procRoot, platform: "linux" }).toSorted(), [800, 801]);
     fs.rmSync(procRoot, { recursive: true, force: true });
   });
 
-  it("on this machine: this process's server is its own, not pid 1's", { skip: !fs.existsSync("/proc/net/tcp") }, async () => {
+  it("on this machine: this process's server is its own, not pid 1's", { skip: !fs.existsSync("/proc/net/tcp") && process.platform !== "darwin" }, async () => {
     const server = http.createServer((_request, response) => response.end("ok"));
     await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
     const { port } = server.address();

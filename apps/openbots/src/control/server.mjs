@@ -138,6 +138,7 @@ import * as ExecutorRemote from "./executorRemote.mjs";
 import { iconReply } from "./executorIcons.mjs";
 import * as SignIn from "./executorSignIn.mjs";
 import { createExecutorLive, EventStream, liveStream } from "./executorLive.mjs";
+import { createEventHub, eventsStream, MAX_TOPICS, parseTopics, WATCHABLE } from "./launcherEvents.mjs";
 import { turnOnExecutor } from "../executorCli.mjs";
 import * as Grants from "./grants.mjs";
 import { fdChecksAvailable, GuardError } from "./fsguard.mjs";
@@ -636,6 +637,12 @@ export async function startControlServer({
   roomHost?.bindEnsure(() => ensure());
 
   const routes = [
+    // One stream of watched GET paths (launcherEvents.mjs): a snapshot, then each change.
+    ["GET", ["v1", "stream"], (request, _params, context) => {
+      const topics = parseTopics(request.url);
+      if (topics === null) throw new GuardError(400, `topic: 1 to ${MAX_TOPICS} GET paths under /v1/`);
+      return eventsStream(launcherStream, topics, context, { alive: context.alive });
+    }],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
     ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null })],
@@ -1075,10 +1082,42 @@ export async function startControlServer({
       });
       if (!ok) continue;
       pathMatched = true;
-      if (routeMethod === method) return { handler, params, scope: scopeOf(routeMethod, pattern) };
+      if (routeMethod === method) return { handler, params, scope: scopeOf(routeMethod, pattern), key: routeKey(routeMethod, pattern) };
     }
     return pathMatched ? "method" : null;
   }
+
+  /** A topic's GET route (`{ route }`), or what the stream answers instead (`{ refused }`: what its GET would get, or not watchable). */
+  const topicRoute = (topic) => {
+    let segments;
+    try {
+      segments = splitPath(topic);
+    } catch {
+      return { refused: { ok: false, status: 400, error: "bad path" } };
+    }
+    const route = match("GET", segments);
+    if (route === null) return { refused: { ok: false, status: 404, error: "not found" } };
+    if (route === "method") return { refused: { ok: false, status: 405, error: "method not allowed" } };
+    return route.key in WATCHABLE ? { route } : { refused: { ok: false, status: 400, error: "not a path a stream can watch", code: "not_watchable" } };
+  };
+  /** A topic's result for one caller: what its GET would answer, through the route's own handler and scope. */
+  const readTopic = async (topic, context) => {
+    const { route, refused } = topicRoute(topic);
+    if (refused) return refused;
+    if (route.scope === null || !context.can(route.scope)) return { ok: false, status: 403, error: LOCAL_ONLY_MESSAGE, code: "local_only" };
+    try {
+      const result = await route.handler({ method: "GET", url: topic, headers: {}, on: () => {} }, route.params, context);
+      if (result instanceof Bots.Reply) return (result.status ?? 200) < 400 ? { ok: true, value: result.body } : { ok: false, status: result.status, error: String(result.body?.error ?? "refused") };
+      return { ok: true, value: result };
+    } catch (error) {
+      if (error instanceof GuardError) return { ok: false, status: error.status, error: error.message, ...(typeof error.code === "string" ? { code: error.code } : {}), ...(typeof error.reason === "string" ? { reason: error.reason } : {}) };
+      if (error?.code === "EACCES" || error?.code === "EPERM") return { ok: false, status: 403, error: "permission denied: the launcher can't read a file it manages" };
+      throw error;
+    }
+  };
+  const launcherStream = createEventHub({ read: readTopic, intervalOf: (topic) => WATCHABLE[topicRoute(topic).route?.key] ?? null, onError });
+  // OpenBots' own Executor changes (a sign-in completed on the return page, an add): a waiting sign-in reads its connection now.
+  const offExecutorChange = Executor.onExecutorChange(() => launcherStream.invalidate(["v1", "executor"]));
 
   const server = http.createServer(async (request, response) => {
     let cors = {};
@@ -1140,6 +1179,7 @@ export async function startControlServer({
           registry.revoke(claimed.device.id);
           throw error;
         }
+        launcherStream.invalidate(["v1", "devices"]);
         return send(response, 200, { device: claimed.device, controlToken: claimed.token, server: { url: remoteUrls(remote).server, pairingCode: pairing.credential } }, cors);
       }
       // A pairing link's ticket (tickets.mjs): swapped once, within a minute, for the token the web app
@@ -1183,8 +1223,15 @@ export async function startControlServer({
       const scopes = device === null ? ALL_SCOPES : device.scopes;
       // Every route has a scope (scopes.mjs); none means refused (fail closed).
       if (route.scope === null || !scopes.includes(route.scope)) return send(response, 403, { error: LOCAL_ONLY_MESSAGE, code: "local_only", scope: route.scope }, cors);
-      const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null };
+      // `alive`: whether this credential still signs in (a stream ends once a phone is revoked).
+      const alive = device === null ? () => true : () => registry.authenticate(presented)?.id === device.id;
+      const context = { device, deviceId: device?.id ?? null, remote: isRemote, can: (scope) => scopes.includes(scope), cors, origin: origin ?? null, alive };
       const result = await route.handler(request, route.params, context);
+      // A write: every stream watching what it may have changed reads it again now.
+      if (request.method !== "GET") {
+        launcherStream.invalidate(segments);
+        if (segments[1] === "devices") launcherStream.reauth();
+      }
       if (result instanceof EventStream) return result.start(request, response);
       // A Reply may carry its own status (the computer's 204: no newer frame).
       if (result instanceof Bots.Reply) return send(response, result.status ?? 200, result.body, { ...cors, ...result.headers });
@@ -1234,6 +1281,8 @@ export async function startControlServer({
     closed = true;
     closing.abort();
     executorLive.close();
+    offExecutorChange();
+    launcherStream.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     clearInterval(pruneTimer);
   });

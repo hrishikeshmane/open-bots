@@ -350,6 +350,8 @@ export const T3_DENIED_TOOLS = [
   // Pull requests (a Bot folder is never a git checkout).
   "link_pull_request",
   "unlink_pull_request",
+  "link_pull_requests",
+  "unlink_pull_requests",
   "list_thread_pull_requests",
   "watch_pull_request",
   "unwatch_pull_request",
@@ -827,6 +829,13 @@ export function managedRules(
     const clash = real === path.parse(real).root || coversBots(dir) || guarded.some((other) => within(canonicalPath(other), real) || within(real, canonicalPath(other)));
     if (clash) readAllowSkipped.push(dir);
     else readAllowed.push(...homeSpellings(dir));
+  }
+  // macOS: Seatbelt lets the user-home denyRead win over a Bot session's working dir (measured on
+  // 2.1.319: `cat` of a file in the Bot folder "Operation not permitted"), where bubblewrap binds
+  // it back. So the Bot folders' roots and the Bots temp root are re-allowed by name; the denies
+  // inside them (persona files, .openbots-tmp) still hold there (measured).
+  if (userHome.length > 0 && (paths.platform ?? process.platform) === "darwin") {
+    readAllowed.push(...[paths.projectsDir, paths.roomsDir, paths.botTmpDir].filter((dir) => typeof dir === "string").flatMap(homeSpellings));
   }
   const pins = uniqueCommands(connectorRules.pins ?? []);
   // Pinned while any Bot has connectors installed, even when every pin was dropped (a tampered
@@ -1581,7 +1590,7 @@ export function botsProviderInfo(paths, { env = process.env } = {}) {
     savedRules: { broken: brokenRuleStores(paths) },
     /**
      * The `$HOME` OpenBots' T3 and every Bot session run with: `dedicated` (`<state>/home`), or the
-     * user's own (macOS by default: Claude's keychain login lives under it; `OPEN_BOTS_DEDICATED_HOME`).
+     * user's own (`OPEN_BOTS_DEDICATED_HOME=0`).
      */
     serverHome: { path: paths.serverHome ?? null, dedicated: paths.dedicatedHome === true },
     /** Host instructions and skills kept out of Bot sessions, as the last ensure wrote them (hostContext.mjs). */

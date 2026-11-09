@@ -756,7 +756,8 @@ function devBotWebDirs() {
 async function devViteHolds(web) {
   if (!layout.dev || web.holders.length === 0) return { ok: false, why: null };
   const dirs = devBotWebDirs();
-  const inside = (p) => dirs.some((dir) => p === dir || p.startsWith(`${dir}${path.sep}`));
+  // A process's cwd can be unknown (macOS `ps` doesn't report it): then only its argv can place it.
+  const inside = (p) => typeof p === "string" && dirs.some((dir) => p === dir || p.startsWith(`${dir}${path.sep}`));
   const strangers = web.holders.filter((pid) => {
     const info = processInfo(pid);
     return info === null || !(inside(info.cwd) || info.argv.some((arg) => path.isAbsolute(arg) && inside(canonicalPath(arg))));

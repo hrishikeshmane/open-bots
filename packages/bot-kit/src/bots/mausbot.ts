@@ -25,6 +25,7 @@
  */
 import * as Predicate from "effect/Predicate";
 import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
 import { parse as parseYaml } from "yaml";
 
 import { AVATAR_SHAPES, BOT_SPEC_VERSION, bundlePathProblem, integrityOf, slugify, utf8, type RoutineSpec } from "../domain/index.ts";
@@ -92,9 +93,10 @@ const APP_SLUGS: Readonly<Record<string, string>> = {
 const KEY = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-class MausbotError extends Error {}
+class MausbotError extends Schema.TaggedError<MausbotError>()("MausbotError", { message: Schema.String }) {}
+const isMausbotError = Schema.is(MausbotError);
 const invalid = (message: string): never => {
-  throw new MausbotError(message);
+  throw new MausbotError({ message });
 };
 
 const isObject = (value: unknown): value is Json => Predicate.isObject(value) && !Array.isArray(value);
@@ -194,7 +196,7 @@ function* convertTeam(source: string, now: string): Generator<TeamProgress, Resu
       yield { done: index + 1, total: team.agents.length };
     }
   } catch (cause) {
-    if (cause instanceof MausbotError) return Result.fail(failure(`This ${MAUSBOT_FORMAT_NAMES[format]} file can't be imported: ${cause.message}.`));
+    if (isMausbotError(cause)) return Result.fail(failure(`This ${MAUSBOT_FORMAT_NAMES[format]} file can't be imported: ${cause.message}.`));
     throw cause;
   }
   return Result.succeed({ format, name: team.name, summary: team.summary, sourceIntegrity, members, notImported: team.notImported });

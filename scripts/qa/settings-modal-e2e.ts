@@ -28,7 +28,7 @@ import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../
 import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-import { settingsSectionOf } from "../../apps/bot-web/src/features/settings/sections.ts";
+import { settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
@@ -286,10 +286,10 @@ try {
     check(`${width}: Esc in the open Default model select closes the select, not Settings`, selectOpen === "true" && selectClosed === "false" && afterSelectEsc.modal, { selectOpen, selectClosed, modal: afterSelectEsc.modal });
 
     // A section change replaces the entry; then Esc lands on the same chat.
-    await page.click(`[data-app-modal] [data-testid=settings-nav-item][data-section=safety]`);
+    await page.click(`[data-app-modal] [data-testid=settings-nav-item][data-section=permissions]`);
     await sleep(700);
     const safety = await chatState(page);
-    check(`${width}: a section link opens it in place (no new history entry)`, safety.section === "safety" && safety.historyLength === open.historyLength, safety);
+    check(`${width}: a section link opens it in place (no new history entry)`, safety.section === "permissions" && safety.historyLength === open.historyLength, safety);
     await escape(page);
     await sleep(400);
     const closed = await chatState(page);
@@ -329,7 +329,7 @@ try {
     await page.waitFor("[data-testid=settings]", { timeout: 30_000 });
     await sleep(1200);
     const cold = await chatState(page);
-    check(`${width}: a cold /settings#channels opens Channels in the modal`, cold.modal && cold.section === "channels", cold);
+    check(`${width}: a cold /settings#channels opens Notifications (Channels) in the modal`, cold.modal && cold.section === "notifications", cold);
     await shots(page, `cold-channels-${width}`);
     await escape(page);
     await sleep(500);
@@ -337,22 +337,22 @@ try {
     check(`${width}: closing a cold deep link lands on /`, coldClosed.path === "/" && !coldClosed.modal, coldClosed);
 
     // Every section and the anchors inside them.
-    const ANCHORS = ["general", "providers", "notifications", "channels", "phone", "safety", "advanced", "about", "codex", "claude", "devices", "this-device", "handoffs", "diagnostics", "sandbox", "apps", "push-ntfy", "slack"];
+    const ANCHORS = ["general", "computer", "permissions", "notifications", "usage", "updates", "advanced", "providers", "channels", "phone", "safety", "about", "codex", "claude", "devices", "this-device", "handoffs", "diagnostics", "sandbox", "apps", "push-ntfy", "slack", "accent"];
     const landed: Record<string, string | null> = {};
     for (const anchor of ANCHORS) {
       await page.goto(`${web}/settings#${anchor}`);
       await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
       await sleep(500);
       landed[anchor] = (await chatState(page)).section;
-      if (["general", "providers", "advanced", "about"].includes(anchor)) await shots(page, `section-${anchor}-${width}`);
+      if (["general", "computer", "usage", "advanced", "updates"].includes(anchor)) await shots(page, `section-${anchor}-${width}`);
     }
-    check(`${width}: every /settings#<section or anchor> deep link opens its section`, ANCHORS.every((anchor) => landed[anchor] === settingsSectionOf(anchor)), landed);
+    check(`${width}: every /settings#<section or anchor> deep link opens its section`, ANCHORS.every((anchor) => landed[anchor] === settingsTarget(anchor).section), landed);
     if (width === 390) {
       await page.goto(`${web}/settings#about`);
       await page.waitFor("[data-testid=settings-chips]", { timeout: 30_000 }).catch(() => undefined);
       await sleep(800);
       const chip = (await page.evaluate(`(() => { const nav = document.querySelector("[data-testid=settings-chips]"); const chip = nav?.querySelector("[data-current]"); if (!nav || !chip) return null; const a = nav.getBoundingClientRect(); const b = chip.getBoundingClientRect(); return { inView: b.left >= a.left - 1 && b.right <= a.right + 1, h: Math.round(b.height) }; })()`)) as { inView: boolean; h: number } | null;
-      check("390: the current chip (About) scrolled into view, 44px tall", chip?.inView === true && chip.h >= 44, chip);
+      check("390: the current chip (Updates) scrolled into view, 44px tall", chip?.inView === true && chip.h >= 44, chip);
       await shots(page, `chips-about-390`);
     }
     check(`${width}: no page errors`, page.consoleErrors.filter((line) => !/favicon|ERR_CONNECTION_REFUSED|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 8));
@@ -552,9 +552,9 @@ try {
   const row = await until("Diagnostics shows the server-links error", () => textOf("[data-testid=check-server-links][data-status=error]"), (text) => text !== null, 30_000).catch(() => null);
   check("Diagnostics: an error row says it in one line, with when it was turned back off", row !== null && /Someone outside could watch your chats: OpenBots turned it off again today at \d/.test(row), row);
   await shots(desk, "server-links-diagnostics-1440");
-  await desk.goto(`${web}/settings#safety`);
-  const safetyRow = await until("Safety says so", () => textOf("[data-testid=safety-warning][data-check=server-links]"), (text) => text !== null, 30_000).catch(() => null);
-  check("Safety: the same line, linking to Diagnostics", safetyRow !== null && /Someone outside could watch your chats/.test(safetyRow), safetyRow);
+  await desk.goto(`${web}/settings#permissions`);
+  const safetyRow = await until("Permissions says so", () => textOf("[data-testid=safety-warning][data-check=server-links]"), (text) => text !== null, 30_000).catch(() => null);
+  check("Permissions: the same line, linking to Diagnostics", safetyRow !== null && /Someone outside could watch your chats/.test(safetyRow), safetyRow);
   await shots(desk, "server-links-safety-1440");
   await desk.goto(`${web}/`);
   await desk.waitFor("[data-testid=home]", { timeout: 30_000 }).catch(() => undefined);

@@ -251,7 +251,7 @@ describe("channels host: Telegram", () => {
     const s = await setup();
     s.j.owner("/start");
     await s.drive();
-    assert.deepEqual(s.texts(), ["You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Channels)."]);
+    assert.deepEqual(s.texts(), ["You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Notifications › Channels)."]);
     assert.equal(s.delivered().length, 0);
     s.host.stop();
   });
@@ -325,7 +325,7 @@ for (const surface of ["telegram", "slack"]) {
       assert.ok(readChannelsJson(s.paths, ["chats.json"])[surface], "M1's chats.json key");
       s.j.owner("switch to Ben");
       await s.drive();
-      assert.equal(s.texts().at(-1), "You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Channels).");
+      assert.equal(s.texts().at(-1), "You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Notifications › Channels).");
       s.host.stop();
     });
 
@@ -583,7 +583,7 @@ describe("channels host: review round 2", () => {
     await s.drive();
     Bots.removeBotState(s.paths, "ben");
     await s.drive();
-    assert.ok(s.texts().includes("Ben isn't here any more; you're talking to Ana. The message you sent it waits in the app (Settings › Channels)."), s.texts().join(" | "));
+    assert.ok(s.texts().includes("Ben isn't here any more; you're talking to Ana. The message you sent it waits in the app (Settings › Notifications › Channels)."), s.texts().join(" | "));
     assert.equal(s.delivered().length, 1, "the second never handed to Ana unasked");
     assert.equal(s.host.held().length, 1);
     s.host.stop();
@@ -630,7 +630,7 @@ describe("channels host: review round 2", () => {
     assert.doesNotMatch(s.delivered()[0].text, /while nobody was here/);
     assert.deepEqual(s.host.held().map((message) => [message.text, message.waitingFor]), [["while nobody was here", "bot"]]);
     const review = s.texts().filter((text) => /review in the app/.test(text));
-    assert.deepEqual(review, ["Your earlier message waits for you to review in the app (Settings › Channels). New messages go to Cy."]);
+    assert.deepEqual(review, ["Your earlier message waits for you to review in the app (Settings › Notifications › Channels). New messages go to Cy."]);
     s.t3.finish("chat-cy-slack", "hi");
     s.j.owner("and again");
     await s.drive();
@@ -688,7 +688,7 @@ describe("channels host: review round 2", () => {
     writeChannelsConfig(s.paths, config);
     s.j.owner("switch to Ben");
     await s.drive();
-    assert.equal(s.texts().at(-1), "You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Channels).");
+    assert.equal(s.texts().at(-1), "You're talking to Ana. To reach your other Bots here, add them in the app (Settings › Notifications › Channels).");
     s.host.stop();
   });
 

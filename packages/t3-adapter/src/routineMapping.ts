@@ -3,7 +3,7 @@
  * them too (script.ts runs under type stripping and avoids client-runtime state modules).
  */
 import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts";
-import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import { ProviderInstanceId, ScheduledTaskId, scheduledTaskThreadMode } from "@t3tools/contracts";
 
 import type { RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
 
@@ -19,6 +19,8 @@ export function toRoutineSchedule(schedule: ScheduledTaskSchedule): RoutineSched
       const fixed = schedule as { timeOfDay: string; weekdays?: ReadonlyArray<number> };
       return { type: "daily", timeOfDay: fixed.timeOfDay, weekdays: fixed.weekdays ? [...fixed.weekdays] : null };
     }
+    case "once":
+      return { type: "once", runAt: (schedule as { runAt: string }).runAt };
     case "webhook":
       return { type: "webhook" };
     default:
@@ -35,6 +37,7 @@ export function toRoutineView(task: ScheduledTask): RoutineView {
     schedule: toRoutineSchedule(task.schedule),
     projectId: task.projectId,
     threadId: task.threadId,
+    threadMode: scheduledTaskThreadMode(task),
     model: { instanceId: task.modelSelection.instanceId, model: task.modelSelection.model },
     runtimeMode: task.runtimeMode,
     nextRunAt: task.nextRunAt,
@@ -49,6 +52,17 @@ export function toRoutineView(task: ScheduledTask): RoutineView {
   };
 }
 
+function toUpsertSchedule(schedule: RoutineInput["schedule"]): ScheduledTaskUpsertInput["schedule"] {
+  switch (schedule.type) {
+    case "interval":
+      return { type: "interval", everyMs: schedule.everyMs };
+    case "once":
+      return { type: "once", runAt: schedule.runAt };
+    case "daily":
+      return { type: "fixed_time", timeOfDay: schedule.timeOfDay, ...(schedule.weekdays === undefined ? {} : { weekdays: [...schedule.weekdays] }) };
+  }
+}
+
 /** Our routine input to T3's upsert payload (Supervised, the thread's root workspace). */
 export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
   return {
@@ -56,16 +70,10 @@ export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
     title: input.title,
     prompt: input.prompt,
     enabled: input.enabled,
-    schedule:
-      input.schedule.type === "interval"
-        ? { type: "interval", everyMs: input.schedule.everyMs }
-        : {
-            type: "fixed_time",
-            timeOfDay: input.schedule.timeOfDay,
-            ...(input.schedule.weekdays === undefined ? {} : { weekdays: [...input.schedule.weekdays] }),
-          },
+    schedule: toUpsertSchedule(input.schedule),
     projectId: input.projectId,
     threadId: input.threadId,
+    threadMode: input.threadId === null ? "new_thread" : input.freshSession === true ? "fresh_session" : "continue",
     workspaceStrategy: { type: "root" },
     modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
     runtimeMode: ROUTINE_RUNTIME_MODE,
@@ -88,6 +96,7 @@ export function withModel(task: ScheduledTask, model: { readonly instanceId: str
     schedule: task.schedule as ScheduledTaskUpsertInput["schedule"],
     projectId: task.projectId,
     threadId: task.threadId,
+    ...(task.threadMode === undefined ? {} : { threadMode: task.threadMode }),
     workspaceStrategy: task.workspaceStrategy,
     modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model },
     runtimeMode: ROUTINE_RUNTIME_MODE,

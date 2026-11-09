@@ -37,7 +37,8 @@ export function Sidebar() {
     >
       <SidebarHeader />
       {/* In the rail the header stays mounted (a query and its caret survive ⌘B) but out of reach. */}
-      <div className={rail ? "hidden" : "contents"} hidden={rail} inert={rail}>
+      {/* data-app-region: a stable hook for a desktop app's title bar (its rows sit under the window controls). */}
+      <div className={rail ? "hidden" : "contents"} data-app-region="sidebar-top" hidden={rail} inert={rail}>
         {registry.sidebar.top.map((section) => (
           <section.component key={section.id} />
         ))}

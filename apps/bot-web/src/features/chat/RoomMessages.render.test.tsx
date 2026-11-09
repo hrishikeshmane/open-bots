@@ -66,4 +66,32 @@ describe("room messages", () => {
     const element = render(actions({ phone: true }), [createElement(RoomBotMessage, { key: "c", line: line("rm_3", "reply", "Hi.", { kind: "bot", slug: "writer" }), text: "Hi.", face, continued: false, phone: true })]);
     expect(element.querySelector("[data-testid=message-toolbar]")).toBeNull();
   });
+
+  it("labels the first message of a Bot's run with its name above the bubble, with no face; the next has none", () => {
+    const element = render(actions(), [
+      createElement(RoomBotMessage, { key: "d", line: line("rm_4", "reply", "Recap is done.", { kind: "bot", slug: "writer" }), text: "Recap is done.", face, continued: false, phone: false }),
+      createElement(RoomBotMessage, { key: "e", line: line("rm_5", "reply", "Owners are tagged.", { kind: "bot", slug: "writer" }), text: "Owners are tagged.", face, continued: true, phone: false }),
+    ]);
+    const [first, next] = [...element.querySelectorAll("[data-testid=room-reply]")];
+    expect(first?.querySelector("[data-testid=bot-row-name]")?.textContent).toBe("Writer");
+    expect(first?.firstElementChild?.getAttribute("data-testid")).toBe("bot-row-name");
+    expect(next?.querySelector("[data-testid=bot-row-name]")).toBeNull();
+    // A face is BotAvatar's 40×40 drawing; the toolbar's icons are lucide's 24×24.
+    expect(element.querySelector("[data-testid=room-reply] svg[viewBox='0 0 40 40']")).toBeNull();
+  });
+
+  it("labels a phone's message the same way, with no face either", () => {
+    const element = render(actions({ phone: true }), [createElement(RoomBotMessage, { key: "f", line: line("rm_6", "reply", "Hi.", { kind: "bot", slug: "writer" }), text: "Hi.", face, continued: false, phone: true })]);
+    expect(element.querySelector("[data-testid=bot-row-name]")?.textContent).toBe("Writer");
+  });
+
+  it("draws the other members it names as chips in their colour, the words as written", () => {
+    const mentions = [{ slug: "editor", name: "Inbox Manager", mentionName: "InboxManager", color: "#6d5ae6", shape: "circle" }];
+    const text = "Thanks @inboxmanager. Inbox Manager sent the notes; my email@InboxManager.com stays.";
+    const element = render(actions(), [createElement(RoomBotMessage, { key: "g", line: line("rm_7", "reply", text, { kind: "bot", slug: "writer" }), text, face, continued: false, phone: false, mentions })]);
+    const chips = [...element.querySelectorAll<HTMLElement>("[data-mention=editor]")];
+    expect(chips.map((chip) => chip.textContent)).toEqual(["@inboxmanager", "Inbox Manager"]);
+    expect(chips[0]?.style.getPropertyValue("--bot")).toBe("#6d5ae6");
+    expect(element.querySelector("[data-testid=room-reply-text]")?.textContent).toBe(text);
+  });
 });

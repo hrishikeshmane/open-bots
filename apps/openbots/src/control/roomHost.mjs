@@ -7,8 +7,8 @@
 //            the RoomRouter (`onOwnerMessage`);
 //   wake     the router's running turn: checks first (isolation, notes, persona copy, model, the
 //            target's cap on automatic work for a handoff turn), then the room envelope delivered
-//            with the handoff worker's own discipline (freshDelivery.mjs: reserve, restart, verify,
-//            release, verify), so every wake starts in a fresh session;
+//            as T3's fresh-context send (freshDelivery.mjs, the handoff worker's too), so every
+//            wake starts in a fresh session;
 //   track    the seat's run: its final reply (and its tokens, from T3's record of the run, for the
 //            budget) back into the router (`onTurnFinished`); a timeout interrupts it;
 //   stop     Stop room: paused first, then the running turn's delivery withdrawn or its run
@@ -27,7 +27,7 @@ import { modelBlocked } from "../limits/models.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { readBotsModels, seatsNotIsolated } from "./botsSettings.mjs";
 import { BOTS_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, FAKE_INSTANCE_ID } from "./botState.mjs";
-import { deliverFresh } from "./freshDelivery.mjs";
+import { deliverFresh, recoverFresh } from "./freshDelivery.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { readHandoffSettings } from "./handoffs.mjs";
 import { handoffBots } from "./handoffWorker.mjs";
@@ -646,11 +646,9 @@ export function createRoomHost({
       await ensureSettings();
       await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, personaSyncedFrom: made.personaSyncedFrom } : candidate)) } }));
     }
-    // A fresh chat per wake (rooms as built): after a detach T3 resumes a chat's native conversation
-    // (Claude's `resume`), so the start check, which refuses a run in any conversation the chat had,
-    // would refuse every later wake. A new chat is fresh by construction and keeps that check strict.
-    // The previous chat goes (it is idle: nothing wakes while a turn runs); the seat keeps its id for
-    // the room's delete sweep.
+    // A fresh chat per wake (rooms as built): each wake's projection stays small, and the seat's
+    // outside messages are told apart by chat. The previous chat goes (it is idle: nothing wakes
+    // while a turn runs); the seat keeps its id for the room's delete sweep.
     let into = member.memberThreadId;
     if (!turn.delivery) {
       const used = await lookups.projection(into).then((projection) => projection.runs.length > 0, () => true);
@@ -684,7 +682,6 @@ export function createRoomHost({
     const result = await deliverFresh({
       lookups,
       delivery,
-      fresh: `OpenBots couldn't give ${name} a clean start for this, so it was skipped.`,
       timeoutMs: reservationTimeoutMs ?? handoffs.RESERVATION_TIMEOUT_MS,
       now,
       sleep,
@@ -698,8 +695,7 @@ export function createRoomHost({
       persist,
       label: "room message",
     });
-    if (result.outcome === "refused") await finish(slug, turn.id, { kind: "failed", reason: result.reason });
-    else if (result.outcome === "stopped") await finish(slug, turn.id, { kind: "failed", reason: "You stopped the room." });
+    if (result.outcome === "stopped") await finish(slug, turn.id, { kind: "failed", reason: "You stopped the room." });
     else if (result.outcome === "started") {
       // It has read the room through here: its next catch-up starts after it.
       if (through !== null) await update(slug, ({ state: current }) => ({ state: { ...current, members: current.members.map((candidate) => (candidate.slug === turn.slug ? { ...candidate, seenThrough: through } : candidate)) } })).catch(() => undefined);
@@ -766,29 +762,14 @@ export function createRoomHost({
     await finish(slug, turn.id, outcome, { runId, threadId: member.memberThreadId, tokens, partial });
   }
 
-  /** A delivery a stopped launcher left in flight: started fresh (kept), or withdrawn (tried again). */
+  /** A delivery a stopped launcher left in flight: its run kept, or tried again (freshDelivery.mjs `recoverFresh`). */
   async function recover(slug, state, turn) {
     const d = await loadDeliveryKit();
     const member = state.members.find((candidate) => candidate.slug === turn.slug);
     if (member === undefined || member.memberThreadId === null) return;
-    const delivery = turn.delivery;
-    const projection = await lookups.projection(member.memberThreadId);
-    const run = d.runOfMessage(projection, delivery.messageId);
-    let next = { ...delivery, reservedAt: null };
-    if (run !== null && run.status !== "preparing" && run.status !== "queued" && projection.runs.some((candidate) => String(candidate.id) === run.id && candidate.startedAt !== null)) {
-      const check = d.startCheck(projection, { messageId: delivery.messageId, baseline: Number.isInteger(delivery.baseline) ? delivery.baseline : -1, priorNatives: Array.isArray(delivery.priorNatives) ? delivery.priorNatives : null });
-      if (check.kind === "fresh") next = { ...delivery, runId: check.runId, startedAt: nowIso(now()) };
-      else {
-        await lookups.interruptRun(member.memberThreadId, run.id, "OpenBots: this room message couldn't get a clean start").catch(() => undefined);
-        next = { ...next, runId: null, withdrawn: [...(delivery.withdrawn ?? []), delivery.messageId] };
-      }
-    } else if (run !== null) {
-      if (run.status === "queued") await lookups.cancelQueuedRun(member.memberThreadId, run.id).catch(() => undefined);
-      else await lookups.interruptRun(member.memberThreadId, run.id, "OpenBots: a reservation the launcher no longer holds").catch(() => undefined);
-      next = { ...next, runId: null, withdrawn: [...(delivery.withdrawn ?? []), delivery.messageId] };
-    }
+    const { next } = await recoverFresh({ lookups, delivery: d, threadId: member.memberThreadId, record: turn.delivery, now, label: "room message" });
     await update(slug, ({ state: current }) => (current.router.chain?.current?.id !== turn.id ? null : { state: { ...current, router: { ...current.router, chain: { ...current.router.chain, current: { ...current.router.chain.current, delivery: next } } } } }));
-    log(`rooms: ${slug}: recovered ${turn.id}'s delivery (${next.startedAt ? "it started fresh" : "will try again"})`);
+    log(`rooms: ${slug}: recovered ${turn.id}'s delivery (${next.startedAt ? "it started" : "will try again"})`);
   }
 
   /** Messages in a seat's chat the host didn't deliver (T3's own UI): logged once, never routed (R10, T22). */

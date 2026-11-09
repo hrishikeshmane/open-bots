@@ -57,7 +57,7 @@ export function PwaOverlay() {
   // newest reply (the roster's previews) need you too: one rule, bot-kit status `needsYou`.
   const shell = useShellState(directory.environmentId);
   const open = useOpenHandoffs();
-  const channels = useChannels(null);
+  const channels = useChannels();
   const previews = usePreviewVersion();
   const count = useMemo(() => {
     const held = new Map<string, number>();

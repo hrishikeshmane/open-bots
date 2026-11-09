@@ -1,0 +1,32 @@
+import { defineFeature } from "../../app/registry/types";
+import { desktop } from "../../lib/desktop";
+import { DesktopOverlay } from "./DesktopOverlay";
+import "./desktop.css";
+
+/**
+ * Inside the OpenBots desktop app (apps/desktop; nothing in a browser): the bridge overlay in the
+ * main window, Pop out chat in the palette, and the classes its title bar styles key on.
+ */
+if (desktop !== null && typeof document !== "undefined") {
+  document.documentElement.classList.add("openbots-desktop", `openbots-desktop-${desktop.platform}`);
+}
+
+export default defineFeature({
+  id: "desktop",
+  overlays: desktop?.role === "main" ? [{ id: "desktop.bridge", component: DesktopOverlay }] : [],
+  commands:
+    desktop === null
+      ? []
+      : [
+          {
+            id: "desktop.pop-out",
+            title: "Pop out chat",
+            group: "Bots",
+            keywords: ["window", "separate", "detach"],
+            when: ({ selection }) => selection.kind === "bot" && desktop?.role === "main",
+            run: ({ selection }) => {
+              if (selection.kind === "bot") desktop?.popOut(`/bots/${encodeURIComponent(selection.slug)}`);
+            },
+          },
+        ],
+});

@@ -686,7 +686,9 @@ describe("the host", () => {
   });
 });
 
-describe("the socket's peer check", () => {
+// computer/socket.mjs tells the MCP server's process apart by its socket inode, cwd and argv in /proc
+// (Linux only, like the browser box itself).
+describe("the socket's peer check", { skip: fs.existsSync("/proc/self/fd") ? false : "Linux only: the peer check reads /proc/<pid>" }, () => {
   // A stand-in for the computer's MCP server: `node …/computer/mcp.mjs <sock> <botId> [<claimed pid>]`
   // says hello, prints the answer, and holds the connection until its stdin closes.
   const CLIENT = `import * as net from "node:net";

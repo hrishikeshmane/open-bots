@@ -6,7 +6,7 @@
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it } from "vite-plus/test";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RosterAvatar } from "./parts";
 
@@ -19,6 +19,7 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  vi.useRealTimers();
 });
 
 type Row = Parameters<typeof RosterAvatar>[0]["row"];
@@ -46,5 +47,46 @@ describe("RosterAvatar: waiting on you", () => {
     expect(badgeOf({ ...base, status: "working" })).toBe("working");
     expect(badgeOf({ ...base, status: "error" })).toBe("error");
     expect(badgeOf({ ...base, status: "idle" })).toBe(null);
+  });
+});
+
+describe("RosterAvatar: the avatar acts out the row", () => {
+  const render = (row: Row, badge: "list" | "none" = "list") => act(() => root!.render(createElement(RosterAvatar, { badge, row, size: 36 })));
+  const shown = () => host!.querySelector("[data-avatar-state]")?.getAttribute("data-avatar-state") ?? null;
+  const fresh = () => {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+  };
+
+  it("works while the Bot works, asks while it needs you, and hops once when the run ends", () => {
+    vi.useFakeTimers();
+    fresh();
+    render({ ...base, slug: "ana", status: "working" });
+    expect(shown()).toBe("working");
+    render({ ...base, slug: "ana", status: "idle" });
+    expect(shown()).toBe("done");
+    act(() => vi.advanceTimersByTime(2_000));
+    expect(shown()).toBe("idle");
+    render({ ...base, slug: "ana", status: "error" });
+    expect(shown()).toBe("needs-you");
+  });
+
+  it("stays still where the roster is a list to pick from (no badge)", () => {
+    fresh();
+    render({ ...base, slug: "ana", status: "working" }, "none");
+    expect(shown()).toBe("still");
+  });
+});
+
+describe("RosterAvatar: the primary Bot", () => {
+  it("stars the primary's face at rest, in the same corner badge", () => {
+    expect(badgeOf({ ...base, status: "idle", primary: true })).toBe("primary");
+    expect(host!.querySelector("[data-badge=primary] [data-testid=roster-primary-star]")).not.toBeNull();
+  });
+
+  it("gives the corner to work while the primary works, and the star goes", () => {
+    expect(badgeOf({ ...base, status: "working", primary: true })).toBe("working");
+    expect(host!.querySelector("[data-testid=roster-primary-star]")).toBeNull();
   });
 });

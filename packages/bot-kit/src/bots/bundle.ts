@@ -156,7 +156,7 @@ export function buildExport(input: {
   const spec: unknown = JSON.parse(JSON.stringify(encoded));
   // The export must be something this install's strict importer accepts.
   const check = decodeForeignBotSpec(spec);
-  if (Result.isFailure(check)) throw new PlanError(check.failure.issues);
+  if (Result.isFailure(check)) throw new PlanError({ issues: check.failure.issues });
   const texts = Object.fromEntries(kept.map((path) => [path, carried[path]!.content]));
   const secrets = [...findSecrets(spec), ...findSecrets(texts, "$.files")];
   if (secrets.length > 0) return { ok: false, secrets };
@@ -374,15 +374,15 @@ export function planImport(input: {
   const signer = input.signer ?? null;
   const signature = input.parsed.signature;
   if (signer !== null && (signature.status !== "verified" || signature.fingerprint !== signer.fingerprint)) {
-    throw new PlanError([{ path: ["signature"], message: "does not match the file" }], "The signer shown isn't the one that signed this file.");
+    throw new PlanError({ issues: [{ path: ["signature"], message: "does not match the file" }], detail: "The signer shown isn't the one that signed this file." });
   }
   const encoded = installedSpec(input.parsed.spec, input.overrides.name, input.parsed.knowledge);
   const shownName = (encoded as { readonly name?: unknown }).name;
   if (typeof shownName !== "string" || shownName.trim() === "") {
-    throw new PlanError([{ path: ["name"], message: "Give it a name." }], "Give it a name: the one in the file is only invisible characters.");
+    throw new PlanError({ issues: [{ path: ["name"], message: "Give it a name." }], detail: "Give it a name: the one in the file is only invisible characters." });
   }
   const installed = decodeForeignBotSpec(encoded);
-  if (Result.isFailure(installed)) throw new PlanError(installed.failure.issues);
+  if (Result.isFailure(installed)) throw new PlanError({ issues: installed.failure.issues });
   const spec = installed.success;
   const slug = freeSlug(spec.name, input.context.taken);
   const planned = planFolder(spec, slug, input.context, {

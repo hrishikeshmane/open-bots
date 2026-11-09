@@ -49,6 +49,8 @@ vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "deskt
 vi.mock("../../lib/bots", () => ({ useBotChats: () => chats }));
 vi.mock("../details/useNewChat", () => ({ useNewChat: () => ({ start, busy: false }) }));
 vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
+let computer: boolean | null = true;
+vi.mock("../../connection/launcherComputer", () => ({ useComputerAvailable: () => computer }));
 
 const { ChatHeader, titleMenuEntries } = await import("./ChatHeader");
 
@@ -87,20 +89,23 @@ describe("titleMenuEntries", () => {
 });
 
 describe("the chat header", () => {
-  it("puts the Bot on the left as the menu trigger and the toggle on the right; no pill, no shield", async () => {
+  it("centres the Bot in a pill that toggles its panel, the chats menu at its side and Share at the end; no bar", async () => {
     detailsOpen = true;
     await mount({});
+    const pill = q("[data-testid=chat-pill-toggle]")!;
+    expect(pill.getAttribute("aria-pressed")).toBe("true");
+    expect(q("[data-testid=chat-pill-toggle] [data-testid=chat-header-name]")?.textContent).toBe("Sales Outbound");
     const title = q("[data-testid=chat-title]")!;
     expect(title.getAttribute("aria-label")).toBe("Sales Outbound chats");
     expect(title.getAttribute("aria-haspopup")).toBe("menu");
-    expect(q("[data-testid=chat-header-name]")?.textContent).toBe("Sales Outbound");
-    const toggle = q('[aria-label="Toggle details"]')!;
-    expect(toggle.getAttribute("aria-pressed")).toBe("true");
-    expect(title.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(q("[data-testid=chat-pill]")).toBeNull();
-    expect(q("[data-testid=bot-pill]")).toBeNull();
+    const share = q("[data-testid=chat-share]")!;
+    expect(title.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // While the panel is open, Share is a round icon with its name for screen readers.
+    expect(share.getAttribute("aria-label")).toBe("Share");
+    expect(q('[aria-label="Toggle details"]')).toBeNull();
+    expect(q("[data-testid=chat-header]")?.className).not.toContain("border-b");
     expect(q("[data-testid=chat-access]")).toBeNull();
-    act(() => toggle.click());
+    act(() => pill.click());
     expect(toggleDetails).toHaveBeenCalledTimes(1);
   });
 
@@ -137,9 +142,26 @@ describe("the chat header", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/memory", params: { slug: "sales" } });
   });
 
+  it("lists no Computer where Bots have none on this install (or while that isn't known)", async () => {
+    for (const value of [false, null]) {
+      computer = value;
+      await mount({});
+      act(() => q("[data-testid=chat-title]")!.click());
+      await settle();
+      expect(q("[data-testid=title-menu] [data-testid=title-menu-memory]")).not.toBeNull();
+      expect(q("[data-testid=title-menu] [data-testid=title-menu-computer]")).toBeNull();
+      act(() => root?.unmount());
+      host?.remove();
+      root = host = null;
+    }
+    computer = true;
+  });
+
   it("has neither menu nor toggle on a raw chat (no Bot, no panel)", async () => {
     await mount({ slug: null });
     expect(q("[data-testid=chat-title]")).toBeNull();
+    expect(q("[data-testid=chat-pill-toggle]")).toBeNull();
+    expect(q("[data-testid=chat-share]")).toBeNull();
     expect(q('[aria-label="Toggle details"]')).toBeNull();
   });
 });

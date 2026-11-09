@@ -9,11 +9,12 @@
  */
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useParams, useSearch } from "@tanstack/react-router";
-import { Suspense, useEffect, useRef } from "react";
+import { Suspense, useEffect, useMemo, useRef } from "react";
 
 import { registry } from "..";
 import type { BotSettingsPage as SettingsPageEntry } from "../../app/registry/types";
 import { ModalPage } from "../../app/shell/ModalPage";
+import { useComputerAvailable } from "../../connection/launcherComputer";
 import type { ShellSelection } from "../../app/shell/selection";
 import { useBotRecord } from "../../lib/bots";
 import { BotSettingsIntent, botSettingsSectionOf } from "./botSettings";
@@ -22,7 +23,9 @@ import type { EditIntent } from "./EditBotPage";
 export function BotSettingsPage(props: { readonly intent?: EditIntent }) {
   const { slug } = useParams({ strict: false }) as { slug: string };
   const search = useSearch({ strict: false }) as { section?: string };
-  const pages = registry.botSettings;
+  // Pages for what this install has (no Computer where Bots have none: v0.7 §0).
+  const computer = useComputerAvailable(slug) !== false;
+  const pages = useMemo(() => registry.botSettings.filter((page) => page.requires !== "computer" || computer), [computer]);
   const section = props.intent ? "profile" : botSettingsSectionOf(pages, search.section);
   const page = pages.find((entry) => entry.id === section) ?? null;
   const { record } = useBotRecord(slug);

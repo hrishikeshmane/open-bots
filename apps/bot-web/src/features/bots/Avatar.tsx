@@ -2,7 +2,7 @@
  * The avatar picker of the create/edit forms. The avatar itself is bot-ui's shared `BotAvatar`
  * (the same one the roster and chat draw), re-exported here for the feature's pages.
  */
-import { AVATAR_SHAPES, BOT_COLORS, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
+import { AVATAR_SHAPES, BOT_COLORS, currentShape, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
 import type { AvatarShape } from "@open-bots/bot-kit/domain";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -27,13 +27,14 @@ function useRovingKeys<T>(values: ReadonlyArray<T>, value: T, onChange: (next: T
   return { refs, onKeyDown };
 }
 
-/** Shape and color: two radio rows from the mockup's character set. */
+/** Shape and color: two radio rows of OpenBots' characters (a legacy shape shows as its successor). */
 export function AvatarPicker(props: {
   readonly shape: AvatarShape;
   readonly color: string;
   readonly onChange: (avatar: { readonly shape: AvatarShape; readonly color: string }) => void;
 }) {
-  const shapes = useRovingKeys(AVATAR_SHAPES, props.shape, (shape) => props.onChange({ shape, color: props.color }));
+  const selected = currentShape(props.shape) ?? AVATAR_SHAPES[0];
+  const shapes = useRovingKeys(AVATAR_SHAPES, selected, (shape) => props.onChange({ shape, color: props.color }));
   const hexes = BOT_COLORS.map((color) => color.hex);
   const current = hexes.find((hex) => hex.toLowerCase() === props.color.toLowerCase()) ?? hexes[0]!;
   const colors = useRovingKeys(hexes, current, (color) => props.onChange({ shape: props.shape, color }));
@@ -41,7 +42,7 @@ export function AvatarPicker(props: {
     <div className="grid gap-2.5" data-testid="avatar-picker">
       <div aria-label="Shape" className="flex flex-wrap gap-1" role="radiogroup">
         {AVATAR_SHAPES.map((shape, index) => {
-          const checked = shape === props.shape;
+          const checked = shape === selected;
           return (
             <button
               aria-checked={checked}

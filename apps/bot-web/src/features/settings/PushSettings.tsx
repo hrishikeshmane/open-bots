@@ -29,10 +29,9 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useBotDirectory } from "../../lib/bots";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
-import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
+import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
-import { Row, Section, SwitchRow, useTargeted } from "./rows";
-import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
+import { Fold, Row, SELECT, Section, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
 
@@ -381,7 +380,6 @@ export function PushSettings() {
   // A phone (device token): quieter or saying less only; ntfy's server, topic, the cap and links are the computer's.
   const phone = useIsPhoneCredential();
   const now = useNow();
-  const targets = { events: useTargeted("push-events"), bots: useTargeted("push-bots"), ntfy: useTargeted("push-ntfy"), limits: useTargeted("push-limits") };
   const [message, setMessage] = useState<FormMessage | null>(null);
   const info = "value" in push ? push.value : null;
   const save = (patch: PushConfigInput) => {
@@ -389,7 +387,7 @@ export function PushSettings() {
   };
   if (push.status === "no-control") {
     return (
-      <Section id="notifications" title="Push to your phone">
+      <Section id="push" title="Push to your phone">
         <Row description="Pair this browser with the launcher (a link from the pair command) to set up push." testId="push-no-control" title="Launcher control API" />
       </Section>
     );
@@ -397,7 +395,7 @@ export function PushSettings() {
   if (info === null) {
     const old = push.status === "error" && push.httpStatus === 404;
     return (
-      <Section id="notifications" title="Push to your phone">
+      <Section id="push" title="Push to your phone">
         <Row description={push.status === "error" ? (old ? "This launcher is older than push notifications: restart it from a current checkout." : push.error) : "Checking the launcher…"} title="Push" />
       </Section>
     );
@@ -413,7 +411,7 @@ export function PushSettings() {
       <Section id="this-device" title="This device">
         <DevicePushRows info={info} save={save} />
       </Section>
-      <Section id="notifications" title={phone ? "Pushes" : "What pushes say"}>
+      <Section id="push" title={phone ? "Pushes" : "What pushes say"}>
         {message ? (
           <p className={cn("px-3 py-2.5 text-xs sm:px-4", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
             {message.text}
@@ -436,7 +434,7 @@ export function PushSettings() {
         <QuietHoursRow info={info} save={save} />
       </Section>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
-      <FoldedSettingsSection id="push-events" summary={`${events.filter(Boolean).length} of ${events.length} on`} targeted={targets.events} title="What gets pushed">
+      <Fold id="push-events" summary={`${events.filter(Boolean).length} of ${events.length} on`} title="What gets pushed">
         <SwitchRow checked={config.events.needsYou} description="Approvals and questions waiting for you" onCheckedChange={(checked) => save({ events: { needsYou: checked } })} size="sm" disabled={phone && !(config.events.needsYou)} testId="push-event-needsYou" title="A Bot needs you" />
         <SwitchRow
         checked={config.events.needsYou && config.events.reminders !== false}
@@ -475,13 +473,13 @@ export function PushSettings() {
           testId="push-event-limits"
           title="A limit stopped work"
         />
-      </FoldedSettingsSection>
-      <FoldedSettingsSection id="push-bots" summary={muted === 0 ? "Every Bot" : `${muted} muted`} targeted={targets.bots} title="Per Bot">
+      </Fold>
+      <Fold id="push-bots" summary={muted === 0 ? "Every Bot" : `${muted} muted`} title="Per Bot">
         <BotToggles info={info} save={save} />
-      </FoldedSettingsSection>
+      </Fold>
       {phone ? null : (
         <>
-          <FoldedSettingsSection id="push-ntfy" summary={config.enabled ? status.text : "Off"} targeted={targets.ntfy} title="Use your own ntfy server">
+          <Fold id="push-ntfy" summary={config.enabled ? status.text : "Off"} title="Use your own ntfy server">
             <SwitchRow
               checked={config.enabled}
               description={canEnable ? NTFY_HONEST_COPY : `${NTFY_HONEST_COPY} Save a topic below first.`}
@@ -495,12 +493,12 @@ export function PushSettings() {
               <span className={cn("min-w-0 text-xs", status.tone === "warn" ? "text-warning-foreground" : "text-muted-foreground")}>{status.text}</span>
             </div>
             <ConnectionForm info={info} onResult={setMessage} />
-          </FoldedSettingsSection>
-          <FoldedSettingsSection id="push-limits" summary={`At most ${config.maxPerBotPerHour} an hour per Bot`} targeted={targets.limits} title="Limits and links">
+          </Fold>
+          <Fold id="push-limits" summary={`At most ${config.maxPerBotPerHour} an hour per Bot`} title="Limits and links">
         <Row
           control={
             <Select onValueChange={(value) => typeof value === "string" && save({ maxPerBotPerHour: Number(value) })} value={String(config.maxPerBotPerHour)}>
-              <SelectTrigger aria-label="Pushes per Bot per hour" className={cn("w-32", PHONE_SELECT)} data-testid="push-limit" size="sm">
+              <SelectTrigger aria-label="Pushes per Bot per hour" className={SELECT} data-testid="push-limit" size="sm" variant="ghost">
                 <SelectValue>{(value: string) => `${value} an hour`}</SelectValue>
               </SelectTrigger>
               <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -516,7 +514,7 @@ export function PushSettings() {
           title="At most"
         />
             <ClickOriginRow info={info} save={save} />
-          </FoldedSettingsSection>
+          </Fold>
         </>
       )}
       </div>

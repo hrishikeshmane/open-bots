@@ -1,13 +1,14 @@
 /**
- * Connect apps as OpenBots' own (docs/design/apps-v2.md §1; calm-ui §1.7: Grok's apps dialog in T3's
- * Dialog). The sidebar's pill opens it over the page you are on (`ConnectAppsDialog`, one for the
- * whole app: `openConnectApps(view)` from anywhere); `/apps` is the same body as a page. One search
- * (names, lines, categories; a pasted URL becomes Add from a URL), the chips, Recommended, every
- * app A–Z as Grok's cards, and the quiet Add from a URL row. Tapping a card opens its detail; its
- * end control does its own thing. Signing in happens here too (a popup to the service and back to
- * our own page, a key form, the one-time sign-in key): nothing of the apps runtime shows; its
- * address, version, log and diagnostics are in Settings › Advanced. Adding or connecting an app
- * gives no Bot anything: that's the Bot's Apps page or a chat's card.
+ * Connect apps as OpenBots' own (docs/design/apps-v2.md §1; Grok's Connect Apps in T3's Dialog). The
+ * sidebar's pill opens it over the page you are on (`ConnectAppsDialog`, one for the whole app:
+ * `openConnectApps(view)` from anywhere); `/apps` is the same body as a page. One search (apps by
+ * name, line and category, and your skills; a pasted URL becomes Add from a URL), the category
+ * pills, then the catalog as sections (`catalog.ts`: Recommended, one per category with View all;
+ * every app under one heading). "N connected" opens Manage (installed apps, your skills). Tapping
+ * a card opens its detail; its end control does its own thing. Signing in happens here too (a
+ * popup to the service and back to our own page, a key form, the one-time sign-in key): nothing of
+ * the apps runtime shows; its address, version, log and diagnostics are in Settings › Advanced.
+ * Adding or connecting an app gives no Bot anything: that's the Bot's Apps page or a chat's card.
  */
 import {
   APP_GROUPS,
@@ -16,11 +17,9 @@ import {
   CODEX_NO_APPS,
   connectedCards,
   connectedCount,
-  filterCards,
   MORE_GROUPS,
   noAppLine,
   pastedUrl,
-  recommendedCards,
   SIGN_INS_LINE,
   type AppCard,
   type AppGroupId,
@@ -29,23 +28,27 @@ import type { CatalogApp, ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link } from "@tanstack/react-router";
 import { toast } from "~/lib/toast";
-import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, LinkIcon, PlusIcon } from "lucide-react";
+import { ArrowUpRightIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, CircleHelpIcon, LinkIcon, PlusIcon, SparklesIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { SearchField } from "../../app/shell/SearchField";
 import { useIsPhoneCredential } from "../../connection/control";
+import { useActiveEnvironment, useServerInfo } from "../../connection/hooks";
 import { removeApp, turnOnApps, useAppsLive, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { AddFromUrlView } from "./AddFromUrl";
 import { AppCardView } from "./AppCard";
 import { AppDetailView } from "./AppDetail";
 import { AppsSetupLine, HeldApps } from "./AppsSetup";
 import { useAppCards } from "./appsModel";
-import { clearFocus, currentView, mountAppsPage, openConnectApps, popView, pushView, setAppsDialogOpen, useAppsDialog, type AppsView } from "./dialogStore";
+import { catalogSections, groupsWithApps, INSTALLED_CAP, installedApps, installedLine, ownerSkills, searchSkills, type CatalogSection, type SkillView } from "./catalog";
+import { clearFocus, closeConnectApps, currentView, mountAppsPage, openConnectApps, popView, pushView, setAppsDialogOpen, useAppsDialog, type AppsView } from "./dialogStore";
 import { AppMark, ExecutorGate } from "./parts";
 import { KeyFormView, SignInKeyView } from "./SignInViews";
 import { resetConnectFlow } from "./useConnectFlow";
@@ -59,7 +62,16 @@ export function ConnectAppsPage() {
   }, []);
   return (
     <>
-      <PageHeader actions={<ConnectedSummary />} noDetailsToggle title="Connect apps" />
+      <PageHeader
+        actions={
+          <>
+            <AboutApps />
+            <ConnectedSummary />
+          </>
+        }
+        noDetailsToggle
+        title="Connect apps"
+      />
       <PageBody>
         <ConnectAppsBody page />
       </PageBody>
@@ -67,29 +79,37 @@ export function ConnectAppsPage() {
   );
 }
 
-/** The one dialog over the current page (the sidebar footer's pill, first-run cards, chat cards). */
+/**
+ * The one dialog over the current page (the sidebar footer's pill, first-run cards, chat cards).
+ * Its height is fixed, so a category pill, a search or Manage never resizes it.
+ */
 export function ConnectAppsDialog() {
   const dialog = useAppsDialog();
   const view = currentView(dialog);
   return (
     <Dialog onOpenChange={setAppsDialogOpen} open={dialog.open}>
-      <DialogPopup bottomStickOnMobile className="max-w-3xl" data-testid="connect-apps-dialog" data-view={view.kind}>
-        <DialogHeader className="flex-row items-center gap-3 pe-14">
+      <DialogPopup bottomStickOnMobile className="h-[min(760px,calc(100dvh-5rem))] max-w-[760px] rounded-[22px] bg-surface dark:border-transparent max-sm:h-[calc(100dvh-3rem)]" data-testid="connect-apps-dialog" data-view={view.kind}>
+        <DialogHeader className="flex-row items-center gap-2 pe-14 sm:px-8 sm:pt-7">
           {view.kind === "grid" ? (
-            <DialogTitle className="min-w-0 flex-1 text-xl font-semibold">Connect apps</DialogTitle>
+            <>
+              <DialogTitle className="text-[20px] font-medium tracking-[-0.01em]">Connect apps</DialogTitle>
+              <AboutApps />
+              <span className="flex-1" />
+            </>
           ) : (
             <>
-              <button aria-label="Back" className="-ms-1.5 grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground" data-testid="apps-back" onClick={popView} type="button">
-                <ChevronLeftIcon className="size-4" />
+              <button aria-label="Back" className="press -ms-1.5 inline-flex h-8 min-w-0 items-center gap-1 rounded-full pe-2 ps-1 text-[15px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+                <ChevronLeftIcon className="size-4 shrink-0" />
+                <DialogTitle className="min-w-0 truncate text-[15px] font-normal text-inherit">{crumb(view)}</DialogTitle>
               </button>
-              <DialogTitle className="min-w-0 flex-1 truncate text-base font-medium text-muted-foreground">{crumb(view)}</DialogTitle>
+              <span className="flex-1" />
             </>
           )}
           {view.kind === "grid" ? <ConnectedSummary /> : null}
         </DialogHeader>
         <DialogDescription className="sr-only">Connect your apps; then give each Bot only the ones it needs.</DialogDescription>
         {/* T3's scrolling dialog body (DialogPanel: ScrollArea with its fade). */}
-        <DialogPanel>
+        <DialogPanel className="sm:px-8">
           <ConnectAppsBody />
         </DialogPanel>
       </DialogPopup>
@@ -97,9 +117,33 @@ export function ConnectAppsDialog() {
   );
 }
 
-const crumb = (view: AppsView) => (view.kind === "yours" ? "Your apps" : view.kind === "url" ? "Connect apps" : view.kind === "sign-in-key" ? (view.family === "google" ? "Google sign-in key" : "Microsoft sign-in key") : "Connect apps");
+/** Where Back goes, in words (Manage and an app's detail go back to the catalog). */
+const crumb = (view: AppsView) => (view.kind === "sign-in-key" ? (view.family === "google" ? "Google sign-in key" : "Microsoft sign-in key") : "Connect apps");
 
-/** "N connected" with up to 4 icons and a chevron (Grok's header): opens Your apps. Hidden at 0; on a phone only the icons. */
+/** The footnote, behind a "?" beside the title (Grok keeps the catalog itself quiet). */
+function AboutApps() {
+  const overview = useConnectorsOverview();
+  const policy = "value" in overview ? (overview.value?.policy ?? null) : null;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button aria-label="About apps" className="press grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:size-11" data-testid="apps-about" type="button">
+            <CircleHelpIcon className="size-4" />
+          </button>
+        }
+      />
+      <PopoverPopup align="start" className="max-w-80">
+        <p className="text-[13.5px] leading-relaxed text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
+          A Bot gets an app only when you give it one, and asks before it sends or changes anything
+          {policy?.sandboxed === false ? " (without the sandbox, an approved shell command is not held to that)" : ""}. {CODEX_NO_APPS}
+        </p>
+      </PopoverPopup>
+    </Popover>
+  );
+}
+
+/** "N connected ›" with the first logos stacked (Grok's header): opens Manage. Hidden at 0; on a phone only the logos. */
 function ConnectedSummary() {
   const executor = useExecutor();
   const status = "value" in executor ? executor.value : null;
@@ -108,21 +152,22 @@ function ConnectedSummary() {
   const list = connectedCards(cards ?? []).filter((card) => card.state !== "not_signed_in");
   const count = connectedCount(cards ?? []);
   if (list.length === 0) return null;
+  const signedOut = list.filter((card) => card.state === "signed_out");
   return (
     <button
-      aria-label={`${count} connected${list.some((card) => card.state === "signed_out") ? `, ${list.filter((card) => card.state === "signed_out").map((card) => card.name).join(", ")} signed out` : ""}`}
-      className="flex shrink-0 items-center gap-2 rounded-full px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-md:min-h-11"
+      aria-label={`${count} connected${signedOut.length > 0 ? `, ${signedOut.map((card) => card.name).join(", ")} signed out` : ""}`}
+      className="press enter-fade flex h-8 shrink-0 items-center gap-2 rounded-full ps-1 pe-2 text-[14px] text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11"
       data-testid="apps-connected-summary"
       onClick={() => pushView({ kind: "yours" })}
       type="button"
     >
-      <span aria-hidden="true" className="flex -space-x-1">
+      <span aria-hidden="true" className="flex -space-x-1.5">
         {list.slice(0, 4).map((card) => (
-          <AppMark className="rounded-[5px] ring-2 ring-popover" icons={card.icons} key={card.key} size={16} slug={card.tile} />
+          <AppMark className="rounded-[6px] ring-2 ring-surface" icons={card.icons} key={card.key} size={20} slug={card.tile} />
         ))}
       </span>
       <span className="max-sm:hidden">{count} connected</span>
-      <ChevronRightIcon aria-hidden="true" className="size-3.5" />
+      <ChevronRightIcon aria-hidden="true" className="size-4" />
     </button>
   );
 }
@@ -139,8 +184,8 @@ function ConnectAppsBody(props: { readonly page?: boolean }) {
     <>
       {/* The page's back crumb (the dialog's is in its header). */}
       {props.page && view.kind !== "grid" ? (
-        <button className="mb-4 inline-flex items-center gap-1 rounded-lg px-1 text-sm text-muted-foreground hover:text-foreground" data-testid="apps-back" onClick={popView} type="button">
-          <ChevronLeftIcon className="size-4" /> {view.kind === "yours" ? "Connect apps" : crumb(view) === "Connect apps" ? "All apps" : crumb(view)}
+        <button className="press mb-4 inline-flex items-center gap-1 rounded-full px-1 text-[15px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-back" onClick={popView} type="button">
+          <ChevronLeftIcon className="size-4" /> {crumb(view)}
         </button>
       ) : null}
       <ExecutorGate executor={executor} notConfigured={(off) => <AppsViews status={off} />}>
@@ -150,13 +195,21 @@ function ConnectAppsBody(props: { readonly page?: boolean }) {
   );
 }
 
+/** Your skills, from every provider the server runs (T3's provider list), OpenBots' own left out. */
+function useOwnerSkills(): ReadonlyArray<SkillView> {
+  const environment = useActiveEnvironment();
+  const info = useServerInfo(environment?.environmentId ?? null);
+  return useMemo(() => ownerSkills((info?.providers ?? []).map((provider) => provider.skills)), [info]);
+}
+
 function AppsViews(props: { readonly status: ExecutorStatus }) {
   const dialog = useAppsDialog();
   const view = currentView(dialog);
   const { cards, error, apps } = useAppCards(props.status);
+  const skills = useOwnerSkills();
   switch (view.kind) {
     case "yours":
-      return <YourApps cards={cards ?? []} status={props.status} />;
+      return <Manage cards={cards ?? []} skills={skills} status={props.status} />;
     case "detail": {
       const card = (cards ?? []).find((candidate) => candidate.key === view.key || (candidate.app !== null && `app:${candidate.app.id}` === view.key));
       return card ? <AppDetailView card={card} status={props.status} /> : <Loading />;
@@ -168,7 +221,7 @@ function AppsViews(props: { readonly status: ExecutorStatus }) {
     case "sign-in-key":
       return <SignInKeyView appId={view.appId} family={view.family} {...(view.step ? { step: view.step } : {})} />;
     default:
-      return <Grid apps={apps} cards={cards} error={error} focus={dialog.focus} notice={dialog.notice} status={props.status} />;
+      return <Grid apps={apps} cards={cards} error={error} focus={dialog.focus} notice={dialog.notice} skills={skills} status={props.status} />;
   }
 }
 
@@ -180,14 +233,27 @@ function Loading() {
   );
 }
 
+/** A single list (a category, a search) shows this many, then more as you scroll. */
 const PAGE = 40;
 
-function Grid(props: { readonly status: ExecutorStatus; readonly cards: ReadonlyArray<AppCard> | null; readonly apps: ReadonlyArray<CatalogApp>; readonly error: string | null; readonly focus: string | null; readonly notice: string | null }) {
+/** Grok's category pill: grey, the chosen one white (light: the reverse). */
+const PILL = "h-8 shrink-0 rounded-full border-transparent bg-control px-3.5 text-[14px] font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground max-md:h-10 max-md:px-4 max-md:text-[15px]";
+
+function Grid(props: {
+  readonly status: ExecutorStatus;
+  readonly cards: ReadonlyArray<AppCard> | null;
+  readonly apps: ReadonlyArray<CatalogApp>;
+  readonly skills: ReadonlyArray<SkillView>;
+  readonly error: string | null;
+  readonly focus: string | null;
+  readonly notice: string | null;
+}) {
   const phone = useIsPhoneCredential();
   const overview = useConnectorsOverview();
   const [query, setQuery] = useState("");
   const [group, setGroup] = useState<AppGroupId | "all">("all");
   const [shown, setShown] = useState(PAGE);
+  const top = useRef<HTMLDivElement | null>(null);
   const down = props.status.configured && props.status.mode === "managed" && !props.status.reachable && appsPower(props.status) === "down" && canTurnOn(props.status);
   useEffect(() => {
     if (!down || phone || restartTried) return;
@@ -201,9 +267,14 @@ function Grid(props: { readonly status: ExecutorStatus; readonly cards: Readonly
   }, [props.focus]);
   useEffect(() => setShown(PAGE), [query, group]);
   const url = pastedUrl(query);
-  const filtering = query.trim().length > 0 || group !== "all";
-  const list = useMemo(() => filterCards(props.cards ?? [], { query: url === null ? query : "", group }), [props.cards, query, group, url]);
-  const recommended = useMemo(() => recommendedCards(props.cards ?? []), [props.cards]);
+  const sections = useMemo(() => (props.cards === null || url !== null ? [] : catalogSections(props.cards, { query, group })), [props.cards, query, group, url]);
+  const skillsFound = useMemo(() => (url === null ? searchSkills(props.skills, query) : []), [props.skills, query, url]);
+  // Pills only for categories that have apps (none of them leads to an empty list).
+  const present = useMemo(() => (props.cards === null ? null : groupsWithApps(props.cards)), [props.cards]);
+  const pills = APP_GROUPS.filter((entry) => present === null || present.has(entry.id));
+  const more = MORE_GROUPS.filter((entry) => present === null || present.has(entry.id));
+  const only = sections.length === 1 ? sections[0] : undefined;
+  const single = only !== undefined && only.id !== "recommended" ? only : null;
   const sentinel = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = sentinel.current;
@@ -213,108 +284,170 @@ function Grid(props: { readonly status: ExecutorStatus; readonly cards: Readonly
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [list.length, shown]);
+  }, [single?.cards.length, shown]);
   const policy = "value" in overview ? (overview.value?.policy ?? null) : null;
   const moreLabel = MORE_GROUPS.find((entry) => entry.id === group)?.label ?? "More";
+  const pick = (next: AppGroupId | "all") => {
+    setGroup(next);
+    // A new list starts at its top (instantly: pills are pressed often).
+    top.current?.scrollIntoView({ block: "start" });
+  };
   const focusOf = (card: AppCard) => props.focus !== null && (props.focus === card.key || (card.app !== null && props.focus === `app:${card.app.id}`));
   const cardsOf = (cards: ReadonlyArray<AppCard>) => cards.map((card) => <AppCardView card={card} focused={focusOf(card)} key={card.key} status={props.status} />);
   const stopped = props.status.configured && !props.status.reachable && !down && props.status.turnOn?.state !== "starting";
+  const searching = query.trim().length > 0;
   return (
-    <div className="grid gap-5" data-testid="connect-apps-page">
+    <div className="grid scroll-mt-6 gap-5" data-testid="connect-apps-page" ref={top}>
       <HeldApps status={props.status} />
-      {/* One search for every app; a pasted address becomes Add from a URL (T3's InputGroup, a pill). */}
+      {/* One search for apps and skills; a pasted address becomes Add from a URL (T3's InputGroup, a pill). */}
       <div className="grid gap-2">
-        <SearchField clearOnEscape={false} label="Search apps, or paste a URL" onValueChange={setQuery} testId="apps-search" value={query} />
+        <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <SearchField clearOnEscape={false} label="Search apps and skills, or paste a URL" onValueChange={setQuery} testId="apps-search" value={query} />
+          </div>
+          {phone ? null : (
+            <Link className="press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-border px-3.5 text-[14px] text-foreground hover:bg-row-hover max-sm:hidden" data-testid="apps-templates" onClick={() => closeConnectApps()} to="/bots/new">
+              Bot templates <ArrowUpRightIcon aria-hidden="true" className="size-3.5 text-muted-foreground" />
+            </Link>
+          )}
+        </div>
         <AppsSetupLine status={props.status} />
         {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
         {stopped ? <AppsStopped status={props.status} /> : null}
       </div>
-      {/* The chips: one row (it scrolls sideways on a phone), More for the rest. */}
-      <div className="topbar-scroll-fade -mx-1 flex items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none]">
-        <ToggleGroup aria-label="Categories" className="shrink-0" onValueChange={(value) => setGroup((value[0] as AppGroupId | "all" | undefined) ?? "all")} value={[MORE_GROUPS.some((entry) => entry.id === group) ? "" : group]} variant="pill">
-          <Toggle data-group="all" data-testid="apps-chip" value="all">
-            All
-          </Toggle>
-          {APP_GROUPS.map((entry) => (
-            <Toggle data-group={entry.id} data-testid="apps-chip" key={entry.id} value={entry.id}>
-              {entry.label}
+      {/* The pills: one row (it scrolls sideways on a phone), More for the rest. */}
+      {pills.length + more.length > 1 ? (
+        <div className="-mx-1 -my-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none]">
+          <ToggleGroup aria-label="Categories" className="shrink-0 gap-2" onValueChange={(value) => pick((value[0] as AppGroupId | "all" | undefined) ?? "all")} value={[MORE_GROUPS.some((entry) => entry.id === group) ? "" : group]} variant="pill">
+            <Toggle className={PILL} data-group="all" data-testid="apps-chip" value="all">
+              All
             </Toggle>
-          ))}
-        </ToggleGroup>
-        <Menu>
-          <MenuTrigger
-            render={
-              <Button className={cn("shrink-0 rounded-full font-normal", MORE_GROUPS.some((entry) => entry.id === group) ? "text-foreground" : "text-muted-foreground")} data-testid="apps-chip-more" size="sm" variant="ghost">
-                {moreLabel} <ChevronDownIcon className="size-3.5" />
-              </Button>
-            }
-          />
-          <MenuPopup align="start">
-            {MORE_GROUPS.map((entry) => (
-              <MenuItem data-group={entry.id} data-testid="apps-chip-more-item" key={entry.id} onClick={() => setGroup(entry.id)}>
+            {pills.map((entry) => (
+              <Toggle className={PILL} data-group={entry.id} data-testid="apps-chip" key={entry.id} value={entry.id}>
                 {entry.label}
-              </MenuItem>
+              </Toggle>
             ))}
-          </MenuPopup>
-        </Menu>
-      </div>
+          </ToggleGroup>
+          {more.length > 0 ? (
+            <Menu>
+              <MenuTrigger
+                render={
+                  <button className={cn("press inline-flex items-center gap-1", PILL, MORE_GROUPS.some((entry) => entry.id === group) && "bg-primary text-primary-foreground hover:bg-primary/90")} data-testid="apps-chip-more" type="button">
+                    {moreLabel} <ChevronDownIcon className="size-3.5" />
+                  </button>
+                }
+              />
+              <MenuPopup align="start">
+                {more.map((entry) => (
+                  <MenuItem data-group={entry.id} data-testid="apps-chip-more-item" key={entry.id} onClick={() => pick(entry.id)}>
+                    {entry.label}
+                  </MenuItem>
+                ))}
+              </MenuPopup>
+            </Menu>
+          ) : null}
+        </div>
+      ) : null}
       {props.notice ? (
-        <p className="enter-fade px-1 text-xs text-success-foreground" data-testid="app-added" role="status">
+        <p className="enter-fade px-1 text-[13px] text-success-foreground" data-testid="app-added" role="status">
           {props.notice}
         </p>
       ) : null}
       {url !== null ? (
-        <button className="flex items-center gap-3 rounded-xl px-2 py-2.5 text-start hover:bg-row-hover" data-testid="apps-url-row" onClick={() => pushView({ kind: "url", url })} type="button">
-          <span className="grid size-10 place-items-center rounded-xl bg-control text-muted-foreground">
+        <button className="press flex items-center gap-3 rounded-[14px] px-2 py-2 text-start hover:bg-row-hover" data-testid="apps-url-row" onClick={() => pushView({ kind: "url", url })} type="button">
+          <span className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
             <LinkIcon className="size-4" />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium text-strong">Add from a URL</span>
-            <span className="block truncate text-xs text-muted-foreground">{url}</span>
+            <span className="block truncate text-[15px] text-strong">Add from a URL</span>
+            <span className="block truncate text-[13.5px] text-muted-foreground">{url}</span>
           </span>
         </button>
       ) : null}
       {props.cards === null ? (
         props.error ? (
-          <p className="px-1 text-xs text-muted-foreground" role="status">
+          <p className="px-1 text-[13px] text-muted-foreground" role="status">
             Apps aren't answering right now.
           </p>
         ) : (
           <Loading />
         )
       ) : null}
-      {!filtering && recommended.length > 0 ? (
-        <section className="grid gap-1.5" data-testid="apps-recommended">
-          <h3 className="px-1 text-sm text-foreground/70">Recommended</h3>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{cardsOf(recommended)}</div>
-        </section>
-      ) : null}
-      {props.cards !== null && url === null ? (
-        <section className="grid gap-1.5" data-testid="apps-all">
-          <h3 className="px-1 text-sm text-foreground/70">{filtering ? `${list.length} ${list.length === 1 ? "app" : "apps"}` : "All apps"}</h3>
-          {list.length === 0 ? (
-            <p className="px-1 py-2 text-xs text-muted-foreground" data-testid="no-preset-line">
-              {query.trim().length > 0 ? noAppLine(query) : "No apps here yet."}
+      {single !== null && !(single.cards.length === 0 && skillsFound.length > 0) ? (
+        <CatalogList onViewAll={pick} section={{ ...single, cards: single.cards.slice(0, shown) }} testId="apps-all">
+          {single.cards.length === 0 && skillsFound.length === 0 ? (
+            <p className="px-1 py-2 text-[13.5px] text-muted-foreground" data-testid="no-preset-line">
+              {searching ? noAppLine(query) : "No apps here yet."}
             </p>
           ) : (
-            <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{cardsOf(list.slice(0, shown))}</div>
+            cardsOf(single.cards.slice(0, shown))
           )}
-          {list.length > shown ? <div aria-hidden="true" className="h-8" ref={sentinel} /> : null}
-        </section>
-      ) : null}
+        </CatalogList>
+      ) : single !== null ? null : (
+        sections.map((section) => (
+          <CatalogList key={section.id} onViewAll={pick} section={section} testId={section.id === "recommended" ? "apps-recommended" : "apps-section"}>
+            {cardsOf(section.cards)}
+          </CatalogList>
+        ))
+      )}
+      {single !== null && single.cards.length > shown ? <div aria-hidden="true" className="h-8" ref={sentinel} /> : null}
+      {skillsFound.length > 0 ? <SkillsList skills={skillsFound} testId="apps-skills" title="Your skills" /> : null}
       {/* The quiet row, last (Grok's ghost row). */}
       {phone ? null : (
-        <button className="flex items-center gap-3 rounded-xl px-2 py-2 text-start text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: url ?? "" })} type="button">
+        <button className="press flex items-center gap-3 rounded-[14px] px-2 py-2 text-start text-muted-foreground hover:bg-row-hover hover:text-foreground max-md:min-h-11" data-testid="add-from-url" onClick={() => pushView({ kind: "url", url: url ?? "" })} type="button">
           <PlusIcon className="size-4" />
-          <span className="min-w-0 flex-1 text-sm">Add from a URL</span>
-          <span className="text-xs text-faint">MCP, OpenAPI or GraphQL</span>
+          <span className="min-w-0 flex-1 text-[14px]">Add from a URL</span>
+          <span className="text-[13px] text-faint">MCP, OpenAPI or GraphQL</span>
         </button>
       )}
-      <p className="px-1 text-xs text-muted-foreground" data-testid="apps-trust-line" title={SIGN_INS_LINE}>
-        A Bot gets an app only when you give it one, and asks before it sends or changes anything
-        {policy?.sandboxed === false ? " (without the sandbox, an approved shell command is not held to that)" : ""}. {CODEX_NO_APPS}
-      </p>
+      {/* Without the sandbox the footnote's caveat stays in sight. */}
+      {policy?.sandboxed === false ? (
+        <p className="px-1 text-[13px] text-muted-foreground" data-testid="apps-sandbox-line">
+          Without the sandbox, an approved shell command is not held to a Bot's apps.
+        </p>
+      ) : null}
     </div>
+  );
+}
+
+/** A catalog section: its heading, View all at the right, two columns of apps. */
+function CatalogList(props: { readonly section: CatalogSection; readonly onViewAll: (group: AppGroupId) => void; readonly testId: string; readonly children: React.ReactNode }) {
+  const { section } = props;
+  return (
+    <section className="grid gap-1" data-section={section.id} data-testid={props.testId}>
+      <div className="flex items-center gap-3 px-1">
+        <h3 className="min-w-0 flex-1 text-[15px] font-normal text-strong">{section.title}</h3>
+        {section.viewAll !== null ? (
+          <button className="press -me-2 rounded-full px-2 py-1 text-[14px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="apps-view-all" onClick={() => props.onViewAll(section.viewAll!)} type="button">
+            View all
+          </button>
+        ) : null}
+      </div>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 sm:grid-cols-2">{props.children}</div>
+    </section>
+  );
+}
+
+function SkillsList(props: { readonly skills: ReadonlyArray<SkillView>; readonly title: string; readonly testId: string }) {
+  return (
+    <section className="grid gap-1" data-testid={props.testId}>
+      <h3 className="px-1 text-[15px] font-normal text-strong">{props.title}</h3>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 sm:grid-cols-2">
+        {props.skills.map((skill) => (
+          <div className="grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 px-2 py-2" data-skill={skill.name} data-testid="skill-row" key={skill.name}>
+            <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
+              <SparklesIcon className="size-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-[15px] text-strong">/{skill.name}</span>
+              <span className="block truncate text-[13.5px] text-muted-foreground" title={skill.description ?? undefined}>
+                {skill.description ?? "Skill"}
+              </span>
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -344,12 +477,39 @@ function AppsStopped(props: { readonly status: ExecutorStatus }) {
   );
 }
 
-/** Your apps (Grok's installed view): signed-out apps first. */
-function YourApps(props: { readonly cards: ReadonlyArray<AppCard>; readonly status: ExecutorStatus }) {
-  const list = connectedCards(props.cards);
+/** Manage (Grok's "Manage plugins and skills"): installed apps, signed-out first, then your skills. */
+function Manage(props: { readonly cards: ReadonlyArray<AppCard>; readonly skills: ReadonlyArray<SkillView>; readonly status: ExecutorStatus }) {
+  const installed = installedApps(props.cards);
+  const [all, setAll] = useState(false);
+  const list = all ? installed : installed.slice(0, INSTALLED_CAP);
   return (
-    <div className="grid gap-1.5" data-testid="your-apps">
-      {list.length === 0 ? <p className="px-1 text-sm text-muted-foreground">No apps connected yet.</p> : <div className="grid grid-cols-[minmax(0,1fr)] gap-x-6 sm:grid-cols-2">{list.map((card) => <AppCardView card={card} key={card.key} status={props.status} />)}</div>}
+    <div className="grid gap-7" data-testid="your-apps">
+      <h2 className="px-1 text-[19px] font-medium tracking-[-0.01em] text-strong">Manage apps and skills</h2>
+      <section className="grid gap-1">
+        <h3 className="px-1 text-[14px] font-normal text-muted-foreground">Installed</h3>
+        {installed.length === 0 ? (
+          <p className="px-1 text-[14px] text-muted-foreground">No apps connected yet.</p>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 sm:grid-cols-2">
+            {list.map((card) => (
+              <AppCardView card={card} key={card.key} line={installedLine(card)} status={props.status} />
+            ))}
+          </div>
+        )}
+        {installed.length > list.length ? (
+          <button className="press justify-self-start rounded-full px-1 py-1 text-[14px] text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="your-apps-show-all" onClick={() => setAll(true)} type="button">
+            Show all {installed.length} apps
+          </button>
+        ) : null}
+      </section>
+      {props.skills.length > 0 ? (
+        <SkillsList skills={props.skills} testId="your-skills" title="Your skills" />
+      ) : (
+        <section className="grid gap-1" data-testid="your-skills">
+          <h3 className="px-1 text-[14px] font-normal text-muted-foreground">Your skills</h3>
+          <p className="px-1 text-[14px] text-muted-foreground">No skills yet. Ask a Bot to make one for you.</p>
+        </section>
+      )}
     </div>
   );
 }

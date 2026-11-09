@@ -16,3 +16,11 @@ if (!process.env.OPEN_BOTS_TEST_STAND_INS) {
   process.env.PATH = `${dir}${path.delimiter}${process.env.PATH ?? ""}`;
   process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
 }
+
+// macOS: a test's state root under the temp dir is too long for Claude, so its Bots temp root goes
+// to a short folder of its own (paths.mjs botTmpRoot): here, one for the whole run, removed after it.
+if (process.platform === "darwin" && !process.env.OPEN_BOTS_SHORT_TMP_DIR) {
+  const dir = fs.mkdtempSync("/private/tmp/o");
+  process.env.OPEN_BOTS_SHORT_TMP_DIR = dir;
+  process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
+}

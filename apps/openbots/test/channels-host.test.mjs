@@ -467,7 +467,7 @@ describe("channels host: round 2 (reviews)", () => {
     const s = await setup({ armed: false, webOrigin: "http://127.0.0.1:5174" });
     s.j.owner("hello");
     await s.drive();
-    assert.deepEqual(s.posts(), ["Open OpenBots on your computer and press Continue in Settings › Channels."]);
+    assert.deepEqual(s.posts(), ["Open OpenBots on your computer and press Continue in Settings › Notifications › Channels."]);
     s.j.owner("still there?");
     await s.drive();
     assert.equal(s.posts().length, 1, "once per link window");

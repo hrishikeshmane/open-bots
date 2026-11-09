@@ -71,6 +71,33 @@ describe("prefs decoding", () => {
   });
 });
 
+describe("Appearance: accent and spellcheck", () => {
+  it("a browser that saved the old Colored bubbles switch, on or off, gets the Bot color accent", () => {
+    for (const tintedBubbles of [false, true]) {
+      const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, newBotIntro: false, chat: { tintedBubbles } }) });
+      expect(readPrefs(store).accent).toBe("bot");
+    }
+    expect(readPrefs(storage()).accent).toBe("bot");
+  });
+
+  it("keeps the accent chosen in Settings, and reads a value it doesn't know as Bot color", () => {
+    const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, chat: { tintedBubbles: true } }) });
+    writePrefs(store, { accent: "neutral" });
+    expect(readPrefs(store).accent).toBe("neutral");
+    writePrefs(store, { newBotIntro: false });
+    expect(readPrefs(store).accent).toBe("neutral");
+    expect(parsePrefs(JSON.stringify({ accent: "purple" })).accent).toBe("bot");
+  });
+
+  it("checks spelling unless it was turned off", () => {
+    const store = storage();
+    expect(readPrefs(store).spellcheck).toBe(true);
+    writePrefs(store, { spellcheck: false });
+    expect(readPrefs(store).spellcheck).toBe(false);
+    expect(parsePrefs(JSON.stringify({ spellcheck: "no" })).spellcheck).toBe(true);
+  });
+});
+
 describe("writePrefs", () => {
   it("merges patches and stores the whole document", () => {
     const store = storage();

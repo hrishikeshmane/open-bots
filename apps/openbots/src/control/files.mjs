@@ -487,6 +487,8 @@ export function uploadFile(paths, botId, rawName, bytes) {
           final = candidate;
         } catch (error) {
           if (error.code === "EEXIST") continue;
+          // No temp file at its name any more: inbox/ was swapped while it was written (a host without fd paths, macOS, names it by path).
+          if (error.code === "ENOENT") throw new GuardError(409, "path changed during the operation; refusing");
           if (error.code !== "EPERM" && error.code !== "ENOTSUP" && error.code !== "EOPNOTSUPP") throw error;
           // A filesystem without hard links: an exclusive copy (fails on anything at the name).
           try {

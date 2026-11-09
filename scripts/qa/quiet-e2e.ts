@@ -170,7 +170,7 @@ function settingsState() {
     readiness: [...(page?.querySelectorAll("[data-testid=fold-diagnostics], [data-testid=settings-readiness], [data-testid=readiness]") ?? [])].length,
     shortcuts: !!page?.querySelector("[data-testid=shortcut-list], #shortcuts"),
     runtimeRow: !!page?.querySelector("[data-testid=runtime-mode-locked]"),
-    safetyLine: vis(document.querySelector("[data-testid=safety-line]")) ? document.querySelector("[data-testid=safety-line]").textContent.trim() : null,
+    safetyLine: vis(document.querySelector("[data-testid=permissions-default-row]")) ? document.querySelector("[data-testid=permissions-default-row]").textContent.trim() : null,
     safetyWarning: vis(document.querySelector("[data-testid=safety-warning]")) ? { check: document.querySelector("[data-testid=safety-warning]").getAttribute("data-check"), text: document.querySelector("[data-testid=safety-warning]").textContent.trim() } : null,
   };
 }
@@ -913,7 +913,7 @@ try {
   const sheet = p("account-sheet-390");
   const popover = p("account-popover-1440");
   check("2: the account panel names the server without its version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
-  check("2: the account menu has no plan card; one Providers line opens Settings › Providers", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Providers/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
+  check("2: the account menu has no plan card; one Providers line opens Settings › Usage & providers", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Providers/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
   check("2: the theme appears once in the account menu, nowhere at rest (1440 and 390)", popover?.appearance === 1 && popover.themeToggle === 0 && sheet?.appearance === 1, { popover: popover?.appearance, sheet: sheet?.appearance, toggle: popover?.themeToggle });
   check(
     "2/S5: readiness: the account menu lists it only while something needs you",
@@ -1058,7 +1058,7 @@ try {
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
   const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
-  const SECTION_IDS = ["general", "providers", "notifications", "channels", "phone", "safety", "advanced", "about"];
+  const SECTION_IDS = ["general", "computer", "permissions", "notifications", "usage", "updates", "advanced"];
   const sectionSteps = (width: number) =>
     SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-app-modal]", true), ...shots(`m5b-settings-${id}-${width}`)]);
   const m5b = browse("m5b", [
@@ -1267,7 +1267,7 @@ try {
   check("9: no shortcut list and no locked runtime row", sections1440.every((entry) => entry !== null && !entry.shortcuts && !entry.runtimeRow));
   const safetySection = sections1440[SECTION_IDS.indexOf("safety")];
   // It says what holds when rules exist too (QA v0.4 B13: "always" sat above a rule that sends without asking).
-  check("9/S4: Safety leads with 'Bots ask before they act', naming the rules' exception", /Bots ask before they act, except where a rule/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
+  check("9/S4: Permissions leads with the default level for your Bots", /Default for your Bots/.test(safetySection?.safetyLine ?? ""), safetySection?.safetyLine);
   check(
     `9/S5: ${sandboxRed ? "the red sandbox shows in Safety, not only in Advanced" : "a green sandbox adds no warning to Safety"}`,
     sandboxRed ? safetySection?.safetyWarning?.check === "sandbox" : safetySection?.safetyWarning === null,

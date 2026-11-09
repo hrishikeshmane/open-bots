@@ -2,7 +2,7 @@
  * @open-bots/bot-kit/bots: the Bot lifecycle (F2), pure and surface-agnostic.
  *
  *   templates            BOT_TEMPLATES, OPENBOT_TEMPLATE, findTemplate, BLANK_PERSONA
- *   avatar               BOT_COLORS, SHAPE_NAMES, suggestAvatar
+ *   avatar               BOT_COLORS, SHAPE_NAMES, lookFor (a look from the id), currentShape, suggestAvatar
  *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
  *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro, withVoice
  *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName

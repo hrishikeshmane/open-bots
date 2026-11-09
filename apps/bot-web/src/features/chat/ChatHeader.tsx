@@ -4,7 +4,7 @@
  * header is a breadcrumb, `Sales Outbound › Draft for Acme`: the Bot's name leads back to its home
  * chat, the chat's own title opens the menu. The title menu lists the chats (docs/hld/side-chats.md):
  * Home chat · the five newest side chats (title + time) · Handoffs › (when there are some) · New chat ·
- * All chats… (Bot settings › Chats) · Memory, Files and Computer (their pages, one tap from the chat;
+ * All chats… (Bot settings › Chats) · Memory, Files and Computer where Bots have one here (their pages, one tap from the chat;
  * dogfood day one). Clicking the name no longer toggles the panel; the toggle does.
  *
  * Phones: Back | the face and name in a floating pill (the menu opens as a bottom Drawer list) | the
@@ -19,11 +19,12 @@ import { WorkspaceBreadcrumb, WorkspaceBreadcrumbItem, WorkspaceBreadcrumbSepara
 import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowLeftRightIcon, BrainIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FolderIcon, HouseIcon, ListIcon, MessageCircleIcon, MonitorIcon, PlusIcon } from "lucide-react";
+import { ArrowLeftRightIcon, BrainIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, FolderIcon, HouseIcon, LinkIcon, ListIcon, MessageCircleIcon, MonitorIcon, PlusIcon, Share2Icon, UploadIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { DetailsToggle } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
+import { useComputerAvailable } from "../../connection/launcherComputer";
 import { useBotChats } from "../../lib/bots";
 import { toast } from "../../lib/toast";
 import { useNewChat } from "../details/useNewChat";
@@ -46,6 +47,11 @@ export const TITLE_MENU_PLACES = [
   { id: "files", label: "Files", to: "/bots/$slug/files", Icon: FolderIcon },
   { id: "computer", label: "Computer", to: "/bots/$slug/computer", Icon: MonitorIcon },
 ] as const;
+
+/** The places to list: Computer only where Bots have one on this install (v0.7 §0: nothing unbuilt on offer). */
+export function titleMenuPlaces(computer: boolean | null): ReadonlyArray<(typeof TITLE_MENU_PLACES)[number]> {
+  return computer === true ? TITLE_MENU_PLACES : TITLE_MENU_PLACES.filter((place) => place.id !== "computer");
+}
 
 /** What the title menu lists, from the Bot's chats (bot-kit `groupChats`): newest first. */
 export function titleMenuEntries(chats: { readonly chats: ReadonlyArray<BotChat>; readonly archived: ReadonlyArray<BotChat> }): { readonly recent: ReadonlyArray<BotChat>; readonly handoffs: ReadonlyArray<BotChat> } {
@@ -103,7 +109,8 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
       />
     );
   return (
-    <header className="flex h-(--topbar-height) shrink-0 items-center gap-2 border-b border-border-soft px-3 sm:ps-4 sm:pe-3" data-testid="chat-header">
+    // No bar and no divider (Grok; docs/design/grok-visual-gap.md §2): the chat runs up to the pill.
+    <header className="relative flex h-(--topbar-height) shrink-0 items-center gap-2 px-3 sm:ps-4 sm:pe-3" data-app-region="chat-header" data-testid="chat-header">
       {sideChat !== null && slug !== null ? (
         <WorkspaceBreadcrumb ariaLabel="Chat" className="min-w-0 flex-1">
           <WorkspaceBreadcrumbItem className="shrink-0">
@@ -134,26 +141,115 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
           </WorkspaceBreadcrumbItem>
         </WorkspaceBreadcrumb>
       ) : (
-        <h1 className="flex min-w-0 flex-1">
-          {trigger(
-            <>
-              {face}
-              <span className="block min-w-0 truncate text-[14.5px] font-semibold text-strong" data-testid="chat-header-name" dir="auto">
-                {bot.name}
-              </span>
-            </>,
-          )}
-        </h1>
+        <>
+          {/* The Bot's face and name float centred in a pill (Grok) that opens its panel; the chats
+              menu is the ⌄ beside it. Clear of the controls at the end. */}
+          <div className="absolute inset-x-0 mx-auto flex w-fit max-w-[calc(100%-12rem)] min-w-0 items-center gap-0.5" data-testid="chat-header-pill">
+            <h1 className="flex min-w-0">
+              <PanelPill bot={bot} panel={slug !== null} status={props.status} />
+            </h1>
+            {slug === null ? null : (
+              <TitleMenu
+                slug={slug}
+                threadId={props.threadId}
+                trigger={
+                  <MenuTrigger
+                    render={
+                      <button
+                        aria-label={`${bot.name} chats`}
+                        className="grid size-7 shrink-0 place-items-center rounded-full text-muted-foreground outline-none hover:bg-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
+                        data-testid="chat-title"
+                        type="button"
+                      />
+                    }
+                  >
+                    <ChevronDownIcon aria-hidden="true" className="size-3.5" />
+                  </MenuTrigger>
+                }
+              />
+            )}
+          </div>
+          <span aria-hidden="true" className="flex-1" />
+        </>
       )}
       {props.end}
-      {slug === null ? null : <DetailsToggle />}
+      {slug === null ? null : sideChat !== null ? <DetailsToggle /> : <ShareMenu name={bot.name} slug={slug} />}
     </header>
+  );
+}
+
+/** The home chat's pill: the face and name, a press toggles the Bot's panel (Grok; also ⌘\\ and ⌘⇧I). */
+function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatStatus | null; readonly panel: boolean }) {
+  const shell = useShell();
+  const body = (
+    <>
+      <PillFace color={props.bot.color} shape={props.bot.shape} size={22} status={props.status} />
+      <span className="block min-w-0 truncate text-[15px] font-medium text-strong" data-testid="chat-header-name" dir="auto">
+        {props.bot.name}
+      </span>
+    </>
+  );
+  const pill = "inline-flex h-9 min-w-0 items-center gap-2 rounded-full bg-surface ps-1.5 pe-3";
+  if (!props.panel) return <span className={pill}>{body}</span>;
+  return (
+    <button
+      aria-label={`${props.bot.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
+      aria-pressed={shell.detailsOpen}
+      className={cn(pill, "press outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring")}
+      data-testid="chat-pill-toggle"
+      onClick={shell.toggleDetails}
+      type="button"
+    >
+      {body}
+    </button>
+  );
+}
+
+/** Share at the end (Grok's pill, a round icon while the panel is open): copy the chat's link, or export the Bot. */
+function ShareMenu(props: { readonly slug: string; readonly name: string }) {
+  const shell = useShell();
+  const navigate = useNavigate();
+  const copy = () => {
+    void navigator.clipboard.writeText(window.location.href).then(
+      () => toast({ title: "Link copied" }),
+      () => toast({ type: "error", title: "Couldn't copy the link" }),
+    );
+  };
+  return (
+    <Menu>
+      <MenuTrigger
+        render={
+          <button
+            aria-label={shell.detailsOpen ? "Share" : undefined}
+            className={cn(
+              "press inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-[14px] text-foreground outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover",
+              shell.detailsOpen ? "w-9" : "px-4",
+            )}
+            data-testid="chat-share"
+            type="button"
+          />
+        }
+      >
+        {shell.detailsOpen ? <Share2Icon aria-hidden="true" className="size-4" /> : "Share"}
+      </MenuTrigger>
+      <MenuPopup align="end" className="w-60">
+        <MenuItem data-testid="chat-share-link" onClick={copy}>
+          <LinkIcon />
+          Copy link to this chat
+        </MenuItem>
+        <MenuItem data-testid="chat-share-export" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: props.slug } })}>
+          <UploadIcon />
+          Export {props.name}…
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 
 /** The title menu on desktop and tablet (T3's Menu): the chats, then New chat and All chats…. */
 function TitleMenu(props: { readonly slug: string; readonly threadId: string; readonly trigger: ReactNode }) {
   const chats = useBotChats(props.slug, { archived: true });
+  const places = titleMenuPlaces(useComputerAvailable(props.slug));
   const navigate = useNavigate();
   const nowMs = useNowMs();
   const { start, busy } = useNewChat(props.slug, chats, { onError: (error) => toast({ type: "error", title: "Couldn't start a chat", description: error }) });
@@ -191,7 +287,7 @@ function TitleMenu(props: { readonly slug: string; readonly threadId: string; re
           <ListIcon /> All chats…
         </MenuItem>
         <MenuSeparator />
-        {TITLE_MENU_PLACES.map((place) => (
+        {places.map((place) => (
           <MenuItem data-testid={`title-menu-${place.id}`} key={place.id} onClick={() => void navigate({ to: place.to, params: { slug: props.slug } })}>
             <place.Icon /> {place.label}
           </MenuItem>
@@ -271,6 +367,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
 /** The title menu on a phone: the same list as a bottom sheet (rows ≥44px), Handoffs as a group of its own. */
 function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: string; readonly title: string; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const chats = useBotChats(props.open ? props.slug : null, { archived: true });
+  const places = titleMenuPlaces(useComputerAvailable(props.slug));
   const navigate = useNavigate();
   const nowMs = useNowMs();
   const close = () => props.onOpenChange(false);
@@ -321,7 +418,7 @@ function PhoneTitleMenu(props: { readonly slug: string; readonly threadId: strin
             <ListIcon /> All chats…
           </button>
           <div aria-hidden="true" className="mx-3 my-1.5 h-px bg-border-soft" />
-          {TITLE_MENU_PLACES.map((place) => (
+          {places.map((place) => (
             <button
               className={ROW}
               data-testid={`title-menu-${place.id}`}

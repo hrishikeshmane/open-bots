@@ -432,6 +432,18 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
       action: "ensure-bots",
     });
   }
+  // A dev launcher without --with-claude keeps real Claude off on purpose (RC2-03): Bots run on the
+  // fake agent, so set up or not, nothing here blocks them (and Set up would not turn Claude on).
+  if (info?.devWithClaude === false && (!bots.configured || !bots.enabled)) {
+    return check({
+      ...base,
+      status: "off",
+      blocking: false,
+      summary: `"${bots.instanceId}" is off: this dev launcher runs Bots on the fake agent, and chat titles go nowhere (no real Claude).`,
+      hint: "Restart the launcher with --with-claude to run Bots and titles on real Claude (a tiny, cheap model; then restart without it). Set up keeps it off.",
+      commands: [`${input.cli} restart --with-claude`],
+    });
+  }
   if (!bots.configured) {
     return check({
       ...base,
@@ -442,18 +454,6 @@ function botsInstanceCheck(input: ReadinessInput, info: BotsProviderInfo | null)
     });
   }
   if (!bots.enabled) {
-    // A dev launcher without --with-claude keeps real Claude off on purpose (RC2-03): Set up would
-    // not turn it on either, and Bots run on the fake agent meanwhile.
-    if (info?.devWithClaude === false) {
-      return check({
-        ...base,
-        status: "off",
-        blocking: false,
-        summary: `"${bots.instanceId}" is off: this dev launcher runs Bots on the fake agent, and chat titles go nowhere (no real Claude).`,
-        hint: "Restart the launcher with --with-claude to run Bots and titles on real Claude (a tiny, cheap model; then restart without it). Set up keeps it off.",
-        commands: [`${input.cli} restart --with-claude`],
-      });
-    }
     return check({ ...base, status: "error", summary: "Bots are turned off, so none of them can run.", hint: "Set up turns them back on.", action: info === null ? null : "ensure-bots" });
   }
   const issues = info === null ? [] : settingsWarnings(info).filter((warning) => warning.severity !== "info");
@@ -474,8 +474,8 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
   const base = { id: "bots-login", group: "bots" as const, title: "Bots login", blocking: true };
   const login = info?.loginCommand ? [info.loginCommand, "/login"] : [];
   if (input.connection.state !== "connected") return check({ ...base, status: connecting(input) ? "pending" : "off", summary: "Known once connected." });
+  if (info?.devWithClaude === false && (!bots.configured || !bots.enabled)) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (!bots.configured) return check({ ...base, status: "off", summary: "Checked once the Bots are set up." });
-  if (!bots.enabled && info?.devWithClaude === false) return check({ ...base, status: "off", summary: "Checked once the launcher runs with --with-claude (real Claude is off in this dev launcher)." });
   if (bots.authenticated) return check({ ...base, status: "ok", summary: describeLogin(bots) });
   if (bots.authStatus === "unauthenticated") {
     return check({
@@ -516,6 +516,8 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
   const warnings = info?.sandbox.warnings ?? [];
   // The launcher says this (sandbox.mjs BWRAP_FLAW_MESSAGE) for a recorded bwrap older than 0.12.0.
   const flawed = (info?.sandbox.missing ?? []).some((entry) => /known flaw/i.test(entry));
+  // macOS: the launcher names sandbox-exec (sandbox.mjs seatbeltTrial); nothing there to install.
+  const seatbelt = (info?.sandbox.missing ?? []).some((entry) => /^sandbox-exec\b/.test(entry));
   switch (sandboxState(info)) {
     case "unknown":
       // Unknown is not ok: with the requirement on and no sandbox, Bot sessions would not start.
@@ -552,6 +554,15 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
           commands: [`${cli} tools install`],
         });
       }
+      if (seatbelt) {
+        return check({
+          ...base,
+          status: "error",
+          blocking: true,
+          summary: `Bots can't start: macOS's sandbox failed its check (${missing}).`,
+          hint: "OpenBots may be running inside another sandbox. Start it from a plain Terminal or its service; this moves on by itself once the check passes.",
+        });
+      }
       return check({
         ...base,
         status: "error",
@@ -570,7 +581,7 @@ function sandboxCheck(info: BotsProviderInfo | null, cli = "openbots"): Readines
         summary: `Opted out: Bash runs unsandboxed (missing ${missing}).`,
         hint: `${info?.connectors.warning ?? UNSANDBOXED_CONNECTORS_WARNING} Shell commands that change anything still ask first (read-only ones run without a card), but none of them is confined. ${
           info?.connectors.unsandboxedOptIn ? "You allowed apps that send, change or delete anyway." : "So apps stay read-only until the sandbox is back."
-        } Install the missing tools to sandbox again.`,
+        } ${seatbelt ? "Start OpenBots outside any other sandbox to sandbox again." : "Install the missing tools to sandbox again."}`,
       });
   }
 }
@@ -670,7 +681,7 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       escapes.length > 0
         ? `Remove ${escapes.join(", ")} from the bots settings.json (they run commands outside the sandbox)`
         : optionalOnly
-          ? "Set the sandbox back to required (Settings › Advanced › Bots runtime)"
+          ? "Set the sandbox back to required (Settings › Computer › Bot's computer)"
           : `Install ${info.sandbox.missing.join(" and ") || "bubblewrap and socat"} on the server host`;
     return check({
       ...base,
@@ -1225,13 +1236,13 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
     return {
       checkId: "sandbox",
       title: "Bash sandbox unavailable",
-      message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.",
+      message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.",
       action: blocked.action,
       since: from,
     };
   }
   const summary = blocked.summary.trim().replace(/[.\s]+$/u, "");
-  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Advanced › Bots runtime" : "Providers"}.`, action: blocked.action, since: from };
+  return { checkId: blocked.id, title: blocked.title, message: `${blocked.title}: ${summary}. See Settings › ${blocked.id === "mcp" ? "Computer › Bot's computer" : "Usage & providers"}.`, action: blocked.action, since: from };
 }
 
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";

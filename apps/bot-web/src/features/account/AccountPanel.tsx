@@ -5,7 +5,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { BotIcon, ChevronRightIcon, ClipboardCheckIcon, MonitorIcon, MoonIcon, PlugIcon, Settings2Icon, SunIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { use, type ReactNode } from "react";
 
 import { APP_NAME, APP_VERSION } from "../../app/version";
 import { formatChord } from "../../app/shell/shortcuts";
@@ -20,6 +20,7 @@ import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../l
 import { useIsPhoneCredential } from "../../connection/control";
 import type { CatalogApp } from "@open-bots/bot-kit/control";
 import { openConnectApps } from "../connectors/dialogStore";
+import { AccountMenuContext, AccountMenuItemLink } from "./AccountMenu";
 
 /**
  * The mockup's `.me` circle: your initials (Settings › General › Your name, else the computer's),
@@ -96,7 +97,7 @@ function RowText(props: { readonly title: ReactNode; readonly detail: ReactNode 
 /**
  * Readiness, only while it has something to say (simplify-v04 change 2): something keeps Bots from
  * running, or a safety check warns although they can (Bash unsandboxed, apps unconfined: design
- * review of M1). While Bots can't run it opens the setup wizard; a safety warning opens Settings › Safety.
+ * review of M1). While Bots can't run it opens the setup wizard; a safety warning opens Settings › Permissions.
  */
 function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined }) {
   const { report } = useReadiness();
@@ -115,7 +116,7 @@ function ReadinessRow(props: { readonly onNavigate?: (() => void) | undefined })
   );
 }
 
-/** One line for the providers ("Claude signed in", "Sign in to Claude"): opens Settings › Providers. */
+/** One line for the providers ("Claude signed in", "Sign in to Claude"): opens Settings › Usage & providers. */
 function ProvidersRow(props: { readonly onNavigate?: (() => void) | undefined }) {
   const { report, environment } = useReadiness();
   const environmentId = environment?.environmentId ?? null;
@@ -141,23 +142,30 @@ function ProvidersRow(props: { readonly onNavigate?: (() => void) | undefined })
  * out · 4 connected", "Gmail, Calendar · 2 connected"), and the apps a Bot uses that need you now
  * with their one line (the owner row's amber line and the plug's name).
  */
-export function useConnectApps(): { readonly detail: string; readonly needsYou: ReadonlyArray<CatalogApp>; readonly line: string | null } {
+export function useConnectApps(): {
+  readonly detail: string;
+  readonly needsYou: ReadonlyArray<CatalogApp>;
+  readonly line: string | null;
+  /** Apps connected (a signed-out one counts: it is still yours), or null while the catalog is unread. */
+  readonly connected: number | null;
+} {
   const executor = useExecutor();
   const catalog = useConnectorCatalog();
   const overview = useConnectorsOverview();
   const status = "value" in executor ? executor.value : null;
-  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Notion and more", needsYou: [], line: null };
-  if (status !== null && !status.configured) return { detail: "Connect apps", needsYou: [], line: null };
-  if (status !== null && !status.reachable) return { detail: "Apps aren't running", needsYou: [], line: null };
+  if (executor.status === "no-control") return { detail: "Gmail, Calendar, Notion and more", needsYou: [], line: null, connected: null };
+  if (status !== null && !status.configured) return { detail: "Connect apps", needsYou: [], line: null, connected: 0 };
+  if (status !== null && !status.reachable) return { detail: "Apps aren't running", needsYou: [], line: null, connected: null };
   const apps = "value" in catalog ? (catalog.value?.apps ?? []) : [];
   // Apps a Bot is granted that don't work now, or are signed out (apps-v2 §2.3): flagged like the roster flags Bots that need you (C-007).
   const needsYou = appsNeedingYou(apps, "value" in overview ? (overview.value ?? null) : null);
   const line = appsNeedingYouLine(needsYou);
   const connected = apps.filter((app) => app.state === "connected" || app.status === "signed_out");
-  if (line !== null) return { detail: connected.length > 0 ? `${line} · ${connected.length} connected` : line, needsYou, line };
-  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Notion and more", needsYou, line };
+  const count = "value" in catalog && catalog.value ? connected.length : null;
+  if (line !== null) return { detail: connected.length > 0 ? `${line} · ${connected.length} connected` : line, needsYou, line, connected: count };
+  if (connected.length === 0) return { detail: apps.length > 0 ? `${apps.length} to connect` : "Gmail, Calendar, Notion and more", needsYou, line, connected: count };
   const names = connected.slice(0, 2).map((app) => app.name).join(", ");
-  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, needsYou, line };
+  return { detail: `${names}${connected.length > 2 ? ` +${connected.length - 2}` : ""} · ${connected.length} connected`, needsYou, line, connected: count };
 }
 
 /** Opens Connect apps on the one app that needs you, or on the grid. */
@@ -197,8 +205,12 @@ export function ConnectAppsRow(props: { readonly onNavigate?: (() => void) | und
   );
 }
 
-/** A link row of the account menu (another feature's, e.g. Hidden Bots): icon, title, detail, chevron. */
+/**
+ * A link row of the account menu (another feature's, e.g. Hidden Bots): in the sidebar's menu one
+ * line (the detail on its right), in the phone's account sheet icon, title, detail, chevron.
+ */
 export function AccountMenuLink(props: { readonly icon: ReactNode; readonly title: ReactNode; readonly detail: ReactNode; readonly to: string; readonly testId?: string }) {
+  if (use(AccountMenuContext)) return <AccountMenuItemLink icon={props.icon} testId={props.testId} title={props.title} to={props.to} trailing={props.detail} />;
   return (
     <Link className={cn(ROW, "hover:bg-row-hover")} data-testid={props.testId} to={props.to}>
       <span className="ico [&_svg]:size-3.5 max-md:[&_svg]:size-4">{props.icon}</span>
@@ -210,7 +222,7 @@ export function AccountMenuLink(props: { readonly icon: ReactNode; readonly titl
 
 /**
  * The account menu's content (mockup `.acct-inner`, shell design §2), top to bottom: who and
- * where, Connect apps, Providers (one line; the plan card is Settings › Providers'), `extraRows`
+ * where, Connect apps, Providers (one line; the plan card is Settings › Usage & providers'), `extraRows`
  * (other features' account rows: Hidden Bots), Appearance, Readiness, Settings, and the version.
  */
 export function AccountPanel(props: {

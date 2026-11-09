@@ -1,23 +1,22 @@
 import { useAtomValue } from "@effect/atom-react";
 import { modelCostHints, modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
+import { ACCENTS, type Accent } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
-import { SettingsGroup } from "@open-bots/bot-ui/components/SettingsGroup";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
+import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
-import { Link, useLocation } from "@tanstack/react-router";
-import { ShieldAlertIcon, ShieldCheckIcon } from "lucide-react";
-import { useEffect } from "react";
+import { Link } from "@tanstack/react-router";
+import { ChevronRightIcon, ShieldAlertIcon } from "lucide-react";
+import { useState } from "react";
 
-import { ModalPage } from "../../app/shell/ModalPage";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
 import { t3 } from "../../connection/client";
 import { runtimeConfig } from "../../connection/runtimeConfig";
+import { readyRegistration } from "../../lib/pwa";
 import { usePrefs, writePrefs, type Prefs } from "../../lib/prefs";
-import { AppearanceControl } from "../account/AccountPanel";
 import { useProvenModels } from "../account/usePlan";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { useActiveServer } from "../connection/health";
@@ -35,14 +34,16 @@ import { DevicesSettings } from "./DevicesSettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
+import { PermissionsSettings } from "./PermissionsSettings";
 import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
 import { OwnerNameSection } from "./OwnerName";
-import { Row, Section, SwitchRow, useTargeted } from "./rows";
-import { SETTINGS_SECTIONS, settingsSectionOf, type SettingsSectionId } from "./sections";
+import { Fold, Folds, Row, SELECT, Section, SwitchRow, useSettingsTarget } from "./rows";
+import { settingsLink } from "./sections";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
-import { SectionChips, SettingsModalNav } from "./SettingsNav";
+import { useRevealRow } from "./reveal";
+import { SettingsFrame } from "./SettingsNav";
 
 
 const modelKey = (ref: ModelRef) => `${ref.instanceId}\u0000${ref.model}`;
@@ -82,7 +83,7 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
           }}
           value={value}
         >
-          <SelectTrigger aria-label="Default model for new Bots" className="w-72 max-md:min-h-11 max-sm:w-full" data-testid="default-model" size="sm">
+          <SelectTrigger aria-label="Default model for new Bots" className={SELECT} data-testid="default-model" size="sm" variant="ghost">
             <SelectValue>
               {(current: string) =>
                 current === "default" ? `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}` : label(resolved.model)
@@ -121,21 +122,116 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
             ? "This dev build also lists the fake agent."
             : "What new Bots start on. Each Bot can change it."
       }
+      id="default-model"
       title="Default model"
     />
   );
 }
 
-/** `/settings`: a route modal over the page that opened it (app/shell/appModal, ModalPage). */
+const THEMES: ReadonlyArray<readonly [ThemePreference, string]> = [
+  ["system", "Follow System"],
+  ["light", "Light"],
+  ["dark", "Dark"],
+];
+const ACCENT_NAMES: Readonly<Record<Accent, string>> = { bot: "Bot color", neutral: "Neutral" };
+
+/** Light, dark or the system's (bot-ui's `openbots:theme`), as Grok's plain select. */
+function ThemeRow() {
+  const theme = useTheme();
+  return (
+    <Row
+      control={
+        <Select onValueChange={(next) => typeof next === "string" && theme.setPreference(next as ThemePreference)} value={theme.preference}>
+          <SelectTrigger aria-label="Theme" className={SELECT} data-testid="theme-select" size="sm" variant="ghost">
+            <SelectValue>{(value: string) => THEMES.find(([key]) => key === value)?.[1] ?? value}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {THEMES.map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+      description={
+        <>
+          Light, dark or your system's<span className={KEY_HINT_CLASS} data-key-hint=""> · {formatChord("mod+shift+l")}</span>
+        </>
+      }
+      id="theme"
+      inline
+      title="Theme"
+    />
+  );
+}
+
+/** Grok's Accent: your messages in the open Bot's color, or neutral (bot-kit prefs `accent`). */
+function AccentRow(props: { readonly accent: Accent }) {
+  return (
+    <Row
+      control={
+        <Select onValueChange={(next) => typeof next === "string" && writePrefs({ accent: next as Accent })} value={props.accent}>
+          <SelectTrigger aria-label="Accent" className={SELECT} data-testid="accent-select" size="sm" variant="ghost">
+            <SelectValue>{(value: string) => ACCENT_NAMES[value as Accent] ?? value}</SelectValue>
+          </SelectTrigger>
+          <SelectPopup align="end" alignItemWithTrigger={false}>
+            {ACCENTS.map((value) => (
+              <SelectItem key={value} value={value}>
+                {ACCENT_NAMES[value]}
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+      }
+      description={props.accent === "bot" ? "Your messages take the Bot's color." : "Your messages stay grey, whichever Bot you talk to."}
+      id="accent"
+      inline
+      title="Accent"
+    />
+  );
+}
+
+/** The service worker's check for a newer build (the PWA overlay then offers Reload). */
+function UpdatesRow() {
+  const [state, setState] = useState<"idle" | "checking" | "current" | "ready" | "no-worker">("idle");
+  const check = async () => {
+    setState("checking");
+    const registration = await readyRegistration(1_500);
+    if (registration === null) return setState("no-worker");
+    await registration.update().catch(() => undefined);
+    setState(registration.installing !== null || registration.waiting !== null ? "ready" : "current");
+  };
+  const line = {
+    idle: "Looks for a newer build of this app.",
+    checking: "Checking…",
+    current: "Up to date.",
+    ready: "An update is ready: reload from the note at the bottom of the window.",
+    "no-worker": "This build updates when its server does.",
+  }[state];
+  return (
+    <Row
+      control={
+        <Button className={cn("bg-control", PHONE_TAP)} data-testid="updates-check" disabled={state === "checking"} onClick={() => void check()} size="sm" variant="ghost">
+          Check for updates
+        </Button>
+      }
+      description={<span data-testid="updates-status">{line}</span>}
+      title={`${APP_NAME} ${APP_VERSION}`}
+    />
+  );
+}
+
+/** `/settings`: Grok's Settings modal over the page that opened it (./SettingsNav `SettingsFrame`). */
 export function SettingsPage() {
   const prefs = usePrefs();
   const { environment, info } = useActiveServer();
   const probe = useLauncher();
   const bots = launcherInfo(probe);
   const { report } = useReadiness();
-  const hash = useLocation({ select: (location) => location.hash.replace(/^#/, "") });
-  const section: SettingsSectionId = settingsSectionOf(hash);
-  const title = SETTINGS_SECTIONS.find((entry) => entry.id === section)?.title ?? "Settings";
+  const target = useSettingsTarget();
+  const section = target.section;
+  useRevealRow(target.row);
   const botsStatus = useAtomValue(t3.bots.providerStatusAtom(environment?.environmentId ?? null));
   // Which models ran here: the default-model hints say "on your plan" only for those (FI-02).
   const proven = useProvenModels(environment?.environmentId ?? null);
@@ -146,186 +242,187 @@ export function SettingsPage() {
   const executor = useExecutor();
   const apps = "value" in executor && executor.value?.configured ? executor.value : null;
   const problems = apps === null ? [] : appsProblems(apps);
-  const targeted = { sandbox: useTargeted("sandbox"), mcp: useTargeted("mcp"), apps: useTargeted("apps"), servers: useTargeted("servers"), diagnostics: useTargeted("diagnostics"), appsRuntime: useTargeted("apps-runtime"), signInKeys: useTargeted("sign-in-keys") };
-  // An anchor inside a section (#handoffs, #this-device…): bring it into view once it renders.
-  useEffect(() => {
-    if (hash === "" || hash === section) return;
-    const timer = window.setTimeout(() => document.getElementById(hash)?.scrollIntoView({ block: "start" }), 60);
-    return () => window.clearTimeout(timer);
-  }, [hash, section]);
 
   return (
-    // T3's settings modal: the sections in the frame's left column (phones: chips), the section's page.
-    <ModalPage
-      chips={<SectionChips current={section} />}
-      container={{ "data-section": section, "data-testid": "settings" }}
-      label="Settings"
-      nav={<SettingsModalNav current={section} />}
-      section={title}
-    >
-          <ConnectionNotice />
-          {section === "general" ? (
-            <>
-              <OwnerNameSection />
-              <Section id="new-bots" title="New Bots">
-                <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
-                <SwitchRow
-                  checked={prefs.newBotIntro}
-                  description="A new Bot's first chat sums up its role and asks you 2–3 questions."
-                  onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
-                  testId="new-bot-intro"
-                  title="Intro chat"
-                />
-              </Section>
-              <RoutineZoneSection />
-              <Section id="appearance" title="Appearance">
-                <Row
-                  control={<AppearanceControl />}
-                  description={
-                    <>
-                      Light, dark or system<span className={KEY_HINT_CLASS} data-key-hint=""> · {formatChord("mod+shift+l")}</span>
-                    </>
-                  }
-                  title="Theme"
-                />
-                <SwitchRow
-                  checked={prefs.chat.tintedBubbles}
-                  description="Your messages take the Bot's color."
-                  onCheckedChange={(checked) => writePrefs({ chat: { tintedBubbles: checked } })}
-                  testId="tinted-bubbles"
-                  title="Colored bubbles"
-                />
-              </Section>
-            </>
-          ) : null}
-          {section === "providers" ? (
-            // The Bots' providers are the computer's (a phone's token can't set them up).
-            phone ? (
-              <p className="px-3 text-sm text-muted-foreground sm:px-4">Providers are set up on the computer.</p>
-            ) : (
-              <ProvidersSettings />
-            )
-          ) : null}
-          {section === "notifications" ? <PushSettings /> : null}
-          {section === "channels" ? <ChannelsSettings /> : null}
-          {section === "phone" ? <DevicesSettings /> : null}
-          {section === "safety" ? (
-            <>
-              {/* The one sentence that replaces the locked runtime-mode row (simplify-v04 §1.5), and the sandbox when it isn't green (§6 row 12). */}
-              <SettingsGroup className="flex items-start gap-3 px-3 py-3 sm:px-4" data-testid="safety-line" divided={false}>
-                <ShieldCheckIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                <p className="text-sm text-foreground">Bots ask before they act, except where a rule below lets one go ahead.</p>
-              </SettingsGroup>
-              {safety !== null && !phone ? (
-                <Link
-                  className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-surface px-4 py-3 text-warning-foreground hover:bg-warning-surface/80"
-                  data-check={safety.id}
-                  data-status={safety.status}
-                  data-testid="safety-warning"
-                  hash={safety.id === "sandbox" ? "sandbox" : "diagnostics"}
-                  replace
-                  to="/settings"
-                >
-                  <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
-                  <span className="min-w-0 text-sm">
-                    <span className="block font-medium">{safety.title}</span>
-                    <span className="block">{safety.summary}</span>
-                    <span className="mt-1 block font-medium underline underline-offset-2">{safety.id === "sandbox" ? "Sandbox options ›" : "Diagnostics ›"}</span>
-                  </span>
-                </Link>
-              ) : null}
-              <RulesSettings />
-              <HandoffSettings />
-            </>
-          ) : null}
-          {section === "advanced" ? (
-            <>
-              <Section id="sidebar" title="Sidebar">
-                <SwitchRow
-                  checked={prefs.roster.showRawT3Projects}
-                  description="List the server's chats that belong to no Bot."
-                  onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
-                  testId="show-raw-t3-projects"
-                  title="Show other chats"
-                />
-              </Section>
-              {phone ? null : (
-                <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-testid="settings-bots-runtime" id="bots-runtime">
-                  {/* T3's SettingsSection title, over folds instead of one group. */}
-                  <h2 className="flex min-h-7 items-center px-3 text-sm font-normal text-foreground/70 sm:px-4">Bots runtime</h2>
-                  {probe.state === "ok" && bots !== null ? (
-                    <>
-                      <FoldedSettingsSection id="sandbox" summary={sandbox?.summary ?? null} targeted={targeted.sandbox} title="Sandbox">
-                        <div className="px-3 py-3 sm:px-4"><SandboxPanel info={bots} /></div>
-                      </FoldedSettingsSection>
-                      <FoldedSettingsSection id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} targeted={targeted.mcp} title="MCP servers">
-                        <div className="px-3 py-3 sm:px-4"><McpPanel info={bots} /></div>
-                      </FoldedSettingsSection>
-                    </>
-                  ) : (
-                    <Section id="launcher" title="Launcher">
-                      <Row
-                        description={
-                          // The same words as the readiness row (never a raw fetch error).
-                          report.checks.find((item) => item.id === "control")?.summary ?? "Checking the launcher…"
-                        }
-                        title="Launcher control API"
-                      />
-                    </Section>
-                  )}
-                  {/* Readiness appears once in Settings: here, every check (the old Get ready page). */}
-                  <FoldedSettingsSection id="diagnostics" summary={readinessSummary(report)} targeted={targeted.diagnostics} title="Diagnostics">
-                    <div className="px-3 py-3 sm:px-4">
-                      <Diagnostics />
-                    </div>
-                  </FoldedSettingsSection>
-                  {/* The apps runtime's own details and what needs fixing about apps live only here (apps-v2 §0.3;
-                      never in Connect apps); the sign-in keys too. `#apps` lands on it as well. */}
-                  <span aria-hidden="true" className="block scroll-mt-4" id="apps" />
-                  <FoldedSettingsSection
-                    id="apps-runtime"
-                    summary={problems.length > 0 ? `${problems.length} to look at` : "Where apps run, its version and log"}
-                    targeted={targeted.appsRuntime || targeted.apps}
-                    title="Apps runtime"
-                  >
-                    <div className="grid gap-3 px-3 py-3 sm:px-4" data-testid="settings-apps">
-                      {apps !== null && problems.length > 0 ? <ExecutorProblems status={apps} /> : null}
-                      <AppsRuntimePanel />
-                    </div>
-                  </FoldedSettingsSection>
-                  <FoldedSettingsSection id="sign-in-keys" summary="Google and Microsoft" targeted={targeted.signInKeys} title="Sign-in keys">
-                    <div className="px-3 py-3 sm:px-4">
-                      <SignInKeysPanel />
-                    </div>
-                  </FoldedSettingsSection>
-                </section>
-              )}
-              <FoldedSettingsSection id="servers" summary="Remembered in this browser" targeted={targeted.servers} title="Servers">
-                <div className="grid gap-2 px-3 py-3 sm:px-4" data-testid="settings-servers">
-                  <div className="flex justify-end">
-                    <Button className={cn(PHONE_TAP, "max-sm:w-full")} render={<Link to="/connect" />} size="xs" variant="outline">
-                      Add a server
-                    </Button>
-                  </div>
-                  <ServerList empty={<p className="px-1 text-sm text-muted-foreground">No server yet.</p>} />
-                </div>
-              </FoldedSettingsSection>
-            </>
-          ) : null}
-          {section === "about" ? (
-            <Section id="about" title="About">
+    <SettingsFrame section={section}>
+      <ConnectionNotice />
+      {section === "general" ? (
+        <>
+          <OwnerNameSection />
+          <Section id="new-bots" title="New Bots">
+            <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
+            <SwitchRow
+              checked={prefs.newBotIntro}
+              description="A new Bot's first chat sums up its role and asks you 2–3 questions."
+              id="new-bot-intro"
+              onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
+              testId="new-bot-intro"
+              title="Intro chat"
+            />
+          </Section>
+          <RoutineZoneSection />
+          <Section id="appearance" title="Appearance">
+            <ThemeRow />
+            <AccentRow accent={prefs.accent} />
+            <SwitchRow
+              checked={prefs.spellcheck}
+              description="In the message box and every text field."
+              id="spellcheck"
+              onCheckedChange={(checked) => writePrefs({ spellcheck: checked })}
+              testId="spellcheck"
+              title="Check spelling while typing"
+            />
+          </Section>
+        </>
+      ) : null}
+      {section === "computer" ? (
+        <>
+          <DevicesSettings
+            execution={
               <Row
-                description={
-                  <span className="font-mono text-xs">
-                    {APP_NAME} web {APP_VERSION} · built for server {EXPECTED_T3_VERSION || "?"} · server {info?.serverVersion ?? "?"}
-                    {probe.state === "ok" ? ` · launcher (openbots) ${probe.launcher ?? "?"} (server ${probe.t3Version ?? "?"})` : ""}
-                  </span>
+                control={
+                  probe.state === "ok" && bots !== null ? (
+                    <Button className={cn("bg-control", PHONE_TAP)} data-testid="execution-sandbox" render={<Link {...settingsLink("sandbox")} replace />} size="sm" variant="ghost">
+                      Sandbox
+                      <ChevronRightIcon aria-hidden />
+                    </Button>
+                  ) : null
                 }
-                title="Versions"
+                description={<span data-testid="execution-summary">{sandbox?.summary ?? "Bots run tasks here, in the sandbox the launcher sets up."}</span>}
+                id="execution"
+                title="Execution on this computer"
               />
-              <Row className={KEY_HINT_CLASS} description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} testId="settings-keyboard" title="Keyboard" />
-            </Section>
+            }
+          />
+          {phone ? null : (
+            // Grok's "Bot's computer": where the Bots run here, the sandbox and their MCP servers.
+            <Folds id="bots-runtime" testId="settings-bots-runtime" title="Bot's computer">
+              {probe.state === "ok" && bots !== null ? (
+                <>
+                  <Fold id="sandbox" summary={sandbox?.summary ?? null} title="Sandbox">
+                    <div className="px-4 py-3"><SandboxPanel info={bots} /></div>
+                  </Fold>
+                  <Fold id="mcp" summary={report.checks.find((item) => item.id === "mcp")?.summary ?? null} title="MCP servers">
+                    <div className="px-4 py-3"><McpPanel info={bots} /></div>
+                  </Fold>
+                </>
+              ) : (
+                <Section id="launcher" title="Launcher">
+                  <Row
+                    description={
+                      // The same words as the readiness row (never a raw fetch error).
+                      report.checks.find((item) => item.id === "control")?.summary ?? "Checking the launcher…"
+                    }
+                    title="Launcher control API"
+                  />
+                </Section>
+              )}
+            </Folds>
+          )}
+        </>
+      ) : null}
+      {section === "permissions" ? (
+        <>
+          <PermissionsSettings />
+          {/* The sandbox when it isn't green (simplify-v04 §6 row 12). */}
+          {safety !== null && !phone ? (
+            <Link
+              className="flex items-start gap-3 rounded-2xl bg-warning-surface px-4 py-3.5 text-warning-foreground hover:bg-warning-surface/80"
+              data-check={safety.id}
+              data-status={safety.status}
+              data-testid="safety-warning"
+              {...settingsLink(safety.id === "sandbox" ? "sandbox" : "diagnostics")}
+              replace
+            >
+              <ShieldAlertIcon className="mt-0.5 size-4 shrink-0" />
+              <span className="min-w-0 text-[13.5px]">
+                <span className="block text-[15px]">{safety.title}</span>
+                <span className="block">{safety.summary}</span>
+                <span className="mt-1 block underline underline-offset-2">{safety.id === "sandbox" ? "Sandbox options ›" : "Diagnostics ›"}</span>
+              </span>
+            </Link>
           ) : null}
-    </ModalPage>
+          <RulesSettings />
+          <HandoffSettings />
+        </>
+      ) : null}
+      {section === "notifications" ? (
+        <>
+          <PushSettings />
+          <ChannelsSettings />
+        </>
+      ) : null}
+      {section === "usage" ? (
+        // The Bots' providers are the computer's (a phone's token can't set them up).
+        phone ? <p className="px-4 text-[13.5px] text-muted-foreground">Providers and their usage are set up on the computer.</p> : <ProvidersSettings />
+      ) : null}
+      {section === "updates" ? (
+        <>
+          <Section id="check-updates" title="Updates">
+            <UpdatesRow />
+          </Section>
+          <Section id="about" title="About">
+            <Row
+              description={
+                <span className="font-mono text-xs">
+                  {APP_NAME} web {APP_VERSION} · built for server {EXPECTED_T3_VERSION || "?"} · server {info?.serverVersion ?? "?"}
+                  {probe.state === "ok" ? ` · launcher (openbots) ${probe.launcher ?? "?"} (server ${probe.t3Version ?? "?"})` : ""}
+                </span>
+              }
+              title="Versions"
+            />
+            <Row className={KEY_HINT_CLASS} description={<>Every command is in the palette ({formatChord("mod+k")}); ? lists the keys.</>} id="keyboard" testId="settings-keyboard" title="Keyboard" />
+          </Section>
+        </>
+      ) : null}
+      {section === "advanced" ? (
+        <>
+          <Section id="sidebar" title="Sidebar">
+            <SwitchRow
+              checked={prefs.roster.showRawT3Projects}
+              description="List the server's chats that belong to no Bot."
+              onCheckedChange={(checked) => writePrefs({ roster: { showRawT3Projects: checked } })}
+              testId="show-raw-t3-projects"
+              title="Show other chats"
+            />
+          </Section>
+          {phone ? null : (
+            <Folds title="Troubleshooting">
+              {/* Readiness appears once in Settings: here, every check (the old Get ready page). */}
+              <Fold id="diagnostics" summary={readinessSummary(report)} title="Diagnostics">
+                <div className="px-4 py-3">
+                  <Diagnostics />
+                </div>
+              </Fold>
+              {/* The apps runtime's own details and what needs fixing about apps live only here (apps-v2 §0.3;
+                  never in Connect apps); the sign-in keys too. `#apps` lands on it as well. */}
+              <Fold id="apps-runtime" summary={problems.length > 0 ? `${problems.length} to look at` : "Where apps run, its version and log"} title="Apps runtime">
+                <div className="grid gap-3 px-4 py-3" data-testid="settings-apps">
+                  {apps !== null && problems.length > 0 ? <ExecutorProblems status={apps} /> : null}
+                  <AppsRuntimePanel />
+                </div>
+              </Fold>
+              <Fold id="sign-in-keys" summary="Google and Microsoft" title="Sign-in keys">
+                <div className="px-4 py-3">
+                  <SignInKeysPanel />
+                </div>
+              </Fold>
+            </Folds>
+          )}
+          <Folds title="Connections">
+            <Fold id="servers" summary="Remembered in this browser" title="Servers">
+              <div className="grid gap-2 px-4 py-3" data-testid="settings-servers">
+                <div className="flex justify-end">
+                  <Button className={cn(PHONE_TAP, "max-sm:w-full")} render={<Link to="/connect" />} size="xs" variant="outline">
+                    Add a server
+                  </Button>
+                </div>
+                <ServerList empty={<p className="px-1 text-sm text-muted-foreground">No server yet.</p>} />
+              </div>
+            </Fold>
+          </Folds>
+        </>
+      ) : null}
+    </SettingsFrame>
   );
 }

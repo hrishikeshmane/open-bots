@@ -7,7 +7,7 @@ import { after, before, describe, it } from "node:test";
 import { botClaudeTempDirs, botFolderDenyPlan, botFolderReadDenies, botFolderTempPlan, botShellPaths, MAX_DENIED_TEMP_DIRS, transcriptDirNames, writeBotFolderSettings } from "../src/control/botFolderSettings.mjs";
 import { botsProviderInfo, buildBotsSettings, CLAUDE_SHARED_DATA_DIRS, CLAUDE_SHARED_DATA_FILES, ensureBotsSettings, managedRules } from "../src/control/botsSettings.mjs";
 import { controlPaths, hostClaudeTemps } from "../src/control/config.mjs";
-import { resolveLayout } from "../src/paths.mjs";
+import { canonicalPath, resolveLayout } from "../src/paths.mjs";
 
 /** A host like this one: $HOME is a symlink, Bot folders under <state>/projects. */
 function machine() {
@@ -344,8 +344,12 @@ describe("the user's own Claude temp, and node in the hidden home (RC2-06, RC2-0
       // Merged like the other managed lists: ours first, the user's own entries kept, our old ones dropped.
       const settings = buildBotsSettings({ sandbox: { filesystem: { allowRead: ["/srv/shared", "/old/node"] } } }, { sandboxAllowRead: ["/old/node"] }, rules);
       assert.deepEqual(settings.sandbox.filesystem.allowRead, [...rules.sandboxAllowRead, "/srv/shared"]);
-      // Without any, the key is not written.
-      assert.equal(buildBotsSettings({}, {}, managedRules(paths)).sandbox.filesystem.allowRead, undefined);
+      // Without any, the key is not written (Linux: bubblewrap binds the Bot folder back by itself).
+      assert.equal(buildBotsSettings({}, {}, managedRules({ ...paths, platform: "linux" })).sandbox.filesystem.allowRead, undefined);
+      // macOS: Seatbelt lets the denied home win over the Bot folder, so the Bot roots and the Bots temp root are re-allowed, in both spellings.
+      const mac = managedRules({ ...paths, platform: "darwin" }).sandboxAllowRead;
+      for (const dir of [paths.projectsDir, paths.roomsDir, paths.botTmpDir]) assert.ok(mac.includes(dir) && mac.includes(canonicalPath(dir)), dir);
+      assert.deepEqual(managedRules({ ...paths, platform: "darwin", dedicatedHome: false }).sandboxAllowRead, [], "the user's own home is not denied: nothing to re-allow");
     } finally {
       host.cleanup();
     }

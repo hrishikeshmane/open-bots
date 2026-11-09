@@ -17,6 +17,7 @@ const keyboard = vi.hoisted(() => ({ open: false }));
 vi.mock("@open-bots/bot-ui/hooks/useSoftwareKeyboardOpen", () => ({ useSoftwareKeyboardOpen: () => keyboard.open }));
 
 const { Composer } = await import("./Composer");
+const { TOOLBAR_EXIT_MS } = await import("../voice/DictateControl");
 type Handle = import("./Composer").ComposerHandle;
 
 class Observer {
@@ -116,24 +117,36 @@ const click = async (element: Element | null) => {
   await act(async () => (element as HTMLElement).click());
   await settle();
 };
+/** The dictation pill fades out for TOOLBAR_EXIT_MS once it ends; then the controls are back. */
+const afterExit = () => act(async () => await new Promise((resolve) => setTimeout(resolve, TOOLBAR_EXIT_MS + 20)));
 const field = (view: HTMLElement) => view.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]")!;
 const recognition = () => FakeRecognition.instances.at(-1)!;
+const typeIn = async (view: HTMLElement, value: string) => {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field(view), value);
+    field(view).dispatchEvent(new Event("input", { bubbles: true }));
+  });
+};
 
 describe("the composer at rest", () => {
   for (const phone of [false, true]) {
-    it(`has no mic without speech recognition (${phone ? "phone" : "desktop"})`, () => {
+    it(`has no mic without speech recognition (${phone ? "phone" : "desktop"})`, async () => {
       const view = render({ phone, runtimeLocked: true });
       expect(view.querySelector("[data-testid=composer-dictate]")).toBeNull();
       expect(view.textContent ?? "").not.toMatch(/Voice|Dictate/);
+      // Grok's composer: no send arrow until there is something to send.
+      expect(view.querySelector("[data-testid=composer-send]")).toBeNull();
+      await typeIn(view, "hello");
       expect(view.querySelector("[data-testid=composer-send]")).not.toBeNull();
     });
 
-    it(`shows the mic beside Send where the browser can listen (${phone ? "phone" : "desktop"})`, () => {
+    it(`shows the mic beside Send where the browser can listen (${phone ? "phone" : "desktop"})`, async () => {
       scope.SpeechRecognition = FakeRecognition;
       const view = render({ phone, runtimeLocked: true });
       const mic = view.querySelector("[data-testid=composer-dictate]");
       expect(mic?.getAttribute("aria-label")).toBe("Dictate");
       expect(mic?.getAttribute("data-phase")).toBe("idle");
+      await typeIn(view, "hello");
       expect(view.querySelector("[data-testid=composer-send]")).not.toBeNull();
     });
   }
@@ -166,8 +179,9 @@ describe("the composer at rest", () => {
     expect(chip.querySelector("[data-composer-control-icon]")).not.toBeNull();
   });
 
-  it("draws no chevron on its chips, and groups the model with Send on the right (T3 #25869)", () => {
+  it("draws no chevron on its chips, and groups the model with Send on the right (T3 #25869)", async () => {
     const view = render({ phone: false, runtimeLocked: false });
+    await typeIn(view, "hello");
     expect(view.querySelector("[data-composer-control-chevron]")).toBeNull();
     expect(view.querySelector("[data-testid=mode-chip] svg:nth-of-type(2)")).toBeNull();
     const model = view.querySelector("[data-testid=model-chip]")!;
@@ -388,6 +402,7 @@ describe("dictation", () => {
 
     act(() => recognition().say("buy oat milk"));
     await click(view.querySelector("[data-testid=dictate-confirm]"));
+    await afterExit();
     expect(field(view).value).toBe("buy oat milk");
     expect(field(view).readOnly).toBe(false);
     expect(view.querySelector("[data-testid=composer-send]")).not.toBeNull();
@@ -414,6 +429,7 @@ describe("dictation", () => {
     // Edit as a new message, say, puts other text in while it listens.
     act(() => ref.current!.setText("written by hand"));
     await click(view.querySelector("[data-testid=dictate-confirm]"));
+    await afterExit();
     expect(field(view).value).toBe("written by hand");
     const status = view.querySelector("[data-testid=dictate-status]");
     expect(status?.getAttribute("data-kind")).toBe("error");
@@ -429,6 +445,7 @@ describe("dictation", () => {
     await click(view.querySelector("[data-testid=composer-dictate]"));
     act(() => recognition().say("not this"));
     await click(view.querySelector("[data-testid=dictate-cancel]"));
+    await afterExit();
     expect(field(view).value).toBe("");
     expect(view.querySelector("[data-testid=composer-dictate]")?.getAttribute("data-phase")).toBe("idle");
   });
@@ -564,5 +581,84 @@ describe("attachments", () => {
     await pick(view, [file("logo.svg", "image/svg+xml"), file("empty.png", "image/png", 0)]);
     expect(held(view)).toBe(0);
     expect(view.querySelector("[data-testid=composer-attach-error]")?.textContent).toBe("empty.png is empty.");
+  });
+});
+
+describe("the / menu, ↑ history and T3 file attachments", () => {
+  const key = async (key: string, init: KeyboardEventInit = {}) => {
+    await act(async () => field(document.body).dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init })));
+  };
+  const typeAt = async (view: HTMLElement, value: string) => {
+    await typeIn(view, value);
+    await act(async () => {
+      field(view).setSelectionRange(value.length, value.length);
+      field(view).dispatchEvent(new Event("select", { bubbles: true }));
+    });
+  };
+  const menuLabels = () => [...document.querySelectorAll("[data-testid=composer-menu-item]")].map((item) => item.textContent);
+
+  it("lists the chat's commands after /, filters as you type, and Enter runs the highlighted one instead of sending", async () => {
+    const ran: Array<string> = [];
+    const sent: Array<string> = [];
+    const commands = [
+      { id: "a:fresh", type: "action", label: "Start fresh…", description: "A new home chat", run: () => ran.push("fresh") },
+      { id: "p:compact", type: "prompt", kind: "command", name: "compact", label: "/compact", description: "Summarise" },
+    ];
+    const view = render({ phone: false, runtimeLocked: true, onSend: (async (text: string) => (sent.push(text), true)) as never, extra: { commands } });
+    await typeAt(view, "/");
+    expect(menuLabels()).toEqual(["Start fresh…A new home chat", "/compactSummarise"]);
+    await typeAt(view, "/fre");
+    expect(menuLabels()).toEqual(["Start fresh…A new home chat"]);
+    await key("Enter");
+    expect(ran).toEqual(["fresh"]);
+    expect(sent).toEqual([]);
+    expect(field(view).value).toBe("");
+    // A prompt goes into the field; Esc closes the menu for that word, and Enter then sends it.
+    await typeAt(view, "/comp");
+    await key("Enter");
+    expect(field(view).value).toBe("/compact ");
+    await typeAt(view, "/nothing-like-it");
+    expect(document.querySelector("[data-testid=composer-menu]")?.textContent).toBe("No matching command.");
+    await key("Escape");
+    expect(document.querySelector("[data-testid=composer-menu]")).toBeNull();
+  });
+
+  it("↑ in an empty field walks back through what you sent, ↓ comes forward", async () => {
+    const view = render({ phone: false, runtimeLocked: true, extra: { userTexts: ["first ask", "second ask"] } });
+    await act(async () => field(view).focus());
+    await key("ArrowUp");
+    expect(field(view).value).toBe("second ask");
+    await act(async () => field(view).setSelectionRange(0, 0));
+    await key("ArrowUp");
+    expect(field(view).value).toBe("first ask");
+    await act(async () => field(view).setSelectionRange(field(view).value.length, field(view).value.length));
+    await key("ArrowDown");
+    expect(field(view).value).toBe("second ask");
+  });
+
+  it("uploads a PDF to T3 as soon as it is attached and sends it by id with the message", async () => {
+    const uploads: Array<string> = [];
+    const attachFiles = {
+      maxBytes: 50 * 1024 * 1024,
+      upload: async (picked: File, events: { readonly onProgress?: (progress: number) => void }) => {
+        uploads.push(picked.name);
+        events.onProgress?.(0.5);
+        return { ok: true, value: { id: "att-1", name: picked.name, mimeType: picked.type, sizeBytes: picked.size } };
+      },
+      discard: () => undefined,
+    };
+    const sends: Array<{ text: string; files: unknown }> = [];
+    const onSend = async (text: string, options: { readonly files?: unknown }) => (sends.push({ text, files: options.files }), true);
+    const view = render({ phone: false, runtimeLocked: true, onSend: onSend as never, extra: { attachFiles } });
+    const input = view.querySelector<HTMLInputElement>("[data-testid=composer-file-input]")!;
+    expect(input.accept).toBe("");
+    Object.defineProperty(input, "files", { configurable: true, value: [new File([new Uint8Array(3000)], "Q3.pdf", { type: "application/pdf" })] });
+    await act(async () => input.dispatchEvent(new Event("change", { bubbles: true })));
+    await settle();
+    expect(uploads).toEqual(["Q3.pdf"]);
+    expect(view.querySelector("[data-testid=composer-file]")?.getAttribute("data-route")).toBe("attachment");
+    await typeIn(view, "Summarise this");
+    await click(view.querySelector("[data-testid=composer-send]"));
+    expect(sends).toEqual([{ text: "Summarise this", files: [{ id: "att-1", name: "Q3.pdf", mimeType: "application/pdf", sizeBytes: 3000 }] }]);
   });
 });

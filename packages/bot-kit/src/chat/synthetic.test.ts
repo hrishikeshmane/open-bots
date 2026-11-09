@@ -330,7 +330,7 @@ describe("real-provider shapes", () => {
   it("a live 'Ran command' approval with nothing concrete says so and is never allowed for the session", () => {
     const placeholder = item("command", { title: "Ran command", command: "Ran command", program: null, exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false, status: "running", nativeId: "c12" });
     const card = only(derive(waiting(chat([placeholder]), { approvals: [approval({ nativeId: "c12", prompt: "Ran command" })] })), "approval")[0]!;
-    expect(card).toMatchObject({ detail: "The Bot didn't say which command.", detailIsCommand: false });
+    expect(card).toMatchObject({ detail: "A command. The Bot didn't share the exact line.", detailIsCommand: false });
     expect(card.actions.map((action) => action.decision)).toEqual(["accept", "decline"]);
   });
 
@@ -411,8 +411,8 @@ describe("real-provider shapes", () => {
     const card = only(derive(asking, { codexCalls }), "approval")[0]!;
     expect(card).toMatchObject({ title: "Change files?", detail: paths.join("\n"), detailIsCommand: false });
     expect(card.request).toMatchObject({ inputLabel: "Files", input: paths.join("\n") });
-    // Control: without the launcher's read the card has nothing to say.
-    expect(only(derive(asking), "approval")[0]!.detail).toBe(NO_DETAIL);
+    // Control: without the launcher's read the card names only what the run was for.
+    expect(only(derive(asking), "approval")[0]!.detail).toBe("A file change for “go”. The Bot didn't share the exact details.");
     // The completed change: T3's item keeps only the first file; the step names and counts both.
     const edited = item("file_change", { fileName: "/bots/scout/USER.md", paths: ["/bots/scout/USER.md"], additions: null, deletions: null, nativeId: "p42" });
     const done = chat([OWNER_MESSAGE, edited]);

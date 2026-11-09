@@ -17,6 +17,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "app/shell/appModal.ts": "records the router's href to step back to",
   "features/bots/OpenBotStarter.tsx": "a first landing on Home (not /settings) is where OpenBot may navigate; a modal must not be closed by it",
   "features/bots/TemplateTiles.tsx": "the /welcome route itself (outside the modal)",
+  "features/home/HomePage.tsx": "the one-Bot redirect runs only on / itself, never behind a route modal (it would close Settings)",
   "features/chat/MessageLink.tsx": "rewrites the address bar's own hash; skipped behind a modal (useInBackground)",
   "features/channels/ContinuePage.tsx": "rewrites the address bar",
   "features/chat/CardLink.tsx": "rewrites the address bar",

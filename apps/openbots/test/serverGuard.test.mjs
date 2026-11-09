@@ -47,7 +47,7 @@ function recordingSession() {
 }
 
 describe("the server guard: no credential to a port this install's server doesn't hold (review of fix/cli-polish)", () => {
-  it("passes for the server's own listener, refuses a squatter in another process (exposed) and an empty port (not exposed)", { skip: !linux }, async () => {
+  it("passes for the server's own listener, refuses a squatter in another process (exposed) and an empty port (not exposed)", { skip: !linux && process.platform !== "darwin" }, async () => {
     const own = await listenHere();
     const other = await squatter();
     try {
@@ -65,14 +65,16 @@ describe("the server guard: no credential to a port this install's server doesn'
     }
   });
 
-  it("fails closed on Linux when /proc can't tell; passes elsewhere (macOS: nothing to read)", () => {
+  it("fails closed on Linux and macOS when the listener table can't tell; passes on a platform with no check", () => {
     const empty = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-guard-"));
     try {
       const linuxVerdict = createServerGuard({ port: 4773, pids: () => [1], platform: "linux", procRoot: empty }).check();
       assert.equal(linuxVerdict.ok, false);
       assert.equal(linuxVerdict.exposed, true);
       assert.match(linuxVerdict.reason, /can't tell who holds 127\.0\.0\.1:4773/);
-      assert.equal(createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", procRoot: empty }).check().ok, true);
+      const unreadable = () => ({ supported: false, reason: "netstat can't be read here" });
+      assert.deepEqual(createServerGuard({ port: 4773, pids: () => [1], platform: "darwin", check: unreadable }).check(), { ok: false, exposed: true, reason: "can't tell who holds 127.0.0.1:4773 (netstat can't be read here)" });
+      assert.equal(createServerGuard({ port: 4773, pids: () => [1], platform: "freebsd", check: unreadable }).check().ok, true);
     } finally {
       fs.rmSync(empty, { recursive: true, force: true });
     }
@@ -99,7 +101,7 @@ describe("the server guard: no credential to a port this install's server doesn'
     assert.deepEqual(inner.calls, ["token", "invalidate", "token"]);
   });
 
-  it("the limits, session-restart, rules and chat-delete connections send nothing to a squatter, and don't take the refusal for a 401", { skip: !linux }, async () => {
+  it("the limits, session-restart, rules and chat-delete connections send nothing to a squatter, and don't take the refusal for a 401", { skip: !linux && process.platform !== "darwin" }, async () => {
     const other = await squatter();
     try {
       const inner = recordingSession();

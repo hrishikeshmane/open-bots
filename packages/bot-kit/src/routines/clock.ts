@@ -1,11 +1,10 @@
 /**
  * A routine's time in ITS time zone, and what T3 needs to run it then (docs/hld/routine-proposals.md).
- * T3 runs a fixed-time routine on the server's wall clock and has no zone or one-shot field, so:
- *   - a daily routine keeps its wall time and zone here (the launcher's routine clock), and its T3
- *     row gets the server's wall time for the NEXT occurrence (`serverScheduleFor`); the launcher's
- *     worker re-times the row when that changes (after a run, across either zone's DST change);
- *   - a "once" routine is a T3 interval of the time left (`onceEveryMs`): its first run is an
- *     absolute instant; the worker disables it after it ran (`clockActions`).
+ * T3 runs a fixed-time routine on the server's wall clock and has no zone field, so a daily routine
+ * keeps its wall time and zone here (the launcher's routine clock), and its T3 row gets the server's
+ * wall time for the NEXT occurrence (`serverScheduleFor`); the launcher's worker re-times the row
+ * when that changes (after a run, across either zone's DST change). A "once" routine is T3's own
+ * one-time schedule at its instant (`{ type: "once", runAt }`): T3 runs it once and never again.
  * Pure and dependency-free (the launcher loads it under Node's type stripping, limits/kit.mjs).
  *
  *   nextOccurrence(when, zone, afterMs)        the next instant a daily wall time comes round
@@ -16,6 +15,7 @@
  *   runsPerDay(when)                           against the cap on automatic work
  *   parseClockEntry / clockActions             the launcher's record and its worker's decisions
  */
+import { isoAt } from "../chat/format.ts";
 import { scheduleClock, scheduleDays, scheduleEvery } from "../chat/schedule.ts";
 import { zoneOffsetMinutes } from "./schedule.ts";
 
@@ -211,28 +211,33 @@ export function wallInZone(
   return { time: out, weekdays: [...new Set(days.map((day) => mod(day + shift, 7)))].toSorted((a, b) => a - b) };
 }
 
-/** A once routine's T3 interval: the time left until `atMs` (T3's floor is a minute), or null when it is past. */
-export function onceEveryMs(atMs: number, nowMs: number): number | null {
-  const left = Math.round(atMs - nowMs);
-  return left >= 60_000 ? left : null;
+/** How soon a once routine may run: saving it (paused, its record, resumed) takes a moment, and T3 refuses a past time. */
+export const ONCE_LEAD_MS = 60_000;
+
+/** T3's one-time schedule for an instant, or null when it is less than `ONCE_LEAD_MS` away. */
+export function onceSchedule(atMs: number, nowMs: number): { readonly type: "once"; readonly runAt: string } | null {
+  return Number.isFinite(atMs) && atMs - nowMs >= ONCE_LEAD_MS ? { type: "once", runAt: isoAt(atMs) } : null;
 }
 
 /**
  * The schedule T3 gets for a routine on its own clock: a daily one on the server's wall clock at
- * its next occurrence, an interval as is, a once routine as an interval of the time left. Null
- * when a once routine's time has passed or a daily time is malformed.
+ * its next occurrence, an interval as is, a once routine at its instant. Null when a once
+ * routine's time has passed or a daily time is malformed.
  */
 export function t3ScheduleFor(
   when: RoutineWhen,
   zone: string,
   serverZone: string,
   nowMs: number,
-): { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } | { readonly type: "interval"; readonly everyMs: number } | null {
+):
+  | { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> }
+  | { readonly type: "interval"; readonly everyMs: number }
+  | { readonly type: "once"; readonly runAt: string }
+  | null {
   if (when.kind === "every") return { type: "interval", everyMs: when.minutes * 60_000 };
   if (when.kind === "once") {
     const atMs = onceInstant(when.at, zone);
-    const everyMs = atMs === null ? null : onceEveryMs(atMs, nowMs);
-    return everyMs === null ? null : { type: "interval", everyMs };
+    return atMs === null ? null : onceSchedule(atMs, nowMs);
   }
   return safeServerSchedule(when, zone, serverZone, nowMs)?.schedule ?? null;
 }
@@ -297,14 +302,16 @@ export function whenText(
 
 /**
  * A routine with no record of its own (made before records, or elsewhere) on a viewer's clock: a
- * daily one converted from the server's wall clock exactly (`wallInZone`), an interval as is.
+ * daily one converted from the server's wall clock exactly (`wallInZone`), an interval as is, a
+ * once one at its instant.
  * Null for other schedules, or a daily one when the server's zone isn't known.
  */
 export function whenOfSchedule(
-  schedule: { readonly type: string; readonly timeOfDay?: string; readonly weekdays?: ReadonlyArray<number> | null; readonly everyMs?: number },
+  schedule: { readonly type: string; readonly timeOfDay?: string; readonly weekdays?: ReadonlyArray<number> | null; readonly everyMs?: number; readonly runAt?: string },
   options: { readonly serverZone: string | null; readonly zone: string; readonly nowMs: number },
 ): RoutineWhen | null {
   if (schedule.type === "interval" && typeof schedule.everyMs === "number" && schedule.everyMs > 0) return { kind: "every", minutes: Math.max(1, Math.round(schedule.everyMs / 60_000)) };
+  if (schedule.type === "once" && typeof schedule.runAt === "string" && Number.isFinite(Date.parse(schedule.runAt))) return { kind: "once", at: localAt(Date.parse(schedule.runAt), options.zone) };
   if (schedule.type !== "daily" || typeof schedule.timeOfDay !== "string" || options.serverZone === null) return null;
   const wall = wallInZone({ timeOfDay: schedule.timeOfDay, weekdays: schedule.weekdays ?? null }, options.serverZone, options.zone, options.nowMs);
   return wall === null ? null : { kind: "daily", time: wall.time, weekdays: wall.weekdays };
@@ -321,9 +328,12 @@ export interface RoutineClockEntry {
   readonly source: string | null;
   /** T3's run count when this was saved: a once routine has run when it grows. */
   readonly baseRunCount: number;
-  /** What this record last wrote into T3 (the server fixed_time, or a once routine's interval). */
+  /**
+   * What this record last wrote into T3: a daily routine's server fixed_time; `everyMs` only in
+   * records of builds that kept a once routine as an interval (the worker moves those to T3's once).
+   */
   readonly wrote: { readonly timeOfDay: string; readonly weekdays: ReadonlyArray<number> | null } | { readonly everyMs: number } | null;
-  /** Once routines: pending → done (it ran) or missed (its time passed while it couldn't run). */
+  /** Once routines: pending → done (it ran) or missed (its time passed while it was paused). */
   readonly state: "pending" | "done" | "missed" | null;
   /**
    * "Catch up on start" (daily routines only, off by default): a slot missed while the computer was
@@ -388,7 +398,7 @@ export function parseClockEntry(value: unknown): RoutineClockEntry | null {
 export interface ClockRow {
   readonly id: string;
   readonly enabled: boolean;
-  readonly schedule: { readonly type: string; readonly timeOfDay?: string; readonly weekdays?: ReadonlyArray<number> | null; readonly everyMs?: number };
+  readonly schedule: { readonly type: string; readonly timeOfDay?: string; readonly weekdays?: ReadonlyArray<number> | null; readonly everyMs?: number; readonly runAt?: string };
   readonly runCount: number;
   readonly lastRunAt: string | null;
   readonly nextRunAt: string | null;
@@ -397,17 +407,15 @@ export interface ClockRow {
 export type ClockAction =
   /** Give the row this server fixed_time (DST moved the user's time on the server's clock). */
   | { readonly type: "retime"; readonly id: string; readonly schedule: { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> } }
-  /** Give a once row this interval (its next run drifted from the time asked). */
-  | { readonly type: "interval"; readonly id: string; readonly everyMs: number }
-  /** Pause a once row and record that it ran, or that its time passed. */
+  /** Give an earlier build's once row (an interval) T3's one-time schedule at its instant. */
+  | { readonly type: "once"; readonly id: string; readonly schedule: { readonly type: "once"; readonly runAt: string } }
+  /** Record that a once routine ran, or that its time passed; `disable`: an earlier build's interval row, so it never repeats. */
   | { readonly type: "finish"; readonly id: string; readonly state: "done" | "missed"; readonly disable: boolean }
   /** Drop the record: its routine is gone, or someone else changed its schedule (theirs wins). */
   | { readonly type: "forget"; readonly id: string };
 
-/** How far a once routine's next run may sit from the time asked before it is corrected. */
+/** A run this close before a once routine's time is its run (T3 may start it a moment early). */
 export const ONCE_DRIFT_MS = 60_000;
-/** How late a once routine may still run (T3 catches an overdue interval up on its next look). */
-export const ONCE_LATE_MS = 10 * 60_000;
 
 const sameDays = (a: ReadonlyArray<number> | null | undefined, b: ReadonlyArray<number> | null | undefined) => {
   const norm = (days: ReadonlyArray<number> | null | undefined) => {
@@ -464,33 +472,29 @@ export function clockActions(
       continue;
     }
     if (when.kind !== "once") continue;
-    // Ran or missed, then resumed (Resume, another client): a once reminder needs a new time, never a repeat.
-    if (entry.state !== "pending") {
-      if (row.enabled && row.schedule.type === "interval") actions.push({ type: "finish", id, state: entry.state ?? "done", disable: true });
-      continue;
-    }
-    if (row.schedule.type !== "interval") {
+    const atMs = onceInstant(when.at, entry.timeZone);
+    if (atMs === null) continue;
+    // An earlier build kept a once routine as an interval (`legacy`): moved to T3's own once while it
+    // is ahead, paused once it ran or its time passed, so it never repeats.
+    const legacy = row.schedule.type === "interval";
+    if (!legacy && row.schedule.type !== "once") {
       actions.push({ type: "forget", id });
       continue;
     }
-    const atMs = onceInstant(when.at, entry.timeZone);
-    if (atMs === null) continue;
+    if (entry.state !== "pending") {
+      if (legacy && row.enabled) actions.push({ type: "finish", id, state: entry.state ?? "done", disable: true });
+      continue;
+    }
     // It ran at its time (a Run now before it is no "done": the reminder still comes).
     const lastMs = row.lastRunAt === null ? null : Date.parse(row.lastRunAt);
     if (row.runCount > entry.baseRunCount && lastMs !== null && Number.isFinite(lastMs) && lastMs >= atMs - ONCE_DRIFT_MS) {
-      actions.push({ type: "finish", id, state: "done", disable: row.enabled });
+      actions.push({ type: "finish", id, state: "done", disable: legacy && row.enabled });
       continue;
     }
-    if (options.nowMs > atMs + ONCE_LATE_MS) {
-      // Its time passed and it didn't run (paused, or resumed with a run far from the time asked).
-      actions.push({ type: "finish", id, state: "missed", disable: row.enabled });
-      continue;
-    }
-    const nextMs = row.nextRunAt === null ? null : Date.parse(row.nextRunAt);
-    if (row.enabled && nextMs !== null && Number.isFinite(nextMs) && Math.abs(nextMs - atMs) > ONCE_DRIFT_MS) {
-      const everyMs = onceEveryMs(atMs, options.nowMs);
-      if (everyMs !== null) actions.push({ type: "interval", id, everyMs });
-    }
+    const ahead = onceSchedule(atMs, options.nowMs);
+    if (legacy && row.enabled && ahead !== null) actions.push({ type: "once", id, schedule: ahead });
+    // Paused past its time (T3 won't run or resume it), or an interval row whose time went by unrun.
+    else if (options.nowMs > atMs && (!row.enabled || legacy)) actions.push({ type: "finish", id, state: "missed", disable: legacy && row.enabled });
   }
   return actions;
 }

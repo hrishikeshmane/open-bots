@@ -57,6 +57,28 @@ export interface MessageSearchState {
   readonly error: string | null;
 }
 
+/**
+ * Find in one chat (T3 `orchestration.searchThread`): how many places in the chat's entries match,
+ * which one is active, and where it is (`entryId`: the timeline entry; `occurrence`: the match's
+ * index inside it). `index` asks for another match (Next / Previous).
+ */
+export interface ChatFindState {
+  readonly status: "idle" | "loading" | "ready" | "error";
+  readonly query: string;
+  readonly total: number;
+  readonly activeIndex: number;
+  readonly match: { readonly entryId: string; readonly runId: string | null; readonly occurrence: number } | null;
+  readonly error: string | null;
+}
+
+/** A chat's whole conversation for export (T3 `GET /api/orchestration/threads/:id/transcript`): its messages in order. */
+export interface ChatTranscript {
+  readonly threadId: string;
+  readonly title: string;
+  readonly updatedAt: string | null;
+  readonly messages: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string; readonly at: string | null }>;
+}
+
 /** A model choice: provider instance plus model slug. */
 export interface ModelRef {
   readonly instanceId: string;
@@ -85,10 +107,16 @@ export const RUNTIME_MODES = Object.freeze({
 /** How to answer an approval card. Never offer `acceptForSession` for connector tools (decision 3). */
 export type ApprovalDecision = "accept" | "acceptForSession" | "decline" | "cancel";
 
-/** One T3 provider-instance environment variable. */
+/** A secret T3 reads from one of its secret providers (T3's SecretReference); never the secret itself. */
+export interface InstanceSecretReference {
+  readonly provider: string;
+  readonly reference: string;
+}
+
+/** One T3 provider-instance environment variable. A user's own entry may name a secret instead of a value; ours are always strings. */
 export interface InstanceEnvironmentEntry {
   readonly name: string;
-  readonly value: string;
+  readonly value: string | InstanceSecretReference;
   readonly sensitive?: boolean;
   readonly valueRedacted?: boolean;
 }
@@ -179,12 +207,27 @@ export interface ProviderView {
    * ACP-registry agent): "Tidy up" sends `/compact` as a turn of its own. Claude and Codex can.
    */
   readonly supportsCompact?: boolean;
+  /** What the provider takes as a slash prompt at a message's start (`/compact`, `/review`…), its own list. */
+  readonly slashCommands?: ReadonlyArray<ProviderPromptView>;
+  /** Its skills a person may run (`/name`): enabled, and not agent-only (T3's `userInvocable: false`). */
+  readonly skills?: ReadonlyArray<ProviderPromptView>;
+}
+
+/** A slash command or skill a provider lists. */
+export interface ProviderPromptView {
+  readonly name: string;
+  readonly description: string | null;
 }
 
 /** What bot-web shows about a connected server. */
 export interface ServerInfo {
   readonly serverVersion: string | null;
   readonly providers: ReadonlyArray<ProviderView>;
+  /**
+   * It stores file attachments a message references (T3's `capabilities.fileAttachments`): the
+   * largest it takes, never over what a turn may carry (50 MB). Null: images only.
+   */
+  readonly fileAttachments?: { readonly maxUploadBytes: number } | null;
 }
 
 // ---------------------------------------------------------------- shell
@@ -414,8 +457,17 @@ export interface FileSearchResult {
 export type RoutineSchedule =
   | { readonly type: "interval"; readonly everyMs: number }
   | { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays: ReadonlyArray<number> | null }
+  /** One run at an instant (ISO with its offset; T3 stores UTC). After it ran, or once its time passed paused, `nextRunAt` is null. */
+  | { readonly type: "once"; readonly runAt: string }
   | { readonly type: "webhook" }
   | { readonly type: "unknown"; readonly raw: string };
+
+/**
+ * Where a routine's runs go (T3's `threadMode`): `continue` in its thread with everything said there,
+ * `fresh_session` in its thread but each run in a new agent session (a short context: cheaper), or
+ * `new_thread`, a new chat per run (a thread-less task).
+ */
+export type RoutineThreadMode = "continue" | "fresh_session" | "new_thread";
 
 /** A T3 scheduled task, as a Bot routine. */
 export interface RoutineView {
@@ -426,6 +478,7 @@ export interface RoutineView {
   readonly schedule: RoutineSchedule;
   readonly projectId: ProjectId;
   readonly threadId: ThreadId | null;
+  readonly threadMode: RoutineThreadMode;
   readonly model: ModelRef;
   readonly runtimeMode: string;
   readonly nextRunAt: string | null;
@@ -505,9 +558,13 @@ export interface RoutineInput {
   readonly enabled: boolean;
   readonly schedule:
     | { readonly type: "interval"; readonly everyMs: number }
-    | { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> };
+    | { readonly type: "daily"; readonly timeOfDay: string; readonly weekdays?: ReadonlyArray<number> }
+    | { readonly type: "once"; readonly runAt: string };
   readonly projectId: ProjectId;
+  /** Null: a new chat per run (`new_thread`). */
   readonly threadId: ThreadId | null;
+  /** With a thread: `fresh_session` starts each run in a new agent session there. Absent: `continue`. */
+  readonly freshSession?: boolean;
   readonly model: ModelRef;
 }
 
@@ -578,6 +635,14 @@ export interface BotsProviderStatus {
 // ---------------------------------------------------------------- chat (thread.chatAtom)
 
 /** A stored attachment on a message (image or file). */
+/** A file T3 holds for the next message (`t3.attachments.upload`), referenced by id when it is sent. */
+export interface ChatFileAttachmentRef {
+  readonly id: string;
+  readonly name: string;
+  readonly mimeType: string;
+  readonly sizeBytes: number;
+}
+
 export interface ChatAttachmentView {
   readonly id: string;
   /** "image" | "file" today. */
@@ -853,6 +918,8 @@ export interface ChatPendingApproval {
    * the chat isn't on full access.
    */
   readonly fullAccessOverride?: string | null;
+  /** A decline may carry words for the agent (T3's `feedback`: Claude takes them; Codex and ACP agents don't). */
+  readonly feedback?: boolean;
 }
 
 export interface ChatPendingQuestion {
@@ -1018,6 +1085,8 @@ export interface ChatSendInput {
   readonly text: string;
   /** Inline images (data URLs, ≤10 MiB each). */
   readonly images?: ReadonlyArray<{ readonly name: string; readonly mimeType: string; readonly sizeBytes: number; readonly dataUrl: string }>;
+  /** Files already uploaded (`t3.attachments.upload`): a PDF reaches Claude as a document, any other file as its path. */
+  readonly files?: ReadonlyArray<ChatFileAttachmentRef>;
   readonly dispatchMode?: ChatDispatchMode;
   /** Pass a fresh id to dedupe the optimistic row against the server's echo. */
   readonly messageId?: string;

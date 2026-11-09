@@ -60,12 +60,21 @@ describe("scan-private", () => {
     assert.match(result.out, /notes\/zorblax-plan\.md: "zorblax" \(in the path\)/);
   });
 
-  it("fails with PRIVATE_WORDS_MISSING and the one-line fix when there is no list, or it is empty", () => {
-    for (const words of [null, "# only comments\n\n"]) {
+  it("skips loudly and passes without a list, so an outside contributor's check runs", () => {
+    const where = fixture({ "a.md": "zorblax\n" }, null);
+    const result = scan(where);
+    assert.equal(result.status, 0, result.out);
+    assert.match(result.out, /private-word scan SKIPPED: there is no private-word list at /);
+    assert.ok(result.out.includes(path.join(where.dev, "config", "private-words.txt")), result.out);
+  });
+
+  it("fails with PRIVATE_WORDS_MISSING and the one-line fix for a release without a list, or an empty list", () => {
+    for (const [words, args] of [[null, ["--release"]], ["# only comments\n\n", []], ["# only comments\n\n", ["--release"]]]) {
       const where = fixture({ "a.md": "x\n" }, words);
-      const result = scan(where);
+      const result = scan(where, {}, ...args);
       assert.equal(result.status, 1, result.out);
       assert.match(result.out, /PRIVATE_WORDS_MISSING/);
+      assert.doesNotMatch(result.out, /SKIPPED/);
       assert.ok(result.out.includes(`put your terms in ${path.join(where.dev, "config", "private-words.txt")}, one per line`), result.out);
     }
   });

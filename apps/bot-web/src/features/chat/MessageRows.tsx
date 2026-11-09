@@ -260,9 +260,15 @@ export function UserMessage(props: {
         ) : undefined
       }
       attribution={row.channel === undefined ? row.attribution : null}
-      badge={row.reaction ? <BotReactionPill animate={mountedBare} corner={reaction ? "left" : "right"} emoji={row.reaction.emoji} name={props.botName} /> : undefined}
+      badge={
+        row.reaction || reaction ? (
+          <>
+            {row.reaction ? <BotReactionPill animate={mountedBare} corner={reaction ? "left" : "right"} emoji={row.reaction.emoji} name={props.botName} /> : null}
+            {reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : null}
+          </>
+        ) : undefined
+      }
       error={row.error}
-      footer={reaction ? <YourReaction align="end" emoji={reaction} reactionKey={key} /> : undefined}
       holdProps={hold}
       local={row.local}
       onDelete={props.onDelete}
@@ -331,18 +337,20 @@ export function ReplyMessage(props: {
   };
   const hold = useHold(row.key, sheetTarget);
   return (
-    // Bled 10px into the gutter, so the ring a quote's jump draws has room around the text.
-    <div {...hold} className="group/message relative -mx-2.5 -my-1.5 rounded-xl px-2.5 py-1.5" data-message-target="">
-      <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={row.text} />
-      <OutFileCards streaming={row.streaming} text={row.text} />
-      {reaction ? (
-        <div className="mt-1.5">
-          <YourReaction align="start" emoji={reaction} reactionKey={key} />
-        </div>
-      ) : null}
-      {actions && !actions.phone && !row.streaming ? (
+    // Grok's soft bubble, as wide as its words, up to 40rem. Where the column has room (a container
+    // 42rem or wider) it leaves 12rem beside it for the toolbar (184px), centred on its end edge; in
+    // a narrower one the bubble takes the width and the toolbar sits over its top corner.
+    <div className="group/message @container/reply flex flex-col items-start gap-2">
+      <div
+        {...hold}
+        className="relative w-fit max-w-[min(100%,40rem)] rounded-[20px] bg-bot-bubble px-4 py-3 @2xl/reply:max-w-[min(calc(100%-12rem),40rem)]"
+        data-message-target=""
+      >
+        <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={row.text} />
+        {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
+        {actions && !actions.phone && !row.streaming ? (
         <MessageToolbar
-          className="absolute end-2.5 -top-4 z-10"
+          className="absolute end-2.5 -top-4 z-10 @2xl/reply:start-[calc(100%+0.375rem)] @2xl/reply:end-auto @2xl/reply:top-1/2 @2xl/reply:-translate-y-1/2"
           onCopy={() => copyText(row.text)}
           onCopyLink={link !== null ? () => void copyMessageLink(link) : undefined}
           onQuote={() => actions.onQuote({ text: quoteOf(renderedText(row.key, row.text), selectionIn(row.key)), author })}
@@ -353,7 +361,9 @@ export function ReplyMessage(props: {
           readingAloud={reading}
           time={time}
         />
-      ) : null}
+        ) : null}
+      </div>
+      <OutFileCards streaming={row.streaming} text={row.text} />
     </div>
   );
 }

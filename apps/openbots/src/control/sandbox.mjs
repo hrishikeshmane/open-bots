@@ -1,6 +1,9 @@
 // Can Claude Code's Bash sandbox run for Bots? On Linux it needs bubblewrap (`bwrap`) and
-// `socat`, which Claude looks up on its own PATH (Bun.which); macOS ships sandbox-exec. Without
-// them Claude only warns and runs commands unsandboxed, unless `sandbox.failIfUnavailable` is
+// `socat`, which Claude looks up on its own PATH (Bun.which). On macOS it wraps every command in
+// Seatbelt, `/usr/bin/sandbox-exec -p <profile>` (part of the OS, root-owned, nothing to install),
+// and checks nothing first: where Seatbelt can't apply a profile (the launcher itself runs inside
+// another sandbox), every command fails. So the launcher tries it (seatbeltTrial). Without a working
+// sandbox Claude only warns and runs commands unsandboxed, unless `sandbox.failIfUnavailable` is
 // set (the bots default), in which case the session refuses to start.
 //
 // Hosts without root (FOUNDATION.md §5a) get the launcher's own copies in <state>/tools/bin,
@@ -24,7 +27,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { canonicalPath, coversHomeOrRoot, envPairs } from "../paths.mjs";
+import { canonicalPath, CLAUDE_UID_TMP_MAX_BYTES, coversHomeOrRoot, envPairs } from "../paths.mjs";
 import { namespaceLinks, TRIAL_NAMESPACES, TRIAL_OUTPUT_LIMIT, TRIAL_READY } from "./bwrapTrialRunner.mjs";
 
 export const SANDBOX_BINARIES = Object.freeze(["bwrap", "socat"]);
@@ -590,6 +593,93 @@ export function socatTrial(file, { run = spawnSync, sha256 = null, tmpdir = os.t
   });
 }
 
+/** What Claude Code runs every sandboxed command through on macOS (always this path, never a PATH lookup). */
+export const SEATBELT_BINARY = "/usr/bin/sandbox-exec";
+
+/**
+ * What runs inside the Seatbelt trial. $1: a nonce; $2: a file the profile hides; $3: a file under
+ * a folder it makes read-only; $4: a file that stays readable (the control for $2); $5: a file in a
+ * writable folder (the control for $3), which gets the nonce and then whatever $2 held, if anything.
+ */
+export const SEATBELT_TRIAL_SCRIPT = [
+  'printf "openbots-sandbox-trial %s\\n" "$1"',
+  'if cat "$2" >/dev/null 2>&1; then echo hidden-path-visible; else echo hidden-path-hidden; fi',
+  'if cat "$4" >/dev/null 2>&1; then echo bound-path-visible; else echo bound-path-missing; fi',
+  'if (: > "$3") 2>/dev/null; then echo outside-write-allowed; else echo outside-write-refused; fi',
+  'if (printf "%s\\n" "$1" > "$5") 2>/dev/null; then echo inside-write-allowed; else echo inside-write-refused; fi',
+  'cat "$2" >> "$5" 2>/dev/null || :',
+].join("\n");
+
+/** A Seatbelt profile string literal: SBPL strings take backslash escapes. */
+const sbplString = (value) => `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
+
+/** The trial's profile: everything allowed but reads under `hidden` and writes under `readOnly` (real paths: Seatbelt matches those). */
+export function seatbeltTrialProfile({ hidden, readOnly }) {
+  return ["(version 1)", "(allow default)", `(deny file-read* (subpath ${sbplString(hidden)}))`, `(deny file-write* (subpath ${sbplString(readOnly)}))`].join("\n");
+}
+
+/**
+ * Proves Seatbelt sandboxes a command here, the way Claude Code uses it on macOS: once per
+ * sandbox-exec binary, `sandbox-exec -p <profile> /bin/sh -c SEATBELT_TRIAL_SCRIPT` with a profile
+ * that hides one folder and makes another read-only. It requires every answer: the command printed
+ * the trial's nonce, a file in the hidden folder could not be read while one beside it could, a write
+ * in the read-only folder failed while one in a writable folder worked. The host checks the files
+ * too, not only what was printed: the write in the writable folder is there, holding the nonce and
+ * nothing from the hidden file, and the read-only folder stays empty. `file` must be root's and
+ * writable by nobody else. null when it works, else why not, in words for readiness and `openbots
+ * setup`. `run`: tests.
+ */
+export function seatbeltTrial(file = SEATBELT_BINARY, { run = spawnSync, tmpdir = os.tmpdir(), now, sleep, policy } = {}) {
+  const owner = ownershipProblem(file, { owner: "root", file: true });
+  if (owner) return `${file} is ${owner}`;
+  return cachedTrial("seatbelt", file, null, () => {
+    let dir;
+    try {
+      dir = fs.realpathSync(trialDir("openbots-seatbelt-trial-", tmpdir));
+      const hidden = path.join(dir, "hidden");
+      const readOnly = path.join(dir, "read-only");
+      const visible = path.join(dir, "visible");
+      const writable = path.join(dir, "writable");
+      for (const each of [hidden, readOnly, visible, writable]) fs.mkdirSync(each);
+      const hiddenMark = `hidden inside the sandbox ${nonce()}`;
+      fs.writeFileSync(path.join(hidden, "marker"), `${hiddenMark}\n`);
+      fs.writeFileSync(path.join(visible, "marker"), "visible inside the sandbox\n");
+      const expected = nonce();
+      const outside = path.join(readOnly, "written");
+      const inside = path.join(writable, "written");
+      const result = run(file, ["-p", seatbeltTrialProfile({ hidden, readOnly }), "/bin/sh", "-c", SEATBELT_TRIAL_SCRIPT, "sh", expected, path.join(hidden, "marker"), outside, path.join(visible, "marker"), inside], {
+        encoding: "utf8",
+        timeout: TRIAL_TIMEOUT_MS,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: { PATH: "/usr/bin:/bin" },
+      });
+      if (result.error || result.status !== 0) {
+        const why = result.error?.code === "ETIMEDOUT" ? `timed out after ${TRIAL_TIMEOUT_MS / 1000} s` : failure(result);
+        return /Operation not permitted/i.test(why) ? `Seatbelt can't apply a profile here (${why}): is OpenBots itself running inside another sandbox?` : why;
+      }
+      const lines = String(result.stdout ?? "").split("\n").map((line) => line.trim());
+      if (!lines.includes(`openbots-sandbox-trial ${expected}`)) return `${file} exited 0 but nothing ran inside it: not a working sandbox`;
+      if (!lines.includes("bound-path-visible")) return "the trial could not read a file the profile allows (so a refused read proves nothing): not a working sandbox";
+      if (!lines.includes("hidden-path-hidden")) return "a file the profile hides was readable inside it: no file isolation";
+      if (!lines.includes("inside-write-allowed")) return "the trial could not write where the profile allows it (so a refused write proves nothing): not a working sandbox";
+      if (!lines.includes("outside-write-refused") || fs.existsSync(outside)) return "a write the profile refuses succeeded from inside it: no file isolation";
+      let wrote = null;
+      try {
+        wrote = fs.readFileSync(inside, "utf8");
+      } catch {
+        wrote = null;
+      }
+      if (wrote === null || !wrote.startsWith(`${expected}\n`)) return "the command inside said it wrote a file, but the host did not find it: not a working sandbox";
+      if (wrote.includes(hiddenMark)) return "a file the profile hides reached the host through a write from inside it: no file isolation";
+      return null;
+    } catch (error) {
+      return `the trial could not run: ${error.message}`;
+    } finally {
+      if (dir) fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }, { now, sleep, policy });
+}
+
 /** The sha256 sandbox-tools.json records for `file` when it is the launcher's own `binary` (in `toolsBin`), else null. */
 export function recordedSha256(file, binary, toolsBin) {
   if (!file || !toolsBin || path.dirname(path.resolve(file)) !== path.resolve(toolsBin)) return null;
@@ -609,9 +699,14 @@ export function recordedSha256(file, binary, toolsBin) {
  * that one (the tools dir is off their PATH) and it is a `warnings` entry. A system bwrap older
  * than 0.12.0 is a warning only: distributions patch their old versions (Debian's
  * 0.8.0-2+deb12u*), so its number can't tell; `openbots tools install` puts OpenBots' build first.
+ * macOS: the system's sandbox-exec, available when it passes `seatbeltTrial` (`macTrial`), else
+ * `sandbox-exec (fails the sandbox trial: …)`; there is nothing to install.
  */
-export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, versionOf = bwrapVersionText } = {}) {
-  if (platform === "darwin") return { available: true, missing: [], warnings: [], binaries: {}, toolsBin: null };
+export function sandboxSupport({ platform = process.platform, env = process.env, toolsBin = null, trial = bwrapTrial, relayTrial = socatTrial, nodeBin, systemDirs, versionOf = bwrapVersionText, macTrial = seatbeltTrial } = {}) {
+  if (platform === "darwin") {
+    const problem = macTrial(SEATBELT_BINARY);
+    return { available: problem === null, missing: problem === null ? [] : [`sandbox-exec (fails the sandbox trial: ${problem})`], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null };
+  }
   if (platform !== "linux") return { available: false, missing: [`no sandbox support on ${platform}`], warnings: [], binaries: {}, toolsBin: null };
   const built = botsPath({ env, toolsBin, ...(nodeBin === undefined ? {} : { nodeBin }), ...(systemDirs === undefined ? {} : { systemDirs }) });
   const binaries = Object.fromEntries(SANDBOX_BINARIES.map((binary) => [binary, findOnPath(binary, built.value)]));
@@ -648,14 +743,22 @@ export const BOT_TMP_MAX_BYTES = 107 - "/claude-socks-0123456789abcdef.sock".len
 
 /**
  * Why the Bots temp root `dir` is too long for the sandbox's sockets (one line), or null. `dev`: a
- * dev layout, whose root is OPEN_BOTS_DEV_DIR, not OPEN_BOTS_HOME.
+ * dev layout, whose root is OPEN_BOTS_DEV_DIR, not OPEN_BOTS_HOME. macOS: its `claude-<uid>` must
+ * fit CLAUDE_UID_TMP_MAX_BYTES (paths.mjs botTmpRoot picks a short one by itself; this is the
+ * backstop for a folder set by hand).
  */
-export function botTmpTooLong(dir, { dev = false } = {}) {
+export function botTmpTooLong(dir, { dev = false, platform = process.platform, uid = process.getuid?.() ?? 0 } = {}) {
   if (typeof dir !== "string" || dir === "") return null;
   const resolved = canonicalPath(dir);
+  const fix = `give OpenBots a shorter folder (${dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME"})`;
+  if (platform === "darwin") {
+    const bytes = Buffer.byteLength(path.join(resolved, `claude-${uid}`));
+    return bytes <= CLAUDE_UID_TMP_MAX_BYTES ? null : `the Bots' temp folder ${resolved} is too long for Claude's sandbox (${bytes} bytes with claude-${uid}, at most ${CLAUDE_UID_TMP_MAX_BYTES}): ${fix}`;
+  }
+  if (platform !== "linux") return null;
   const bytes = Buffer.byteLength(resolved);
   if (bytes <= BOT_TMP_MAX_BYTES) return null;
-  return `the Bots' temp folder ${resolved} is too long for the sandbox's sockets (${bytes} bytes, at most ${BOT_TMP_MAX_BYTES}): give OpenBots a shorter folder (${dev ? "OPEN_BOTS_DEV_DIR" : "OPEN_BOTS_HOME"})`;
+  return `the Bots' temp folder ${resolved} is too long for the sandbox's sockets (${bytes} bytes, at most ${BOT_TMP_MAX_BYTES}): ${fix}`;
 }
 
 /**
@@ -666,7 +769,7 @@ export function botTmpTooLong(dir, { dev = false } = {}) {
  */
 export function botsSandboxSupport(paths, options = {}) {
   const support = sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
-  const tooLong = (options.platform ?? process.platform) === "linux" ? botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true }) : null;
+  const tooLong = botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true, platform: options.platform ?? process.platform });
   return tooLong === null ? support : { ...support, available: false, missing: [...support.missing, tooLong] };
 }
 

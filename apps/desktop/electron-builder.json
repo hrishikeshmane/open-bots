@@ -1,0 +1,18 @@
+{
+  "appId": "com.openbots.desktop",
+  "productName": "OpenBots",
+  "directories": { "output": "release/dist", "buildResources": "resources" },
+  "files": ["package.json", "src/**", "resources/**"],
+  "extraResources": [{ "from": "release/launcher/package", "to": "openbots" }],
+  "protocols": [{ "name": "OpenBots", "schemes": ["openbots"] }],
+  "mac": {
+    "target": ["dmg"],
+    "icon": "resources/icon.png",
+    "category": "public.app-category.productivity",
+    "identity": null,
+    "extendInfo": { "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true }
+  },
+  "dmg": { "title": "OpenBots" },
+  "linux": { "target": ["AppImage"], "category": "Utility" },
+  "win": { "target": ["nsis"] }
+}

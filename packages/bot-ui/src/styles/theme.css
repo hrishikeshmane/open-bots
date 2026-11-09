@@ -74,6 +74,12 @@
   /* Your bubble is T3's neutral one (calm-ui §1.4); Colored bubbles tints it with the Bot's color. */
   /* T3 #25323: zinc-200 55% over zinc-100, one step greyer than the canvas. */
   --user-bubble: #ebebed;
+  /* A Bot's reply sits in a soft bubble (Grok), a step off the canvas; #f2f2f4 keeps faint at 4.5:1. */
+  --bot-bubble: #f2f2f4;
+  /* Your bubble's accent (Grok's "Accent"): neutral is the primary, inverted against the canvas; a
+     Bot's chat with Colored bubbles on takes the Bot's colour ([data-bot-scope] below). */
+  --user-accent: var(--primary);
+  --user-accent-fg: var(--primary-fg);
   /* The composer and the phone's send are neutral, T3's (calm-ui §1.6); Colored bubbles tints them. */
   --composer-border: var(--border);
   --composer-border-phone: var(--border);
@@ -234,12 +240,14 @@
 
 .dark {
   color-scheme: dark;
-  /* True black (T3 #25778): one black with the sidebar and the phone's status bar. */
-  --canvas: #000000;
-  --surface: #111111;
-  --sidebar: #000000;
-  --row-hover: #131313;
-  --row-active: #1a1b1b;
+  /* Grok's four grey steps (docs/design/grok-visual-gap.md §0), depth from tone instead of hairlines:
+     sidebar #0e0e0e, chat #121212, surfaces (bubbles, cards, menus, composer) #1f1f1f, controls
+     #282828. Replaces T3 #25778's true black. */
+  --canvas: #121212;
+  --surface: #1f1f1f;
+  --sidebar: #0e0e0e;
+  --row-hover: #1a1a1a;
+  --row-active: #232323;
   --border: rgb(255 255 255 / 8%);
   --border-soft: rgb(255 255 255 / 6%);
   --sidebar-border: var(--border);
@@ -248,8 +256,9 @@
   /* Same tiers in dark (T3: muted neutral-400; faint was #555555 at 2.5:1, then #7d7d7d at 4.05:1
      on the bubble and 4.19:1 on --row-active). */
   --muted-text: #a3a3a3;
-  --faint: #868686;
-  --control: #161616;
+  /* #8f8f8f: 4.5:1 on the #282828 control (#868686 was 4.05:1 there). */
+  --faint: #8f8f8f;
+  --control: #282828;
   --primary: #f5f5f5;
   --primary-fg: #0a0a0a;
   --success: #4ade80;
@@ -261,8 +270,9 @@
   --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
   --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 6%);
   --bot-tint: 22%;
-  /* T3 #25323's dark bubble, #0a0a0a 92% over white: it lifts off the black canvas. */
-  --user-bubble: #1e1e1e;
+  /* The surface step: T3's bubble, lifted off the #121212 canvas. */
+  --user-bubble: var(--surface);
+  --bot-bubble: var(--surface);
 
   --input: rgb(255 255 255 / 11%);
   --error: color-mix(in srgb, #ef4444 90%, white);
@@ -280,11 +290,27 @@
   --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
 }
 
-/* A Bot's chat (its --bot set inline, `data-bot-scope`) with Settings › Appearance › Colored bubbles
-   on: your bubble, the composer and send take the Bot's color, declared again here (a custom
-   property's var() resolves where it is declared, so :root's would keep the default color). */
+/* A Bot's chat (its --bot set inline, `data-bot-scope`): the ink that reads on the Bot's colour,
+   white under relative luminance 0.1791 and black from it (where the two contrasts meet, so the
+   ink is at least 4.58:1 on any colour; theme.contrast.test.ts holds it). The step is computed in
+   XYZ, whose `y` is that luminance: k is 1 (white, D65's x y z) or 0 (black). Browsers without
+   relative colours get black, which passes on every palette colour. */
+[data-bot-scope] {
+  --bot-ink: #000000;
+}
+@supports (color: color(from red xyz-d65 x y z)) {
+  [data-bot-scope] {
+    --bot-ink-k: clamp(0, (0.1791 - y) * 100000, 1);
+    --bot-ink: color(from var(--bot) xyz-d65 calc(0.95047 * var(--bot-ink-k)) var(--bot-ink-k) calc(1.08883 * var(--bot-ink-k)));
+  }
+}
+
+/* With Settings › Appearance › Accent: Bot color (the default): your bubble takes the Bot's colour (its ink on
+   it), and the composer and send a tint of it, declared again here (a custom property's var()
+   resolves where it is declared, so :root's would keep the default color). */
 [data-bot-scope][data-bubbles="tinted"] {
-  --user-bubble: color-mix(in srgb, var(--bot) var(--bot-tint), var(--surface));
+  --user-accent: var(--bot);
+  --user-accent-fg: var(--bot-ink);
   --composer-border: color-mix(in srgb, var(--bot) 35%, var(--border));
   --composer-border-phone: color-mix(in srgb, var(--bot) 30%, var(--border));
   --send-soft: color-mix(in srgb, var(--bot) 22%, var(--control));
@@ -352,6 +378,7 @@
   --color-bot: var(--bot);
   --color-bot-tint: color-mix(in srgb, var(--bot) var(--bot-tint), transparent);
   --color-user-bubble: var(--user-bubble);
+  --color-bot-bubble: var(--bot-bubble);
   --color-composer-border: var(--composer-border);
   --color-composer-border-phone: var(--composer-border-phone);
   --color-send-soft: var(--send-soft);
@@ -675,27 +702,6 @@
 }
 
 /* Chat motion (mockup .pending .av "bob", the composer caret). Off for reduced motion. */
-@keyframes bot-bob {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-2px);
-  }
-}
-
-@utility animate-bot-bob {
-  animation: bot-bob 1.6s ease-in-out infinite;
-  /* Running by default; paused off screen or in a hidden tab once the row attaches
-     observeVisibleAnimation (plan 003). */
-  animation-play-state: var(--visible-animation-state, running);
-  will-change: var(--visible-animation-will-change, auto);
-  @media (prefers-reduced-motion: reduce) {
-    animation: none;
-  }
-}
-
 /* The chat scroller fades its top 24px (mockup .scroll mask) on desktop and tablet. */
 /* T3's top fade (its index.css, copied verbatim): the chat feed fades out under the floating pill
    (calm-ui §1.3). Its height and the scrollbar lane are the two variables below. */
@@ -867,6 +873,19 @@
   }
 }
 
+/* Your bubble (chat/FeedRows UserBubble): the accent fill, and the text tokens its contents use
+   (text-strong, the quote card's foreground, Show more's muted) re-pointed at the ink, so nothing
+   inside reads in the canvas's colours. Muted is the ink itself: any mix of it with the fill could
+   drop under 4.5:1. The quote's bar takes the ink too (it is drawn in --bot). */
+@utility bubble-accent {
+  background-color: var(--user-accent);
+  color: var(--user-accent-fg);
+  --strong: var(--user-accent-fg);
+  --foreground: var(--user-accent-fg);
+  --muted-foreground: var(--user-accent-fg);
+  --bot: var(--user-accent-fg);
+}
+
 /* The Bot's 👍 landing on your message (DESIGN §6, chat/FeedRows BotReactionPill): a quick pop from
    --motion-pop-from with its fade, both --duration-release on --ease-out. Reduced motion: the
    fade only. */
@@ -986,6 +1005,73 @@
   [data-slot="alert-dialog-popup"]:is([data-starting-style], [data-ending-style]) {
     scale: 1;
     translate: 0;
+  }
+}
+
+/* Anchored popups (WAVE-2 P6): menus and selects join the popovers, growing from their trigger
+   (--transform-origin, set by the copies). In --duration-popover, out --duration-exit, both
+   --ease-out, from 98%. A keyboard open or close is instant (below; Base UI's [data-instant] also
+   marks a programmatic close). Combobox and autocomplete open while typing: left instant. Reduced
+   motion: opacity only. */
+[data-slot="menu-popup"],
+[data-slot="select-popup"] {
+  transition-property: opacity, scale;
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-out);
+}
+[data-slot="popover-popup"] {
+  transition-duration: var(--duration-popover);
+  transition-timing-function: var(--ease-out);
+}
+:is([data-slot="menu-popup"], [data-slot="select-popup"]):is([data-starting-style], [data-ending-style]) {
+  opacity: 0;
+  scale: 0.98;
+}
+:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"])[data-ending-style] {
+  transition-duration: var(--duration-exit);
+}
+:is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"])[data-instant] {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is([data-slot="menu-popup"], [data-slot="select-popup"], [data-slot="popover-popup"]):is([data-starting-style], [data-ending-style]) {
+    scale: 1;
+  }
+}
+
+/* Keyboard-driven opens and closes never animate (Emil's frequency rule): ⌘,, ?, Enter in ⌘K or
+   on a menu, Esc. lib/inputModality.ts marks <html data-modality> from the latest key or pointer
+   press; before the first input (a page load) it is unset, so those are instant too. Toasts and
+   tooltips are not ours to time: they come on their own or on hover. */
+:root:not([data-modality="pointer"])
+  :is(
+    [data-slot="dialog-popup"],
+    [data-slot="dialog-backdrop"],
+    [data-slot="alert-dialog-popup"],
+    [data-slot="alert-dialog-backdrop"],
+    [data-slot="menu-popup"],
+    [data-slot="select-popup"],
+    [data-slot="popover-popup"],
+    [data-pointer-motion]
+  ) {
+  transition: none;
+}
+
+/* Toasts (T3 copy; WAVE-2 P7): in and restacking on --duration-toast, out faster on
+   --duration-toast-exit, --ease-out; the height on --duration-color as the copy has it. Base UI
+   writes transition: none inline while a toast is swiped. Reduced motion: they fade (no travel). */
+[data-slot="toast-viewport"] > [data-position] {
+  transition-property: transform, opacity, height;
+  transition-duration: var(--duration-toast), var(--duration-toast), var(--duration-color);
+  transition-timing-function: var(--ease-out);
+}
+[data-slot="toast-viewport"] > [data-position][data-ending-style] {
+  transition-duration: var(--duration-toast-exit), var(--duration-toast-exit), var(--duration-color);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-slot="toast-viewport"] > [data-position] {
+    transition-property: opacity;
+    transition-duration: var(--duration-enter);
   }
 }
 

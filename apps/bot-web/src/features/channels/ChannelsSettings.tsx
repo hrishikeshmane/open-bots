@@ -1,5 +1,5 @@
 /**
- * Settings › Channels (docs/hld/channels.md §5.1): one calm list, a row per surface. Slack and
+ * Settings › Notifications › Channels (docs/hld/channels.md §5.1): one calm list, a row per surface. Slack and
  * Telegram: one status line each and, once paired, the on/off switch (off = Pause); the row opens
  * its detail (`/settings#slack`, `/settings#telegram`). WhatsApp is an honest no. Connect opens
  * the surface's guided sheet. A phone reads and continues a session; everything else is the
@@ -90,7 +90,7 @@ function SlackRow(props: { readonly view: SlackView | null; readonly phone: bool
       </Button>
     );
   return (
-    <div className="flex min-w-0 items-center first:rounded-t-xl last:rounded-b-xl" data-connected={view?.connected || undefined} data-testid="channels-row-slack">
+    <div className="flex min-w-0 items-center first:rounded-t-xl last:rounded-b-xl" data-connected={view?.connected || undefined} data-testid="channels-row-slack" id="slack">
       {view?.connected ? (
         <Link className={cn(ROW, "flex-1 rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring")} data-testid="channels-open-slack" hash="slack" to="/settings">
           <SurfaceIcon icon={SlackIcon} />
@@ -151,7 +151,7 @@ function TelegramRow(props: { readonly view: TelegramView | null; readonly phone
       </Button>
     );
   return (
-    <div className="flex min-w-0 items-center first:rounded-t-xl last:rounded-b-xl" data-connected={view?.connected || undefined} data-testid="channels-row-telegram">
+    <div className="flex min-w-0 items-center first:rounded-t-xl last:rounded-b-xl" data-connected={view?.connected || undefined} data-testid="channels-row-telegram" id="telegram">
       {view?.connected ? (
         <Link className={cn(ROW, "flex-1 rounded-xl outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring")} data-testid="channels-open-telegram" hash="telegram" to="/settings">
           <SurfaceIcon icon={SendIcon} />
@@ -196,7 +196,7 @@ function DisconnectedPanel(props: { readonly result: ChannelDisconnected; readon
 const whatsappLine = (reason: string | null) => (reason === null || reason === "" ? WHATSAPP_LINE : reason.startsWith("Not available") ? reason : `Not available. ${reason}`);
 
 export function ChannelsSettings() {
-  const channels = useChannels(5_000);
+  const channels = useChannels();
   const view = slackOf(channels);
   const telegram = telegramOf(channels);
   const phone = useIsPhoneCredential();

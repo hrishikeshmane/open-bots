@@ -341,10 +341,12 @@ export function createLimitsService({
    * or is on already; "kept" when someone changed it since the limit paused it (its `updatedAt`
    * differs; the owner's Raise and resume brings back any still paused), or when its own model
    * can't run here (the model guard's: never resumed until it is on one that does); else "resumed".
+   * A once routine whose time passed while paused is "gone": T3 refuses to resume it.
    */
   async function resumeOne(t3, record, { owner, models = null }) {
     const row = await freshRow(t3, record.id);
     if (row === null || row.enabled) return "gone";
+    if (row.schedule.type === "once" && !(Date.parse(row.schedule.runAt) > now())) return "gone";
     if (!owner && row.updatedAt !== record.updatedAt) return "kept";
     if (modelBlocked(row.model, models)) return "kept";
     await t3.setEnabled(record.id, true);
@@ -375,7 +377,7 @@ export function createLimitsService({
         let modelEvents = [];
         await connect(async (t3) => {
           const routines = await t3.listRoutines();
-          // The routine clock first: zones re-timed, once reminders paused after they ran (clock.mjs).
+          // The routine clock first: zones re-timed, once reminders' runs recorded (clock.mjs).
           try {
             await applyClock({ paths, t3, routines, serverZone: timeZone, nowMs, only, log });
           } catch (error) {

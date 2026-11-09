@@ -9,7 +9,7 @@
  * full request, never a third button): Allow once then hands the edit over before it allows.
  * Props only; bot-web's DecisionDock renders it inside a ComposerBanner.
  */
-import { dockPositionLabel, FILE_CONTENT_NOTE, NO_COMMAND_DETAIL, NO_DETAIL, shownApprovalTarget, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
+import { dockPositionLabel, FILE_CONTENT_NOTE, shownApprovalTarget, splitApprovalActions, type ApprovalAction } from "@open-bots/bot-kit/chat";
 import type { ApprovalDecision } from "@open-bots/t3-adapter/types";
 import { EllipsisIcon, GlobeIcon, SearchIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, useId, useSyncExternalStore, type ReactNode } from "react";
@@ -77,8 +77,8 @@ export const PendingApproval = memo(function PendingApproval(props: {
   const Detail = row.detailIsCommand ? "code" : "span";
   // Whole, credentials masked (bot-kit `shownApprovalTarget`); View full request has the exact text.
   const shown = row.detail ? shownApprovalTarget(row.detail) : null;
-  // The provider didn't say what it would run: Deny is the primary there (review r1 NIT 11).
-  const primary = row.detail === NO_COMMAND_DETAIL || row.detail === NO_DETAIL ? "decline" : "accept";
+  // Allow once is always the primary (v0.7: Grok's card, T3's Approve); Deny sits beside it, outlined.
+  const primary = "accept";
   // "⋯": beside the buttons on a desktop; on a phone beside View full request, so
   // Allow once and Deny each take the full width (§6 row 2, QA v0.4 bug 5).
   const phone = usePhoneWidth();
@@ -180,7 +180,7 @@ export const PendingApproval = memo(function PendingApproval(props: {
         <ComposerBanner.Actions className="max-md:grid max-md:grid-cols-1 max-md:gap-2">
           {visible.map((action) => (
             <ChatCardButton
-              // Phones: one button a row, the primary (Allow once, or Deny when the target is unknown) first (§7).
+              // Phones: one button a row, Allow once first (§7).
               className={cn(action.decision === primary && "max-md:order-first")}
               data-decision={action.decision}
               data-edited={(changed && action.decision === "accept") || undefined}

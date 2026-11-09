@@ -1,7 +1,7 @@
 // Handoffs, phase 1 (docs/hld/handoffs-rooms.md, Fable r1): the ledger fails closed and is in
 // every deny; the handoff rule is bound to both Bots' identities; the worker reads blocks only
 // from finished replies of a Bot's home chat after enablement, admits them by the policy, delivers
-// with reserve, restart, verify, release, verify (and refuses what can't start fresh), holds every
+// with T3's fresh-context send into a quiet chat, holds every
 // answer for the owner, recovers a delivery a stopped launcher left in flight; the rules answerer
 // answers nothing in a handoff run; handoff runs count as automatic work.
 import assert from "node:assert/strict";
@@ -81,9 +81,9 @@ function machine({ link = false } = {}) {
 }
 
 /**
- * A fake T3 with T3's delivery behavior as measured (scripts/qa/handoff-delivery-measure.ts): a
- * start or a reserve while a run blocks is queued; a reservation waits `preparing` and holds the
- * chat; release starts it in a new session; cancel removes a queued run and its message.
+ * A fake T3 with T3's delivery behavior: a start while a run blocks is queued; a fresh-context send
+ * ends the chat's sessions and runs in a new agent conversation (Orchestrator `freshContext`); a
+ * reservation (`preparing`, an earlier build's) holds the chat; cancel removes a queued run and its message.
  */
 function fakeT3() {
   const threads = new Map();
@@ -93,7 +93,7 @@ function fakeT3() {
   // `viewTurns`: like T3's window, the chat view holds only the items of the latest this many user messages (all runs).
   // `noHistory`: the older history pages can't be read (the worker's backstop finds nothing).
   // `bareHistory`: history rows without who made them. `held`: a Stop holds the queue. `chatReads`: chat views read.
-  const hooks = { beforeRelease: null, afterReserve: null, detachLeaves: false, chatLags: new Set(), modelOf: {}, viewTurns: null, noHistory: false, bareHistory: false, held: false, chatReads: 0 };
+  const hooks = { afterSend: null, chatLags: new Set(), modelOf: {}, viewTurns: null, noHistory: false, bareHistory: false, held: false, chatReads: 0 };
   let messageSerial = 0;
   const thread = (id) => {
     // `native`: the agent conversation a live session runs in (T3's native thread); a new session starts a new one.
@@ -219,28 +219,25 @@ function fakeT3() {
           messages: t.messages.map((message) => ({ ...message })),
         };
       },
-      deliver: async ({ threadId, messageId, text, senderThreadId, mode }) => {
-        calls.push(["deliver", threadId, mode, messageId]);
+      deliver: async ({ threadId, messageId, text, senderThreadId, freshContext = false, preparing = false }) => {
+        calls.push(["deliver", threadId, freshContext ? "fresh" : "start", messageId]);
         const t = thread(threadId);
         addMessage(t, { messageId, text, creationSource: "server", senderThreadId });
         const queued = blocking(t) !== null;
-        const run = { id: `run-${threadId}-${t.runs.length + 1}`, ordinal: nextOrdinal(t), status: queued ? "queued" : mode === "reserve" ? "preparing" : "running", userMessageId: messageId, queueHeld: false, startedAt: null, completedAt: null };
+        // `preparing`: an earlier build's reservation (defer_start), for recovery tests.
+        const run = { id: `run-${threadId}-${t.runs.length + 1}`, ordinal: nextOrdinal(t), status: queued ? "queued" : preparing ? "preparing" : "running", userMessageId: messageId, queueHeld: false, startedAt: null, completedAt: null, freshContext };
         t.items.at(-1).runId = run.id;
         t.runs.push(run);
-        if (run.status === "running") startIn(t, threadId, run);
+        if (run.status === "running") {
+          run.startedAt = new Date().toISOString();
+          if (freshContext) {
+            t.sessions = [{ id: `session-${threadId}`, status: "running", createdAt: new Date().toISOString(), serial: ++sessionSerial }];
+            t.native = null;
+          }
+          startIn(t, threadId, run);
+        }
         emit(threadId);
-        await hooks.afterReserve?.(threadId, run);
-      },
-      releasePreparedRun: async (threadId, runId) => {
-        calls.push(["release", threadId, runId]);
-        await hooks.beforeRelease?.(threadId, runId);
-        const t = thread(threadId);
-        const run = t.runs.find((candidate) => candidate.id === runId);
-        run.status = "running";
-        run.startedAt = new Date().toISOString();
-        if (!t.sessions.some((session) => session.status !== "stopped")) t.sessions = [{ id: `session-${threadId}`, status: "running", createdAt: new Date().toISOString(), serial: ++sessionSerial }];
-        startIn(t, threadId, run);
-        emit(threadId);
+        await hooks.afterSend?.(threadId, run);
       },
       cancelQueuedRun: async (threadId, runId) => {
         calls.push(["cancel", threadId, runId]);
@@ -260,13 +257,6 @@ function fakeT3() {
           run.completedAt = new Date().toISOString();
         }
         emit(threadId);
-      },
-      detachSessions: async (threadId) => {
-        calls.push(["detach", threadId]);
-        const t = thread(threadId);
-        t.sessions = [];
-        // `detachLeaves`: the projection shows the detach done, the agent kept its conversation.
-        if (!hooks.detachLeaves) t.native = null;
       },
     },
     watch: async (_options, { signal, onOpen, onItem: listen }) => {
@@ -454,7 +444,7 @@ describe("the handoff rule (identity-bound, owner-chains only)", () => {
 });
 
 describe("the worker", () => {
-  it("takes a block from a finished reply, once; Send once delivers it with reserve, restart, verify, release, verify; every answer waits for the owner", async () => {
+  it("takes a block from a finished reply, once; Send once delivers it as T3's fresh-context send; every answer waits for the owner", async () => {
     const m = machine();
     const t3 = fakeT3();
     t3.ownerRun("thread-b", { reply: "ready" });
@@ -474,8 +464,8 @@ describe("the worker", () => {
       await worker.tick();
       const sent = records(m)[0];
       assert.equal(sent.state, "working");
-      assert.deepEqual(t3.calls.map((call) => call[0]), ["deliver", "detach", "release"]);
-      assert.equal(t3.calls[0][2], "reserve");
+      assert.deepEqual(t3.calls.map((call) => call[0]), ["deliver"]);
+      assert.equal(t3.calls[0][2], "fresh", "one send, with T3's freshContext");
       const message = t3.messageOf("thread-b", sent.delivery.messageId);
       assert.equal(message.creationSource, "server");
       assert.match(message.text, new RegExp(`^<handoff-${sent.delivery.nonce} from="Research Analyst"`));
@@ -523,7 +513,7 @@ describe("the worker", () => {
     }
   });
 
-  it("stages the race: the owner's message lands first, so T3 queues the reservation; it is cancelled and tried again, fresh", async () => {
+  it("stages the race: the owner's message lands first, so T3 queues the delivery; it is cancelled and tried again, fresh", async () => {
     const m = machine();
     const t3 = fakeT3();
     t3.ownerRun("thread-b", { reply: "ready" });
@@ -533,8 +523,7 @@ describe("the worker", () => {
       await worker.tick();
       const [record] = records(m);
       await worker.tapSend(record.id);
-      // Between the worker's quiet check and its reservation, the owner's message starts a run.
-      t3.hooks.afterReserve = null;
+      // Between the worker's quiet check and its send, the owner's message starts a run.
       const original = t3.lookups.deliver;
       let raced = false;
       t3.lookups.deliver = async (input) => {
@@ -548,9 +537,9 @@ describe("the worker", () => {
       let current = records(m)[0];
       assert.equal(current.state, "queued", "busy: it waits");
       assert.equal(current.delivery.reservedAt, null);
-      assert.ok(t3.calls.some((call) => call[0] === "cancel"), "the queued reservation is cancelled at once");
+      assert.ok(t3.calls.some((call) => call[0] === "cancel"), "the queued delivery is cancelled at once");
       assert.equal(t3.runOf("thread-b", current.delivery.messageId), null, "it never ran in the owner's session");
-      // The owner's run ends; the next tick restarts and delivers fresh, with a new attempt id.
+      // The owner's run ends; the next tick delivers fresh, with a new attempt id.
       const ownerRun = t3.threads.get("thread-b").runs.find((run) => run.status === "running");
       t3.finish("thread-b", ownerRun.id, { reply: "done" });
       await worker.tick();
@@ -558,7 +547,8 @@ describe("the worker", () => {
       assert.equal(current.state, "working");
       assert.equal(current.delivery.attempt, 2);
       const run = t3.runOf("thread-b", current.delivery.messageId);
-      assert.ok(run.ordinal > ownerRun.ordinal, "the handoff run is the first after the restart");
+      assert.ok(run.ordinal > ownerRun.ordinal, "the handoff run comes after the owner's");
+      assert.equal(run.freshContext, true);
     } finally {
       worker.stop();
     }
@@ -584,22 +574,22 @@ describe("the worker", () => {
     }
   });
 
-  it("refuses a delivery that ran in the agent conversation an earlier run had (a detach the projection showed done, the agent kept)", async () => {
+  it("starts the handoff run in a new agent conversation: the session the owner granted 'Allow this session' in is ended (T3's freshContext)", async () => {
     const m = machine();
     const t3 = fakeT3();
-    t3.ownerRun("thread-b", { reply: "ready" });
-    t3.hooks.detachLeaves = true;
+    const owner = t3.ownerRun("thread-b", { reply: "ready" });
     const worker = await workerOn(m, t3);
     try {
       t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
       await worker.tick();
       await worker.tapSend(records(m)[0].id);
       await worker.tick();
-      const [refused] = records(m);
-      assert.equal(refused.state, "refused");
-      assert.equal(refused.reason, kit.couldNotStartFresh("Inbox Concierge"));
-      assert.ok(t3.calls.some((call) => call[0] === "interrupt"), "the stale run is interrupted");
-      assert.ok(refused.delivery.withdrawn.includes(refused.delivery.messageId), "and withdrawn, never the owner's");
+      const [sent] = records(m);
+      assert.equal(sent.state, "working");
+      const attempts = t3.threads.get("thread-b").attempts;
+      const nativeOf = (runId) => attempts.find((attempt) => attempt.runId === runId)?.nativeThreadId;
+      assert.notEqual(nativeOf(sent.delivery.runId), nativeOf(owner.id), "never the owner's agent conversation");
+      assert.equal(sent.delivery.baseline, 1, "the record keeps the chat's run count before it");
     } finally {
       worker.stop();
     }
@@ -609,7 +599,6 @@ describe("the worker", () => {
     const m = machine();
     const t3 = fakeT3();
     t3.ownerRun("thread-b", { reply: "ready" });
-    t3.hooks.detachLeaves = true;
     let made = 0;
     const launched = [];
     const connect = async (body) =>
@@ -895,7 +884,7 @@ describe("the worker", () => {
     }
   });
 
-  it("refuses what can't start fresh: a run that slipped in before the release, and a reservation not released in time (interrupted)", async () => {
+  it("tries again later when the server makes no run for the send in time, and when it refuses the send", async () => {
     const m = machine();
     const t3 = fakeT3();
     const worker = await workerOn(m, t3, { reservationTimeoutMs: 200 });
@@ -903,30 +892,25 @@ describe("the worker", () => {
       t3.ownerRun("thread-a", { reply: block(TASK) });
       await worker.tick();
       await worker.tapSend(records(m)[0].id);
-      // A run nobody can queue behind a reservation (a server-made one) slips in before the release: stale.
-      t3.hooks.beforeRelease = async (threadId) => {
-        t3.hooks.beforeRelease = null;
-        const t = t3.threads.get(threadId);
-        t.runs.push({ id: "run-sneak", ordinal: 0.5 + t.runs.at(-1).ordinal - 1, status: "completed", userMessageId: "m-sneak", queueHeld: false, startedAt: T, completedAt: T });
+      const original = t3.lookups.deliver;
+      t3.lookups.deliver = async (input) => {
+        t3.calls.push(["deliver", input.threadId, "lost", input.messageId]);
       };
       await worker.tick();
       let current = records(m)[0];
-      assert.equal(current.state, "refused");
-      assert.equal(current.reason, kit.couldNotStartFresh("Inbox Concierge"));
-      assert.ok(t3.calls.some((call) => call[0] === "interrupt"), "the stale run is interrupted");
-      assert.deepEqual(current.delivery.withdrawn, [current.delivery.messageId], "its message is named as a withdrawn delivery, never the owner's");
-
-      // Another handoff whose reservation T3 never makes ready (a live session that won't go): cut at the timeout.
-      t3.ownerRun("thread-a", { reply: block({ ...TASK, task: "Second request" }) });
+      assert.equal(current.state, "queued", "busy: it waits");
+      assert.equal(current.delivery.reservedAt, null);
+      t3.lookups.deliver = async () => {
+        throw new Error("A fresh session can't start while a fork or merge is still being applied.");
+      };
       await worker.tick();
-      const second = records(m).find((record) => record.task === "Second request");
-      await worker.tapSend(second.id);
-      t3.lookups.detachSessions = async () => {};
+      current = records(m)[0];
+      assert.equal(current.state, "queued");
+      t3.lookups.deliver = original;
       await worker.tick();
-      current = records(m).find((record) => record.id === second.id);
-      assert.equal(current.state, "refused");
-      assert.equal(current.reason, kit.couldNotStartFresh("Inbox Concierge"));
-      assert.equal(t3.runOf("thread-b", current.delivery.messageId).status, "interrupted");
+      current = records(m)[0];
+      assert.equal(current.state, "working");
+      assert.equal(current.delivery.attempt, 3);
     } finally {
       worker.stop();
     }
@@ -1006,7 +990,7 @@ describe("the worker", () => {
     }
   });
 
-  it("recovers a delivery a stopped launcher left in flight: the stranded reservation is interrupted and the handoff tries again", async () => {
+  it("recovers a delivery a stopped launcher left in flight: a run T3 made for it is the handoff's; an earlier build's reservation is cut and tried again", async () => {
     const m = machine();
     const t3 = fakeT3();
     const first = await workerOn(m, t3);
@@ -1014,23 +998,45 @@ describe("the worker", () => {
     await first.tick();
     await first.tapSend(records(m)[0].id);
     first.stop();
-    // What a launcher that stopped right after reserving leaves: the ledger's delivery in flight, T3's run preparing.
+    // A launcher that stopped right after its send: the ledger's delivery in flight, T3's run going.
     const record = records(m)[0];
-    const messageId = `${record.id}-h-1`;
-    await t3.lookups.deliver({ threadId: "thread-b", messageId, commandId: `${messageId}:reserve`, text: "envelope", senderThreadId: "thread-a", mode: "reserve" });
-    const inFlight = { ...record, delivery: { messageId, attempt: 1, nonce: "a3f9c21e", runId: null, reservedAt: new Date().toISOString(), startedAt: null, files: [], withdrawn: [], baseline: 0 } };
-    writeLedger(m.paths, [inFlight], { problemOf: kit.handoffRecordProblem, openStates: kit.OPEN_HANDOFF_STATES });
-    assert.equal(t3.runOf("thread-b", messageId).status, "preparing");
+    const sentId = `${record.id}-h-1`;
+    await t3.lookups.deliver({ threadId: "thread-b", messageId: sentId, commandId: `${sentId}:send`, text: "envelope", senderThreadId: "thread-a", freshContext: true });
+    const inFlight = (messageId) => ({ ...record, delivery: { messageId, attempt: 1, nonce: "a3f9c21e", runId: null, reservedAt: new Date().toISOString(), startedAt: null, files: [], withdrawn: [], baseline: 0 } });
+    writeLedger(m.paths, [inFlight(sentId)], { problemOf: kit.handoffRecordProblem, openStates: kit.OPEN_HANDOFF_STATES });
     const second = await workerOn(m, t3, { sweepMs: 0 });
     try {
       await second.tick();
       const after = records(m)[0];
-      assert.equal(t3.runOf("thread-b", messageId).status, "interrupted", "the stranded reservation is cut");
-      assert.ok(after.delivery.withdrawn.includes(messageId), "its message is a withdrawn delivery, never the owner's");
+      assert.equal(after.state, "working", "the run it sent is the handoff's");
+      assert.equal(after.delivery.runId, t3.runOf("thread-b", sentId).id);
+      assert.equal(after.delivery.attempt, 1);
+    } finally {
+      second.stop();
+    }
+    // An earlier build left a reservation (`preparing`) holding the chat.
+    const m2 = machine();
+    const t3b = fakeT3();
+    const firstB = await workerOn(m2, t3b);
+    t3b.ownerRun("thread-a", { reply: block(TASK) });
+    await firstB.tick();
+    await firstB.tapSend(records(m2)[0].id);
+    firstB.stop();
+    const recordB = records(m2)[0];
+    const reservedId = `${recordB.id}-h-1`;
+    await t3b.lookups.deliver({ threadId: "thread-b", messageId: reservedId, commandId: `${reservedId}:reserve`, text: "envelope", senderThreadId: "thread-a", preparing: true });
+    writeLedger(m2.paths, [{ ...recordB, delivery: { ...inFlight(reservedId).delivery } }], { problemOf: kit.handoffRecordProblem, openStates: kit.OPEN_HANDOFF_STATES });
+    assert.equal(t3b.runOf("thread-b", reservedId).status, "preparing");
+    const secondB = await workerOn(m2, t3b, { sweepMs: 0 });
+    try {
+      await secondB.tick();
+      const after = records(m2)[0];
+      assert.equal(t3b.runOf("thread-b", reservedId).status, "interrupted", "the stranded reservation is cut");
+      assert.ok(after.delivery.withdrawn.includes(reservedId), "its message is a withdrawn delivery, never the owner's");
       assert.equal(after.state, "working", "and the handoff went again, fresh");
       assert.equal(after.delivery.attempt, 2);
     } finally {
-      second.stop();
+      secondB.stop();
     }
   });
 
@@ -1185,7 +1191,7 @@ describe("security review r1", () => {
     }
   });
 
-  it("Fable F2: Stop all pauses handoffs: a reservation in flight is withdrawn before its release, nothing is delivered until the owner turns them back on", async () => {
+  it("Fable F2: Stop all pauses handoffs: a delivery in flight is withdrawn, nothing is delivered until the owner turns them back on", async () => {
     const m = machine();
     const t3 = fakeT3();
     t3.ownerRun("thread-b", { reply: "ready" });
@@ -1194,18 +1200,17 @@ describe("security review r1", () => {
       t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
       await worker.tick();
       const [waiting] = records(m);
-      // Stop all lands while the delivery holds its reservation.
-      t3.hooks.afterReserve = async () => {
-        t3.hooks.afterReserve = null;
+      // Stop all lands while the delivery goes in.
+      t3.hooks.afterSend = async () => {
+        t3.hooks.afterSend = null;
         await worker.pause();
       };
       await worker.tapSend(waiting.id);
       await worker.tick();
-      assert.deepEqual(t3.calls.map((call) => call[0]).filter((name) => name === "release"), [], "never released");
       const held = records(m)[0];
       assert.equal(held.state, "queued", "it waits, queued");
       assert.equal(held.delivery.reservedAt, null);
-      // The reservation was interrupted (T3 keeps its message): withdrawn, never the owner's.
+      // Its run was interrupted (T3 keeps its message): withdrawn, never the owner's.
       assert.equal(t3.runOf("thread-b", held.delivery.messageId).status, "interrupted");
       assert.ok(held.delivery.withdrawn.includes(held.delivery.messageId));
       const settings = await worker.settings();
@@ -1213,7 +1218,7 @@ describe("security review r1", () => {
       const before = t3.calls.length;
       await worker.tick();
       await worker.tick();
-      assert.equal(t3.calls.length, before, "nothing reserved while paused");
+      assert.equal(t3.calls.length, before, "nothing sent while paused");
       // The owner turns handoffs back on in Settings: it goes, fresh.
       const resumed = await worker.saveSettings({ paused: false });
       assert.deepEqual([resumed.paused, resumed.pausedBy], [false, null]);

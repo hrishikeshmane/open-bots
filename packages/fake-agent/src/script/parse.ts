@@ -3,6 +3,8 @@
  * compiles it into engine ops. Errors name the offending path, e.g.
  * `inbox-draft: steps[3].mcp: unknown option "argument"`.
  */
+import * as Schema from "effect/Schema";
+
 import type {
   EditDiff,
   Op,
@@ -22,9 +24,7 @@ import type {
   ToolKind,
 } from "./types.ts";
 
-export class ScriptError extends Error {
-  override readonly name = "ScriptError";
-}
+export class ScriptError extends Schema.TaggedError<ScriptError>()("ScriptError", { message: Schema.String }) {}
 
 type Json = Record<string, unknown>;
 
@@ -125,7 +125,7 @@ class Reader {
     return new Reader(typeof segment === "number" ? `${this.path}[${segment}]` : `${this.path}.${segment}`);
   }
   fail(message: string): never {
-    throw new ScriptError(`${this.path}: ${message}`);
+    throw new ScriptError({ message: `${this.path}: ${message}` });
   }
   record(value: unknown): Json {
     return isRecord(value) ? value : this.fail("expected an object");
@@ -639,7 +639,7 @@ export function parseScriptText(text: string, name: string): Script {
   try {
     value = JSON.parse(text);
   } catch (cause) {
-    throw new ScriptError(`${name}: invalid JSON (${cause instanceof Error ? cause.message : String(cause)})`);
+    throw new ScriptError({ message: `${name}: invalid JSON (${cause instanceof Error ? cause.message : String(cause)})` });
   }
   return parseScript(value, name);
 }

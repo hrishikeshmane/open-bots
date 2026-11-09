@@ -6,7 +6,7 @@
 import { seeAllTarget } from "@open-bots/bot-kit/search";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { activeIndexOf, searchFieldKey, sidebarOptions, sidebarSearch } from "./sidebarSearch";
+import { activeIndexOf, searchFieldKey, sidebarOptions, sidebarSearch } from "./sidebarSearchState";
 
 const rows = new Map([
   ["inbox", { slug: "inbox", name: "Inbox Triage" }],

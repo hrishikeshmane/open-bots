@@ -4,27 +4,32 @@
  * Weekdays at 7:30 AM" with Turn on and Not now. Turn on saves the existing paused routine through
  * the dialog's path (`~/lib/starterRoutine`, `saveRoutine`), after the checks a routine card makes;
  * the row then says it is on, with Open, until the chat closes. Not now goes in the Bot's offer
- * ledger (BotState.offers) for good. It shows after the chat's rows.
+ * ledger (BotState.offers) for good. It shows once in the chat's flow (offerPlace.ts), never pinned under new replies.
  */
 import { useAtomValue } from "@effect/atom-react";
 import { STARTER_OFFER_COPY, starterOffer, starterOfferId, starterTurnOnBlock, type BotRecord, type StarterOffer } from "@open-bots/bot-kit/bots";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { runsPerDay, whenText } from "@open-bots/bot-kit/routines";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckIcon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
 import { markOffer } from "../../lib/bots";
 import { useBotLimits } from "../../lib/limits";
+import { readCssDuration } from "../../lib/cssTime";
 import { browserTimeZone, clockReadiness, installZone, useRoutineClock } from "../../lib/routineClock";
 import { turnOnStarter } from "../../lib/starterRoutine";
 import { toast } from "~/lib/toast";
 import { PHONE_TAP } from "../connection/ui";
 import { requestRoutineDialog } from "../details/intents";
 import type { ProposalContext } from "./ProposalRow";
+import { readRowMotion } from "./rowMotion";
 
 export interface StarterOfferContext {
   readonly slug: string;
@@ -81,6 +86,15 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
   const list = useAtomValue(t3.routines.listAtom(props.environmentId));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Not now: the row fades (--duration-exit), then goes; the feed glides the gap closed (Feed).
+  const [leaving, setLeaving] = useState(false);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const notNow = context?.notNow;
+  useEffect(() => {
+    if (!leaving || notNow === undefined) return;
+    const timer = window.setTimeout(() => closeGap(rowRef.current, notNow), readCssDuration("--duration-exit", 150));
+    return () => window.clearTimeout(timer);
+  }, [leaving, notNow]);
   if (context === null) return null;
   const { offer } = context;
   const zone = offer.zone ?? installZone(info);
@@ -112,11 +126,26 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
   };
 
   return (
-    <div className="grid w-full max-w-[min(100%,34rem)] gap-1.5" data-routine={offer.routineId} data-state={context.on ? "on" : "offered"} data-testid="starter-offer">
-      {/* OpenBot's bubble, as its first run draws it: OpenBots' own words on the surface colour. */}
-      <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border-soft bg-surface py-2 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]">
+    <div
+      className={cn("grid w-full max-w-[min(100%,34rem)] gap-1.5", leaving && "opacity-0 transition-opacity duration-(--duration-exit) ease-(--ease-out)")}
+      data-routine={offer.routineId}
+      data-state={leaving ? "leaving" : context.on ? "on" : "offered"}
+      data-testid="starter-offer"
+      inert={leaving}
+      ref={rowRef}
+    >
+      {/* OpenBot's bubble, as its first run draws it: OpenBots' own words on the surface colour.
+          Keyed by its state: turned on, the new words cross in through a light blur and the check pops (rare, first time). */}
+      <div
+        className={cn(
+          "flex w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-border-soft bg-surface py-2 ps-4 pe-2 text-[14.5px] leading-relaxed text-foreground max-md:text-[15px]",
+          context.on && "transition-[opacity,filter] duration-(--duration-enter) ease-(--ease-out) starting:opacity-0 motion-safe:starting:blur-[2px]",
+        )}
+        key={context.on ? "on" : "offered"}
+      >
         {/* A phone gives the words their own line, the buttons under them. */}
         <p className="min-w-0 flex-1 max-md:basis-full max-md:pe-2 max-md:pt-1" dir="auto">
+          {context.on ? <CheckIcon aria-hidden="true" className="me-1.5 -mt-0.5 inline size-4 text-success enter-pop" data-testid="starter-offer-check" strokeWidth={2.5} /> : null}
           {context.on ? STARTER_OFFER_COPY.on(offer.title) : STARTER_OFFER_COPY.ready(offer.title)}
           <span className="text-muted-foreground"> · {when}</span>
         </p>
@@ -127,7 +156,7 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
             </Button>
           ) : (
             <>
-              <Button className={PHONE_TAP} data-testid="starter-offer-not-now" disabled={busy} onClick={context.notNow} size="sm" variant="ghost">
+              <Button className={PHONE_TAP} data-testid="starter-offer-not-now" disabled={busy || leaving} onClick={() => setLeaving(true)} size="sm" variant="ghost">
                 {STARTER_OFFER_COPY.notNow}
               </Button>
               <Button className={PHONE_TAP} data-testid="starter-offer-on" disabled={block !== null || busy || task === null} onClick={() => void turnOn()} size="sm">
@@ -144,4 +173,30 @@ export function StarterOfferRow(props: { readonly context: StarterOfferContext |
       ) : null}
     </div>
   );
+}
+
+/**
+ * Removes the faded row and lets the rows under it glide up into its place (choreography: the gap
+ * closes, it doesn't jump). Where they land is read on the next frame, after any glide the feed
+ * itself starts (an anchored chat), so they move by what is left; nothing past the screen animates.
+ * Reduced motion: they just move up.
+ */
+function closeGap(row: HTMLElement | null, remove: () => void) {
+  const wrapper = row?.closest<HTMLElement>("[data-row-key]") ?? null;
+  const below: Array<{ readonly element: HTMLElement; readonly top: number }> = [];
+  for (let next = wrapper?.nextElementSibling ?? null; next instanceof HTMLElement; next = next.nextElementSibling) {
+    const top = next.getBoundingClientRect().top;
+    if (top > window.innerHeight) break;
+    below.push({ element: next, top });
+  }
+  flushSync(remove);
+  if (below.length === 0 || typeof below[0]!.element.animate !== "function") return;
+  requestAnimationFrame(() => {
+    const motion = readRowMotion(below[0]!.element);
+    if (motion.reduced) return;
+    for (const { element, top } of below) {
+      const offset = top - element.getBoundingClientRect().top;
+      if (element.isConnected && Math.abs(offset) >= 0.5) element.animate([{ transform: `translateY(${offset}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut });
+    }
+  });
 }

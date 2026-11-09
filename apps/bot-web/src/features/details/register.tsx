@@ -12,19 +12,18 @@ import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
+import { BotPanelSection } from "./BotPanel";
 import { ChatsSection } from "./ChatsSection";
 import { requestRoutineDialog } from "./intents";
 import { MemorySection } from "./MemorySection";
-import { NeedsYouSection, SafetyFootSection } from "./panelParts";
 import { RoutinesSection } from "./RoutinesSection";
-import { ScreenSection } from "./ScreenPreview";
 import { BotComputerPage, BotRulesPage, BotUsagePage } from "./settingsPages";
 import { useDetailsBot } from "./useDetailsBot";
 
 /**
  * F3, the Bot panel and its settings (shell design §5). The panel (the shell places it: desktop
- * column, tablet sheet, phone sheet) shows what the Bot is doing now and next: Routines. What the
- * Bot *is* goes behind the gear, in "{Name} settings" (features/bots/BotSettingsPage.tsx): Rules
+ * column, tablet sheet, phone sheet) is Grok's: the Bot's face and name, then Activity (what it
+ * does and what comes next) and Library (what it keeps), ./BotPanel. What the Bot *is* goes behind the gear, in "{Name} settings" (features/bots/BotSettingsPage.tsx): Rules
  * (headed by the safety line), Computer, Routines, Memory, Chats (docs/hld/side-chats.md) and
  * Notifications and usage, each today's section. Plus two pages under the Bot: `/bots/:slug/memory`
  * (every memory file: search, view, edit) and `/bots/:slug/computer` (the Bot's browser, live).
@@ -82,17 +81,12 @@ export default defineFeature({
     // A full-screen overlay (fixed, above the frame) inside the shell, so it can jump back to cards.
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
   ],
-  // The panel (shell design §5): what needs you, the screen, Routines, and the safety foot.
-  details: [
-    { id: "details.needs-you", order: 10, title: "Needs you", bare: true, when: isBot, component: NeedsYouSection },
-    { id: "details.screen", order: 20, title: "Screen", bare: true, when: isBot, component: ScreenSection },
-    { id: "details.routines", order: 40, title: "Routines", bare: true, when: isBot, component: RoutinesSection },
-    { id: "details.safety", order: 900, title: "Safety", bare: true, when: isBot, component: SafetyFootSection },
-  ],
+  // The panel (grok-visual-gap §7): the Bot's face and name, then Activity and Library (./BotPanel).
+  details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSection }],
   // Profile 10 (bots), Apps 30 (connectors) and Files 70 (files) are their features' own.
   botSettings: [
     { id: "rules", order: 20, title: "Rules", icon: ShieldIcon, component: BotRulesPage },
-    { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage },
+    { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage, requires: "computer" },
     { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: RoutinesSection },
     { id: "memory", order: 60, title: "Memory", icon: BrainIcon, component: MemorySection },
     { id: "chats", order: 80, title: "Chats", icon: MessagesSquareIcon, component: ChatsSection },

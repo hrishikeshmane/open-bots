@@ -61,7 +61,7 @@ const emit = () => {
 
 /** Each Bot's newest channel message as a preview (by slug), for the mounted roster list only. */
 export function useChannelPreviews(enabled: boolean): ReadonlyMap<string, ThreadPreview> {
-  const channels = useChannels(enabled ? 60_000 : null);
+  const channels = useChannels();
   const control = useLauncherControl();
   const targets = useMemo(() => (enabled ? channelPreviewTargets(channels.list) : []), [enabled, channels.list]);
   const seen = useSyncExternalStore(subscribe, () => version, () => version);

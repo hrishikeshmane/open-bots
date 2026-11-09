@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { Command, CommandContext } from "../registry/types";
-import { layoutModeForWidth, SIDEBAR_ROOM_MIN_WIDTH, sidebarForm, toggleSidebarForm } from "./layout";
-import { filterCommands, matchedGroups, paletteGroups } from "./paletteFilter";
+import { DEFAULT_PANE_WIDTHS, layoutModeForWidth, sidebarBesidePanelMinWidth, sidebarForm, sidebarRoomMinWidth, toggleSidebarForm } from "./layout";
+import { commandForKey, filterCommands, listedCommands, matchedGroups, paletteGroups } from "./paletteFilter";
 import { isReservedSegment, NO_SELECTION, selectionFromPath } from "./selection";
 import {
   canonicalChord,
@@ -28,12 +28,22 @@ describe("layoutModeForWidth", () => {
 });
 
 describe("sidebarForm (shell design §4's width table)", () => {
-  const at = (width: number, panelColumn = false, preference = true) => ({ mode: layoutModeForWidth(width), room: width >= SIDEBAR_ROOM_MIN_WIDTH, panelColumn, preference, override: null });
-  it("is open from 1180px, the rail while the panel is open there, the rail below, the home on phones", () => {
+  const at = (width: number, panelColumn = false, preference = true) => ({
+    mode: layoutModeForWidth(width),
+    room: width >= sidebarRoomMinWidth(DEFAULT_PANE_WIDTHS),
+    roomBesidePanel: width >= sidebarBesidePanelMinWidth(DEFAULT_PANE_WIDTHS),
+    panelColumn,
+    preference,
+    override: null,
+  });
+  it("is open from 1100px, beside the open panel too (Grok narrows the chat), the rail below, the home on phones", () => {
     expect(sidebarForm(at(1440))).toBe("open");
-    expect(sidebarForm(at(1180))).toBe("open");
-    expect(sidebarForm(at(1440, true))).toBe("rail");
-    expect(sidebarForm(at(1179))).toBe("rail");
+    expect(sidebarForm(at(1100))).toBe("open");
+    expect(sidebarForm(at(1100, true))).toBe("open");
+    expect(sidebarForm(at(1440, true))).toBe("open");
+    expect(sidebarForm(at(1920, true))).toBe("open");
+    expect(sidebarForm(at(1920, true, false))).toBe("rail");
+    expect(sidebarForm(at(1099))).toBe("rail");
     expect(sidebarForm(at(1024, true))).toBe("rail");
     expect(sidebarForm(at(900))).toBe("rail");
     expect(sidebarForm(at(390))).toBe("home");
@@ -50,10 +60,11 @@ describe("sidebarForm (shell design §4's width table)", () => {
     // Another room (the panel opened, or a wider window) drops it.
     expect(sidebarForm({ ...at(1024, true), override: narrow.override })).toBe("rail");
     expect(sidebarForm({ ...at(1440), override: narrow.override })).toBe("open");
-    // The panel open at 1440: ⌘B opens the sidebar beside it, until the panel closes.
-    const beside = toggleSidebarForm(at(1440, true));
-    expect(sidebarForm({ ...at(1440, true), override: beside.override })).toBe("open");
-    expect(sidebarForm({ ...at(1440, true), override: toggleSidebarForm({ ...at(1440, true), override: beside.override }).override })).toBe("rail");
+    // The panel open at 1050 (no room): ⌘B opens the sidebar beside it, until the panel closes.
+    const beside = toggleSidebarForm(at(1050, true));
+    expect(sidebarForm({ ...at(1050, true), override: beside.override })).toBe("open");
+    expect(sidebarForm({ ...at(1050, true), override: toggleSidebarForm({ ...at(1050, true), override: beside.override }).override })).toBe("rail");
+    expect(sidebarForm({ ...at(1050), override: beside.override })).toBe("rail");
     expect(toggleSidebarForm(at(390))).toEqual({ preference: true, override: null });
   });
 });
@@ -129,6 +140,19 @@ describe("shortcuts", () => {
     expect(formatChord("alt+h", true)).toBe("⌥H");
     expect(formatChord("?", false)).toBe("?");
     expect(canonicalChord("shift+/")).toBe(canonicalChord("?"));
+  });
+
+  it("keeps Control apart from ⌘ on a Mac (Grok's ⌃Tab), and shows the Mac glyphs", () => {
+    const tab = parseChord("ctrl+tab");
+    expect(matchesChord(event("Tab", "Tab", { ctrlKey: true }), tab, true)).toBe(true);
+    expect(matchesChord(event("Tab", "Tab", { metaKey: true }), tab, true)).toBe(false);
+    expect(matchesChord(event("Tab", "Tab", { ctrlKey: true, shiftKey: true }), parseChord("ctrl+shift+tab"), true)).toBe(true);
+    expect(matchesChord(event("BracketLeft", "[", { metaKey: true }), parseChord("mod+["), true)).toBe(true);
+    expect(formatChord("ctrl+tab", true)).toBe("⌃Tab");
+    expect(formatChord("ctrl+tab", false)).toBe("Ctrl+Tab");
+    expect(formatChord("mod+/", true)).toBe("⌘/");
+    expect(formatChord("alt+arrowup", true)).toBe("⌥↑");
+    expect(canonicalChord("ctrl+tab")).not.toBe(canonicalChord("mod+tab"));
   });
 
   it("parses and formats key sequences", () => {
@@ -215,7 +239,8 @@ describe("filterCommands", () => {
   ];
 
   it("groups, filters by words and keywords, and honours when()", () => {
-    expect(filterCommands(commands, "", context).map((group) => group.value)).toEqual(["Navigation", "Appearance"]);
+    // Groups outside the empty palette's order keep their registration order.
+    expect(filterCommands(commands, "", context).map((group) => group.value)).toEqual(["Appearance", "Navigation"]);
     expect(filterCommands(commands, "theme", context).flatMap((group) => group.items.map((item) => item.value))).toEqual(["a"]);
     expect(filterCommands(commands, "open set", context).flatMap((group) => group.items.map((item) => item.value))).toEqual(["b"]);
     expect(filterCommands(commands, "hidden", context)).toEqual([]);
@@ -239,22 +264,22 @@ describe("filterCommands", () => {
       { id: "home-seq", title: "Go home", shortcut: "g h", palette: false, run: () => {} },
     ];
     const ids = (query: string) => filterCommands(bots, query, context).flatMap((group) => group.items.map((item) => item.value));
-    expect(ids("")).toEqual(["stop", "jump:inbox", "jump:cos"]);
+    expect(ids("")).toEqual(["jump:inbox", "jump:cos", "stop"]);
     expect(ids("cos")).toEqual(["jump:cos"]);
     expect(ids("inbtri")).toEqual(["jump:inbox"]);
     expect(ids("stop")[0]).toBe("stop");
     expect(ids("go home")).toEqual([]);
   });
 
-  it("leads the empty palette with jumps and actions, whatever registered first", () => {
+  it("leads the empty palette with the Bots, actions and settings (Grok's), whatever registered first", () => {
     const listed: Array<Command> = [
       { id: "account", title: "Account", group: "Navigation", run: () => {} },
-      { id: "new", title: "New Bot…", group: "Bots", run: () => {} },
+      { id: "general", title: "Settings › General", group: "Settings", run: () => {} },
       { id: "theme", title: "Toggle theme", group: "Appearance", run: () => {} },
       { id: "stop", title: "Stop all running Bots", group: "Actions", run: () => {} },
-      { id: "jump", title: "Inbox Triage", group: "Jump to", run: () => {} },
+      { id: "jump", title: "Inbox Triage", group: "Bots", run: () => {} },
     ];
-    expect(filterCommands(listed, "", context).map((group) => group.value)).toEqual(["Jump to", "Actions", "Bots", "Navigation", "Appearance"]);
+    expect(filterCommands(listed, "", context).map((group) => group.value)).toEqual(["Bots", "Actions", "Settings", "Navigation", "Appearance"]);
     // Typing ranks by match instead.
     expect(filterCommands(listed, "theme", context).map((group) => group.value)).toEqual(["Appearance"]);
   });
@@ -275,16 +300,53 @@ describe("filterCommands", () => {
 
   it("lists messages strictly below every ranked group, and only messages for a quoted query", () => {
     const ranked: Array<Command> = [
-      { id: "jump:inbox", title: "Inbox Triage", group: "Jump to", run: () => {} },
+      { id: "jump:inbox", title: "Inbox Triage", group: "Bots", run: () => {} },
       { id: "settings", title: "Open settings", group: "Navigation", run: () => {} },
     ];
     const messages: Array<Command> = [{ id: "search.messages:t1", title: "Inbox Triage", group: "Messages", run: () => {} }];
     const labels = (query: string, messagesOnly = false, matched = messages) => paletteGroups(ranked, matched, { raw: query, messagesOnly }, context).map((group) => group.value);
-    expect(labels("inbox")).toEqual(["Jump to", "Messages"]);
+    expect(labels("inbox")).toEqual(["Bots", "Messages"]);
     expect(labels("inbox", true)).toEqual(["Messages"]);
     // A late message answer only appends: the rows above are the same objects, in the same places.
     const before = paletteGroups(ranked, [], { raw: "inbox", messagesOnly: false }, context);
     const after = paletteGroups(ranked, messages, { raw: "inbox", messagesOnly: false }, context);
     expect(after.slice(0, before.length)).toEqual(before);
+  });
+
+  it("is Grok's short list until the user types: the top sources, then only the commands that say rest, in that order", () => {
+    const top: Array<Command> = [{ id: "roster.jump:inbox", title: "Inbox Triage", group: "Bots", run: () => {} }];
+    const registered: Array<Command> = [
+      { id: "new-blank", title: "New blank Bot", group: "Bots", run: () => {} },
+      { id: "updates", title: "Check for updates", group: "Actions", rest: 50, run: () => {} },
+      { id: "new", title: "New Bot…", group: "Actions", rest: 10, run: () => {} },
+      { id: "general", title: "Settings › General", group: "Settings", rest: 100, run: () => {} },
+    ];
+    const bottom: Array<Command> = [{ id: "routines:r1", title: "Run Morning brief", group: "Routines", run: () => {} }];
+    const shown = (typing: boolean, query: string) =>
+      filterCommands(listedCommands({ top, registered, bottom, typing }), query, context).flatMap((group) => group.items.map((item) => item.value));
+    expect(shown(false, "")).toEqual(["roster.jump:inbox", "new", "updates", "general"]);
+    expect(shown(true, "bot")).toContain("new-blank");
+    expect(shown(true, "morning")).toEqual(["routines:r1"]);
+  });
+});
+
+describe("palette keys", () => {
+  const bots: Array<Command> = ["a", "b", "c"].map((slug, index) => ({ id: `roster.jump:${slug}`, title: slug, shortcut: `mod+${index + 1}`, run: () => {} }));
+  const press = (digit: string, extra: Partial<{ metaKey: boolean; ctrlKey: boolean; altKey: boolean }>) => ({
+    code: `Digit${digit}`,
+    key: digit,
+    metaKey: false,
+    ctrlKey: false,
+    shiftKey: false,
+    altKey: false,
+    ...extra,
+  });
+
+  it("answers a Bot's ⌘n (Ctrl+n off a Mac) from the palette's field, nothing past the Bots or without the modifier", () => {
+    expect(commandForKey(press("2", { metaKey: true }), bots, true)?.id).toBe("roster.jump:b");
+    expect(commandForKey(press("1", { ctrlKey: true }), bots, false)?.id).toBe("roster.jump:a");
+    expect(commandForKey(press("4", { metaKey: true }), bots, true)).toBeNull();
+    expect(commandForKey(press("2", {}), bots, true)).toBeNull();
+    expect(commandForKey(press("2", { metaKey: true, altKey: true }), bots, true)).toBeNull();
   });
 });

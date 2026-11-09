@@ -3,6 +3,7 @@ import { Drawer, DrawerContent, DrawerHandle, DrawerPopup, DrawerTitle } from "@
 import { RightPanelSheet } from "@open-bots/bot-ui/components/RightPanelSheet";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { SheetTitle } from "@open-bots/bot-ui/components/sheet";
+import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { SettingsIcon, XIcon } from "lucide-react";
 import { CatchBoundary, ErrorComponent, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
@@ -17,7 +18,26 @@ import { appModalOf, pathnameOf, startModalReturnTracking, type AppModalRoute, t
 import { BackgroundChatContext } from "./BackgroundChat";
 import { CommandPalette } from "./CommandPalette";
 import { DetailsPane } from "./DetailsPane";
-import { sidebarForm, sidebarRoomKey, toggleSidebarForm, useLayoutMode, useSidebarRoom, type SidebarOverride } from "./layout";
+import {
+  PANE_WIDTHS,
+  RAIL_WIDTH,
+  paneMaxWidth,
+  paneWidth,
+  parseStoredWidth,
+  rosterDragOutcome,
+  sidebarBesidePanelMinWidth,
+  sidebarForm,
+  sidebarRoomKey,
+  sidebarRoomMinWidth,
+  toggleSidebarForm,
+  useLayoutMode,
+  useWindowAtLeast,
+  type Pane,
+  type PaneWidths,
+  type SidebarForm,
+  type SidebarOverride,
+} from "./layout";
+import { PaneResizer } from "./PaneResizer";
 import { hasBotPanel, panelOpen, showsDetailsColumn, storedPanelOpen } from "./panel";
 import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
@@ -81,18 +101,39 @@ function writeFlag(key: string, value: boolean): void {
   }
 }
 
+function writeWidth(pane: Pane, width: number | null): void {
+  try {
+    if (width === null) window.localStorage.removeItem(PANE_WIDTHS[pane].storageKey);
+    else window.localStorage.setItem(PANE_WIDTHS[pane].storageKey, String(width));
+  } catch {
+    // storage unavailable: the width holds for this session
+  }
+}
+
+const readWidths = (): PaneWidths => ({
+  roster: parseStoredWidth("roster", readStored(PANE_WIDTHS.roster.storageKey)),
+  details: parseStoredWidth("details", readStored(PANE_WIDTHS.details.storageKey)),
+});
+
+/** The frame's columns: the sidebar (or the rail), the chat, the Bot panel while it shows. */
+function frameColumns(input: { readonly roster: number | "rail"; readonly details: number | false }): string {
+  const roster = input.roster === "rail" ? "var(--rail-width)" : `${input.roster}px`;
+  return [roster, "minmax(0,1fr)", input.details === false ? null : `${input.details}px`].filter(Boolean).join(" ");
+}
+
 /**
  * The app frame, quiet at rest (simplify-v04 change 1, T3's P1; shell design §4's width table):
- *   desktop  [sidebar 264px or the rail 64px | main], plus the Bot panel [details 280px] on a Bot's
- *            routes once opened (T3's DiffPanelShell: while it is open its header row holds the
- *            toggle). From 1180px the sidebar is open, and the rail while the panel is open;
- *            980-1179px the rail.
+ *   desktop  [sidebar 292px or the rail 64px | main], plus the Bot panel [details 280px] on a Bot's
+ *            routes once opened (T3's DiffPanelShell). From 1100px the sidebar is open, the panel
+ *            open or not (it narrows the chat, Grok); 980-1099px the rail.
  *   tablet   [rail | main], the Bot panel as T3's RightPanelSheet (768-979px)
  *   phone    one screen at a time: "/" is the roster, other routes are full
  *            screen with a back button; the Bot panel opens as a bottom sheet.
  * ⌘B switches open ↔ rail (layout.ts `toggleSidebarForm`). No motion on the width: the columns
- * change in one frame (T3's panel default is 0 ms). Off a Bot's route there is no panel and no
- * toggle (`./panel`).
+ * change in one frame (T3's panel default is 0 ms). The sidebar's and the panel's edges resize them
+ * (`PaneResizer`; a sidebar dragged under 160px folds to the rail, the rail dragged out opens it);
+ * the widths are remembered and move the width table's threshold with them. Off a Bot's route
+ * there is no panel and no toggle (`./panel`).
  */
 export function AppShell() {
   const mode = useLayoutMode();
@@ -107,32 +148,18 @@ export function AppShell() {
   const [desktopDetails, setDesktopDetails] = useState(() => storedPanelOpen(readStored(DETAILS_KEY)));
   const [sidebarPreference, setSidebarPreference] = useState(() => readStored(SIDEBAR_KEY) !== "false");
   const [sidebarOverride, setSidebarOverride] = useState<SidebarOverride | null>(null);
-  const room = useSidebarRoom();
+  const [widths, setWidths] = useState(readWidths);
+  // The width table's threshold moves with the user's widths (1100px at the defaults).
+  const room = useWindowAtLeast(sidebarRoomMinWidth(widths));
+  const roomBesidePanel = useWindowAtLeast(sidebarBesidePanelMinWidth(widths));
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
   // Keyboard-initiated changes (⌘\, Esc, Enter on a focused toggle) open and close the tablet
-  // sheet without animation; a tap or a click animates it. The latest input decides: a pointer
-  // press clears the flag before its click lands, so a sheet opened by ⌘\ still slides out under
-  // Done or a tap on the dim.
-  const keyboardInput = useRef(false);
+  // sheet without animation; a tap or a click animates it. The latest input decides, when the
+  // change is made: a sheet opened by ⌘\ still slides out under Done or a tap on the dim.
   const [drawerInstant, setDrawerInstant] = useState(false);
   const [columnFade, setColumnFade] = useState(false);
-  useEffect(() => {
-    const onKey = () => {
-      keyboardInput.current = true;
-    };
-    const onPointer = () => {
-      keyboardInput.current = false;
-      setDrawerInstant(false);
-    };
-    window.addEventListener("keydown", onKey, true);
-    window.addEventListener("pointerdown", onPointer, true);
-    return () => {
-      window.removeEventListener("keydown", onKey, true);
-      window.removeEventListener("pointerdown", onPointer, true);
-    };
-  }, []);
 
   const botPanel = hasBotPanel(selection);
   const detailsOpen = panelOpen({ mode, selection, stored: desktopDetails, sheet: drawerOpen });
@@ -146,11 +173,11 @@ export function AppShell() {
       if (!botPanel || modalOpen) return;
       if (mode === "desktop") {
         // A click fades the column's content in (150 ms); ⌘\ and other keys show it at once (shell design §5).
-        setColumnFade(open && !keyboardInput.current);
+        setColumnFade(open && lastInputWasPointer());
         setDesktopDetails(open);
         writeFlag(DETAILS_KEY, open);
       } else {
-        setDrawerInstant(keyboardInput.current);
+        setDrawerInstant(!lastInputWasPointer());
         setDrawerOpen(open);
       }
     },
@@ -160,7 +187,7 @@ export function AppShell() {
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   // The panel-open signal the sidebar's form reads: the Bot panel showing as a column.
   const panelColumn = showsDetailsColumn({ mode, selection, stored: desktopDetails });
-  const formInput = { mode, room, panelColumn, preference: sidebarPreference, override: sidebarOverride };
+  const formInput = { mode, room, panelColumn, roomBesidePanel, preference: sidebarPreference, override: sidebarOverride };
   const form = sidebarForm(formInput);
   // A ⌘B made in another room (another width class, the panel opened or closed) no longer applies.
   const roomKey = sidebarRoomKey(formInput);
@@ -169,13 +196,13 @@ export function AppShell() {
   }, [roomKey]);
   const sidebarOpen = form !== "rail";
   const toggleSidebar = useCallback(() => {
-    const next = toggleSidebarForm({ mode, room, panelColumn, preference: sidebarPreference, override: sidebarOverride });
+    const next = toggleSidebarForm({ mode, room, panelColumn, roomBesidePanel, preference: sidebarPreference, override: sidebarOverride });
     if (next.preference !== sidebarPreference) {
       writeFlag(SIDEBAR_KEY, next.preference);
       setSidebarPreference(next.preference);
     }
     setSidebarOverride(next.override);
-  }, [mode, room, panelColumn, sidebarPreference, sidebarOverride]);
+  }, [mode, room, panelColumn, roomBesidePanel, sidebarPreference, sidebarOverride]);
 
   const commandContext = useMemo<CommandContext>(
     () => ({
@@ -216,10 +243,26 @@ export function AppShell() {
   const showSidebar = mode === "phone" ? isHome : true;
   const showMain = mode !== "phone" || !isHome;
   const showDetailsColumn = showsDetailsColumn({ mode, selection, stored: desktopDetails });
-  const columns =
-    mode === "phone"
-      ? "minmax(0,1fr)"
-      : [form === "rail" ? "var(--rail-width)" : "var(--roster-width)", "minmax(0,1fr)", showDetailsColumn ? "var(--details-width)" : null].filter(Boolean).join(" ");
+  const rosterColumn = form === "rail" ? ("rail" as const) : paneWidth(widths, "roster");
+  const detailsColumn = showDetailsColumn ? paneWidth(widths, "details") : (false as const);
+  const columns = mode === "phone" ? "minmax(0,1fr)" : frameColumns({ roster: rosterColumn, details: detailsColumn });
+
+  // A drag writes the grid's columns itself, once a frame, and renders only on release (T3's
+  // useResizeDrag; never an inherited CSS variable, which would restyle the whole frame each frame).
+  const frameRef = useRef<HTMLDivElement>(null);
+  const previewColumns = (next: { readonly roster?: number | "rail"; readonly details?: number | false }) => {
+    frameRef.current?.style.setProperty("grid-template-columns", frameColumns({ roster: rosterColumn, details: detailsColumn, ...next }));
+  };
+  const restoreColumns = () => frameRef.current?.style.setProperty("grid-template-columns", columns);
+  const setWidth = (pane: Pane, width: number | null) => {
+    writeWidth(pane, width);
+    setWidths((current) => ({ ...current, [pane]: width }));
+  };
+  // ⌘B's own rules decide what folding or opening the sidebar means here (the stored choice, or this room's).
+  const setSidebarForm = (next: Exclude<SidebarForm, "home">) => {
+    if (form !== "home" && form !== next) toggleSidebar();
+  };
+  const maxOf = (pane: Pane) => () => paneMaxWidth(pane, { viewport: window.innerWidth, widths, form, panelColumn });
 
   return (
     <ShellContext value={state}>
@@ -227,14 +270,41 @@ export function AppShell() {
         // overflow-x-clip: nothing in the app widens the page past the viewport (QA MVP: a docked card at 390).
         className="grid h-dvh overflow-x-clip bg-canvas surface-grain"
         data-layout={mode}
+        ref={frameRef}
         // Behind the Settings modal: still on screen, dimmed by its backdrop, out of reach.
         inert={modalOpen}
         data-testid="app-shell"
         style={{ gridTemplateColumns: columns }}
       >
         {showSidebar ? (
-          <aside className="min-h-0 border-e border-border-soft max-md:border-e-0" data-sidebar-form={form}>
+          <aside className="relative min-h-0 border-e border-border-soft max-md:border-e-0" data-sidebar-form={form}>
             <Sidebar />
+            {mode === "phone" ? null : (
+              <PaneResizer
+                commit={(width) => {
+                  const outcome = rosterDragOutcome(width, maxOf("roster")());
+                  if (outcome.form === "open") setWidth("roster", outcome.width);
+                  setSidebarForm(outcome.form);
+                }}
+                dragMin={RAIL_WIDTH}
+                edge="right"
+                label="Resize sidebar"
+                max={maxOf("roster")}
+                min={PANE_WIDTHS.roster.min}
+                pointerOnly={form === "rail"}
+                preview={(width) => {
+                  const outcome = rosterDragOutcome(width, maxOf("roster")());
+                  previewColumns({ roster: outcome.form === "rail" ? "rail" : outcome.width });
+                }}
+                reset={() => {
+                  setWidth("roster", null);
+                  setSidebarForm("open");
+                }}
+                restore={restoreColumns}
+                testId="sidebar-resizer"
+                width={form === "rail" ? RAIL_WIDTH : paneWidth(widths, "roster")}
+              />
+            )}
           </aside>
         ) : null}
         {showMain ? (
@@ -259,7 +329,9 @@ export function AppShell() {
           // T3's panel frame; its header row holds only the toggle, borderless (calm-ui §1.8: no bar).
           <aside
             aria-label="Details"
-            className="min-h-0 border-s border-border-soft bg-canvas [&_[data-surface-subheader]]:h-12 [&_[data-surface-subheader]]:border-transparent [&_[data-surface-subheader]]:bg-canvas"
+            // The panel's header row (DiffPanelShell's first row) is title-bar space in a desktop app.
+            data-app-region="panel"
+            className="relative min-h-0 border-s border-border-soft bg-canvas [&_[data-surface-subheader]]:h-12 [&_[data-surface-subheader]]:border-transparent [&_[data-surface-subheader]]:bg-canvas"
           >
             <DiffPanelShell
               header={
@@ -267,7 +339,8 @@ export function AppShell() {
                   <span />
                   <span className="-me-1 flex items-center gap-0.5">
                     <PanelSettingsGear selection={selection} />
-                    <Button aria-label="Close" className="text-muted-foreground" data-testid="details-close" onClick={() => setDetailsOpen(false)} size="icon-xs" variant="ghost">
+                    {/* Grok's: a 36px round close on the panel's surface. */}
+                    <Button aria-label="Close" className="size-9 rounded-full bg-bot-bubble text-muted-foreground hover:text-foreground" data-testid="details-close" onClick={() => setDetailsOpen(false)} size="icon" variant="ghost">
                       <XIcon />
                     </Button>
                   </span>
@@ -279,6 +352,18 @@ export function AppShell() {
                 <DetailsPane />
               </div>
             </DiffPanelShell>
+            <PaneResizer
+              commit={(width) => setWidth("details", Math.min(maxOf("details")(), Math.max(PANE_WIDTHS.details.min, Math.round(width))))}
+              edge="left"
+              label="Resize Bot panel"
+              max={maxOf("details")}
+              min={PANE_WIDTHS.details.min}
+              preview={(width) => previewColumns({ details: Math.round(width) })}
+              reset={() => setWidth("details", null)}
+              restore={restoreColumns}
+              testId="details-resizer"
+              width={paneWidth(widths, "details")}
+            />
           </aside>
         ) : null}
       </div>
@@ -290,9 +375,11 @@ export function AppShell() {
             <DrawerHandle />
             {/* The header row is a grab zone for every pointer (Base UI ignores mouse and pen drags that start inside the content). */}
             <div className="flex items-center gap-2 px-4 pt-1.5 pb-1">
-              <DrawerTitle className="min-w-0 flex-1 truncate text-base font-semibold text-strong">
+              {/* A Bot's panel opens on its face and name (features/details/BotPanel): the title stays for screen readers. */}
+              <DrawerTitle className={selection.kind === "bot" ? "sr-only" : "min-w-0 flex-1 truncate text-base font-semibold text-strong"}>
                 <PanelTitle selection={selection} />
               </DrawerTitle>
+              {selection.kind === "bot" ? <span aria-hidden="true" className="flex-1" /> : null}
               <PanelSettingsGear phone selection={selection} />
               <SheetDone mode={mode} onDone={() => setDetailsOpen(false)} />
             </div>

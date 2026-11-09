@@ -53,17 +53,8 @@ export const BUSY_EXPIRES_MS = 6 * 60 * 60_000;
  * included): the ledger can't be grown by a Bot that writes a block in every reply (security r1 MEDIUM-2).
  */
 export const MAX_RECORDS_PER_BOT_PER_DAY = 100;
-/** A reservation not released within this is cancelled, and the handoff refused (couldn't start it fresh). */
+/** How long a delivery's send may take to show its run before it is tried again later (freshDelivery.mjs). */
 export const RESERVATION_TIMEOUT_MS = 30_000;
-
-/**
- * Why a delivery was refused when the chat it goes into couldn't start clean (a run slipped in
- * first, the reservation timed out): `name` is that chat's Bot. Owner-facing: never "run",
- * "session" or "thread" (design review r1).
- */
-export function couldNotStartFresh(name: string): string {
-  return `OpenBots couldn't give ${name} a clean start for this, so nothing was sent.`;
-}
 
 /** Settings from storage or a request: every cap a whole number from 1 to MAX_HANDOFF_CAP, or the default. */
 export function normalizeHandoffSettings(raw: unknown): HandoffSettings {

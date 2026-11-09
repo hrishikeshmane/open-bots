@@ -1,11 +1,10 @@
 /**
- * The Bot panel's first and last rows (shell design §5): Needs you (one amber row, only while
- * something does, from the sections' attention reports: ./fold) and the safety foot (one faint line,
- * "Asks first · 2 rules · Gmail", so the words stay one glance away now the header shield is gone).
- * Both open "{Name} settings" at the page they name (revealDetailsSection, lib/connectors).
+ * The Bot panel's Needs you row (shell design §5): one amber row, only while something does, from
+ * the sections' attention reports (./fold). It opens "{Name} settings" at the page it names
+ * (revealDetailsSection, lib/connectors).
  */
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRightIcon, ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
+import { ChevronRightIcon, TriangleAlertIcon } from "lucide-react";
 import { useContext } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -13,7 +12,6 @@ import { revealDetailsSection } from "../../lib/connectors";
 import { AppsAttention } from "../connectors/AppsDetails";
 import { DetailsAttentionState, needsYouLine } from "./fold";
 import { RulesAttention } from "./RulesSection";
-import { useBotSafetyLine } from "./settingsPages";
 
 const CTA: Readonly<Record<string, string>> = { "connectors.apps": "Fix", "details.rules": "Review", "details.routines": "Review" };
 
@@ -49,27 +47,5 @@ export function NeedsYouSection(props: DetailsSectionProps) {
         </button>
       )}
     </>
-  );
-}
-
-export function SafetyFootSection(props: DetailsSectionProps) {
-  const slug = props.selection.kind === "bot" ? props.selection.slug : null;
-  const navigate = useNavigate();
-  const { line } = useBotSafetyLine(slug);
-  if (slug === null) return null;
-  return (
-    <button
-      aria-label={`${line.mode}. ${line.description} Open this Bot's rules.`}
-      className="mx-2 flex min-h-7 items-center gap-1.5 rounded-md px-1 text-start text-xs text-faint outline-none hover:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring sm:mx-3 max-md:min-h-11"
-      data-asks-first={line.asksFirst ? "" : undefined}
-      data-testid="details-safety"
-      data-tone={line.tone}
-      onClick={() => revealDetailsSection(navigate, slug, "rules")}
-      title={line.description}
-      type="button"
-    >
-      {line.tone === "default" ? <ShieldCheckIcon aria-hidden="true" className="size-3.5 shrink-0" /> : <TriangleAlertIcon aria-hidden="true" className="size-3.5 shrink-0 text-warning-foreground" />}
-      <span className="truncate">{line.label}</span>
-    </button>
   );
 }

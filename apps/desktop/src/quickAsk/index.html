@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'" />
+    <title>Quick Ask</title>
+    <link rel="stylesheet" href="./quickAsk.css" />
+    <script src="./quickAsk.js" defer></script>
+  </head>
+  <body>
+    <form class="panel" id="form" data-state="idle">
+      <textarea id="text" rows="1" placeholder="Ask your Bot" aria-label="Message" autofocus></textarea>
+      <div class="foot">
+        <span class="to" id="to"></span>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+        <kbd>↵</kbd>
+      </div>
+    </form>
+  </body>
+</html>

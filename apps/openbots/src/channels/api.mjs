@@ -342,7 +342,7 @@ export function channelsRoutes({ paths, service, readJson, log = () => {}, onCha
       if (owner === null) throw new GuardError(409, `${SURFACE_NAMES[surface]} isn't paired.`, "not_paired");
       const link = isRecord(body) && body.link !== undefined && body.link !== null ? body.link : null;
       if (link !== null) await checkLink(paths, surface, link, owner);
-      // Without a link only this computer's own token (Settings › Channels › Continue).
+      // Without a link only this computer's own token (Settings › Notifications › Channels › Continue).
       else if (context?.remote === true || (context?.device ?? null) !== null) throw new GuardError(403, `Open the link from ${SURFACE_NAMES[surface]} on this device, or press Continue on your computer.`, "link_required");
       // What waited never runs unseen (security review 2, #2): the owner saw the list and chose. Without
       // a choice the workspace-approved profile discards; the full one asks.

@@ -43,12 +43,10 @@ vi.mock("../../lib/connectors", () => ({
     calls.saved.push([family, clientId, clientSecret]);
     return { ok: true, value: { keys: [] } };
   },
+  connectionSettled: async () => undefined,
   cancelConnect: async (id: string) => {
     calls.cancelled.push(id);
   },
-  pollConnection: async () => ({ ok: true, value: { state: "pending" } }),
-  appsLiveUp: () => false,
-  onAppsChange: () => () => undefined,
 }));
 vi.mock("../connection/ui", () => ({ PHONE_INPUT: "" }));
 

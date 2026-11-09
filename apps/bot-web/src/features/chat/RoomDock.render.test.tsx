@@ -132,4 +132,20 @@ describe("a room's dock", () => {
     expect(wrap.className).toContain("z-20");
     expect(wrap.className).toContain("mt-[calc(1.5rem+1px)]");
   });
+  it("the last card answered: its copy fades out of reach, without the queue (the room shows that above the composer), then goes", async () => {
+    vi.useFakeTimers();
+    try {
+      const { host } = await render(1, "Your next message goes after Chief of Staff answers.");
+      await act(async () => root!.render(createElement(RoomDock, { decisions: [], phone: false, roomSlug: "launch-crew", after: createElement("p", { "data-testid": "after" }, "Queued") })));
+      const leaving = host.querySelector<HTMLElement>("[data-testid=room-dock-leaving]")!;
+      expect(leaving.textContent).toContain("Chief of Staff");
+      expect(leaving.hasAttribute("inert")).toBe(true);
+      expect(leaving.getAttribute("aria-hidden")).toBe("true");
+      expect(host.querySelector("[data-testid=after]")).toBeNull();
+      await act(async () => vi.advanceTimersByTime(200));
+      expect(host.querySelector("[data-testid=room-dock-leaving]")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

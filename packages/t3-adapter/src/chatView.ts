@@ -583,13 +583,14 @@ export function createChatViewMapper() {
     const requestLink = (requestId: string) => {
       const request = requestsById.get(requestId as never);
       const nativeId = str((request?.nativeRequestRef as { nativeId?: unknown } | null)?.nativeId);
-      const capability = request?.responseCapability as { readonly type?: unknown; readonly providerSessionId?: unknown } | undefined;
+      const capability = request?.responseCapability as { readonly type?: unknown; readonly providerSessionId?: unknown; readonly supportsFeedback?: unknown } | undefined;
       return {
         nativeId,
         providerTurnId: request?.providerTurnId ?? null,
         runId: request ? (nodeRun.get(request.nodeId) ?? null) : null,
         // The provider session that asked (a live request only): an edit grant is that session's alone.
         providerSessionId: capability?.type === "live" ? str(capability.providerSessionId) : null,
+        feedback: capability?.type === "live" && capability.supportsFeedback === true,
       };
     };
 
@@ -636,6 +637,7 @@ export function createChatViewMapper() {
             providerSessionId: link.providerSessionId,
             reason: approval.reason ?? null,
             fullAccessOverride: approval.fullAccessOverride ?? null,
+            feedback: link.feedback,
           };
         }),
         questions: open(pendingRequests.userInputs).map((question) => {

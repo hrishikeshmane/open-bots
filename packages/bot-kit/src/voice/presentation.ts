@@ -1,18 +1,20 @@
 /**
  * What the composer shows for each dictation phase: which buttons, whether Send shows, the status
  * line. A port of T3 Code's mobile `apps/mobile/src/features/voice-input/voiceInputPresentation.ts`
- * (same shape and logic), with our words: "Starting", "Listening 0:07", "Writing it down".
- * `VoiceInputStateLike` mirrors the adapter's `VoiceInputState` (bot-kit doesn't import T3).
+ * (same shape and logic), with our words: "Starting", "Listening 0:07", "Writing it down",
+ * "Cleaning it up". The cleanup pass can be skipped (T3 web's Skip): its trailing action is "skip",
+ * which keeps the raw transcript. `VoiceInputStateLike` mirrors the adapter's `VoiceInputState`
+ * (bot-kit doesn't import T3).
  */
 export type VoiceInputStateLike = {
-  readonly phase: "idle" | "preparing" | "recording" | "transcribing" | "error";
+  readonly phase: "idle" | "preparing" | "recording" | "transcribing" | "post-processing" | "error";
   readonly error: string | null;
   readonly errorAction: "retry" | "settings" | null;
 };
 
 export type VoiceComposerPresentation = {
   readonly leadingAction: "cancel" | null;
-  readonly trailingAction: "mic" | "confirm";
+  readonly trailingAction: "mic" | "confirm" | "skip";
   readonly showsSend: boolean;
   readonly statusKind: "active" | "error" | null;
   readonly statusLabel: string | null;
@@ -37,5 +39,7 @@ export function resolveVoiceComposerPresentation(state: VoiceInputStateLike, ela
       return { leadingAction: "cancel", trailingAction: "confirm", showsSend: false, statusKind: "active", statusLabel: `Listening ${formatVoiceElapsed(elapsedSeconds)}`, confirmationEnabled: true };
     case "transcribing":
       return { leadingAction: "cancel", trailingAction: "confirm", showsSend: false, statusKind: "active", statusLabel: "Writing it down", confirmationEnabled: false };
+    case "post-processing":
+      return { leadingAction: "cancel", trailingAction: "skip", showsSend: false, statusKind: "active", statusLabel: "Cleaning it up", confirmationEnabled: true };
   }
 }

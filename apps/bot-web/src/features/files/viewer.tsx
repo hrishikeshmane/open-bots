@@ -4,6 +4,8 @@
  * its sniffed type, a video (mp4, mov, webm) in a `<video>` with controls from a Blob of its sniffed
  * type (same origin, never autoplayed), text and CSV as text nodes, Markdown through BotMarkdown (no raw HTML, links to
  * paths inert). A PDF opens in the browser's own viewer in a new tab. Anything else: Download.
+ * An image expands into the lightbox (bot-ui ExpandedImageDialog) for zoom and pan, grown from
+ * where it sits, over this dialog, which keeps the name, path and Download.
  */
 import { revealText } from "@open-bots/bot-kit/bots";
 import { fileKindLabel, formatFileSize, parseCsv, previewKind } from "@open-bots/bot-kit/files";
@@ -12,6 +14,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { BotMarkdown } from "@open-bots/bot-ui/markdown/BotMarkdown";
+import { ExpandedImageDialog } from "@open-bots/bot-ui/media/ExpandedImageDialog";
 import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
@@ -133,6 +136,23 @@ function CsvTable(props: { readonly text: string; readonly delimiter: string }) 
   );
 }
 
+function ImagePreview(props: { readonly url: string; readonly name: string; readonly mime: string }) {
+  const [origin, setOrigin] = useState<DOMRect | null>(null);
+  return (
+    <div className="grid place-items-center rounded-lg bg-control p-2">
+      <button
+        aria-label={`Expand ${props.name}`}
+        className="cursor-zoom-in rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        onClick={(event) => setOrigin(event.currentTarget.querySelector("img")?.getBoundingClientRect() ?? null)}
+        type="button"
+      >
+        <img alt={props.name} className="max-h-[65vh] max-w-full rounded-md object-contain" data-testid="file-viewer-image" src={props.url} />
+      </button>
+      {origin !== null ? <ExpandedImageDialog images={[{ src: props.url, name: props.name, mimeType: props.mime }]} index={0} onClose={() => setOrigin(null)} origin={origin} /> : null}
+    </div>
+  );
+}
+
 function Body(props: { readonly loaded: Loaded; readonly name: string; readonly onOpenPdf: () => void }) {
   const { loaded } = props;
   if (loaded.status === "loading") {
@@ -146,11 +166,7 @@ function Body(props: { readonly loaded: Loaded; readonly name: string; readonly 
   const { preview } = loaded;
   switch (preview.kind) {
     case "image":
-      return (
-        <div className="grid place-items-center rounded-lg bg-control p-2">
-          <img alt={props.name} className="max-h-[65vh] max-w-full rounded-md object-contain" data-testid="file-viewer-image" src={preview.url} />
-        </div>
-      );
+      return <ImagePreview mime={loaded.mime} name={props.name} url={preview.url} />;
     case "video":
       return (
         <div className="grid place-items-center rounded-lg bg-control p-2">
@@ -200,7 +216,8 @@ export function FileViewerOverlay() {
   const meta = ready ? `${fileKindLabel(ready.mime, target?.name ?? "")} · ${formatFileSize(ready.bytes.length)}` : null;
   return (
     <Dialog onOpenChange={(open) => (open ? undefined : setCurrent(null))} open={target !== null}>
-      <DialogPopup className="max-w-3xl" data-testid="file-viewer">
+      {/* Stays put under the lightbox (no nested-dialog shrink), so the image closes back onto itself. */}
+      <DialogPopup className="max-w-3xl translate-y-0 scale-100 opacity-100 max-sm:opacity-100" data-testid="file-viewer">
         <DialogHeader className="pe-12">
           <DialogTitle className="truncate text-lg" dir="auto">
             {target?.name ?? ""}

@@ -15,7 +15,6 @@ import {
   hiddenInDraft,
   normalizeFolder,
   overlongSection,
-  PlanError,
   planEdit,
   repairBotSpec,
   restartNote,
@@ -79,6 +78,7 @@ import {
 import { useServerInfo } from "../../connection/hooks";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, Notice, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
+import { errorSentence } from "../../lib/errorSentence";
 
 export type EditIntent = "duplicate" | "delete" | null;
 
@@ -382,7 +382,7 @@ function EditForm(props: {
         props.onSaved?.();
       } else setError(result.error);
     } catch (cause) {
-      setError(cause instanceof PlanError ? cause.message : String(cause));
+      setError(errorSentence(cause));
     } finally {
       setSaving(false);
     }
@@ -643,7 +643,7 @@ function DeleteDialog(props: { readonly directory: BotDirectory; readonly record
   // its connector settings go too (review R4).
   const hadApps = hasAppSettings({ onCodex, grants: record.state?.grants.length ?? 0 });
   // Its Slack and Telegram links, named (the launcher removes the bindings and the words with it).
-  const channelList = useChannels(props.open ? 30_000 : null).list;
+  const channelList = useChannels().list;
   const channelLines = (channelList?.surfaces ?? []).map((view) => channelDeleteLines(view.surface, { bound: view.bot?.botId === record.slug && view.bot.gone !== true, hasChat: view.chat?.botId === record.slug || view.chats.some((chat) => chat.botId === record.slug) }));
   const kept = [...(folder === null && managed ? [] : deleteKeptLines({ managed, transcripts: folder?.transcripts, codex: onCodex })), ...channelLines.flatMap((lines) => (lines.kept ? [lines.kept] : []))];
 

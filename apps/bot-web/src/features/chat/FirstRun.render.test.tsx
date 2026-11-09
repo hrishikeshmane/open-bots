@@ -5,6 +5,7 @@
  * and a computer that can't run apps says so in one line with no button.
  */
 import { FIRST_RUN_COPY, FIRST_RUN_START, answerOwnerName, firstRunBubbles, type FirstRunBubble } from "@open-bots/bot-kit/bots";
+import type { AppCard } from "@open-bots/bot-kit/connectors";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -33,7 +34,7 @@ function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const full: Context = { answer: async () => null, appsElsewhere: false, connected: new Set(), openApps: () => undefined, autoFocus: false, ...context };
+  const full: Context = { answer: async () => null, appsElsewhere: false, connected: new Set(), openApps: () => undefined, autoFocus: false, bot: { slug: "openbot", name: "OpenBot" }, ...context };
   act(() => root!.render(createElement(FirstRunRow, { bubble, context: full })));
   return host;
 }
@@ -86,7 +87,9 @@ describe("first-run bubbles", () => {
     expect(cards[0]!.textContent).toContain("Gmail");
     act(() => cards[0]!.querySelector<HTMLButtonElement>("[data-testid=first-run-connect]")!.click());
     expect(opened).toBe(1);
-    expect(cards[1]!.querySelector("[data-testid=first-run-app-connected]")?.textContent).toBe("Connected");
+    expect(cards[1]!.dataset.state).toBe("connected");
+    expect(cards[1]!.querySelector("[data-testid=first-run-app-manage]")?.textContent).toBe("Manage");
+    expect(cards[0]!.textContent).toContain("Let OpenBot use Gmail");
   });
 
   it("on a computer that can't run apps: one quiet line, no button and no command", () => {
@@ -97,5 +100,26 @@ describe("first-run bubbles", () => {
     const lines = [...view.querySelectorAll("[data-testid=first-run-apps-elsewhere]")].map((line) => line.textContent);
     expect(lines).toEqual([FIRST_RUN_COPY.appsElsewhere, FIRST_RUN_COPY.appsElsewhere]);
     expect(view.textContent).not.toMatch(/openbots |npm |\$ /);
+  });
+
+  it("offers only what can be connected here: no Gmail on this install, Notion instead, in words that don't promise email", () => {
+    const named = answerOwnerName(FIRST_RUN_START, "Ada");
+    if (!named.ok) throw new Error(named.error);
+    const notion = { key: "preset:notion", name: "Notion", description: "Pages and databases", tile: "notion", icons: [], state: "connect", app: null } as unknown as AppCard;
+    const offer = { apps: ["notion"], connect: FIRST_RUN_COPY.connectOther, cards: new Map([["notion", notion]]) };
+    const apps = render(bubble(named.firstRun, "apps"), { offer });
+    expect([...apps.querySelectorAll<HTMLElement>("[data-testid=first-run-app]")].map((card) => card.dataset.app)).toEqual(["notion"]);
+    expect(apps.textContent).toContain("use Notion");
+    expect(apps.textContent).not.toMatch(/email/i);
+    act(() => root?.unmount());
+    root = null;
+    host?.remove();
+    const connect = render(bubble(named.firstRun, "connect"), { offer });
+    expect(connect.textContent).toBe(FIRST_RUN_COPY.connectOther);
+    act(() => root?.unmount());
+    root = null;
+    host?.remove();
+    // Still reading the list: neither bubble shows yet.
+    expect(render(bubble(named.firstRun, "connect"), { offer: null }).textContent).toBe("");
   });
 });

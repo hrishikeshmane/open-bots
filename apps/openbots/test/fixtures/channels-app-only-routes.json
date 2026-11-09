@@ -143,5 +143,8 @@
  "PUT /v1/presence",
  "PUT /v1/rooms/:room",
  "PUT /v1/routines/clock",
- "PUT /v1/routines/clock/:task"
+ "PUT /v1/routines/clock/:task",
+ "GET /v1/permissions",
+ "PUT /v1/permissions",
+ "GET /v1/stream"
 ]

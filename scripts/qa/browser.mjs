@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Headless browser checks without any npm dependency: drives a local
-// Chrome/Chromium (Playwright's chrome-headless-shell in ~/.cache/ms-playwright,
-// or $OPEN_BOTS_CHROME) over the DevTools protocol with Node's built-in WebSocket.
+// Chrome/Chromium (Playwright's chrome-headless-shell in ~/.cache/ms-playwright or, on macOS,
+// ~/Library/Caches/ms-playwright; or $OPEN_BOTS_CHROME) over the DevTools protocol with Node's built-in WebSocket.
 // For agents that cannot use T3's preview tools. A fresh, throwaway profile is
 // used every run, so it never touches anyone's browser profile.
 //
@@ -23,6 +23,8 @@
 //   {"cpuThrottle": 4} (Emulation.setCPUThrottlingRate; 1 is off)
 //   {"playbackRate": 0.1} (every CSS transition, animation and Element.animate() at that speed)
 //   {"hover": selector} (the mouse moves to its centre; with --fine-pointer, hover styles apply)
+//   {"drag": selector, "by": [dx, dy], "steps": 20, "stepMs": 8} (a real mouse drag from its centre)
+//   {"dblclick": selector} (a real mouse double-click at its centre)
 //   {"touch": true|false} (touch emulation) | {"tap": selector} (a touch tap at its centre; the
 //   finger stays down 60 ms, or "holdMs": 700 for a long press) | {"pen": selector} (a stylus press
 //   there, pointerType "pen", with the same "holdMs")
@@ -68,13 +70,28 @@ const { values } = parseArgs({
 
 function findChrome() {
   if (process.env.OPEN_BOTS_CHROME) return process.env.OPEN_BOTS_CHROME;
-  const root = path.join(os.homedir(), ".cache", "ms-playwright");
-  if (fs.existsSync(root)) {
-    for (const dir of fs.readdirSync(root).sort().reverse()) {
+  // Playwright's browsers: $PLAYWRIGHT_BROWSERS_PATH, ~/.cache/ms-playwright (Linux) or
+  // ~/Library/Caches/ms-playwright (macOS); the headless shell first, newest revision first.
+  const roots = [
+    process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== "0" ? process.env.PLAYWRIGHT_BROWSERS_PATH : null,
+    path.join(os.homedir(), ".cache", "ms-playwright"),
+    path.join(os.homedir(), "Library", "Caches", "ms-playwright"),
+  ].filter(Boolean);
+  const revision = (dir) => Number(/-(\d+)$/.exec(dir)?.[1] ?? 0);
+  for (const root of roots) {
+    if (!fs.existsSync(root)) continue;
+    const dirs = fs.readdirSync(root).filter((dir) => dir.startsWith("chromium"));
+    // Headless shells before full Chromium, each newest first.
+    dirs.sort((a, b) => Number(b.startsWith("chromium_headless_shell")) - Number(a.startsWith("chromium_headless_shell")) || revision(b) - revision(a));
+    for (const dir of dirs) {
       for (const candidate of [
         path.join(root, dir, "chrome-headless-shell-linux64", "chrome-headless-shell"),
+        path.join(root, dir, "chrome-headless-shell-mac-arm64", "chrome-headless-shell"),
+        path.join(root, dir, "chrome-headless-shell-mac-x64", "chrome-headless-shell"),
         path.join(root, dir, "chrome-linux64", "chrome"),
         path.join(root, dir, "chrome-linux", "chrome"),
+        path.join(root, dir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"),
+        path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
       ]) {
         if (fs.existsSync(candidate)) return candidate;
       }
@@ -350,6 +367,28 @@ async function step(action) {
     await waitFor(action.hover);
     const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.hover)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+  } else if (action.drag) {
+    // A mouse drag from the element's centre by [dx, dy], in `steps` moves `stepMs` apart (a hand
+    // drag at display rate: 8 ms ≈ 120 Hz); real input, so pointer capture works.
+    await waitFor(action.drag);
+    const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.drag)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    const [dx, dy] = action.by ?? [0, 0];
+    const steps = action.steps ?? 20;
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await page("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 });
+    for (let index = 1; index <= steps; index += 1) {
+      await page("Input.dispatchMouseEvent", { type: "mouseMoved", x: x + (dx * index) / steps, y: y + (dy * index) / steps, button: "left", buttons: 1 });
+      await new Promise((resolve) => setTimeout(resolve, action.stepMs ?? 8));
+    }
+    await page("Input.dispatchMouseEvent", { type: "mouseReleased", x: x + dx, y: y + dy, button: "left", buttons: 0, clickCount: 1 });
+  } else if (action.dblclick) {
+    await waitFor(action.dblclick);
+    const { x, y } = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(action.dblclick)}).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+    await page("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    for (const clickCount of [1, 2]) {
+      await page("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount });
+      await page("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount });
+    }
   } else if (action.pen) {
     // A stylus press at the centre (pointer events with pointerType "pen"), held 60 ms or `holdMs`.
     await waitFor(action.pen);

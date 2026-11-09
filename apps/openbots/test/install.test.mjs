@@ -70,7 +70,7 @@ function fakePackage(version, { pin = "0.0.1-test", corrupt = false, serverTag =
     "src/x.mjs": "export const x = 1;\n",
     "dist/kit/manifest.json": "{}\n",
     "web/index.html": "<html></html>\n",
-    ...(serverTag ? { "t3-pin.json": JSON.stringify({ tag: serverTag, server: { sumsSha256: "0".repeat(64), archives: { "linux-x64": { sha256: "1".repeat(64) } } } }) } : {}),
+    ...(serverTag ? { "t3-pin.json": JSON.stringify({ tag: serverTag, server: { sumsSha256: "0".repeat(64), archives: { "linux-x64": { sha256: "1".repeat(64) }, "darwin-arm64": { sha256: "2".repeat(64) } } } }) } : {}),
   };
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
@@ -417,7 +417,9 @@ describe("uninstall.mjs", () => {
     assert.deepEqual(events, ["stop", "service"]);
     // The command is gone, so the last lines say what stayed and how to remove it later.
     assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
-    assert.equal(done.at(-1), "To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
+    // macOS adds one line after it: the keychain entry Claude may keep.
+    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
+    if (process.platform === "darwin") assert.match(done.at(-1), /keychain/);
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
@@ -433,7 +435,8 @@ describe("uninstall.mjs", () => {
     for (const dir of [".claude", ".codex", ".cache"]) assert.match(purgeRefusal(path.join(home, dir), { home, env }), /dot-dir of your home/, dir);
     assert.equal(purgeRefusal(path.join(home, ".openbots"), { home, env }), null, "the default state dir is OpenBots' own");
     assert.match(purgeRefusal(os.tmpdir(), { home, env }), /temp dir|holds\) your home/);
-    assert.match(purgeRefusal("/tmp", { home, env }), /temp dir|holds\) your home/);
+    // macOS: /tmp is a link to /private/tmp, refused as one.
+    assert.match(purgeRefusal("/tmp", { home, env }), /temp dir|holds\) your home|symbolic link/);
     fs.symlinkSync(path.join(home, ".claude"), path.join(home, "link"));
     assert.match(purgeRefusal(path.join(home, "link"), { home, env }), /symbolic link/);
     assert.match(purgeRefusal(path.join(os.homedir(), ".t3"), { env }), /live server directory|doesn't exist|dot-dir/);

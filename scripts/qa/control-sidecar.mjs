@@ -15,6 +15,9 @@
 // shared T3 with the cached `openbots token` session, but only for the Bots named in
 // --limits-only a,b (required: other builders' Bots on the shared server are never paused), and
 // only when no other worker holds the state's lock. --limits-interval MS (default 30000).
+// --rules-answerer runs this checkout's saved-rules and permission-level answerer (rulesAnswerer.mjs)
+// against the shared T3 with the same cached session, only for the Bots in --rules-only a,b (required:
+// other builders' cards are never answered); its rules API then reads cards too.
 // Ctrl-C (SIGINT) or SIGTERM closes it.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
@@ -26,6 +29,8 @@ import { readEndpoints } from "../../apps/openbots/src/control/endpoints.mjs";
 import { startControlServer } from "../../apps/openbots/src/control/server.mjs";
 import { readControlToken } from "../../apps/openbots/src/control/token.mjs";
 import { createLimitsService } from "../../apps/openbots/src/limits/service.mjs";
+import { createClaims } from "../../apps/openbots/src/control/ruleClaims.mjs";
+import { createRulesAnswerer } from "../../apps/openbots/src/control/rulesAnswerer.mjs";
 import { t3Connector } from "../../apps/openbots/src/limits/t3.mjs";
 import { APP_DIR, assertIsolated, resolveLayout } from "../../apps/openbots/src/paths.mjs";
 import { t3Version } from "../../apps/openbots/src/runtime.mjs";
@@ -55,12 +60,15 @@ try {
       "limits-worker": { type: "boolean", default: false },
       "limits-only": { type: "string" },
       "limits-interval": { type: "string" },
+      "rules-answerer": { type: "boolean", default: false },
+      "rules-only": { type: "string" },
     },
   }));
 } catch (error) {
   die(error.message);
 }
 if (values["limits-worker"] && !values["limits-only"]) die("--limits-worker needs --limits-only <botId,…>: the shared server's other Bots are not yours to pause");
+if (values["rules-answerer"] && !values["rules-only"]) die("--rules-answerer needs --rules-only <botId,…>: the shared server's other Bots' cards are not yours to answer");
 const controlPort = port(values.port ?? DEFAULT_PORT, "--port");
 const webPort = values["web-port"] === undefined ? null : port(values["web-port"], "--web-port");
 
@@ -117,6 +125,16 @@ if (values["limits-worker"]) {
   limits = createLimitsService({ paths, connect: t3Connector({ url: t3Url, session: scriptSession() }), only, log, ...(interval ? { intervalMs: interval } : {}) });
 }
 
+let rulesAnswerer = null;
+let ruleClaims = null;
+if (values["rules-answerer"]) {
+  const t3Url = readEndpoints(paths).t3;
+  if (!t3Url) die("no T3 endpoint recorded; run `npm run t3 -- start` once first");
+  const only = new Set(values["rules-only"].split(",").map((id) => id.trim()).filter(Boolean));
+  ruleClaims = createClaims();
+  rulesAnswerer = createRulesAnswerer({ paths, t3Url, session: scriptSession(), claims: ruleClaims, log, only });
+}
+
 let server;
 try {
   server = await startControlServer({
@@ -128,6 +146,7 @@ try {
     ensureOnStart: false,
     extraOrigins: webPort === null ? [] : webOrigins(webPort),
     ...(limits ? { limits } : {}),
+    ...(rulesAnswerer ? { rulesAnswerer, ruleClaims } : {}),
     // Push notifications: the sidecar saves the config and sends test pushes; it runs no notifier.
     defaultClickOrigin: webPort === null ? null : webOrigins(webPort)[0],
     onError: (error) => process.stderr.write(`[control-sidecar] ${error?.stack ?? error}\n`),
@@ -135,6 +154,9 @@ try {
 } catch (error) {
   die(error.code === "EADDRINUSE" ? `port ${controlPort} is in use; pick another with --port` : error.message);
 }
+// A pair command's ticket request reuses the socket of its health check after its slower steps
+// (Node's 5 s idle limit then resets it: "fetch failed", ECONNRESET): keep idle sockets longer.
+server.keepAliveTimeout = 65_000;
 if (limits) {
   try {
     limits.start();
@@ -144,6 +166,11 @@ if (limits) {
   }
 }
 
+if (rulesAnswerer) {
+  rulesAnswerer.start();
+  log(`rules answerer on for ${values["rules-only"]}`);
+}
+
 process.stdout.write(
   `control API (sidecar) on ${controlUrl(controlPort)}; pair with: OPEN_BOTS_CONTROL_PORT=${controlPort} npm run t3 -- pair --web-port ${webPort ?? "W"} --no-origins\n`,
 );
@@ -151,6 +178,7 @@ process.stdout.write(
 function shutdown(signal) {
   process.stdout.write(`[control-sidecar] ${signal}: closing\n`);
   limits?.stop();
+  rulesAnswerer?.stop();
   server.close(() => process.exit(0));
   server.closeAllConnections?.();
   setTimeout(() => process.exit(0), 2000).unref();

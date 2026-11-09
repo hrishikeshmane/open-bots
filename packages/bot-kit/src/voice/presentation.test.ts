@@ -34,6 +34,14 @@ describe("resolveVoiceComposerPresentation", () => {
       statusLabel: "Writing it down",
       confirmationEnabled: false,
     });
+    // The cleanup pass offers Skip (the raw transcript goes in), so its trailing action is live.
+    expect(resolveVoiceComposerPresentation({ phase: "post-processing", error: null, errorAction: null }, 0)).toMatchObject({
+      leadingAction: "cancel",
+      trailingAction: "skip",
+      showsSend: false,
+      statusLabel: "Cleaning it up",
+      confirmationEnabled: true,
+    });
     expect(resolveVoiceComposerPresentation({ phase: "error", error: "Microphone unavailable", errorAction: "retry" }, 0)).toMatchObject({
       leadingAction: null,
       trailingAction: "mic",

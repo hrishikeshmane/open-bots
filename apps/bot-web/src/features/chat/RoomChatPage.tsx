@@ -18,6 +18,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, Dia
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import type { PeerMention } from "@open-bots/bot-ui/markdown/PeerMarkdown";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
@@ -354,6 +355,14 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const phone = shell.mode === "phone";
   const room = page.room;
   const faces = useMemberIdentities(room);
+  // Who each member's reply may name as a chip: the room's other members.
+  const mentionsBy = useMemo(() => {
+    const all: ReadonlyArray<PeerMention> = (room?.members ?? []).map((member) => {
+      const face = faces.get(member.slug) ?? FALLBACK;
+      return { slug: member.slug, name: face.name || member.name, mentionName: member.mentionName, color: face.color, shape: face.shape };
+    });
+    return new Map(all.map((member) => [member.slug, all.filter((other) => other.slug !== member.slug)] as const));
+  }, [room?.members, faces]);
   const composer = useRef<ComposerHandle>(null);
   const feed = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
@@ -502,7 +511,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
       const previous = shown[index - 1];
       const continued = previous?.kind === "reply" && previous.author.kind === "bot" && previous.author.slug === line.author.slug;
       // The reply without its card blocks (a handoff shows as its own line below).
-      return <RoomBotMessage continued={continued} face={face} key={line.id} line={line} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
+      return <RoomBotMessage continued={continued} face={face} key={line.id} line={line} mentions={mentionsBy.get(line.author.slug)} phone={phone} text={replyBlocks(line.text, { streaming: false }).text} />;
     }
     if (line.kind === "handoff" && line.handoff) {
       const from = faces.get(line.handoff.from)?.name || line.handoff.from;
@@ -598,7 +607,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
                 .map((member) => <SeatWatcher bot={faces.get(member.slug) ?? { ...FALLBACK, name: member.name }} environmentId={environmentId} key={member.slug} member={member} onDecisions={onDecisions} roomName={room.name} />)
             : null}
           {working && !needsYou ? (
-            <BotRow bot={faces.get(working.slug) ?? { ...FALLBACK, name: working.slug }} header={{ at: null }} testId="room-pending">
+            <BotRow bot={faces.get(working.slug) ?? { ...FALLBACK, name: working.slug }} named testId="room-pending">
               <p className="inline-flex items-center gap-2 text-[13px] text-muted-foreground" data-member={working.slug}>
                 <Spinner className="size-3.5" /> {phone ? `${workingName} is working` : "Working"}
               </p>

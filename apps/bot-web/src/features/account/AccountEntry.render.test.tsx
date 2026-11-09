@@ -9,17 +9,21 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { phone: false, form: "open" as "open" | "rail", signedOut: true };
+const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1 };
 const ready = <A,>(value: A) => ({ status: "ready" as const, value, at: 0 });
 const gmail = () => ({ id: "app_g", slug: "gmail", name: "Gmail", state: "connected", status: state.signedOut ? "signed_out" : "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} });
 
 vi.mock("../../lib/connectors", () => ({
   useExecutor: () => ready({ configured: true, reachable: true }),
-  useConnectorCatalog: () => ready({ version: 1, configured: true, mode: "fake", apps: [gmail()] }),
+  useConnectorCatalog: () => ready({ version: 1, configured: true, mode: "fake", apps: state.apps === 0 ? [] : [gmail()] }),
   useConnectorsOverview: () => ready({ bots: [{ botId: "chief", allowlist: { version: 1, apps: [{ slug: "gmail", classes: ["read"] }] }, installed: true, snapshot: "s", installedAt: null, problem: null }] }),
 }));
 const opened: Array<unknown> = [];
 vi.mock("../connectors/dialogStore", () => ({ openConnectApps: (view: unknown) => opened.push(view) }));
+const card = (id: string) => ({ key: `entry:${id}`, name: id, tile: id, icons: [], state: "connect", rank: 1, entry: { id }, app: null, preset: null });
+vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: ["gmail", "google-calendar", "notion", "linear"].map(card), error: null, apps: [] }) }));
+vi.mock("../connectors/parts", () => ({ AppMark: (props: { readonly slug: string }) => createElement("span", { "data-app": props.slug }) }));
+vi.mock("./usePlan", () => ({ usePlan: () => ({ meter: { account: { plan: "Max" }, window: { id: "w", usedPercent: 38, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), kind: "weekly", label: "Weekly" }, windows: [] }, fallback: null }) }));
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<object>()), useIsPhoneCredential: () => state.phone }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", sidebarForm: state.form }) }));
 vi.mock("../connection/health", () => ({
@@ -28,9 +32,13 @@ vi.mock("../connection/health", () => ({
   hostInitials: () => "ML",
 }));
 vi.mock("../../lib/owner", () => ({ useOwnerName: () => ({ name: "Ada Lovelace", status: "ready" }), ownerDisplayName: (name: string | null) => name ?? "my-laptop", ownerInitials: () => "AL" }));
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Link: ({ to: _to, hash: _hash, ...props }: Record<string, unknown>) => createElement("a", props),
+}));
 vi.mock("../settings/useRegistry", () => ({ useRegistry: () => null }));
 vi.mock("../../connection/client", () => ({ t3: {} }));
-vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => ({ report: { ready: true }, environment: null }) }));
+vi.mock("../onboarding/useReadiness", () => ({ useReadiness: () => ({ report: { ready: true, checks: [] }, environment: null }) }));
 
 const { AccountFooterRow } = await import("./AccountEntry");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +51,8 @@ afterEach(async () => {
   root = null;
   host = null;
   opened.length = 0;
-  Object.assign(state, { phone: false, form: "open", signedOut: true });
+  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1 });
+  document.body.innerHTML = "";
 });
 async function render() {
   host = document.createElement("div");
@@ -91,3 +100,38 @@ describe("the owner row with an app a Bot uses signed out", () => {
     expect(view.querySelector("[data-testid=apps-attention-dot]")).toBeNull();
   });
 });
+
+describe("the footer before and after an app is connected", () => {
+  it("shows a wide Connect apps pill with three recommended apps' icons, and only your avatar, until one is", async () => {
+    state.apps = 0;
+    const view = await render();
+    expect(view.querySelector("[data-testid=account-row]")?.getAttribute("data-state")).toBe("connect-apps");
+    const pill = view.querySelector<HTMLButtonElement>("[data-testid=connect-apps]")!;
+    expect(pill.textContent).toBe("Connect apps");
+    expect([...pill.querySelectorAll("[data-app]")].map((icon) => icon.getAttribute("data-app"))).toEqual(["gmail", "google-calendar", "notion"]);
+    expect(view.querySelector("[data-testid=account-row-name]")).toBeNull();
+    await act(async () => pill.click());
+    expect(opened).toEqual([{ kind: "grid" }]);
+  });
+
+  it("shows your full name and a round apps button once one is", async () => {
+    state.signedOut = false;
+    const view = await render();
+    expect(view.querySelector("[data-testid=account-row]")?.getAttribute("data-state")).toBe("apps");
+    expect(view.querySelector("[data-testid=account-row-name]")?.textContent).toBe("Ada Lovelace");
+    expect(view.querySelector("[data-testid=connect-apps]")?.textContent).toBe("");
+  });
+});
+
+describe("the account menu", () => {
+  it("lists one-line rows: Usage with the share used, mobile, Support, Settings, Forget this browser", async () => {
+    state.signedOut = false;
+    const view = await render();
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-button]")!.click());
+    const popup = document.querySelector("[data-testid=account-popover]")!;
+    const rows = [...popup.querySelectorAll("[data-slot=menu-item], [data-slot=menu-sub-trigger]")].map((row) => row.textContent);
+    // Settings ends with its shortcut, which reads per platform (⌘, or Ctrl+,).
+    expect(rows.map((row) => row?.replace(/^Settings.*$/, "Settings"))).toEqual(["Usage38% used", "Get OpenBots for mobile", "Support", "Settings", "Forget this browser"]);
+  });
+});
+

@@ -25,6 +25,7 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   UploadChatImageAttachment,
+  type ChatFileAttachment,
   type EnvironmentId,
   type RunId,
   type ThreadId,
@@ -165,6 +166,11 @@ export function leftOpenRefusal(requestId: string, chat: Pick<ThreadChatView, "r
 /** A send's images as T3's upload attachments (data URLs; T3 stores them inside the send). */
 function uploadImages(images: ChatSendInput["images"]): Array<UploadChatImageAttachment> {
   return (images ?? []).map((image) => ({ type: "image" as const, name: image.name, mimeType: image.mimeType, sizeBytes: image.sizeBytes, dataUrl: image.dataUrl }));
+}
+
+/** A send's uploaded files, by id (`t3.attachments.upload` stored them already). */
+function storedFiles(files: ChatSendInput["files"]): Array<ChatFileAttachment> {
+  return (files ?? []).map((file) => ({ type: "file" as const, id: file.id, name: file.name, mimeType: file.mimeType, sizeBytes: file.sizeBytes }));
 }
 
 // Not a type guard here: the values are typed as uploads already, the check is what T3 validates.
@@ -478,7 +484,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
       input: {
         threadId: input.threadId,
         commandId: CommandId.make(input.commandId ?? newId()),
-        message: { messageId: MessageId.make(input.messageId), role: "user" as const, text: input.text, attachments: uploadImages(input.images) },
+        message: { messageId: MessageId.make(input.messageId), role: "user" as const, text: input.text, attachments: [...uploadImages(input.images), ...storedFiles(input.files)] },
         // Required by the type, not sent on this path (research 14 §3.2); setRuntimeMode changes it.
         runtimeMode: toT3RuntimeMode(RUNTIME_MODES.supervised),
         interactionMode: "default" as const,

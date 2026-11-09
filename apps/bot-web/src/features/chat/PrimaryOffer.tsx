@@ -5,7 +5,7 @@
  * saves it through the card's own path (ProposalRow, `createFromCard`) with the Bot's look-ahead
  * source, so it is found again (Remove primary turns it off) and never made twice. Not now and
  * Don't offer again go to the Bot's offer ledger (BotState.offers): the offer doesn't come back
- * (Not now: until the Bot is made primary again). It shows after the chat's rows while the Bot is
+ * (Not now: until the Bot is made primary again). It shows once in the chat's flow (offerPlace.ts) while the Bot is
  * primary, its look-ahead routine isn't on, and OpenBot's first run (if any) is over. Starred again
  * after a Remove primary, its routine is off: the offer shows again and Create turns it back on.
  */

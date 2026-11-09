@@ -1,8 +1,8 @@
-import { CHAT_MARKDOWN_REMARK_PLUGINS, CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS, shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/markdownPipeline";
+import { shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/markdownPipeline";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
-import { BotMarkdown, BotMarkdownDocument } from "./BotMarkdown";
+import { BOT_MARKDOWN_REMARK_PLUGINS, BOT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS, BotMarkdown, BotMarkdownDocument } from "./BotMarkdown";
 
 // Through T3's real remark/rehype pipeline: the checklist and code-block
 // helpers depend on the tree shape it produces and on sanitizing keeping it.
@@ -77,13 +77,18 @@ describe("BotMarkdown blocks", () => {
     "★ Insight ─────\nline one\nline two\n\nNext paragraph\nwith a break",
     "# H1\n## H2\n\nemphasis *a* and **b** and `code` and ~~strike~~ www.example.com\n\n1) paren list\n2) two\n\nText\n\n\n\nAfter many blanks\n\n\t tab-indented\n\nEnd",
     "![chart](https://example.com/c.png)\n\nThe image above.\n\nA [link](https://example.com) here.",
+    // A table (T3's scroll lane and copy menu), a fold, an alert, formulas and a diagram.
+    "| a | b |\n| - | - |\n| 1 | 2 |\n\n<details>\n<summary>More</summary>\n\nHidden text\n\n</details>\n\nAfter",
+    "> [!WARNING]\n> Mind the gap\n\nInline $$a^2$$ and $5 to $10\n\n$$\nx = 1\n\ny = 2\n$$\n\n```mermaid\ngraph TD\n  A --> B\n```\n\nEnd",
   ];
-  const inner = (html: string) => /^<div[^>]*>([\s\S]*)<\/div>$/.exec(html)?.[1] ?? html;
+  // Base UI hoists one stylesheet per render and numbers its ids per render.
+  const unstyled = (html: string) => html.replace(/<style[^>]*>[\s\S]*?<\/style>/g, "").replace(/ (?:data-)?id="base-ui-[^"]*"/g, "");
+  const inner = (html: string) => /^<div[^>]*>([\s\S]*)<\/div>$/.exec(unstyled(html))?.[1] ?? unstyled(html);
   // Whitespace between top-level elements differs (the whole document puts a newline between blocks).
-  const normal = (html: string) => html.replace(/>\n+</g, "><");
+  const normal = (html: string) => unstyled(html).replace(/>\n+</g, "><").trim();
   const whole = (text: string, softBreaks: boolean) =>
     renderToStaticMarkup(
-      <BotMarkdownDocument remarkPlugins={softBreaks || shouldPreserveAssistantLineBreaks(text) ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS} text={text} />,
+      <BotMarkdownDocument remarkPlugins={softBreaks || shouldPreserveAssistantLineBreaks(text) ? BOT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : BOT_MARKDOWN_REMARK_PLUGINS} text={text} />,
     );
 
   // Soft breaks (replies, the default) and CommonMark both.
@@ -128,7 +133,9 @@ describe("BotMarkdown tables (T3 #26449)", () => {
     expect(table.split(" ")).toEqual(expect.arrayContaining(["w-full", "[overflow-wrap:normal]", "[word-break:normal]"]));
     expect(table).not.toMatch(/\bw-max\b|min-w-full/);
     for (const cell of html.match(/<t[hd][^>]*class="[^"]*"/g) ?? []) expect(cell).toMatch(/max-w-\[24rem\].*\[overflow-wrap:break-word\]/);
-    expect(html).toMatch(/<div class="[^"]*overflow-x-auto[^"]*" data-testid="markdown-table">/);
+    // T3's MarkdownTable: the table scrolls in its own lane, its copy menu sits under it.
+    expect(html).toMatch(/<div class="chat-markdown-table-container">[\s\S]*data-slot="scroll-area-viewport"[\s\S]*<table/);
+    expect(html).toMatch(/aria-label="Copy table"[^>]*aria-haspopup="menu"|aria-haspopup="menu"[^>]*aria-label="Copy table"/);
   });
 });
 
@@ -140,8 +147,8 @@ describe("BotMarkdown direction (T3 #22777)", () => {
     // Lines inside a list follow it; no element guesses with dir="auto" any more.
     expect(html).not.toContain('dir="auto"');
     expect(html).toMatch(/<code[^>]*dir="ltr"[^>]*>useEffect<\/code>/);
-    // A code block keeps its own left-to-right frame.
-    expect(html).not.toMatch(/data-testid="code-block"[^>]*dir=/);
+    // A code block keeps its own left-to-right frame (T3's MarkdownCodeBlockFrame).
+    expect(html).toMatch(/<div dir="ltr"[^>]*data-testid="code-block"/);
   });
 
   it("leaves a block without letters to its surroundings", () => {

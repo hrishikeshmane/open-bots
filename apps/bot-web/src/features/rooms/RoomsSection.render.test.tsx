@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The sidebar's room rows (v0.5 QA): a room that needs you says so in the amber a Bot's row uses
- * (its status word's tone, and the phone row's badge), not in grey; otherwise the line is quiet.
+ * The sidebar's room rows (v0.5 QA; grok-visual-gap §10): the state is the faces' badge, amber
+ * when a card waits on you, green while a member works, as a Bot's row; the time is the tooltip's.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -55,14 +55,15 @@ async function render() {
 }
 
 describe("a room's sidebar row", () => {
-  it("says Needs you in a Bot's amber", async () => {
+  it("badges its faces amber when a card waits on you, and the line reads in full colour", async () => {
     state.needsYou = true;
     state.mode = "desktop";
-    const line = (await render()).querySelector("[data-testid=room-row-status]")!;
+    const view = await render();
+    const line = view.querySelector("[data-testid=room-row-status]")!;
     expect(line.textContent).toBe("Needs you");
     expect(line.getAttribute("data-status")).toBe("needs-you");
-    expect(line.className).toContain("text-warning-foreground");
-    expect(line.className).not.toContain("text-muted-foreground");
+    expect(line.className).toContain("text-foreground");
+    expect(view.querySelector("[data-testid=room-faces] [data-badge=needs-you]")?.className).toContain("bg-warning");
   });
 
   it("badges a phone row's faces amber too", async () => {
@@ -72,17 +73,17 @@ describe("a room's sidebar row", () => {
     expect(view.querySelector("[data-badge=needs-you]")?.className).toContain("bg-warning");
   });
 
-  it("stays quiet while a member only works", async () => {
+  it("badges its faces green while a member works, the line quiet", async () => {
     state.needsYou = false;
     state.mode = "desktop";
     const view = await render();
     const line = view.querySelector("[data-testid=room-row-status]")!;
     expect(line.textContent).toBe("chief is working");
     expect(line.className).toContain("text-muted-foreground");
-    expect(view.querySelector("[data-badge]")).toBeNull();
+    expect(view.querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("working");
   });
 
-  it("lines up with the Bots' rows in the open sidebar: their grid, a 36px face stack, and its time", async () => {
+  it("lines up with the Bots' rows in the open sidebar: their grid, a 36px cluster, no time on the row", async () => {
     state.needsYou = false;
     state.mode = "desktop";
     state.form = "open";
@@ -90,8 +91,10 @@ describe("a room's sidebar row", () => {
     const view = await render();
     const row = view.querySelector("[data-testid=room-row]")!;
     expect(row.className).toContain("grid-cols-[36px_minmax(0,1fr)]");
-    expect(row.querySelector("[data-testid=room-faces]")?.className).toContain("size-9");
-    expect(row.querySelector("[data-testid=roster-time]")?.textContent).toMatch(/\d/);
+    const faces = row.querySelector<HTMLElement>("[data-testid=room-faces]")!;
+    expect(faces.style.width).toBe("36px");
+    expect(faces.getAttribute("data-faces")).toBe("2");
+    expect(row.querySelector("time")).toBeNull();
     state.updatedAt = null;
   });
 
@@ -104,7 +107,7 @@ describe("a room's sidebar row", () => {
     state.needsYou = true;
     await act(async () => root?.unmount());
     host?.remove();
-    expect((await render()).querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, needs you");
+    expect((await render()).querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, Needs you");
     state.form = "open";
   });
 });

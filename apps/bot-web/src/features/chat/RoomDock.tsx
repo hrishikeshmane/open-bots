@@ -16,7 +16,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { ChatAnswers } from "@open-bots/t3-adapter/types";
 import { useMemo, useState, type ReactNode } from "react";
 
-import { DockFrame, dockRoom, useArrivedBehind, useSettlingFront, useVisualViewportHeight } from "./DecisionDock";
+import { DockFrame, dockLeaving, dockRoom, useArrivedBehind, useDockExit, useSettlingFront, useVisualViewportHeight } from "./DecisionDock";
 import { CardWaiting } from "./Feed";
 import type { ChatIdentity } from "./useBot";
 
@@ -70,7 +70,7 @@ export function RoomDock(props: {
           <BotAvatar color={decision.bot.color} shape={decision.bot.shape} size={16} />
           <span className="min-w-0 truncate">{decision.bot.name}</span>
         </p>
-        <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} disabled={settling === row.key}>
+        <fieldset className="m-0 min-w-0 border-0 p-0" data-settling={settling === row.key || undefined} inert={settling === row.key}>
           <DockedCard value>{body}</DockedCard>
         </fieldset>
       </div>
@@ -93,7 +93,23 @@ export function RoomDock(props: {
   );
   const inFront = ordered[0];
   const announcement = dockAnnouncement(inFront === undefined ? null : { label: spokenOf(inFront), position: { index: decisions.indexOf(inFront), count: decisions.length } }, arrived);
-  if (decisions.length === 0) return null;
+  // The last card answered: it leaves as a Bot chat's dock does (out of the layout at once, fading).
+  // The queue below it is not part of the copy: the room shows it above the composer from now on.
+  const present = decisions.length > 0;
+  const leaving = useDockExit(present);
+  if (!present) return leaving.last === null ? null : <div {...dockLeaving("room-dock-leaving")}>{leaving.last}</div>;
+  const body = (
+    <>
+      <span aria-live="polite" className="sr-only" data-testid="dock-announcement">
+        {announcement}
+      </span>
+      {next !== undefined && also !== null ? <DockAlsoWaiting next={labelOf(next)} onShow={() => setFront(next.row.key)} text={also} /> : null}
+      <DockFrame cardKey={`${props.roomSlug}:${ordered[0]!.row.key}`} kind={ordered[0]!.row.kind}>
+        {card}
+      </DockFrame>
+    </>
+  );
+  leaving.keep(body);
   return (
     <div
       aria-label={decisions.length === 1 ? "Waiting on you" : `${decisions.length} decisions waiting on you`}
@@ -107,11 +123,7 @@ export function RoomDock(props: {
       role="region"
       style={{ "--dock-room": `${dockRoom(viewportHeight, props.phone)}px` } as React.CSSProperties}
     >
-      <span aria-live="polite" className="sr-only" data-testid="dock-announcement">
-        {announcement}
-      </span>
-      {next !== undefined && also !== null ? <DockAlsoWaiting next={labelOf(next)} onShow={() => setFront(next.row.key)} text={also} /> : null}
-      <DockFrame cardKey={`${props.roomSlug}:${ordered[0]!.row.key}`}>{card}</DockFrame>
+      {body}
       {/* Below the card, whole, after a small gap (QA MVP: over the card's tucked edge it hid the
           card's bottom), then a gap to the composer (QA v0.6). */}
       {props.after ? (

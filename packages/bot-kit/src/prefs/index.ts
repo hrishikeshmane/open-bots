@@ -18,6 +18,8 @@
  * Older documents may carry `notifications` and `bots`: the in-browser notification switches,
  * which never showed anything and were removed for the phone loop's Web Push ("This device",
  * docs/hld/phone-loop.md §5.5; research 18 bug 1). They stay in storage, untouched and unread.
+ * The same goes for `chat.tintedBubbles`, the "Colored bubbles" switch that `accent` replaced: every
+ * write stored it, so a `false` there was the old default as often as a choice, and it is not read.
  */
 import type { KeyValueStorage, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
 
@@ -34,11 +36,9 @@ export interface RosterPrefs {
   readonly pinOrder: ReadonlyArray<string>;
 }
 
-/** How the chat looks in this browser. */
-export interface ChatPrefs {
-  /** Your messages take the Bot's color (off: a neutral bubble). */
-  readonly tintedBubbles: boolean;
-}
+/** Settings › Appearance › Accent (Grok's): your messages take the open Bot's color, or the neutral one. */
+export const ACCENTS = ["bot", "neutral"] as const;
+export type Accent = (typeof ACCENTS)[number];
 
 export interface Prefs {
   readonly version: typeof PREFS_VERSION;
@@ -57,8 +57,10 @@ export interface Prefs {
   readonly welcome: { readonly seenAt: string | null; readonly openBotAt: string | null };
   /** Added in v1 without a version bump: older documents read the defaults. */
   readonly roster: RosterPrefs;
-  /** Added in v1 without a version bump: older documents read the defaults. */
-  readonly chat: ChatPrefs;
+  /** Added in v1 without a version bump: older documents read "bot" (see the note on `chat` above). */
+  readonly accent: Accent;
+  /** The browser checks spelling in text fields (Settings › Appearance). Added in v1: older documents read true. */
+  readonly spellcheck: boolean;
 }
 
 export interface PrefsPatch {
@@ -66,7 +68,8 @@ export interface PrefsPatch {
   readonly newBotIntro?: boolean;
   readonly welcome?: Partial<Prefs["welcome"]>;
   readonly roster?: Partial<RosterPrefs>;
-  readonly chat?: Partial<ChatPrefs>;
+  readonly accent?: Accent;
+  readonly spellcheck?: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = Object.freeze({
@@ -75,7 +78,8 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   newBotIntro: true,
   welcome: Object.freeze({ seenAt: null, openBotAt: null }),
   roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]) }),
-  chat: Object.freeze({ tintedBubbles: false }),
+  accent: "bot",
+  spellcheck: true,
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -125,7 +129,8 @@ export function decodePrefs(value: unknown): Prefs {
     newBotIntro: typeof value.newBotIntro === "boolean" ? value.newBotIntro : DEFAULT_PREFS.newBotIntro,
     welcome: { seenAt: nonEmpty(welcome.seenAt) ? welcome.seenAt : null, openBotAt: nonEmpty(welcome.openBotAt) ? welcome.openBotAt : null },
     roster: decodeRoster(value.roster),
-    chat: { tintedBubbles: isRecord(value.chat) && typeof value.chat.tintedBubbles === "boolean" ? value.chat.tintedBubbles : DEFAULT_PREFS.chat.tintedBubbles },
+    accent: ACCENTS.find((accent) => accent === value.accent) ?? DEFAULT_PREFS.accent,
+    spellcheck: typeof value.spellcheck === "boolean" ? value.spellcheck : DEFAULT_PREFS.spellcheck,
   };
 }
 
@@ -146,7 +151,8 @@ export function mergePrefs(current: Prefs, patch: PrefsPatch): Prefs {
     ...(patch.newBotIntro === undefined ? {} : { newBotIntro: patch.newBotIntro }),
     welcome: { ...current.welcome, ...patch.welcome },
     roster: { ...current.roster, ...patch.roster },
-    chat: { ...current.chat, ...patch.chat },
+    ...(patch.accent === undefined ? {} : { accent: patch.accent }),
+    ...(patch.spellcheck === undefined ? {} : { spellcheck: patch.spellcheck }),
   });
 }
 

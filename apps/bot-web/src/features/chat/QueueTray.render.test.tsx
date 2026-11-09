@@ -1,6 +1,6 @@
 /**
- * The queue tray's lines: yours offer Steer now; a routine's fire and another agent's message read
- * as theirs and don't (Steer now would push their words into your run). Another agent's line is its
+ * The queue tray's lines: yours offer Send now; a routine's fire and another agent's message read
+ * as theirs and don't (Send now would push their words into your run). Another agent's line is its
  * first readable line, never a raw `<handoff-…>` envelope (research 29 WP12, arena E).
  */
 import { handoffEnvelope } from "@open-bots/bot-kit/handoffs";
@@ -24,13 +24,13 @@ const tray = (messages: ReadonlyArray<Record<string, unknown>>) =>
 const rows = (html: string) => html.split('<div class="flex min-w-0 items-center gap-2').slice(1);
 
 describe("QueueTray", () => {
-  it("offers Steer now on your own queued message only", () => {
+  it("offers Send now on your own queued message only", () => {
     const [mine, routine, agent] = rows(tray([{ text: "Also check the logs", createdBy: "user", creationSource: "web" }, { text: "Brief me", scheduledTaskId: "task-1" }, { text: ENVELOPE, createdBy: "agent" }]));
-    expect(mine).toContain("Steer now");
+    expect(mine).toContain("Send now");
     expect(routine).toContain("Morning brief");
-    expect(routine).not.toContain("Steer now");
+    expect(routine).not.toContain("Send now");
     expect(agent).toContain('data-sender="agent"');
-    expect(agent).not.toContain("Steer now");
+    expect(agent).not.toContain("Send now");
   });
 
   it("names another agent's message and shows its words, never the envelope's tags", () => {

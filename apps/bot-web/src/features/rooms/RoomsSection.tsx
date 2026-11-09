@@ -1,9 +1,9 @@
 /**
- * The rooms in the sidebar (rooms phase 1, R10): rows like the Bots' (stacked faces, the name, who
- * works or what happened last), after the Bots, and only once a room exists: nothing at rest.
+ * The group chats in the sidebar (rooms phase 1, R10; grok-visual-gap §10): rows like the Bots'
+ * (the members' faces as a cluster with the room's badge, the name, who works or what happened
+ * last, the time in the tooltip), after the Bots, and only once a room exists: nothing at rest.
  */
 import { rowTime } from "@open-bots/bot-kit/roster";
-import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
@@ -11,17 +11,11 @@ import { Link } from "@tanstack/react-router";
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
 import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
-import { BADGE, WORD_TONE } from "../roster/parts";
 import { RAIL_ITEM, railItemTone } from "../roster/RailRow";
 import { ROW_GRID } from "../roster/RowBody";
-import { useSidebarQuery } from "../search/sidebarSearch";
-
-function statusLine(room: RoomView, nameOf: (slug: string) => string): string {
-  if (room.problem !== null) return "Can't be read right now";
-  if (room.working) return room.working.needsYou ? "Needs you" : `${nameOf(room.working.slug)} is working`;
-  if (room.state === "paused") return room.pausedReason === "budget" ? "Paused for today" : room.pausedReason === "members" ? "Needs another Bot" : room.pausedReason === "stopped" ? "Stopped" : "Paused";
-  return room.members.map((member) => nameOf(member.slug)).join(", ");
-}
+import { useSidebarQuery } from "../search/sidebarSearchState";
+import { RoomFaces, type RoomFace } from "./RoomFaces";
+import { roomRowView } from "./roomRow";
 
 export function RoomsSection() {
   const { rooms } = useRooms();
@@ -38,21 +32,30 @@ export function RoomsSection() {
   if (rooms.length === 0 || (searching && !phone && !rail)) return null;
   const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
   const nameOf = (slug: string) => specOf(slug)?.name ?? slug;
+  const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
+    room.members.map((member) => {
+      const spec = specOf(member.slug);
+      return { slug: member.slug, color: spec?.avatar.color ?? null, shape: spec?.avatar.shape ?? null };
+    });
   const now = Date.now();
+  const timeOf = (room: RoomView) => {
+    const updated = room.updatedAt ? Date.parse(room.updatedAt) : Number.NaN;
+    return Number.isFinite(updated) ? rowTime(updated, now) : null;
+  };
   if (rail) {
     // The rail (shell design §4): each room as its stacked faces, a treeitem of the sidebar's tree.
     return (
       <div className="flex flex-col items-center gap-1" data-testid="rooms-section">
         {rooms.map((room) => {
           const active = path === `/rooms/${room.slug}`;
-          const needsYou = room.problem === null && room.working?.needsYou === true;
+          const view = roomRowView(room, nameOf, timeOf(room));
           return (
             <Tooltip key={room.slug}>
               <TooltipTrigger
                 render={
                   <Link
                     aria-current={active ? "page" : undefined}
-                    aria-label={[room.name, needsYou ? "needs you" : statusLine(room, nameOf)].filter(Boolean).join(", ")}
+                    aria-label={view.label}
                     className={cn(RAIL_ITEM, railItemTone(active))}
                     data-sidebar-row={`room:${room.slug}`}
                     data-slug={room.slug}
@@ -63,17 +66,7 @@ export function RoomsSection() {
                   />
                 }
               >
-                <span className="relative size-9" data-needs-you={needsYou || undefined}>
-                  {room.members.slice(0, 2).map((member, index) => {
-                    const spec = specOf(member.slug);
-                    return (
-                      <span className={cn("absolute", index === 0 ? "start-0 top-0" : "end-0 bottom-0")} key={member.slug}>
-                        <BotAvatar color={spec?.avatar.color ?? null} shape={spec?.avatar.shape ?? null} size={23} />
-                      </span>
-                    );
-                  })}
-                  {needsYou ? <span aria-hidden="true" className={cn("absolute -end-px -bottom-px block size-3 rounded-full shadow-[0_0_0_2.5px_var(--canvas)]", BADGE["needs-you"])} data-badge="needs-you" /> : null}
-                </span>
+                <RoomFaces badge={view.badge} faces={facesOf(room)} size={36} />
               </TooltipTrigger>
               <TooltipPopup className="max-w-64" side="right" sideOffset={6}>
                 <span className="grid min-w-0">
@@ -81,7 +74,7 @@ export function RoomsSection() {
                     {room.name}
                   </span>
                   <span className="truncate opacity-80" dir="auto">
-                    {statusLine(room, nameOf)}
+                    {view.line}
                   </span>
                 </span>
               </TooltipPopup>
@@ -96,13 +89,13 @@ export function RoomsSection() {
     <div className={cn("flex flex-col", phone ? "-mx-2 gap-px" : "mt-0.5 gap-0.5")} data-testid="rooms-section">
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
-        // "Needs you" in the amber a Bot's row uses for it (v0.5 QA: it was grey).
-        const needsYou = room.problem === null && room.working?.needsYou === true;
-        const updated = room.updatedAt ? Date.parse(room.updatedAt) : Number.NaN;
-        const time = Number.isFinite(updated) ? rowTime(updated, now) : null;
+        const view = roomRowView(room, nameOf, timeOf(room));
+        // A card waiting reads like an unread Bot row: full colour; the badge says what.
+        const loud = view.badge === "needs-you";
         return (
           <Link
             aria-current={active ? "page" : undefined}
+            aria-label={view.label}
             className={cn(
               phone
                 ? "grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
@@ -113,33 +106,21 @@ export function RoomsSection() {
             data-testid="room-row"
             key={room.slug}
             params={{ slug: room.slug }}
+            title={view.tooltip}
             to="/rooms/$slug"
           >
-            <span className={cn("relative", phone ? "size-[46px]" : "size-9")} data-needs-you={needsYou || undefined} data-testid="room-faces">
-              {room.members.slice(0, 2).map((member, index) => {
-                const spec = specOf(member.slug);
-                return (
-                  <span className={cn("absolute", index === 0 ? "start-0 top-0" : "end-0 bottom-0")} key={member.slug}>
-                    <BotAvatar color={spec?.avatar.color ?? null} shape={spec?.avatar.shape ?? null} size={phone ? 30 : 23} />
-                  </span>
-                );
-              })}
-              {/* A phone row badges its faces as a Bot's does (RosterAvatar's list badge). */}
-              {phone && needsYou ? <span aria-hidden="true" className={cn("absolute -end-px -bottom-px block size-3 rounded-full shadow-[0_0_0_2.5px_var(--canvas)]", BADGE["needs-you"])} data-badge="needs-you" /> : null}
-            </span>
+            <RoomFaces badge={view.badge} className={phone ? "mx-px" : undefined} faces={facesOf(room)} size={phone ? 46 : 36} />
             <span className="min-w-0">
-              <span className={cn("flex min-w-0 items-center gap-1 leading-normal", phone ? "text-[16px]" : "text-[14px]")}>
-                <span className={cn("min-w-0 truncate text-strong", phone ? "font-semibold" : "font-medium")} dir="auto">
-                  {room.name}
-                </span>
-                {time ? (
-                  <time className={cn("ms-auto shrink-0 ps-2 whitespace-nowrap text-faint tabular-nums", phone ? "text-[13px]" : "text-[12px]")} data-testid="roster-time">
-                    {time}
-                  </time>
-                ) : null}
+              <span className={cn("block min-w-0 truncate text-strong", phone ? "text-[16px] leading-normal font-semibold" : "text-[15px] leading-[1.3] font-medium")} dir="auto">
+                {room.name}
               </span>
-              <span className={cn("block min-h-[1.5em] min-w-0 truncate leading-normal", needsYou ? WORD_TONE["needs-you"] : "text-muted-foreground", phone ? "mt-px text-[14.5px]" : "text-[13px]")} data-status={needsYou ? "needs-you" : undefined} data-testid="room-row-status" dir="auto">
-                {statusLine(room, nameOf)}
+              <span
+                className={cn("block min-w-0 truncate", loud ? "text-foreground" : "text-muted-foreground", phone ? "mt-px min-h-[1.5em] text-[14.5px] leading-normal" : "min-h-[1.35em] text-[14px] leading-[1.35]")}
+                data-status={view.badge ?? undefined}
+                data-testid="room-row-status"
+                dir="auto"
+              >
+                {view.line}
               </span>
             </span>
           </Link>

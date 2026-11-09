@@ -371,7 +371,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer", { skip: !linux }, async () => {
+  it("a T3 port held by another process (it replays this install's environment id): pair refuses before asking anything, status says so, token keeps its bearer", { skip: !linux && process.platform !== "darwin" }, async () => {
     const machine = await install(["control"]);
     const t3 = await ownListener((request, response) => {
       response.writeHead(200, { "content-type": "application/json" });
@@ -399,7 +399,7 @@ describe("pair, status and token never hand a secret to a listener that isn't th
     }
   });
 
-  it("a launcher from before the challenge (401) passes only when this install's supervisor holds its port (Linux), and gets no token either way", { skip: !linux }, async () => {
+  it("a launcher from before the challenge (401) passes only when this install's supervisor holds its port (Linux, macOS), and gets no token either way", { skip: !linux && process.platform !== "darwin" }, async () => {
     const machine = await install(["t3", "control"], { control: "legacy" });
     try {
       machine.record({ t3: machine.ports.t3, web: await freePort(), control: machine.ports.control });
@@ -664,7 +664,8 @@ describe("openbots start with a port another program holds (fix/cli-polish)", ()
         const result = await cliAsync(["start", "--web-root", web, ...Object.entries(ports).flatMap(([name, port]) => [name, String(port)])], env);
         assert.equal(result.status, 1, `${flag}: ${result.stdout}${result.stderr}`);
         assert.ok(Date.now() - began < 15_000, `${flag}: failed fast (${Date.now() - began} ms)`);
-        const who = linux ? `; pid ${process.pid}, node[^)]*` : "";
+        // Linux's /proc and macOS's netstat say who holds it.
+        const who = linux || process.platform === "darwin" ? `; pid ${process.pid}, node[^)]*` : "";
         assert.match(result.stderr, new RegExp(`^\\[openbots\\] error: Port ${held.port} \\(the ${label}${who}\\) is in use by another program\\. ${CHOICES}\\n\\[openbots\\] PORT_BUSY: [^\\n]+\\n$`), flag);
         assert.doesNotMatch(result.stdout + result.stderr, /\bt3\b|did not become healthy/i, flag);
         for (const file of ["supervisor.pid", "supervisor.json", "ports.json", "state.json"]) assert.equal(fs.existsSync(path.join(state, "run", file)), false, `${flag}: no ${file}`);

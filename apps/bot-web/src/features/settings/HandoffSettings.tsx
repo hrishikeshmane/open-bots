@@ -5,15 +5,12 @@
  */
 import type { HandoffSettings as Settings } from "@open-bots/bot-kit/handoffs";
 import { MAX_HANDOFF_CAP } from "@open-bots/bot-kit/handoffs";
-import { FoldedSettingsSection } from "@open-bots/bot-ui/components/FoldedSettingsSection";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
-import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { saveHandoffSettings, useHandoffSettings } from "../../lib/handoffs";
-import { PHONE_SELECT } from "../connection/ui";
-import { Row, Section, SwitchRow, useTargeted } from "./rows";
+import { Fold, Row, SELECT, Section, SwitchRow } from "./rows";
 
 const CHOICES = [1, 3, 5, 10, 20, 30, 50].filter((value) => value <= MAX_HANDOFF_CAP);
 const CAPS: ReadonlyArray<{ readonly key: keyof Settings["caps"]; readonly title: string; readonly description: string }> = [
@@ -30,7 +27,6 @@ export function HandoffSettings() {
   const settings = useHandoffSettings() ?? read;
   const [error, setError] = useState<string | null>(null);
   const [ledgerWarning, setLedgerWarning] = useState<string | null>(null);
-  const targeted = useTargeted("handoff-limits");
   useEffect(() => {
     if (control === null) return;
     let live = true;
@@ -57,7 +53,7 @@ export function HandoffSettings() {
     <Row
       control={
         <Select disabled={settings === null || phone} onValueChange={(value) => typeof value === "string" && void save({ caps: { [cap.key]: Number(value) } })} value={String(settings?.caps[cap.key] ?? "")}>
-          <SelectTrigger aria-label={cap.title} className={cn("w-32", PHONE_SELECT)} data-testid={`handoffs-cap-${cap.key}`} size="sm">
+          <SelectTrigger aria-label={cap.title} className={SELECT} data-testid={`handoffs-cap-${cap.key}`} size="sm" variant="ghost">
             <SelectValue>{(value: string) => (value ? `${value} a day` : "…")}</SelectValue>
           </SelectTrigger>
           <SelectPopup align="end" alignItemWithTrigger={false}>
@@ -104,9 +100,9 @@ export function HandoffSettings() {
         ) : null}
       </Section>
       {/* The daily caps, folded (simplify-v04 change 9): Pause is the switch people reach for. */}
-      <FoldedSettingsSection id="handoff-limits" summary={settings ? `${CAPS.map((cap) => settings.caps[cap.key]).join(" · ")} a day` : null} targeted={targeted} title="Handoff limits">
+      <Fold id="handoff-limits" summary={settings ? `${CAPS.map((cap) => settings.caps[cap.key]).join(" · ")} a day` : null} title="Handoff limits">
         {caps}
-      </FoldedSettingsSection>
+      </Fold>
     </>
   );
 }

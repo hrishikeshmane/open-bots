@@ -125,16 +125,33 @@ describe("the decisions dock", () => {
     expect(frontKeys(element)).toEqual(["request:b"]);
     // Heard as the card reads: its own place, not always "1 of".
     expect(spoken()).toBe("Waiting on you: Change files (2 of 3)");
-    // The card that just came to the front can't be answered yet (a second tap meant for the last one).
-    expect(element.querySelector("[data-dock-item] fieldset")?.hasAttribute("disabled")).toBe(true);
+    // The card that just came to the front can't be answered yet (a second tap meant for the last
+    // one), and it doesn't dim for it: inert, never disabled.
+    const fieldset = () => element.querySelector("[data-dock-item] fieldset")!;
+    expect(fieldset().hasAttribute("inert")).toBe(true);
+    expect(fieldset().hasAttribute("disabled")).toBe(false);
     await act(async () => vi.advanceTimersByTime(DOCK_SETTLE_MS + 10));
-    expect(element.querySelector("[data-dock-item] fieldset")?.hasAttribute("disabled")).toBe(false);
+    expect(fieldset().hasAttribute("inert")).toBe(false);
     expect(alsoText(element)).toBe("Also waiting: Fetch a page and 1 more");
     await act(async () => show().click());
     expect(frontKeys(element)).toEqual(["request:c"]);
     expect(alsoText(element)).toBe("Also waiting: Run a command and 1 more");
     await act(async () => show().click());
     expect(frontKeys(element)).toEqual(["request:a"]);
+  });
+
+  it("the last card answered: what it showed fades out of reach (inert, hidden from a screen reader), then goes", async () => {
+    vi.useFakeTimers();
+    const element = await render([approval("a", "Run a command?")]);
+    await rerender([]);
+    const leaving = element.querySelector<HTMLElement>("[data-testid=decision-dock-leaving]")!;
+    expect(leaving.textContent).toContain("Run a command");
+    expect(leaving.hasAttribute("inert")).toBe(true);
+    expect(leaving.getAttribute("aria-hidden")).toBe("true");
+    expect(element.querySelector("[role=region]")).toBeNull();
+    await act(async () => vi.advanceTimersByTime(200));
+    expect(element.querySelector("[data-testid=decision-dock-leaving]")).toBeNull();
+    expect(element.textContent).toBe("");
   });
 
   it("counts cards as \"1 of N\" does: three writes of one run are one batch, one decision", async () => {

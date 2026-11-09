@@ -74,7 +74,8 @@ export function planRoutines(routines: ReadonlyArray<RoutineSpec>): {
 
 /**
  * A live T3 routine back as a portable RoutineSpec (for export). Intervals under the spec floor
- * (5 minutes) are raised to it, unknown triggers are skipped. `id` keeps the starter routine's
+ * (5 minutes) are raised to it; one-time and unknown triggers are skipped (a portable spec has no
+ * one-shot schedule). `id` keeps the starter routine's
  * id when BotState knows which one it came from.
  */
 export function toRoutineSpec(view: Pick<RoutineView, "title" | "prompt" | "schedule">, id: string): RoutineSpec | null {
@@ -94,6 +95,7 @@ export function toRoutineSpec(view: Pick<RoutineView, "title" | "prompt" | "sche
     }
     case "webhook":
       return { ...base, schedule: { type: "webhook" } };
+    case "once":
     case "unknown":
       return null;
   }
@@ -102,9 +104,9 @@ export function toRoutineSpec(view: Pick<RoutineView, "title" | "prompt" | "sche
 /**
  * The routines to export for a Bot: its live T3 routines (as edited by the owner), each under
  * the starter id BotState mapped it to, or a fresh id from its title; then starter routines
- * that no longer have a live task are dropped (the owner deleted them). A one-time reminder
- * (`once`: the launcher's routine clock arms it as a T3 interval) is left out: a portable spec
- * has no one-shot schedule, and as its interval it would repeat on import.
+ * that no longer have a live task are dropped (the owner deleted them). A one-time reminder is left
+ * out: a portable spec has no one-shot schedule. `once` names the routine clock's once routines,
+ * for a row an earlier build kept as an interval (it would repeat on import).
  */
 export function exportRoutines(
   live: ReadonlyArray<Pick<RoutineView, "id" | "title" | "prompt" | "schedule">>,

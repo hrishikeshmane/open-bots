@@ -48,6 +48,9 @@ export const ROUTE_SCOPES = Object.freeze({
   // "Describe a Bot" (draftsApi.mjs): a model turn on the computer's server, so it stays on the computer.
   ...DRAFT_ROUTE_SCOPES,
   "GET /v1/health": "read",
+  // One stream of watched GET paths (launcherEvents.mjs): each topic is checked against its own
+  // route's scope here, so a phone sees on the stream only what its GETs would show.
+  "GET /v1/stream": "read",
   "GET /v1/bots-provider": "read",
   "POST /v1/bots-provider/ensure": "admin",
   "PUT /v1/bots-provider/ask-rules": "admin",
@@ -127,6 +130,8 @@ export const ROUTE_SCOPES = Object.freeze({
   "GET /v1/bots/:bot/rules/uses": "read",
   "GET /v1/bots/:bot/rules/closers": "read",
   "POST /v1/rules/claims": "approve",
+  "GET /v1/permissions": "read",
+  "PUT /v1/permissions": "admin",
   "DELETE /v1/rules/claims": "approve",
   // Routines' clock (../limits/clock.mjs): reading is `read`; making or changing a routine binds
   // automatic work to a Bot, which stays on the computer.

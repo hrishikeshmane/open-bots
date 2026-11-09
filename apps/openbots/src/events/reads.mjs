@@ -29,7 +29,7 @@ export async function callReadTool(config, call, { request = executorRequest, ki
   if (config === null || (config.mode !== "managed" && config.mode !== "external")) throw new ReadFailed("Apps aren't running on this computer", "apps_off");
   if (typeof call.appId !== "string" || call.appId === "") throw new ReadFailed("no app to read from", "no_app");
   const answer = await request(config, "POST", TOOLS_CALL_ROUTE, { body: { app: call.appId, tool: call.tool, kind: "query", input: call.input ?? {} } });
-  if (answer?.status === "approval-required") throw new events.ReadRefused(`${call.tool} asked for an approval: a read never does`);
+  if (answer?.status === "approval-required") throw new events.ReadRefused({ message: `${call.tool} asked for an approval: a read never does` });
   if (answer?.status !== "completed") throw new ReadFailed(`${call.tool} answered ${JSON.stringify(answer?.status ?? null)}`);
   if (answer.toolError === true) throw new ReadFailed(`${call.tool} failed: ${JSON.stringify(answer.value ?? null).slice(0, 200)}`, "tool_error");
   return answer.value ?? null;

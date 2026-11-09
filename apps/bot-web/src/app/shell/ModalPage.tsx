@@ -8,8 +8,8 @@ import { closeAppModal, modalMayClose } from "./appModal";
 import { useShell } from "./ShellContext";
 
 /**
- * A route modal's frame (T3's settings modal, `_chat.settings.tsx`), for Settings and the modals
- * after it (a Bot's settings): bot-ui's AppRouteModal around
+ * A route modal's frame (T3's settings modal, `_chat.settings.tsx`), for a Bot's settings (Settings
+ * has its own, Grok's: features/settings/SettingsNav): bot-ui's AppRouteModal around
  *   desktop and tablet  the sections' nav in the left column (w-60, the sidebar's colours), a
  *                       header with the crumb ("Settings › General") and the close button
  *   phone               full screen: the modal's name and a 44px round close (no Back: closing is

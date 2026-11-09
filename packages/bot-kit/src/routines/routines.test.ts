@@ -43,6 +43,7 @@ const routine = (overrides: Partial<RoutineView> = {}): RoutineView => ({
   schedule: { type: "daily", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] },
   projectId: "p1" as never,
   threadId: "t1" as never,
+  threadMode: "continue",
   model: { instanceId: "claude-bots", model: "opus" },
   runtimeMode: "approval-required",
   nextRunAt: "2026-10-15T14:30:00.000Z",
@@ -292,9 +293,9 @@ describe("the routine form", () => {
     expect(checkDraft({ ...ok, weekdays: [], time: "7:05" })).toEqual({ ok: true, schedule: { type: "daily", timeOfDay: "07:05" }, when: { kind: "daily", time: "07:05", weekdays: null } });
     expect(checkDraft({ ...ok, time: "25:00" })).toMatchObject({ ok: false, errors: { time: "Use a 24-hour time like 07:30." } });
     expect(checkDraft({ ...ok, cadence: "interval", every: 30, everyUnit: "minutes" })).toEqual({ ok: true, schedule: { type: "interval", everyMs: 1_800_000 }, when: { kind: "every", minutes: 30 } });
-    // Once: a wall time in the routine's zone, at least a minute ahead and within a year; T3 gets the time left.
+    // Once: a wall time in the routine's zone, at least a minute ahead and within a year; T3 gets its instant.
     const zone = { timeZone: "Europe/Berlin", nowMs: Date.parse("2026-10-16T08:00:00Z") };
-    expect(checkDraft({ ...ok, cadence: "once", at: "2026-10-17T09:00" }, zone)).toEqual({ ok: true, schedule: { type: "interval", everyMs: 23 * 3_600_000 }, when: { kind: "once", at: "2026-10-17T09:00" } });
+    expect(checkDraft({ ...ok, cadence: "once", at: "2026-10-17T09:00" }, zone)).toEqual({ ok: true, schedule: { type: "once", runAt: "2026-10-17T07:00:00.000Z" }, when: { kind: "once", at: "2026-10-17T09:00" } });
     expect(checkDraft({ ...ok, cadence: "once", at: "" }, zone)).toMatchObject({ ok: false, errors: { at: "Pick a day and a time." } });
     expect(checkDraft({ ...ok, cadence: "once", at: "2026-10-16T10:00" }, zone)).toMatchObject({ ok: false, errors: { at: "Pick a time at least a minute from now." } });
     expect(checkDraft({ ...ok, cadence: "once", at: "2027-12-01T10:00" }, zone)).toMatchObject({ ok: false, errors: { at: "Pick a time within a year." } });

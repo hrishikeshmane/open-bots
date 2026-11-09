@@ -1,7 +1,7 @@
 /**
  * The `?` sheet's rows, generated from the registered commands (pure, so it is tested without
  * React): grouped by palette group; one row per title (a second key for the same command, like
- * "g h" beside ⌥H for Go home, joins its row); numbered series ("Open pinned Bot 1"…"9" on
+ * "g h" beside ⌥H for Go home, joins its row); numbered series ("Go to Bot 1"…"9" on
  * ⌘1…⌘9) collapse into one row; chords browsers keep for themselves carry a note.
  */
 import type { Command } from "../registry/types";
@@ -36,7 +36,7 @@ const RESERVED: ReadonlyArray<readonly [pattern: RegExp, what: string]> = [
   [/^mod\+KeyW$/, "closes the tab"],
   [/^mod\+shift\+KeyW$/, "closes the window"],
   [/^mod\+KeyQ$/, "quits the browser"],
-  [/^mod\+(shift\+)?Tab$/, "switches browser tabs"],
+  [/^(mod|ctrl)\+(shift\+)?Tab$/, "switches browser tabs"],
 ];
 
 /** What the browser does with this shortcut instead, or null when the page gets it. */
@@ -53,7 +53,7 @@ export function browserReserved(shortcut: string): string | null {
 const SERIES = /^(.*\S)\s+(\d)$/;
 
 interface Draft extends SheetRow {
-  /** A numbered command ("Open pinned Bot 3" on "mod+3"): its title base, key prefix and range. */
+  /** A numbered command ("Go to Bot 3" on "mod+3"): its title base, key prefix and range. */
   readonly series: { readonly base: string; readonly prefix: string; readonly first: number; readonly last: number } | null;
 }
 

@@ -29,7 +29,6 @@ import {
   TurnItemId,
   WsRpcGroup,
 } from "@t3tools/contracts";
-import * as Data from "effect/Data";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -106,10 +105,16 @@ export interface ScriptOptions {
 }
 
 /** Every failure of the script client, T3's included (message only, the cause attached). */
-export class T3ScriptError extends Data.TaggedError("T3ScriptError")<{ readonly message: string; readonly cause?: unknown; readonly word?: string }> {}
+export class T3ScriptError extends Schema.TaggedError<T3ScriptError>()("T3ScriptError", {
+  message: Schema.String,
+  cause: Schema.optional(Schema.Defect()),
+  word: Schema.optional(Schema.String),
+}) {}
+
+const isT3ScriptError = Schema.is(T3ScriptError);
 
 const scriptError = (cause: unknown) =>
-  cause instanceof T3ScriptError
+  isT3ScriptError(cause)
     ? cause
     : new T3ScriptError({
         message:
@@ -383,7 +388,7 @@ function makeClient(options: ScriptOptions) {
        * message dispatched by the server on another thread's behalf (`creationSource: "server"`,
        * `senderThreadId`), always `start_immediately`, with the worker's fixed message and command
        * ids so a retry replays it. T3 still stores it as `createdBy: "user"` (ws.ts forces it) and
-       * queues a start behind a run that intervened: `deliveryCheck` (delivery.ts) says which.
+       * queues a start behind a run that intervened (delivery.ts `runOfMessage` says which).
        * Without `senderThreadId` it is no other chat's (the channels host: the owner's message from
        * Slack, docs/hld/channels.md §3.5): still `creationSource: "server"`, so it is never read as
        * the owner's own in-app message.
@@ -394,8 +399,11 @@ function makeClient(options: ScriptOptions) {
         readonly commandId: string;
         readonly text: string;
         readonly senderThreadId?: string;
-        /** `reserve`: T3's `defer_start` (the run waits, `preparing`, holding the thread, until `releasePreparedRun`). */
-        readonly mode?: "start" | "reserve";
+        /**
+         * T3's `freshContext` (capability `freshContext`): the run starts in a new agent session with
+         * none of the chat's earlier context, and the chat's sessions end (a handoff or a room wake).
+         */
+        readonly freshContext?: boolean;
         /**
          * `auto`: T3's own choice for automatic input (`deliveryIntent: "auto"`, CommandPolicy): steer
          * the active run when its provider can, else queue behind it, else start. The launcher's note
@@ -404,7 +412,8 @@ function makeClient(options: ScriptOptions) {
         readonly intent?: "auto";
       }) =>
         dispatch({
-          ...(input.intent === "auto" && input.mode !== "reserve" ? { deliveryIntent: "auto" as const } : {}),
+          ...(input.intent === "auto" && input.freshContext !== true ? { deliveryIntent: "auto" as const } : {}),
+          ...(input.freshContext === true ? { freshContext: true } : {}),
           type: "message.dispatch",
           createdBy: "user",
           creationSource: "server",
@@ -414,11 +423,8 @@ function makeClient(options: ScriptOptions) {
           messageId: MessageId.make(input.messageId),
           text: input.text,
           attachments: [],
-          dispatchMode: input.mode === "reserve" ? { type: "defer_start" } : SEND_MODES.start,
+          dispatchMode: SEND_MODES.start,
         }),
-      /** Starts a run that a `reserve` delivery left `preparing` (T3 `prepared-run.release`). */
-      releasePreparedRun: (threadId: string, runId: string, commandId?: string) =>
-        dispatch({ type: "prepared-run.release", commandId: CommandId.make(commandId ?? newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
       /** Cancels one queued run (T3 `queued-run.cancel`): a delivery T3 queued behind a run that intervened. */
       cancelQueuedRun: (threadId: string, runId: string) =>
         dispatch({ type: "queued-run.cancel", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), runId: RunId.make(runId) }),
@@ -482,6 +488,16 @@ function makeClient(options: ScriptOptions) {
         accepted,
         refused: (reason) => new T3ScriptError({ message: reason, word: "REFUSED" }),
       }),
+      /** Declines an approval card with words the agent reads as the reason (T3 `feedback`; a decline needs no gate). */
+      declineWithFeedback: (threadId: string, requestId: string, feedback: string) =>
+        dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make(newId()),
+          threadId: ThreadId.make(threadId),
+          requestId: RuntimeRequestId.make(requestId),
+          decision: "decline",
+          feedback,
+        }),
       /** Answers a question card: question id to the option value(s) or custom text. */
       answer: (threadId: string, requestId: string, answers: Readonly<Record<string, string | ReadonlyArray<string>>>) =>
         dispatch({
@@ -774,18 +790,21 @@ export interface ShellLookups {
    */
   readonly answer: (threadId: string, requestId: string, answers: Readonly<Record<string, string | ReadonlyArray<string>>>) => Promise<void>;
   /**
-   * The launcher's handoff worker (docs/hld/handoffs-rooms.md "Phase 1 measurements"): a thread's
-   * raw projection for delivery.ts, and the delivery's commands over the same session (reserve or
-   * start a server-made message, release a reservation, cancel a queued run, interrupt a run, detach
-   * the thread's sessions). Only the launcher's own session makes these; Bots have no T3 thread,
-   * queue or run tool (T3_DENIED_TOOLS).
+   * The launcher's handoff worker (docs/hld/handoffs-rooms.md): a thread's raw projection for
+   * delivery.ts, and the delivery's commands over the same session (a server-made message, fresh
+   * or not; cancel a queued run; interrupt a run). Only the launcher's own session makes these; Bots
+   * have no T3 thread, queue or run tool (T3_DENIED_TOOLS).
    */
   readonly projection: (threadId: string) => Promise<OrchestrationV2ThreadProjection>;
-  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly mode?: "start" | "reserve"; readonly intent?: "auto" }) => Promise<void>;
-  readonly releasePreparedRun: (threadId: string, runId: string, commandId?: string) => Promise<void>;
+  readonly deliver: (input: { readonly threadId: string; readonly messageId: string; readonly commandId: string; readonly text: string; readonly senderThreadId?: string; readonly freshContext?: boolean; readonly intent?: "auto" }) => Promise<void>;
   readonly cancelQueuedRun: (threadId: string, runId: string) => Promise<void>;
   readonly interruptRun: (threadId: string, runId: string, reason?: string) => Promise<void>;
-  readonly detachSessions: (threadId: string) => Promise<void>;
+  /**
+   * Declines an approval card with words for the agent (T3's `feedback`: the provider reads them as
+   * the denial's reason, in the same turn). Only a live card whose provider takes feedback
+   * (the chat view's `feedback`); else T3 refuses it.
+   */
+  readonly declineWithFeedback: (threadId: string, requestId: string, feedback: string) => Promise<void>;
 }
 
 /**
@@ -815,10 +834,9 @@ export function watchShell(
         answer: (threadId, requestId, answers) => run(client.answer(threadId, requestId, answers)).then(() => undefined),
         projection: (threadId) => run(client.projection(threadId)),
         deliver: (input) => run(client.deliver(input)).then(() => undefined),
-        releasePreparedRun: (threadId, runId, commandId) => run(client.releasePreparedRun(threadId, runId, commandId)).then(() => undefined),
         cancelQueuedRun: (threadId, runId) => run(client.cancelQueuedRun(threadId, runId)).then(() => undefined),
         interruptRun: (threadId, runId, reason) => run(client.interruptRun(threadId, runId, reason)).then(() => undefined),
-        detachSessions: (threadId) => run(client.detachSessions(threadId)).then(() => undefined),
+        declineWithFeedback: (threadId, requestId, feedback) => run(client.declineWithFeedback(threadId, requestId, feedback)).then(() => undefined),
       });
       return client.shell.pipe(Stream.runForEach((item) => Effect.sync(() => handlers.onItem(item))));
     }),
@@ -1001,6 +1019,7 @@ export function withRoutinesSession<A>(options: ScriptOptions, body: (session: R
                 schedule,
                 projectId: routine.projectId,
                 threadId: routine.threadId,
+                freshSession: routine.threadMode === "fresh_session",
                 model: routine.model,
               }),
             ),

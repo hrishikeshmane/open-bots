@@ -22,6 +22,7 @@ const routine = (overrides: Partial<RoutineView> = {}): RoutineView => ({
   schedule: { type: "daily", timeOfDay: "07:30", weekdays: [1, 2, 3, 4, 5] },
   projectId: "p1" as never,
   threadId: "t1" as never,
+  threadMode: "continue",
   model: { instanceId: "claude-bots", model: "opus" },
   runtimeMode: "approval-required",
   nextRunAt: "2026-10-15T14:30:00.000Z",

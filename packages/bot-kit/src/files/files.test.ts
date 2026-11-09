@@ -96,6 +96,24 @@ describe("which attachment goes where", () => {
     expect(attachmentRoute(file("blank.png", "image/png", 0), bot)).toEqual({ kind: "refused", reason: "blank.png is empty." });
   });
 
+  it("hands a PDF to T3 with the message where the server keeps files (Claude reads it as a document)", () => {
+    const kept = { ...bot, fileAttachmentBytes: 50 * MB };
+    expect(attachmentRoute(file("Q3 report.pdf", "application/pdf", 40 * MB), kept)).toEqual({ kind: "attachment", thumbnail: null });
+    expect(attachmentRoute(file("Q3 report.pdf", "", 3 * MB), kept)).toEqual({ kind: "attachment", thumbnail: null });
+    expect(attachmentRoute(file("huge.pdf", "application/pdf", 51 * MB), kept)).toEqual({ kind: "refused", reason: "huge.pdf is over 50 MB." });
+    // Anything else in a Bot's chat still lands in its folder, where its tools can open it.
+    expect(attachmentRoute(file("rows.csv", "text/csv"), kept)).toEqual({ kind: "inbox", thumbnail: null });
+    expect(attachmentRoute(file("a.png", "image/png"), kept)).toEqual({ kind: "image", mimeType: "image/png" });
+  });
+
+  it("outside a Bot's chat hands any file to T3 when the server keeps files", () => {
+    const raw = { canAttachImages: true, canUpload: false, imageBytesHeld: 0, fileAttachmentBytes: 50 * MB };
+    expect(attachmentRoute(file("rows.csv", "text/csv", 30 * MB), raw)).toEqual({ kind: "attachment", thumbnail: null });
+    expect(attachmentRoute(file("clip.mp4", "video/mp4"), raw)).toEqual({ kind: "attachment", thumbnail: "video" });
+    // An image too big for the model goes as a file, with its thumbnail.
+    expect(attachmentRoute(file("a.jpg", "image/jpeg", 12 * MB), raw)).toEqual({ kind: "attachment", thumbnail: "image" });
+  });
+
   it("outside a Bot's chat takes images only", () => {
     const raw = { canAttachImages: true, canUpload: false, imageBytesHeld: 0 };
     expect(attachmentRoute(file("a.png", "image/png"), raw)).toEqual({ kind: "image", mimeType: "image/png" });

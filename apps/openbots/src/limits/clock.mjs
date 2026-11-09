@@ -6,11 +6,11 @@
 //                       card it came from, and its "Catch up on start" switch (`catchUp`, daily
 //                       routines only, off unless sent: the limits worker reads it at its start)
 //                       (bot-kit routines/clock.ts `RoutineClockEntry`)
-// T3 runs fixed-time routines on the server's wall clock (this host's zone: the launcher runs it)
-// and has no one-shot schedule, so the limits worker applies bot-kit `clockActions` on each look:
-// re-times a daily routine when DST (either zone's) moves its time on the server's clock, pauses a
-// once routine after it ran (or when its time passed), and corrects a once routine's interval when
-// its next run drifted from the time asked.
+// T3 runs fixed-time routines on the server's wall clock (this host's zone: the launcher runs it),
+// so the limits worker applies bot-kit `clockActions` on each look: re-times a daily routine when
+// DST (either zone's) moves its time on the server's clock, and records when a once routine (T3's
+// own one-time schedule) ran or was paused past its time. A once routine an earlier build kept as
+// an interval moves to T3's once (or is paused once it ran), so it never repeats.
 //
 //   GET    /v1/routines/clock                  { version, serverTimeZone, timeZone, routines }
 //   PUT    /v1/routines/clock {timeZone}       the install's zone
@@ -97,15 +97,15 @@ export async function applyClock({ paths, t3, routines, serverZone, nowMs, only 
         await t3.setSchedule(row, action.schedule);
         next[action.id] = { ...entry, wrote: { timeOfDay: action.schedule.timeOfDay, weekdays: action.schedule.weekdays ?? null } };
         log(`routines: re-timed ${action.id} to ${action.schedule.timeOfDay} on the server's clock`);
-      } else if (action.type === "interval") {
+      } else if (action.type === "once") {
         if (!row?.enabled) continue;
-        await t3.setSchedule(row, { type: "interval", everyMs: action.everyMs });
-        next[action.id] = { ...entry, wrote: { everyMs: action.everyMs } };
-        log(`routines: once ${action.id} set to run in ${Math.round(action.everyMs / 60_000)} min`);
+        await t3.setSchedule(row, action.schedule);
+        next[action.id] = { ...entry, wrote: null };
+        log(`routines: once ${action.id} moved to the server's one-time schedule (${action.schedule.runAt})`);
       } else if (action.type === "finish") {
         if (action.disable) await t3.setEnabled(action.id, false);
         next[action.id] = { ...entry, state: action.state };
-        log(`routines: once ${action.id} ${action.state === "done" ? "ran; paused it" : "missed its time"}`);
+        log(`routines: once ${action.id} ${action.state === "done" ? "ran" : "missed its time"}`);
       }
       applied += 1;
     } catch (error) {

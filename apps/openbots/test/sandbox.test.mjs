@@ -24,6 +24,10 @@ import {
   bwrapTrial,
   runBwrapTrial,
   checkToolsBin,
+  SEATBELT_BINARY,
+  SEATBELT_TRIAL_SCRIPT,
+  seatbeltTrial,
+  seatbeltTrialProfile,
   evaluateSandboxProbe,
   findOnPath,
   ownershipProblem,
@@ -38,6 +42,11 @@ import {
 import { childrenOf, compareNamespaces, fdLink, namespaceLinks, pickAnswering, processTree, TRIAL_HOLD, TRIAL_READY, trialPipeHolders } from "../src/control/bwrapTrialRunner.mjs";
 import { BWRAP_PRINTING_STAND_IN, BWRAP_UNSHARE_STAND_IN, SOCAT_STAND_IN, unshareWorks } from "./sandboxStandIns.mjs";
 import { scratchDir } from "./scratch.mjs";
+
+/** The bwrap trial compares namespaces in /proc/<pid>/ns: Linux only (macOS has Seatbelt, tried below). */
+/** `true` where this OS keeps it (macOS has no /bin/true). */
+const TRUE = fs.existsSync("/bin/true") ? "/bin/true" : "/usr/bin/true";
+const PROC_NS = fs.existsSync("/proc/self/ns") ? false : "Linux only: the bwrap trial reads /proc/<pid>/ns";
 
 const SCRIPT = "#!/bin/sh\nexit 0\n";
 function executable(file, text = SCRIPT) {
@@ -206,7 +215,8 @@ describe("sandbox tools on the bots PATH", () => {
     assert.match(changed.missing[0], /^sandbox tools changed: bwrap sha256/);
     const none = sandboxSupport({ platform: "linux", env: { PATH: "/nonexistent" }, toolsBin: null, nodeBin: null, systemDirs: [], trial: () => null, relayTrial: () => null });
     assert.deepEqual(none.missing, ["bwrap", "socat"]);
-    assert.equal(sandboxSupport({ platform: "darwin", env }).available, true);
+    assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => null }), { available: true, missing: [], warnings: [], binaries: { "sandbox-exec": SEATBELT_BINARY }, toolsBin: null });
+    assert.deepEqual(sandboxSupport({ platform: "darwin", env, macTrial: () => "sandbox_apply: Operation not permitted" }).missing, ["sandbox-exec (fails the sandbox trial: sandbox_apply: Operation not permitted)"]);
     assert.equal(sandboxSupport({ platform: "win32", env }).available, false);
   });
 
@@ -268,7 +278,7 @@ describe("sandbox tools on the bots PATH", () => {
     fs.mkdirSync(path.join(root, "dirs", "socat"), { recursive: true });
     assert.equal(findOnPath("socat", `::${path.join(root, "dirs")}`), null);
   });
-  it("tries bwrap once per binary, with --ro-bind / / under the other mounts, and reports why it fails", () => {
+  it("tries bwrap once per binary, with --ro-bind / / under the other mounts, and reports why it fails", { skip: PROC_NS }, () => {
     const file = path.join(root, "trial", "bwrap");
     executable(file);
     let calls = 0;
@@ -300,7 +310,7 @@ describe("sandbox tools on the bots PATH", () => {
     assert.match(bwrapTrial(path.join(root, "missing"), { runTrial }), /cannot stat/);
   });
 
-  it("a transient bwrap failure (Can't bind mount) passes on a retry, and the success is cached", () => {
+  it("a transient bwrap failure (Can't bind mount) passes on a retry, and the success is cached", { skip: PROC_NS }, () => {
     const file = path.join(root, "trial-flaky", "bwrap");
     executable(file);
     let calls = 0;
@@ -323,7 +333,7 @@ describe("sandbox tools on the bots PATH", () => {
     assert.equal(calls, 2, "the success is cached");
   });
 
-  it("passes only a bwrap whose command printed the nonce from a PID namespace, hid the tmpfs path, kept the bound one, and wrote only in its tmpfs", () => {
+  it("passes only a bwrap whose command printed the nonce from a PID namespace, hid the tmpfs path, kept the bound one, and wrote only in its tmpfs", { skip: PROC_NS }, () => {
     /**
      * A runner that answers as a sandbox would: `change` applied to the printed lines, `effect` on the
      * host, `ns` as the host's look at the process (default: namespaces of its own).
@@ -383,7 +393,7 @@ describe("sandbox tools on the bots PATH", () => {
     fs.rmdirSync(tmpdir);
   });
 
-  it("refuses /bin/true, a bwrap that runs the command without namespaces, and one that only prints the right answers (seen from the host)", () => {
+  it("refuses /bin/true, a bwrap that runs the command without namespaces, and one that only prints the right answers (seen from the host)", { skip: PROC_NS }, () => {
     assert.match(bwrapTrial("/bin/true", { sleep: () => {} }), /^\/bin\/true exited 0 but nothing ran inside it \(the trial command printed nothing\): not a working bubblewrap$/);
     const passthrough = path.join(root, "fakes", "passthrough-bwrap");
     executable(passthrough, '#!/bin/sh\nwhile [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n');
@@ -423,7 +433,7 @@ describe("sandbox tools on the bots PATH", () => {
     assert.equal(spawnSync("pgrep", ["-f", "^sleep 3$", "-P", String(process.pid)]).status, 1, "no decoy left as this process's child");
   });
 
-  it("the runner finds the process that answered and reads its namespaces, and stops a trial that hangs", () => {
+  it("the runner finds the process that answered and reads its namespaces, and stops a trial that hangs", { skip: PROC_NS }, () => {
     const own = namespaceLinks("self");
     // /bin/sh as the "bwrap": it answers in this process's namespaces, and the runner sees that.
     const shared = runBwrapTrial({ file: "/bin/sh", args: ["-c", `printf "%s\\n" ${TRIAL_READY}; read -r _; echo released`], env: { PATH: "/usr/bin:/bin" }, timeoutMs: 5000, own });
@@ -527,7 +537,7 @@ describe("sandbox tools on the bots PATH", () => {
         tries.push(performance.now() - started);
       }
     };
-    assert.match(socatTrial("/bin/true", { tmpdir, run: timed }), /^\/bin\/true did not pass the trial's bytes through a unix-socket relay \(nothing arrived\): not a working socat$/);
+    assert.match(socatTrial(TRUE, { tmpdir, run: timed }), new RegExp(`^${TRUE.replaceAll("/", "\\/")} did not pass the trial's bytes through a unix-socket relay \\(nothing arrived\\): not a working socat$`));
     assert.equal(tries.length, TRIAL_RETRY.attempts, "a failed trial is tried again");
     const fastest = Math.min(...tries);
     assert.ok(fastest < listenerWaitMs / 2, `a socat that never listens is told apart without waiting for it (fastest try ${Math.round(fastest)} ms of ${tries.map(Math.round).join(", ")})`);
@@ -548,22 +558,82 @@ describe("sandbox tools on the bots PATH", () => {
   });
 });
 
+describe("the Seatbelt trial (macOS: what Claude Code runs every sandboxed command through)", () => {
+  const once = { attempts: 1, backoffMs: [], failureTtlMs: 0 };
+  // Any root-owned file passes the owner check; the fakes below stand in for what it runs.
+  const rootFile = "/bin/sh";
+  const unsandboxed = (_file, args) => spawnSync("/bin/sh", args.slice(3), { encoding: "utf8" });
+
+  it("hides one folder and makes another read-only, in a profile with real paths", () => {
+    assert.equal(seatbeltTrialProfile({ hidden: "/private/x/h", readOnly: "/private/x/r" }), '(version 1)\n(allow default)\n(deny file-read* (subpath "/private/x/h"))\n(deny file-write* (subpath "/private/x/r"))');
+    assert.match(seatbeltTrialProfile({ hidden: 'a"b', readOnly: "c\\d" }), /\(subpath "a\\"b"\).*\(subpath "c\\\\d"\)/s);
+    assert.match(SEATBELT_TRIAL_SCRIPT, /openbots-sandbox-trial/);
+  });
+
+  it("refuses a command that ran unsandboxed, one that only printed the answers, a leak through the writable folder, and a nested sandbox", () => {
+    assert.match(seatbeltTrial(rootFile, { run: unsandboxed, policy: once }), /a file the profile hides was readable inside it/);
+    const printing = (_file, args) => ({ status: 0, stdout: [`openbots-sandbox-trial ${args[6]}`, "hidden-path-hidden", "bound-path-visible", "outside-write-refused", "inside-write-allowed"].join("\n"), stderr: "" });
+    assert.match(seatbeltTrial(rootFile, { run: printing, policy: once }), /the host did not find it/);
+    const leaking = (file, args) => {
+      const result = printing(file, args);
+      fs.writeFileSync(args[10], `${args[6]}\n${fs.readFileSync(args[7], "utf8")}`);
+      return result;
+    };
+    assert.match(seatbeltTrial(rootFile, { run: leaking, policy: once }), /reached the host through a write/);
+    const writesOutside = (file, args) => {
+      const result = printing(file, args);
+      fs.writeFileSync(args[10], `${args[6]}\n`);
+      fs.writeFileSync(args[8], "");
+      return result;
+    };
+    assert.match(seatbeltTrial(rootFile, { run: writesOutside, policy: once }), /a write the profile refuses succeeded/);
+    const nested = () => ({ status: 65, stdout: "", stderr: "sandbox-exec: sandbox_apply: Operation not permitted\n" });
+    assert.match(seatbeltTrial(rootFile, { run: nested, policy: once }), /^Seatbelt can't apply a profile here \(sandbox-exec: sandbox_apply: Operation not permitted\): is OpenBots itself running inside another sandbox\?$/);
+    assert.match(seatbeltTrial(rootFile, { run: () => ({ status: 0, stdout: "", stderr: "" }), policy: once }), /nothing ran inside it/);
+  });
+
+  it("never runs a sandbox-exec that is not root's", () => {
+    const own = path.join(scratchDir("openbots-seatbelt-"), "sandbox-exec");
+    fs.writeFileSync(own, "#!/bin/sh\n", { mode: 0o755 });
+    let ran = false;
+    assert.match(seatbeltTrial(own, { run: () => ((ran = true), { status: 0 }), policy: once }), /owned by uid \d+, not root/);
+    assert.equal(ran, false);
+  });
+
+  it("on this Mac: passes the system's sandbox-exec, and fails from inside another sandbox", { skip: process.platform !== "darwin" && "macOS only: /usr/bin/sandbox-exec" }, () => {
+    assert.equal(seatbeltTrial(SEATBELT_BINARY, { policy: once }), null);
+    const script = `import(${JSON.stringify(new URL("../src/control/sandbox.mjs", import.meta.url).href)}).then((m) => console.log(m.seatbeltTrial(m.SEATBELT_BINARY, { policy: { attempts: 1, backoffMs: [], failureTtlMs: 0 } })))`;
+    const inside = spawnSync(SEATBELT_BINARY, ["-p", "(version 1)(allow default)", process.execPath, "-e", script], { encoding: "utf8" });
+    assert.match(inside.stdout, /is OpenBots itself running inside another sandbox/, inside.stderr);
+  });
+});
+
 describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () => {
   it("is fine up to 72 bytes, too long past it, in one line that says what to do", () => {
     assert.equal(BOT_TMP_MAX_BYTES, 72);
     const base = fs.realpathSync(os.tmpdir());
     const fits = path.join(base, "x".repeat(BOT_TMP_MAX_BYTES - base.length - 1));
-    assert.equal(botTmpTooLong(fits), null);
+    const linux = { platform: "linux" };
+    assert.equal(botTmpTooLong(fits, linux), null);
     const long = `${fits}y`;
-    const problem = botTmpTooLong(long);
+    const problem = botTmpTooLong(long, linux);
     assert.match(problem, /is too long for the sandbox's sockets \(73 bytes, at most 72\): give OpenBots a shorter folder \(OPEN_BOTS_HOME\)$/);
-    assert.match(botTmpTooLong(long, { dev: true }), /\(OPEN_BOTS_DEV_DIR\)$/);
+    assert.match(botTmpTooLong(long, { dev: true, ...linux }), /\(OPEN_BOTS_DEV_DIR\)$/);
     // Bytes, not characters: two 2-byte letters in a 70-character name fit; three in 70 don't.
     const pad = BOT_TMP_MAX_BYTES - base.length - 1;
-    assert.equal(botTmpTooLong(path.join(base, `éé${"x".repeat(pad - 4)}`)), null);
-    assert.match(botTmpTooLong(path.join(base, `ééé${"x".repeat(pad - 5)}`)), /\(73 bytes, at most 72\)/);
+    assert.equal(botTmpTooLong(path.join(base, `éé${"x".repeat(pad - 4)}`), linux), null);
+    assert.match(botTmpTooLong(path.join(base, `ééé${"x".repeat(pad - 5)}`), linux), /\(73 bytes, at most 72\)/);
     assert.doesNotMatch(problem, /\n/);
-    assert.equal(botTmpTooLong(""), null);
+    assert.equal(botTmpTooLong("", linux), null);
+  });
+
+  it("on macOS, fits Claude's 44 bytes for <temp>/claude-<uid>, else says what to do", () => {
+    const mac = { platform: "darwin", uid: 501 };
+    assert.equal(botTmpTooLong("/private/tmp/o501-0123ab", mac), null);
+    assert.equal(botTmpTooLong(`/private/tmp/${"x".repeat(44 - "/private/tmp//claude-501".length)}`, mac), null);
+    const problem = botTmpTooLong("/Users/hrishikeshmane/.openbots/bot-tmp", mac);
+    assert.match(problem, /too long for Claude's sandbox \(50 bytes with claude-501, at most 44\): give OpenBots a shorter folder \(OPEN_BOTS_HOME\)$/);
+    assert.equal(botTmpTooLong("/whatever/is/long/enough/for/linux/but/not/for/macOS/really", { platform: "win32" }), null);
   });
 
   it("makes the Bots' sandbox unavailable on Linux, whatever the tools say", () => {
@@ -572,7 +642,10 @@ describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () =>
     const support = botsSandboxSupport(paths, { platform: "linux" });
     assert.equal(support.available, false);
     assert.match(support.missing.at(-1), /too long for the sandbox's sockets/);
-    assert.equal(botsSandboxSupport(paths, { platform: "darwin" }).available, true);
+    const mac = botsSandboxSupport({ ...paths, sandboxTrials: { macTrial: () => null } }, { platform: "darwin" });
+    assert.equal(mac.available, false, "macOS: Claude's own limit");
+    assert.match(mac.missing.at(-1), /too long for Claude's sandbox/);
+    assert.equal(botsSandboxSupport({ ...paths, botTmpDir: "/private/tmp/o1", sandboxTrials: { macTrial: () => null } }, { platform: "darwin" }).available, true);
     fs.rmSync(tools, { recursive: true, force: true });
   });
 });

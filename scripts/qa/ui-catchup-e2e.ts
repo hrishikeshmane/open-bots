@@ -19,7 +19,7 @@
 //     Arabic draft in the composer and an Arabic bubble read right to left.
 //   agent-messages (WP12): a handoff envelope delivered from another Bot's chat (senderThreadId, no
 //     ledger record) while the Bot works: the queue line says "Another agent · <its words>", never
-//     the raw `<handoff-…>` tags, and has no "Steer now"; once it runs, its bubble folds to one line
+//     the raw `<handoff-…>` tags, and has no "Send now"; once it runs, its bubble folds to one line
 //     ("Another agent sent a message") and a tap opens its words with the tags stripped: no
 //     `<handoff-` text visible before or after, dark and light; its quote (1440, the toolbar) and
 //     its long-press sheet (390) name "Another agent", never "You".
@@ -365,9 +365,9 @@ try {
     await withT3Script(t3(), (client) => client.deliver({ threadId: relay.threadId, messageId: randomUUID(), commandId: randomUUID(), text: envelope, senderThreadId: chief.threadId }));
     for (const { width, page } of pages) {
       const queued = await page.waitFor("[data-testid=queue-list] [data-sender=agent]", { timeout: 15_000 }).then(() => true, () => false);
-      const line = queued ? await read<{ text: string; steer: boolean }>(page, `const row = document.querySelector("[data-testid=queue-list] [data-sender=agent]"); return { text: row.innerText, steer: row.innerText.includes("Steer now") };`) : null;
+      const line = queued ? await read<{ text: string; steer: boolean }>(page, `const row = document.querySelector("[data-testid=queue-list] [data-sender=agent]"); return { text: row.innerText, steer: row.innerText.includes("Send now") };`) : null;
       check(`${width}: another agent's queued message reads "Another agent · <its words>", no raw envelope`, line !== null && line.text.includes("Another agent") && line.text.includes("A handoff from Chief of Staff") && !line.text.includes("<handoff-"), line);
-      check(`${width}: …and offers no Steer now`, line !== null && !line.steer, line);
+      check(`${width}: …and offers no Send now`, line !== null && !line.steer, line);
       await shoot(page, `agent-queued-${width}`);
     }
     // It runs once the slow reply ends (and then asks for a file write: no need to answer it).

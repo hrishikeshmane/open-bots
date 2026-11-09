@@ -84,26 +84,48 @@ describe("the routine clock (launcher)", () => {
     }
   });
 
-  it("pauses a once reminder after it ran, and forgets a routine that is gone", async () => {
+  it("records a once reminder's run without touching its row (T3 runs it once), and forgets a routine that is gone", async () => {
     const state = tempState();
     try {
       writeClock(state.paths, {
         version: 1,
         timeZone: "Europe/Berlin",
         routines: {
-          "once-1": { botId: "ada", timeZone: "Europe/Berlin", when: { kind: "once", at: "2026-10-17T09:00" }, source: "proposal:item-1:0", baseRunCount: 0, wrote: { everyMs: 82_800_000 }, state: "pending", savedAt: "2026-10-16T08:00:00.000Z" },
+          "once-1": { botId: "ada", timeZone: "Europe/Berlin", when: { kind: "once", at: "2026-10-17T09:00" }, source: "proposal:item-1:0", baseRunCount: 0, wrote: null, state: "pending", savedAt: "2026-10-16T08:00:00.000Z" },
           "gone-1": { botId: "ada", timeZone: "UTC", when: { kind: "every", minutes: 60 }, source: null, baseRunCount: 0, wrote: null, state: null, savedAt: "2026-10-16T08:00:00.000Z" },
         },
       });
-      const once = daily({ id: "once-1", schedule: { type: "interval", everyMs: 82_800_000 }, runCount: 1, lastRunAt: "2026-10-17T07:00:00.000Z", nextRunAt: "2026-10-18T06:00:00.000Z" });
+      const once = daily({ id: "once-1", schedule: { type: "once", runAt: "2026-10-17T07:00:00.000Z" }, runCount: 1, lastRunAt: "2026-10-17T07:00:00.000Z", nextRunAt: null });
       const t3 = fakeT3([once]);
       assert.equal(await applyClock({ paths: state.paths, t3: t3.session, routines: t3.rows, serverZone: "UTC", nowMs: Date.parse("2026-10-17T07:00:40Z") }), 2);
-      assert.deepEqual(t3.calls, [["setEnabled", "once-1", false]]);
+      assert.deepEqual(t3.calls, []);
       const clock = await readClock(state.paths);
       assert.equal(clock.routines["once-1"].state, "done");
       assert.equal("gone-1" in clock.routines, false);
       // Another bot's sidecar never touches this one's routines.
       assert.equal(await applyClock({ paths: state.paths, t3: t3.session, routines: t3.rows, serverZone: "UTC", nowMs: Date.now(), only: new Set(["bea"]) }), 0);
+    } finally {
+      state.cleanup();
+    }
+  });
+
+  it("moves an earlier build's interval once reminder to T3's one-time schedule, then pauses one that ran", async () => {
+    const state = tempState();
+    try {
+      const legacy = { botId: "ada", timeZone: "Europe/Berlin", when: { kind: "once", at: "2026-10-17T09:00" }, source: null, baseRunCount: 0, wrote: { everyMs: 82_800_000 }, state: "pending", savedAt: "2026-10-16T08:00:00.000Z" };
+      writeClock(state.paths, { version: 1, timeZone: "Europe/Berlin", routines: { "once-1": legacy } });
+      const row = daily({ id: "once-1", schedule: { type: "interval", everyMs: 82_800_000 }, runCount: 0, nextRunAt: "2026-10-17T07:00:00.000Z" });
+      const t3 = fakeT3([row]);
+      assert.equal(await applyClock({ paths: state.paths, t3: t3.session, routines: t3.rows, serverZone: "UTC", nowMs: Date.parse("2026-10-16T09:00:00Z") }), 1);
+      assert.deepEqual(t3.calls, [["setSchedule", "once-1", { type: "once", runAt: "2026-10-17T07:00:00.000Z" }]]);
+      assert.equal((await readClock(state.paths)).routines["once-1"].wrote, null);
+      // An earlier build's interval that already ran at its time is paused instead, so it never repeats.
+      writeClock(state.paths, { version: 1, timeZone: "Europe/Berlin", routines: { "once-2": legacy } });
+      const ran = daily({ id: "once-2", schedule: { type: "interval", everyMs: 82_800_000 }, runCount: 1, lastRunAt: "2026-10-17T07:00:00.000Z" });
+      const later = fakeT3([ran]);
+      assert.equal(await applyClock({ paths: state.paths, t3: later.session, routines: later.rows, serverZone: "UTC", nowMs: Date.parse("2026-10-17T07:00:40Z") }), 1);
+      assert.deepEqual(later.calls, [["setEnabled", "once-2", false]]);
+      assert.equal((await readClock(state.paths)).routines["once-2"].state, "done");
     } finally {
       state.cleanup();
     }

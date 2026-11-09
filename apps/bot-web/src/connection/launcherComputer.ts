@@ -7,16 +7,17 @@
  *   connectLauncherStream(client, bot, handlers)  a frame long-poll loop (stops when stopped and
  *                                                 while the tab is hidden), input POSTs in order
  *                                                 (pointer moves coalesced), Take over / Give back
- *   useLauncherComputer(bot, { fast })            GET …/computer, every 2 s while the page is open
- *                                                 (`fast`), every 15 s otherwise, paused while hidden
+ *   useLauncherComputer(bot)                      GET …/computer as a topic of the launcher's stream
  *
  * Nothing here fakes a screen: no frame, nothing painted.
  */
 import type { ComputerController, ComputerInfo, ControlClient } from "@open-bots/bot-kit/control";
 import type { ComputerStreamClient, ComputerStreamControl, ComputerStreamEvents, ComputerStreamInput } from "@open-bots/t3-adapter";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback } from "react";
 
-import { launcherControlClient, useLauncherControl } from "./control";
+import { useLauncherControl } from "./control";
+import { applyTopic, refreshTopic, useLauncherTopic, type Resource } from "./launcherEvents";
+import { computerTopic } from "./launcherTopics";
 
 /** What the loop needs of the control client. */
 export type ComputerControl = { readonly computer: Pick<ControlClient["computer"], "frame" | "input"> };
@@ -198,114 +199,72 @@ export type LauncherComputerState =
   | { readonly status: "ready"; readonly info: ComputerInfo }
   | { readonly status: "error"; readonly error: string; readonly info: ComputerInfo | null };
 
-/** How often the status is asked: while the Computer page is open, and otherwise. */
-export const STATUS_POLL_MS = { fast: 2_000, slow: 15_000 } as const;
+/** The computer status as a screen reads it, from its topic on the launcher's stream. */
+export function computerState(resource: Resource<ComputerInfo>): LauncherComputerState {
+  switch (resource.status) {
+    case "no-control":
+      return { status: "no-launcher" };
+    case "loading":
+      return { status: "loading" };
+    case "ready":
+      return { status: "ready", info: resource.value };
+    case "error":
+      // An older launcher or a sidecar has no computer.
+      return resource.httpStatus === 503 || resource.httpStatus === 404 ? { status: "unavailable" } : { status: "error", error: resource.error, info: resource.value };
+  }
+}
 
 /**
- * A Bot's computer status from its launcher, polled (2 s while `fast`, 15 s otherwise; nothing
- * while the tab is hidden). `refresh()` asks now; `apply(info)` takes an answer a write returned.
+ * A Bot's computer status from its launcher, live on the launcher's stream (it re-reads a watched
+ * computer every 2 s and pushes only changes). `refresh()` reads now; `apply(info)` takes an answer a write returned.
  */
-export function useLauncherComputer(botId: string | null, options: { readonly fast: boolean }): LauncherComputerState & { readonly refresh: () => void; readonly apply: (info: ComputerInfo) => void } {
+export function useLauncherComputer(botId: string | null): LauncherComputerState & { readonly refresh: () => void; readonly apply: (info: ComputerInfo) => void } {
   const control = useLauncherControl();
-  const [state, setState] = useState<LauncherComputerState>({ status: "loading" });
-  const tick = useRef<() => void>(() => {});
-  useEffect(() => {
-    const client = launcherControlClient(control);
-    if (client === null || botId === null) {
-      setState({ status: "no-launcher" });
-      return;
-    }
-    let live = true;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const ask = async () => {
-      if (timer !== null) clearTimeout(timer);
-      timer = null;
-      if (browserVisibility.visible()) {
-        const result = await client.computer.status(botId);
-        if (!live) return;
-        if (result.ok) setState({ status: "ready", info: result.value });
-        else if (result.status === 503 || result.status === 404) setState({ status: "unavailable" });
-        else setState((current) => ({ status: "error", error: result.error, info: current.status === "ready" || current.status === "error" ? current.info : null }));
-      }
-      if (live) timer = setTimeout(() => void ask(), options.fast ? STATUS_POLL_MS.fast : STATUS_POLL_MS.slow);
-    };
-    tick.current = () => void ask();
-    void ask();
-    const unsubscribe = browserVisibility.subscribe(() => {
-      if (browserVisibility.visible()) void ask();
-    });
-    return () => {
-      live = false;
-      if (timer !== null) clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [control, botId, options.fast]);
-  const refresh = useCallback(() => tick.current(), []);
-  const apply = useCallback((info: ComputerInfo) => setState({ status: "ready", info }), []);
+  const state = computerState(useLauncherTopic(computerTopic, botId, control));
+  const refresh = useCallback(() => {
+    if (botId !== null) void refreshTopic(computerTopic, botId, control);
+  }, [botId, control]);
+  const apply = useCallback((info: ComputerInfo) => {
+    if (botId !== null) applyTopic(computerTopic, botId, info, control);
+  }, [botId, control]);
   return { ...state, refresh, apply };
 }
 
 /**
+ * Whether Bots have a computer on this install (v0.7 §0: hide what isn't built here): false when the
+ * launcher has none (503/404: macOS today, a sidecar) or there is no launcher, true when it answers,
+ * null until it does (or when it can't be reached: nothing is hidden on a guess).
+ */
+export function useComputerAvailable(botId: string | null): boolean | null {
+  const control = useLauncherControl();
+  const state = useLauncherComputer(botId);
+  if (control === null) return false;
+  return state.status === "ready" ? true : state.status === "unavailable" ? false : null;
+}
+
+/**
  * The host's newest pending ask's summary for a Bot (`pending.at(-1).summary`), while `active` (a
- * computer confirm card waits whose call carries none: Codex drops it). Asked every 3 s meanwhile.
+ * computer confirm card waits whose call carries none: Codex drops it).
  */
 export function useComputerPendingSummary(botId: string | null, active: boolean): string | null {
-  const control = useLauncherControl();
-  const [summary, setSummary] = useState<string | null>(null);
-  useEffect(() => {
-    const client = launcherControlClient(control);
-    if (!active || client === null || botId === null) {
-      setSummary(null);
-      return;
-    }
-    let live = true;
-    const ask = async () => {
-      const result = await client.computer.status(botId);
-      if (live && result.ok) setSummary(result.value.pending.at(-1)?.summary ?? null);
-    };
-    void ask();
-    const timer = setInterval(() => void ask(), 3_000);
-    return () => {
-      live = false;
-      clearInterval(timer);
-    };
-  }, [control, botId, active]);
-  return summary;
+  const state = useLauncherComputer(active ? botId : null);
+  return active && state.status === "ready" ? (state.info.pending.at(-1)?.summary ?? null) : null;
 }
 
 /**
- * When the Bot's computer was turned off, for one ask: null at once (a new failure never reads "off"
- * on an earlier answer), then `offSince` only when the launcher says it is off now; on now, or no
- * answer, stays null (review S2: a stale `offSince` after Off → On marked a real failure "off").
+ * When the Bot's computer was turned off: `offSince` only while the launcher says it is off now; on
+ * now, or no answer, null (review S2: a stale `offSince` after Off → On marked a real failure "off").
  */
-export async function askComputerOffSince(client: Pick<ControlClient, "computer">, botId: string, set: (offSince: string | null) => void, live: () => boolean = () => true): Promise<void> {
-  set(null);
-  const result = await client.computer.status(botId);
-  if (!live()) return;
-  set(result.ok && !result.value.enabled ? result.value.offSince : null);
+export function offSinceOf(state: LauncherComputerState): string | null {
+  return state.status === "ready" && !state.info.enabled ? state.info.offSince : null;
 }
 
 /**
- * When the Bot's computer was turned off (`askComputerOffSince`), asked while the chat has failed
- * browser calls (`failedCalls`, their count: each new one asks again), so such a call reads "Tried
- * to use its computer, which is off" (bot-kit computerCallWhileOff).
+ * When the Bot's computer was turned off (`offSinceOf`), watched while the chat has failed browser
+ * calls (`failedCalls`), so such a call reads "Tried to use its computer, which is off" (bot-kit
+ * computerCallWhileOff).
  */
 export function useComputerOffSince(botId: string | null, failedCalls: number): string | null {
-  const control = useLauncherControl();
-  const [offSince, setOffSince] = useState<string | null>(null);
-  useEffect(() => {
-    const client = launcherControlClient(control);
-    if (failedCalls === 0 || client === null || botId === null) {
-      setOffSince(null);
-      return;
-    }
-    let live = true;
-    void askComputerOffSince(client, botId, setOffSince, () => live).catch(() => {
-      if (live) setOffSince(null);
-    });
-    return () => {
-      live = false;
-    };
-  }, [control, botId, failedCalls]);
-  return offSince;
+  const state = useLauncherComputer(failedCalls === 0 ? null : botId);
+  return failedCalls === 0 ? null : offSinceOf(state);
 }

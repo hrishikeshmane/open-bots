@@ -4,8 +4,9 @@
 // HTTP and its fake authorization server (scripts/qa/fake-executor-http.mjs; `external` mode, so the
 // launcher's real routes run). No real service, no model turn.
 //
-//   grid      the feed's apps as cards with their own icons (from our origin), Recommended, chips,
-//             search, a pasted URL; nothing of the runtime in any word
+//   grid      the feed's apps as cards with their own icons (from our origin), Recommended and a
+//             section per category (every app once, View all), pills, search, a pasted URL; nothing
+//             of the runtime in any word
 //   popup     Airtable (dynamic registration): Connect opens a popup to the service, Allow, our
 //             /apps/callback finishes it, the card turns Connected without a reload
 //   google    Gmail: the one-time sign-in key card (the exact redirect address), Save and sign in,
@@ -14,7 +15,8 @@
 //   detail    Gmail's detail: what it can do, accounts; Add another account; Rename; Disconnect
 //   deny      a Deny on the service's page: "Sign-in cancelled. Nothing was saved."
 //   url       Add from a URL: an unreachable address, then one that needs no sign-in
-//   dialog    the sidebar pill's dialog, N connected, Your apps
+//   dialog    the sidebar pill's dialog, N connected, a fixed height across categories, Manage
+//   first run OpenBot's Gmail and Google Calendar cards: logo, verified, Manage and accounts, the caption
 //   runtime   Settings › Advanced › Apps runtime has the address (and only there)
 // Shots at 1440 and 390, dark and light (--shots DIR, default /tmp/apps-v2-shots).
 //
@@ -202,8 +204,20 @@ try {
   await page.waitFor("[data-testid=apps-recommended] [data-testid=app-card]");
   const recommended = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card]")].map((el) => el.querySelector("button span").textContent)`)) as Array<string>;
   check("grid: Recommended is ≤ 6 not-yet-connected apps, first-run apps first", recommended.length === 6 && recommended[0] === "Gmail" && recommended[1] === "Google Calendar", recommended);
-  const total = (await page.evaluate(`document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]").length`)) as number;
-  check("grid: All apps lists the feed A–Z (the presets standing in for their namesakes)", total >= 30, total);
+  const listed = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card], [data-testid=apps-section] [data-testid=app-card]")].map((el) => el.dataset.card)`)) as Array<string>;
+  check("grid: Recommended, then a section per category, every app under one heading only", listed.length >= 20 && new Set(listed).size === listed.length && !(await page.evaluate(`!!document.querySelector("[data-testid=apps-all]")`)), listed);
+  const sectionIds = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-section]")].map((el) => el.dataset.section)`)) as Array<string>;
+  const pillIds = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-chip]")].map((el) => el.dataset.group).filter((id) => id !== "all")`)) as Array<string>;
+  check("grid: the sections follow the pills' order, each capped at 4", sectionIds.length >= 4 && pillIds.every((id, index) => index === 0 || sectionIds.indexOf(id) === -1 || sectionIds.indexOf(id) > sectionIds.indexOf(pillIds[index - 1]!)) && ((await page.evaluate(`Math.max(...[...document.querySelectorAll("[data-testid=apps-section]")].map((el) => el.querySelectorAll("[data-testid=app-card]").length))`)) as number) <= 4, { sectionIds, pillIds });
+  const dialogHeight = async () => (await page.evaluate(`Math.round(document.querySelector("[data-testid=connect-apps-dialog]")?.getBoundingClientRect().height ?? -1)`)) as number;
+  const viewAll = (await page.evaluate(`document.querySelector("[data-testid=apps-section]:has([data-testid=apps-view-all])")?.dataset.section ?? null`)) as string | null;
+  if (viewAll !== null) {
+    await press(page, `[data-testid=apps-section][data-section=${viewAll}] [data-testid=apps-view-all]`);
+    await sleep(300);
+    check("grid: View all picks its category's pill and lists it whole", (await page.evaluate(`document.querySelector("[data-testid=apps-chip][data-group=${viewAll}]")?.hasAttribute("data-pressed") && document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]").length > 4`)) as boolean, viewAll);
+    await press(page, "[data-testid=apps-chip][data-group=all]");
+    await sleep(300);
+  }
   await page.waitFor("[data-testid=app-card] [data-icon=own] img");
   const icon = (await page.evaluate(`document.querySelector("[data-testid=app-card] [data-icon=own] img")?.src ?? null`)) as string | null;
   check("icons: the catalog's own, read from our origin (a blob), never a remote address", icon !== null && icon.startsWith("blob:"), icon);
@@ -253,6 +267,9 @@ try {
 
   // ---- key form
   await page.goto(`${web}/apps`);
+  // A category section shows 4 apps: the search finds it wherever it is.
+  await page.waitFor("[data-testid=apps-search]");
+  await typeInto(page, "[data-testid=apps-search]", "Resend");
   await page.waitFor("[data-card='entry:resend']");
   await press(page, "[data-card='entry:resend'] [data-testid=card-connect]");
   await page.waitFor("[data-testid=key-form]");
@@ -310,6 +327,8 @@ try {
 
   // ---- deny
   await page.goto(`${web}/apps`);
+  await page.waitFor("[data-testid=apps-search]");
+  await typeInto(page, "[data-testid=apps-search]", "PostHog");
   await page.waitFor("[data-card='entry:posthog']");
   await press(page, "[data-card='entry:posthog'] [data-testid=card-connect]");
   const denied = await popupDecide("deny");
@@ -346,17 +365,53 @@ try {
   await page.waitFor("[data-testid=connect-apps-dialog] [data-testid=app-card]");
   const summary = (await text(page, "[data-testid=apps-connected-summary]")) ?? "";
   check("dialog: N connected in its header", /\d+ connected/.test(summary), summary);
+  const heights = [await dialogHeight()];
+  for (const group of ["calendar", "code", "all"]) {
+    await press(page, `[data-testid=connect-apps-dialog] [data-testid=apps-chip][data-group=${group}]`);
+    await sleep(250);
+    heights.push(await dialogHeight());
+  }
+  check("dialog: switching categories never resizes it (no layout jump)", heights[0]! > 0 && heights.every((height) => height === heights[0]), heights);
   await noRuntime(page, "dialog");
   await page.click("[data-testid=apps-connected-summary]");
   await page.waitFor("[data-testid=your-apps]");
   const yours = (await page.evaluate(`[...document.querySelectorAll("[data-testid=your-apps] [data-testid=app-card]")].map((el) => el.innerText.split("\\n")[0])`)) as Array<string>;
   check("your apps: the connected apps", ["Airtable", "Gmail", "Resend"].every((name) => yours.includes(name)), yours);
+  const manage = (await text(page, "[data-testid=your-apps]")) ?? "";
+  check("manage: titled Manage apps and skills, Installed apps with their accounts and actions, Your skills", manage.startsWith("Manage apps and skills") && /Installed/.test(manage) && /actions/.test(manage) && !!(await page.evaluate(`!!document.querySelector("[data-testid=your-skills]")`)), manage.slice(0, 400));
+  check("manage: a connected app says Connected in words, no badge", (await page.evaluate(`[...document.querySelectorAll("[data-testid=your-apps] [data-testid=app-connected]")].every((el) => el.textContent === "Connected")`)) as boolean);
+  check("manage: no app is listed twice", ((list) => new Set(list).size === list.length)((await page.evaluate(`[...document.querySelectorAll("[data-testid=your-apps] [data-testid=app-card]")].map((el) => el.dataset.card)`)) as Array<string>));
 
   // ---- the runtime's details only in Settings
   await page.goto(`${web}/settings#apps-runtime`);
-  await page.waitFor("[data-testid=apps-runtime]");
+  const runtimeShown = await until(page, `document.querySelector("[data-testid=apps-runtime]")`);
   const runtime = (await text(page, "[data-testid=apps-runtime]")) ?? "";
-  check("settings: Apps runtime shows where it runs (only here)", runtime.includes(fake.url.replace("http://", "")) || runtime.includes(fake.url), runtime);
+  check("settings: Apps runtime shows where it runs (only here)", runtimeShown && (runtime.includes(fake.url.replace("http://", "")) || runtime.includes(fake.url)), runtimeShown ? runtime : ((await page.evaluate(`location.href + " " + document.body.innerText.slice(0, 300)`)) as string));
+
+  // ---- OpenBot's first run: Grok's connect cards (the catalog's logo, verified, Manage and the accounts, the caption)
+  await page.goto(`${web}/bots/openbot`);
+  const answerField = async (bubble: string, value: string | null) => {
+    const field = `[data-testid=first-run][data-bubble=${bubble}] [data-testid=first-run-field]`;
+    if (!(await until(page, `document.querySelector(${JSON.stringify(field)})`, 30_000))) return;
+    await sleep(500);
+    await page.evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
+    if (value !== null) await page.send("Input.insertText", { text: value });
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+  };
+  await answerField("ask-name", "Alex");
+  await answerField("ask-bot-name", null);
+  const cardsShown = await until(page, `document.querySelectorAll("[data-testid=first-run-app]").length >= 2`, 30_000);
+  check("first run: the Gmail and Google Calendar cards", cardsShown);
+  if (cardsShown) {
+    const gmailCard = (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=first-run-app][data-app=gmail]"); return el ? { state: el.dataset.state, own: !!el.querySelector("[data-icon=own] img"), verified: !!el.querySelector("[data-testid=app-verified]"), chips: el.querySelectorAll("[data-testid=app-account-chip]").length, manage: el.querySelector("[data-testid=first-run-app-manage]")?.textContent ?? null, subtitle: el.querySelector("[data-testid=app-card-subtitle]")?.textContent ?? "" } : null; })()`)) as { state: string; own: boolean; verified: boolean; chips: number; manage: string | null; subtitle: string } | null;
+    check("first run: Gmail, connected, shows its logo, the verified mark, Manage and a chip per account", gmailCard !== null && gmailCard.state === "connected" && gmailCard.own && gmailCard.verified && gmailCard.chips >= 1 && gmailCard.manage === "Manage" && /^Connected · \d+ accounts?$/.test(gmailCard.subtitle), gmailCard);
+    const calendar = (await text(page, "[data-testid=first-run-app][data-app=google-calendar]")) ?? "";
+    check("first run: Google Calendar offers Connect: Let OpenBot use Google Calendar", /Let OpenBot use Google Calendar/.test(calendar) && /Connect/.test(calendar), calendar);
+    await until(page, `document.querySelector("[data-testid=app-connect-caption]")`);
+    const caption = (await page.evaluate(`[...document.querySelectorAll("[data-testid=app-connect-caption]")].map((el) => el.textContent)`)) as Array<string>;
+    check("first run: one caption under the cards, in the Bot's permission level's words", caption.length === 1 && /^OpenBot (asks before making changes|asks before sending or deleting anything|acts without asking, except payments)\. Disconnect at any time\.$/.test(caption[0] ?? ""), caption);
+  }
+
   check("console: no page errors", page.consoleErrors.filter((line: string) => !/favicon|ERR_|401|404|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 5));
 
   // ---- shots of the rest at both sizes and themes
@@ -372,6 +427,17 @@ try {
     if (pill) await p.click("[data-testid=connect-apps]");
     else await p.goto(`${web}/apps`);
     await p.waitFor("[data-testid=app-card]");
+  });
+  await shoot("first-run-cards", async (p) => {
+    await p.goto(`${web}/bots/openbot`);
+    await p.waitFor("[data-testid=first-run-app][data-app=gmail]");
+    await p.evaluate(`document.querySelector("[data-testid=first-run-app][data-app=gmail]").scrollIntoView({ block: "center" }), true`);
+  });
+  await shoot("category", async (p) => {
+    await p.goto(`${web}/apps`);
+    await p.waitFor("[data-testid=apps-chip][data-group=code]");
+    await press(p, "[data-testid=apps-chip][data-group=code]");
+    await p.waitFor("[data-testid=apps-all] [data-testid=app-card]");
   });
   await shoot("your-apps", async (p) => {
     await p.goto(`${web}/apps`);

@@ -42,7 +42,9 @@ import { emitRuleEvent } from "./ruleEvents.mjs";
 import { registrableDomain } from "../computer/psl.mjs";
 import { commandReady, EDIT_TOOLS, matchCommand, matchEdit, matchWebHost, qualifyEdit, qualifyWebHost } from "./ruleMatch.mjs";
 import { addRule, browserSiteProblem, recordRuleUse, usableRules } from "./rules.mjs";
-import { createAwayDecliner } from "./awayDecline.mjs";
+import { botLevel, loadPermissionsKit, recordLevelUse } from "./permissions.mjs";
+import { cardAction, editAction, fakeCard } from "./rulesLevel.mjs";
+import { awayEntries, createAwayDecliner } from "./awayDecline.mjs";
 import { createCodexTurnWatch } from "./codexTurnFailures.mjs";
 import { ledgerAttribution } from "./handoffs.mjs";
 import { underRoomsRoot } from "./roomSeats.mjs";
@@ -51,6 +53,8 @@ import { isUnauthorized, watchFailureMatters } from "../serverGuard.mjs";
 
 /** The only provider instance whose cards a rule answers in this step. */
 export const RULES_INSTANCE_ID = "claude-bots";
+/** QA only: a dev launcher's fake agent, whose cards a permission level (never a rule) answers by their words. */
+export const FAKE_LEVEL_INSTANCES = Object.freeze(["fake"]);
 
 /** The computer's confirm tool as Claude names it (bot-kit chat/computer.ts COMPUTER_CONFIRM_TOOL, Claude's spelling). */
 export const COMPUTER_CONFIRM = "mcp__computer__preview_confirm";
@@ -277,6 +281,23 @@ export async function destinationContext(paths, botId, toolName, { executorCatal
   return { kit: k, catalog, allowlist, account, accounts, knownIds, salt: Bots.destinationSalt(paths) };
 }
 
+/** The feed's line for a card a level answered: what it did, in the card's own terms. */
+export function levelSummary(card, action, ctx) {
+  if (!card.ok) return action === "search" ? "Searched the web" : null;
+  switch (card.kind) {
+    case "edit":
+      return `Edit ${path.relative(canonicalPath(ctx.folder), card.file) || card.file}`;
+    case "command":
+      return `Run ${card.command.length > 200 ? `${card.command.slice(0, 200)}…` : card.command}`;
+    case "web-host":
+      return typeof card.input?.url === "string" ? `Fetch ${card.input.url.slice(0, 200)}` : "Fetched a web page";
+    case "destination":
+      return `Use ${card.toolName}`;
+    default:
+      return null;
+  }
+}
+
 /** The edit tool input a file-change card stands for (T3 does not say which tool; any edit tool is the same rule). */
 const editInput = (file) => ["Write", { file_path: file }];
 
@@ -389,7 +410,7 @@ async function cardContext(paths, bot, card, { env, executorCatalog, computerTok
  * `tokenInfo` (what a computer confirm's token stands for, `{ site, kind, method, url, summary }` or
  * null; never spends it), for "Allow for this site".
  */
-export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {} }) {
+export function createRulesAnswerer({ paths, t3Url, session, claims, log = () => {}, watch = null, env = process.env, executorCatalog = async () => null, computerTokenInfo = async () => null, attribution = ledgerAttribution(paths), away: awayOptions = {}, codexTurns: codexTurnOptions = {}, only = null }) {
   let stopping = false;
   let controller = null;
   let lookups = null;
@@ -400,6 +421,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
   const seen = new Set();
   let answered = 0;
   let answeredQuestions = 0;
+  let answeredByLevel = 0;
 
   /** The Bot a thread belongs to: `{ botId, folder, identity }` or null. */
   const botOf = (thread) => {
@@ -452,6 +474,7 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     }
     const bot = botOf(thread);
     if (bot === null || bot.identity === null) return;
+    if (only !== null && !only.has(bot.botId)) return;
     const usable = usableRules(paths, bot.botId, { identity: bot.identity });
     if (!usable.ok) {
       if (problems.get(bot.botId) !== usable.reason) log(`rules: ${bot.botId}: ${usable.reason}; answering nothing for it`);
@@ -459,7 +482,18 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       return;
     }
     problems.delete(bot.botId);
-    if (!usable.rules.some((rule) => rule.suspended === undefined)) return;
+    // A card OpenBots already declined while you were away is decided: nothing answers it again
+    // (a launcher restart can see it pending once more before T3 drops it).
+    if (awayEntries(paths, bot.botId, { threadId }).some((entry) => entry.event === "away-declined" && entry.requestId === requestId)) return;
+    const ruleKinds = new Set(usable.rules.filter((rule) => rule.suspended === undefined).map((rule) => rule.kind));
+    // The Bot's permission level answers what its table runs (permissions.mjs); "ask" answers nothing.
+    let level = "ask";
+    try {
+      level = await botLevel(paths, bot.botId);
+    } catch (error) {
+      log(`rules: ${bot.botId}: couldn't read its permission level (${error?.message ?? error}); it asks`);
+    }
+    if (ruleKinds.size === 0 && level === "ask") return;
     const helpers = await cardHelpers();
     // The shell can say a card is pending before the thread's projection holds it or its linked
     // file change: read it again a few times before giving up (then the card is the user's).
@@ -472,33 +506,59 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       card = ruleCard(chat, requestId, helpers);
       if (card.ok || !/not open|not linked|no live session|names no file/.test(card.reason)) break;
     }
-    if (card.ok && !usable.rules.some((rule) => rule.kind === card.kind && rule.suspended === undefined)) return;
+    // QA: a dev launcher's fake agent card goes the level's way only (never a saved rule's).
+    if (!card.ok && paths.dev === true && FAKE_LEVEL_INSTANCES.includes(chat?.model?.instanceId)) {
+      if (level !== "ask") await considerFakeLevel(chat, threadId, requestId, bot, level, helpers);
+      return;
+    }
+    if (!card.ok) return;
     // A computer confirm is always the owner's: the browser host applied its site rules before it asked.
-    if (card.ok && card.kind === "browser-site") return;
-    // A handoff run (or one nobody can attribute: a broken ledger, a server-made message the
-    // ledger doesn't name) gets no saved rule: answered only when the ledger affirmatively says
-    // the run is the owner's or a routine's (docs/hld/handoffs-rooms.md §2.8, Fable r1 change 6).
-    if (card.ok) {
-      let attended = false;
-      try {
-        attended = (await attribution(chat, card.approval?.runId ?? null, threadId)).attended === true;
-      } catch (error) {
-        log(`rules: ${bot.botId}: couldn't attribute the run of ${requestId} (${error?.message ?? error}); left to the user`);
-        attended = false;
-      }
-      if (!attended) {
-        log(`rules: ${bot.botId}: ${requestId} is in a handoff run (or one OpenBots can't attribute); left to the user`);
+    if (card.kind === "browser-site") return;
+    const ruleMayAnswer = ruleKinds.has(card.kind);
+    if (!ruleMayAnswer && level === "ask") return;
+    if (!(await attendedRun(chat, card.approval?.runId ?? null, threadId, bot, requestId))) return;
+    const folders = [bot.folder, projects.get(thread.projectId)?.workspaceRoot].filter(Boolean);
+    const read = await withRawInput(paths, card, folders);
+    const ctx = await cardContext(paths, bot, read, { env, executorCatalog, computerTokenInfo });
+    if (ruleMayAnswer && read.ok) {
+      const decision = decideRule(usable.rules, read, ctx);
+      if (decision.rule !== undefined) return answerByRule(threadId, requestId, bot, read, ctx, decision.rule, folders);
+    }
+    if (level === "ask") return;
+    const permissions = await loadPermissionsKit();
+    const action = cardAction(read, ctx, { permissions, destination: read.ok && read.kind === "destination" ? (ctx.destination ?? null) : null });
+    if (action === null || permissions.permissionVerdict(level, action) !== "run") return;
+    // T3 keeps a trimmed copy of the call: what the level read must be Claude's own record of it.
+    if (read.ok) {
+      const rawProblem = await rawCallProblem(paths, read, folders);
+      if (rawProblem !== null) {
+        log(`rules: ${bot.botId}: ${requestId} left to the user (${rawProblem})`);
         return;
       }
     }
-    const folders = [bot.folder, projects.get(thread.projectId)?.workspaceRoot].filter(Boolean);
-    card = await withRawInput(paths, card, folders);
-    const ctx = await cardContext(paths, bot, card, { env, executorCatalog, computerTokenInfo });
-    const decision = decideRule(usable.rules, card, ctx);
-    if (decision.rule === undefined) return;
+    await answerByLevel(threadId, requestId, bot, level, action, levelSummary(read, action, ctx));
+  }
+
+  /**
+   * Whether the card's run is the owner's or a routine's: a handoff run (or one nobody can
+   * attribute: a broken ledger, a server-made message the ledger doesn't name) gets no saved rule
+   * and no level answer (docs/hld/handoffs-rooms.md §2.8, Fable r1 change 6).
+   */
+  async function attendedRun(chat, runId, threadId, bot, requestId) {
+    let attended = false;
+    try {
+      attended = (await attribution(chat, runId, threadId)).attended === true;
+    } catch (error) {
+      log(`rules: ${bot.botId}: couldn't attribute the run of ${requestId} (${error?.message ?? error}); left to the user`);
+      return false;
+    }
+    if (!attended) log(`rules: ${bot.botId}: ${requestId} is in a handoff run (or one OpenBots can't attribute); left to the user`);
+    return attended;
+  }
+
+  async function answerByRule(threadId, requestId, bot, card, ctx, rule, folders) {
     // T3 keeps a trimmed copy of the call: the rule must match Claude's own record of it, byte for byte.
-    const project = projects.get(thread.projectId);
-    const rawProblem = await rawCallProblem(paths, card, [bot.folder, project?.workspaceRoot].filter(Boolean));
+    const rawProblem = await rawCallProblem(paths, card, folders);
     if (rawProblem !== null) {
       log(`rules: ${bot.botId}: ${requestId} left to the user (${rawProblem})`);
       return;
@@ -513,18 +573,48 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       // A rule past its daily cap is refused here, in the same step: the card asks. Destination
       // rules count every send; web-host rules count (and are capped) only in routine runs.
       const cap = card.kind === "destination" ? { dailyCap: RULE_DAILY_CAP } : card.kind === "web-host" && unattended ? { dailyCap: RULE_DAILY_CAP, capUnattendedOnly: true } : {};
-      recordRuleUse(paths, bot.botId, { identity: bot.identity, ruleId: decision.rule.id, threadId, requestId, summary, unattended, ...cap });
+      recordRuleUse(paths, bot.botId, { identity: bot.identity, ruleId: rule.id, threadId, requestId, summary, unattended, ...cap });
       await lookups.respond(threadId, requestId, "accept");
       answered += 1;
       // A send or a fetch in a routine's run: pushed, every one (the notifier; nothing is sent while push is off).
       if ((card.kind === "destination" || card.kind === "web-host") && unattended) {
-        emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: decision.rule.id, threadId, requestId, at: new Date().toISOString(), detail: RULE_PUSH_PHRASE[card.kind] ?? null }, log);
+        emitRuleEvent({ type: "rule-sent", botId: bot.botId, ruleId: rule.id, threadId, requestId, at: new Date().toISOString(), detail: RULE_PUSH_PHRASE[card.kind] ?? null }, log);
       }
     } catch (error) {
       log(`rules: could not answer ${requestId} in ${threadId}: ${error?.message ?? error}`);
     } finally {
       claims.release(threadId, requestId, "rule");
     }
+  }
+
+  /** Allow once because the Bot's level runs this action: recorded first (the feed's "Allowed" line), never twice. */
+  async function answerByLevel(threadId, requestId, bot, level, action, summary) {
+    if (stopping || lookups === null) return;
+    if (!claims.claim(threadId, requestId, "rule")) return;
+    try {
+      recordLevelUse(paths, { botId: bot.botId, level, action, threadId, requestId, summary });
+      await lookups.respond(threadId, requestId, "accept");
+      answeredByLevel += 1;
+      log(`rules: ${bot.botId}: ${requestId} allowed by its level (${level}: ${action})`);
+    } catch (error) {
+      log(`rules: could not answer ${requestId} in ${threadId}: ${error?.message ?? error}`);
+    } finally {
+      claims.release(threadId, requestId, "rule");
+    }
+  }
+
+  /** QA only: a dev launcher's fake agent card, read by its words (bot-kit `fakeAction`). */
+  async function considerFakeLevel(chat, threadId, requestId, bot, level, helpers) {
+    const fake = fakeCard(chat, requestId);
+    if (!fake.ok) return;
+    const permissions = await loadPermissionsKit();
+    // A file change names its file: read like a Claude Bot's edit; anything else by its words.
+    const edit = ruleCard(chat, requestId, { ...helpers, instances: FAKE_LEVEL_INSTANCES });
+    const action = edit.ok && edit.kind === "edit" ? editAction(edit.file, ruleContext(paths, bot, { env })) : permissions.fakeAction(fake.text);
+    log(`rules: ${bot.botId}: fake card ${requestId} reads as ${action} (${JSON.stringify(fake.text.slice(0, 120))})`);
+    if (permissions.permissionVerdict(level, action) !== "run") return;
+    if (!(await attendedRun(chat, fake.approval.runId ?? null, threadId, bot, requestId))) return;
+    await answerByLevel(threadId, requestId, bot, level, action, fake.text.slice(0, 200));
   }
 
   /** T3's resume question on a routine's run: Keep everything (above). Anything else is left alone. */
@@ -575,8 +665,13 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
     const list = item.kind === "snapshot" ? item.threads : item.kind === "thread" ? [item.thread] : [];
     for (const thread of list) {
       threads.set(thread.id, thread);
-      codexTurns.observe(thread);
       const pending = thread.pendingRuntimeRequest;
+      // QA's sidecar (`only`: its own Bots): rules and levels for them, nothing else of the shared server's.
+      if (only !== null) {
+        if (pending && pending.kind !== "user_input") void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
+        continue;
+      }
+      codexTurns.observe(thread);
       if (pending && pending.kind !== "user_input") {
         void consider(thread.id, pending.id).catch((error) => log(`rules: ${error?.message ?? error}`));
         void away.consider(thread.id, pending.id);
@@ -711,6 +806,6 @@ export function createRulesAnswerer({ paths, t3Url, session, claims, log = () =>
       }
       return { ok: true, rule, existing, answered: answeredOrigin, summary: seen.qualified.summary };
     },
-    status: () => ({ connected: lookups !== null, answered, answeredQuestions, away: away.status(), codexTurns: codexTurns.status(), problems: Object.fromEntries(problems) }),
+    status: () => ({ connected: lookups !== null, answered, answeredByLevel, answeredQuestions, away: away.status(), codexTurns: codexTurns.status(), problems: Object.fromEntries(problems) }),
   };
 }

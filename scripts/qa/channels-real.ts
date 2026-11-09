@@ -7,7 +7,7 @@
 //   Slack (the default):
 //   OPEN_BOTS_QA_SLACK_APP_TOKEN=xapp-…  OPEN_BOTS_QA_SLACK_BOT_TOKEN=xoxb-… \
 //   node scripts/qa/channels-real.ts [--t3-port 4681 --control-port 4682 --web-port 5081] [--keep]
-//     It needs a Slack app made from the locked-down manifest (Settings › Channels › Connect, or
+//     It needs a Slack app made from the locked-down manifest (Settings › Notifications › Channels › Connect, or
 //     GET /v1/channels/slack/manifest) installed in that workspace and its two tokens.
 //   Telegram:
 //   OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN=123456789:AA… node scripts/qa/channels-real.ts --surface telegram [ports] [--keep]

@@ -9,6 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 const log: Array<string> = [];
 let release: (() => void) | null = null;
 const control = {
+  // A topic read now (launcherEvents `refreshTopic`): the same GETs.
+  read: (path: string) => (path === "/v1/health" ? control.health() : control.botsProvider()),
   health: vi.fn(async () => {
     log.push("health");
     return { ok: true as const, value: { launcher: "test", t3Version: "t", t3StartedAt: null } };

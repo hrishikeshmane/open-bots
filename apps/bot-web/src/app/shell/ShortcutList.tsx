@@ -7,7 +7,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Fragment, useMemo } from "react";
 
 import { registry } from "../../features";
-import { shortcutSheetGroups, type SheetRow } from "./shortcutSheet";
+import { browserReserved, shortcutSheetGroups, type SheetRow } from "./shortcutSheet";
 import { formatChord, shortcutSteps } from "./shortcuts";
 
 function Keys(props: { readonly shortcut: string }) {
@@ -74,7 +74,7 @@ export function ShortcutList(props: { readonly columns?: boolean; readonly class
         <p className="mt-4 text-[12px] text-muted-foreground" data-testid="shortcut-reserved">
           * In a browser tab,{" "}
           {reserved
-            .map((row) => `${row.range ? `${formatChord(row.shortcuts[0]!)}…${formatChord(row.shortcuts.at(-1)!)}` : formatChord(row.shortcuts[0]!)} ${row.reserved}`)
+            .map((row) => `${row.range ? `${formatChord(row.shortcuts[0]!)}…${formatChord(row.shortcuts.at(-1)!)}` : formatChord(row.shortcuts.find((shortcut) => browserReserved(shortcut) !== null) ?? row.shortcuts[0]!)} ${row.reserved}`)
             .join("; ")}{" "}
           (the browser keeps those keys). They work in an app window; {formatChord("mod+k")} and {formatChord("alt+arrowup")} / {formatChord("alt+arrowdown")} reach
           every Bot meanwhile.

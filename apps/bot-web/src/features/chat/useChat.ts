@@ -36,6 +36,7 @@ import {
   type SendFailure,
   type ApprovalDecision,
   type ChatAnswers,
+  type ChatFileAttachmentRef,
   type ChatToolInput,
   type EnvironmentId,
   type ModelRef,
@@ -74,6 +75,8 @@ export interface SendOptions {
   /** ⌘↵: the other dispatch (queue instead of steer, or the reverse). */
   readonly alternate?: boolean;
   readonly images?: ReadonlyArray<{ readonly name: string; readonly mimeType: string; readonly sizeBytes: number; readonly dataUrl: string }>;
+  /** Files T3 already holds for this message (`t3.attachments.upload`): a PDF reaches Claude as a document. */
+  readonly files?: ReadonlyArray<ChatFileAttachmentRef>;
   /** Force the dispatch (e.g. "queue" for a draft edit, so the Bot finishes its reply first). */
   readonly dispatch?: "start" | "steer" | "queue";
   /** The note is an Edit of the draft whose approval is this request (bot-kit `draftEditMessageId`). */
@@ -84,6 +87,7 @@ export interface SendOptions {
 interface FailedSend {
   readonly text: string;
   readonly images: NonNullable<SendOptions["images"]>;
+  readonly files: NonNullable<SendOptions["files"]>;
   readonly commandId: string;
   readonly dispatch: "start" | "steer" | "queue";
   readonly failure: SendFailure;
@@ -364,7 +368,7 @@ export function useChat(
   const send = useCallback(
     async (text: string, options: SendOptions = {}): Promise<boolean> => {
       const trimmed = text.trim();
-      if (!trimmed && !options.images?.length) return false;
+      if (!trimmed && !options.images?.length && !options.files?.length) return false;
       const current = latestChat();
       // A Codex Bot's folder must not hold what Codex would load by itself (.codex/ and the like):
       // checked right before the send, not only at the launcher's last scan.
@@ -423,12 +427,13 @@ export function useChat(
           commandId,
           dispatchMode: mode,
           ...(options.images?.length ? { images: options.images } : {}),
+          ...(options.files?.length ? { files: options.files } : {}),
         });
       const commandId = newId();
       const result = await dispatchAs(dispatch, messageId, commandId);
       if (result.ok) return true;
       if (optimistic) {
-        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
+        failedSends.current.set(messageId, { text: sent, images: options.images ?? [], files: options.files ?? [], commandId, dispatch, failure: sendFailure(result) ?? "unknown" });
         setLocalMessages((current) => current.map((message) => (message.messageId === messageId ? { ...message, status: "failed", error: result.error } : message)));
         return false;
       }
@@ -441,7 +446,7 @@ export function useChat(
       }
       // A steer T3 refused (the run is still starting, or its session is being replaced after a
       // model change: real-Claude QA RC-11) goes to the queue, so the words reach the Bot after
-      // this reply; the queue tray offers "Steer now" once the run can take it. Only a refusal:
+      // this reply; the queue tray offers "Send now" once the run can take it. Only a refusal:
       // that alone makes a second dispatch safe. A failure before sending (an image upload, the
       // connection) would fail the same way: its reason is shown below.
       let reason = result.error;
@@ -492,6 +497,7 @@ export function useChat(
         commandId,
         dispatchMode: failed.dispatch,
         ...(failed.images.length > 0 ? { images: failed.images } : {}),
+        ...(failed.files.length > 0 ? { files: failed.files } : {}),
       })
         .then((result) => {
           if (result.ok) {
@@ -590,7 +596,7 @@ export function useChat(
   const redirect = useCallback(
     async (text: string, options: RedirectOptions = {}): Promise<boolean> => {
       const { draftChanged, drafts, alternate: _alternate, ...sendOptions } = options;
-      if (!text.trim() && !sendOptions.images?.length) return false;
+      if (!text.trim() && !sendOptions.images?.length && !sendOptions.files?.length) return false;
       const current = latestChat();
       // A question waits too: a typed line is no answer to it, so the message queues behind it.
       if (current === null || current.pending.questions.length > 0) return send(text, { ...sendOptions, dispatch: "queue" });

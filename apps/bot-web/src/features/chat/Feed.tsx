@@ -47,6 +47,10 @@ const HOLD_MS = 1_000;
 const WORKING_HOLD_MS = 30_000;
 /** After the owner sends, the way down to the latest counts as the bottom this long (a glide's own scroll events). */
 const FOLLOW_MS = 1_500;
+/** A chat that just went live settles this long (the composer and the dock measure, a late re-measure on a phone) before the view glides. */
+const OPEN_SETTLE_MS = 500;
+/** A composer change this small while you type in it is your own new line: the view keeps still. */
+const TYPING_INSET_PX = 64;
 
 /**
  * The keys of the messages sent from this device: still sending from this composer, or a steer
@@ -625,6 +629,41 @@ export function Feed(props: {
     // Not on a send's way down: that position is a moment of a glide, not where the reader rests.
     if (element && root && atBottom.current && following.current <= performance.now()) measured.current = { height: root.getBoundingClientRect().height, top: element.scrollTop };
   }, []);
+  // Every move the feed makes for you while anchored is instant in layout and glides on screen: the
+  // content root is drawn where it was and eases home (transform only, --duration-enter,
+  // --ease-out). One glide at a time: a new move starts from where the running one has got to,
+  // so lines that keep coming retarget it and it never restarts from zero.
+  const glideAnim = useRef<{ readonly animation: Animation; readonly from: number } | null>(null);
+  /** Stops the running glide; how far (px) the content is still drawn from where it sits. */
+  const takeGlide = useCallback((): number => {
+    const running = glideAnim.current;
+    const root = content.current;
+    glideAnim.current = null;
+    if (running === null || root === null || running.animation.playState !== "running") return 0;
+    // One that hasn't drawn a frame yet (two moves in one frame) is still at its start.
+    const transform = running.animation.pending ? null : getComputedStyle(root).transform;
+    running.animation.cancel();
+    return transform === null ? running.from : transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42;
+  }, []);
+  /**
+   * Draws the content `from` px lower (positive) or higher than where it now sits, and glides it home.
+   * Never lower than the scroller's bottom padding: a transform past it grows the scroll range, and
+   * the view would no longer read as at the bottom (the jump pill showed mid-stream). A faster
+   * stream lands that excess at once.
+   */
+  const glideFrom = useCallback((offset: number) => {
+    const root = content.current;
+    const element = scroller.current;
+    if (!root || !element || typeof root.animate !== "function") return;
+    const from = Math.min(offset, Number.parseFloat(getComputedStyle(element).paddingBottom) || 0);
+    if (Math.abs(from) < 0.5 || Math.abs(from) > element.clientHeight) return;
+    const motion = readRowMotion(root);
+    if (motion.reduced) return;
+    glideAnim.current = { animation: root.animate([{ transform: `translateY(${from}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut }), from };
+  }, []);
+  // From the first live commit, OPEN_SETTLE_MS before anything glides: opening a chat stays still.
+  const liveSince = useRef<number | null>(null);
+  const settled = () => liveSince.current !== null && performance.now() - liveSince.current >= OPEN_SETTLE_MS;
   const release = useCallback(() => {
     const element = scroller.current;
     const root = content.current;
@@ -632,28 +671,40 @@ export function Feed(props: {
     hold.current = null;
     if (!element || !root || !root.style.minHeight) return;
     const before = element.scrollTop;
+    const carried = takeGlide();
     root.style.minHeight = "";
     const delta = before - element.scrollTop;
-    if (delta <= 0 || delta > element.clientHeight || typeof root.animate !== "function") return;
-    const motion = readRowMotion(root);
-    if (!motion.reduced) root.animate([{ transform: `translateY(${-delta}px)` }, { transform: "translateY(0)" }], { duration: motion.enterMs, easing: motion.easeOut });
-  }, []);
+    glideFrom(carried - (delta > 0 && delta <= element.clientHeight ? delta : 0));
+    // Where the view now rests: a follow in the same callback measures from here, not from the held place.
+    remember();
+  }, [takeGlide, glideFrom, remember]);
   useEffect(
     () => () => {
       if (hold.current !== null) window.clearTimeout(hold.current.timer);
+      glideAnim.current?.animation.cancel();
     },
     [],
   );
 
   // Glide only when the latest is close (≤ 1.5 screens); from far up, jump there at once. While a
   // send's glide runs, rows that grow under it retarget it instead of cutting it short.
-  const scrollToBottom = useCallback((smooth: boolean) => {
+  // `glide`: an anchored move made for you (P1 above); never during a send's glide or a held footprint.
+  const scrollToBottom = useCallback((smooth: boolean, glide = false) => {
     const element = scroller.current;
     if (!element) return;
+    const sending = following.current > performance.now();
     const distance = element.scrollHeight - element.scrollTop - element.clientHeight;
-    const glide = (smooth || following.current > performance.now()) && !prefersReducedMotion() && distance <= element.clientHeight * 1.5;
-    element.scrollTo({ top: element.scrollHeight, behavior: glide ? "smooth" : "auto" });
-  }, []);
+    const smoothly = (smooth || sending) && !prefersReducedMotion() && distance <= element.clientHeight * 1.5;
+    if (smoothly || !glide || sending || hold.current !== null) {
+      element.scrollTo({ top: element.scrollHeight, behavior: smoothly ? "smooth" : "auto" });
+      return;
+    }
+    // Where the reader rested: a shrink has already clamped scrollTop by the time a layout effect runs.
+    const before = measured.current?.top ?? element.scrollTop;
+    const carried = takeGlide();
+    element.scrollTo({ top: element.scrollHeight, behavior: "auto" });
+    glideFrom(carried + element.scrollTop - before);
+  }, [takeGlide, glideFrom]);
 
   // The pill never covers a card's buttons (design review r1, 390 wide): while a control of the
   // feed is under it, it steps aside (fades, takes no taps) until the next scroll moves it clear.
@@ -714,6 +765,8 @@ export function Feed(props: {
     const previous = known.current;
     const next = live ? snapshotRows(rows, previous) : null;
     known.current = next;
+    if (next === null) liveSince.current = null;
+    else liveSince.current ??= performance.now();
     const root = content.current;
     if (previous === null || next === null || root === null) return;
     const element = scroller.current;
@@ -772,14 +825,22 @@ export function Feed(props: {
   // the top change the count, not the last key, and never badge.)
   const seenLastKey = useRef(lastKey);
   useLayoutEffect(() => {
-    if (atBottom.current) scrollToBottom(false);
+    if (atBottom.current) scrollToBottom(false, settled());
     else if (seenLastKey.current !== null && lastKey !== seenLastKey.current) setUnseen(true);
     seenLastKey.current = lastKey;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastKey, rows.length, scrollToBottom]);
 
-  // The floating composer grew or shrank (queue tray, multi-line text): stay anchored.
+  // The floating composer grew or shrank (a card docking or leaving, the queue tray, multi-line
+  // text): stay anchored. A new line you type moves the view at once; a card docking while you type glides.
+  const shownInset = useRef(props.bottomInset);
   useLayoutEffect(() => {
-    if (atBottom.current) scrollToBottom(false);
+    const change = props.bottomInset - shownInset.current;
+    shownInset.current = props.bottomInset;
+    if (!atBottom.current) return;
+    const typing = document.activeElement?.closest("[data-testid=composer]") != null && Math.abs(change) < TYPING_INSET_PX;
+    scrollToBottom(false, settled() && !typing);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.bottomInset, scrollToBottom]);
 
   // Streaming growth (same rows, taller content). A held footprint the rows have grown past is
@@ -789,11 +850,12 @@ export function Feed(props: {
     if (!element) return;
     const observer = new ResizeObserver(() => {
       if (hold.current !== null && naturalHeight(element) >= hold.current.height - 0.5) release();
-      if (atBottom.current) scrollToBottom(false);
+      if (atBottom.current) scrollToBottom(false, settled());
       remember();
     });
     observer.observe(element);
     return () => observer.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToBottom, release, remember]);
 
   // Where the content ended after this commit, for the next one's tail-shrink check.

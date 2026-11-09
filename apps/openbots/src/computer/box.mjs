@@ -76,6 +76,15 @@ const readDir = (dir) => {
 };
 
 /**
+ * Whether a Bot's browser can run on this host at all: Linux only (the box is bwrap and the browser
+ * Playwright's linux headless shell, findHeadlessShell). Elsewhere the launcher makes no computer
+ * host, so its routes answer 503 and the app shows no Computer surfaces (v0.7 §0: nothing unbuilt).
+ */
+export function computerRunsHere(platform = process.platform) {
+  return platform === "linux";
+}
+
+/**
  * The headless shell to run: `{ executable, dir }` (`dir` is bound into the box whole).
  * 1. T3's own install, `<t3Home>/tools/chrome-headless-shell/<platform>/<version>/` (the binary
  *    T3's preview browser downloads and pins by sha256, PreviewBrowser.ts; newest version first).

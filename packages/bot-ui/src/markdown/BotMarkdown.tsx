@@ -4,18 +4,36 @@ import {
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
   shouldPreserveAssistantLineBreaks,
 } from "@open-bots/t3-adapter/shared/markdownPipeline";
-import { CheckIcon, CircleIcon, ImageIcon } from "lucide-react";
-import { createContext, Fragment, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { mathKind } from "@open-bots/t3-adapter/shared/markdownMath";
+import {
+  CheckIcon,
+  CircleIcon,
+  ImageIcon,
+  InfoIcon,
+  LightbulbIcon,
+  MessageSquareWarningIcon,
+  OctagonAlertIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
+import { createContext, Fragment, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
-import type { PluggableList } from "unified";
+import remarkMath from "remark-math";
+import type { Pluggable, PluggableList } from "unified";
 
 import { BotAvatar } from "../avatar/BotAvatar";
+import { Dialog, DialogPopup, DialogTitle } from "../components/dialog";
+import { chatMarkdownClipboardPayload } from "../lib/markdown-clipboard";
 import { cn } from "../lib/utils";
 import { markdownBlocks } from "./blocks";
-import { CodeBlock } from "./CodeBlock";
 import { codeBlockFromPre, type HastNode, hastText, rehypeChecklists } from "./hast";
-import { extractFenceLanguage } from "./highlight";
+import { extractFenceLanguage, resolveDiffThemeName, shikiLanguage } from "./highlight";
 import { createIncrementalMarkdownPlugin } from "./incremental";
+import { HighlightedCode, MarkdownCodeBlock, useDocumentTheme } from "./MarkdownCodeBlock";
+import { extractFenceTitle, extractPreCodeMeta, isClosedCodeFence } from "./MarkdownCodeBlock.logic";
+import { MarkdownDetails } from "./MarkdownDetails";
+import { MarkdownMath } from "./MarkdownMath";
+import { MarkdownMermaidCodeBlock } from "./MarkdownMermaidCodeBlock";
+import { MarkdownTable } from "./MarkdownTable";
 import { rehypeTextDirection } from "./markdownTextDirection";
 import { MENTION_PROPERTY, rehypeMentions } from "./mentions";
 
@@ -33,7 +51,8 @@ function RemoteImage(props: { readonly src: string; readonly alt: string; readon
   }
   if (shown) {
     // Decoded off the main thread (T3 #19923); its own layer, so a repaint nearby can't warp it (#26308).
-    return <img alt={props.alt} className={cn("h-auto max-w-full transform-gpu rounded-lg", props.standalone ? "my-2 block" : "inline")} decoding="async" loading="lazy" referrerPolicy="no-referrer" src={props.src} />;
+    // T3's chat media bounds (ChatMarkdownMedia: 30rem each way, a hairline frame).
+    return <img alt={props.alt} className={cn("h-auto max-h-[30rem] w-auto max-w-[min(100%,30rem)] transform-gpu rounded-lg border border-border/40 object-contain", props.standalone ? "my-2 block" : "inline")} decoding="async" loading="lazy" referrerPolicy="no-referrer" src={props.src} />;
   }
   return (
     <button
@@ -87,6 +106,14 @@ interface RenderState {
 }
 
 const RenderStateContext = createContext<RenderState>({ streaming: false, muted: false, mentions: [] });
+/** The text of the document being rendered: a fence is closed only if its source says so. */
+const DocumentTextContext = createContext("");
+
+// T3's math syntax (remark-math) ahead of its chat plugins, as ChatMarkdown's "math" sets. Only
+// `$$…$$` is math: a single `$` is a price far more often than a formula in a Bot's reply.
+const REMARK_MATH: Pluggable = [remarkMath, { singleDollarTextMath: false }];
+export const BOT_MARKDOWN_REMARK_PLUGINS: PluggableList = [REMARK_MATH, ...CHAT_MARKDOWN_REMARK_PLUGINS];
+export const BOT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS: PluggableList = [REMARK_MATH, ...CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS];
 
 // T3's chat pipeline (GFM, GitHub alerts, sanitizing) plus our checklist rows, then T3's block
 // direction (#22777): each top-level block reads in the direction of most of its words.
@@ -97,13 +124,60 @@ const HTTP_URL = /^https?:\/\//i;
 /** Links that open (in a new tab): the web and mail. Anything else is a path, and stays text. */
 const LINK_PROTOCOL = /^(?:https?:\/\/|mailto:)/i;
 
-const ALERT_LABELS: Record<string, string> = {
-  note: "Note",
-  tip: "Tip",
-  important: "Important",
-  warning: "Warning",
-  caution: "Caution",
+// T3's GITHUB_ALERT_PRESENTATIONS (ChatMarkdown.tsx).
+const GITHUB_ALERT_PRESENTATIONS: Record<
+  string,
+  { label: string; Icon: typeof InfoIcon; borderClassName: string; titleClassName: string }
+> = {
+  note: {
+    label: "Note",
+    Icon: InfoIcon,
+    borderClassName: "border-blue-500/70",
+    titleClassName: "text-blue-600 dark:text-blue-400",
+  },
+  tip: {
+    label: "Tip",
+    Icon: LightbulbIcon,
+    borderClassName: "border-emerald-500/70",
+    titleClassName: "text-emerald-600 dark:text-emerald-400",
+  },
+  important: {
+    label: "Important",
+    Icon: MessageSquareWarningIcon,
+    borderClassName: "border-purple-500/70",
+    titleClassName: "text-purple-600 dark:text-purple-400",
+  },
+  warning: {
+    label: "Warning",
+    Icon: TriangleAlertIcon,
+    borderClassName: "border-amber-500/70",
+    titleClassName: "text-amber-600 dark:text-amber-500",
+  },
+  caution: {
+    label: "Caution",
+    Icon: OctagonAlertIcon,
+    borderClassName: "border-red-500/70",
+    titleClassName: "text-red-600 dark:text-red-400",
+  },
 };
+
+/** A Mermaid fence: T3's diagram block, and the diagram full size in a dialog when you tap it. */
+function MermaidBlock(props: { readonly code: string; readonly fenceTitle: string | null; readonly theme: "light" | "dark"; readonly isStreaming: boolean; readonly children: ReactNode }) {
+  const [image, setImage] = useState<string | null>(null);
+  return (
+    <>
+      <MarkdownMermaidCodeBlock code={props.code} fenceTitle={props.fenceTitle} isStreaming={props.isStreaming} onExpand={setImage} theme={props.theme}>
+        {props.children}
+      </MarkdownMermaidCodeBlock>
+      <Dialog onOpenChange={(open) => (open ? undefined : setImage(null))} open={image !== null}>
+        <DialogPopup className="overflow-auto" variant="media">
+          <DialogTitle className="sr-only">Diagram</DialogTitle>
+          {image ? <img alt="Diagram" className="block h-auto max-h-[85vh] max-w-full" src={image} /> : null}
+        </DialogPopup>
+      </Dialog>
+    </>
+  );
+}
 
 /**
  * A long word in a link's label (a URL) may break after any letter, so it fits a narrow table
@@ -122,6 +196,17 @@ function breakableLinkText(children: ReactNode): ReactNode {
         )),
   );
 }
+
+/**
+ * What T3's index.css gives the copied pieces: table margins (MarkdownTable's container), a
+ * formula cell's natural width, display math without KaTeX's own margin, and Pele's diagram colours
+ * from the theme (a theme change recolours a drawn diagram without drawing it again).
+ */
+const MARKDOWN_PIECES_CLASS_NAME = cn(
+  "[&>.chat-markdown-table-container]:my-3 [&>.chat-markdown-table-container:first-child]:mt-0 [&>.chat-markdown-table-container:last-child]:mb-0",
+  "[&_:is(th,td):has([data-markdown-math])]:max-w-none [&_.chat-markdown-math-display_.katex-display]:m-0",
+  "[--pele-bg:var(--background)] [--pele-fg:var(--foreground)] [--pele-muted:var(--muted-foreground)] [--pele-line:var(--muted-foreground)] [--pele-surface:var(--secondary)] [--pele-surface-alt:var(--accent)] [--pele-border:color-mix(in_srgb,var(--foreground)_28%,transparent)] [--pele-accent:var(--primary)] [--pele-critical:var(--destructive)]",
+);
 
 const HEADING = "font-semibold text-strong leading-snug mt-4 mb-2 first:mt-0 last:mb-0";
 
@@ -191,41 +276,73 @@ const COMPONENTS = {
     const standalone = node?.properties?.dataStandalone !== undefined;
     return <RemoteImage alt={alt ?? ""} src={src} standalone={standalone} />;
   },
-  code: ({ node: _node, ...props }) => (
-    // Fenced code never reaches here (`pre` renders a CodeBlock), so this is inline code.
+  code: ({ node: _node, ...props }) => {
+    // `$$x$$` in a line (remark-math): a formula, typeset once KaTeX loads.
+    const math = mathKind(props.className);
+    if (math) return <MarkdownMath display={math === "display"} tex={String(props.children ?? "")} />;
+    // Fenced code never reaches here (`pre` renders a code block), so this is inline code.
+    return (
     <code
       {...props}
       className="rounded-[5px] bg-control px-1 py-px font-mono text-[0.862em] [overflow-wrap:anywhere]"
       // A double-click takes the whole pill (`migration-gate`, `a.b`), not one word (T3 #26639).
       onDoubleClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}
     />
-  ),
+    );
+  },
+  // T3's MarkdownPre: math fences typeset, Mermaid fences draw, the rest highlight in T3's frame.
   pre: function Pre({ node }) {
     const { streaming } = use(RenderStateContext);
+    const text = use(DocumentTextContext);
+    const theme = useDocumentTheme();
     const hast = node as HastNode | undefined;
     const block = codeBlockFromPre(hast);
     // mdast's code → hast step appends one newline to every block.
-    const code = (block?.code ?? (hast ? hastText(hast) : "")).replace(/\n$/, "");
+    const source = block?.code ?? (hast ? hastText(hast) : "");
+    const code = source.replace(/\n$/, "");
+    const fenceLanguage = extractFenceLanguage(block?.className);
+    if (fenceLanguage === "math" && (!streaming || mathKind(block?.className) === "display" || isClosedCodeFence(node, text, source))) {
+      return <MarkdownMath display tex={code} />;
+    }
+    const language = shikiLanguage(fenceLanguage);
+    const fenceTitle = extractFenceTitle(extractPreCodeMeta(node));
+    const highlighted = <HighlightedCode code={code} language={language} streaming={streaming} themeName={resolveDiffThemeName(theme)} />;
+    if (language === "mermaid") {
+      return (
+        <MermaidBlock code={code} fenceTitle={fenceTitle} isStreaming={streaming && !isClosedCodeFence(node, text, source)} theme={theme}>
+          {highlighted}
+        </MermaidBlock>
+      );
+    }
     return (
-      <CodeBlock
-        code={code}
-        language={extractFenceLanguage(block?.className)}
-        streaming={streaming}
-      />
+      // The label is the fence language as written (```TS stays "TS"); highlighting uses its id.
+      <MarkdownCodeBlock code={code} fenceTitle={fenceTitle} isStreaming={streaming} language={fenceLanguage?.trim() || "text"} theme={theme}>
+        {highlighted}
+      </MarkdownCodeBlock>
     );
   },
   blockquote: ({ node, children, ...props }) => {
-    const alert = node?.properties?.dataAlert;
-    const label = typeof alert === "string" ? ALERT_LABELS[alert] : undefined;
+    const alert = GITHUB_ALERT_PRESENTATIONS[String(node?.properties?.dataAlert ?? "")];
+    if (!alert) {
+      return (
+        <blockquote
+          {...props}
+          // T3 #24036: the text keeps its colour, the rule is 35% of it (a muted quote was unreadable).
+          className="my-3 border-s-2 border-[color-mix(in_srgb,currentColor_35%,transparent)] ps-3 first:mt-0 last:mb-0"
+        >
+          {children}
+        </blockquote>
+      );
+    }
+    // T3's MarkdownBlockquote for a GitHub alert: a coloured rule, an icon and the alert's name.
     return (
-      <blockquote
-        {...props}
-        // T3 #24036: the text keeps its colour, the rule is 35% of it (a muted quote was unreadable).
-        className="my-3 border-s-2 border-[color-mix(in_srgb,currentColor_35%,transparent)] ps-3 first:mt-0 last:mb-0"
-      >
-        {label ? <p className="mb-1 font-medium text-strong">{label}</p> : null}
+      <div className={cn("my-3 border-s-2 ps-3 first:mt-0 last:mb-0", alert.borderClassName)} dir={props.dir} role="note">
+        <p className={cn("mb-1 flex items-center gap-1.5 font-medium", alert.titleClassName)} data-thread-find-ignore="true">
+          <alert.Icon aria-hidden className="size-3.5 shrink-0" />
+          {alert.label}
+        </p>
         {children}
-      </blockquote>
+      </div>
     );
   },
   ul: ({ node: _node, ...props }) => {
@@ -283,14 +400,15 @@ const COMPONENTS = {
   },
   // Task checkboxes become the icons above; any other checkbox is dropped.
   input: () => null,
-  // Tables fit the lane (T3 #26449): cells wrap at word boundaries (the root's
-  // `overflow-wrap:anywhere` would shrink columns to one letter), a long path or URL is capped at
-  // 24rem and wraps, and only what is still wider than the lane scrolls.
+  // T3's MarkdownTable: a scroll-fade lane and a Copy table menu (Markdown or CSV). Tables fit the
+  // lane (T3 #26449): cells wrap at word boundaries (the root's `overflow-wrap:anywhere` would
+  // shrink columns to one letter), a long path or URL is capped at 24rem and wraps, and only what
+  // is still wider than the lane scrolls.
   table: ({ node: _node, ...props }) => (
-    <div className="my-3 max-w-full overflow-x-auto first:mt-0 last:mb-0" data-testid="markdown-table">
-      <table {...props} className="w-full border-collapse text-[0.93em] [overflow-wrap:normal] [word-break:normal]" />
-    </div>
+    <MarkdownTable {...props} className="w-full border-collapse text-[0.93em] [overflow-wrap:normal] [word-break:normal]" />
   ),
+  // T3's MarkdownDetails: `<details>` folds behind its summary.
+  details: ({ node: _node, children, open }) => <MarkdownDetails open={open}>{children}</MarkdownDetails>,
   th: ({ node: _node, ...props }) => (
     <th
       {...props}
@@ -314,11 +432,24 @@ const COMPONENTS = {
  */
 export const BotMarkdownDocument = memo(function BotMarkdownDocument(props: { readonly text: string; readonly remarkPlugins: PluggableList; readonly rehypePlugins?: PluggableList | undefined }) {
   return (
-    <ReactMarkdown remarkPlugins={props.remarkPlugins} rehypePlugins={props.rehypePlugins ?? REHYPE_PLUGINS} skipHtml={false} components={COMPONENTS}>
-      {props.text}
-    </ReactMarkdown>
+    <DocumentTextContext value={props.text}>
+      <ReactMarkdown remarkPlugins={props.remarkPlugins} rehypePlugins={props.rehypePlugins ?? REHYPE_PLUGINS} skipHtml={false} components={COMPONENTS}>
+        {props.text}
+      </ReactMarkdown>
+    </DocumentTextContext>
   );
 });
+
+/** T3's ChatMarkdown copy: a selection copies as Markdown, a formula as its TeX, a diagram as its source. */
+function copySelectionAsMarkdown(event: ClipboardEvent<HTMLElement>) {
+  const selection = window.getSelection();
+  if (!selection || selection.isCollapsed || !event.clipboardData) return;
+  const payload = chatMarkdownClipboardPayload(selection);
+  if (!payload) return;
+  event.preventDefault();
+  event.clipboardData.setData("text/plain", payload.text);
+  event.clipboardData.setData("text/html", payload.html);
+}
 
 /**
  * A Bot's markdown: T3's chat pipeline (GFM, alerts, sanitized raw HTML) with
@@ -337,7 +468,7 @@ export const BotMarkdown = memo(function BotMarkdown({
 }: BotMarkdownProps) {
   const lineBreaks = softBreaks || shouldPreserveAssistantLineBreaks(text);
   const blocks = useMemo(() => markdownBlocks(text), [text]);
-  const plugins = lineBreaks ? CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : CHAT_MARKDOWN_REMARK_PLUGINS;
+  const plugins = lineBreaks ? BOT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS : BOT_MARKDOWN_REMARK_PLUGINS;
   const incremental = streaming && CODE_FENCE.test(blocks.at(-1) ?? "");
   // One incremental parser per mounted renderer, for the last block: it caches that text's prefix.
   const lastPlugins = useMemo(() => (incremental ? [...plugins, createIncrementalMarkdownPlugin()] : plugins), [incremental, plugins]);
@@ -377,7 +508,8 @@ export const BotMarkdown = memo(function BotMarkdown({
   return (
     <div
       className={cn(
-        "min-w-0 [overflow-wrap:anywhere]",
+        "chat-markdown min-w-0 [overflow-wrap:anywhere]",
+        MARKDOWN_PIECES_CLASS_NAME,
         muted
           ? "text-[13px] leading-[1.6] text-muted-foreground max-md:text-[14.5px]"
           : "text-[14.5px] leading-[1.65] text-foreground max-md:text-[16px] max-md:leading-[1.6]",
@@ -386,10 +518,13 @@ export const BotMarkdown = memo(function BotMarkdown({
         // Curve pinned to today's (Tailwind's former ease-out, cubic-bezier(0,0,0.2,1); T3 itself
         // writes the CSS ease-out keyword): --ease-out is now the strong UI curve.
         "motion-safe:[&[data-streaming]>*]:transition-opacity motion-safe:[&[data-streaming]>*]:duration-600 motion-safe:[&[data-streaming]>*]:ease-[cubic-bezier(0,0,0.2,1)] motion-safe:[&[data-streaming]>*]:starting:opacity-0",
+        // A diagram that draws mid-reply (its fence just closed) fades in the same way (T3 index.css).
+        "motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:transition-opacity motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:duration-600 motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:ease-[cubic-bezier(0,0,0.2,1)] motion-safe:[&[data-streaming]_.chat-markdown-mermaid]:starting:opacity-0",
         className,
       )}
       data-streaming={streaming && settled && !shape.merged ? "" : undefined}
       data-testid="bot-markdown"
+      onCopy={copySelectionAsMarkdown}
       ref={root}
     >
       <RenderStateContext value={state}>

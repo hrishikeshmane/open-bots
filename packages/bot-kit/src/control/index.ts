@@ -12,6 +12,7 @@ import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCall
 import type { DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
+import { parsePermissions, type PermissionLevel, type PermissionsView } from "../permissions/index.ts";
 import type { BotEvents, EventDelivery, EventDeliverySummary, EventRoutineInput, EventSources, SavedEventRoutine } from "../events/types.ts";
 import type { FileArea, FileEntry } from "../files/index.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
@@ -1267,6 +1268,20 @@ export function makeControlClient(options: ControlClientOptions) {
 
   return {
     health: () => call<ControlHealth>("GET", "/v1/health"),
+    /** Any GET path's raw answer (a watched topic read without the stream: bot-web `launcherEvents`). */
+    read: (path: string) => call<unknown>("GET", path),
+    /** `GET /v1/stream?topic=…`: the launcher's event stream (docs/design/launcher-events.md), its body to read. */
+    stream: async (topics: ReadonlyArray<string>, init: { readonly signal: AbortSignal }): Promise<ControlResult<NonNullable<Response["body"]>>> => {
+      const path = `/v1/stream?${topics.map((topic) => `topic=${encodeURIComponent(topic)}`).join("&")}`;
+      let response: Response;
+      try {
+        response = await doFetch(`${base}${path}`, { method: "GET", headers: { authorization: `Bearer ${options.token}`, accept: "text/event-stream" }, cache: "no-store", signal: init.signal });
+      } catch {
+        return { ok: false, status: 0, error: "Can't reach your computer right now: the OpenBots launcher didn't answer.", code: "unreachable" };
+      }
+      if (!response.ok) return failure(response, "GET", "/v1/stream");
+      return response.body === null ? { ok: false, status: 502, error: "The launcher's stream had no body." } : { ok: true, value: response.body };
+    },
     /** The codex-bots instance's CODEX_HOME and config as the launcher keeps them (docs/hld/codex-bots.md). */
     codexBots: () => codexInfo(call<unknown>("GET", "/v1/codex-bots")),
     /** Creates CODEX_HOME and (re)writes its config.toml; run it before registering the instance. */
@@ -1477,6 +1492,22 @@ export function makeControlClient(options: ControlClientOptions) {
       release: async (card: RuleCardRef, owner: "user" | "grant"): Promise<ControlResult<null>> => {
         const result = await call<unknown>("DELETE", "/v1/rules/claims", { json: { ...card, owner } });
         return result.ok ? { ok: true, value: null } : result;
+      },
+    },
+    /** Per-Bot permission levels (Settings › Permissions): the default and each Bot's own level. */
+    permissions: {
+      get: async (): Promise<ControlResult<PermissionsView>> => {
+        const result = await call<unknown>("GET", "/v1/permissions");
+        return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
+      },
+      setDefault: async (defaultLevel: PermissionLevel): Promise<ControlResult<PermissionsView>> => {
+        const result = await call<unknown>("PUT", "/v1/permissions", { json: { defaultLevel } });
+        return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
+      },
+      /** `level: null` puts the Bot back on the default. */
+      setBot: async (bot: string, level: PermissionLevel | null): Promise<ControlResult<PermissionsView>> => {
+        const result = await call<unknown>("PUT", "/v1/permissions", { json: { bot, level } });
+        return result.ok ? { ok: true, value: parsePermissions(result.value) } : result;
       },
     },
     botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),

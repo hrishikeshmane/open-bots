@@ -6,16 +6,18 @@ import { EyeIcon, PencilIcon } from "lucide-react";
 import { useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { launcherControlClient } from "../../connection/control";
 import { PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
 import { placeBot, useBotDirectory } from "../../lib/bots";
 import { hiddenBots } from "./HiddenBots";
-import { DirectoryGate, Notice } from "./parts";
+import { DirectoryGate } from "./parts";
 
 export function HiddenBotsPage() {
   const directory = useBotDirectory();
+  const shell = useShell();
   const hidden = hiddenBots(directory.records);
   const [error, setError] = useState<string | null>(null);
   const show = async (record: BotRecord) => {
@@ -36,9 +38,14 @@ export function HiddenBotsPage() {
           ) : null}
           {hidden.length === 0 ? (
             directory.status === "loading" ? null : (
-              <Notice testId="hidden-bots-empty" title="No hidden Bots">
-                Hide a Bot from its settings or with Hide in the command palette<span className={KEY_HINT_CLASS}> ({formatChord("mod+k")})</span>; it shows up here.
-              </Notice>
+              // An empty list is a sentence in its place, with the way to fill it (grok-visual-gap §11).
+              <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="hidden-bots-empty">
+                No hidden Bots. Hide one from its menu in the sidebar, or with Hide in the{" "}
+                <button className="font-medium text-foreground underline-offset-4 hover:underline" onClick={shell.openPalette} type="button">
+                  command palette
+                </button>
+                <span className={KEY_HINT_CLASS}> ({formatChord("mod+k")})</span>.
+              </p>
             )
           ) : (
             <ul className="grid gap-1" data-testid="hidden-bots-list">

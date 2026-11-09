@@ -372,7 +372,7 @@ try {
 
   // ---- reply ready: a run you didn't watch ----------------------------------------------------
   await page.goto(`${web}/settings#notifications`);
-  await page.waitFor("[data-testid=settings-notifications]");
+  await page.waitFor("[data-testid=settings-push]");
   const beforeReply = received.length;
   await sleep(1500);
   await withT3Script(t3(), (client) => client.send(threadId, "hello from the phone loop"));
@@ -485,7 +485,7 @@ try {
 
   // Nobody watching: needs-you, then two reminders, then nothing.
   await page.goto(`${web}/settings#notifications`);
-  await page.waitFor("[data-testid=settings-notifications]");
+  await page.waitFor("[data-testid=settings-push]");
   await sleep(2500);
   const beforeReminders = received.length;
   await withT3Script(t3(), (client) => client.send(threadId, "/script approval"));
@@ -521,7 +521,7 @@ try {
 
   // ---- offline: this device, then the computer --------------------------------------------------
   await page.goto(`${web}/settings#notifications`);
-  await page.waitFor("[data-testid=settings-notifications]");
+  await page.waitFor("[data-testid=settings-push]");
   await page.send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
   // A notification opened while offline: the worker notes it and the app opens the chat.
   await clickNotification({ path: `/bots/${slug}`, name: "Chief of Staff", kind: "needs-you", at: null });

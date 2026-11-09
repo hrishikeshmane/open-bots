@@ -1,7 +1,7 @@
 // Rooms phase 1 (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", Fable rooms r1): the room host on a
 // fake server with T3's measured delivery behavior. The lead answers an unmentioned message; mentions
 // wake members in order, each digest holds the replies before it; NO_REPLY passes; a round-1 handoff
-// wakes a member, round 2 can't; every wake is reserve, restart, verify, release, verify; the budget
+// wakes a member, round 2 can't; every wake is T3's fresh-context send; the budget
 // pauses the room and fails closed; Stop room interrupts and a late reply routes nothing; a message
 // typed into a seat is logged as outside and counts as automatic work; one consumer per thread (the
 // handoff worker and the rules answerer leave seats alone); a Bot's delete and a room's delete sweep
@@ -92,7 +92,7 @@ function machine(extra = []) {
   return { root, paths, layout, bots };
 }
 
-/** A fake server: T3's delivery behavior as measured (a reservation waits `preparing`; release starts it in a new session). */
+/** A fake server: T3's delivery behavior (a fresh-context send runs in a new session; one while a run works is queued). */
 function fakeT3(m) {
   const threads = new Map();
   const projects = new Map();
@@ -174,24 +174,22 @@ function fakeT3(m) {
           messages: t.messages.map((message) => ({ ...message })),
         };
       },
-      deliver: async ({ threadId, messageId, text, senderThreadId, mode }) => {
-        calls.push(["deliver", threadId, mode, messageId, senderThreadId]);
+      deliver: async ({ threadId, messageId, text, senderThreadId, freshContext = false }) => {
+        calls.push(["deliver", threadId, freshContext ? "fresh" : "start", messageId, senderThreadId]);
         const t = thread(threadId);
         t.messages.push({ id: messageId, role: "user", text, createdBy: "user", creationSource: "server", senderThreadId });
         t.messagedAt = `at-${++serial}`;
-        const run = { id: `run-${threadId}-${t.runs.length + 1}`, ordinal: t.runs.length + 1, status: blocking(t) !== null ? "queued" : "preparing", userMessageId: messageId, queueHeld: false, startedAt: null, completedAt: null };
+        const queued = blocking(t) !== null;
+        const run = { id: `run-${threadId}-${t.runs.length + 1}`, ordinal: t.runs.length + 1, status: queued ? "queued" : "running", userMessageId: messageId, queueHeld: false, startedAt: queued ? null : new Date().toISOString(), completedAt: null };
         t.items.push({ kind: "user", id: `item-${messageId}`, messageId, runId: run.id, text, createdBy: "user", creationSource: "server", senderThreadId, scheduledTaskId: null });
         t.runs.push(run);
-        emit(threadId);
-      },
-      releasePreparedRun: async (threadId, runId) => {
-        calls.push(["release", threadId, runId]);
-        const t = thread(threadId);
-        const run = t.runs.find((candidate) => candidate.id === runId);
-        run.status = "running";
-        run.startedAt = new Date().toISOString();
-        t.sessions = [{ id: `session-${threadId}`, status: "running", createdAt: new Date().toISOString() }];
-        startIn(t, run);
+        if (!queued) {
+          if (freshContext) {
+            t.sessions = [{ id: `session-${threadId}`, status: "running", createdAt: new Date().toISOString() }];
+            t.native = null;
+          }
+          startIn(t, run);
+        }
         emit(threadId);
       },
       cancelQueuedRun: async (threadId, runId) => {
@@ -208,12 +206,6 @@ function fakeT3(m) {
           run.completedAt = new Date().toISOString();
         }
         emit(threadId);
-      },
-      detachSessions: async (threadId) => {
-        calls.push(["detach", threadId]);
-        const t = thread(threadId);
-        t.sessions = [];
-        t.native = null;
       },
     },
     /** The launcher's one-off session (limits/t3.mjs t3Connector). */
@@ -361,8 +353,8 @@ describe("rooms: turn-taking", () => {
     const lead = await seatThread(m, "crew", "chief");
     await say(host, "crew", "What should we ship first?");
     await host.tick();
-    assert.deepEqual(t3.calls.filter((call) => call[1] === lead && call[0] !== "launch").map((call) => call[0]), ["deliver", "detach", "release"]);
-    assert.equal(t3.calls.find((call) => call[0] === "deliver")[2], "reserve");
+    assert.deepEqual(t3.calls.filter((call) => call[1] === lead && call[0] !== "launch").map((call) => call[0]), ["deliver"]);
+    assert.equal(t3.calls.find((call) => call[0] === "deliver")[2], "fresh", "one send, with T3's freshContext");
     const envelope = t3.lastText(lead);
     const nonce = /^<room-([0-9a-f]{8}) room="Crew"/.exec(envelope)?.[1];
     assert.ok(nonce, envelope);

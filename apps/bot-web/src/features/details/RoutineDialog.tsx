@@ -26,6 +26,7 @@ import {
   relativeAt,
   routineInput,
   routineMarker,
+  routineRunsIn,
   routineTitle,
   scheduleText,
   upcomingRuns,
@@ -109,7 +110,7 @@ function Field(props: { readonly label: string; readonly htmlFor?: string; reado
   );
 }
 
-const sameDraft = (a: RoutineDraft, b: RoutineDraft) => JSON.stringify({ ...a, freshChat: a.freshChat === true }) === JSON.stringify({ ...b, freshChat: b.freshChat === true });
+const sameDraft = (a: RoutineDraft, b: RoutineDraft) => JSON.stringify({ ...a, runsIn: a.runsIn ?? "home" }) === JSON.stringify({ ...b, runsIn: b.runsIn ?? "home" });
 
 /** After a save: the server's clock differs from yours, so the time you meant isn't when it runs. */
 function ShiftNotice(props: { readonly mismatch: ClockMismatch }) {
@@ -168,12 +169,12 @@ export function RoutineDialog(props: {
   const initial = useMemo((): RoutineDraft | null => {
     if (routine && routine.schedule.type === "webhook") {
       // An event routine edits its owner's words (the launcher keeps the event's placeholder apart).
-      return eventTrigger === null ? null : { ...NEW_ROUTINE_DRAFT, title: routine.title, prompt: eventTrigger.prompt, enabled: routine.enabled, ...(routine.threadId === null ? { freshChat: true } : {}) };
+      return eventTrigger === null ? null : { ...NEW_ROUTINE_DRAFT, title: routine.title, prompt: eventTrigger.prompt, enabled: routine.enabled, ...(routine.threadId === null ? { runsIn: "fresh-chat" as const } : {}) };
     }
     if (routine) {
       const base = { title: routine.title, prompt: routine.prompt, enabled: routine.enabled };
       // A routine without a thread runs in a fresh chat each time (docs/hld/side-chats.md).
-      const delivered = (draft: RoutineDraft | null) => (draft !== null && routine.threadId === null ? { ...draft, freshChat: true } : draft);
+      const delivered = (draft: RoutineDraft | null) => (draft !== null && routineRunsIn(routine) !== "home" ? { ...draft, runsIn: routineRunsIn(routine) } : draft);
       // A once reminder that ran or missed its time comes back only with a new time (then it's armed).
       if (entry?.when.kind === "once" && entry.state !== "pending") return delivered(draftFromWhen({ ...base, enabled: true }, entry.when));
       if (entry) return delivered(draftFromWhen(base, entry.when));
@@ -272,7 +273,7 @@ export function RoutineDialog(props: {
       title: draft.title.trim(),
       prompt: draft.prompt.trim(),
       enabled: toSave.enabled,
-      freshChat: draft.freshChat === true,
+      freshChat: draft.runsIn === "fresh-chat",
       model: { instanceId: target.model.instanceId, model: target.model.model },
       appId: eventDraft.appId,
       filter: eventCheck.filter,
@@ -417,7 +418,7 @@ export function RoutineDialog(props: {
           <DialogHeader>
             <DialogTitle className="text-lg">{routine ? routineTitle(routine.title) : "New routine"}</DialogTitle>
             <DialogDescription className="text-[13px]">
-              {draft.freshChat === true ? "Runs in a fresh chat each time" : `Runs in ${bot.name}'s chat`}
+              {draft.runsIn === "fresh-chat" ? "Runs in a fresh chat each time" : `Runs in ${bot.name}'s chat`}
               {model ? `, on ${model}` : ""}, and asks before it acts.
             </DialogDescription>
           </DialogHeader>
@@ -640,7 +641,7 @@ export function RoutineDialog(props: {
                       ) : check.ok && check.when.kind === "once" ? (
                         <p aria-live="polite" className="text-[13px] text-strong max-md:text-sm" data-testid="routine-sentence">
                           {whenText(check.when, routineZone, { viewerZone }).sentence}
-                          {ownZone ? ` (${ownZone})` : ""}, then it pauses itself
+                          {ownZone ? ` (${ownZone})` : ""}, and never again
                         </p>
                       ) : null}
                     </div>
@@ -713,10 +714,10 @@ export function RoutineDialog(props: {
                   <span className="grid gap-0.5">
                     <span className="text-[13px] text-strong max-md:text-sm">Run in a fresh chat each time</span>
                     <span className="text-xs text-muted-foreground max-md:text-[13px]">
-                      {draft.freshChat === true ? "Each run starts its own chat, with a link in the home chat. Costs less than a long chat." : "Runs in the home chat, with everything said there so far."}
+                      {draft.runsIn === "fresh-chat" ? "Each run starts its own chat, with a link in the home chat. Costs less than a long chat." : "Runs in the home chat, with everything said there so far."}
                     </span>
                   </span>
-                  <Switch checked={draft.freshChat === true} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ freshChat: checked })} />
+                  <Switch checked={draft.runsIn === "fresh-chat"} data-testid="routine-fresh-chat" onCheckedChange={(checked) => set({ runsIn: checked ? "fresh-chat" : "home" })} />
                 </label>
                 {routine === null ? (
                   <label className="flex items-center justify-between gap-3 max-md:min-h-11">

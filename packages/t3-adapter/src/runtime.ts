@@ -31,7 +31,8 @@ import {
 import type { EnvironmentId } from "@t3tools/contracts";
 import { RelayWebClientId } from "@t3tools/contracts/relay";
 import * as Context from "effect/Context";
-import * as Crypto from "effect/Crypto";
+import * as Digest from "effect/crypto/Digest";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -188,17 +189,8 @@ function hostLayer(host: T3Host) {
     return socket;
   });
 
-  /** Command ids and other randomness come from WebCrypto. */
-  const layerCrypto = Layer.succeed(
-    Crypto.Crypto,
-    Crypto.make({
-      randomBytes: (size) => globalThis.crypto.getRandomValues(new Uint8Array(size)),
-      digest: (algorithm, data) =>
-        Effect.promise(() => globalThis.crypto.subtle.digest(algorithm, new Uint8Array(data))).pipe(
-          Effect.map((buffer) => new Uint8Array(buffer)),
-        ),
-    }),
-  );
+  /** Command ids and other randomness come from WebCrypto (T3 web's own layers, cloud/dpop.ts). */
+  const layerCrypto = Digest.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto));
 
   const layerPlatform = Layer.mergeAll(
     layerWithStorage(host.storage),

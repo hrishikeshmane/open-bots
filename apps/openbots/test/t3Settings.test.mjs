@@ -27,7 +27,7 @@ import {
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 
 const fakeAgent = { commandPath: "/usr/bin/node", commandArgs: ["/repo/packages/fake-agent/src/main.ts"] };
-const botsInstance = { driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: [{ name: "PATH", value: "/s/tools/bin:/usr/bin" }], config: { homePath: "/s/claude-bots" } };
+const botsInstance = { driver: "claudeAgent", displayName: "Bots (Claude)", enabled: true, environment: [{ name: "PATH", value: "/s/tools/bin:/usr/bin" }], config: { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" } };
 
 const homes = builtInInstanceHomes("/s/t3/builtin-homes");
 const offBuiltIns = { codex: { driver: "codex", enabled: false, config: { homePath: "/s/t3/builtin-homes/codex" } }, claudeAgent: { driver: "claudeAgent", enabled: false, config: { homePath: "/s/t3/builtin-homes/claudeAgent" } } };
@@ -54,8 +54,22 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
     }
+  });
+
+  it("resumes a run the plan's limit stopped once it resets, and compacts a long idle Bot chat before its cache expires, unless the file says otherwise", () => {
+    const old = { ...botsInstance, config: { homePath: "/s/claude-bots" } };
+    const next = launcherT3Settings({ providerInstances: { "claude-bots": old } }, { builtInHomes: homes });
+    assert.equal(next.autoResumeLimitedThreads, true);
+    assert.deepEqual(next.providerInstances["claude-bots"].config, { homePath: "/s/claude-bots", idleCompaction: "beforeCacheExpires" });
+    assert.deepEqual(launcherT3Settings({ providerInstances: { "claude-bots": { ...old, config: { homePath: "/s/claude-bots", idleCompaction: "default" } } } }, { builtInHomes: homes }).providerInstances["claude-bots"].config.idleCompaction, "beforeCacheExpires");
+    // The owner's own choices stay.
+    const chosen = launcherT3Settings({ autoResumeLimitedThreads: false, providerInstances: { "claude-bots": { ...old, config: { homePath: "/s/claude-bots", idleCompaction: "off" } } } }, { builtInHomes: homes });
+    assert.equal(chosen.autoResumeLimitedThreads, false);
+    assert.equal(chosen.providerInstances["claude-bots"].config.idleCompaction, "off");
+    // No claude-bots, none invented.
+    assert.equal("claude-bots" in launcherT3Settings({}, { builtInHomes: homes }).providerInstances, false);
   });
 
   it("writes the built-ins off in dev, dev --with-claude and prod, whatever they were, dropping their config", () => {

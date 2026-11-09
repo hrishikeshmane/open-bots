@@ -52,8 +52,29 @@ export const FIRST_RUN_COPY = {
   about: "A little about me:",
   aboutBullets: ["I keep working while you're away, on your own computer.", "I connect to your apps, like email and calendar, and use them like you do."],
   connect: "Connect your email and I'll find something I can take care of right away. Nothing gets sent without your approval. Or tell me what you need help with.",
+  /** The connect line when email can't be connected here, but other apps can. */
+  connectOther: "Connect an app you use and I'll find something I can take care of right away. Nothing gets sent without your approval. Or tell me what you need help with.",
+  /** The connect line when no app can be connected here yet. */
+  connectNone: "Tell me what you need help with, and I'll take it from there.",
   appsElsewhere: "Apps need another computer: this one can't run them.",
 } as const;
+
+/** How many app cards the first run offers at most. */
+export const FIRST_RUN_APP_MAX = 2;
+
+/**
+ * What the first run's last bubbles offer, from the apps this install can connect now (`available`:
+ * slugs, best first; v0.7 §0 "the first thing we promise must work"): Gmail and Google Calendar
+ * when they are there, else the first ones that are (with words that don't promise email), else
+ * no cards and only the invitation to ask.
+ */
+export function firstRunAppOffer(available: ReadonlyArray<string>): { readonly apps: ReadonlyArray<string>; readonly connect: string } {
+  const here = new Set(available);
+  const preferred = FIRST_RUN_APPS.filter((slug) => here.has(slug));
+  if (preferred.includes("gmail")) return { apps: preferred, connect: FIRST_RUN_COPY.connect };
+  const apps = [...preferred, ...available.filter((slug) => !preferred.includes(slug))].slice(0, FIRST_RUN_APP_MAX);
+  return { apps, connect: apps.length === 0 ? FIRST_RUN_COPY.connectNone : FIRST_RUN_COPY.connectOther };
+}
 
 /** The first run a new OpenBot starts with. */
 export const FIRST_RUN_START: BotFirstRun = { script: "openbot", step: "name" };

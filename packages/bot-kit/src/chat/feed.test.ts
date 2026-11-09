@@ -14,7 +14,7 @@ import { assessDestination, knownDestinationCheck, rememberDestinations } from "
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -128,12 +128,12 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     const rows = derive(waiting);
     const card = only(rows, "approval")[0]!;
     // Live ACP: T3 has only "Ran command" for both the command and the approval detail. The card
-    // says so instead of going blank, and nothing unnamed is allowed for the session.
+    // names what is known instead (what the run was for), and nothing unnamed is allowed for the session.
     expect(card.actions.map((action) => [action.decision, action.label])).toEqual([
       ["accept", "Allow once"],
       ["decline", "Deny"],
     ]);
-    expect(card).toMatchObject({ detail: "The Bot didn't say which command.", detailIsCommand: false });
+    expect(card).toMatchObject({ detail: "A command for “/approve first”. The Bot didn't share the exact line.", detailIsCommand: false });
     // The policy the adapter's gate runs refuses it too.
     const approvalItem = waiting.items.find((item) => item.kind === "approval") ?? null;
     const link = linkApprovalTool(card.approval, waiting.items, approvalItem);
@@ -506,7 +506,7 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
       runs: recorded.runs.map((run) => ({ ...run, instanceId: "claude-bots" })),
       items: recorded.items.map((item) => (item.kind === "error" ? ({ ...item, message } as typeof item) : item)),
     });
-    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Advanced › Bots runtime.", action: "sandbox" as const, since });
+    const blocker = (since: string | null) => ({ checkId: "sandbox", title: "Bash sandbox unavailable", message: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Bot's computer.", action: "sandbox" as const, since });
     const card = (chat: ThreadChatView, since: string | null) => only(derive(chat, { runBlocker: blocker(since), botsInstanceId: "claude-bots" }), "error")[0]!;
     const shifted = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(Date.parse(failedAt) + ms));
     const before = shifted(-3_600_000);
@@ -1151,5 +1151,14 @@ describe("feed: the budget line OpenBots adds (limits/budgetLine.ts)", () => {
     expect(only(derive(withText(mid)), "user")[0]!.text).toBe(mid);
     const other = 'Hi\n\n<openbots-budget day="today">x</openbots-budget>';
     expect(only(derive(withText(other)), "user")[0]!.text).toBe(other);
+  });
+});
+
+describe("unnamedTargetDetail", () => {
+  it("names the tool, else what the run was for, else says plainly what kind it is", () => {
+    expect(unnamedTargetDetail({ requestKind: "command", command: false, toolName: "NotebookEdit", workingOn: null })).toBe("Uses NotebookEdit. The Bot didn't share the details.");
+    expect(unnamedTargetDetail({ requestKind: "command", command: true, toolName: null, workingOn: "send the weekly report\nmore lines" })).toBe("A command for “send the weekly report”. The Bot didn't share the exact line.");
+    expect(unnamedTargetDetail({ requestKind: "command", command: true, toolName: null, workingOn: "<channel-1 surface=\"Slack\">" })).toBe(NO_COMMAND_DETAIL);
+    expect(unnamedTargetDetail({ requestKind: "permission", command: false, toolName: "Ran command", workingOn: null })).toBe(NO_DETAIL);
   });
 });

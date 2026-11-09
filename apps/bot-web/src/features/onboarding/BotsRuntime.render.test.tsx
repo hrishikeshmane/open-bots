@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings › Providers before setup speaks plain words (QA alpha.13, shot 10): the Bots' settings
+ * Settings › Usage & providers before setup speaks plain words (QA alpha.13, shot 10): the Bots' settings
  * file path and the instance names under a warning wait behind Details.
  */
 import { act, createElement } from "react";

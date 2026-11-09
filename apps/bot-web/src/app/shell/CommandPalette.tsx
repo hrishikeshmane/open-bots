@@ -12,13 +12,12 @@ import {
   CommandPanel,
   CommandShortcut,
 } from "@open-bots/bot-ui/components/command";
-import { Kbd, KbdGroup } from "@open-bots/bot-ui/components/kbd";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { parsePaletteQuery } from "@open-bots/bot-kit/search";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 
 import { registry } from "../../features";
-import { paletteGroups, type PaletteGroup, type PaletteItem } from "./paletteFilter";
+import { commandForKey, listedCommands, paletteGroups, type PaletteGroup, type PaletteItem } from "./paletteFilter";
 import type { PaletteSource, Command as RegistryCommand } from "../registry/types";
 import { useShell } from "./ShellContext";
 import { formatChord } from "./shortcuts";
@@ -26,35 +25,38 @@ import { formatChord } from "./shortcuts";
 /**
  * Commands from registered palette sources (registry.paletteSources). The
  * registry is static, so the hooks run in the same order on every render.
- * Ids are namespaced "<source>:<id>"; dynamic commands have no shortcuts.
- * `ranked` is everything the palette fuzzy-matches; `matched` the entries of
- * sources that match the query themselves (message search), with their status lines.
+ * Ids are namespaced "<source>:<id>"; their shortcuts work in the palette only
+ * (`keyed`). `ranked` is everything the palette fuzzy-matches; `matched` the entries
+ * of sources that match the query themselves (message search), with their status lines.
  */
 function usePaletteSourceCommands(
   typing: boolean,
   text: string,
   messagesOnly: boolean,
-): { readonly ranked: ReadonlyArray<RegistryCommand>; readonly matched: ReadonlyArray<RegistryCommand>; readonly statuses: ReadonlyArray<string> } {
+): {
+  readonly ranked: ReadonlyArray<RegistryCommand>;
+  readonly matched: ReadonlyArray<RegistryCommand>;
+  readonly keyed: ReadonlyArray<RegistryCommand>;
+  readonly statuses: ReadonlyArray<string>;
+} {
   const perSource = registry.paletteSources.map((source) => ({
     source,
     commands: source.useCommands(source.matchesQuery ? text : "", { messagesOnly }),
     status: source.useStatus ? source.useStatus(text, { messagesOnly }) : null,
   }));
-  const namespace = (source: PaletteSource, command: RegistryCommand): RegistryCommand => {
-    const { shortcut: _ignored, ...rest } = command;
-    return { ...rest, id: `${source.id}:${command.id}`, group: command.group ?? source.group };
-  };
-  const ranked = useMemo(
+  const namespace = (source: PaletteSource, command: RegistryCommand): RegistryCommand => ({ ...command, id: `${source.id}:${command.id}`, group: command.group ?? source.group });
+  const listed = useMemo(
     () => {
       const namespaced = (placement: "top" | "bottom") =>
         perSource
           .filter(({ source }) => !source.matchesQuery && (source.placement ?? "bottom") === placement)
           .flatMap(({ source, commands }) =>
-            // A source's emptyLimit caps it until the user types (e.g. 5 Bot jumps).
+            // A source's emptyLimit caps it until the user types.
             (typing || source.emptyLimit === undefined ? commands : commands.slice(0, source.emptyLimit)).map((command) => namespace(source, command)),
           );
-      // "top" sources (Bot jumps) list before the registered commands, the rest after.
-      return [...namespaced("top"), ...registry.commands, ...namespaced("bottom")];
+      const top = namespaced("top");
+      const bottom = namespaced("bottom");
+      return { ranked: listedCommands({ top, registered: registry.commands, bottom, typing }), keyed: [...top, ...bottom].filter((command) => command.shortcut !== undefined) };
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [typing, ...perSource.map(({ source, commands }) => (source.matchesQuery ? null : commands))],
@@ -67,7 +69,7 @@ function usePaletteSourceCommands(
   const statusKey = perSource.map(({ status }) => status ?? "").join("\u0000");
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const statuses = useMemo(() => perSource.flatMap(({ status }) => (status ? [status] : [])), [statusKey]);
-  return { ranked, matched, statuses };
+  return { ranked: listed.ranked, keyed: listed.keyed, matched, statuses };
 }
 
 /** ⌘K / Ctrl+K. Lists every registered command that applies right now. */
@@ -91,8 +93,9 @@ export function CommandPalette() {
         if (!open) setQuery("");
       }}
     >
-      {/* Taller than the T3 default (max-h-105) so the empty palette shows its jumps, actions and New Bot. */}
-      <CommandDialogPopup aria-label="Command palette" className="max-h-[min(34rem,85dvh)]" data-testid="command-palette">
+      {/* Taller than the T3 default (max-h-105) so the empty palette shows its Bots, actions and settings.
+          Opened all day: no motion at all (theme.css, OPPORTUNITIES.md K1). */}
+      <CommandDialogPopup aria-label="Command palette" className="max-h-[min(38rem,85dvh)] max-w-[640px] rounded-[22px] bg-surface" data-testid="command-palette">
         <PaletteBody execute={execute} query={query} setQuery={setQuery} />
       </CommandDialogPopup>
     </CommandDialog>
@@ -103,31 +106,37 @@ export function CommandPalette() {
  * The palette's list, mounted only while the palette shows (the popup's portal): closed, the
  * palette sources (Bot jumps, routines…) don't run again on every shell or roster change.
  */
-/** The search feature's message results (`search.messages:<key>`, namespaced by usePaletteSourceCommands). */
-const MESSAGE_SOURCE = "search.messages";
-
 function PaletteBody(props: { readonly query: string; readonly setQuery: (query: string) => void; readonly execute: (command: RegistryCommand) => void }) {
   const { query, setQuery, execute } = props;
   const shell = useShell();
   // "quoted" searches messages only (bot-kit parsePaletteQuery).
   const parsed = useMemo(() => parsePaletteQuery(query), [query]);
-  const { ranked, matched, statuses } = usePaletteSourceCommands(query.trim() !== "", parsed.text, parsed.messagesOnly);
+  const { ranked, matched, keyed, statuses } = usePaletteSourceCommands(query.trim() !== "", parsed.text, parsed.messagesOnly);
   const groups = useMemo(
     () => paletteGroups(ranked, matched, { raw: query, messagesOnly: parsed.messagesOnly }, shell.commandContext),
     [ranked, matched, parsed.messagesOnly, query, shell.commandContext],
   );
-  // Enter on a message result opens it (its chat, at the message); on a command it runs it.
-  const [opensMessage, setOpensMessage] = useState(false);
+  // ⌘1…⌘9 go to Bot 1…9 from the palette's field too (the global keys stand down while typing).
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const command = commandForKey(event, keyed);
+    if (command === null) return;
+    event.preventDefault();
+    execute(command);
+  };
   return (
+    // ⌘1…⌘9 from the palette's input, which keeps the focus.
+    <div className="contents" onKeyDown={onKeyDown}>
     <Command
       items={groups as Array<PaletteGroup>}
       mode="none"
-      onItemHighlighted={(item) => setOpensMessage((item as PaletteItem | undefined)?.command.id.startsWith(`${MESSAGE_SOURCE}:`) === true)}
       onValueChange={(value) => setQuery(String(value))}
       value={query}
     >
-      <CommandInput placeholder="Search Bots, messages and commands…" />
-      <CommandPanel className="max-h-[min(30rem,72dvh)]">
+      <CommandInput
+        className="*:data-[slot=autocomplete-input]:h-14 *:data-[slot=autocomplete-input]:text-[22px] *:data-[slot=autocomplete-input]:tracking-[-0.01em]"
+        placeholder="Search Bots, chats and settings…"
+      />
+      <CommandPanel className="max-h-[min(32rem,74dvh)]">
         {groups.length === 0 ? (
           <div className="px-4 py-6 text-center text-sm text-muted-foreground" data-testid="palette-empty">
             {statuses[0] ?? (parsed.messagesOnly ? "No matching messages." : "No matching commands.")}
@@ -140,24 +149,37 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
                 <CommandCollection>
                   {(item: PaletteItem) => (
                     <CommandItem
+                      className="min-h-14 gap-3 rounded-[14px] px-3"
                       key={item.value}
                       onClick={() => execute(item.command)}
                       onMouseDown={(event) => event.preventDefault()}
                       value={item}
                     >
                       {item.command.icon ? (
-                        <span className={cn("flex size-5 shrink-0 items-center justify-center", item.command.description ? "self-start mt-px" : null)}>{item.command.icon}</span>
+                        // A source's entry (namespaced "<source>:<id>": a Bot's face) as it is; a command's glyph in a round control (Grok).
+                        <span
+                          className={cn(
+                            "flex size-7 shrink-0 items-center justify-center",
+                            item.command.id.includes(":") ? null : "rounded-full bg-control text-muted-foreground [&_svg]:size-4",
+                          )}
+                        >
+                          {item.command.icon}
+                        </span>
                       ) : null}
                       {item.command.description ? (
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm text-foreground">{item.command.title}</span>
-                          <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-muted-foreground">{item.command.description}</span>
+                          <span className="block truncate text-[15px] text-foreground">{item.command.title}</span>
+                          <span className="mt-0.5 block truncate text-[14px] leading-snug text-muted-foreground">{item.command.description}</span>
                         </span>
                       ) : (
-                        <span className="min-w-0 flex-1 truncate text-sm text-foreground">{item.command.title}</span>
+                        <span className="min-w-0 flex-1 truncate text-[15px] text-foreground">{item.command.title}</span>
                       )}
-                      {item.command.detail ? <span className={cn("shrink-0 text-xs text-muted-foreground", item.command.description ? "self-start mt-0.5" : null)}>{item.command.detail}</span> : null}
-                      {item.command.shortcut ? <CommandShortcut>{formatChord(item.command.shortcut)}</CommandShortcut> : null}
+                      {item.command.detail ? <span className="shrink-0 text-xs text-muted-foreground">{item.command.detail}</span> : null}
+                      {item.command.shortcut ? (
+                        <CommandShortcut className="inline-flex h-6 items-center rounded-[6px] bg-control px-1.5 text-[12.5px] tracking-normal text-muted-foreground">
+                          {formatChord(item.command.shortcut)}
+                        </CommandShortcut>
+                      ) : null}
                     </CommandItem>
                   )}
                 </CommandCollection>
@@ -166,25 +188,15 @@ function PaletteBody(props: { readonly query: string; readonly setQuery: (query:
           </CommandList>
         )}
       </CommandPanel>
-      <CommandFooter>
-        <div className="flex items-center gap-3">
-          <KbdGroup>
-            <Kbd>↑</Kbd>
-            <Kbd>↓</Kbd>
-            <span>Navigate</span>
-          </KbdGroup>
-          <KbdGroup>
-            <Kbd>Enter</Kbd>
-            <span>{opensMessage ? "Open" : "Run"}</span>
-          </KbdGroup>
-        </div>
-        {/* In the footer, so the list keeps its height while message results may still arrive below it (T3 #24343). */}
-        {groups.length > 0 && statuses.length > 0 ? (
+      {/* No key legend (Grok); the footer only carries late message-search news, so the list keeps its height (T3 #24343). */}
+      {groups.length > 0 && statuses.length > 0 ? (
+        <CommandFooter>
           <span className="min-w-0 truncate text-xs text-muted-foreground" data-testid="palette-status">
             {statuses.join(" · ")}
           </span>
-        ) : null}
-      </CommandFooter>
+        </CommandFooter>
+      ) : null}
     </Command>
+    </div>
   );
 }
