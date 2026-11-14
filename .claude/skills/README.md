@@ -30,3 +30,9 @@ design language:
 
 Rules still apply: no new dependency outside T3's lockfile without the orchestrator's OK; honor
 `prefers-reduced-motion`; tokens from `packages/bot-ui/src/styles/theme.css`.
+
+## OpenBots' own
+
+| Skill | Use it for |
+|---|---|
+| `update-deps` | Moving T3 Code and Executor to their newest releases, fixing what breaks, and pushing to `main` with CI green (`/update-deps`, or `/update-deps t3` / `executor`) |

@@ -129,7 +129,15 @@ if (!mainMode) await step("lockstep", process.execPath, [path.join(repoRoot, "sc
 await step("typecheck", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "typecheck"]);
 await step("test", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "test"]);
 // The launcher's suite: t3Tools.test.mjs fails here when the new T3 defines a tool nobody classified.
-await step("launcher tests", "npm", ["--prefix", path.join(repoRoot, "apps", "openbots"), "run", "-s", "test"]);
+// computer-mcp.test.mjs hangs on macOS hosts (CI runs it on Linux).
+{
+  const launcherDir = path.join(repoRoot, "apps", "openbots");
+  const launcherTests = fs
+    .readdirSync(path.join(launcherDir, "test"))
+    .filter((name) => name.endsWith(".test.mjs") && !(process.platform === "darwin" && name === "computer-mcp.test.mjs"))
+    .map((name) => path.join("test", name));
+  await step("launcher tests", process.execPath, ["--import", "./test/standInPath.mjs", "--test", ...launcherTests], { cwd: launcherDir });
+}
 await step("build", process.execPath, [path.join(repoRoot, "scripts", "ws.mjs"), "build"]);
 // Codex Bots against the new T3's parameters and the installed Codex (no model: loopback stubs in a
 // netns). Exit 2 = no native Codex here: skipped, said so. A pass re-stamps the binary (codexVerify.mjs).

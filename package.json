@@ -29,6 +29,7 @@
     "verify:computer-offline": "node scripts/verify-computer-offline.mjs",
     "codex:check": "node scripts/check-codex-pin.mjs",
     "t3:bump": "node scripts/t3-bump.mjs",
+    "executor:bump": "node scripts/executor-bump.mjs",
     "lockstep": "node scripts/check-lockstep.mjs",
     "sync-ui": "node scripts/sync-ui.mjs",
     "overlay": "node scripts/overlay.mjs"

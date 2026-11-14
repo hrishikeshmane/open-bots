@@ -74,6 +74,10 @@ Upstream changes to the copied T3 UI files (`-- update`, `-- add components/ui/t
 
 Move the T3 pin to the newest nightly and rerun everything (see [Bumping T3](t3-bump.md))
 
+### `npm run executor:bump`
+
+Move the Executor pin (`executor-pin.json` and `EXECUTOR_VERSION`) to the newest `executor@*` release, try this host's runtime in a scratch dir, and rerun typecheck and the tests (`scripts/executor-bump.mjs`; `-- --dry-run` prints the target, `-- <version>` picks one). It never commits. The `update-deps` skill (`.claude/skills/update-deps/`) runs both bumps, fixes what breaks and pushes to main.
+
 ### `npm run lockstep`
 
 `scripts/check-lockstep.mjs`: fails unless the `vendor/t3code` commit the superproject records, `t3-pin.json` and the cached server archive for this host agree. `npm run setup` and `npm run check` run it.
