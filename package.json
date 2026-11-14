@@ -6,6 +6,7 @@
   "license": "MIT",
   "scripts": {
     "setup": "node scripts/setup.mjs",
+    "setup:mobile": "node scripts/overlay.mjs install --opt-in",
     "dev": "node scripts/dev.mjs",
     "dev:web": "node scripts/ws.mjs dev @open-bots/bot-web",
     "preview:web": "node scripts/ws.mjs preview @open-bots/bot-web",

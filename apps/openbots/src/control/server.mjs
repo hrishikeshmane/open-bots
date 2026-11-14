@@ -166,7 +166,7 @@ import { createPresence, MAX_PRESENCE_BODY } from "../notify/presence.mjs";
 import { removeDeviceSubscriptions } from "../notify/subscriptions.mjs";
 import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
-import { createDevices } from "./devices.mjs";
+import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
 import { ALL_SCOPES, LOCAL_ONLY_MESSAGE, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
@@ -837,7 +837,8 @@ export async function startControlServer({
     // with the token could send one). A phone's report holds back the push of the moment but never
     // marks a card seen (Fable r1: a device could otherwise silence reminders for everyone).
     ["PUT", ["v1", "presence"], async (request, _params, context) => {
-      if (request.headers.origin === undefined) throw new GuardError(403, "presence comes only from the OpenBots web app", "browser_only");
+      // The OpenBots app (a native client, devices.mjs) reports too: no Origin, by its own header.
+      if (request.headers.origin === undefined && !isNativeClient(request.headers)) throw new GuardError(403, "presence comes only from the OpenBots web app or the OpenBots app", "browser_only");
       return presence.update(await readJson(request, MAX_PRESENCE_BODY), { source: context.deviceId ?? "computer", remote: context.deviceId !== null });
     }],
     ["GET", ["v1", "bots"], async () => {
@@ -1126,13 +1127,15 @@ export async function startControlServer({
       // and CORS answers only the pinned origin), the remote web Origin, a few a minute in total.
       if (pathname === "/v1/devices/claim") {
         if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
-        if (!isRemote || origin === undefined) return send(response, 403, { error: "a phone claims a code through remote access, from the OpenBots web app", code: "remote_only" }, cors);
+        // The OpenBots app claims with no Origin, as a native client (devices.mjs isNativeClient).
+        const native = isNativeClient(request.headers);
+        if (!isRemote || (origin === undefined && !native)) return send(response, 403, { error: "a phone claims a code through remote access, from the OpenBots web app or the OpenBots app", code: "remote_only" }, cors);
         const at = Date.now();
         while (claimTimes.length > 0 && at - claimTimes[0] > 60_000) claimTimes.shift();
         if (claimTimes.length >= claimsPerMinute) return send(response, 429, { error: "too many tries; wait a minute", code: "rate_limited" }, cors);
         claimTimes.push(at);
         const body = await readJson(request);
-        const claimed = registry.claim({ code: body?.code, label: body?.label, origin });
+        const claimed = registry.claim({ code: body?.code, label: body?.label, origin, native });
         let pairing;
         try {
           pairing = mintDevicePairing(claimed.device.id);
@@ -1169,8 +1172,9 @@ export async function startControlServer({
           remote.layout === "one-origin" &&
           host === remoteAuthority(remote, "web");
         const requestOrigin = sameOriginRead ? remoteUrls(remote).web : origin;
-        // A device token works only from the Origin it was claimed from, through remote access.
-        if (device === null || !isRemote || requestOrigin !== device.origin) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
+        // A device token works only from the Origin it was claimed from (a native one: only from a
+        // native client), through remote access.
+        if (device === null || !isRemote || !deviceMayCall(device, { origin: requestOrigin, native: isNativeClient(request.headers) })) return send(response, 401, { error: "missing or wrong bearer token" }, { ...cors, "www-authenticate": "Bearer" });
         registry.touch(device.id);
       } else {
         if (isRemote) return send(response, 403, { error: "This token works only on your computer.", code: "local_only" }, cors);

@@ -1,0 +1,4 @@
+# expo prebuild output (continuous native generation) and Expo's caches
+ios/
+android/
+.expo/

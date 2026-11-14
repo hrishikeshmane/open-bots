@@ -1,0 +1,40 @@
+# apps/bot-mobile: what comes from T3 Code's mobile app
+
+T3 Code's mobile app (`vendor/t3code/apps/mobile`) is Expo 58 / React Native 0.88 and imports
+`@t3tools/*` in about 650 files; only `packages/t3-adapter` may import those. So nothing is imported
+from it, and the app is not a fork (docs/research/30-grok-changelog-3.md §6). The pieces below are
+copied or adapted by hand. After a T3 bump, diff each upstream file against the new pin and carry
+over what applies; bump the versions in `package.json` to the ones `vendor/t3code/apps/mobile/package.json`
+pins.
+
+**T3 pin:** `9e09926d97824179d97311d1a810c6b5bb60d2d1` (v0.1.4-nightly.20261028.3841, `t3-pin.json`).
+
+| Local file | Upstream (vendor/t3code/apps/mobile) | Mode | Note
+| --- | --- | --- | ---
+| `package.json` (dependencies) | `package.json` | copy | Same versions for every library both use (expo 58.0.14, react-native 0.88.0, React Navigation 7, reanimated 4.7.1, worklets 0.13.0, gesture-handler ~3.3.0, safe-area-context ~5.10.1, svg 15.16.0, the expo-* modules, effect and @effect/atom-react from the catalog). `react-native-screens` and `react-native-enriched-markdown` are T3's own patched tarballs, read from `../mobile/deps/` through the overlay mount (the lockfile key is T3's, so nothing new is resolved). The `expo.install.exclude` and `expo.autolinking.buildFromSource` entries are T3's, cut to those packages.
+| `babel.config.js` | `babel.config.js` | copy |
+| `metro.config.js` | `metro.config.js` | adapted | Expo's default config with a watch folder over the workspace (ours is the OpenBots checkout, whose `node_modules` live under `vendor/t3code`), and a block list of what never needs crawling. T3's license and stream-script generation and uniwind are dropped.
+| `tsconfig.json` | `tsconfig.json` | copy | Plus `skipLibCheck` and the include list.
+| `app.config.ts` | `app.config.ts` | adapted | The shape only: OpenBots' name, scheme (`openbots`), bundle id (`dev.openbots.mobile`) and plugins (secure store, camera with the QR scanner). No Clerk, widgets, notifications, fonts or custom plugins; `NSAllowsLocalNetworking` for a computer's plain-http link.
+| `src/App.tsx` | `src/App.tsx` | adapted | The provider order (atom registry, gesture root, safe area, navigation) without Clerk, appearance settings or the keyboard controller; a dynamic native stack instead of `createStaticNavigation`.
+| `src/polyfills.ts` | `src/lib/uuid.ts` | adapted | `randomUUID`, `getRandomValues` and `digest` from expo-crypto, as global WebCrypto for the adapter.
+| `src/connection/storage.ts` | `src/connection/catalog-store.ts`, `src/persistence/mobile-secure-storage.ts` | adapted | The connection catalog (servers and their bearer credentials) in expo-secure-store, as the adapter's synchronous storage (keys mapped onto the store's alphabet, reads cached so a remove shows at once).
+| `src/connection/client.ts` (`nativeHost`) | `src/connection/platform.ts` | adapted | Connectivity from expo-network and wake-ups from AppState, as the adapter's `T3Host` (the adapter's `runtime.ts` already carries the rest of T3's bearer-only platform).
+| `src/screens/PairScreen.tsx` (camera) | `src/features/connection/ConnectionsNewRouteScreen.tsx` | adapted | expo-camera's `CameraView` with QR-only barcode settings and `useCameraPermissions`. The screen, the copy and the pairing flow are ours.
+| `src/components/Markdown.tsx` | `src/native/EnrichedMarkdownText.tsx` (`enrichedStyle`, the `EnrichedMarkdownText` props) | adapted | T3's style map in bot-web's tokens; no file embeds, skill links, link variants, image menus or math.
+| `src/components/Composer.tsx` (the text field) | `src/native/T3ComposerEditor.tsx` | adapted | The plain multiline `TextInput` T3 falls back to; no paste-images (expo-paste-input) or skills. The pill, send and Stop are ours.
+
+**Not copied, and why:**
+- `ThreadFeed.tsx` (3,400 lines, ~90 internal imports) and `ThreadComposer.tsx` (1,200): coding UI. The feed's rows come from bot-kit's `createBotFeedDeriver`, the one bot-web's chats use (`src/lib/feed.ts`).
+- The iOS composer editor and the other custom native modules (`modules/*`), Clerk (`@clerk/expo`, only for T3 Connect), push registration through T3's relay, widgets, voice, attachments and the share extension: out of scope for v1 (README "v2").
+- uniwind and T3's generated themes: the app uses bot-web's own tokens (`src/theme.ts`, from `packages/bot-ui/src/styles/theme.css`).
+
+**OpenBots' own code ported to React Native** (not T3's; keep in step with the source):
+
+| Local file | Source | Note
+| --- | --- | ---
+| `src/components/Avatar.tsx` | `packages/bot-ui/src/avatar/BotAvatar.tsx` | The same shape paths and eyes, drawn with react-native-svg.
+| `src/theme.ts` | `packages/bot-ui/src/styles/theme.css` | Light `:root` and `.dark` values.
+| `src/lib/pairingLink.ts` | `apps/bot-web/src/connection/control.ts` (`loopbackUrl`, `controlFromLink`) | The loopback rule for a link's launcher.
+| `src/connection/pair.ts` | `apps/bot-web/src/features/connection/PairRoute.tsx`, `apps/bot-web/src/lib/devices.ts` | The ticket redeem, the phone claim and the renewal, as a native client.
+| `src/connection/presence.ts` | `apps/bot-web/src/lib/presence.ts` | One chat's reports, every 20 s while the app is in front.

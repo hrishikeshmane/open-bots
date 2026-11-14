@@ -160,6 +160,17 @@ export function overlayPackages() {
   return result;
 }
 
+/**
+ * Mounted packages whose install is opt-in (`openBots.overlay: "opt-in"`: apps/bot-mobile, the Expo app,
+ * whose React Native toolchain every other worktree can do without): `{ rel, name }`.
+ */
+export function optInPackages() {
+  return overlayPackages()
+    .map((rel) => ({ rel, manifest: readJson(path.join(repoRoot, rel, "package.json")) }))
+    .filter(({ manifest }) => manifest.openBots?.overlay === "opt-in")
+    .map(({ rel, manifest }) => ({ rel, name: manifest.name }));
+}
+
 export function submoduleInitialized() {
   return exists(path.join(t3Root, ".git")) && exists(path.join(t3Root, "package.json"));
 }
