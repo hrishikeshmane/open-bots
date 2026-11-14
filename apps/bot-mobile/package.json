@@ -14,7 +14,7 @@
     "ios": "EXPO_NO_GIT_STATUS=1 expo prebuild --clean --platform ios && expo run:ios",
     "ios:run": "expo run:ios",
     "android": "EXPO_NO_GIT_STATUS=1 expo prebuild --clean --platform android && expo run:android",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "effect-tsgo tsrs --noEmit",
     "test": "vp test run --passWithNoTests"
   },
   "dependencies": {
@@ -50,7 +50,6 @@
     "@babel/core": "^7.29.7",
     "@types/react": "catalog:",
     "babel-preset-expo": "~58.0.17",
-    "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
   "enriched-markdown": {
@@ -59,7 +58,7 @@
   },
   "expo": {
     "install": {
-      "exclude": ["typescript", "react-native-screens", "react-native-enriched-markdown"]
+      "exclude": ["react-native-screens", "react-native-enriched-markdown"]
     },
     "autolinking": {
       "buildFromSource": ["react-native-screens", "react-native-reanimated"]
