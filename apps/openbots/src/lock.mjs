@@ -6,16 +6,38 @@
 // the lock path. link is atomic and fails with EEXIST if the lock exists, so a
 // competitor can never observe a half-written lock. A lock is only stolen when
 // its holder is provably dead: it is renamed aside, and if what was renamed is
-// not what we inspected (someone re-took it meanwhile) it is put back.
+// not what we inspected (someone re-took it meanwhile) it is put back. A lock taken before this
+// boot is stale whatever its pid: after a power cut pids start again, so an unrelated process may
+// own that number now. Linux names the boot (its boot_id, the lock's fourth field), which no clock
+// change moves; elsewhere the lock's time is compared with the boot time.
+//
+// `withLock` holds a lock for the async calls `fn` makes: one of them acquiring the same file again
+// throws at once, where it would wait for itself.
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+
+import { StatusError } from "./statusWords.mjs";
 
 /** A lock younger than this is held even if its content looks stale (clock skew, pid reuse). */
 const FRESH_MS = 2_000;
 /** An empty or unreadable lock (a foreign/corrupt file) is held until it is this old. */
 const UNREADABLE_STALE_MS = 30_000;
+/** os.uptime() counts whole seconds on some systems: a lock this close to the boot is not judged by it. */
+const BOOT_SLACK_MS = 5_000;
+/** The lock files the current async call chain holds (`withLock`). */
+const held = new AsyncLocalStorage();
+const BOOT_ID = (() => {
+  try {
+    return fs.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim() || null;
+  } catch {
+    return null;
+  }
+})();
 
-function pidAlive(pid) {
+export function pidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -25,14 +47,14 @@ function pidAlive(pid) {
   }
 }
 
-/** { raw, pid, ageMs } of the current lock, or null when there is none. */
+/** { raw, pid, ageMs, at, boot } of the current lock (`at`: when it was taken, its third field else its mtime; `boot`: its boot_id), or null when there is none. */
 function inspect(file) {
   let stat;
   try {
     stat = fs.statSync(file);
   } catch (error) {
     if (error.code === "ENOENT") return null;
-    return { raw: null, pid: null, ageMs: 0 };
+    return { raw: null, pid: null, ageMs: 0, at: Date.now(), boot: null };
   }
   let raw = null;
   try {
@@ -40,8 +62,10 @@ function inspect(file) {
   } catch {
     raw = null;
   }
-  const pid = raw ? Number(raw.trim().split(/\s+/)[0]) || null : null;
-  return { raw, pid, ageMs: Date.now() - stat.mtimeMs };
+  const fields = raw ? raw.trim().split(/\s+/) : [];
+  const pid = Number(fields[0]) || null;
+  const at = Date.parse(fields[2] ?? "");
+  return { raw, pid, ageMs: Date.now() - stat.mtimeMs, at: Number.isFinite(at) ? at : stat.mtimeMs, boot: fields[3] ?? null };
 }
 
 function isStale(holder) {
@@ -49,6 +73,7 @@ function isStale(holder) {
   if (holder.raw === null || holder.raw.trim() === "" || holder.pid === null) {
     return holder.ageMs > UNREADABLE_STALE_MS;
   }
+  if (BOOT_ID !== null && holder.boot !== null ? holder.boot !== BOOT_ID : holder.at < Date.now() - os.uptime() * 1000 - BOOT_SLACK_MS) return true;
   return holder.pid !== process.pid && !pidAlive(holder.pid);
 }
 
@@ -83,7 +108,7 @@ function steal(file, inspected) {
 
 /** Tries once. Returns a release function, or null when the lock is held. */
 export function tryAcquireLock(file) {
-  const content = `${process.pid} ${crypto.randomUUID()} ${new Date().toISOString()}\n`;
+  const content = `${process.pid} ${crypto.randomUUID()} ${new Date().toISOString()}${BOOT_ID ? ` ${BOOT_ID}` : ""}\n`;
   const tmp = `${file}.${process.pid}-${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tmp, content, { mode: 0o600 });
   try {
@@ -120,7 +145,7 @@ export function tryAcquireLock(file) {
 export async function withLock(file, fn, options = {}) {
   const release = await acquireLock(file, options);
   try {
-    return await fn();
+    return await held.run(new Set([...(held.getStore() ?? []), path.resolve(file)]), fn);
   } finally {
     release();
   }
@@ -132,12 +157,13 @@ export async function withLock(file, fn, options = {}) {
  * (a script's own top-level try/finally).
  */
 export async function acquireLock(file, { timeoutMs = 120_000, onWait = () => {} } = {}) {
+  if (held.getStore()?.has(path.resolve(file))) throw new Error(`${file} is already held by this call; a nested acquire would wait for itself`);
   const deadline = Date.now() + timeoutMs;
   let release = tryAcquireLock(file);
   let waited = false;
   while (release === null) {
     if (Date.now() > deadline) {
-      throw new Error(`timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
+      throw new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
     }
     if (!waited) {
       onWait(inspect(file)?.pid ?? null);
@@ -163,7 +189,7 @@ export function withLockSync(file, fn, { timeoutMs = 10_000 } = {}) {
   const nap = new Int32Array(new SharedArrayBuffer(4));
   let release = tryAcquireLock(file);
   while (release === null) {
-    if (Date.now() > deadline) throw new Error(`timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
+    if (Date.now() > deadline) throw new StatusError("TIMEOUT", `timed out waiting for ${file} (held by pid ${inspect(file)?.pid ?? "?"})`);
     Atomics.wait(nap, 0, 0, 20 + Math.floor(Math.random() * 30));
     release = tryAcquireLock(file);
   }

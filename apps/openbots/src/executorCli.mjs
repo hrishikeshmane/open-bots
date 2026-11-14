@@ -31,11 +31,9 @@ import {
   probeExecutor,
   readAppsOff,
   readExecutorConfig,
-  removeExecutorConfig,
-  writeAppsOff,
   writeExecutorConfig,
 } from "./control/executor.mjs";
-import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar } from "./control/executorSidecar.mjs";
+import { allowedHttpOrigins, sidecarStatus, startSidecar, stopSidecar, turnOffExecutor } from "./control/executorSidecar.mjs";
 import { compatTools } from "./executorCompat.mjs";
 import { ensureExecutorRuntime } from "./executorFetch.mjs";
 import { REPO_ROOT } from "./paths.mjs";
@@ -164,7 +162,8 @@ export function setUpExecutor(paths, { dev = false, mode = "managed", fixture, u
  * start); none yet is set up managed (`fake: true`, a dev launcher's QA, the fake instead).
  * A managed one runs the pinned release (executorFetch.mjs: downloaded and checked on the first
  * start). `onProgress(percent)` (0-100) as it goes: the download is most of it.
- * Resolves `{ mode, setUp, started, reachable, error }` once it answers or `timeoutMs` passes.
+ * Resolves `{ mode, setUp, started, reachable, error, declined }` once it answers or `timeoutMs`
+ * passes; `declined: "off"`: apps were turned off meanwhile, so nothing was started.
  */
 export async function turnOnExecutor(paths, { dev = false, fake = false, port, timeoutMs = 120_000, hostProblem = executorHostProblem(), onProgress = () => {}, ensureRuntime = managedRuntime } = {}) {
   const read = readExecutorConfig(paths, { dev });
@@ -182,12 +181,13 @@ export async function turnOnExecutor(paths, { dev = false, fake = false, port, t
       throw Object.assign(new Error(error.message), { reason: "install" });
     });
     onProgress(95);
-    const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime, timeoutMs });
+    const result = await startSidecar(paths, { runtime, probe: () => probeExecutor(config), timeoutMs });
+    if (result.declined === "off") return { mode: config.mode, setUp, started: false, reachable: false, error: null, declined: "off" };
     started = result.started;
     if (result.keys?.problem) throw new Error(result.keys.problem);
   }
   const probe = await probeExecutor(config);
-  return { mode: config.mode, setUp, started, reachable: probe.reachable, error: probe.error };
+  return { mode: config.mode, setUp, started, reachable: probe.reachable, error: probe.error, declined: null };
 }
 
 export async function executorCommand(sub, values, layout, { say, die }) {
@@ -241,7 +241,8 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       } catch (error) {
         die(`could not install Executor: ${error.message}`, "EXECUTOR_FAILED");
       }
-      const result = await startSidecar(paths, config, { probe: () => probeExecutor(config), runtime });
+      const result = await startSidecar(paths, { runtime, probe: () => probeExecutor(config), log: say });
+      if (result.declined === "off") die("apps were turned off meanwhile: `openbots executor setup` turns them on", "EXECUTOR_NOT_SET_UP");
       const probe = await probeExecutor(config);
       say(`${result.started ? "started" : "already running"}: Executor ${config.executorVersion} at ${config.url} (sidecar pid ${result.pid}); ${probe.reachable ? "answering" : `not answering yet (${probe.error}); log ${result.log}`}`);
       if (result.keys?.problem) say(`warning: ${result.keys.problem}`);
@@ -274,13 +275,11 @@ export async function executorCommand(sub, values, layout, { say, die }) {
       return;
     }
     case "off": {
-      await stopSidecar(paths);
       const fake = readExecutorConfig(paths, { dev }).config?.mode === "fake";
       const release = fake ? await holdFakeExecutor(layout, { say }) : () => {};
       let removed;
       try {
-        removed = removeExecutorConfig(paths);
-        writeAppsOff(paths, "openbots executor off");
+        ({ removed } = await turnOffExecutor(paths, { by: "openbots executor off", log: say }));
       } finally {
         release();
       }

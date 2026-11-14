@@ -20,7 +20,7 @@ import * as crypto from "node:crypto";
 
 import { executorRequest, invalidateCatalog, readFakeFixture, validateLocalOrigin, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
 import { GOOGLE_ISSUER, keyFamily, MICROSOFT_ISSUERS, requirementView } from "./executorShape.mjs";
-import { allowedHttpOrigins, startSidecar, stopSidecar } from "./executorSidecar.mjs";
+import { allowedHttpOrigins, restartSidecar } from "./executorSidecar.mjs";
 import { GuardError } from "./fsguard.mjs";
 
 export const CALLBACK_PATH = "/apps/callback";
@@ -81,8 +81,7 @@ export async function allowReturnOrigin(paths, config, origin, { restart = defau
 
 async function defaultRestart(paths, config) {
   const { probeExecutor } = await import("./executor.mjs");
-  await stopSidecar(paths);
-  await startSidecar(paths, config, { probe: () => probeExecutor(config), timeoutMs: 60_000 });
+  await restartSidecar(paths, { probe: () => probeExecutor(config), timeoutMs: 60_000 });
 }
 
 // ---- Executor's refusals in codes --------------------------------------------------------

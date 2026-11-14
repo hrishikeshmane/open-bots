@@ -669,7 +669,9 @@ export async function startControlServer({
       .then(
         (result) => {
           Executor.invalidateCatalog();
-          turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString(), progress: result.reachable ? 100 : null, reason: result.reachable ? null : "start" };
+          // `off`: apps were turned off while this got Executor ready, so it started nothing.
+          if (result.declined === "off") turnOn = { state: "idle", error: null, at: new Date().toISOString(), progress: null, reason: null };
+          else turnOn = { state: result.reachable ? "on" : "failed", error: result.reachable ? null : (result.error ?? "Executor isn't answering yet"), at: new Date().toISOString(), progress: result.reachable ? 100 : null, reason: result.reachable ? null : "start" };
         },
         (error) => {
           // `host`: this computer can't run Executor; `install`: its download or check failed.
@@ -677,7 +679,7 @@ export async function startControlServer({
           turnOn = { state: "failed", error: String(error?.message ?? error).slice(0, 500), at: new Date().toISOString(), progress: null, reason };
         },
       )
-      .then(() => log(`apps: ${turnOn.state === "on" ? "on" : `${turnOn.reason === "install" ? "not installed" : "not started"} (${turnOn.error}); the next start, Connect apps or \`openbots executor start\` tries again`}`));
+      .then(() => log(`apps: ${turnOn.state === "on" ? "on" : turnOn.state === "idle" ? "not started: they were turned off meanwhile (`openbots executor setup` turns them on)" : `${turnOn.reason === "install" ? "not installed" : "not started"} (${turnOn.error}); the next start, Connect apps or \`openbots executor start\` tries again`}`));
     return turnOn;
   };
   // Apps are on by default: a launcher that starts gets them ready in the background, unless the

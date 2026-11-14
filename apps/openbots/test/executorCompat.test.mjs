@@ -214,7 +214,7 @@ describe("apps on an older Linux: supervised like the native one", () => {
     fs.writeFileSync(binary, "#!/bin/sh\nexec sleep 300\n", { mode: 0o755 });
     const sidecarConfig = path.join(paths.executorDir, "run", "sidecar.json");
     try {
-      const first = await startSidecar(paths, config, { runtime: { dir, binary, compat: "/g" }, timeoutMs: 0 });
+      const first = await startSidecar(paths, { runtime: { dir, binary, compat: "/g" }, timeoutMs: 0 });
       assert.equal(first.started, true);
       const saved = JSON.parse(fs.readFileSync(sidecarConfig, "utf8"));
       assert.equal(saved.command, binary);
@@ -224,7 +224,7 @@ describe("apps on an older Linux: supervised like the native one", () => {
       assert.ok(!JSON.stringify(saved).includes(fs.readFileSync(config.keyFile, "utf8").trim()), "no key in the sidecar config");
       assert.equal((await stopSidecar(paths)).stopped, true);
       assert.equal(sidecarStatus(paths, config).running, false);
-      const again = await startSidecar(paths, config, { timeoutMs: 0 });
+      const again = await startSidecar(paths, { timeoutMs: 0 });
       assert.equal(again.started, true, "no runtime given: the last one runs again");
       assert.equal(JSON.parse(fs.readFileSync(sidecarConfig, "utf8")).command, binary);
     } finally {

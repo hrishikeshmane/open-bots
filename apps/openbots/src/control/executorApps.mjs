@@ -26,7 +26,7 @@ import { applyGrants, refreshGrants } from "./grants.mjs";
 import { launcherPorts } from "./endpoints.mjs";
 import { executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
 import { catalogIcons } from "./executorIcons.mjs";
-import { startSidecar, stopSidecar } from "./executorSidecar.mjs";
+import { restartSidecar } from "./executorSidecar.mjs";
 import { GuardError, removeManaged } from "./fsguard.mjs";
 
 export const MAX_SOURCE_URL = 2048;
@@ -349,8 +349,7 @@ export async function addCatalogApp(paths, config, body) {
 async function allowLocalOrigin(paths, config, origin) {
   if (config.mode !== "managed" || (config.localOrigins ?? []).includes(origin)) return config;
   const next = writeExecutorConfig(paths, { ...config, localOrigins: [...(config.localOrigins ?? []), origin] }, { dev: paths.dev === true });
-  await stopSidecar(paths);
-  await startSidecar(paths, next, { probe: () => probeExecutor(next), timeoutMs: 60_000 });
+  await restartSidecar(paths, { probe: () => probeExecutor(next), timeoutMs: 60_000 });
   return next;
 }
 

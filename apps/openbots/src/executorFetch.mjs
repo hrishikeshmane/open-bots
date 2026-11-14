@@ -15,6 +15,13 @@
 // owners), its `executor --version` must say the pinned version, and only then is it renamed into
 // <state>/executor/runtime/<version>-<platform>/. Any failure removes what it made: a bad checksum
 // installs nothing.
+//
+// One install at a time per state dir (research 32): every ensure holds <state>/executor/run/
+// install.lock (lock.mjs) and checks again under it, so a process that waited for another's
+// install finds it installed and uses it, relaying that process's download progress meanwhile.
+// What a killed install left is swept by the next one under the lock: every staging dir (only a
+// holder makes one), and a download temp file in the shared cache whose pid is dead or that
+// nothing has written for longer than a download may take.
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -23,6 +30,7 @@ import * as path from "node:path";
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
 import { compatTrial, patchExecutorTree } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
+import { pidAlive, withLock } from "./lock.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
 import { parseSums, platformKey, requirePrivateDir, SERVER_PLATFORM_KEYS } from "./serverFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
@@ -34,6 +42,10 @@ export const EXECUTOR_PLATFORMS = Object.freeze(["linux-x64", "linux-arm64", "da
 export const OPTIONAL_EXECUTOR_PLATFORMS = Object.freeze(["darwin-x64"]);
 /** The most an archive whose pin has no size may be (linux-x64 was 186 MB at 2.0.0-beta.18). */
 export const MAX_EXECUTOR_ARCHIVE_BYTES = 768 * 1024 * 1024;
+/** The most a download may take (openHttps' timeout covers its body too). */
+export const DOWNLOAD_TIMEOUT_MS = 30 * 60_000;
+/** How long an ensure waits for another process's install: its download, then unpack and trial. */
+export const INSTALL_WAIT_MS = DOWNLOAD_TIMEOUT_MS + 5 * 60_000;
 const SHA256 = /^[0-9a-f]{64}$/;
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
 const STAMP = ".openbots-runtime.json";
@@ -102,8 +114,8 @@ export function executorArchivePin(pin, key = platformKey()) {
  * Where a managed Executor runtime is installed under the state root; `compat` (a glibc dir): the
  * copy patched to load OpenBots' own system libraries (executorCompat.mjs), in its own dir.
  */
-export const executorRuntimeDir = (paths, want, compat = null) =>
-  path.join(paths.executorDir ?? path.join(paths.root, "executor"), "runtime", `${want.version}-${want.key}${compat ? "-glibc-compat" : ""}`);
+const executorBase = (paths) => paths.executorDir ?? path.join(paths.root, "executor");
+export const executorRuntimeDir = (paths, want, compat = null) => path.join(executorBase(paths), "runtime", `${want.version}-${want.key}${compat ? "-glibc-compat" : ""}`);
 const binaryName = (want) => (want.key.startsWith("win32-") ? "executor.exe" : "executor");
 const stampOf = (want, compat = null) => JSON.stringify({ version: want.version, key: want.key, sha256: want.sha256, ...(compat ? { glibc: compat } : {}) });
 
@@ -161,7 +173,7 @@ export async function checkReleaseSums(want, { fetchImpl = fetch } = {}) {
  * Downloads the pinned archive to `dest` (https only, at most its pinned size, through a temp file
  * beside it), checks it whole, then renames it into place. `onBytes(done, total)` as it streams.
  */
-export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, onBytes = () => {}, timeoutMs = 30 * 60_000 } = {}) {
+export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, onBytes = () => {}, timeoutMs = DOWNLOAD_TIMEOUT_MS } = {}) {
   const max = want.size ?? MAX_EXECUTOR_ARCHIVE_BYTES;
   const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
   try {
@@ -193,6 +205,26 @@ export async function downloadExecutorArchive(want, dest, { fetchImpl = fetch, o
     return dest;
   } finally {
     fs.rmSync(tmp, { force: true });
+  }
+}
+
+const DOWNLOAD_TEMP = /\.tgz\.tmp-(\d+)-\d+$/;
+
+/**
+ * Download temp files a killed download left in the shared cache: its pid is dead, or nothing has
+ * written it for longer than a download may take (a live one writes every chunk). Another state
+ * dir's live download keeps both.
+ */
+function sweepDownloads(dir) {
+  try {
+    requirePrivateDir(dir, { create: false });
+  } catch {
+    return; // ensureArchive says what is wrong with it when it needs the cache
+  }
+  for (const name of fs.existsSync(dir) ? fs.readdirSync(dir) : []) {
+    const match = DOWNLOAD_TEMP.exec(name);
+    const stat = match ? fs.statSync(path.join(dir, name), { throwIfNoEntry: false }) : null;
+    if (stat && (!pidAlive(Number(match[1])) || Date.now() - stat.mtimeMs > INSTALL_WAIT_MS)) fs.rmSync(path.join(dir, name), { force: true });
   }
 }
 
@@ -252,12 +284,75 @@ function trialRun(binary, want) {
  * `onProgress({ phase: "download" | "unpack" | "check", percent })` (percent of the download, 0-100).
  * `compat` (`{ glibc, patchelf }`, executorCompat.mjs `compatTools`): a system too old for it; the
  * checked release's executables are patched in the staging dir to load that glibc, then tried.
+ * Another process installing into this state dir is waited for, up to `waitMs`; meanwhile its
+ * download's percent comes through `onProgress` and `log` says whose it is.
  */
 export async function ensureExecutorRuntime(
   paths,
-  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTree, trial = compat ? compatTrial : trialRun } = {},
+  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTree, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
 ) {
   const want = executorArchivePin(pin, key);
+  const runDir = path.join(executorBase(paths), "run");
+  fs.mkdirSync(runDir, { recursive: true, mode: 0o700 });
+  let relay = null;
+  try {
+    return await withLock(
+      path.join(runDir, "install.lock"),
+      () => {
+        clearInterval(relay);
+        return installUnlocked(paths, want, { cache, fetchImpl, offline, onProgress, log, compat, patchTree, trial });
+      },
+      {
+        timeoutMs: waitMs,
+        onWait: (pid) => {
+          log(`waiting for another OpenBots process (pid ${pid ?? "?"}) getting Executor ready`);
+          relay = setInterval(() => {
+            const percent = downloadPercent(cache, want, pid);
+            if (percent !== null) onProgress({ phase: "download", percent });
+          }, 1000);
+        },
+      },
+    );
+  } finally {
+    clearInterval(relay);
+  }
+}
+
+/** How far `pid`'s download of the pinned archive is, from its temp file in the cache (99 at most: it is checked next), or null. */
+function downloadPercent(cache, want, pid) {
+  if (want.size === null || pid === null) return null;
+  const dir = path.join(cache, "executor");
+  const prefix = `${want.sha256}.tgz.tmp-${pid}-`;
+  let size = null;
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      if (name.startsWith(prefix)) size = Math.max(size ?? 0, fs.statSync(path.join(dir, name), { throwIfNoEntry: false })?.size ?? 0);
+    }
+  } catch {
+    return null;
+  }
+  return size === null ? null : Math.min(99, Math.floor((size / want.size) * 100));
+}
+
+/** The runtime dir the last start ran (<run>/sidecar.json), or null: it may be running, so it stays. */
+function lastStartedDir(paths) {
+  try {
+    const dir = JSON.parse(fs.readFileSync(path.join(executorBase(paths), "run", "sidecar.json"), "utf8")).runtime?.dir;
+    return typeof dir === "string" ? path.resolve(dir) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** `ensureExecutorRuntime` under install.lock: checked again first, so a waiter takes the install it waited for. */
+async function installUnlocked(paths, want, { cache, fetchImpl, offline, onProgress, log, compat, patchTree, trial }) {
+  const target = executorRuntimeDir(paths, want, compat?.glibc ?? null);
+  const parent = path.dirname(target);
+  // Only an install.lock holder makes a staging dir, and this is the holder: each one is a killed install's.
+  for (const name of fs.existsSync(parent) ? fs.readdirSync(parent) : []) {
+    if (name.startsWith(".executor-staging-")) fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+  }
+  sweepDownloads(path.join(cache, "executor"));
   const present = installedExecutorRuntime(paths, want, compat?.glibc ?? null);
   if (present) return { ...present, installed: false };
   onProgress({ phase: "download", percent: 0 });
@@ -271,8 +366,6 @@ export async function ensureExecutorRuntime(
     },
   });
   onProgress({ phase: "unpack", percent: 100 });
-  const target = executorRuntimeDir(paths, want, compat?.glibc ?? null);
-  const parent = path.dirname(target);
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
   const staging = unpack(archive, want, parent);
   try {
@@ -289,9 +382,11 @@ export async function ensureExecutorRuntime(
     fs.rmSync(staging, { recursive: true, force: true });
     throw error;
   }
-  // Older runtimes go (one version is kept per state root).
+  // Older runtimes go (one version is kept per state root), but not the one the last start ran.
+  const running = lastStartedDir(paths);
   for (const name of fs.readdirSync(parent)) {
-    if (name !== path.basename(target) && !name.startsWith(".")) fs.rmSync(path.join(parent, name), { recursive: true, force: true });
+    const dir = path.join(parent, name);
+    if (name !== path.basename(target) && !name.startsWith(".") && dir !== running) fs.rmSync(dir, { recursive: true, force: true });
   }
   log(`installed Executor ${want.version} in ${target}`);
   return { dir: target, binary: path.join(target, binaryName(want)), version: want.version, compat: compat?.glibc ?? null, installed: true };
