@@ -298,7 +298,7 @@ One test push to that device (5 a minute); 410 when its push service says it's g
 
 ### `PUT /v1/presence` `{ clientId, view: { kind: "bot", slug } | null, visible, focused, idleMs }`
 
-Phone loop phase 2: which Bot's chat this tab shows (`~/lib/presence` sends it on a change, every 20 s while visible, and a last "not visible" on pagehide). The bearer is the control; an allowed Origin is also required (no Origin: 403 `browser_only`), which keeps scripts from reporting by mistake. Memory only; a report lapses after 45 s. Watching = visible with input within 2 min, focused or not: the notifier holds back that Bot's push of the moment. Attention = a visible, focused tab's last input (`attentionAt`): only attention after a card arrived marks it seen (`seen:<id>` in the push log), and a seen card gets no reminder. A phone's report (a device token) holds a push back but is never attention; a page with no input yet reports a day idle. `{ ok, ttlMs }`
+Phone loop phase 2: which Bot's chat this tab shows (`~/lib/presence` sends it on a change, every 20 s while visible, and a last "not visible" on pagehide). The bearer is the control; an allowed Origin is also required (no Origin: 403 `browser_only`), which keeps scripts from reporting by mistake; the OpenBots app (apps/bot-mobile) reports with no Origin as a native client (devices.mjs `isNativeClient`: `X-OpenBots-Client: native`, no Origin, no `Sec-Fetch-*`). Memory only; a report lapses after 45 s. Watching = visible with input within 2 min, focused or not: the notifier holds back that Bot's push of the moment. Attention = a visible, focused tab's last input (`attentionAt`): only attention after a card arrived marks it seen (`seen:<id>` in the push log), and a seen card gets no reminder. A phone's report (a device token) holds a push back but is never attention; a page with no input yet reports a day idle. `{ ok, ttlMs }`
 
 ### `POST /v1/notifications/test` `{}`
 
@@ -342,7 +342,7 @@ Remote access (docs/hld/phone-loop.md §7.6, §7.10): a phone claim code `{ code
 
 ### `POST /v1/devices/claim` `{ code, label }`
 
-No bearer: a remote request (the owner's login) with the remote web Origin, JSON, 10 a minute in total: `{ device, controlToken: "obd_<id>.<secret>", server: { url, pairingCode } }` (a 2-minute pairing with `orchestration:read` and `orchestration:operate` only, labelled `openbots-device:<id>`). 401 `bad_code` / `codes_voided`
+No bearer: a remote request (the owner's login) with the remote web Origin (or, from the OpenBots app, none: a native client, `X-OpenBots-Client: native` and no `Sec-Fetch-*`, makes a `kind: "native"` device with `origin: null`, whose token then works only from a native client, devices.mjs `deviceMayCall`, test/nativeDevices.test.mjs), JSON, 10 a minute in total: `{ device, controlToken: "obd_<id>.<secret>", server: { url, pairingCode } }` (a 2-minute pairing with `orchestration:read` and `orchestration:operate` only, labelled `openbots-device:<id>`). 401 `bad_code` / `codes_voided`
 
 ### `GET`/`DELETE /v1/devices/self`, `POST …/self/renew`, `POST …/self/renewed`
 

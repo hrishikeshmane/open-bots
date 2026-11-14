@@ -6,6 +6,12 @@
  */
 export type ControlScope = "read" | "approve" | "state" | "memory" | "limits" | "push:self" | "presence" | "device:self" | "files" | "upload" | "computer" | "admin" | "device:mint";
 
+/**
+ * The header the OpenBots app sends on every launcher call (`X-OpenBots-Client: native`, the launcher's
+ * devices.mjs `isNativeClient`): with no Origin it claims, uses a native device token and reports presence.
+ */
+export const NATIVE_CLIENT_HEADER = "x-openbots-client";
+
 /** What the launcher says to a phone it may not let change something. */
 export const LOCAL_ONLY_MESSAGE = "Change this on your computer.";
 
@@ -14,7 +20,10 @@ export interface DeviceView {
   readonly label: string;
   readonly createdAt: string;
   readonly lastSeenAt: string;
-  readonly origin: string;
+  /** `native`: the OpenBots app (no Origin; it calls with NATIVE_CLIENT_HEADER). Absent from older launchers: web. */
+  readonly kind?: "web" | "native";
+  /** The web Origin a web device is bound to; null for a native one. */
+  readonly origin: string | null;
   readonly scopes: ReadonlyArray<ControlScope>;
   readonly renewedAt: string | null;
   /** The claim code it paired with (`DeviceCode.id`), or null. */

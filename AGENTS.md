@@ -61,6 +61,8 @@ apps/bot-web/            the web app (React 19, TanStack Router, Tailwind 4, Eff
   src/connection/        client.ts (the one adapter instance `t3`), hooks, control.ts (launcher API)
   src/features/<id>/     one folder per feature; its register.ts plugs it in
   src/lib/               small app helpers (atom registry, runCommand, bots, prefs, push)
+apps/bot-mobile/         the OpenBots app for iPhone/Android (Expo 58, RN 0.88: T3 mobile's versions; README.md,
+                         SYNC.md); installed only by `npm run setup:mobile` (`openBots.overlay: "opt-in"`)
 apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 server, serves bot-web
   src/control/           the launcher control API (loopback, bearer)
   src/limits/            the cap on automatic work

@@ -20,6 +20,7 @@
 // Usage:
 //   node scripts/overlay.mjs link       create/repair the mounts (idempotent)
 //   node scripts/overlay.mjs install    link + pnpm install (filtered) + restore T3's lockfile
+//   node scripts/overlay.mjs install --opt-in   the same, plus the opt-in packages (npm run setup:mobile)
 //   node scripts/overlay.mjs status     show mounts and whether vendor/t3code is clean
 //   node scripts/overlay.mjs unlink     remove the mounts (keeps T3's node_modules)
 import * as fs from "node:fs";
@@ -31,6 +32,7 @@ import {
   fail,
   isDirectory,
   log,
+  optInPackages,
   overlayPackages,
   repoRoot,
   requireSubmodule,
@@ -46,6 +48,10 @@ const SKIP = new Set([
   ".vite-plus",
   ".turbo",
   ".tanstack",
+  // Expo's generated native projects and cache (apps/bot-mobile): never part of the package.
+  "ios",
+  "android",
+  ".expo",
   MARKER,
 ]);
 const EXCLUDE_BEGIN = "# >>> open-bots overlay (managed by scripts/overlay.mjs; do not edit)";
@@ -205,7 +211,23 @@ export function restoreVendorLockfile() {
  */
 export const INSTALL_FILTERS = ["--filter=@open-bots/*...", "--filter=@t3tools/monorepo"];
 
-export async function install({ attempts = 3 } = {}) {
+/**
+ * Opt-in packages (`openBots.overlay: "opt-in"`) are mounted like the rest but installed only by
+ * `install --opt-in` (npm run setup:mobile); once installed, every install keeps them current.
+ */
+export function installFilters({ optIn = false } = {}) {
+  const extra = optInPackages().map(({ rel, name }) =>
+    optIn || isDirectory(path.join(shadowDirFor(rel), "node_modules")) ? `--filter=${name}...` : `--filter=!${name}`,
+  );
+  return [...INSTALL_FILTERS, ...extra];
+}
+
+/** Opt-in packages that are mounted but not installed: typecheck and test leave them out, out loud. */
+export function skippedOptInPackages() {
+  return optInPackages().filter(({ rel }) => !isDirectory(path.join(shadowDirFor(rel), "node_modules")));
+}
+
+export async function install({ attempts = 3, optIn = false } = {}) {
   link();
   let code = 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
@@ -215,7 +237,7 @@ export async function install({ attempts = 3 } = {}) {
       "--no-frozen-lockfile",
       "--prefer-offline",
       "--config.fetch-retries=5",
-      ...INSTALL_FILTERS,
+      ...installFilters({ optIn }),
     ]);
     if (code === 0) break;
     log("install failed; registry hiccups are common, retrying …");
@@ -239,7 +261,9 @@ export async function install({ attempts = 3 } = {}) {
  * silently by typecheck and test; `npm run check` refuses instead.
  */
 export function unmountedPackages() {
+  const skipped = new Set(skippedOptInPackages().map(({ rel }) => rel));
   return overlayPackages().filter((rel) => {
+    if (skipped.has(rel)) return !exists(path.join(shadowDirFor(rel), MARKER));
     const shadow = shadowDirFor(rel);
     return !exists(path.join(shadow, MARKER)) || !isDirectory(path.join(shadow, "node_modules"));
   });
@@ -269,7 +293,7 @@ if (isMain) {
       unlink();
       break;
     case "install":
-      await install();
+      await install({ optIn: process.argv.includes("--opt-in") });
       break;
     case "status":
       status();

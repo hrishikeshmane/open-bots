@@ -9,7 +9,8 @@
 // Devices: <state>/control/devices.json (0600, a lock around every read-modify-write), in the
 // control dir Bots are denied. A token is `obd_<id>.<secret>` (32 random bytes); only the secret's
 // SHA-256 is stored, so the file yields nothing usable. Each device is bound to the web Origin it
-// claimed from, and every request must carry it. `lastSeenAt` is written at most every 5 minutes;
+// claimed from, and every request must carry it; a native device (the OpenBots app, apps/bot-mobile,
+// `kind: "native"`) has no Origin and works only from a native client (`isNativeClient`). `lastSeenAt` is written at most every 5 minutes;
 // a device unseen for 60 days is dropped. Renewal rotates the token; the previous one keeps working
 // for RENEW_GRACE_MS or until the new one is used, so a lost answer doesn't lock the phone out.
 import * as crypto from "node:crypto";
@@ -46,6 +47,30 @@ const sameHash = (stored, presented) => {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 };
 
+/** The header the OpenBots app (apps/bot-mobile) sends on every launcher call: `X-OpenBots-Client: native`. */
+export const NATIVE_CLIENT_HEADER = "x-openbots-client";
+
+/**
+ * A request from a native app, not a browser: `X-OpenBots-Client: native`, no Origin and no
+ * Sec-Fetch-* header. A browser sends Sec-Fetch-Site on every fetch (and Origin on every write and
+ * cross-origin read), and a page can set neither, so no web page passes for one. The header alone
+ * is no credential: it only says which kind of caller the bearer must belong to.
+ */
+export function isNativeClient(headers) {
+  if (headers.origin !== undefined || headers[NATIVE_CLIENT_HEADER] !== "native") return false;
+  return !Object.keys(headers).some((name) => name.startsWith("sec-fetch-"));
+}
+
+/**
+ * Whether a device token may be used on this request: a web device only from the Origin it claimed
+ * from (`origin`: the request's, or the one-origin same-origin read's), a native one only from a
+ * native client (`native`: isNativeClient).
+ */
+export function deviceMayCall(device, { origin, native }) {
+  if (device.kind === "native") return native && origin === undefined;
+  return typeof device.origin === "string" && origin === device.origin;
+}
+
 /** A label as one plain short line ("iPhone"). */
 export function cleanDeviceLabel(value) {
   const text = typeof value === "string" ? value : "";
@@ -71,7 +96,7 @@ function newCode(random) {
 
 /** What a route may show of a device: never its token hash. */
 export function deviceView(record) {
-  return { id: record.id, label: record.label, createdAt: record.createdAt, lastSeenAt: record.lastSeenAt, origin: record.origin, scopes: [...record.scopes], renewedAt: record.renewedAt ?? null, codeId: record.codeId ?? null };
+  return { id: record.id, label: record.label, createdAt: record.createdAt, lastSeenAt: record.lastSeenAt, kind: record.kind === "native" ? "native" : "web", origin: record.origin, scopes: [...record.scopes], renewedAt: record.renewedAt ?? null, codeId: record.codeId ?? null };
 }
 
 function decode(raw) {
@@ -83,7 +108,8 @@ function decode(raw) {
       typeof entry?.id === "string" &&
       DEVICE_ID.test(entry.id) &&
       typeof entry.tokenHash === "string" &&
-      typeof entry.origin === "string" &&
+      // A web device (no `kind`: claimed before native ones) has its Origin; a native one has none.
+      (entry.kind === "native" ? entry.origin === null : typeof entry.origin === "string") &&
       Array.isArray(entry.scopes) &&
       entry.scopes.every((scope) => DEVICE_SCOPES.includes(scope)),
   );
@@ -148,10 +174,12 @@ export function createDevices({ controlDir, now = () => Date.now(), random = (n)
     },
     openCodes: () => liveCodes().length,
     /**
-     * Claims a code for a new device bound to `origin`: `{ device, token }`. A wrong or expired code
-     * is a 401 (`bad_code`); the fifth wrong one voids every open code.
+     * Claims a code for a new device bound to `origin` (`native: true`: the OpenBots app, no Origin):
+     * `{ device, token }`. A wrong or expired code is a 401 (`bad_code`); the fifth wrong one voids
+     * every open code.
      */
-    claim({ code, label, origin }) {
+    claim({ code, label, origin, native = false }) {
+      if (native ? origin !== undefined && origin !== null : typeof origin !== "string") throw new GuardError(403, "a phone claims a code from the OpenBots web app or the OpenBots app", "remote_only");
       const canonical = normalizeCode(code);
       const open = liveCodes();
       const index = canonical === null ? -1 : open.findIndex((entry) => sameHash(entry.hash, canonical));
@@ -173,7 +201,8 @@ export function createDevices({ controlDir, now = () => Date.now(), random = (n)
         label: cleanDeviceLabel(label ?? entry.label ?? "Phone"),
         createdAt: iso(),
         lastSeenAt: iso(),
-        origin,
+        kind: native ? "native" : "web",
+        origin: native ? null : origin,
         scopes: [...DEVICE_SCOPES],
         tokenHash: hashHex(secret),
         previous: null,

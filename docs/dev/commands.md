@@ -14,6 +14,10 @@ corepack; Node 26 ships without it: `npm install -g corepack`). With mise: `mise
 
 Submodule checkout + overlay mount + filtered pnpm install + the pinned server (its release archive into the shared cache, once per machine; installed for the dev stack) + lockstep. Fresh clone or worktree: ~30 s.
 
+### `npm run setup:mobile`
+
+Installs the opt-in packages too (`apps/bot-mobile`'s Expo/React Native toolchain, from T3's lockfile; ~2 min the first time). Until then `typecheck`/`test` skip it and say so. The app's own commands: apps/bot-mobile/README.md.
+
 ### `npm run dev`
 
 Starts the isolated T3 (if needed) and bot-web Vite on http://127.0.0.1:5174 (`OPEN_BOTS_WEB_PORT` for another port). Stopping it (Ctrl-C, SIGTERM, SIGHUP) stops Vite and every process under it: pnpm runs `vp dev` in a process group of its own, so `scripts/dev.mjs` stops the whole process tree. The shared server keeps running. When that server already runs on another web port (a worktree's own Vite), `npm run dev` skips `start`, which would refuse the port, and prints the `pair --web-port` command for this Vite.

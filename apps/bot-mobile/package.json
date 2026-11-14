@@ -1,0 +1,68 @@
+{
+  "name": "@open-bots/bot-mobile",
+  "version": "0.6.0-alpha.13",
+  "private": true,
+  "main": "index.ts",
+  "description": "OpenBots for iPhone and Android: an Expo app on the same Expo, React Native and library versions as T3 Code's mobile app, talking to an OpenBots host through @open-bots/t3-adapter.",
+  "license": "MIT",
+  "openBots": {
+    "overlay": "opt-in",
+    "note": "Mounted into T3's pnpm workspace like every package, but installed only by `npm run setup:mobile` (scripts/overlay.mjs installFilters): the React Native toolchain is large and other worktrees don't need it. Versions are the ones vendor/t3code/apps/mobile pins; react-native-screens is T3's own patched tarball, read from vendor/t3code/apps/mobile/deps through the mount (same lockfile key as T3's)."
+  },
+  "scripts": {
+    "start": "expo start --dev-client",
+    "ios": "EXPO_NO_GIT_STATUS=1 expo prebuild --clean --platform ios && expo run:ios",
+    "ios:run": "expo run:ios",
+    "android": "EXPO_NO_GIT_STATUS=1 expo prebuild --clean --platform android && expo run:android",
+    "typecheck": "tsc --noEmit",
+    "test": "vp test run --passWithNoTests"
+  },
+  "dependencies": {
+    "@effect/atom-react": "catalog:",
+    "@open-bots/bot-kit": "workspace:*",
+    "@open-bots/t3-adapter": "workspace:*",
+    "@react-navigation/elements": "2.9.45",
+    "@react-navigation/native": "7.5.1",
+    "@react-navigation/native-stack": "7.21.0",
+    "@tabler/icons-react-native": "^3.44.0",
+    "effect": "catalog:",
+    "expo": "58.0.14",
+    "expo-camera": "~58.0.10",
+    "expo-clipboard": "~58.0.3",
+    "expo-constants": "~58.0.12",
+    "expo-crypto": "~58.0.7",
+    "expo-dev-client": "~58.0.14",
+    "expo-haptics": "~58.0.7",
+    "expo-linking": "~58.0.13",
+    "expo-network": "~58.0.3",
+    "expo-secure-store": "~58.0.2",
+    "react": "catalog:",
+    "react-native": "0.88.0",
+    "react-native-enriched-markdown": "file:../mobile/deps/react-native-enriched-markdown-1.2.0-t3.16-29ddd424.tgz",
+    "react-native-gesture-handler": "~3.3.0",
+    "react-native-reanimated": "4.7.1",
+    "react-native-safe-area-context": "~5.10.1",
+    "react-native-screens": "file:../mobile/deps/react-native-screens-5.0.0-t3.48.tgz",
+    "react-native-svg": "15.16.0",
+    "react-native-worklets": "0.13.0"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.7",
+    "@types/react": "catalog:",
+    "babel-preset-expo": "~58.0.17",
+    "typescript": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "enriched-markdown": {
+    "enableMath": false,
+    "enableVideo": false
+  },
+  "expo": {
+    "install": {
+      "exclude": ["typescript", "react-native-screens", "react-native-enriched-markdown"]
+    },
+    "autolinking": {
+      "buildFromSource": ["react-native-screens", "react-native-reanimated"]
+    }
+  }
+}
