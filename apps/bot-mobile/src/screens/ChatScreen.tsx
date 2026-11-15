@@ -9,9 +9,9 @@ import { cardTarget, type CardTarget } from "@open-bots/bot-kit/status";
 import type { ApprovalDecision, EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 import { IconChevronLeft } from "@tabler/icons-react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { useEffect, useMemo, useRef } from "react";
-import { ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ApprovalCard } from "../components/ApprovalCard";
 import { BotAvatar } from "../components/Avatar";
@@ -21,8 +21,9 @@ import { runCommand, t3 } from "../connection/client";
 import { useBotList } from "../connection/hooks";
 import { useChatPresence } from "../connection/presence";
 import { ON_COMPUTER, phoneRows, type PhoneRow } from "../lib/feed";
+import { useScreenInsets } from "../lib/screenInsets";
 import type { RootStack } from "../navigation";
-import { RADIUS, useTheme, type Theme } from "../theme";
+import { COLUMN, RADIUS, useTheme, type Theme } from "../theme";
 
 const NO_EXPANDED: ReadonlySet<string> = new Set();
 
@@ -31,7 +32,8 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<RootSta
   const environmentId = route.params.environmentId as EnvironmentId;
   const threadId = route.params.threadId as ThreadId;
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
+  const keyboardShown = useKeyboardShown();
   const chat = useAtomValue(t3.thread.chatAtom(environmentId, threadId));
   const list = useBotList(environmentId);
   const bot = list.status === "ready" || list.status === "error" ? list.rows.find((row) => row.slug === slug) : undefined;
@@ -68,42 +70,59 @@ export function ChatScreen({ navigation, route }: NativeStackScreenProps<RootSta
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
-        <Pressable testID="chat-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()} style={[styles.round, { backgroundColor: theme.control }]}>
-          <IconChevronLeft size={22} color={theme.strong} />
-        </Pressable>
-        <View style={[styles.pill, { backgroundColor: theme.control }]}>
-          <BotAvatar shape={bot?.avatar?.shape} color={bot?.avatar?.color} fallbackColor={theme.bot} size={26} />
-          <View style={{ flexShrink: 1 }}>
-            <Text numberOfLines={1} style={[styles.pillName, { color: theme.strong }]}>
-              {name}
-            </Text>
-            <Text testID="chat-state" style={[styles.pillState, { color: working ? botTheme.bot : theme.faint }]}>
-              {working ? "Working" : "Idle"}
-            </Text>
+    <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <View style={[styles.header, COLUMN, { paddingTop: insets.top + 6 }]}>
+          <Pressable testID="chat-back" accessibilityRole="button" accessibilityLabel="Back" onPress={() => navigation.goBack()} style={[styles.round, { backgroundColor: theme.control }]}>
+            <IconChevronLeft size={22} color={theme.strong} />
+          </Pressable>
+          <View style={[styles.pill, { backgroundColor: theme.control }]}>
+            <BotAvatar shape={bot?.avatar?.shape} color={bot?.avatar?.color} fallbackColor={theme.bot} size={26} />
+            <View style={{ flexShrink: 1 }}>
+              <Text numberOfLines={1} style={[styles.pillName, { color: theme.strong }]}>
+                {name}
+              </Text>
+              <Text testID="chat-state" style={[styles.pillState, { color: working ? botTheme.bot : theme.faint }]}>
+                {working ? "Working" : "Idle"}
+              </Text>
+            </View>
           </View>
+          <View style={styles.round} />
         </View>
-        <View style={styles.round} />
-      </View>
-      {chat === null ? (
-        <ActivityIndicator style={{ flex: 1 }} color={theme.muted} />
-      ) : (
-        <FlatList
-          testID="chat-feed"
-          inverted
-          data={inverted}
-          keyExtractor={(row) => row.key}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingVertical: 12 }}
-          keyboardDismissMode="interactive"
-          renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
-        />
-      )}
-      <View style={{ paddingBottom: insets.bottom }}>
-        <Composer theme={theme} placeholder={`Ask ${name}`} working={working} disabled={chat === null} onSend={send} onStop={stop} />
-      </View>
-    </KeyboardAvoidingView>
+        {chat === null ? (
+          <ActivityIndicator style={{ flex: 1 }} color={theme.muted} />
+        ) : (
+          <FlatList
+            testID="chat-feed"
+            inverted
+            data={inverted}
+            keyExtractor={(row) => row.key}
+            contentContainerStyle={[COLUMN, { paddingHorizontal: 16, paddingVertical: 12 }]}
+            keyboardDismissMode="interactive"
+            keyboardShouldPersistTaps="handled"
+            renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
+          />
+        )}
+        {/* The keyboard covers the home indicator, so the composer sits right on it. */}
+        <View style={[COLUMN, { paddingBottom: keyboardShown ? 0 : insets.bottom }]}>
+          <Composer theme={theme} placeholder={`Ask ${name}`} working={working} disabled={chat === null} onSend={send} onStop={stop} />
+        </View>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
+}
+
+function useKeyboardShown(): boolean {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setShown(true));
+    const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setShown(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return shown;
 }
 
 function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; readonly targetOf: (requestId: string) => CardTarget | null; readonly onAnswer: (row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision) => Promise<string | null> }) {

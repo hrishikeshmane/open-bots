@@ -9,16 +9,17 @@ import { CameraView, useCameraPermissions } from "expo-camera";
 import * as Clipboard from "expo-clipboard";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { pairWithLink } from "../connection/pair";
 import { parsePairingLink } from "../lib/pairingLink";
+import { useScreenInsets } from "../lib/screenInsets";
 import type { RootStack } from "../navigation";
-import { RADIUS, useTheme } from "../theme";
+import { COLUMN, RADIUS, useTheme } from "../theme";
 
 export function PairScreen({ navigation, route }: NativeStackScreenProps<RootStack, "Pair">) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [text, setText] = useState(route.params?.link ?? "");
   const [busy, setBusy] = useState(false);
@@ -58,66 +59,68 @@ export function PairScreen({ navigation, route }: NativeStackScreenProps<RootSta
   };
 
   return (
-    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <ScrollView contentContainerStyle={[styles.body, { paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: theme.strong }]}>Pair with your computer</Text>
-        <Text style={[styles.lead, { color: theme.muted }]}>
-          On the computer that runs OpenBots, run <Text style={styles.code}>openbots pair --phone</Text> (or Settings › Devices › Add a phone) and scan its code.
-        </Text>
-
-        <View style={[styles.camera, { backgroundColor: theme.control, borderColor: theme.border }]}>
-          {permission?.granted ? (
-            <CameraView
-              style={StyleSheet.absoluteFill}
-              facing="back"
-              barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-              onBarcodeScanned={({ data }) => {
-                if (scanned.current || busy) return;
-                scanned.current = true;
-                void pair(data);
-              }}
-            />
-          ) : (
-            <Pressable testID="pair-camera" accessibilityRole="button" onPress={() => void requestPermission()} style={styles.cameraPrompt}>
-              <Text style={[styles.cameraText, { color: theme.strong }]}>Scan a QR code</Text>
-              <Text style={[styles.cameraHint, { color: theme.muted }]}>{permission?.canAskAgain === false ? "Allow the camera in Settings to scan." : "Tap to allow the camera."}</Text>
-            </Pressable>
-          )}
-        </View>
-
-        <Text style={[styles.or, { color: theme.faint }]}>or paste the link</Text>
-        <TextInput
-          testID="pair-link"
-          value={text}
-          onChangeText={setText}
-          placeholder="https://…/pair/phone#code=…"
-          placeholderTextColor={theme.faint}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-          multiline
-          style={[styles.input, { color: theme.text, backgroundColor: theme.surface, borderColor: theme.border }]}
-        />
-        {error ? (
-          <Text testID="pair-error" style={[styles.error, { color: theme.error }]}>
-            {error}
+    <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
+      <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
+        <ScrollView contentContainerStyle={[styles.body, COLUMN, { maxWidth: 560, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
+          <Text style={[styles.title, { color: theme.strong }]}>Pair with your computer</Text>
+          <Text style={[styles.lead, { color: theme.muted }]}>
+            On the computer that runs OpenBots, run <Text style={styles.code}>openbots pair --phone</Text> (or Settings › Devices › Add a phone) and scan its code.
           </Text>
-        ) : null}
-        <View style={styles.buttons}>
-          <Pressable testID="pair-paste" accessibilityRole="button" onPress={paste} disabled={busy} style={[styles.button, { backgroundColor: theme.control }]}>
-            <Text style={[styles.buttonText, { color: theme.strong }]}>Paste</Text>
-          </Pressable>
-          <Pressable testID="pair-submit" accessibilityRole="button" onPress={() => void pair(text)} disabled={busy || text.trim() === ""} style={[styles.button, { backgroundColor: theme.primary, opacity: text.trim() === "" ? 0.5 : 1 }]}>
-            {busy ? <ActivityIndicator color={theme.primaryFg} /> : <Text style={[styles.buttonText, { color: theme.primaryFg }]}>Pair</Text>}
-          </Pressable>
-        </View>
-        {navigation.canGoBack() ? (
-          <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.cancel}>
-            <Text style={{ color: theme.muted, fontSize: 15 }}>Cancel</Text>
-          </Pressable>
-        ) : null}
-      </ScrollView>
-    </KeyboardAvoidingView>
+
+          <View style={[styles.camera, { backgroundColor: theme.control, borderColor: theme.border }]}>
+            {permission?.granted ? (
+              <CameraView
+                style={StyleSheet.absoluteFill}
+                facing="back"
+                barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                onBarcodeScanned={({ data }) => {
+                  if (scanned.current || busy) return;
+                  scanned.current = true;
+                  void pair(data);
+                }}
+              />
+            ) : (
+              <Pressable testID="pair-camera" accessibilityRole="button" onPress={() => void requestPermission()} style={styles.cameraPrompt}>
+                <Text style={[styles.cameraText, { color: theme.strong }]}>Scan a QR code</Text>
+                <Text style={[styles.cameraHint, { color: theme.muted }]}>{permission?.canAskAgain === false ? "Allow the camera in Settings to scan." : "Tap to allow the camera."}</Text>
+              </Pressable>
+            )}
+          </View>
+
+          <Text style={[styles.or, { color: theme.faint }]}>or paste the link</Text>
+          <TextInput
+            testID="pair-link"
+            value={text}
+            onChangeText={setText}
+            placeholder="https://…/pair/phone#code=…"
+            placeholderTextColor={theme.faint}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            multiline
+            style={[styles.input, { color: theme.text, backgroundColor: theme.surface, borderColor: theme.border }]}
+          />
+          {error ? (
+            <Text testID="pair-error" style={[styles.error, { color: theme.error }]}>
+              {error}
+            </Text>
+          ) : null}
+          <View style={styles.buttons}>
+            <Pressable testID="pair-paste" accessibilityRole="button" onPress={paste} disabled={busy} style={[styles.button, { backgroundColor: theme.control }]}>
+              <Text style={[styles.buttonText, { color: theme.strong }]}>Paste</Text>
+            </Pressable>
+            <Pressable testID="pair-submit" accessibilityRole="button" onPress={() => void pair(text)} disabled={busy || text.trim() === ""} style={[styles.button, { backgroundColor: theme.primary, opacity: text.trim() === "" ? 0.5 : 1 }]}>
+              {busy ? <ActivityIndicator color={theme.primaryFg} /> : <Text style={[styles.buttonText, { color: theme.primaryFg }]}>Pair</Text>}
+            </Pressable>
+          </View>
+          {navigation.canGoBack() ? (
+            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.cancel}>
+              <Text style={{ color: theme.muted, fontSize: 15 }}>Cancel</Text>
+            </Pressable>
+          ) : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
 

@@ -8,18 +8,19 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { rowTime } from "@open-bots/bot-kit/roster";
 import { useMemo } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { BotAvatar } from "../components/Avatar";
 import { useBotList, useConnection, useHosts } from "../connection/hooks";
 import type { BotRow } from "../lib/bots";
+import { useScreenInsets } from "../lib/screenInsets";
 import type { RootStack } from "../navigation";
-import { RADIUS, useTheme, type Theme } from "../theme";
+import { COLUMN, RADIUS, useTheme, type Theme } from "../theme";
 import { connectionWord } from "./HostsScreen";
 
 export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bots">) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
   const { active } = useHosts();
   const environmentId = active?.environmentId ?? null;
   const connection = useConnection(environmentId);
@@ -37,26 +38,28 @@ export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bo
   }, [list.status, theme]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={[styles.hostPill, { backgroundColor: theme.control }]}>
-          <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
-          <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
-            {active?.label ?? "OpenBots"}
-          </Text>
-          <IconChevronDown size={16} color={theme.muted} />
-        </Pressable>
-        <Pressable testID="pair-another" accessibilityRole="button" accessibilityLabel="Pair a computer" onPress={() => navigation.navigate("Pair")} style={[styles.round, { backgroundColor: theme.control }]}>
-          <IconPlus size={20} color={theme.strong} />
-        </Pressable>
+    <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
+      <View style={COLUMN}>
+        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
+          <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={[styles.hostPill, { backgroundColor: theme.control }]}>
+            <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
+            <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
+              {active?.label ?? "OpenBots"}
+            </Text>
+            <IconChevronDown size={16} color={theme.muted} />
+          </Pressable>
+          <Pressable testID="pair-another" accessibilityRole="button" accessibilityLabel="Pair a computer" onPress={() => navigation.navigate("Pair")} style={[styles.round, { backgroundColor: theme.control }]}>
+            <IconPlus size={20} color={theme.strong} />
+          </Pressable>
+        </View>
+        <Text style={[styles.title, { color: theme.strong }]}>Bots</Text>
+        {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
       </View>
-      <Text style={[styles.title, { color: theme.strong }]}>Bots</Text>
-      {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
       <FlatList
         testID="bots-list"
         data={rows}
         keyExtractor={(row) => row.slug}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentContainerStyle={[COLUMN, { paddingBottom: insets.bottom + 24 }]}
         ListEmptyComponent={empty}
         renderItem={({ item }) => (
           <BotRowView
@@ -69,7 +72,7 @@ export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bo
           />
         )}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 

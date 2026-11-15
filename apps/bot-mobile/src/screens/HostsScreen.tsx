@@ -6,11 +6,12 @@ import type { ServerConnectionView, ServerView } from "@open-bots/t3-adapter";
 import { IconCheck } from "@tabler/icons-react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { setActiveHost } from "../connection/control";
 import { useConnection, useHosts } from "../connection/hooks";
 import { forgetHost } from "../connection/pair";
+import { useScreenInsets } from "../lib/screenInsets";
 import type { RootStack } from "../navigation";
 import { RADIUS, useTheme, type Theme } from "../theme";
 
@@ -34,33 +35,35 @@ export function connectionWord(connection: ServerConnectionView | null): string 
 
 export function HostsScreen({ navigation }: NativeStackScreenProps<RootStack, "Hosts">) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
+  const insets = useScreenInsets();
   const { hosts, active } = useHosts();
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.canvas }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 8 }}>
-      <Text style={[styles.title, { color: theme.strong }]}>Computers</Text>
-      {hosts.map((host) => (
-        <HostRow
-          key={host.environmentId}
-          host={host}
-          theme={theme}
-          active={host.environmentId === active?.environmentId}
-          onPick={() => {
-            setActiveHost(host.environmentId);
-            navigation.goBack();
-          }}
-          onForget={() =>
-            Alert.alert(`Forget ${host.label}?`, "This phone signs out of it. Pair again to use it.", [
-              { text: "Cancel", style: "cancel" },
-              { text: "Forget", style: "destructive", onPress: () => void forgetHost(host.environmentId) },
-            ])
-          }
-        />
-      ))}
-      <Pressable testID="hosts-pair" accessibilityRole="button" onPress={() => navigation.navigate("Pair")} style={[styles.add, { backgroundColor: theme.control }]}>
-        <Text style={[styles.addText, { color: theme.strong }]}>Pair another computer</Text>
-      </Pressable>
-    </ScrollView>
+    <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 8 }}>
+        <Text style={[styles.title, { color: theme.strong }]}>Computers</Text>
+        {hosts.map((host) => (
+          <HostRow
+            key={host.environmentId}
+            host={host}
+            theme={theme}
+            active={host.environmentId === active?.environmentId}
+            onPick={() => {
+              setActiveHost(host.environmentId);
+              navigation.goBack();
+            }}
+            onForget={() =>
+              Alert.alert(`Forget ${host.label}?`, "This phone signs out of it. Pair again to use it.", [
+                { text: "Cancel", style: "cancel" },
+                { text: "Forget", style: "destructive", onPress: () => void forgetHost(host.environmentId) },
+              ])
+            }
+          />
+        ))}
+        <Pressable testID="hosts-pair" accessibilityRole="button" onPress={() => navigation.navigate("Pair")} style={[styles.add, { backgroundColor: theme.control }]}>
+          <Text style={[styles.addText, { color: theme.strong }]}>Pair another computer</Text>
+        </Pressable>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 

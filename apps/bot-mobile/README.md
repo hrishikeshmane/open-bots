@@ -18,6 +18,17 @@ npx expo start --dev-client              # Metro, for later runs
 Typecheck and tests: `node scripts/ws.mjs typecheck @open-bots/bot-mobile`, `node scripts/ws.mjs test @open-bots/bot-mobile`
 (pure modules under `src/lib`).
 
+## iPhone Duo
+
+The Duo keeps its camera and status bar in a bar on the right: a side safe area, and a top inset of
+0. Every screen takes its side insets from a native `SafeAreaView` (`edges={["left", "right"]}`),
+which measures the view itself, so a sheet or modal gets its own insets, not the window's; top and
+bottom come from `lib/screenInsets.ts` (a 12 pt floor at the top). Open, the Duo is a 951×669 pt
+window, and content keeps a centered column (`COLUMN` in `theme.ts`, 720 pt). Check both poses: the
+Duo simulator needs the iOS 27.1+ runtime (`xcodebuild -downloadPlatform iOS`), T3's Device list
+shows a simulator only after it has booted once, and the Device panel's `agent-device fold
+open|closed` switches between the outer (466×678) and inner display.
+
 ## QA in the simulator
 
 With no tap tool on the machine (T3's Device panel off, no idb), `scripts/qa-driver.mjs` drives the

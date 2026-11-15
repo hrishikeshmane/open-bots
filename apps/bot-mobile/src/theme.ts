@@ -71,6 +71,12 @@ export const DARK: Theme = {
   bot: "#7c6cf2",
 };
 
+/**
+ * A readable column on a wide window (the open iPhone Duo, an iPad): content keeps this width,
+ * centered, while backgrounds and scroll areas span the screen. Phones are narrower, so it changes nothing there.
+ */
+export const COLUMN = { width: "100%", maxWidth: 720, alignSelf: "center" } as const;
+
 /** bot-ui's radius scale (`--radius` 0.5rem). */
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12, "2xl": 16, "3xl": 20, pill: 999 } as const;
 
