@@ -94,16 +94,17 @@ export function avatarState(status: RosterStatus): AvatarState {
 }
 
 /** The avatar with its status as a dot at the bottom right, ringed in the surface it sits on (parts.tsx RosterAvatar, ChatPill PillFace). */
-export function RosterAvatar(props: { readonly shape: string | null | undefined; readonly color: string | null | undefined; readonly seed: string; readonly status: RosterStatus; readonly size: number; readonly theme: Theme; readonly ring?: string }) {
+export function RosterAvatar(props: { readonly shape: string | null | undefined; readonly color: string | null | undefined; readonly seed: string; readonly status: RosterStatus; readonly size: number; readonly theme: Theme; readonly ring?: string; readonly badgeSize?: number }) {
   const badge = badgeColor(props.status, props.theme);
+  const badgeSize = props.badgeSize ?? 14;
   return (
     <View style={{ width: props.size, height: props.size }}>
       <BotAvatar shape={props.shape} color={props.color} seed={props.seed} size={props.size} state={avatarState(props.status)} />
-      {badge === null ? null : <View style={[styles.badge, { backgroundColor: badge, borderColor: props.ring ?? props.theme.canvas }]} />}
+      {badge === null ? null : <View style={[styles.badge, { width: badgeSize, height: badgeSize, borderRadius: badgeSize / 2, backgroundColor: badge, borderColor: props.ring ?? props.theme.canvas }]} />}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  badge: { position: "absolute", right: -2, bottom: -2, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
+  badge: { position: "absolute", right: -2, bottom: -2, borderWidth: 2 },
 });

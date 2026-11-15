@@ -3,7 +3,7 @@
  * Native values. Same names, same values: keep them in step when theme.css changes. A Bot's color
  * (its spec's avatar color) is the only accent.
  */
-import { useColorScheme } from "react-native";
+import { StyleSheet, useColorScheme, type ViewStyle } from "react-native";
 
 export interface Theme {
   readonly dark: boolean;
@@ -80,6 +80,14 @@ export const DARK: Theme = {
  * centered, while backgrounds and scroll areas span the screen. Phones are narrower, so it changes nothing there.
  */
 export const COLUMN = { width: "100%", maxWidth: 720, alignSelf: "center" } as const;
+
+/**
+ * bot-ui's `--shadow-float`, the lift under a floating control (the chat's header pill, the composer,
+ * a card's secondary button): a soft drop in light, a 6% white ring in dark (a shadow shows nothing on black).
+ */
+export function floatShadow(theme: Theme): ViewStyle {
+  return theme.dark ? { borderWidth: StyleSheet.hairlineWidth, borderColor: "rgba(255,255,255,0.06)" } : { shadowColor: "#000000", shadowOpacity: 0.1, shadowRadius: 7, shadowOffset: { width: 0, height: 2 } };
+}
 
 /** bot-ui's radius scale (`--radius` 0.5rem). */
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12, "2xl": 16, "3xl": 20, pill: 999 } as const;
