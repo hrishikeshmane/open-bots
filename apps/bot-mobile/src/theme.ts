@@ -23,6 +23,8 @@ export interface Theme {
   readonly warning: string;
   readonly error: string;
   readonly userBubble: string;
+  /** A Bot's reply bubble (`--bot-bubble`). */
+  readonly botBubble: string;
   readonly scrim: string;
   readonly bot: string;
 }
@@ -45,6 +47,7 @@ export const LIGHT: Theme = {
   warning: "#e08a00",
   error: "#dc2626",
   userBubble: "#ebebed",
+  botBubble: "#f2f2f4",
   scrim: "rgba(0,0,0,0.28)",
   bot: "#7c6cf2",
 };
@@ -66,7 +69,8 @@ export const DARK: Theme = {
   success: "#4ade80",
   warning: "#ffb900",
   error: "#f87171",
-  userBubble: "#1e1e1e",
+  userBubble: "#111111",
+  botBubble: "#111111",
   scrim: "rgba(0,0,0,0.55)",
   bot: "#7c6cf2",
 };

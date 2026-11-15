@@ -36,8 +36,13 @@ pins.
 
 | Local file | Source | Note
 | --- | --- | ---
-| `src/components/Avatar.tsx` | `packages/bot-ui/src/avatar/BotAvatar.tsx` | The same shape paths and eyes, drawn with react-native-svg.
-| `src/theme.ts` | `packages/bot-ui/src/styles/theme.css` | Light `:root` and `.dark` values.
+| `src/components/avatarArt.ts` | `packages/bot-ui/src/avatar/shapes.ts`, `face.ts` | A copy of the twelve characters, the eye glyphs, the expressions and the face metrics, written by `scripts/sync-avatar-art.mjs`: run it after a change there.
+| `src/components/Avatar.tsx` | `packages/bot-ui/src/avatar/BotAvatar.tsx` (`StillAvatar`), `apps/bot-web/src/features/roster/parts.tsx` (`RosterAvatar`, `BADGE`, `AVATAR_STATE`), `features/chat/ChatPill.tsx` | The still avatar with react-native-svg (no blink, lean or idle rig: DOM animation) and the status badge; bot-kit `lookFor` for the look a Bot didn't choose.
+| `src/lib/color.ts` | `packages/bot-ui/src/styles/theme.css` (bubble accent, Polish 18), `avatar/BotAvatar.tsx` `TONES`, `face.ts` `FACE.ink`/`paper` | The CSS `color-mix(in oklab)` tones and the linear-light darkening of your bubble's fill, as functions.
+| `src/theme.ts` | `packages/bot-ui/src/styles/theme.css` | Light `:root` and `.dark` values (`--bot-bubble` and `--user-bubble` are the surface in dark).
+| `src/lib/bots.ts` | `apps/bot-web/src/features/roster/useRoster.ts`, `model.ts` (`toRosterInput`) | A record as bot-kit roster's input, then `buildRosterView` and `phoneSections`: the web's rows, sections and order (no handoffs, run blockers or sign-in names).
+| `src/screens/BotsScreen.tsx` (rows) | `apps/bot-web/src/features/roster/RosterSection.tsx` (`PhoneHome`, `PhoneRow`) | A 48 px avatar cell, the name (16, regular) with its time (13), one line (14.5); unread in the time and line, the status as the avatar's badge, never a word.
+| `src/components/ChatPane.tsx` (bubbles, `ChatTitle`) | `packages/bot-ui/src/chat/FeedRows.tsx` (your bubble), `apps/bot-web/src/features/chat/MessageRows.tsx` (the reply bubble), `ChatHeader.tsx` `PhoneChatHeader` | Your messages in the Bot's accent with white text (radius 18, 14×7 padding, 16/23), replies in `--bot-bubble`, the header pill the face with its badge and the name.
 | `src/lib/pairingLink.ts` | `apps/bot-web/src/connection/control.ts` (`loopbackUrl`, `controlFromLink`) | The loopback rule for a link's launcher.
 | `src/connection/pair.ts` | `apps/bot-web/src/features/connection/PairRoute.tsx`, `apps/bot-web/src/lib/devices.ts` | The ticket redeem, the phone claim and the renewal, as a native client.
 | `src/connection/presence.ts` | `apps/bot-web/src/lib/presence.ts` | One chat's reports, every 20 s while the app is in front.

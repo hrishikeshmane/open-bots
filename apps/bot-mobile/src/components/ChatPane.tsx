@@ -2,7 +2,8 @@
  * A Bot's chat: its history and live replies (the adapter's chat read model, bot-kit's feed rows),
  * a working/idle state, approval cards, and the composer. The feed scrolls under the title capsule
  * above and the composer pill below, both glass with nothing else behind them (Messages' layout):
- * your messages on the right, the Bot's on the left (research 12 §3). The Chat route shows it under
+ * your messages on the right in the Bot's color, the Bot's on the left in a soft bubble, as bot-web's
+ * chat (bot-ui chat/FeedRows.tsx, features/chat/MessageRows.tsx). The Chat route shows it under
  * the native bar; a wide window's pane shows it under an in-tree one (ChatTitle).
  */
 import { useAtomValue } from "@effect/atom-react";
@@ -17,10 +18,11 @@ import { useBotList } from "../connection/hooks";
 import { useChatPresence } from "../connection/presence";
 import type { BotRow } from "../lib/bots";
 import { ON_COMPUTER, phoneRows, type PhoneRow } from "../lib/feed";
+import { bubbleAccent } from "../lib/color";
 import { useScreenInsets } from "../lib/screenInsets";
 import { COLUMN, RADIUS, type Theme } from "../theme";
 import { ApprovalCard } from "./ApprovalCard";
-import { BotAvatar } from "./Avatar";
+import { RosterAvatar } from "./Avatar";
 import { Composer } from "./Composer";
 import { GlassFill } from "./Glass";
 import { Markdown } from "./Markdown";
@@ -46,6 +48,7 @@ export function ChatPane(props: ChatPaneProps) {
   const list = useBotList(environmentId);
   const bot = list.status === "ready" || list.status === "error" ? list.rows.find((row) => row.slug === slug) : undefined;
   const botTheme = useMemo(() => ({ ...theme, bot: bot?.avatar?.color ?? theme.bot }), [theme, bot?.avatar?.color]);
+  const accent = useMemo(() => bubbleAccent(botTheme.bot), [botTheme.bot]);
   const name = bot?.name ?? slug;
   // The home chat reports as the Bot (threadId null), as bot-web's /bots/<slug> does.
   const presence = useChatPresence(environmentId, slug, null);
@@ -99,12 +102,12 @@ export function ChatPane(props: ChatPaneProps) {
             contentContainerStyle={[COLUMN, { paddingHorizontal: 16, paddingTop: composerHeight + 8, paddingBottom: props.topInset + 8 }]}
             keyboardDismissMode="interactive"
             keyboardShouldPersistTaps="handled"
-            renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
+            renderItem={({ item }) => <FeedRowView row={item} theme={botTheme} accent={accent} onAnswer={answer} targetOf={(requestId) => cardTarget(chat, requestId)} />}
           />
         )}
         <View style={styles.floating} onLayout={(event) => setComposerHeight(Math.round(event.nativeEvent.layout.height))}>
           <View style={COLUMN}>
-            <Composer theme={theme} placeholder={`Ask ${name}`} working={working} disabled={chat === null} onSend={send} onStop={stop} />
+            <Composer theme={theme} placeholder={`Message ${name}`} working={working} disabled={chat === null} onSend={send} onStop={stop} />
           </View>
           <View style={{ height: bottomInset }} />
         </View>
@@ -113,22 +116,21 @@ export function ChatPane(props: ChatPaneProps) {
   );
 }
 
-/** The bar's title: the Bot's avatar, name and state in a glass capsule, as Messages shows a contact (the Chat route's native title too). */
+/**
+ * The bar's title in a glass capsule: the Bot's face carrying the chat's state as a badge (green at
+ * work, amber when a card waits on you) and its name, as bot-web's phone chat header (features/chat/
+ * ChatHeader.tsx, ChatPill.tsx `PillFace`). The word stays for screen readers.
+ */
 export function ChatTitle(props: { readonly bot: BotRow | undefined; readonly slug: string; readonly working: boolean; readonly theme: Theme }) {
   const { bot, theme } = props;
-  const accent = bot?.avatar?.color ?? theme.bot;
+  const status = props.working ? "working" : bot?.status === "needs-you" ? "needs-you" : "idle";
   return (
-    <View style={styles.title}>
+    <View style={styles.title} accessibilityLabel={`${bot?.name ?? props.slug}, ${props.working ? "Working" : "Idle"}`}>
       <GlassFill theme={theme} />
-      <BotAvatar shape={bot?.avatar?.shape} color={bot?.avatar?.color} fallbackColor={theme.bot} size={28} />
-      <View style={{ flexShrink: 1 }}>
-        <Text numberOfLines={1} style={[styles.titleName, { color: theme.strong }]}>
-          {bot?.name ?? props.slug}
-        </Text>
-        <Text testID="chat-state" style={[styles.titleState, { color: props.working ? accent : theme.faint }]}>
-          {props.working ? "Working" : "Idle"}
-        </Text>
-      </View>
+      <RosterAvatar shape={bot?.avatar?.shape} color={bot?.avatar?.color} seed={props.slug} status={status} size={28} theme={theme} ring={theme.surface} />
+      <Text numberOfLines={1} testID="chat-state" accessibilityLabel={props.working ? "Working" : "Idle"} style={[styles.titleName, { color: theme.strong }]}>
+        {bot?.name ?? props.slug}
+      </Text>
     </View>
   );
 }
@@ -146,22 +148,22 @@ export function useKeyboardShown(): boolean {
   return shown;
 }
 
-function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; readonly targetOf: (requestId: string) => CardTarget | null; readonly onAnswer: (row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision) => Promise<string | null> }) {
+function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; readonly accent: string; readonly targetOf: (requestId: string) => CardTarget | null; readonly onAnswer: (row: Extract<BotFeedRow, { kind: "approval" }>, decision: ApprovalDecision) => Promise<string | null> }) {
   const { row, theme } = props;
   switch (row.kind) {
     case "caption":
       return <Text style={[styles.caption, { color: theme.faint }]}>{row.text}</Text>;
     case "user":
       return (
-        <View style={[styles.userBubble, { backgroundColor: theme.userBubble }]}>
-          <Text selectable style={[styles.userText, { color: theme.text }]}>
+        <View style={[styles.userBubble, { backgroundColor: props.accent }]}>
+          <Text selectable style={[styles.bubbleText, { color: "#ffffff" }]}>
             {row.text}
           </Text>
         </View>
       );
     case "assistant":
       return (
-        <View testID="bot-reply" style={styles.botMessage}>
+        <View testID="bot-reply" style={[styles.botBubble, { backgroundColor: theme.botBubble }]}>
           <Markdown markdown={row.text} theme={theme} />
         </View>
       );
@@ -213,13 +215,12 @@ function FeedRowView(props: { readonly row: PhoneRow; readonly theme: Theme; rea
 
 const styles = StyleSheet.create({
   floating: { position: "absolute", left: 0, right: 0, bottom: 0 },
-  title: { flexDirection: "row", alignItems: "center", gap: 8, maxWidth: 260, height: 44, paddingLeft: 8, paddingRight: 16, borderRadius: RADIUS.pill, overflow: "hidden" },
-  titleName: { fontSize: 15, fontWeight: "600" },
-  titleState: { fontSize: 12 },
+  title: { flexDirection: "row", alignItems: "center", gap: 6, maxWidth: 260, height: 44, paddingLeft: 7, paddingRight: 14, borderRadius: RADIUS.pill, overflow: "hidden" },
+  titleName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
   caption: { textAlign: "center", fontSize: 12, marginVertical: 10 },
-  userBubble: { alignSelf: "flex-end", maxWidth: "82%", borderRadius: RADIUS["3xl"], paddingHorizontal: 14, paddingVertical: 9, marginVertical: 6 },
-  userText: { fontSize: 16, lineHeight: 22 },
-  botMessage: { alignSelf: "stretch", marginVertical: 4 },
+  userBubble: { alignSelf: "flex-end", maxWidth: "82%", borderRadius: 18, paddingHorizontal: 14, paddingVertical: 7, marginVertical: 4 },
+  bubbleText: { fontSize: 16, lineHeight: 23 },
+  botBubble: { alignSelf: "flex-start", maxWidth: "88%", borderRadius: 18, paddingHorizontal: 14, paddingTop: 7, paddingBottom: 1, marginVertical: 4 },
   quiet: { fontSize: 13, lineHeight: 18 },
   mono: { fontFamily: "Menlo", fontSize: 12 },
   card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS["2xl"], padding: 14, gap: 6, marginVertical: 6 },

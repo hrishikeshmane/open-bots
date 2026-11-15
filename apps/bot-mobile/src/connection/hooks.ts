@@ -9,7 +9,9 @@ import { reservedServerReason } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
-import { botRows, joinBots, previewRevision, readSpecs, type BotRow } from "../lib/bots";
+import type { RosterView } from "@open-bots/bot-kit/roster";
+
+import { botRoster, joinBots, previewRevision, readSpecs, type BotRow } from "../lib/bots";
 import { runCommand, t3 } from "./client";
 import { activeHostId, controlClientFor, launcherControl, setActiveHost, useControlVersion } from "./control";
 import { renewDeviceIfDue } from "./pair";
@@ -44,8 +46,8 @@ export function useShell(environmentId: string | null): ShellView {
 export type BotList =
   | { readonly status: "no-launcher" }
   | { readonly status: "loading" }
-  | { readonly status: "error"; readonly error: string; readonly rows: ReadonlyArray<BotRow> }
-  | { readonly status: "ready"; readonly rows: ReadonlyArray<BotRow> };
+  | { readonly status: "error"; readonly error: string; readonly rows: ReadonlyArray<BotRow>; readonly view: RosterView }
+  | { readonly status: "ready"; readonly rows: ReadonlyArray<BotRow>; readonly view: RosterView };
 
 const REFRESH_MS = 30_000;
 /** Can't reach the launcher at all (offline, asleep): bot-web's LAUNCHER_UNREACHABLE. */
@@ -103,9 +105,9 @@ export function useBotList(environmentId: string | null): BotList {
 
   return useMemo((): BotList => {
     if (control === null) return { status: "no-launcher" };
-    if (records === null) return error !== null ? { status: "error", error, rows: [] } : { status: "loading" };
-    const rows = botRows(records, previews);
-    return error !== null ? { status: "error", error, rows } : { status: "ready", rows };
+    if (records === null) return error !== null ? { status: "error", error, rows: [], view: botRoster([]) } : { status: "loading" };
+    const view = botRoster(records, previews);
+    return error !== null ? { status: "error", error, rows: view.order, view } : { status: "ready", rows: view.order, view };
   }, [control, records, previews, error]);
 }
 

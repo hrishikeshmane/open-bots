@@ -36,8 +36,8 @@ export function SplitScreen({ navigation }: { readonly navigation: NativeStackNa
   const rows = list.status === "ready" || list.status === "error" ? list.rows : [];
   const selected = useMemo<ChatTarget | null>(() => {
     if (picked !== null && picked.environmentId === environmentId && rows.some((row) => row.slug === picked.slug)) return picked;
-    const first = rows.find((row) => row.homeThreadId !== null);
-    return environmentId !== null && first !== undefined && first.homeThreadId !== null ? { environmentId, slug: first.slug, threadId: first.homeThreadId } : null;
+    const first = rows.find((row) => row.threadId !== null);
+    return environmentId !== null && first !== undefined && first.threadId !== null ? { environmentId, slug: first.slug, threadId: first.threadId } : null;
   }, [picked, rows, environmentId]);
   const context = useMemo(() => ({ selected, open: setPicked }), [selected]);
 

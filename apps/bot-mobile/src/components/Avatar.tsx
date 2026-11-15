@@ -1,47 +1,109 @@
 /**
- * A Bot's avatar: bot-ui's avatar/BotAvatar.tsx shapes (paths from docs/hld/mockup.html, viewBox
- * 0 0 40 40) drawn with react-native-svg; the eyes stay white in both themes, as bot-web. Keep the
- * paths in step with bot-ui's BOT_AVATAR_SHAPES. An unknown shape draws as a squircle.
+ * A Bot's avatar, the one bot-web draws (packages/bot-ui/src/avatar/BotAvatar.tsx `StillAvatar`;
+ * SYNC.md: adapted): one of OpenBots' twelve characters (./avatarArt, copied from bot-ui) wearing the
+ * family face, in the Bot's color, else the color its `seed` hashes to (bot-kit `lookFor`). Still at
+ * every size (bot-web's blink, lean and idle rig is DOM animation); the state picks the expression,
+ * as bot-web's does. `RosterAvatar` adds the row's status badge in bot-web's roster colors.
  */
-import { memo } from "react";
-import Svg, { Circle, G, Path, Rect } from "react-native-svg";
+import { lookFor } from "@open-bots/bot-kit/bots";
+import type { RosterStatus } from "@open-bots/bot-kit/roster";
+import { memo, useMemo } from "react";
+import { StyleSheet, View } from "react-native";
+import Svg, { G, Path } from "react-native-svg";
 
-type Eyes = { readonly kind: "capsules"; readonly xs: readonly [number, number]; readonly y: number; readonly rotate?: string } | { readonly kind: "dots"; readonly xs: readonly [number, number]; readonly y: number };
+import { avatarPalette } from "../lib/color";
+import type { Theme } from "../theme";
+import { EXPRESSIONS, FACE, FRAME_BOX, SHAPES, type Expression, type ExpressionName, type Glyph, type ShapePart } from "./avatarArt";
 
-const SHAPES: Readonly<Record<string, { readonly body: string; readonly stroke?: number; readonly eyes: Eyes }>> = {
-  squircle: { body: "M20 1c14 0 19 5 19 19s-5 19-19 19S1 34 1 20 6 1 20 1z", eyes: { kind: "capsules", xs: [13, 23], y: 14 } },
-  circle: { body: "M20 1a19 19 0 1 1 0 38a19 19 0 1 1 0-38z", eyes: { kind: "capsules", xs: [14, 22], y: 13, rotate: "rotate(10 20 18)" } },
-  arch: { body: "M3 19a17 17 0 0 1 34 0v16a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z", eyes: { kind: "capsules", xs: [13.5, 22.5], y: 15 } },
-  pill: { body: "M20 1a15 15 0 0 1 15 15v8a15 15 0 0 1-30 0v-8A15 15 0 0 1 20 1z", eyes: { kind: "capsules", xs: [14, 22], y: 13 } },
-  flower: {
-    body: "M20 1a7 7 0 0 1 6.2 3.8A7 7 0 0 1 35.2 13.8 7 7 0 0 1 35.2 26.2 7 7 0 0 1 26.2 35.2 7 7 0 0 1 13.8 35.2 7 7 0 0 1 4.8 26.2 7 7 0 0 1 4.8 13.8 7 7 0 0 1 13.8 4.8 7 7 0 0 1 20 1z",
-    eyes: { kind: "capsules", xs: [13.5, 22.5], y: 14 },
-  },
-  drop: { body: "M20 1.5c6 8.5 16 15.5 16 24.5a16 13 0 0 1-32 0c0-9 10-16 16-24.5z", eyes: { kind: "capsules", xs: [14, 22], y: 19, rotate: "rotate(-12 20 24)" } },
-  hexagon: { body: "M20 4l14 8v16l-14 8-14-8V12z", stroke: 5, eyes: { kind: "capsules", xs: [14, 22], y: 14 } },
-  triangle: { body: "M20 6l15 28H5z", stroke: 6, eyes: { kind: "dots", xs: [16, 24], y: 25 } },
-  blob: { body: "M12 36a10 10 0 0 1-2.5-19.7A11 11 0 0 1 30.6 13 9.5 9.5 0 0 1 29 36z", eyes: { kind: "capsules", xs: [14, 22], y: 19, rotate: "rotate(8 20 24)" } },
-};
+/** What the Bot is doing (bot-ui motion.ts AVATAR_STATES), as the face it wears. */
+export type AvatarState = "idle" | "working" | "needs-you" | "done" | "asleep" | "failed";
+const STATE_FACE: Readonly<Record<AvatarState, ExpressionName>> = { idle: "neutral", working: "focused", "needs-you": "attentive", done: "happy", asleep: "sleepy", failed: "sad" };
 
-export const BotAvatar = memo(function BotAvatar(props: { readonly shape?: string | null; readonly color?: string | null; readonly size?: number; readonly fallbackColor: string }) {
-  const shape = SHAPES[props.shape ?? "squircle"] ?? SHAPES.squircle!;
-  const size = props.size ?? 28;
-  const color = props.color ?? props.fallbackColor;
-  const { eyes } = shape;
+export interface BotAvatarProps {
+  readonly shape?: string | null | undefined;
+  /** The Bot's color (BotSpec avatar.color); defaults to the seed's color. */
+  readonly color?: string | null | undefined;
+  /** The Bot's id (its slug): picks the look it did not choose. */
+  readonly seed?: string | undefined;
+  readonly size?: number | undefined;
+  readonly state?: AvatarState | null | undefined;
+}
+
+function PartPath(props: { readonly part: ShapePart; readonly palette: ReturnType<typeof avatarPalette> }) {
+  const fill = props.palette[props.part.tone ?? "body"];
+  const round = props.part.round;
+  return <Path d={props.part.d} fill={fill} stroke={round ? fill : undefined} strokeWidth={round} strokeLinejoin={round ? "round" : undefined} />;
+}
+
+/** A glyph in ink and, for an eye with one, its catchlight: the light stays top left, so it never mirrors. */
+function GlyphPath(props: { readonly glyph: Glyph; readonly x: number; readonly y: number; readonly mirror?: boolean; readonly ink: string; readonly paper: string }) {
+  const { glyph } = props;
+  const at = `translate(${props.x} ${props.y})`;
+  const transform = props.mirror ? `${at} scale(-1 1)` : at;
   return (
-    <Svg width={size} height={size} viewBox="0 0 40 40" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Path d={shape.body} fill={color} stroke={shape.stroke ? color : undefined} strokeLinejoin={shape.stroke ? "round" : undefined} strokeWidth={shape.stroke} />
-      {eyes.kind === "dots" ? (
-        <G fill="#ffffff">
-          <Circle cx={eyes.xs[0]} cy={eyes.y} r={2.6} />
-          <Circle cx={eyes.xs[1]} cy={eyes.y} r={2.6} />
-        </G>
-      ) : (
-        <G fill="#ffffff" transform={eyes.rotate}>
-          <Rect height={9} rx={2} width={4} x={eyes.xs[0]} y={eyes.y} />
-          <Rect height={9} rx={2} width={4} x={eyes.xs[1]} y={eyes.y} />
-        </G>
-      )}
+    <>
+      {glyph.stroke ? <Path d={glyph.d} fill="none" stroke={props.ink} strokeWidth={glyph.stroke} strokeLinecap="round" strokeLinejoin="round" transform={transform} /> : <Path d={glyph.d} fill={props.ink} transform={transform} />}
+      {glyph.spark ? <Path d={glyph.spark} fill={props.paper} transform={at} /> : null}
+    </>
+  );
+}
+
+export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const seed = props.seed ?? `${props.shape ?? ""}|${props.color ?? ""}`;
+  const look = lookFor(seed, { shape: props.shape, color: props.color });
+  const shape = SHAPES[look.shape];
+  const palette = useMemo(() => avatarPalette(look.color), [look.color]);
+  const expression: Expression = EXPRESSIONS[STATE_FACE[props.state ?? "idle"]];
+  const size = props.size ?? 28;
+  const face = shape.face;
+  return (
+    <Svg width={size} height={size} viewBox={FRAME_BOX}>
+      {"limb" in shape ? shape.limb.parts.map((part) => <PartPath key={part.d} part={part} palette={palette} />) : null}
+      {shape.parts.map((part) => (
+        <PartPath key={part.d} part={part} palette={palette} />
+      ))}
+      <G transform={`translate(${face.x} ${face.y}) scale(${face.s})`}>
+        <Path d={FACE.cheeks} fill={palette.tint} opacity={0.9} />
+        <GlyphPath glyph={expression.left} x={-FACE.eyeX} y={FACE.eyeY} ink={palette.ink} paper={palette.paper} />
+        <GlyphPath glyph={expression.right ?? expression.left} mirror={expression.right === undefined} x={FACE.eyeX} y={FACE.eyeY} ink={palette.ink} paper={palette.paper} />
+        {expression.mouth ? <GlyphPath glyph={expression.mouth} x={0} y={0} ink={palette.ink} paper={palette.paper} /> : null}
+      </G>
     </Svg>
   );
+});
+
+/** bot-web's roster badge (features/roster/parts.tsx BADGE): amber needs you, red failed, strong unread, green working, none idle. */
+export function badgeColor(status: RosterStatus, theme: Theme): string | null {
+  switch (status) {
+    case "needs-you":
+      return theme.warning;
+    case "error":
+      return theme.error;
+    case "unread":
+      return theme.strong;
+    case "working":
+      return theme.success;
+    default:
+      return null;
+  }
+}
+
+/** What a row's avatar acts out (parts.tsx AVATAR_STATE): a failure droops; a card asks for you; unread is at rest. */
+export function avatarState(status: RosterStatus): AvatarState {
+  return status === "error" ? "failed" : status === "needs-you" || status === "working" ? status : "idle";
+}
+
+/** The avatar with its status as a dot at the bottom right, ringed in the surface it sits on (parts.tsx RosterAvatar, ChatPill PillFace). */
+export function RosterAvatar(props: { readonly shape: string | null | undefined; readonly color: string | null | undefined; readonly seed: string; readonly status: RosterStatus; readonly size: number; readonly theme: Theme; readonly ring?: string }) {
+  const badge = badgeColor(props.status, props.theme);
+  return (
+    <View style={{ width: props.size, height: props.size }}>
+      <BotAvatar shape={props.shape} color={props.color} seed={props.seed} size={props.size} state={avatarState(props.status)} />
+      {badge === null ? null : <View style={[styles.badge, { backgroundColor: badge, borderColor: props.ring ?? props.theme.canvas }]} />}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  badge: { position: "absolute", right: -2, bottom: -2, width: 14, height: 14, borderRadius: 7, borderWidth: 2 },
 });

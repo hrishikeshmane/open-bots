@@ -1,19 +1,21 @@
 /**
- * Home = the Bots of the host on screen (research 12 §2: a flat list by recency, avatar, name, time,
- * one status line): bot-kit roster's words per row. The native bar carries the large title and the
+ * Home = the Bots of the host on screen, as bot-web's phone home (features/roster/RosterSection.tsx
+ * `PhoneHome` and `PhoneRow`; SYNC.md: adapted): bot-kit roster's sections and rows, each a 46 px
+ * avatar carrying its status as a badge, the name with its time on the right, and one line; no tag
+ * or word, and unread shows in the time and the line. The native bar carries the large title and the
  * "+" that pairs another computer (`botsScreenOptions`); the host's name under the title opens the
  * host switcher. A row opens its chat where the window puts chats (lib/chatTarget.ts).
  */
 import { IconChevronDown } from "@tabler/icons-react-native";
 import type { NativeStackNavigationOptions, NativeStackNavigationProp } from "@react-navigation/native-stack";
-import { rowTime } from "@open-bots/bot-kit/roster";
+import { rowTime, type RosterRow, type RosterSectionView } from "@open-bots/bot-kit/roster";
 import { useMemo } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { BotAvatar } from "../components/Avatar";
+import { RosterAvatar } from "../components/Avatar";
 import { useBotList, useConnection, useHosts } from "../connection/hooks";
-import type { BotRow } from "../lib/bots";
+import { botSections } from "../lib/bots";
 import { useChatTarget } from "../lib/chatTarget";
 import { glassHeader } from "../lib/glass";
 import type { RootStack } from "../navigation";
@@ -33,6 +35,8 @@ export function botsScreenOptions(theme: Theme, navigation: Nav): NativeStackNav
   };
 }
 
+const NO_SECTIONS: ReadonlyArray<RosterSectionView> = [];
+
 export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   const theme = useTheme();
   const { active } = useHosts();
@@ -41,7 +45,8 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   const list = useBotList(environmentId);
   const target = useChatTarget();
   const now = Date.now();
-  const rows = list.status === "ready" || list.status === "error" ? list.rows : [];
+  const view = list.status === "ready" || list.status === "error" ? list.view : null;
+  const { sections, headings } = useMemo(() => (view === null ? { sections: NO_SECTIONS, headings: false } : botSections(view)), [view]);
   const notice = connection !== null && !connection.ready ? connectionWord(connection) : list.status === "error" ? list.error : null;
 
   const empty = useMemo(() => {
@@ -54,12 +59,13 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
 
   return (
     <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <FlatList
+      <SectionList
         testID="bots-list"
-        data={rows}
+        sections={sections.map((section) => ({ key: section.id, title: section.title, data: section.rows }))}
         keyExtractor={(row) => row.slug}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={[COLUMN, styles.list]}
+        stickySectionHeadersEnabled={false}
         ListHeaderComponent={
           <View style={styles.header}>
             <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
@@ -73,6 +79,7 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
           </View>
         }
         ListEmptyComponent={empty}
+        renderSectionHeader={headings ? ({ section }) => <Text style={[styles.sectionTitle, { color: theme.muted }]}>{section.title}</Text> : undefined}
         renderItem={({ item }) => (
           <BotRowView
             row={item}
@@ -80,7 +87,7 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
             now={now}
             selected={target.selected?.slug === item.slug}
             onPress={() => {
-              if (environmentId !== null && item.homeThreadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.homeThreadId });
+              if (environmentId !== null && item.threadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.threadId });
             }}
           />
         )}
@@ -89,29 +96,33 @@ export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   );
 }
 
-function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readonly now: number; readonly selected: boolean; readonly onPress: () => void }) {
+/** bot-web's PhoneRow: a 48 px cell for the avatar, then the name with its time, and the line under them. */
+function BotRowView(props: { readonly row: RosterRow; readonly theme: Theme; readonly now: number; readonly selected: boolean; readonly onPress: () => void }) {
   const { row, theme } = props;
-  const time = rowTime(row.at, props.now);
-  const accent = row.status === "needs-you" ? theme.warning : row.status === "error" ? theme.error : row.status === "working" ? (row.avatar?.color ?? theme.bot) : null;
+  const time = rowTime(row.activityAt, props.now);
+  const label = time ? `${row.name}, ${row.statusLine}, ${time}` : `${row.name}, ${row.statusLine}`;
   return (
     <Pressable
       testID={`bot-row-${row.slug}`}
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ selected: props.selected }}
       onPress={props.onPress}
-      disabled={row.homeThreadId === null}
+      disabled={row.threadId === null}
       style={({ pressed }) => [styles.row, props.selected ? { backgroundColor: theme.control } : pressed ? { backgroundColor: theme.rowHover } : null]}
     >
-      <BotAvatar shape={row.avatar?.shape} color={row.avatar?.color} fallbackColor={theme.bot} size={52} />
+      <View style={styles.avatarCell}>
+        <RosterAvatar shape={row.avatar?.shape} color={row.avatar?.color} seed={row.slug} status={row.status} size={46} theme={theme} ring={props.selected ? theme.control : theme.canvas} />
+      </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <Text numberOfLines={1} style={[styles.name, { color: theme.strong }]}>
             {row.name}
           </Text>
-          {row.word ? <Text style={[styles.word, { color: accent ?? theme.muted }]}>{row.word}</Text> : time ? <Text style={[styles.time, { color: theme.faint }]}>{time}</Text> : null}
+          {time ? <Text style={[styles.time, { color: row.unread ? theme.strong : theme.faint }]}>{time}</Text> : null}
         </View>
-        <Text numberOfLines={1} style={[styles.line, { color: row.status === "unread" ? theme.text : theme.muted, fontWeight: row.status === "unread" ? "500" : "400" }]}>
-          {row.line}
+        <Text numberOfLines={1} style={[styles.line, { color: row.unread ? theme.text : theme.muted }]}>
+          {row.statusLine}
         </Text>
       </View>
     </Pressable>
@@ -125,12 +136,13 @@ const styles = StyleSheet.create({
   dot: { width: 7, height: 7, borderRadius: 4 },
   hostName: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
   notice: { fontSize: 14 },
+  sectionTitle: { fontSize: 13, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 4 },
   empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 12, marginTop: 24 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS["2xl"] },
-  rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowTop: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { flex: 1, fontSize: 16, fontWeight: "600" },
-  word: { fontSize: 13, fontWeight: "600" },
-  time: { fontSize: 13 },
-  line: { fontSize: 14 },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS["2xl"] },
+  avatarCell: { width: 48, alignItems: "center" },
+  rowBody: { flex: 1, minWidth: 0 },
+  rowTop: { flexDirection: "row", alignItems: "center", gap: 4 },
+  name: { flex: 1, fontSize: 16, lineHeight: 24 },
+  time: { fontSize: 13, paddingLeft: 8, fontVariant: ["tabular-nums"] },
+  line: { fontSize: 14.5, lineHeight: 21, marginTop: 1 },
 });
