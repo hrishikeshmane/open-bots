@@ -39,8 +39,7 @@ export function HostsScreen({ navigation }: NativeStackScreenProps<RootStack, "H
   const { hosts, active } = useHosts();
   return (
     <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 8 }}>
-        <Text style={[styles.title, { color: theme.strong }]}>Computers</Text>
+      <ScrollView style={{ flex: 1 }} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding: 16, paddingBottom: insets.bottom + 24, gap: 8 }}>
         {hosts.map((host) => (
           <HostRow
             key={host.environmentId}
@@ -87,7 +86,6 @@ function HostRow(props: { readonly host: ServerView; readonly theme: Theme; read
 }
 
 const styles = StyleSheet.create({
-  title: { fontSize: 22, fontWeight: "700", marginBottom: 8 },
   row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: RADIUS["2xl"], borderWidth: StyleSheet.hairlineWidth },
   dot: { width: 8, height: 8, borderRadius: 4 },
   name: { fontSize: 16, fontWeight: "600" },

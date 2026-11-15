@@ -1,6 +1,6 @@
 /**
  * The chat's composer: a pill input that grows to a few lines, with send (or Stop while the Bot
- * works). The text field is T3 Code's plain composer editor (apps/mobile/src/native/T3ComposerEditor.tsx,
+ * works). The pill is glass (GlassFill): ChatPane floats it over the feed with nothing behind it. The text field is T3 Code's plain composer editor (apps/mobile/src/native/T3ComposerEditor.tsx,
  * the multiline TextInput it falls back to; SYNC.md: adapted), without paste-images or skills in v1.
  */
 import { IconArrowUp, IconPlayerStopFilled } from "@tabler/icons-react-native";
@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 
 import { onQa } from "../dev/qa";
+import { GlassFill } from "./Glass";
 import { RADIUS, type Theme } from "../theme";
 
 export function Composer(props: {
@@ -46,8 +47,9 @@ export function Composer(props: {
 
   const showStop = props.working && text.trim().length === 0;
   return (
-    <View style={[styles.row, { backgroundColor: theme.canvas }]}>
-      <View style={[styles.pill, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+    <View style={styles.row}>
+      <View style={[styles.pill, { borderColor: theme.border }]}>
+        <GlassFill theme={theme} />
         <TextInput
           testID="composer-input"
           accessibilityLabel={props.placeholder}
@@ -84,7 +86,7 @@ export function Composer(props: {
 
 const styles = StyleSheet.create({
   row: { paddingHorizontal: 12, paddingTop: 6, paddingBottom: 8 },
-  pill: { flexDirection: "row", alignItems: "flex-end", borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS["3xl"], paddingLeft: 16, paddingRight: 6, paddingVertical: 6, minHeight: 46 },
+  pill: { flexDirection: "row", alignItems: "flex-end", borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS["3xl"], paddingLeft: 16, paddingRight: 6, paddingVertical: 6, minHeight: 46, overflow: "hidden" },
   input: { flex: 1, fontSize: 16, lineHeight: 21, maxHeight: 120, paddingTop: 7, paddingBottom: 7 },
   button: { width: 34, height: 34, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center", marginLeft: 8 },
 });

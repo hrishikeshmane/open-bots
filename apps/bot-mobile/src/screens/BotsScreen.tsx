@@ -1,10 +1,11 @@
 /**
  * Home = the Bots of the host on screen (research 12 §2: a flat list by recency, avatar, name, time,
- * one status line): bot-kit roster's words per row. The host's name at the top opens the host
- * switcher; + pairs another computer.
+ * one status line): bot-kit roster's words per row. The native bar carries the large title and the
+ * "+" that pairs another computer (`botsScreenOptions`); the host's name under the title opens the
+ * host switcher. A row opens its chat where the window puts chats (lib/chatTarget.ts).
  */
-import { IconChevronDown, IconPlus } from "@tabler/icons-react-native";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { IconChevronDown } from "@tabler/icons-react-native";
+import type { NativeStackNavigationOptions, NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { rowTime } from "@open-bots/bot-kit/roster";
 import { useMemo } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
@@ -13,18 +14,32 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { BotAvatar } from "../components/Avatar";
 import { useBotList, useConnection, useHosts } from "../connection/hooks";
 import type { BotRow } from "../lib/bots";
-import { useScreenInsets } from "../lib/screenInsets";
+import { useChatTarget } from "../lib/chatTarget";
+import { glassHeader } from "../lib/glass";
 import type { RootStack } from "../navigation";
 import { COLUMN, RADIUS, useTheme, type Theme } from "../theme";
 import { connectionWord } from "./HostsScreen";
 
-export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bots">) {
+type Nav = Pick<NativeStackNavigationProp<RootStack>, "navigate">;
+
+/** The Bots list's bar: a large title that collapses as the list scrolls, and "+" to pair a computer. */
+export function botsScreenOptions(theme: Theme, navigation: Nav): NativeStackNavigationOptions {
+  return {
+    ...glassHeader(theme),
+    title: "Bots",
+    headerLargeTitleEnabled: true,
+    headerBackVisible: false,
+    unstable_headerRightItems: () => [{ type: "button", label: "Pair a computer", icon: { type: "sfSymbol", name: "plus" }, onPress: () => navigation.navigate("Pair") }],
+  };
+}
+
+export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   const theme = useTheme();
-  const insets = useScreenInsets();
   const { active } = useHosts();
   const environmentId = active?.environmentId ?? null;
   const connection = useConnection(environmentId);
   const list = useBotList(environmentId);
+  const target = useChatTarget();
   const now = Date.now();
   const rows = list.status === "ready" || list.status === "error" ? list.rows : [];
   const notice = connection !== null && !connection.ready ? connectionWord(connection) : list.status === "error" ? list.error : null;
@@ -39,35 +54,33 @@ export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bo
 
   return (
     <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <View style={COLUMN}>
-        <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-          <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={[styles.hostPill, { backgroundColor: theme.control }]}>
-            <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
-            <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
-              {active?.label ?? "OpenBots"}
-            </Text>
-            <IconChevronDown size={16} color={theme.muted} />
-          </Pressable>
-          <Pressable testID="pair-another" accessibilityRole="button" accessibilityLabel="Pair a computer" onPress={() => navigation.navigate("Pair")} style={[styles.round, { backgroundColor: theme.control }]}>
-            <IconPlus size={20} color={theme.strong} />
-          </Pressable>
-        </View>
-        <Text style={[styles.title, { color: theme.strong }]}>Bots</Text>
-        {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
-      </View>
       <FlatList
         testID="bots-list"
         data={rows}
         keyExtractor={(row) => row.slug}
-        contentContainerStyle={[COLUMN, { paddingBottom: insets.bottom + 24 }]}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[COLUMN, styles.list]}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
+              <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
+              <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
+                {active?.label ?? "OpenBots"}
+              </Text>
+              <IconChevronDown size={15} color={theme.muted} />
+            </Pressable>
+            {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
+          </View>
+        }
         ListEmptyComponent={empty}
         renderItem={({ item }) => (
           <BotRowView
             row={item}
             theme={theme}
             now={now}
+            selected={target.selected?.slug === item.slug}
             onPress={() => {
-              if (environmentId !== null && item.homeThreadId !== null) navigation.navigate("Chat", { environmentId, slug: item.slug, threadId: item.homeThreadId });
+              if (environmentId !== null && item.homeThreadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.homeThreadId });
             }}
           />
         )}
@@ -76,12 +89,19 @@ export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bo
   );
 }
 
-function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readonly now: number; readonly onPress: () => void }) {
+function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readonly now: number; readonly selected: boolean; readonly onPress: () => void }) {
   const { row, theme } = props;
   const time = rowTime(row.at, props.now);
   const accent = row.status === "needs-you" ? theme.warning : row.status === "error" ? theme.error : row.status === "working" ? (row.avatar?.color ?? theme.bot) : null;
   return (
-    <Pressable testID={`bot-row-${row.slug}`} accessibilityRole="button" onPress={props.onPress} disabled={row.homeThreadId === null} style={({ pressed }) => [styles.row, pressed ? { backgroundColor: theme.rowHover } : null]}>
+    <Pressable
+      testID={`bot-row-${row.slug}`}
+      accessibilityRole="button"
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      disabled={row.homeThreadId === null}
+      style={({ pressed }) => [styles.row, props.selected ? { backgroundColor: theme.control } : pressed ? { backgroundColor: theme.rowHover } : null]}
+    >
       <BotAvatar shape={row.avatar?.shape} color={row.avatar?.color} fallbackColor={theme.bot} size={52} />
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
@@ -99,15 +119,14 @@ function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readon
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, gap: 12 },
-  hostPill: { flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 12, borderRadius: RADIUS.pill, flexShrink: 1 },
+  list: { paddingHorizontal: 8, paddingBottom: 24 },
+  header: { paddingHorizontal: 12, paddingBottom: 6, gap: 8 },
+  hostPill: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, height: 32, paddingHorizontal: 12, borderRadius: RADIUS.pill, maxWidth: "100%" },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  hostName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
-  round: { width: 36, height: 36, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 32, fontWeight: "700", letterSpacing: -0.6, paddingHorizontal: 20, marginTop: 14, marginBottom: 6 },
-  notice: { fontSize: 14, paddingHorizontal: 20, marginBottom: 6 },
-  empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20, marginTop: 24 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
+  hostName: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
+  notice: { fontSize: 14 },
+  empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 12, marginTop: 24 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS["2xl"] },
   rowBody: { flex: 1, minWidth: 0, gap: 2 },
   rowTop: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   name: { flex: 1, fontSize: 16, fontWeight: "600" },

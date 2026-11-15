@@ -1,5 +1,6 @@
 /**
- * Pair with an OpenBots host: scan its QR code, or paste the link. The camera flow is T3 Code's
+ * Pair with an OpenBots host: scan its QR code, or paste the link. The native bar holds the title
+ * and, as a modal over paired hosts, Close (App.tsx). The camera flow is T3 Code's
  * (apps/mobile/src/features/connection/ConnectionsNewRouteScreen.tsx: expo-camera's CameraView with
  * QR-only barcode settings and its permission hook; SYNC.md: adapted); the pairing is ours
  * (connection/pair.ts): a computer's own link or Add a phone's.
@@ -61,8 +62,7 @@ export function PairScreen({ navigation, route }: NativeStackScreenProps<RootSta
   return (
     <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }}>
       <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={[styles.body, COLUMN, { maxWidth: 560, paddingTop: insets.top + 24, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.title, { color: theme.strong }]}>Pair with your computer</Text>
+        <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.body, COLUMN, { maxWidth: 560, paddingTop: 12, paddingBottom: insets.bottom + 24 }]} keyboardShouldPersistTaps="handled">
           <Text style={[styles.lead, { color: theme.muted }]}>
             On the computer that runs OpenBots, run <Text style={styles.code}>openbots pair --phone</Text> (or Settings › Devices › Add a phone) and scan its code.
           </Text>
@@ -113,11 +113,6 @@ export function PairScreen({ navigation, route }: NativeStackScreenProps<RootSta
               {busy ? <ActivityIndicator color={theme.primaryFg} /> : <Text style={[styles.buttonText, { color: theme.primaryFg }]}>Pair</Text>}
             </Pressable>
           </View>
-          {navigation.canGoBack() ? (
-            <Pressable accessibilityRole="button" onPress={() => navigation.goBack()} style={styles.cancel}>
-              <Text style={{ color: theme.muted, fontSize: 15 }}>Cancel</Text>
-            </Pressable>
-          ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -126,7 +121,6 @@ export function PairScreen({ navigation, route }: NativeStackScreenProps<RootSta
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: 20, gap: 12 },
-  title: { fontSize: 28, fontWeight: "700", letterSpacing: -0.5 },
   lead: { fontSize: 15, lineHeight: 21 },
   code: { fontFamily: "Menlo", fontSize: 14 },
   camera: { height: 260, borderRadius: RADIUS["3xl"], overflow: "hidden", borderWidth: StyleSheet.hairlineWidth, marginTop: 8 },
@@ -139,5 +133,4 @@ const styles = StyleSheet.create({
   buttons: { flexDirection: "row", gap: 10 },
   button: { flex: 1, height: 46, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
   buttonText: { fontSize: 16, fontWeight: "600" },
-  cancel: { alignSelf: "center", padding: 12 },
 });
