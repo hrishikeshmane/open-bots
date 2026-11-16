@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld("openbotsDesktop", {
   notify: (notice) => ipcRenderer.send("openbots:notify", notice),
   popOut: (path) => ipcRenderer.send("openbots:pop-out", path),
   retry: () => ipcRenderer.send("openbots:retry"),
+  signInToClaude: () => ipcRenderer.send("openbots:sign-in-claude"),
+  signInToCodex: () => ipcRenderer.send("openbots:sign-in-codex"),
   onNavigate: (callback) => listen("openbots:navigate", callback),
   onSend: (callback) =>
     listen("openbots:send", (request) => {

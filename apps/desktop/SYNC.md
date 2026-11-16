@@ -14,11 +14,14 @@ file and carry over what applies.
 | `src/main.mjs` | `src/main.ts`, `src/app/DesktopAppActivation.ts` | adapted | `requestSingleInstanceLock`, `open-url` before ready, `second-instance` argv links.
 | `src/menu.mjs` | `src/window/DesktopApplicationMenu.ts` | adapted | The menu's roles and order, in OpenBots' words. Page shortcuts are shown but not registered.
 | `src/windowState.mjs` | `src/window/DesktopWindow.ts` (`resolveInitialMainWindowBounds`) | adapted | Saved bounds come back only while they fit a display.
-| `src/launcher.mjs` | `src/backend/DesktopBackendManager.ts` | replaced | T3 runs its server as a child. OpenBots' launcher already supervises the server, so the app runs its CLI (`pair --json`, `start --quiet`) instead.
+| `src/launcher.mjs` | `src/backend/DesktopBackendManager.ts` | replaced | T3 runs its server as a child. OpenBots' launcher already supervises the server, so the app runs its CLI (`setup`, `pair --json`, `start --quiet --from-service`, `stop`) instead.
+| `src/shellEnv.mjs` | `src/shell/DesktopShellEnvironment.ts`, `../../packages/shared/src/shell.ts` (`buildEnvironmentCaptureCommand`, `listLoginShellCandidates`, `mergePathEntries`) | ported | The login shell's environment for an app opened from the Finder: `$SHELL -ilc` with markers (5 s), `launchctl getenv PATH` when no shell answered, the shell's PATH first, locale fallback. Plus the provider variables a shell profile exports; no credential is read (the launcher takes them from the owner's Claude Code settings). T3's cache file, PubSub updates, nushell branch, Windows probe and Linux D-Bus lookup are dropped.
 
 Built here because T3's desktop has none of it: the tray (`src/tray.mjs`), native notices
 (`src/notices.mjs`), the quick ask window (`src/quickAsk/`), the report from the web app
-(`src/report.mjs`, `apps/bot-web/src/lib/desktop.ts`) and pop-out chats.
+(`src/report.mjs`, `apps/bot-web/src/lib/desktop.ts`), pop-out chats, the app's own setup on first
+open and on upgrade (`src/firstRun.mjs`, `src/pages.mjs`: T3 ships its server inside the app and
+needs none) and "Sign in to Claude" (`src/signIn.mjs`).
 
 Versions: `electron` 44.10.1 and `electron-builder` 26.16.1, the ones `vendor/t3code/pnpm-lock.yaml`
 pins. Installed with npm in this directory (`openBots.overlay: false`): T3 tracks its own

@@ -66,7 +66,14 @@ cd apps/desktop && npm install                 # electron 44.10.1, electron-buil
 OPEN_BOTS_DESKTOP_WEB_PORT=5174 npm run dev     # needs `npm run dev` (launcher + Vite) running
 npm test                                        # node --test, the pure modules
 npm run dist                                    # npm run pack --build, then OpenBots-<v>-arm64.dmg in release/dist
+npm run dist -- --release                       # the same, with the launcher under the exact version
 ```
+
+The app replaces an installed OpenBots only when it carries a newer version. So a plain
+`npm run dist` packs the launcher as `<version>.<minute>` (`scripts/buildVersion.mjs`): each build
+replaces the copy an earlier build installed, and the next release replaces them all. `--release`
+keeps the version in `apps/openbots/package.json`. A change to `t3-pin.json` or `executor-pin.json`
+reaches an installed copy the same way, with a new version.
 
 `npm run dist` runs the private-word scan through `npm run pack`. It needs the list in the dev root,
 as every pack does. The first build, on 2026-11-08, made an unsigned 141 MB arm64 .dmg. Its

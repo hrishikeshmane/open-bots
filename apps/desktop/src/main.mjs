@@ -4,21 +4,32 @@
  * it adds what a browser tab can't: a menu bar item with every Bot, native notifications, a quick
  * ask from anywhere, `openbots://` links, popped-out chats and the window where you left it.
  *
+ * A packaged app works out of the box: it reads the login shell's environment (./shellEnv.mjs, so
+ * Claude Code is found as in a Terminal), sets OpenBots up itself on first open and when it carries
+ * a newer one (./firstRun.mjs, the launcher's `setup`), opens Terminal for "Sign in to Claude"
+ * (./signIn.mjs), and stays in the menu bar with Start at Login and Quit and Stop Bots.
+ *
  * Patterns from T3 Code's desktop shell (vendor/t3code/apps/desktop, see ../SYNC.md): the hidden
  * inset title bar, sandboxed windows behind a preload bridge, same-origin navigation only, the
- * single-instance lock and the dev .app bundle that gives macOS a name, an icon and a URL scheme.
+ * single-instance lock, the login-shell environment and the dev .app bundle that gives macOS a
+ * name, an icon and a URL scheme.
  */
-import { app, BrowserWindow, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, Notification, screen, shell, Tray } from "electron";
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
-import { launcherCommand, pairWindow } from "./launcher.mjs";
+import { REPAIR_WORDS, SETUP_ARGS, setupPlan, setupProgress } from "./firstRun.mjs";
+import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
 import { menuTemplate } from "./menu.mjs";
 import { createNotices, parseNotice } from "./notices.mjs";
+import { progressPage, statusPage as renderStatusPage } from "./pages.mjs";
 import { parseReport, quickAskTarget } from "./report.mjs";
+import { captureShellEnvironment, environmentPatch, readShellCache, shellCacheKey, writeShellCache } from "./shellEnv.mjs";
+import { signInCommand } from "./signIn.mjs";
 import { needsYouCount, trayTemplate } from "./tray.mjs";
 import { initialBounds, MIN_SIZE, readWindowState, trackWindowState } from "./windowState.mjs";
 
@@ -48,13 +59,15 @@ const files = {
   window: path.join(app.getPath("userData"), "window-state.json"),
 };
 
+/** What the app remembers (desktop.json): the web app's address and the last Bot. */
 function readDesktop() {
+  let value = {};
   try {
-    const value = JSON.parse(fs.readFileSync(files.desktop, "utf8"));
-    return { webUrl: typeof value.webUrl === "string" ? value.webUrl : null, lastSlug: typeof value.lastSlug === "string" ? value.lastSlug : null };
+    value = JSON.parse(fs.readFileSync(files.desktop, "utf8")) ?? {};
   } catch {
-    return { webUrl: null, lastSlug: null };
+    // none yet
   }
+  return { webUrl: typeof value.webUrl === "string" ? value.webUrl : null, lastSlug: typeof value.lastSlug === "string" ? value.lastSlug : null };
 }
 
 function saveDesktop(patch) {
@@ -64,8 +77,9 @@ function saveDesktop(patch) {
 }
 
 /**
- * The app's one state. `phase`: connecting (asking the launcher), open (the web app is loaded),
- * failed (the status page says the launcher's words). `report` is the web app's latest word on its Bots.
+ * The app's one state. `phase`: connecting (asking the launcher), setting-up (the launcher's setup
+ * runs, its progress on screen), open (the web app is loaded), failed (the status page says the
+ * launcher's words). `report` is the web app's latest word on its Bots.
  */
 const state = {
   phase: "connecting",
@@ -75,6 +89,8 @@ const state = {
   pendingPath: null,
   // One automatic re-pair per launch: a page that still has no server after it gets a link shows its own notice.
   repaired: false,
+  // Setup runs at most once per launch by itself (a first open, an upgrade, or a repair).
+  setUp: false,
   quitting: false,
 };
 
@@ -98,46 +114,146 @@ const originOf = (url) => {
 };
 const isAppUrl = (url) => state.webUrl !== null && originOf(url) === originOf(state.webUrl);
 
-function statusPage(title, detail, { retry = false } = {}) {
-  const dark = nativeTheme.shouldUseDarkColors;
-  const ink = dark ? "#f4f4f5" : "#111111";
-  const faint = dark ? "rgba(244,244,245,.55)" : "rgba(17,17,17,.55)";
-  const escape = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-  const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>${APP_NAME}</title><style>
-html,body{margin:0;height:100%}body{background:${background()};color:${ink};font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;-webkit-app-region:drag;user-select:none;text-align:center;padding:0 48px}
-h1{font-size:17px;font-weight:600;margin:0}p{margin:0;color:${faint};max-width:440px}button{-webkit-app-region:no-drag;margin-top:8px;font:inherit;padding:6px 14px;border-radius:999px;border:1px solid ${faint};background:transparent;color:inherit}
-.dot{width:8px;height:8px;border-radius:50%;background:${faint};animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.dot{animation:none}}
-</style></head><body>${retry ? "" : '<div class="dot"></div>'}<h1>${escape(title)}</h1>${detail ? `<p>${escape(detail)}</p>` : ""}${retry ? '<button onclick="window.openbotsDesktop.retry()">Try again</button>' : ""}</body></html>`;
-  return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
+const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry });
+const showPage = (url) => {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
+};
+
+/**
+ * The login shell's environment (shellEnv.mjs): PATH and the provider variables a profile exports go
+ * into this process's environment, which every launcher command inherits. As T3's desktop: the last
+ * capture (userData/shell-environment.json) is applied at once and a fresh one runs in the
+ * background; `wait` (before setup, a start or a sign-in) waits for the fresh one. Pairing with a
+ * running install never waits. The owner's Claude Code settings need nothing from here: the
+ * launcher reads them itself.
+ */
+let shellCapture = null;
+let shellCached = false;
+function shellEnvironment({ wait = false } = {}) {
+  if (shellCapture === null) {
+    const file = path.join(app.getPath("userData"), "shell-environment.json");
+    const key = shellCacheKey();
+    const inherited = { ...process.env };
+    const cached = readShellCache(file, key);
+    if (cached !== null) {
+      Object.assign(process.env, environmentPatch(cached, inherited));
+      shellCached = true;
+      log("shell environment from the last capture; refreshing it");
+    }
+    shellCapture = captureShellEnvironment({ env: inherited }).then(
+      ({ patch, from }) => {
+        Object.assign(process.env, patch);
+        log(`shell environment from ${from ?? "nowhere"}: ${Object.keys(patch).join(", ") || "nothing new"}`);
+        if (from !== null) {
+          try {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            writeShellCache(file, key, patch);
+          } catch (error) {
+            log("shell environment cache:", error?.message ?? error);
+          }
+        }
+      },
+      (error) => log("shell environment:", error?.message ?? error),
+    );
+  }
+  return wait || !shellCached ? shellCapture : Promise.resolve();
+}
+
+/** Runs the launcher's setup with its progress on screen (firstRun.mjs). `plan`: install, upgrade or repair. `{ ok, message }`. */
+async function runSetupScreen(plan) {
+  state.phase = "setting-up";
+  const title = plan === "upgrade" ? "Updating OpenBots" : plan === "repair" ? "Repairing OpenBots" : "Setting up OpenBots";
+  const line = plan === "install" ? "The first time takes a minute or two: it downloads the chat server once." : "This takes a moment.";
+  let shown = "";
+  const render = (lines, finished = false) => {
+    const steps = setupProgress(lines, { finished });
+    const key = JSON.stringify(steps);
+    if (key === shown) return;
+    shown = key;
+    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps }));
+  };
+  render([]);
+  log(`setup (${plan}):`, SETUP_ARGS.join(" "));
+  const result = await runSetup(launcher, SETUP_ARGS, {
+    onLine: (text, lines) => {
+      if (text.trim() !== "") log("setup:", text);
+      render(lines);
+    },
+  });
+  if (result.ok) render(result.lines, true);
+  return result;
+}
+
+/**
+ * A packaged app sets OpenBots up itself before it pairs (firstRun.mjs setupPlan): on a first open,
+ * when it carries a newer OpenBots than the installed one, or (`repair`) after a pairing said the
+ * server or the web app is missing. No question on the way, as in T3 Code's desktop app: the app
+ * works from wherever it is, and each open points the install's command at it again (the app may
+ * have moved). `{ ok, message, ran }`.
+ */
+async function setUpIfNeeded(repair = false) {
+  if (!app.isPackaged || state.setUp) return { ok: true, ran: false };
+  let plan;
+  try {
+    const [{ resolveLayout }, install] = await Promise.all(["paths.mjs", "install.mjs"].map((file) => launcherModule(launcher, file)));
+    const layout = resolveLayout({ dev: false });
+    const bundled = JSON.parse(fs.readFileSync(path.join(launcher.root, "package.json"), "utf8")).version;
+    const installed = install.currentVersion(layout);
+    if (installed !== null && install.linkRuntime(layout, process.execPath)) log("the openbots command now runs", process.execPath);
+    plan = repair ? "repair" : setupPlan({ packaged: true, installed, bundled, newer: install.newerVersion });
+  } catch (error) {
+    return { ok: false, message: error?.message ?? String(error), ran: false };
+  }
+  if (plan === null) return { ok: true, ran: false };
+  state.setUp = true;
+  await shellEnvironment({ wait: true });
+  const result = await runSetupScreen(plan);
+  return { ok: result.ok, message: result.message, ran: true };
 }
 
 /** Asks the launcher for a link and opens it; the web app's `/pair` signs this window in. */
 async function pairAndOpen() {
   state.phase = "connecting";
-  if (mainWindow && !mainWindow.isDestroyed() && state.report === null) void mainWindow.loadURL(statusPage("Starting OpenBots…", null));
-  const result = await pairWindow(launcher, { log });
-  if (!result.ok) {
-    state.phase = "failed";
-    log("could not connect:", result.message);
-    void mainWindow?.loadURL(statusPage("OpenBots couldn't start", result.message, { retry: true }));
-    return;
+  if (state.report === null) showPage(statusPage("Starting OpenBots…", null));
+  await shellEnvironment();
+  const beforeStart = () => shellEnvironment({ wait: true });
+  let result = await pairWindow(launcher, { log, beforeStart });
+  if (!result.ok && REPAIR_WORDS.has(result.word) && !state.setUp) {
+    log(`pairing said ${result.word}; running setup again`);
+    const setup = await setUpIfNeeded(true);
+    if (!setup.ok) return void failed(setup.message);
+    result = await pairWindow(launcher, { log, beforeStart });
   }
+  if (!result.ok) return void failed(result.message);
   state.webUrl = result.pairing.webUrl;
   state.phase = "open";
   saveDesktop({ webUrl: state.webUrl });
   log("paired with", state.webUrl);
-  void mainWindow?.loadURL(result.pairing.link);
+  showPage(result.pairing.link);
+}
+
+function failed(message) {
+  state.phase = "failed";
+  log("could not connect:", message);
+  showPage(statusPage("OpenBots couldn't start", message, { retry: true }));
 }
 
 /**
- * Opens the web app: straight into the last Bot's chat when this app was signed in before (a link's
- * page instead, when a link opened the app), through a fresh pairing link otherwise.
+ * Opens the web app: set up first when this app has to (a packaged app's first open, an upgrade),
+ * then straight into the last Bot's chat when this app was signed in before (a link's page instead,
+ * when a link opened the app), through a fresh pairing link otherwise.
  */
-function openApp() {
+async function openApp() {
+  if (app.isPackaged && !state.setUp) {
+    showPage(statusPage("Starting OpenBots…", null));
+    const setup = await setUpIfNeeded();
+    if (!setup.ok) return void failed(setup.message);
+    if (setup.ran) state.webUrl = null;
+  }
   if (state.webUrl === null) return void pairAndOpen();
   state.phase = "open";
   const start = state.pendingPath ?? (state.lastSlug ? `/bots/${encodeURIComponent(state.lastSlug)}` : "/");
-  void mainWindow.loadURL(new URL(start, state.webUrl).href);
+  showPage(new URL(start, state.webUrl).href);
   state.pendingPath = null;
 }
 
@@ -167,7 +283,8 @@ const webPreferences = (role) => ({
 
 const titleBar = () => (IS_MAC ? { titleBarStyle: "hiddenInset", trafficLightPosition: TRAFFIC_LIGHTS } : {});
 
-function createMainWindow() {
+/** `hidden`: opened at login, the window waits in the menu bar until asked for. */
+function createMainWindow({ hidden = false } = {}) {
   const saved = readWindowState(files.window);
   const window = new BrowserWindow({
     ...initialBounds(saved, screen.getAllDisplays().map((display) => display.workArea)),
@@ -182,7 +299,7 @@ function createMainWindow() {
   if (saved?.maximized) window.maximize();
   trackWindowState(window, files.window);
   guardNavigation(window);
-  window.once("ready-to-show", () => window.show());
+  if (!hidden) window.once("ready-to-show", () => window.show());
   window.webContents.on("did-fail-load", (_event, code, description, url, isMainFrame) => {
     // -3: a navigation replaced this one. A saved address that no longer answers gets a fresh link.
     if (!isMainFrame || code === -3 || !isAppUrl(url)) return;
@@ -210,7 +327,7 @@ function createMainWindow() {
 function showMain() {
   if (mainWindow === null || mainWindow.isDestroyed()) {
     mainWindow = createMainWindow();
-    openApp();
+    void openApp();
   }
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
@@ -328,11 +445,39 @@ function closeQuickAsk() {
   if (IS_MAC && !(mainWindow?.isVisible() && mainWindow.isFocused()) && BrowserWindow.getFocusedWindow() === null) app.hide();
 }
 
+/**
+ * Whether the app opens at login (a packaged app on macOS only; a dev build would register
+ * Electron itself), or null where the menu doesn't offer it.
+ */
+const startsAtLogin = () => (IS_MAC && !DEV ? app.getLoginItemSettings().openAtLogin : null);
+
+function toggleStartAtLogin() {
+  const on = startsAtLogin();
+  if (on === null) return;
+  app.setLoginItemSettings({ openAtLogin: !on });
+  log(`start at login: ${startsAtLogin() ? "on" : "off"}`);
+  updateTray();
+}
+
+/**
+ * Quit and Stop Bots: the launcher's `stop` (server, web app, launcher API, Executor), then quit.
+ * A dev build has none: its launcher is the shared dev stack.
+ */
+async function quitAndStopBots() {
+  if (DEV) return;
+  log("stopping the Bots, then quitting");
+  if (tray !== null) tray.setToolTip(`${APP_NAME}: stopping your Bots…`);
+  const result = await stopBots(launcher);
+  if (!result.ok) dialog.showErrorBox("OpenBots couldn't stop your Bots", `${result.message}\n\nThe app quits anyway; \`openbots stop\` in a terminal stops them.`);
+  app.quit();
+}
+
 function updateTray() {
   const bots = state.report?.bots ?? [];
   const count = needsYouCount(bots);
-  const template = trayTemplate(bots, { open: openPath, quickAsk: toggleQuickAsk, quit: () => app.quit() }, { quickAskAccelerator: QUICK_ASK_SHORTCUT });
-  const key = JSON.stringify([count, template.map((item) => item.label ?? item.type)]);
+  const actions = { open: openPath, quickAsk: toggleQuickAsk, quit: () => app.quit(), quitAndStop: DEV ? null : () => void quitAndStopBots(), toggleStartAtLogin };
+  const template = trayTemplate(bots, actions, { quickAskAccelerator: QUICK_ASK_SHORTCUT, startAtLogin: startsAtLogin() });
+  const key = JSON.stringify([count, template.map((item) => [item.label ?? item.type, item.checked ?? null])]);
   if (tray === null || key === trayKey) return;
   trayKey = key;
   trayItems = template;
@@ -369,6 +514,7 @@ function installMenu() {
     back: () => focusedContents()?.navigationHistory.goBack(),
     forward: () => focusedContents()?.navigationHistory.goForward(),
     external: (url) => void shell.openExternal(url),
+    quitAndStop: DEV ? null : () => void quitAndStopBots(),
   };
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(actions, { appName: APP_NAME, isMac: IS_MAC, quickAskAccelerator: QUICK_ASK_SHORTCUT })));
 }
@@ -425,7 +571,14 @@ function installIpc() {
   ipcMain.on("openbots:retry", (event) => {
     if (BrowserWindow.fromWebContents(event.sender) !== mainWindow) return;
     state.repaired = false;
-    void pairAndOpen();
+    state.setUp = false;
+    void openApp();
+  });
+  ipcMain.on("openbots:sign-in-claude", (event) => {
+    if (trustedSender(event)) void signIn("claude");
+  });
+  ipcMain.on("openbots:sign-in-codex", (event) => {
+    if (trustedSender(event)) void signIn("codex");
   });
   const fromQuickAsk = (event) => quickWindow !== null && event.sender === quickWindow.webContents;
   ipcMain.handle("quick-ask:target", (event) => (fromQuickAsk(event) ? quickAskTarget(state.report?.bots ?? [], state.lastSlug) : null));
@@ -443,6 +596,32 @@ function installIpc() {
   });
   ipcMain.on("quick-ask:close", (event) => {
     if (fromQuickAsk(event)) closeQuickAsk();
+  });
+}
+
+/**
+ * Opens Terminal on a provider's login (signIn.mjs): `claude auth login` (the owner's login the
+ * Bots use), or `codex login` into the Codex Bots' home. The CLI is found the way the launcher
+ * finds it, and the script gets the login shell's PATH.
+ */
+async function signIn(provider) {
+  await shellEnvironment({ wait: true });
+  let binary = null;
+  const env = {};
+  try {
+    const { cliSearchPath, findOnPath } = await launcherModule(launcher, "control/sandbox.mjs");
+    binary = findOnPath(provider, cliSearchPath(process.env.PATH ?? ""));
+    if (provider === "codex") {
+      const [{ resolveLayout }, { controlPaths }] = await Promise.all([launcherModule(launcher, "paths.mjs"), launcherModule(launcher, "control/config.mjs")]);
+      env.CODEX_HOME = controlPaths(resolveLayout({ dev: DEV })).codexBotsDir;
+    }
+  } catch (error) {
+    log(`sign in: ${provider} lookup failed:`, error?.message ?? error);
+  }
+  const { command, args, file } = signInCommand({ dir: app.getPath("userData"), provider, binary, pathValue: process.env.PATH ?? "", env });
+  log(`sign in: Terminal runs ${binary ?? provider} (${file})`);
+  execFile(command, args, (error) => {
+    if (error) dialog.showErrorBox("Terminal didn't open", `Open Terminal and run \`${provider === "claude" ? "claude auth login" : "codex login"}\`.\n\n${error.message}`);
   });
 }
 
@@ -485,9 +664,12 @@ app.whenReady().then(() => {
   installIpc();
   installMenu();
   createTray();
+  // A login item names the app where it was when it was turned on: register it again from here (the app may have moved).
+  if (startsAtLogin()) app.setLoginItemSettings({ openAtLogin: true });
   if (!globalShortcut.register(QUICK_ASK_SHORTCUT, toggleQuickAsk)) log(`quick ask: ${QUICK_ASK_SHORTCUT} is taken by another app`);
-  mainWindow = createMainWindow();
-  openApp();
+  // Opened at login (Start at Login): Bots come up, the window waits in the menu bar.
+  mainWindow = createMainWindow({ hidden: IS_MAC && !DEV && app.getLoginItemSettings().wasOpenedAtLogin === true });
+  void openApp();
   // scripts/qa.mjs drives these through the main process's inspector (dev only).
   if (DEV && process.env.OPEN_BOTS_DESKTOP_QA === "1") {
     const windowOf = (which) => (which === "quick" ? quickWindow : which === "popout" ? [...popOuts].at(-1) : mainWindow);

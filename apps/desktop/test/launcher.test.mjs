@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { failureWord, launcherCommand, parsePairing } from "../src/launcher.mjs";
+import { failureWord, launcherCommand, parsePairing, startArgs } from "../src/launcher.mjs";
 
 test("pair --json's line gives the link and the web app's origin", () => {
   const stdout = `noise\n${JSON.stringify({ openbots: "0.6.0", environmentId: "env-1", link: "http://127.0.0.1:5181/pair?host=x#token=abc" })}\n`;
@@ -21,4 +21,13 @@ test("a dev build runs this checkout's launcher on the dev stack; a packaged app
   assert.deepEqual([dev.command, dev.args, dev.webPort, dev.env.OPEN_BOTS_DEV], ["/bin/node", [path.resolve("/repo/apps/openbots/bin/openbots.mjs"), "--dev"], "5181", "1"]);
   const packaged = launcherCommand({ packaged: true, resourcesPath: "/r", appRoot: "/x", env: {}, execPath: "/Applications/OpenBots.app/Contents/MacOS/OpenBots" });
   assert.deepEqual([packaged.command, packaged.args, packaged.env.ELECTRON_RUN_AS_NODE], ["/Applications/OpenBots.app/Contents/MacOS/OpenBots", [path.join("/r", "openbots", "bin", "openbots.mjs")], "1"]);
+});
+
+test("a packaged app starts the way a service does, with what setup saved; a dev build starts the dev stack as before", () => {
+  const packaged = launcherCommand({ packaged: true, resourcesPath: "/r", appRoot: "/x", env: {}, execPath: "/e" });
+  assert.deepEqual(startArgs(packaged), ["start", "--quiet", "--from-service"]);
+  assert.equal(packaged.root, path.join("/r", "openbots"));
+  const dev = launcherCommand({ packaged: false, resourcesPath: "/r", appRoot: "/repo/apps/desktop", env: {}, execPath: "/e" });
+  assert.deepEqual(startArgs(dev), ["start", "--quiet"]);
+  assert.equal(dev.root, path.resolve("/repo/apps/openbots"));
 });

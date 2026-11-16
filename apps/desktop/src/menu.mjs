@@ -22,7 +22,9 @@ export function menuTemplate(actions, { appName, isMac, quickAskAccelerator }) {
               { role: "hideOthers" },
               { role: "unhide" },
               { type: "separator" },
-              { role: "quit", label: `Quit ${appName}` },
+              // ⌘Q quits the app only; the Bots keep running (tray.mjs says the same).
+              { role: "quit", label: `Quit ${appName}, Keep Bots Running` },
+              ...(actions.quitAndStop ? [{ label: "Quit and Stop Bots", click: () => actions.quitAndStop() }] : []),
             ],
           },
         ]
