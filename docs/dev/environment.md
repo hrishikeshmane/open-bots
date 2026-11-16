@@ -78,8 +78,11 @@ The launcher:
 - `OPEN_BOTS_SERVER_ARCHIVE`: the chat server's release archive from a file, as `--server-archive`, checked against `t3-pin.json` (serverFetch.mjs).
 - `OPEN_BOTS_EXECUTOR_ARCHIVE`: Executor's release archive from a file, checked against `executor-pin.json` (executorFetch.mjs).
 - `OPEN_BOTS_EXECUTOR_COMPAT=0|1`: run Executor on OpenBots' own glibc never or always (default: only on a glibc too old for it; control/executor.mjs).
+- `OPEN_BOTS_APPS_ALLOW_LOCAL=1`: Add your own API may use addresses on this computer and on private networks (loopback, 10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), and `http://` for them, for an API you're developing. Off by default; OpenBots' own ports stay refused. Read by the launcher's control API on each add (control/customApps.mjs `localAppsAllowed`; [Connectors](connectors.md)).
 - `OPEN_BOTS_TAILSCALE`: the `tailscale` command when it isn't on `PATH`.
 - `OPEN_BOTS_SHORT_TMP_DIR`: on macOS, the folder for the short Bot temp root when `<root>/bot-tmp` is too long for Claude (default `/private/tmp`, paths.mjs `botTmpRoot`). The launcher's tests set it.
+- `OPEN_BOTS_NODE` (internal): the `node` the launcher hands to programs it doesn't start itself (an MCP server's or a hook's command, the service, the Bots' `node`) when it runs on the desktop app's Electron: `<state>/node/bin/node`, a script that sets `ELECTRON_RUN_AS_NODE` itself (env.mjs `nodeCommand`, install.mjs `writeNodeShim`). Unset on a plain Node install.
+- `OPEN_BOTS_CLAUDE_SETTINGS`: the Claude Code settings file whose `env` provider variables the Bots get (default `$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`; sandbox.mjs `ownerProviderEnvironment`). The launcher's tests point it at none, so they never read the owner's.
 - `OPEN_BOTS_SETUP_CHANGES` (internal): `openbots setup` hands the installed copy the list of what it changed, as JSON.
 
 A dev launcher only (QA):
@@ -99,6 +102,7 @@ Processes the launcher starts:
 bot-web and the desktop app:
 
 - `OPEN_BOTS_DEFAULT_SERVER_URL`: the server Vite's `/openbots.json` names (default `http://127.0.0.1:4773`, `apps/bot-web/vite.config.ts`).
+- `OPEN_BOTS_CONTROL_PORT` (the launcher's, above) also sets the `controlUrl` Vite's `/openbots.json` names (default 4779): where an unpaired browser asks to connect with a code.
 - `OPEN_BOTS_WEB_VERSION`: the version `npm run pack` bakes into the build and `openbots-build.json` (`scripts/lib/webVersion.mjs`).
 - `apps/desktop`: `OPEN_BOTS_DESKTOP_WEB_PORT` (the dev build's bot-web Vite, default 5174), `OPEN_BOTS_DESKTOP_NODE` (the Node that runs the dev launcher), `OPEN_BOTS_DESKTOP_USER_DATA` (Electron's user data folder), `OPEN_BOTS_DESKTOP_QUICK_ASK` (Quick Ask's shortcut, default `Alt+Shift+Space`) and `OPEN_BOTS_DESKTOP_QA=1` (a dev build's QA hooks for `apps/desktop/scripts/qa.mjs`).
 

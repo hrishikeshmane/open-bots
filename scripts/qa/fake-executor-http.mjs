@@ -3,13 +3,19 @@
 // the same process. The launcher runs against it in `external` mode, so the real code paths run:
 // the catalog, adding apps, the live overview (SSE), account connections with OAuth (setup, start,
 // find, complete) returning to OpenBots' own /apps/callback, keys (credential checks, submit),
-// sign-in keys (oauth-clients, by issuer), accounts (rename, unlink, delete, revocation), and the
-// tool routes connectors-mcp calls (/v1/apps, /v1/tools, /v1/tools/call, /v1/tools/resume).
+// sign-in keys (oauth-clients, by issuer), accounts (rename, unlink, delete, revocation), the
+// tool routes connectors-mcp calls (/v1/apps, /v1/tools, /v1/tools/call, /v1/tools/resume), and
+// deploying an app from source (/v1/apps/deploy: "Add your own API"): its tools come from the
+// deployed openapi.json's operations or, for an `apps/mcp` app, a read and a write tool; an app with
+// a provider.ts declares the `service` key requirement and lists no tools until a key is linked.
+// Nothing is built: a file containing BUILD_FAIL fails the build and leaves no app.
 //
 //   const fake = await startFakeExecutorHttp({ key, allowHttpOrigins: ["http://127.0.0.1:5399"] });
 //   fake.url             http://127.0.0.1:<port>          (executor.json `url`)
 //   fake.iconsUrl        http://127.0.0.1:<port>/icons/   (a DEV launcher's OPEN_BOTS_DEV_APP_ICONS_URL)
-//   fake.state           apps, accounts, links, connections, clients (read in checks)
+//   fake.state           apps, accounts, links, connections, clients, deployed (each deploy's
+//                        { app, name, files }); `fake.state.noTools = "words"`: deployed apps list
+//                        no tools, a router error saying those words (read in checks)
 //   fake.seen            every request: { method, path, body }
 //   await fake.close()
 //
@@ -115,6 +121,22 @@ function feedAnswer(slug, tool, feed) {
 }
 const FEED_TOOLS = new Set(["issues.listForRepo", "pulls.list", "search.issuesAndPullRequests", "list_issues"]);
 
+/** A deployed MCP app's tools (the fake has no MCP server to ask). */
+const DEPLOYED_MCP_TOOLS = [
+  { name: "list_items", description: "List items.", readOnly: true, annotations: { readOnlyHint: true } },
+  { name: "add_item", description: "Add an item.", readOnly: false, annotations: { readOnlyHint: false } },
+];
+const HTTP_METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace"];
+/** A deployed spec's operations as Executor lists them: `<first tag or "default">.<operationId>`, GET and HEAD read-only. */
+const operationTools = (document) =>
+  Object.entries(document?.paths ?? {}).flatMap(([route, item]) =>
+    HTTP_METHODS.filter((verb) => item?.[verb] && typeof item[verb] === "object").map((verb) => {
+      const operation = item[verb];
+      const readOnly = verb === "get" || verb === "head";
+      return { name: `${operation.tags?.[0] ?? "default"}.${operation.operationId ?? `${verb}${route.replace(/[^A-Za-z0-9]+/g, "_")}`}`, description: operation.summary ?? `${verb.toUpperCase()} ${route}`, readOnly, annotations: { readOnlyHint: readOnly } };
+    }),
+  );
+
 const toolsFor = (slug) => TOOLS[slug] ?? [
   { name: "items.list", description: "List items.", readOnly: true },
   { name: "items.get", description: "Get one item.", readOnly: true },
@@ -157,7 +179,7 @@ function iconSvg(seed) {
 
 export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = [], entries = feedEntries(), preinstalled = [] } = {}) {
   if (typeof key !== "string" || key.length < 32) throw new Error("a fake Executor needs the launcher's key (32+ characters)");
-  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] } };
+  const state = { apps: [], accounts: [], links: [], connections: new Map(), clients: [], signIns: new Map(), codes: new Map(), revision: 1, allowHttpOrigins: [...allowHttpOrigins], feed: { github: [], linear: [], sentry: [] }, deployed: [], noTools: null };
   const seen = [];
   const live = new Set();
   let base = "";
@@ -248,7 +270,8 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       if (/unreachable/.test(host)) return fail(422, "CatalogImportFailed", "Could not reach this MCP server.", { code: "mcp_probe" });
       if (/slow/.test(host)) return fail(422, "CatalogImportFailed", "The MCP server took too long.", { code: "mcp_timeout" });
       if (/notmcp/.test(host)) return fail(422, "CatalogImportFailed", "This address isn't an MCP server.", { code: "mcp_probe" });
-      if (/needs-key/.test(host)) return fail(422, "CatalogImportFailed", "This server needs a key.", { code: "agent_setup_required" });
+      if (/needs-key/.test(host)) return fail(422, "CatalogImportFailed", "This server needs a key.", { code: "agent_setup_required", detection: { _tag: "CredentialsRequired", scheme: "bearer", signals: ["www-authenticate"] }, recovery: "agent" });
+      if (/needs-setup/.test(host)) return fail(422, "CatalogImportFailed", "This server needs an agent to set it up.", { code: "agent_setup_required", detection: { _tag: "Undetermined", reason: "not_mcp" }, recovery: "agent" });
       if (state.apps.some((app) => app.name === source.name)) return fail(409, "AppNameTaken", "An app with this name already exists.");
       const slug = String(source.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
       const signs = /oauth/.test(host);
@@ -260,6 +283,28 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       state.apps.push(app);
       changed();
       return ok(publicApp(app));
+    }
+    // ---- deploying an app from source
+    if (method === "POST" && p === "/v1/apps/deploy") {
+      const files = (Array.isArray(body?.files) ? body.files : []).filter((file) => typeof file?.path === "string" && typeof file?.content === "string");
+      const name = String(body?.name ?? "");
+      if (state.apps.some((app) => app.name === name)) return fail(409, "AppNameTaken", "An app with this name already exists.");
+      if (files.some((file) => file.content.includes("BUILD_FAIL"))) return fail(422, "VersionBuildFailed", "The app's build failed: BUILD_FAIL.", { reason: "bundle_failed", stage: "bundle", location: "index.ts" });
+      const file = (path) => files.find((entry) => entry.path === path)?.content ?? null;
+      const mcp = (file("index.ts") ?? "").includes('"apps/mcp"');
+      const keyed = file("provider.ts") !== null;
+      const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      const tokenField = { type: "object", properties: { token: { type: "string", minLength: 1 } }, required: ["token"] };
+      const app = {
+        id: `app_${crypto.randomUUID()}`, slug, code: `code_${slug}`, repository: null, owner: "local", name, activeVersion: `ver_${slug}`, copiedFrom: null,
+        requirements: { capabilities: {}, accounts: keyed ? { service: { scope: "user", provider: `prv_${crypto.randomUUID()}`, definition: { name, auth: { apiKey: { type: "secrets", label: "API key", fields: tokenField } }, hosts: [] }, cardinality: "many" } } : {} },
+        createdAt: new Date().toISOString(), _kind: "none",
+        _deployed: { source: mcp ? "mcp" : "openapi", tools: mcp ? DEPLOYED_MCP_TOOLS : operationTools(JSON.parse(file("openapi.json") ?? "{}").source?.document) },
+      };
+      state.apps.push(app);
+      state.deployed.push({ app: app.id, name, files });
+      changed();
+      return ok({ app: publicApp(app), version: { id: app.activeVersion, app: app.id }, deployment: { id: `dpl_${slug}`, app: app.id } });
     }
     // ---- apps and tools (connectors-mcp's routes too)
     if (method === "GET" && p === "/v1/apps") return ok([...state.apps.map(publicApp), { id: "app_executor", slug: "executor", owner: "executor-local", name: "Executor", activeVersion: "ver_exec", activeDeployment: "ver_exec", copiedFrom: null, requirements: { capabilities: {}, accounts: { executor: { scope: "user", provider: "prv_exec", definition: { name: "Executor", auth: { apiKey: { type: "secrets", label: "API key" } } }, cardinality: "one" } } }, createdAt: T0 }]);
@@ -275,6 +320,13 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       if (!app) return fail(404, "AppNotFound", "No such app.");
       const reqs = Object.keys(app.requirements.accounts ?? {});
       const linked = Object.fromEntries(reqs.map((req) => [req, state.links.filter((link) => link.app === app.id && link.requirement === req).map((link) => link.account)]));
+      if (app._deployed) {
+        // A deployed app lists nothing while its key requirement has no account (Executor's own way).
+        const waiting = reqs.some((req) => linked[req].length === 0);
+        const broken = !waiting && state.noTools !== null;
+        const items = waiting || broken ? [] : app._deployed.tools.map((tool) => ({ app: app.id, inputSchema: { type: "object" }, ...tool }));
+        return ok({ version: app.activeVersion, deployment: app.activeVersion, accounts: { user: linked }, items, routers: broken ? [{ path: "", title: app.name, error: { _tag: "ToolSourceUnavailable", message: state.noTools } }] : [] });
+      }
       if (reqs.some((req) => linked[req].length === 0)) return fail(409, "AccountRequired", "This app needs an account.");
       const accounts = state.accounts.filter((account) => Object.values(linked).flat().includes(account.id));
       if (accounts.length > 0 && accounts.every((account) => account.signIn === "reconnect")) return fail(409, "OAuthReconnectRequired", "Sign in again.");
@@ -320,7 +372,9 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
     if (method === "POST" && p === "/v1/account-connections") {
       const app = appById(body?.target?.app);
       if (!app || !app.requirements.accounts?.[body.target.requirement]) return fail(404, "AppNotFound", "No such app or requirement.");
-      const connection = { id: `con_${crypto.randomUUID()}`, owner: "local", provider: app.requirements.accounts[body.target.requirement].provider, target: { app: app.id, requirement: body.target.requirement, name: app.name }, account: body.account ?? null, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), state: { status: "pending" } };
+      const requirement = app.requirements.accounts[body.target.requirement];
+      // A connection names its provider as executor@2.0.0-beta.37 does: `{ id, definition }`.
+      const connection = { id: `con_${crypto.randomUUID()}`, owner: "local", provider: { id: requirement.provider, definition: requirement.definition }, target: { app: app.id, requirement: body.target.requirement, name: app.name }, account: body.account ?? null, createdAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 30 * 60_000).toISOString(), state: { status: "pending" } };
       state.connections.set(connection.id, connection);
       return ok(connectionView(connection));
     }
@@ -382,11 +436,16 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
       const connection = state.connections.get(body?.connection);
       if (!connection || connection.state.status !== "pending") return fail(409, "AccountConnectionClosed", "This connection is closed.", { connection: body?.connection });
       if (typeof body.fields?.token !== "string" || body.fields.token.length === 0) return fail(422, "AccountFieldsInvalid", "The submitted account fields do not match.", { provider: connection.provider, method: body.method });
-      return ok(linkAccount(connection, { label: body.label ?? `${connection.target.name} key`, method: body.method, fields: body.fields }));
+      return ok(linkAccount(connection, { label: body.label ?? (appById(connection.target.app)?._deployed ? "Default" : `${connection.target.name} key`), method: body.method, fields: body.fields }));
     }
     match = /^\/v1\/apps\/([^/]+)\/credential-checks$/.exec(p);
     if (match && method === "POST") {
       const token = body?.fields?.token ?? "";
+      const app = appById(match[1]);
+      // The real one takes the provider's id, never the connection's `{ id, definition }`.
+      if (typeof body?.provider !== "string" || !Object.values(app?.requirements?.accounts ?? {}).some((req) => req.provider === body.provider)) return fail(400, "RequestInvalid", "Expected a provider id.");
+      // An OpenAPI app can't check a key (null).
+      if (app._deployed) return ok(app._deployed.source === "openapi" ? null : { status: token === "bad-key" ? "credentials_rejected" : "healthy", info: null });
       return ok({ status: token === "bad-key" ? "credentials_rejected" : token === "unchecked-key" ? "check_failed" : "healthy", info: null });
     }
     // ---- sign-in keys

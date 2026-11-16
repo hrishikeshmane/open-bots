@@ -9,7 +9,7 @@
 //   node scripts/qa/connect-from-chat-e2e.ts [--t3-port 4861 --control-port 4862 --web-port 5261] [--shots DIR] [--keep]
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
-//   ui        apps from nothing in one tap: the chat's card offers Set up apps; Connect
+//   ui        apps from nothing in one tap: the chat's card offers Turn on or Start apps; Connect
 //             apps is the grid before anything is set up (no Turn on step, no command, no
 //             "Executor"); Notion's Connect sets apps up in the background (the launcher, here the
 //             dev-only fake Executor) with one "Getting apps ready… N%" line, adds Notion and connects
@@ -200,14 +200,14 @@ try {
   const cardText = (selector = "[data-testid=app-request-card]") => page.evaluate(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.textContent).join(" | ")`) as Promise<string>;
 
   // ---- ui: apps from nothing, all in the web app ------------------------------------------------
-  // Apps not set up: a Bot asking for an app gets Set up apps right on its card.
+  // Apps not running: a Bot asking for an app gets Turn on or Start apps right on its card.
   await page.goto(`${web}/bots/${scout.slug}`);
   await page.waitFor("[data-testid=chat-view]", { timeout: 30_000 });
   const NOTION = `/script ${JSON.stringify({ title: "App request for Notion", steps: [{ say: "I can't reach Notion yet.\n\n```openbots-app\n{\"app\": \"notion\", \"why\": \"To read the team's pages.\", \"access\": [\"read\"]}\n```" }] })}`;
   await withT3Script(t3(), (client) => client.send(scout.threadId, NOTION));
   await page.waitFor("[data-testid=app-request-turn-on]", { timeout: 30_000 });
   const offCard = await cardText();
-  check("ui: apps not set up: the chat's app card says so and offers Set up apps (one tap, no command)", /Apps aren't set up yet/.test(offCard) && /Set up apps/.test(offCard) && !/openbots |executor setup|Executor/.test(offCard), offCard);
+  check("ui: apps not running: the chat's app card says so and offers Turn on or Start apps (one tap, no command)", /Apps are off|Apps aren't running/.test(offCard) && /Turn on|Start apps/.test(offCard) && !/openbots |executor setup|Executor/.test(offCard), offCard);
   await shoot("app-request-apps-off", "[data-testid=app-request-card]");
   await page.goto(`${web}/apps`);
   await page.waitFor("[data-testid=connect-apps-page]", { timeout: 30_000 });
@@ -217,7 +217,7 @@ try {
   const presetKeys = () => page.evaluate(`[...new Set([...document.querySelectorAll("[data-testid=app-card]")].map((el) => el.dataset.card).filter((key) => key.startsWith("preset:")))]`) as Promise<Array<string>>;
   const grid = (await page.evaluate(`({ text: ${q("[data-testid=connect-apps-page]")}.innerText, steps: document.querySelectorAll("[data-testid=apps-step], [data-testid=turn-on-apps]").length })`)) as { text: string; steps: number };
   const offPresets = await presetKeys();
-  check("ui: before anything is set up, Connect apps is the grid, A to Z: Atlassian, Linear and Notion with Connect, Add your own app; no Turn on step", JSON.stringify(offPresets) === '["preset:atlassian","preset:linear","preset:notion"]' && grid.steps === 0 && (await page.evaluate(`!!${q("[data-testid=add-from-url]")}`)) === true, { offPresets, grid });
+  check("ui: before anything is set up, Connect apps is the grid, A to Z: Atlassian, Linear and Notion with Connect, Add your own API; no Turn on step", JSON.stringify(offPresets) === '["preset:atlassian","preset:linear","preset:notion"]' && grid.steps === 0 && (await page.evaluate(`${q("[data-testid=add-from-url]")}?.textContent === "Add your own API"`)) === true, { offPresets, grid });
   check("ui: ...no shell command and no Executor or T3 in its words", !/openbots |executor setup|--external|Executor|\bT3\b|dashboard/.test(grid.text), grid.text);
   // The footnote sits behind the "?" by the title (Grok keeps the catalog quiet).
   await page.click("[data-testid=apps-about]");
@@ -308,7 +308,7 @@ try {
   };
   editFixture((fixture) => Object.assign(fixture, { slugAs: "team-wiki", failDelete: true }));
   await page.goto(`${web}/apps`);
-  // More than one list's worth of apps now: Add your own app is the More menu's last item.
+  // More than one list's worth of apps now: Add your own API is the More menu's last item.
   await page.waitFor("[data-testid=apps-chip-more]", { timeout: 30_000 });
   await page.click("[data-testid=apps-chip-more]");
   await page.waitFor("[data-testid=apps-more-add-url]", { timeout: 5_000 });

@@ -220,10 +220,10 @@ try {
   check("a draft lands in the preview, said to be a draft", got("b.preview") === true && got("b.notice") === DRAFT_NOTICE, got("b.notice"));
   check("…named as the model drafted it", got("b.name") === "Garden Helper", got("b.name"));
   const notices = (got("b.notices") as Array<string> | undefined) ?? [];
-  check("…with a note that the unknown app isn't asked for", notices.some((notice) => /Not asked for: weatherly/i.test(notice)), notices);
+  check("…with one note that the unknown app isn't asked for", notices.filter((notice) => /weatherly/i.test(notice)).length === 1, notices);
   check("…and the model's own note on what it guessed", notices.some((notice) => /guessed/i.test(notice)), notices);
   const text = String(got("b.text") ?? "");
-  check("…its routine paused and its app a request only", /paused/i.test(text) && /Google Calendar/.test(text) && /nothing granted/i.test(text), text.slice(0, 300));
+  check("…its routine paused and its app a request only, with no ids, versions, file names or check results", /start paused/i.test(text) && /Google Calendar/.test(text) && /Nothing is connected yet/.test(text) && !/@\d|drafted here|AGENTS\.md|SOUL\.md|USER\.md|No hidden text/.test(text), text.slice(0, 300));
   check("…and Create Bot", got("b.install")?.toString().startsWith("Create Bot") === true, got("b.install"));
   const slug = String(got("c.slug") ?? "");
   check("Create opens the new Bot's chat", slug === "garden-helper", got("c.path"));

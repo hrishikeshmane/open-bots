@@ -2105,8 +2105,10 @@ push on with a topic. Web Push to the installed app goes through the same pipeli
   now is saved with a warning) and again on every send.
 - **Per-Bot choices moved to the launcher.** Browser localStorage is invisible to the
   launcher, so the per-Bot push toggle is `mutedBots` in the launcher's config (Settings lists
-  every Bot). The details pane's Notifications switch is that toggle, kept while push isn't set up
-  too (it says so and links to Settings). There are no in-browser notifications: Settings' old
+  every Bot). Bot settings › Notifications' switch is that toggle. While no push is set up,
+  turning it on runs this browser's Web Push set-up in place (Settings › This device's flow) with
+  the Bot on; where the browser can't (an iPhone outside the Home Screen, no offline copy, blocked),
+  it says why and links to the exact Settings row (`botPushRow`, DevicePush `BOT_PUSH_SET_UP`). There are no in-browser notifications: Settings' old
   "In this browser" switches never showed one and were removed (research 18 bug 1; the phone loop's
   Web Push brings "This device", docs/hld/phone-loop.md §5.5). Writes from one tab are serialized
   (`~/lib/push`), so two quick toggles never overwrite each other.

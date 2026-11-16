@@ -295,7 +295,7 @@ try {
   await page.click("[data-card='entry:gmail'] button");
   await page.waitFor("[data-testid=app-detail]");
   const capabilities = (await page.evaluate(`[...document.querySelectorAll("[data-testid=detail-capability]")].map((el) => el.innerText.replace(/\\s+/g, " "))`)) as Array<string>;
-  check("detail: what it can do, each but reads asking first", capabilities.some((line) => /^Reads \(\d+\)$/.test(line)) && capabilities.some((line) => /Sends \(\d+\) asks first/.test(line)), capabilities);
+  check("detail: what it can do, with no word on asking (each Bot's permission level decides)", capabilities.some((line) => /^Reads \(\d+\)$/.test(line)) && capabilities.some((line) => /^Sends \(\d+\)$/.test(line)) && capabilities.every((line) => !/ask/i.test(line)), capabilities);
   check("detail: its account", ((await text(page, "[data-testid=detail-accounts]")) ?? "").includes("pat@example.com"));
   await noRuntime(page, "detail");
   await press(page, "[data-testid=detail-add-account]");
@@ -344,8 +344,8 @@ try {
   await press(page, "[data-testid=url-add]");
   await page.waitFor("[data-testid=url-field-error]");
   check("url: an unreachable server in plain words", (await text(page, "[data-testid=url-field-error]")) === "Couldn't reach that address.", await text(page, "[data-testid=url-field-error]"));
-  await press(page, "[data-testid=url-kind-openapi]");
-  check("url: OpenAPI and GraphQL say not yet", ((await text(page, "[data-testid=url-kind-soon]")) ?? "").includes("can't add OpenAPI or GraphQL apps yet"));
+  await press(page, "[data-testid=url-kind-graphql]");
+  check("url: GraphQL says not yet", ((await text(page, "[data-testid=url-kind-soon]")) ?? "").includes("can't add GraphQL APIs yet"));
   await press(page, "[data-testid=url-kind-mcp]");
   await typeInto(page, "[data-testid=url-address]", "https://tools.example/mcp");
   for (const [label, width] of [["1440", 1440], ["390", 390]] as const) {

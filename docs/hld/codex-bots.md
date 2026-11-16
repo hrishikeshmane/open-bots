@@ -382,7 +382,7 @@ daemon_auto_start = false
 enabled = false
 
 [permissions.openbots]
-description = "OpenBots Bot: approval-first, host secrets unreadable, no network"
+description = "OpenBots Bot: host secrets unreadable, no network"
 extends = ":workspace"
 
 [permissions.openbots.filesystem]
@@ -916,7 +916,7 @@ Open questions (each with a recommended decision):
   such an item stays running for good, and `effect-codex-app-server` `client.ts` drops a notification
   that fails its schema with no log. Ask: settle an approved command with no `processId` when its turn
   completes, and log dropped notifications. Until either lands, OpenBots' view marks such an item
-  `unreported` once its run ended ("No result from …") and says "The turn ended without a reply"
+  `unreported` once its run ended ("No result from …") and says "It finished without replying"
   under a run that worked and then said nothing.
 
 ---
@@ -1140,7 +1140,7 @@ check below with a control (42 checks on Codex 0.162.1).
     session whose cwd is the link spelling: a note allowed and written, the persona refused).
   - RC3-03 (Medium): upstream, U4 and U5 above. The adapter's view ends a command or tool T3 still
     shows running once its run ended (`itemEndedUnreported`, status `unreported`: "No result from
-    zsh", neutral), and the feed adds "The turn ended without a reply" after a completed run that
+    zsh", neutral), and the feed adds "It finished without replying" after a completed run that
     worked and said nothing (no text, card or error).
   - RC3-04 (Medium): the sandbox trial retries a failed run (3 attempts, 300 ms then 1 s), keeps a
     failure only 60 s (a success as before, per binary and config), the periodic ensure runs it again

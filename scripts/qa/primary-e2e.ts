@@ -121,6 +121,8 @@ try {
          title: card?.querySelector('[data-testid=proposal-title]')?.textContent ?? null,
          when: card?.querySelector('[data-testid=proposal-when]')?.textContent ?? null,
          perDay: card?.querySelector('[data-testid=proposal-per-day]')?.textContent ?? null,
+         summary: card?.querySelector('[data-testid=proposal-summary]')?.textContent ?? null,
+         promptFolded: card?.querySelector('[data-testid=proposal-details]:not([open]) [data-testid=proposal-prompt]') != null,
          prompt: card?.querySelector('[data-testid=proposal-prompt]')?.textContent ?? null,
          notNow: !!card?.querySelector('[data-testid=proposal-not-now]'),
          last: [...document.querySelectorAll('[data-testid=chat-feed] [data-row-key]')].at(-1)?.getAttribute('data-row-key') ?? null,
@@ -239,11 +241,11 @@ try {
   check("a Bot that isn't primary shows no offer and no star", JSON.stringify(first.get("before")) === JSON.stringify({ offer: false, star: false }), first.get("before"));
   check("its row menu says Make primary", first.get("menu-word") === "Make primary", first.get("menu-word"));
   check("Make primary stars it by its name, and only it", JSON.stringify(first.get("star")) === JSON.stringify({ chief: true, scout: false }), first.get("star"));
-  type Offer = { bubble: string | null; state: string | null; title: string | null; when: string | null; perDay: string | null; prompt: string | null; notNow: boolean; last: string | null };
+  type Offer = { bubble: string | null; state: string | null; title: string | null; when: string | null; perDay: string | null; summary: string | null; promptFolded: boolean; prompt: string | null; notNow: boolean; last: string | null };
   const shown = first.get("offer") as Offer | null;
   check("its home chat shows OpenBots' offer bubble", shown?.bubble?.startsWith("I'm your primary Bot now.") === true, shown?.bubble);
-  check("…with the Look ahead routine card: weekdays at 8:30 AM, 1 run a day of your 48", shown?.state === "ready" && shown.title === "Look ahead" && shown.when === "WhenWeekdays at 8:30 AM" && shown.perDay === "Runs1 run a day of your 48" && shown.notNow, shown);
-  check("…whose prompt looks ahead and answers NO_REPLY on a quiet day", /^Look ahead at my day\./.test(shown?.prompt ?? "") && (shown?.prompt ?? "").includes("reply with just NO_REPLY") && (shown?.prompt ?? "").includes("Your teammates: Scout (scout)."), shown?.prompt);
+  check("…with the Look ahead routine card: weekdays at 8:30 AM, what it does in one plain line, no runs line", shown?.state === "ready" && shown.title === "Look ahead" && shown.when === "WhenWeekdays at 8:30 AM" && shown.perDay === null && shown.summary?.startsWith("Looks over your day") === true && shown.notNow, shown);
+  check("…whose prompt, folded behind its disclosure, looks ahead and answers NO_REPLY on a quiet day", shown?.promptFolded === true && /^Look ahead at my day\./.test(shown?.prompt ?? "") && (shown?.prompt ?? "").includes("reply with just NO_REPLY") && (shown?.prompt ?? "").includes("Your teammates: Scout."), shown?.prompt);
   check("…after the chat's rows", shown?.last === "offer:look-ahead", shown?.last);
   check("Create routine: the card says it was created", (first.get("created") as Offer | null)?.state === "created", first.get("created"));
   check("the menu then says Remove as primary", first.get("menu-word-after") === "Remove as primary", first.get("menu-word-after"));

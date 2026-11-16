@@ -161,19 +161,20 @@ const manifest = {
   openBots: { packaged: { commit, dirty, server: pin, kits: Object.keys(KIT_ENTRIES).length } },
 };
 fs.writeFileSync(path.join(stage, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
+const minNode = /^>=(\d+\.\d+\.\d+)$/.exec(launcher.engines?.node ?? "")?.[1] ?? fail(`apps/openbots/package.json engines.node is ${JSON.stringify(launcher.engines?.node)}, not ">=X.Y.Z" (the README states it)`);
 fs.writeFileSync(
   path.join(stage, "README.md"),
   [
     "# OpenBots",
     "",
-    "AI teammates that live on your own computer, use the Claude Code and Codex subscriptions you already have, and ask before they act.",
+    "AI teammates that live on your own computer, use the Claude Code and Codex subscriptions you already have, and by default ask before they send, delete or pay.",
     "",
     "```sh",
     "npx --yes --package=./openbots-<version>.tgz openbots   # from the release file's folder: installs OpenBots, then sets it up",
     "openbots status     # is it running, and how to reach it",
     "```",
     "",
-    "Linux x64 (Node 22.18 or newer). The full guide is in the project's repository (docs/guide/install.md).",
+    `Linux x64 or a Mac with Apple silicon (Node ${minNode} or newer). The full guide is in the project's repository (docs/guide/install.md).`,
     "",
   ].join("\n"),
 );

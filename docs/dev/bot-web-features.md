@@ -120,7 +120,12 @@ Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
 `/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `SettingsModalFrame`; a cold link closes to
 the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
 `{ id, order, title, icon, component }`: profile 10, rules 20 (titled Permissions), apps 30, computer 40
-(only where Bots have one, `requires: "computer"`), routines 50, usage 90 (titled Notifications). Memory,
+(only where Bots have one, `requires: "computer"`), routines 50, helpers 55, pages 60, skills 65, usage 90
+(titled Notifications). Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
+(`features/details/abilityPages.tsx`): what the ability is, whether this Bot has it (Claude Bots only, while the
+launcher's `t3Guard` is `ok`; skills never), and whether its permission level makes it ask first, with a link to
+Permissions; no per-Bot switch exists for any of them. A section titled like its page doesn't say it again
+(`PageTitleContext`, details `ui.tsx` `PaneSection`; beside a header action it reads "Its routines"). Memory,
 Files and Chats are the panel's Library: an old `?section=memory` or `files` link goes to
 `/bots/$slug/memory` or `/files`, and `?section=chats` opens the Library tab. `revealDetailsSection(navigate, slug, id)`
 (lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
@@ -347,7 +352,7 @@ Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
 ## The Bot details pane
 
 **The Bot details pane** (`features/details/`) registers the Bot panel (above) and Bot settings' Permissions
-(`rules`), Computer, Routines and Notifications (`usage`) pages; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
+(`rules`, with the panel's level control, `PermissionLevel.tsx`), Computer, Routines, Helpers, Pages, Skills and Notifications (`usage`) pages; plus `/bots/:slug/memory` (files, search, edit) and `/bots/:slug/computer` (the Bot's
 live browser). Its pure parts are bot-kit `routines`, `memory`, `usage` (`botWeekUsage`) and
 `chat` (`routineFeedEvents`, `computerSteps`). Hooks for other features: feed rows carry
 `data-row-key` (`request:<id>` scrolls to a card), `requestRoutineDialog({ slug, routineId })`

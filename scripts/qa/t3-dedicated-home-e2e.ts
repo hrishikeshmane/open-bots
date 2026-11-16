@@ -14,8 +14,9 @@
 //      file of the real home's sensitive paths open;
 //   B. prod (no --dev), the same in ~/.openbots-style state: T3's HOME and claude-bots' probe;
 //   C. a plain user: prod, the native `claude` (Claude's own installer) first on PATH, no
-//      Bedrock, a login in the bots config dir (a placeholder OAuth file; every outbound connection
-//      of the instance goes to a closed local proxy): `start` works and T3 reports the login;
+//      Bedrock, the owner's own Claude Code login (a placeholder OAuth file in a scratch
+//      CLAUDE_CONFIG_DIR the launcher runs with; every outbound connection of the instance goes to
+//      a closed local proxy): `start` works and T3 reports the Bots signed in with it;
 //   the REAL home: `~/.claude`, `~/.claude.json`, `~/.codex`, `~/.mcp.json`, every
 //   `$OPEN_BOTS_SECRET_DIRS` entry, `~/.cache/claude-cli-nodejs` compared by size and mtime
 //   (and their direct entries) before and after, read only. This machine runs other Claude sessions
@@ -397,13 +398,14 @@ try {
     fs.symlinkSync(path.join(native, nativeVersion), path.join(bin, "claude"));
     const plainPath = [bin, ...(process.env.PATH ?? "").split(":").filter((dir) => dir !== "")].join(":");
     const routing = Object.keys(process.env).filter((name) => /^(ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(name));
-    const c = server("native", { dev: false, t3Port: portBase + 4, env: { PATH: plainPath }, drop: routing });
+    // The owner's own Claude Code login, as `CLAUDE_CONFIG_DIR=<dir> claude` + /login writes it on Linux (placeholder
+    // tokens), outside the real home: the Bots sign in with it (sandbox.mjs ownerLoginStore).
+    const ownerConfig = path.join(root, "owner-claude");
+    fs.mkdirSync(ownerConfig, { recursive: true, mode: 0o700 });
+    const c = server("native", { dev: false, t3Port: portBase + 4, env: { PATH: plainPath, CLAUDE_CONFIG_DIR: ownerConfig }, drop: routing });
     servers.push(c);
-    // A login in the bots config dir, as `CLAUDE_CONFIG_DIR=<dir> claude` + /login writes it on Linux (placeholder tokens).
-    const configDir = path.join(c.state, "claude-bots");
-    fs.mkdirSync(configDir, { recursive: true, mode: 0o700 });
     fs.writeFileSync(
-      path.join(configDir, ".credentials.json"),
+      path.join(ownerConfig, ".credentials.json"),
       `${JSON.stringify({ claudeAiOauth: { accessToken: "sk-ant-oat01-openbots-placeholder", refreshToken: "sk-ant-ort01-openbots-placeholder", expiresAt: Date.now() + 30 * 86_400_000, scopes: ["user:inference", "user:profile"], subscriptionType: "pro" } })}\n`,
       { mode: 0o600 },
     );
@@ -416,8 +418,10 @@ try {
     ];
     const plain = await startWithBots(c, { extraEnvironment: blackhole });
     homeChecks(c, "C plain");
+    const loginStore = plain.info.ok ? plain.info.value.providerEnvironment.find((entry) => entry.name === "CLAUDE_SECURESTORAGE_CONFIG_DIR")?.value : undefined;
+    check("C plain: the Bots' instance reads the owner's login store", loginStore === ownerConfig, loginStore);
     check("C plain: `openbots start` works and T3 finds the native claude", plain.bots?.enabled === true && plain.bots.installed === true, plain.bots);
-    check("C plain: T3 reports the login in the bots config dir under the dedicated HOME", plain.bots?.authStatus === "authenticated", plain.bots && { status: plain.bots.status, auth: plain.bots.authStatus, type: plain.bots.authType, message: plain.bots.message });
+    check("C plain: T3 reports the Bots signed in with the owner's Claude Code login, under the dedicated HOME", plain.bots?.authStatus === "authenticated", plain.bots && { status: plain.bots.status, auth: plain.bots.authStatus, type: plain.bots.authType, message: plain.bots.message });
     note(`native claude ${nativeVersion}: ${plain.bots?.status} / ${plain.bots?.authStatus} (${plain.bots?.authType ?? "no type"}): ${plain.bots?.message ?? ""}`);
     stop(c);
   }

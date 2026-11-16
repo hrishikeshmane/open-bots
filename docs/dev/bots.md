@@ -155,7 +155,10 @@ favourite star, computer only; a phone's state write can't change `primary`) wri
 `primaryBotSlug` reads two the same everywhere). OpenBot is made starred (`newBotState`). A
 primary Bot's home chat ends with OpenBots' own `offer` feed row (zero model turns, after OpenBot's
 first run): the existing routine card for "Look ahead" (weekdays 08:30, source
-`proposal:primary-look-ahead:<slug>`); Not now / the bubble's ✕ write `BotState.offers` (the offer
+`proposal:primary-look-ahead:<slug>`), saying what it does in one plain line
+(`PRIMARY_OFFER_COPY.summary`) with its exact prompt folded under "What it sends each time" and no
+runs line (the cap speaks only in the warning past it; teammates go by name, an id only beside a
+name two share); Not now / the bubble's ✕ write `BotState.offers` (the offer
 ledger: `not-now` until starred again, `dismissed` for good). Remove primary turns that routine off
 with `setEnabled(false)`; starring again turns nothing on: the offer comes back and its Create turns
 that same routine on (`setEnabled`, no second task, blocked while the cap's pause holds). QA: `node

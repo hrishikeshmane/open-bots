@@ -14,7 +14,7 @@
 //      chats menu (its chats, New chat, All chats…) is the ⌄ by the Bot's name in the panel; the panel
 //      is Grok's agent panel (the face and name over Activity and Library), its settings row opens
 //      "{Name} settings" (a route modal) where the rest lives;
-//   2. nothing unbuilt is on screen: no Computer link, no placeholder mic ("Voice coming soon"), no "Idle", no approval-mode menu in a
+//   2. nothing unbuilt is on screen: no Computer link, no placeholder (nothing says "coming soon"), no "Idle", no approval-mode menu in a
 //      Bot's composer, no server card, no "N projects", no server version in the account panel, no
 //      theme in the footer or the account menu (once, Settings › General's select), readiness at most once;
 //      Bot settings › Computer where the launcher runs a Bot's computer (it says Off by default), else none;
@@ -361,7 +361,8 @@ function pageState() {
       const row = q("[data-testid=bot-settings-computer]");
       return row ? text(row) : null;
     })(),
-    mic: all('[aria-label="Voice coming soon"]').length,
+    // A placeholder for something unbuilt, in words or in a label (the composer's mic once said "Voice coming soon").
+    soon: all("[aria-label], [title]").filter((element) => vis(element) && /coming soon/i.test(`${element.getAttribute("aria-label") ?? ""} ${element.getAttribute("title") ?? ""}`)).length + (/coming soon/i.test(text(main)) ? 1 : 0),
     modeChip: vis(q("[data-testid=mode-chip]")),
     modelChip: vis(q("[data-testid=model-chip]")),
     approval: all("[data-testid=approval-card]").map((card) => ({
@@ -661,7 +662,7 @@ try {
   const footSafety = (value: State | null) => value?.safety.length === 1 && value.safety[0]!.inPane && value.safety[0]!.level === "important" && value.safety[0]!.text === "Asks for important things" && /Sending, deleting, paying and commands outside its folder ask\./.test(value.safety[0]!.title ?? "");
   check("3/S4: Inbox Triage's panel says its permission level in words ('Asks for important things'), what asks on hover", footSafety(at("chat-idle-1440:panel")), at("chat-idle-1440:panel")?.safety);
   check("2: at rest no status word, no 'Idle', no Computer link", idleChat !== null && idleChat.chatStatus.length === 0 && !idleChat.idleWord && idleChat.computerLinks === 0, idleChat && { status: idleChat.chatStatus, idle: idleChat.idleWord, computer: idleChat.computerLinks });
-  check("2: the composer has no mic, no approval-mode menu and no model chip (a Bot's model is its own: calm-ui §1.6)", idleChat !== null && idleChat.mic === 0 && !idleChat.modeChip && !idleChat.modelChip, idleChat && { mic: idleChat.mic, mode: idleChat.modeChip, model: idleChat.modelChip });
+  check("2: nothing says 'coming soon'; the composer has no approval-mode menu and no model chip (a Bot's model is its own: calm-ui §1.6)", idleChat !== null && idleChat.soon === 0 && !idleChat.modeChip && !idleChat.modelChip, idleChat && { soon: idleChat.soon, mode: idleChat.modeChip, model: idleChat.modelChip });
   const approval = at("chat-approval-1440");
   check("S1: the pending approval shows in view, with the header face's 'Needs you' badge and the roster's", approval?.approval.length === 1 && approval.approval[0]!.inView && JSON.stringify(approval.chatStatus) === '["Needs you"]' && badged(approval, SCOUT, /needs you/i), approval && { cards: approval.approval, status: approval.chatStatus, row: approval.rows[SCOUT] });
   check("S1: …and the tab title counts it", /^\(\d+\) /.test(approval?.title ?? ""), approval?.title);
@@ -691,7 +692,7 @@ try {
   for (const label of ["chat-idle-390", "chat-approval-390", "chat-handoff-390"]) {
     const value = at(label);
     check(`3/S4: ${label}: the phone's Bot sheet says 'Asks for important things'; the header is Back, the Bot's pill (its chats) and the toggle`, footSafety(at(`${label}:panel`)) && value !== null && value.header.back && value.header.titleInView && !value.header.pill && value.header.access === 0 && JSON.stringify(value.toggles) === '["false"]', { safety: at(`${label}:panel`)?.safety, header: value?.header, toggles: value?.toggles });
-    check(`2: ${label}: no mic, no Computer button`, value !== null && value.mic === 0 && value.computerLinks === 0, value && { mic: value.mic, computer: value.computerLinks });
+    check(`2: ${label}: nothing says 'coming soon', no Computer button`, value !== null && value.soon === 0 && value.computerLinks === 0, value && { soon: value.soon, computer: value.computerLinks });
   }
   const phoneApproval = at("chat-approval-390");
   check("S2: Deny is a visible button on the phone too", denyOf(phoneApproval)?.visible === true && denyOf(phoneApproval)?.inMenu === false, phoneApproval?.approval[0]);
@@ -883,8 +884,8 @@ try {
   // Bots have a computer only where the launcher has one (v0.7 §0: nothing unbuilt on offer); not on every host.
   say(`a Bot's computer on this host: ${computerHere ? "yes" : "no (no Computer page, title-menu place or screen)"}`);
   check(
-    "1: the panel's settings row opens 'Inbox Triage settings', a modal over the chat at Profile (the edit form), its nav Profile, Rules, Apps, (Computer,) Routines, Usage (Memory, Files and Chats are the panel's Library)",
-    settingsOpen !== null && settingsOpen.inModal && settingsOpen.section === "profile" && settingsOpen.editForm && JSON.stringify(settingsOpen.nav) === JSON.stringify(computerHere ? ["profile", "rules", "apps", "computer", "routines", "usage"] : ["profile", "rules", "apps", "routines", "usage"]) && settingsOpen.close && p("bot-settings-1440")?.path === `/bots/${INBOX}/edit`,
+    "1: the panel's settings row opens 'Inbox Triage settings', a modal over the chat at Profile (the edit form), its nav Profile, Rules, Apps, (Computer,) Routines, Helpers, Pages, Skills, Usage (Memory, Files and Chats are the panel's Library)",
+    settingsOpen !== null && settingsOpen.inModal && settingsOpen.section === "profile" && settingsOpen.editForm && JSON.stringify(settingsOpen.nav) === JSON.stringify(computerHere ? ["profile", "rules", "apps", "computer", "routines", "helpers", "pages", "skills", "usage"] : ["profile", "rules", "apps", "routines", "helpers", "pages", "skills", "usage"]) && settingsOpen.close && p("bot-settings-1440")?.path === `/bots/${INBOX}/edit`,
     { path: p("bot-settings-1440")?.path, settings: settingsOpen },
   );
   check("1: …its close comes back to the chat", p("bot-settings-closed")?.path === `/bots/${INBOX}` && p("bot-settings-closed")?.botSettings === null, { path: p("bot-settings-closed")?.path });

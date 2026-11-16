@@ -30,6 +30,8 @@
 //   revoke   from the computer: the phone's launcher calls are 401, its server session is gone;
 //   drift    the user's own server mapped on another port keeps remote on; Funnel switched on → a
 //            check turns remote off and the router stops answering; `url off` removes its own mapping;
+//   switch   Settings' switch: GET /v1/remote/setup says Tailscale is ready, POST /v1/remote/on runs the
+//            same flow in the launcher (its steps in `turnOn`) and remote access is on at the same address;
 //   stop     `stop` removes the mapping first (nothing points at a free router port), `start` brings
 //            the phone URL back.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -398,7 +400,7 @@ try {
   const second = await remoteRequest(`${REMOTE}/v1/devices/claim`, { method: "POST", headers: { origin: REMOTE, "content-type": "application/json" }, body: JSON.stringify({ code: shownCode, label: "Second phone" }) });
   check("the shown code pairs a phone once", second.status === 200 && (second.json as { server?: { url?: string } })?.server?.url === REMOTE, second.status);
   const cleared = await until("the used code's panel goes", () => desk.evaluate(`({ panel: !!document.querySelector("[data-testid=add-phone-panel]"), message: document.querySelector("[data-testid=devices-message]")?.textContent ?? "" })`), (state) => !(state as { panel: boolean }).panel, 15_000).catch(() => null);
-  check("Add a phone: the panel clears once its code is used", cleared !== null && /Second phone is paired/.test((cleared as { message: string }).message), cleared);
+  check("Add a phone: the panel clears once its code is used", cleared !== null && /Second phone is connected/.test((cleared as { message: string }).message), cleared);
   openbots("devices", "--revoke", (second.json as { device: { id: string } }).device.id);
 
   // ---- revoke --------------------------------------------------------------------------------------
@@ -425,9 +427,23 @@ try {
   check("url off removes the mapping it made, and only that one (the user's own stays)", off.includes(`removed this install's Tailscale Serve mapping on port ${SERVE_PORT}`) && JSON.stringify(servePorts()) === JSON.stringify([USER_SERVER_PORT]), { off, ports: servePorts() });
   check("no page errors on the phone (CSP violations included)", phone.consoleErrors.filter((line) => !/Failed to load resource|net::ERR|401|403/.test(line)).length === 0, phone.consoleErrors.slice(0, 5));
 
+  // ---- Settings' switch: the same flow, started from the web app ---------------------------------
+  const setup = await control.remote.setup();
+  check("the switch first asks what Tailscale still needs: nothing", setup.ok && setup.value.ready === true && setup.value.owner === OWNER, setup);
+  const started = await control.remote.on();
+  check("the switch starts the launcher's own flow: running, and not on yet", started.ok && started.value.turnOn?.state === "running" && started.value.state !== "on", started);
+  const turnedOn = await until("the switch's flow ends", () => control.remote.status(), (status) => status.ok && (status.value.turnOn?.state === "done" || status.value.turnOn?.state === "failed"), 90_000);
+  check("…and remote access is on at the same address, with this install's one mapping", turnedOn.ok && turnedOn.value.state === "on" && turnedOn.value.turnOn?.state === "done" && turnedOn.value.urls?.web === REMOTE && JSON.stringify(servePorts()) === JSON.stringify([SERVE_PORT, USER_SERVER_PORT]), { status: turnedOn, ports: servePorts() });
+  check("it answers through the one origin", (await remoteRequest(`${REMOTE}/.well-known/t3/environment`)).status === 200);
+  if (shots) {
+    await desk.goto(`${web}/settings#devices`);
+    await desk.waitFor("[data-testid=remote-address]", { timeout: 20_000 });
+    await shoot(desk, "remote-on-from-switch", { scrollTo: "[data-testid=remote-status]" });
+  }
+
   // ---- stop and start ------------------------------------------------------------------------------
   const again = openbotsRun(...urlArgs, "--no-qr");
-  check("url turns it on again", again.code === 0 && again.out.includes(`Your phone URL: ${REMOTE}`), again.out);
+  check("url on an address that's on: the URL and a fresh code", again.code === 0 && again.out.includes(`Your phone URL: ${REMOTE}`), again.out);
   const stoppedOut = openbots("stop");
   const afterStop = JSON.parse(fs.readFileSync(path.join(scratch, "control", "remote.json"), "utf8")) as { state: string; resumeOnStart: boolean; managed: boolean };
   check("stop removes the mapping first: while stopped no Serve port points at the router's free port", stoppedOut.includes(`removed this install's Tailscale Serve mapping on port ${SERVE_PORT}`) && JSON.stringify(servePorts()) === JSON.stringify([USER_SERVER_PORT]) && afterStop.state === "off" && afterStop.resumeOnStart === true && afterStop.managed === false, { stoppedOut, afterStop, ports: servePorts() });

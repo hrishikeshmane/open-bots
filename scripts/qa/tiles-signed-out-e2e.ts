@@ -108,7 +108,7 @@ try {
     const seen = await shoot(width, height, name);
     check(`${width}: the tiles look unavailable (faded, disabled) while the Bots aren't signed in`, seen.unavailable === "true" && seen.disabled === true && Number(seen.opacity) < 0.7, seen);
     // A release with Bots (Claude) listed says it isn't signed in (the render test); a dev stack may list no Bots provider at all.
-    const lines = ["Your Bots aren't signed in yet, so a tap can't make one. Sign in", "No provider can run Bots here yet: sign your Bots in to Claude first. Sign in"];
+    const lines = ["Claude Code isn't signed in on your computer yet, so a tap can't make a Bot. Sign in", "Bots can't run here yet: sign in to Claude Code on your computer first. Sign in"];
     // Quiet (muted), and the link inline: on a phone a 44px tap from its padding, the line no taller than its text (v0.5 review nit).
     const lineCount = seen.lineBox ? Math.round(seen.lineBox.height / seen.lineBox.lineHeight) : 0;
     check(`${width}: the line is muted, its Sign in inline${width < 768 ? " with a 44px tap" : ""}`, seen.tone && seen.lineBox !== null && Math.abs(seen.lineBox.height - lineCount * seen.lineBox.lineHeight) < 2 && (width >= 768 || seen.tap >= 44), seen);

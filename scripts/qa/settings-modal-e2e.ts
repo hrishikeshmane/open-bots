@@ -371,6 +371,9 @@ try {
     apps: "[data-testid^=apps-details]",
     computer: "[data-testid=bot-settings-computer]",
     routines: "[data-testid=details-routines]",
+    helpers: "[data-testid=ability-helpers]",
+    pages: "[data-testid=ability-pages]",
+    skills: "[data-testid=ability-skills]",
     usage: "[data-testid=bot-settings-usage]",
   };
   // Bots have a computer only where the launcher runs one (503 otherwise): no Computer page then (v0.7 §0).

@@ -25,15 +25,20 @@ sharing) is refused, and turns remote access off if it's ever switched on for it
 ### Turn it on
 
 1. Install Tailscale on this computer and on your phone, and log in to both as you.
-2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns), turn on MagicDNS and
-   HTTPS certificates (once per tailnet).
-3. On Linux, once: `sudo tailscale set --operator=$USER`, so OpenBots can set up Tailscale Serve
-   without `sudo`.
-4. On this computer, with OpenBots running, run `openbots url`. It sets up Tailscale Serve for you,
-   checks the address through your tailnet name, and prints it with a QR code and a pairing code.
-5. Scan the QR code with your phone's camera. On an iPhone, add OpenBots to the Home Screen first,
-   open it from there, and enter the code.
-6. Turn pushes on when it asks.
+2. In OpenBots on this computer, open **Settings › Computer**. **Remote access** says what
+   Tailscale still needs, one thing at a time, with a link to fix it: install it, open it and sign
+   in, turn on MagicDNS and HTTPS certificates in the
+   [admin console](https://login.tailscale.com/admin/dns) (once per tailnet), and on Linux, once,
+   `sudo tailscale set --operator=$USER`. It checks again by itself, or tap **Check again**.
+3. Turn the switch on. OpenBots sets up Tailscale Serve for you and checks the address through
+   your tailnet name (the first time can take a minute). The switch turns on only once that check
+   passes. `openbots url` on this computer does the same and prints the address.
+4. Tap **Add a phone** and scan the QR code with your phone's camera. On an iPhone, add OpenBots to
+   the Home Screen first, open it from there, and enter the code.
+5. Turn pushes on when it asks.
+
+Only this computer can turn remote access on: a phone's sign-in can't, and neither can a request
+that comes through remote access itself.
 
 Port 443 is the default. If another app on this computer already uses 443 for its own Tailscale
 HTTPS, `openbots url` uses 8443 and says so: it never changes a mapping it didn't make.
@@ -86,9 +91,9 @@ could be changing at the same moment. On Linux a phone has all of it.
 
 - `openbots url status` and `openbots url check` show and re-test it; `openbots url --plain`
   prints just the address, for scripts.
-- `openbots url off` turns it off and removes the Tailscale Serve mapping it made (**Turn off** under
+- `openbots url off` turns it off and removes the Tailscale Serve mapping it made (the switch under
   **Settings › Computer › Remote access** turns it off too; the mapping then goes at the next `openbots stop`). Phones
-  stay paired for when you turn it on again.
+  stay paired for when you turn it on again. The switch in Settings brings it back at the same address when its port is still free; `openbots url` picks its port afresh.
 - `openbots stop` removes that mapping too, so nothing answers your phone's address while OpenBots
   is stopped, and the next `openbots start` brings it back.
 - `openbots devices` lists the paired phones.

@@ -122,10 +122,12 @@ port while OpenBots starts, `start` stops everything it started and says which p
 
 **The signed-in link doesn't work.**
 It works once, for 15 minutes, in a browser on the same computer. Run `openbots open` for a new
-one (`openbots open --print` prints it). From your laptop, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
+one (`openbots open --print` prints it). Or skip the link: a browser that isn't connected shows a
+code; type it where OpenBots is already signed in on this computer. From your laptop, use `openbots connect` ([From your laptop](install.md#from-your-laptop)). To use another device, set up [remote access](remote-access.md).
 
 **My phone can't reach OpenBots.**
-`openbots url status` should say it's on. Both devices need Tailscale, logged in as you, with
+**Settings › Computer › Remote access** (or `openbots url status`) should say it's on; while it's
+off it says what Tailscale still needs. Both devices need Tailscale, logged in as you, with
 MagicDNS and HTTPS certificates on in the Tailscale admin console. `openbots url check` re-tests
 the address. If `openbots url` says Tailscale needs you as its operator, run
 `sudo tailscale set --operator=$USER` once. On an iPhone, open OpenBots from the Home Screen, not

@@ -206,7 +206,7 @@ code: template-does|runs|apps|waits
 sentence: test ids: `import-signature` (`data-status`, `data-github`), `import-signer`, `import-knowledge(-file)`, `import-team`, `import-team-member`, `import-not-imported`, `template-does|runs|apps|waits`.
 
 # A sign-in's connection is a stream topic (no pollConnection), Apps is a Bot settings page, and
-# roomSendNeedsOwnerTap has no caller but its tests. Now: docs/dev/connectors.md.
+# roomSendNeedsOwnerTap is gone (it never had a caller). Now: docs/dev/connectors.md.
 code: pollconnection
 sentence: `savebotgrants`, `revokebotgrants`, `startsignin`/`completesignin`/`submitsignin`, `pollconnection`, `savesigninkey`, `renameaccount`, `disconnectaccount`, `useappslive`, `userawerrors`);
 sentence: feature `connectors`: `/apps` (connect apps), `/apps/callback` (our sign-in return page, no shell), `/bots/$slug/apps` (`?setup=1` after creating from a template with suggested apps), `/bots/$slug/apps/activity`, details section apps (order 60, after f3's memory).
@@ -255,3 +255,39 @@ sentence: since m5 part b it also checks the setup wizard (a red sandbox on conn
 # The current wording, with the native-client clause, is in docs/dev/control-api.md.
 sentence: an allowed origin is also required (no origin: 403 `browser_only`), which keeps scripts from reporting by mistake.
 sentence: no bearer: a remote request (the owner's login) with the remote web origin, json, 10 a minute in total: `{ device, controltoken: obd_<id>.<secret>, server: { url, pairingcode } }` (a 2-minute pairing with `orchestration:read` and `orchestration:operate` only, labelled `openbots-device:<id>`).
+
+# The adapter's T3 server-browser atoms (computerAtom, streamAccessAtom, connectStream) and bot-kit's
+# roomSendNeedsOwnerTap had no callers and are gone; computer.ts keeps framePainter. Now:
+# docs/dev/t3-adapter.md, docs/dev/connectors.md.
+code: computeratom
+code: streamaccessatom
+code: connectstream
+code: roomsendneedsownertap
+sentence: the pure parts in `threadusage.ts`), `computer.ts` (a thread's server-browser tabs `computeratom`, `streamaccessatom`, `connectstream`, `framepainter`), `search.ts` (t3's cross-chat message search `messagesatom(env, query)`: a word of 3+ letters (t3 searches nothing shorter), cut to 200 characters, at most 50 matches, one per thread in t3's rank (whole words, then the person's messages), each with its `messageid` (the chat opens on that row), `quality` and `hits`;
+
+# Add your own API (2026-11-14): custom apps take an OpenAPI spec or an MCP server, with a key, so the
+# custom-app body, the catalog's `custom` list, the import codes and turnOn's reasons changed.
+# The current shapes are in docs/dev/control-api.md and docs/dev/connectors.md.
+code: { state: idle|starting|on|failed, error, at, progress, reason: host|install|start }
+code: { entries: [{ id, package, name, description, category, rank, auth: [{ method, kind, label }], icons: [{ url: "/v1/executor/icons/<file>", theme }], added }], custom: ["mcp"] }
+code: { name, url }
+code: needs_key
+path: openapi/graphql
+sentence: `get /v1/executor` adds `turnon` (`{ state: idle|starting|on|failed, error, at, progress, reason: host|install|start }`).
+sentence: a managed executor reads the public feed `https://catalog.executor.sh/index.json` unless `executor setup --catalog-url` names another): `{ entries: [{ id, package, name, description, category, rank, auth: [{ method, kind, label }], icons: [{ url: /v1/executor/icons/<file>, theme }], added }], custom: [mcp] }` (`executorapps.mjs`);
+sentence: }`, `post /v1/executor/apps/custom` `{ name, url }`
+sentence: executor's import codes become ours: `url_unreachable`, `not_an_app`, `timeout`, `needs_key`
+sentence: openapi/graphql soon), the key form and the sign-in key card (`signinviews.tsx`).
+
+# No-terminal connect and remote access, and the plain-words pass (2026-11-15): a browser pairs by a
+# typed code (bearer exceptions grew), remote access turns on from the web app (`POST /v1/remote/on`,
+# `GET /v1/remote/setup`), a described Bot gets its own draft preview (DraftPreview.tsx), the Look
+# ahead offer shows a plain line, and remote-e2e has 73 checks. Current: docs/dev/control-api.md, bots.md, qa.md.
+code: { state, host, ports, owner, urls, verifiedat, off, problem, devices, gate, router, layout }
+sentence: `authorization: bearer <token>` on every request (bar cors preflights, the challenge, a phone's claim and a ticket's redeem).
+sentence: bot-web turns the reply into a draft with `parsedescribereply` → `parseimport` (the import preview, `draft-notice`).
+sentence: `get /v1/remote`, `post /v1/remote/check`, `post /v1/remote/off`
+sentence: `admin`: `{ state, host, ports, owner, urls, verifiedat, off, problem, devices, gate, router, layout }`;
+sentence: off (never on: `openbots url` / `remote enable` only)
+sentence: a primary bot's home chat ends with openbots' own `offer` feed row (zero model turns, after openbot's first run): the existing routine card for look ahead (weekdays 08:30, source `proposal:primary-look-ahead:<slug>`);
+sentence: build bot-web, then `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots dir]` (about 2 minutes, 69 checks: `openbots url` and its coexistence and funnel refusals, the router's adversarial paths through serve, the phone flows on one origin under its csp, `url off` and `stop` removing the mapping they made, `start` bringing it back).

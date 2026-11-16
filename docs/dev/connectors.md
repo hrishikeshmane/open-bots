@@ -14,7 +14,11 @@ Executor or sees its key. Design: `docs/build/CONNECTORS.md` §6.
 `openbots executor setup` (managed: keys minted in `<state>/executor/secrets`
 0600 and written once into a new data dir's `keys.json`, which Executor reads with
 `EXECUTOR_KEY_STORAGE=file`, never from its environment; the pinned release (`executor-pin.json`) supervised by
-`src/sidecar.mjs` on loopback, dev port 4399, prod 4312,
+`src/sidecar.mjs` on loopback, dev port 4399, prod 4312 (a first setup that finds it taken takes the next free
+port up, `executor.mjs` `freeExecutorPort`, skipping browser-blocked, reserved and OpenBots ports; the port is
+recorded in executor.json and never moved by itself: a start whose port another program holds refuses with
+who holds it, `turnOn.reason: "port"`, and the CLI names the fix, `executor setup --executor-port N` then
+`executor start`, after which `followAddress` rewrites every installed Bot for the new address),
 started as the launcher starts (apps are on by default: `appsStartPlan`, below) and stopped with
 `openbots stop`, never by a T3 restart), `--external --url U
 --key-file F` (you run it, e.g. as its own Unix user), `--fake` (dev QA: connectors-mcp's
@@ -71,7 +75,6 @@ request"), and any of that, a channel name only the Bot gave (shown as the id, f
 the full request required. A call that went through (draft outcome rows' `delivery`) adds the destination to
 BotState `knownDestinations` (16-hex SHA-256 of the launcher's per-install salt, `GET /v1/bots`
 `destinationSalt`, and the key; no addresses; `rememberSentDestinations` in `~/lib/bots`).
-`roomSendNeedsOwnerTap` is the rooms hook; nothing but its tests calls it.
 
 ## Connect apps as OpenBots' own (apps v2, docs/design/apps-v2.md, research 22 §11)
 
@@ -86,7 +89,7 @@ you" ≤ 6 (bot-kit `recommendedCards`), then one section per category in pill o
 one heading only; ≤ 8 apps is one "All apps" list; a pill or a search is one list, 40 per scroll), Manage ("Manage
 apps and skills": Installed with `installedLine` "alex@example.com · 12 actions", Show all past 6, Your skills from
 the server's providers, OpenBots' own `openbots-*` left out), an app's
-detail (`AppDetail.tsx`), Add from a URL (MCP; OpenAPI/GraphQL "soon"), the key form and the sign-in key card
+detail (`AppDetail.tsx`), Add your own API (below), the key form and the sign-in key card
 (`SignInViews.tsx`). Cards are bot-kit `buildAppCards` over the feed, the added apps and `MCP_PRESETS` (a preset
 stands in for its namesake); icons are the apps' own (`AppMark icons`). An app without one is bot-ui `AppTile`'s monogram on its colour
 (OpenBots draws no copy of any brand's logo). In a chat: `ChatAppCard.tsx` (OpenBot's first run) on bot-ui
@@ -111,7 +114,8 @@ inside), `apps-templates`, `apps-recommended`, `apps-section` (`data-section`, a
 (`data-card` `entry:<id>`/`app:<id>`/`preset:<id>`, `data-state`), `app-card-line`, `card-connect`, `card-add`,
 `card-sign-in-again`, `card-connecting`, `card-show-window`, `card-cancel`, `card-try-again`, `app-connected`,
 `apps-connected-summary`, `your-apps`, `apps-back`, `apps-url-row`, `add-from-url`, `url-address`, `url-name`,
-`url-kind-*`, `url-add`, `url-field-error`, `app-added`, `app-detail`, `detail-capability`, `tool-switches-toggle`,
+`url-kind-*`, `url-add`, `url-field-error`, `url-key`, `url-key-hint`, `custom-found` (`custom-found-count`, `custom-found-tool`
+`data-class`, `custom-key-sent`, `custom-key-unchecked`, `custom-found-done`), `apps-port`, `app-added`, `app-detail`, `detail-capability`, `tool-switches-toggle`,
 `tool-switches` (`tool-switch` `data-tool` `data-on`, also in a grant card), `tool-switches-error`,
 `detail-bots`, `detail-give`, `detail-accounts`, `detail-account` (`detail-account-more`, `-again`, `-rename`,
 `-disconnect`), `detail-add-account`, `detail-remove`, `rename-account-*`, `disconnect-dialog`, `disconnect-line`,
@@ -186,6 +190,35 @@ once after Allow (`src/bot-mcp.ts`). QA: `node scripts/qa/edited-draft-e2e.ts [-
 once). Test ids: `draft-edit`, `draft-editor`, `draft-edit-body`, `draft-edit-subject`, `draft-body`,
 `draft-diff`, `draft-diff-subject`, `draft-edited`, `draft-reset`, `draft-ask-changes`; `data-edited` on the
 card body and on Send/Allow.
+
+## Add your own API
+
+A service that isn't in the catalog (a company API, a small SaaS), with its key in the vault like every
+other app's. The form (`AddFromUrl.tsx`, the dialog's `url` view; bot-kit `connectors` `customApi.ts`: the
+kind guess, the address and key checks, the launcher's codes as one line under the field each is about, the
+found state's lines) takes an address (an OpenAPI 3 spec in JSON, or an MCP server), a name and an optional key
+(a password field, never shown back, cleared after the add). `POST /v1/executor/apps/custom { name, url, kind, key }`
+([control API](control-api.md)): an MCP server without a key is Executor's own import, as before; an OpenAPI spec
+or a keyed MCP server is app source the launcher writes (`control/customApps.mjs` `SOURCES`, verified on the pinned
+beta.37) and Executor builds (`POST /v1/apps/deploy`), then the key goes in through a connection and submit, and
+the app must list a tool or it is taken out again. The found state lists the tools by class from the catalog and
+says where the key goes; Done opens the app's detail (grants, tool switches, levels: nothing new). The tools'
+classes are connectors-mcp's as for any app: GET and HEAD operations come back read-only, the rest ask by the
+Bot's level (a delete word is destructive). Remove takes the app's saved keys too (`<control>/custom-apps.json`
+records each custom app's provider; never a key).
+
+Deployed app code isn't held to Executor's URL policy, so the launcher's address check (notify/egress.mjs's
+classification of every resolved address) is the only guard for the spec, its API and a keyed MCP server:
+https and public addresses only, unless the launcher runs with `OPEN_BOTS_APPS_ALLOW_LOCAL=1` (an API on this
+computer or a private network; http then works for those; OpenBots' ports never). The spec is fetched once by
+the launcher at the checked address (no redirects, 4 MiB, JSON) and embedded in the source, so Executor never
+fetches it. Executor resolves the API's name again at call time (a name that later resolves to a private address
+isn't caught: a limit of the deployed-app path). QA: `node scripts/qa/custom-api-real.ts [--t3-port 4931
+--control-port 4932 --web-port 5331] [--shots DIR] [--keep]` (a private stack with a REAL managed Executor, the
+pinned archive from the cache or `OPEN_BOTS_EXECUTOR_ARCHIVE`, a local OpenAPI server and MCP server it runs
+itself; Executor's dev port held so the first setup moves up; the switch off then on; 35 checks, ~2 min, shots
+in `~/opne-bots-dev/scratch/custom-apps/shots`). The fake Executor over HTTP learns `/v1/apps/deploy` and the
+account routes for unit tests (`test/customApps.test.mjs`).
 
 ## QA
 

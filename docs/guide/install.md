@@ -109,8 +109,8 @@ means yes). Every step checks first, so a second run repairs what's off and says
 3. **Claude for your Bots.** It looks for Claude Code and Codex and says what it found. It never
    installs either: install them any time, and OpenBots picks them up while it runs. It keeps the
    provider variables of this shell for the service (`CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION`,
-   `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, … by name; an `ANTHROPIC_API_KEY` only after a separate
-   yes, default no). It starts OpenBots, sets up the Bots' config dir and registers it with the
+   `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, … by name; an `ANTHROPIC_API_KEY` or
+   `AWS_BEARER_TOKEN_BEDROCK` only after a separate yes, default no). It starts OpenBots, sets up the Bots' config dir and registers it with the
    server (what **Set up** in the web app does), and reads the server's own check of the sign-in.
    There is no second sign-in: the Bots use your Claude Code login. Not signed in yet? Sign in to
    Claude Code once by running `claude` and typing `/login`; setup lists it under
@@ -151,6 +151,20 @@ the steps it couldn't do under **Next**.
 | `--bin-dir DIR` | Put the command in DIR. |
 | `--forget-env NAME` | Stop keeping a variable for the service. Setup never drops a saved one otherwise: a shell without `AWS_PROFILE` or the API key leaves them as they are. |
 
+Your Bots reach Claude the way your own Claude Code does. Besides your sign-in, OpenBots reads the
+provider variables in the `env` block of your Claude Code settings (`~/.claude/settings.json`, or
+`$CLAUDE_CONFIG_DIR`'s), such as a Bedrock or API-key setup: provider names only, at every start
+and every 30 seconds after, so a rotated token keeps working. It never writes that file or
+copies them anywhere but the Bots' entry in the chat server's own settings, which Bots can't read.
+On macOS, Bot shells and hooks start without the credentials among them (Claude Code's
+`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`); Claude's own calls still use them. On Linux that isn't in place
+yet, so settings that hold a key or token aren't used there: give the Bots that provider through
+`openbots setup`, which asks before it keeps a key.
+
+A first start whose usual ports (4773, 5174, 4779) are taken, for example by another OpenBots on
+this computer, moves each taken one ten up to a free port. It records them, and every later
+command uses them.
+
 Without a terminal (a script, CI), setup answers with the defaults but never runs `sudo`: that
 becomes a **Next** line.
 
@@ -170,6 +184,11 @@ Setup and `openbots start` open a signed-in link in your browser when you run th
 instead. It opens OpenBot's chat, or **Set up** if something still needs you. The link works once
 and expires after 15 minutes. `openbots open` opens a new one; `openbots open --print` (or
 `openbots pair`) prints it with a QR code, for a machine with no browser. Treat it as a password.
+
+Another browser on the same computer needs no command: it shows **Connect this browser** with a
+short code. Type that code where OpenBots is already signed in on this computer (the OpenBots app,
+or a browser you connected before) and the new browser signs in by itself. A code works once, for
+5 minutes, and only on this computer.
 
 ### From your laptop
 

@@ -366,7 +366,7 @@ try {
     ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-settings-rules-390x844-light.png") }] : []),
   ]);
   const [tooltip, footSeen, footOpensRules, settingsSafety, phoneControl, footHeight, phoneOpensRules, rulesInView, phoneSafety] = evalsOf(access, "access");
-  const FULL = "Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely; asks before posting)";
+  const FULL = "Can access: Gmail (reads freely; can change and send) · Slack (reads freely; can post)";
   const [footKind, footText] = (footSeen ?? "").split("|");
   const permissionsRow = footKind === "details-permissions";
   const levelLine = PERMISSION_LEVEL_COPY.ask.line;

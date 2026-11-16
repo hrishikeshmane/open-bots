@@ -250,10 +250,10 @@ try {
     // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
     until("b.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
     { click: "[data-testid=approval-card] [data-decision=accept]" },
-    until("b.saved", `${mainText}.includes('Saved to USER.md')`),
+    until("b.saved", `${mainText}.includes('Noted: updates as')`),
     { eval: "location.reload(), 'reloaded'" },
     { waitFor: "[data-testid=app-shell]" },
-    until("b.reload.ready", `${mainText}.includes('Saved to USER.md')`),
+    until("b.reload.ready", `${mainText}.includes('Noted: updates as')`),
     { sleep: 2500 },
     probe("b.reload.offer", `!!${q("[data-testid=intro-cut-off]")}`),
     { goto: `${web}/bots/${slug}/delete` },

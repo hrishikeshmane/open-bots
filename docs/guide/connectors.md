@@ -56,9 +56,43 @@ Tap an app's card to see its detail: what it can do (reads, changes, sends and d
 Bots have it (**Give to a Bot**), and its accounts. Each account's **⋯** has
 **Sign in again**, **Rename** and **Disconnect**. **Add another account** adds a second one.
 
-**An app that isn't listed:** paste its address into the search box, or press **Add from a URL**.
-It takes an MCP server's `https://` address (`http://` only for a server on this computer).
-OpenBots checks the server before it saves anything. OpenAPI and GraphQL aren't there yet.
+### Add your own API
+
+A company API or a small service that isn't in the catalog can still become an app. Paste its
+address into the search box and press **Add your own API** (with the whole catalog listed, it's
+also the last item of **More**). The form takes three things:
+
+- **Address**: the API's OpenAPI spec (`https://api.example.com/openapi.json`) or an MCP server
+  (`https://example.com/mcp`). OpenBots picks **OpenAPI** or **MCP** from the address; press the
+  other one if it guessed wrong. GraphQL isn't there yet.
+- **Name**: how the app shows in OpenBots.
+- **API key or token**, if the service needs one. Leave it empty for a public API, or for an MCP
+  server that signs in with a browser (it then shows **Connect**, as a catalog app does).
+
+**Add API** checks everything before anything is saved, then shows the tools it found and what
+each one does (reads, changes, sends, deletes) and where your key goes (for example "Your key goes
+in the X-API-Key header."). **Done** opens the app's detail, where you give it to Bots and turn
+single tools off, as for any app.
+
+The key goes straight into the apps vault on this computer. OpenBots doesn't keep it or show it
+again, and your Bots never see it: they reach the API only through the app's tools. An MCP
+server's token is checked with the server first; an OpenAPI key is first checked when a Bot uses
+it.
+
+What it takes:
+
+- An OpenAPI 3 spec in JSON (not YAML, not Swagger 2) at an `https://` address that answers
+  without a redirect or a key, at most 4 MiB. The API's own address comes from the spec's
+  `servers`. A key goes where the spec's security scheme says (a header, the query, or a bearer
+  token); a spec that names none gets it as `Authorization: Bearer <key>`.
+- Addresses on the public internet only. An address on this computer or a private network
+  (`127.0.0.1`, `192.168.x.x`, `10.x.x.x`…) is refused, unless whoever runs OpenBots starts it with
+  `OPEN_BOTS_APPS_ALLOW_LOCAL=1` (for an API you're developing). With it, `http://` works for those
+  addresses too. OpenBots' own ports are refused either way.
+- An MCP server without a key keeps the older rule: `https://`, or `http://` for a server on this
+  computer.
+
+**Remove** on the app's detail removes the app and its saved keys from the vault.
 
 Adding or connecting an app gives it to no Bot.
 
@@ -96,6 +130,13 @@ openbots executor setup   # creates its keys and config (managed by OpenBots)
 openbots executor start   # installs the pinned release if needed, runs it on 127.0.0.1:4312
 openbots executor status  # is it running (it never prints the key)
 ```
+
+When another program already uses the usual port (4312), the first setup takes the next free one
+up and keeps it. Once apps are set up their port stays: if another program takes it later, apps
+don't start, and `openbots executor start` and `openbots status` say which program has it. Stop
+that program, or move apps with `openbots executor setup --executor-port <a free port>` and then
+`openbots executor start`; every Bot's apps follow. `--executor-port` always means that port, and
+fails when it's taken.
 
 OpenBots does this by itself as it starts, so you only need these to pick options or retry. From
 then on every start of OpenBots starts it, and `openbots stop` stops it. `openbots executor off`
@@ -158,6 +199,7 @@ again", with **Reconnect**.
 
 - **One app from one Bot:** the Bot's **Apps** › **Remove**.
 - **All of a Bot's apps:** the Bot's **Apps** › **Remove all apps**.
+- **An app you added yourself:** **Connect apps** › the app › **Remove**. Its saved keys go too.
 - **An account:** **Connect apps** › the app › its account's **⋯** › **Disconnect**. It says whether the
   service's access was revoked too. If not, remove OpenBots' access in that account's settings:
   the tokens live in `~/.openbots/executor/`, and deleting them doesn't revoke them.

@@ -244,3 +244,40 @@ T3 is written only through its RPC, with a 10-minute `openbots-providers` sessio
 pinned CLI while this install's server holds the port (serverGuard.mjs), and revoked after. An
 unreadable settings.json skips the look; a failed one is tried again on the next.
 
+
+## The owner's provider variables and the credential scrub
+
+The Bots reach Claude the way the owner's Claude Code does. Besides the login store
+(`CLAUDE_SECURESTORAGE_CONFIG_DIR`), the launcher reads the `env` block of the owner's Claude Code
+settings (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`), provider names only
+(`sandbox.mjs isProviderEnvName`: the `CLAUDE_CODE_USE_*` switches, `AWS_*`, `ANTHROPIC_*`, the
+Vertex names), at every start (`t3Settings.mjs launcherT3Settings`) and every provider look
+(`pickupUpserts`). They go on the claude-bots instance only (`botsLauncherEnvironment`), the
+credentials among them marked sensitive; the control API's `providerEnvironment` never carries
+them, so no browser sees them. A name the settings drop is removed from the instance. Nothing is
+copied into `service.env` or the desktop app's files, so a rotated token is the one the next
+session gets. They win over the shell's, as in Claude Code.
+
+On macOS the instance also sets `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`. Measured against Claude
+Code 2.1.325 with a stub Messages API, a scratch `HOME` and fake values:
+
+- Bash and hooks start without `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` and
+  `AWS_BEARER_TOKEN_BEDROCK` (the binary's list also has `ANTHROPIC_CUSTOM_HEADERS`, the Foundry
+  keys, `ANTHROPIC_AWS_API_KEY` and the OAuth tokens); without the flag both see all three.
+- The model calls still send them: `x-api-key` and `Authorization: Bearer` on the Messages API,
+  and `Authorization: Bearer <AWS_BEARER_TOKEN_BEDROCK>` on Bedrock's `invoke`.
+- It forces the permission mode to `default` (a stderr warning for `acceptEdits` or
+  `--dangerously-skip-permissions`). Bot threads run Supervised, which is `default` already.
+  Not measured: whether a session's later `setMode acceptEdits` (an edit grant) still takes.
+- Claude ignores the flag turned on from a settings file (read in the binary, not measured): it has to be in the process environment.
+- On Linux it also turns on Claude's own subprocess sandbox, not yet tried beside the Bots'
+  bubblewrap, so Linux doesn't set it yet.
+
+Off macOS, where the scrub isn't set, settings that carry a credential give the Bots nothing at
+all (`ownerProviderEnvironment`): a Bot's shell would see the credential, and a provider switch
+without its key would break the Bots. There a key reaches the Bots only through setup's own
+question (`service.env`). A custom-headers value counts as a credential; an address with a user
+name or password in it is never carried. A settings file that is there but can't be read is not
+"nothing set": that look changes nothing. Only names the launcher wrote from the owner's settings
+(`<control>/owner-provider-env.json`) are ever taken off the instance again; a provider-named
+variable the owner set on the instance themselves stays.

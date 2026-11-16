@@ -78,12 +78,23 @@ section at ≤10 rows before a fold. `/welcome` is the setup wizard (`onboarding
 T3's `wizard.tsx` + `AnimatedHeight`, bot-kit readiness `setupWizard`): Connect → Sign Bots in →
 First Bot, shown only while a blocking check fails; when nothing blocks it opens the first Bot's
 chat (or Home); it polls, no Re-check. The full checklist (`ReadinessChecklist`, `Diagnostics`) is
-Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.ts` `searchTemplates`, `catalogCategories`): `template-search`, `template-category-<All|category>` chips, the fourteen rows, `template-none`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the import preview with `draft-notice`; `scripts/qa/describe-e2e.ts` on the fake model, `describe-real.ts` for one real Haiku turn). A tap on a template row (`template-create-<id>`) opens its preview
+Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.ts` `searchTemplates`, `catalogCategories`): `template-search`, `template-category-<All|category>` chips, the fourteen rows, `template-none`, and `template-describe` (`/bots/new/describe`: `describe-text`, `describe-write`, `describe-error`, then the draft preview (`DraftPreview.tsx`: `draft-notice`, `draft-checks` when a check fails, `draft-instructions`, `import-install`); `scripts/qa/describe-e2e.ts` on the fake model, `describe-real.ts` for one real Haiku turn). A tap on a template row (`template-create-<id>`) opens its preview
 (`template-preview`: the Bot, its paused routines, its apps, its intro); Create there makes it with the template's
 defaults (`template-preview-create`, `bots/TemplateTiles.tsx` `useOneTapCreate`) and Customize opens the short
 form (`template-preview-customize`; `BotForm fold`: the rest under More options). Where an install has no
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
+
+## Bot settings pages
+
+`node scripts/qa/bot-settings-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969
+--web-port 5361] [--keep]` on the built app and a private stack with the app's offline copy on (two Bots: one
+on the fake agent, one whose BotState says Claude Bots, never sent a turn; about 4 min): at 1440 and 390, every
+"{Name} settings" page (nothing wider than the screen, "Apps" said once), the Routines, Helpers, Pages and Skills
+cards closed and open, Permissions' level menu (each level described) and a change saved in place that the
+Helpers card follows, Notifications on an iPhone in Safari (why, and a link to This device, whose copy says
+what to do) and on the computer (the switch runs this browser's push set-up in place), and Settings ›
+Advanced › Diagnostics opened by its link (its label in view, nothing cut under the title).
 
 ## Settings modal (research 29 WP6)
 
@@ -283,13 +294,26 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
+
+Build bot-web, then
+`node scripts/qa/no-terminal-e2e.ts [--t3-port 4981 --control-port 4989 --web-port 5381] [--state DIR] [--shots DIR]`
+(about 2 minutes, 20 checks). OFFLINE: a private stack, the fake agent and Executor, no Tailscale
+(`OPEN_BOTS_TAILSCALE` names a missing file, so no real `tailscale` ever runs), two throwaway
+Chromes: the computer's browser paired with a printed link, and a new one. It checks that every
+unpaired screen names the same command, that the new browser connects by a code typed on the
+computer (a wrong one refused), Settings › Computer's honest remote access row with Tailscale
+missing and Add a phone's way there, and a stopped OpenBots: the copyable command, Start in the
+app's window (a stand-in for the desktop preload's bridge), and the page reconnecting by itself.
+
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 
 Build bot-web, then
 `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots DIR]`
-(about 2 minutes, 69 checks: `openbots url` and its coexistence and Funnel refusals, the router's
+(about 2 minutes, 73 checks: `openbots url` and its coexistence and Funnel refusals, the router's
 adversarial paths through Serve, the phone flows on one origin under its CSP, `url off` and `stop`
-removing the mapping they made, `start` bringing it back). OFFLINE: a private stack, a fake
+removing the mapping they made, Settings' switch turning it back on through `POST /v1/remote/on`,
+`start` bringing it back). OFFLINE: a private stack, a fake
 `tailscale` CLI (`scripts/qa/fake-tailscale.mjs`, its state a JSON file; `OPEN_BOTS_TAILSCALE`
 points at a wrapper) and a fake Serve in its own process (`scripts/qa/fake-serve.mjs`: a throwaway
 CA's certificate for box.tail1234.ts.net on loopback port 18651, a stand-in for the user's own

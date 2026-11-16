@@ -685,6 +685,15 @@ nothing of ours is missing behind it while the launcher is stopped, and `start` 
 (`token.mjs:67-72`, "only a local user who can run the launcher can add one"). The web app can read
 the status, run a check and **turn remote access off** (it only narrows), never on.
 
+> **2026-11-14 (no-terminal pass): the web app's switch turns it on too.** `POST /v1/remote/on` runs
+> this same flow (`remoteCli.mjs` `turnOn`) in the supervisor, with the master token on a local
+> request only (`device:mint`, as Add a phone): a phone's device token and any remote request are
+> refused, and the checks, the one Serve mapping and the self-test are the CLI's. The CLI-only rule
+> was a principle (the browser's credential narrows), not a measured risk, and it had already given
+> way for Add a phone; the master token a browser holds can already do more (grants, the sandbox
+> option). Turning on lets in only the owner's own tailnet devices, each still needing a claim code
+> from this computer. `GET /v1/remote/setup` says what Tailscale still needs first (docs/dev/control-api.md).
+
 `openbots remote enable [--ports …]`:
 1. `tailscale status --json`: logged in, MagicDNS on, `Self.DNSName` gives `host`, and the
    self-node's user login gives `owner.login`. If peers owned by other users are on the tailnet, it

@@ -11,7 +11,7 @@
 //      on the intro's reply: the intro message itself shows nothing (no chip, never the owner's
 //      bubble; simplify-v04 change 2), the role summary, a question card; BotState.intro is "sent";
 //   2. reload: still nothing for the intro, the reply still there, the state unchanged;
-//   3. answer the card → the Bot's USER.md edit asks first → Allow → "Saved to USER.md";
+//   3. answer the card → the Bot's USER.md edit asks first → Allow → "Noted: …";
 //   4. Skip intro: the chat opens empty and BotState.intro is "skipped";
 //   5. one tap on a template tile that suggests apps (Inbox Triage): the Bot is made and its chat
 //      opens on the intro at once (no Connect apps detour; simplify-v04 change 8);
@@ -181,7 +181,7 @@ steps.push(
   // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
   until("a.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
   { click: "[data-testid=approval-card] [data-decision=accept]" },
-  until("a.saved", `document.querySelector('[data-testid=main-pane]').innerText.includes('Saved to USER.md: updates as Short bullets, reach you Weekdays 9–5.')`),
+  until("a.saved", `document.querySelector('[data-testid=main-pane]').innerText.includes('Noted: updates as Short bullets, reach you Weekdays 9–5.')`),
   probe("a.saved.chips", introChips),
   probe("a.saved.hidden", introHidden),
 );
@@ -325,7 +325,7 @@ try {
   check("reload: still no user bubble", got("a.reload.bubbles") === 0, got("a.reload.bubbles"));
   check("reload: BotState unchanged", JSON.stringify(got("a.reload.state")) === JSON.stringify(got("a.state")), got("a.reload.state"));
   check("answering the card: the USER.md edit asks first", got("a.approval") === true);
-  check("allowed: Saved to USER.md", got("a.saved") === true);
+  check("allowed: Noted: updates as …", got("a.saved") === true);
   check("still no intro chip after the answers", got("a.saved.chips") === 0 && got("a.saved.hidden") === true, [got("a.saved.chips"), got("a.saved.hidden")]);
 
   const b = String(got("b.slug") ?? "");
