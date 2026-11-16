@@ -19,8 +19,10 @@ Tools that do the mechanical part:
 | `npm run executor:bump -- --dry-run` | Prints the newest `executor@*` release |
 | `npm run executor:bump [-- <version>]` | Writes `executor-pin.json` (sums, sha256 and size per platform), `EXECUTOR_VERSION` and `APPS_FRAMEWORK` (the app framework the runtime carries), downloads and tries this host's runtime in a scratch dir, then runs typecheck, tests and launcher tests. Never commits |
 
-Node is `$HOME/.nvm/versions/node/v26.12.1/bin` on the owner's Mac. Run long commands in the
-background and wait for them. On macOS, `apps/openbots/test/computer-mcp.test.mjs` hangs; both bump
+Node is `$HOME/.nvm/versions/node/v26.12.1/bin` on the owner's Mac (the newest installed there; nothing
+enforces the exact version locally). Run long commands in the background and wait for them. Keep
+`t3` out of the `TMPDIR` path: `cli.test.mjs` asserts the CLI never prints that word. Tests time out
+when the machine is busy: rerun a file that failed only on a timeout alone before treating it as real. On macOS, `apps/openbots/test/computer-mcp.test.mjs` hangs; both bump
 scripts skip it there (CI runs it on Linux). The connectors-mcp tests need a real-path `TMPDIR` on
 macOS (`TMPDIR=/private/tmp/<dir>/`), because `/var` is a symlink.
 
@@ -39,6 +41,9 @@ Three things neither bump script nor `npm run check` covers. Each has a step bel
 1. `npm run t3:bump` (or with the tag given). When a step fails, fix OpenBots, never vendor, and run that step again. The common breaks, and where to fix them:
    - **A new or renamed T3 tool:** `t3Tools.test.mjs` fails. Classify it in `apps/openbots/src/control/` (the T3 guard's groups in `t3Guard/`, or the deny list) the way its neighbours are.
    - **Adapter types:** fix them in `packages/t3-adapter`, the only package that may import `@t3tools/*`.
+   - **The development Node:** T3 pins one exact Node for development, and `scripts/test/toolchain.test.mjs` fails until the root `package.json` `engines`, `.nvmrc`, `.node-version`, both workflows in `.github/workflows/` and the docs that state it follow. The checks still run on the Node installed here; CI runs the new one.
+   - **Patched mobile libraries:** T3 renames its patched `react-native-*` tarballs when it re-patches them, which breaks every install until `apps/bot-mobile/package.json` follows (step 3).
+   - **Two copies of a library in tests:** most of bot-web's suites fail with "Sync adapter can only throw schema errors" (`value.trim is not a function`) when `node_modules/.vitest-cache` under `vendor/t3code/apps/bot-web` still holds modules transformed at the old pin. The overlay install drops those caches when `vendor/t3code` moved (`dropStaleTestCaches` in `scripts/overlay.mjs`), so `npm run setup` clears it.
    - **Catalog entries:** T3's `pnpm-workspace.yaml` catalog can drop an entry our packages ask for with `"catalog:"`. That breaks every fresh install in CI, even when the local install says "up to date". After the bump, check every `apps/*/package.json` and `packages/*/package.json` `catalog:` dependency against `vendor/t3code/pnpm-workspace.yaml`'s `catalog:` block.
 2. **Copied UI:**
    - `npm run sync-ui -- update` refreshes the verbatim bot-ui copies.

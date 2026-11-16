@@ -227,6 +227,35 @@ export function skippedOptInPackages() {
   return optInPackages().filter(({ rel }) => !isDirectory(path.join(shadowDirFor(rel), "node_modules")));
 }
 
+const PIN_STAMP = ".open-bots-t3-commit";
+/**
+ * `vp test` keeps each package's transformed modules in its `node_modules/.vitest-cache`, with the
+ * paths of what they import. After vendor/t3code moves to another commit those still name the old
+ * pin's dependencies, and a test run loads two copies of one library (two `effect`s: "Sync adapter
+ * can only throw schema errors" in most of bot-web's suites). They are dropped when the commit is
+ * not the one the last install recorded (in vendor/t3code/node_modules, which git ignores).
+ * Returns the dirs removed.
+ */
+export function dropStaleTestCaches({ commit = capture("git", ["rev-parse", "HEAD"], { cwd: t3Root }), root = t3Root, shadows = overlayPackages().map(shadowDirFor) } = {}) {
+  const stamp = path.join(root, "node_modules", PIN_STAMP);
+  let recorded = null;
+  try {
+    recorded = fs.readFileSync(stamp, "utf8").trim();
+  } catch {
+    // no install recorded yet: whatever cache is there is of an unknown commit
+  }
+  if (recorded === commit) return [];
+  const removed = [];
+  for (const shadow of shadows) {
+    const cache = path.join(shadow, "node_modules", ".vitest-cache");
+    if (!exists(cache)) continue;
+    fs.rmSync(cache, { recursive: true, force: true });
+    removed.push(cache);
+  }
+  if (isDirectory(path.join(root, "node_modules"))) fs.writeFileSync(stamp, `${commit}\n`);
+  return removed;
+}
+
 export async function install({ attempts = 3, optIn = false } = {}) {
   link();
   let code = 1;
@@ -252,6 +281,8 @@ export async function install({ attempts = 3, optIn = false } = {}) {
   if (dirt.length > 0) {
     fail(`vendor/t3code has local changes after install:\n${dirt.join("\n")}`);
   }
+  const stale = dropStaleTestCaches();
+  if (stale.length > 0) log(`vendor/t3code moved since the last install: dropped ${stale.length} test cache(s) of the old commit`);
   log("install done; vendor/t3code is clean");
 }
 
