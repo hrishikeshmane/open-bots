@@ -39,7 +39,8 @@ const GATEWAY = path.join(path.dirname(fileURLToPath(import.meta.url)), "gateway
  * environment (no provider keys, no proxy tokens, no AWS profile) and never NODE_TLS_REJECT_UNAUTHORIZED
  * or NODE_OPTIONS. The proxy variables are left out too: its requests never use a proxy (`agent: false`).
  */
-export const GATEWAY_ENV = Object.freeze(["PATH", "HOME", "LANG", "TZ", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS"]);
+// ELECTRON_RUN_AS_NODE: on the desktop app's Electron, `process.execPath` is the app; without it the worker would open the app's window.
+export const GATEWAY_ENV = Object.freeze(["PATH", "HOME", "LANG", "TZ", "SSL_CERT_FILE", "NODE_EXTRA_CA_CERTS", "ELECTRON_RUN_AS_NODE"]);
 export const gatewayEnv = (env = process.env) => Object.fromEntries(GATEWAY_ENV.filter((name) => typeof env[name] === "string" && env[name] !== "").map((name) => [name, env[name]]));
 const MIN_BACKOFF_MS = 1_000;
 const MAX_BACKOFF_MS = 5 * 60_000;

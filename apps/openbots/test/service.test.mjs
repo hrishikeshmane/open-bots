@@ -393,10 +393,16 @@ describe("serviceEnv.mjs", () => {
     const bin = path.join(scratch, `tools-${(counter += 1)}`);
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
-    const value = servicePath({ nodePath: "/opt/node/bin/node", pathValue: `/home/me/junk:${bin}`, binDir: "/home/me/.local/bin" }).split(":");
+    const home = path.join(scratch, `home-${counter}`);
+    const value = servicePath({ nodePath: "/opt/node/bin/node", pathValue: `/home/me/junk:${bin}`, binDir: "/home/me/.local/bin", home }).split(":");
     assert.deepEqual(value.slice(0, 3), ["/opt/node/bin", bin, "/home/me/.local/bin"]);
     assert.ok(!value.includes("/home/me/junk"));
     assert.ok(value.includes("/usr/bin"));
+    // An app opened from the Finder has no nvm on its PATH: claude is found where nvm put it.
+    const nvm = path.join(home, ".nvm", "versions", "node", "v24.13.0", "bin");
+    fs.mkdirSync(nvm, { recursive: true });
+    fs.writeFileSync(path.join(nvm, "claude"), "#!/bin/sh\n", { mode: 0o755 });
+    assert.deepEqual(servicePath({ nodePath: "/opt/node/bin/node", pathValue: "/usr/bin:/bin", home }).split(":").slice(0, 2), ["/opt/node/bin", nvm]);
   });
 });
 

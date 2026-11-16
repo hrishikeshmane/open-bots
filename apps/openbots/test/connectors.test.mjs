@@ -177,7 +177,7 @@ describe("connectors through the control API (fake Executor)", () => {
     makeBot(machine, "early");
     const grant = await request(port, { method: "PUT", url: "/v1/connectors/early/grants", ...json({ version: 1, apps: [{ slug: "gmail", classes: ["read"] }] }) });
     assert.equal(grant.status, 409);
-    assert.match(grant.json.error, /Apps aren't set up yet/);
+    assert.match(grant.json.error, /Apps aren't running/);
   });
 
   it("status and catalog with the fake Executor", async () => {

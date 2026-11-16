@@ -52,6 +52,12 @@ export const HOST_SECRET_DIRS = Object.freeze([
   // Credential caches: the AWS CLI's SSO and assumed-role cache, Snowflake's token cache.
   path.join(".cache", "aws"),
   path.join(".cache", "snowflake"),
+  // The OpenBots desktop app's own data (its window's storage holds the launcher's token, and its
+  // shell-environment cache and sign-in script are trusted by the app): macOS, then Linux.
+  path.join("Library", "Application Support", "OpenBots"),
+  path.join("Library", "Application Support", "OpenBots Dev"),
+  path.join(".config", "OpenBots"),
+  path.join(".config", "OpenBots Dev"),
 ]);
 /**
  * The user's browser profiles (sign-ins, cookies, saved passwords, history), relative to $HOME,

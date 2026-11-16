@@ -13,6 +13,7 @@
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { nodeCommand } from "../env.mjs";
 import { canonicalPath } from "../paths.mjs";
 import { assertBotId, botFolderPaths, readBotMcpJson, setBotComputer, storedBotState, writeBotMcpEntry } from "../control/bots.mjs";
 import { ensureRoot, GuardError } from "../control/fsguard.mjs";
@@ -37,7 +38,7 @@ export const computerSocket = (paths, botId) => path.join(computerRoot(paths), a
 
 /** The `.mcp.json` entry for a Bot whose Computer is on: the only one the settings pin. */
 export function computerEntry(paths, botId) {
-  return { type: "stdio", command: process.execPath, args: [COMPUTER_MCP_FILE, "--socket", computerSocket(paths, botId)] };
+  return { type: "stdio", command: nodeCommand(), args: [COMPUTER_MCP_FILE, "--socket", computerSocket(paths, botId)] };
 }
 
 /** The entry's command line, as Claude's `serverCommand` pin matches it. */
@@ -152,7 +153,7 @@ export function codexComputerServer(paths, { bots = computerBots(paths) } = {}) 
   if (!bots.some((bot) => bot.provider === CODEX_BOTS)) return null;
   if (typeof paths.projectsDir !== "string" || typeof paths.root !== "string") return null;
   return {
-    command: process.execPath,
+    command: nodeCommand(),
     args: [COMPUTER_MCP_FILE, "--bots-root", canonicalPath(paths.projectsDir), "--state", canonicalPath(paths.root)],
     startup_timeout_sec: 10,
     default_tools_approval_mode: "approve",

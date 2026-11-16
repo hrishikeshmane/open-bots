@@ -38,9 +38,24 @@ export const SYSTEM_PATH_DIRS = Object.freeze(["/usr/local/bin", "/usr/bin", "/b
 /**
  * Where Claude Code's and Codex's own installers and the usual package managers put the CLIs
  * (relative ones under the user's home), looked in after PATH. T3 finds them on the login shell's
- * PATH; a service, or a shell started before the install, has an older PATH.
+ * PATH; a service, an app opened from the Finder, or a shell started before the install, has an
+ * older or bare PATH. The Node version managers' (nvm, fnm, asdf, mise, volta) come last; a `*`
+ * stands for each version folder there, newest first (cliSearchPath).
  */
-export const CLI_INSTALL_DIRS = Object.freeze([".local/bin", "/opt/homebrew/bin", "/usr/local/bin", ".npm-global/bin", ".bun/bin", ".volta/bin"]);
+export const CLI_INSTALL_DIRS = Object.freeze([
+  ".local/bin",
+  "/opt/homebrew/bin",
+  "/usr/local/bin",
+  ".npm-global/bin",
+  ".bun/bin",
+  ".volta/bin",
+  ".nvm/versions/node/*/bin",
+  ".local/share/fnm/aliases/default/bin",
+  "Library/Application Support/fnm/aliases/default/bin",
+  ".fnm/aliases/default/bin",
+  ".asdf/shims",
+  ".local/share/mise/shims",
+]);
 const TRIAL_TIMEOUT_MS = 5000;
 const MAX_TRIALS = 16;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -200,8 +215,12 @@ export function usableToolsBin(toolsBin) {
   return checkToolsBin(toolsBin).dir;
 }
 
-/** The bin dir of the node running this launcher (realpath): what the connectors adapter and Bots' `node` use. */
-export function defaultNodeBin() {
+/**
+ * The bin dir of the node running this launcher (realpath): what the connectors adapter and Bots'
+ * `node` use. On the desktop app's Electron, the dir of its `node` shim (env.mjs nodeCommand).
+ */
+export function defaultNodeBin(env = process.env) {
+  if (typeof env.OPEN_BOTS_NODE === "string" && env.OPEN_BOTS_NODE !== "") return path.dirname(env.OPEN_BOTS_NODE);
   try {
     return path.dirname(fs.realpathSync(process.execPath));
   } catch {
@@ -271,7 +290,18 @@ export function botsPathWriteDenied(result) {
  * launcher no longer sends is removed from the instance. The names of `$OPEN_BOTS_HOME_POINTERS`
  * and `$OPEN_BOTS_PROVIDER_ENV` are managed too while they are set (extraEnvironmentNames).
  */
-export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+export const MANAGED_BOTS_ENVIRONMENT = Object.freeze(["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "TMPDIR", "CLAUDE_CODE_TMPDIR", "CLAUDE_SECURESTORAGE_CONFIG_DIR", "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"]);
+
+/**
+ * Claude Code's credential scrub (2.1.319+, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`): Bash, hooks and
+ * other child processes start without ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+ * AWS_BEARER_TOKEN_BEDROCK, the Foundry keys and the OAuth tokens, while Claude's own model calls
+ * still send them (measured with a stub API, docs/dev/provider-instances.md). It also forces the
+ * permission mode to `default`, which is the mode Bot threads run in (Supervised). Only set on
+ * macOS, where it was measured; on Linux it adds Claude's own subprocess sandbox, not yet tried
+ * beside the Bots' bubblewrap.
+ */
+export const SUBPROCESS_SCRUB_ENV = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
 
 /**
  * Where Claude Code keeps its sign-in apart from the rest of its config dir (2.1.319: the
@@ -290,6 +320,96 @@ export function ownerLoginStore({ env = process.env, home = os.homedir(), platfo
   const own = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
   if (own !== "" && path.isAbsolute(own)) return own;
   return platform === "darwin" ? "" : path.join(home, ".claude");
+}
+
+/**
+ * The provider variables the owner's Claude Code reaches Claude with, by name: the switches
+ * (Bedrock, Vertex, Foundry, Mantle and their skip-auth twins), every AWS_* and ANTHROPIC_* name,
+ * and the Vertex region and project names. Never a launcher-managed name (AWS_CONFIG_FILE…).
+ */
+export const isProviderEnvName = (name) =>
+  !MANAGED_BOTS_ENVIRONMENT.includes(name) &&
+  /^(CLAUDE_CODE_USE_(BEDROCK|VERTEX|FOUNDRY|MANTLE)|CLAUDE_CODE_SKIP_(BEDROCK|VERTEX|FOUNDRY)_AUTH|AWS_[A-Z0-9_]+|ANTHROPIC_[A-Z0-9_]+|CLOUD_ML_REGION|VERTEX_REGION_[A-Z0-9_]+|GOOGLE_CLOUD_PROJECT|GOOGLE_APPLICATION_CREDENTIALS)$/.test(name);
+
+/** A provider variable that holds a credential: stored as sensitive, so T3 never shows its value to a client. */
+const isSecretEnvName = (name) => (/(KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS?)($|_)/.test(name) && name !== "GOOGLE_APPLICATION_CREDENTIALS") || name === "ANTHROPIC_CUSTOM_HEADERS";
+
+/** A URL that carries a user name or password (a gateway address with its credential in it). */
+const hasUrlCredentials = (value) => {
+  try {
+    const url = new URL(value);
+    return url.username !== "" || url.password !== "";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The provider variables of the owner's own Claude Code: the `env` block of its settings
+ * (`$CLAUDE_CONFIG_DIR/settings.json`, else `~/.claude/settings.json`), provider names only
+ * (isProviderEnvName), read every time it is asked (a launcher start, each provider look), so a
+ * rotated token is the one the next Bot session gets. Read only; nothing is copied anywhere but the
+ * Bots instance's environment in the server's own settings (denied to Bots). As the owner's Claude
+ * Code does, these win over the shell's. `[{ name, value, sensitive }]`; `[]` with no settings
+ * file; null when the file is there but can't be read (the owner's Claude Code writing it): the
+ * caller leaves the instance as it is rather than take that for "dropped". Off macOS, where
+ * nothing keeps a credential from a Bot's shell, settings that carry one give nothing at all (a
+ * provider switch without its key would break the Bots): there a key reaches the Bots only through
+ * setup's own question (service.env).
+ */
+export function ownerProviderEnvironment({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
+  const dir = typeof env.CLAUDE_CONFIG_DIR === "string" && path.isAbsolute(env.CLAUDE_CONFIG_DIR) ? env.CLAUDE_CONFIG_DIR : path.join(home, ".claude");
+  // $OPEN_BOTS_CLAUDE_SETTINGS: another file (the launcher's tests point it at none, so they never read the owner's).
+  const file = typeof env.OPEN_BOTS_CLAUDE_SETTINGS === "string" && env.OPEN_BOTS_CLAUDE_SETTINGS !== "" ? env.OPEN_BOTS_CLAUDE_SETTINGS : path.join(dir, "settings.json");
+  let settings;
+  try {
+    settings = JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    return error?.code === "ENOENT" ? [] : null;
+  }
+  const block = settings?.env;
+  if (block === null || typeof block !== "object" || Array.isArray(block)) return [];
+  const entries = Object.entries(block)
+    .filter(([name, value]) => isProviderEnvName(name) && typeof value === "string" && value !== "" && !/[\r\n\0]/.test(value))
+    .map(([name, value]) => ({ name, value, sensitive: isSecretEnvName(name) || hasUrlCredentials(value) }))
+    // Claude's scrub goes by name: a credential inside an address would still reach a Bot's shell, so it is never carried.
+    .filter((entry) => !hasUrlCredentials(entry.value));
+  // A credential goes to Bot sessions only where the scrub keeps it from their shells (SUBPROCESS_SCRUB_ENV: macOS).
+  return platform === "darwin" || !entries.some((entry) => entry.sensitive) ? entries : [];
+}
+
+/**
+ * `current` (an instance environment) without the provider variables the owner's settings no
+ * longer set (`owner`: ownerProviderEnvironment), so a removed key or switch goes from the Bots too.
+ * Only names this launcher wrote from those settings (`written`: readOwnerProviderNames).
+ */
+export const withoutStaleProviderEnvironment = (current, owner, written) => {
+  const names = new Set(owner.map((entry) => entry.name));
+  return (Array.isArray(current) ? current : []).filter((entry) => !(written.has(entry?.name) && !names.has(entry.name)));
+};
+
+const OWNER_PROVIDER_NAMES_FILE = "owner-provider-env.json";
+
+/** The provider names this launcher last put on the bots instance from the owner's settings (`<control>/owner-provider-env.json`): only these are ever taken away again, never a variable the owner set on the instance themselves. */
+export function readOwnerProviderNames(controlDir) {
+  try {
+    const names = JSON.parse(fs.readFileSync(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), "utf8"));
+    return new Set(Array.isArray(names) ? names.filter((name) => typeof name === "string" && isProviderEnvName(name)) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/** Records them (names only, never a value); a write that fails leaves the old list, which only keeps an entry longer. */
+export function writeOwnerProviderNames(controlDir, names) {
+  const next = [...new Set(names)].toSorted();
+  if (JSON.stringify(next) === JSON.stringify([...readOwnerProviderNames(controlDir)].toSorted())) return;
+  try {
+    fs.mkdirSync(controlDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(controlDir, OWNER_PROVIDER_NAMES_FILE), `${JSON.stringify(next)}\n`, { mode: 0o600 });
+  } catch {
+    // Kept as it was.
+  }
 }
 
 /** Names the extra environment can never set: the launcher's own, and the homes T3 sets per instance. */
@@ -376,7 +496,32 @@ export function botsProviderEnvironment(options = {}) {
   const botTmp = typeof options.botTmp === "string" && options.botTmp !== "" ? canonicalPath(options.botTmp) : null;
   const tmp = botTmp === null ? [] : [{ name: "TMPDIR", value: botTmp }, { name: "CLAUDE_CODE_TMPDIR", value: botTmp }];
   const login = { name: OWNER_LOGIN_ENV, value: ownerLoginStore({ env: options.env, home: options.home, platform: options.platform }) };
-  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login];
+  const scrub = (options.platform ?? process.platform) === "darwin" ? [{ name: SUBPROCESS_SCRUB_ENV, value: "1" }] : [];
+  return [...(value === "" ? [] : [{ name: "PATH", value }]), ...homePointers(options), ...providerExtraEnvironment(options.env), ...tmp, login, ...scrub];
+}
+
+/**
+ * What the launcher itself writes on the bots instance (a start, each provider look):
+ * botsProviderEnvironment, then the owner's Claude Code provider variables
+ * (ownerProviderEnvironment) it doesn't set already. The control API's answer to a browser never
+ * carries the latter: only the launcher, which reads the owner's settings, writes them.
+ */
+export function botsLauncherEnvironment(options = {}) {
+  return botsLauncherPlan(options).environment;
+}
+
+/**
+ * botsLauncherEnvironment with what it knows of the owner's settings: `{ environment, owner }`,
+ * `owner` the provider names it carries from them, or null when they couldn't be read just now
+ * (then `environment` has none of them, and nothing of theirs on the instance is touched).
+ */
+export function botsLauncherPlan(options = {}) {
+  const base = botsProviderEnvironment(options);
+  const names = new Set(base.map((entry) => entry.name));
+  const owner = ownerProviderEnvironment({ env: options.env, home: options.home, platform: options.platform });
+  if (owner === null) return { environment: base, owner: null };
+  const carried = owner.filter((entry) => !names.has(entry.name));
+  return { environment: [...base, ...carried], owner: carried.map((entry) => entry.name) };
 }
 
 /**
@@ -385,13 +530,36 @@ export function botsProviderEnvironment(options = {}) {
  * are links into its `lib/`), read-only (it is write-denied, `botsPathWriteDenied`). Never claude's
  * (a wrapper's install, say), whose binary runs outside the sandbox (RC2-08).
  */
-export function botsPathReadAllowed(result) {
-  return result.entries.filter((entry) => entry.kind === "node").map((entry) => path.dirname(entry.dir));
+export function botsPathReadAllowed(result, { env = process.env } = {}) {
+  const prefixes = result.entries.filter((entry) => entry.kind === "node").map((entry) => path.dirname(entry.dir));
+  // The desktop app's `node` (env.mjs nodeCommand) runs the app's own binary: its bundle too, wherever the app is.
+  const shim = typeof env.OPEN_BOTS_NODE === "string" && env.OPEN_BOTS_NODE !== "" ? env.OPEN_BOTS_NODE : null;
+  if (shim === null || !process.versions.electron) return prefixes;
+  const at = process.execPath.indexOf(".app/");
+  return at === -1 ? prefixes : [...prefixes, process.execPath.slice(0, at + 4)];
+}
+
+/** `dir` with its one `*` segment (a version manager's version folders) as each folder there, newest first. */
+function expandVersions(dir) {
+  const parts = dir.split(path.sep);
+  const star = parts.indexOf("*");
+  if (star === -1) return [dir];
+  const parent = parts.slice(0, star).join(path.sep) || path.sep;
+  let names;
+  try {
+    names = fs.readdirSync(parent);
+  } catch {
+    return [];
+  }
+  return names
+    .filter((name) => !name.startsWith("."))
+    .sort((a, b) => b.localeCompare(a, "en", { numeric: true }))
+    .map((name) => [...parts.slice(0, star), name, ...parts.slice(star + 1)].join(path.sep));
 }
 
 /** `pathValue`, then `installDirs` (relative ones under `home`): where a CLI is looked for. */
 export function cliSearchPath(pathValue, home = os.homedir(), installDirs = CLI_INSTALL_DIRS) {
-  const dirs = installDirs.map((dir) => (path.isAbsolute(dir) ? dir : path.join(home, dir)));
+  const dirs = installDirs.flatMap((dir) => expandVersions(path.isAbsolute(dir) ? dir : path.join(home, dir)));
   return [...String(pathValue ?? "").split(path.delimiter).filter(Boolean), ...dirs].join(path.delimiter);
 }
 

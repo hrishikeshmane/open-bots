@@ -1,0 +1,301 @@
+// "Connect this browser" without a terminal (control/pairingRequests.mjs): an unpaired browser on
+// this computer asks for a code, the owner types it where OpenBots is signed in on the computer,
+// and only then can that browser collect a /pair link, once. Every refusal is here: another site's
+// page, no Origin, a rebinding Host, a remote request, a phone's token, no bearer, a wrong or
+// replayed code, a wrong secret, another Origin, an expired or declined request.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as path from "node:path";
+import { after, before, beforeEach, describe, it } from "node:test";
+
+import { controlPaths } from "../src/control/config.mjs";
+import { createDevices } from "../src/control/devices.mjs";
+import { ASKS_PER_MINUTE, browserLabel, createPairingRequests, MAX_WAITING, MAX_WRONG, normalizeRequestCode, REQUEST_TTL_MS } from "../src/control/pairingRequests.mjs";
+import { startControlServer } from "../src/control/server.mjs";
+import { createTickets } from "../src/control/tickets.mjs";
+import { addAllowedOrigins, ensureControlToken, readControlToken } from "../src/control/token.mjs";
+import { resolveLayout } from "../src/paths.mjs";
+import { updateRemote } from "../src/remote/config.mjs";
+import { scratchDir } from "./scratch.mjs";
+
+const WEB = "http://127.0.0.1:5174";
+const OTHER_WEB = "http://127.0.0.1:5175";
+const HOST = "box.tail1234.ts.net";
+const OWNER = "you@example.com";
+const CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";
+const json = { "content-type": "application/json" };
+
+function request(port, { method = "GET", url, headers = {}, body } = {}) {
+  const payload = body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body);
+  return new Promise((resolve, reject) => {
+    const length = payload === undefined ? {} : { "content-length": Buffer.byteLength(payload) };
+    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { host: `127.0.0.1:${port}`, ...length, ...headers } }, (res) => {
+      const chunks = [];
+      res.on("data", (chunk) => chunks.push(chunk));
+      res.on("end", () => {
+        const raw = Buffer.concat(chunks);
+        resolve({ status: res.statusCode, headers: res.headers, json: raw.length > 0 && String(res.headers["content-type"]).includes("json") ? JSON.parse(raw) : null });
+      });
+    });
+    req.on("error", reject);
+    if (payload !== undefined) req.write(payload);
+    req.end();
+  });
+}
+
+describe("the request registry", () => {
+  let clock;
+  let requests;
+  beforeEach(() => {
+    clock = Date.parse("2026-11-14T12:00:00Z");
+    requests = createPairingRequests({ now: () => clock });
+  });
+  const open = () => requests.open({ origin: WEB, agent: CHROME }).value;
+
+  it("a code is six characters, read as people type them, and names one waiting request", () => {
+    const asked = open();
+    assert.match(asked.code, /^[0-9A-HJKMNP-TV-Z]{3}-[0-9A-HJKMNP-TV-Z]{3}$/);
+    assert.equal(normalizeRequestCode(` ${asked.code.toLowerCase().replace("-", " ")} `), asked.code.replace("-", ""));
+    assert.equal(normalizeRequestCode("oil-0il"), "011011");
+    assert.equal(normalizeRequestCode("ABC-DE"), null);
+    assert.deepEqual(requests.waiting().map((entry) => [entry.id, entry.agent, entry.origin]), [[asked.id, "Chrome on macOS", WEB]]);
+    assert.ok(!JSON.stringify(requests.waiting()).includes(asked.code.replace("-", "")), "the computer's list never shows a code");
+    assert.equal(requests.approve(asked.code.toLowerCase()).request.id, asked.id);
+    assert.deepEqual(requests.waiting(), [], "an approved request waits no more");
+  });
+
+  it("only the asker collects, from its own Origin, once", () => {
+    const asked = open();
+    assert.equal(requests.collect({ id: asked.id, secret: asked.secret, origin: WEB }).state, "waiting");
+    requests.approve(asked.code);
+    assert.deepEqual(requests.collect({ id: asked.id, secret: `oprs_${"A".repeat(43)}`, origin: WEB }), { state: "refused", code: "request_unknown" }, "another secret");
+    assert.deepEqual(requests.collect({ id: asked.id, secret: asked.secret, origin: OTHER_WEB }), { state: "refused", code: "request_unknown" }, "another Origin");
+    const collected = requests.collect({ id: asked.id, secret: asked.secret, origin: WEB });
+    assert.equal(collected.state, "approved");
+    collected.done();
+    assert.deepEqual(requests.collect({ id: asked.id, secret: asked.secret, origin: WEB }), { state: "refused", code: "request_unknown" }, "a replay");
+  });
+
+  it("five wrong codes void every waiting request; a right code after a wrong one still works", () => {
+    const first = open();
+    assert.equal(requests.approve("AAA-AAA").code, "bad_code");
+    assert.equal(requests.approve(first.code).ok, true, "a right code resets the count");
+    const second = open();
+    for (let index = 0; index < MAX_WRONG - 1; index += 1) assert.equal(requests.approve("AAA-AAA").code, "bad_code");
+    assert.equal(requests.approve("AAA-AAA").code, "codes_voided");
+    assert.equal(requests.approve(second.code).code, "bad_code", "a voided request can't be approved");
+    assert.deepEqual(requests.collect({ id: second.id, secret: second.secret, origin: WEB }), { state: "refused", code: "request_declined" });
+  });
+
+  it("expires after five minutes, and an approval leaves a minute to collect", () => {
+    const stale = open();
+    clock += REQUEST_TTL_MS;
+    assert.equal(requests.approve(stale.code).code, "bad_code");
+    assert.deepEqual(requests.collect({ id: stale.id, secret: stale.secret, origin: WEB }), { state: "refused", code: "request_expired" });
+    const late = open();
+    clock += REQUEST_TTL_MS - 1_000;
+    assert.equal(requests.approve(late.code).ok, true);
+    clock += 30_000;
+    assert.equal(requests.collect({ id: late.id, secret: late.secret, origin: WEB }).state, "approved");
+  });
+
+  it("at most a few wait at once, and a few asks a minute", () => {
+    const first = open();
+    for (let index = 1; index < MAX_WAITING; index += 1) open();
+    // A full queue gives its oldest place to the new ask: asking alone can't keep the owner's browser out.
+    const newest = open();
+    assert.equal(requests.waiting().length, MAX_WAITING);
+    assert.equal(requests.approve(first.code).ok, false, "the oldest gave up its place");
+    assert.equal(requests.approve(newest.code).ok, true);
+    requests.declineAll();
+    for (let index = MAX_WAITING + 1; index < ASKS_PER_MINUTE; index += 1) {
+      assert.equal(requests.open({ origin: WEB, agent: CHROME }).ok, true);
+      requests.declineAll();
+    }
+    assert.deepEqual(requests.open({ origin: WEB, agent: CHROME }), { ok: false, code: "rate_limited" });
+    clock += 60_001;
+    assert.equal(requests.open({ origin: WEB, agent: CHROME }).ok, true);
+  });
+
+  it("names the browser from its User-Agent, as a hint only", () => {
+    assert.equal(browserLabel(CHROME), "Chrome on macOS");
+    assert.equal(browserLabel("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"), "Firefox on Linux");
+    assert.equal(browserLabel("curl/8.0"), "A browser");
+  });
+});
+
+describe("browser requests on the control API", () => {
+  let root;
+  let paths;
+  let server;
+  let port;
+  let token;
+  let devices;
+  let phoneToken;
+  let clock = Date.parse("2026-11-14T12:00:00Z");
+  const minted = [];
+  let pairingFails = false;
+
+  before(async () => {
+    root = fs.realpathSync(scratchDir("openbots-browser-requests-"));
+    const state = path.join(root, "opne-bots-dev");
+    fs.mkdirSync(state, { recursive: true });
+    paths = controlPaths(resolveLayout({ dev: true, env: { OPEN_BOTS_DEV_DIR: state } }), { home: root });
+    ensureControlToken(paths.controlDir);
+    addAllowedOrigins(paths.controlDir, [WEB, OTHER_WEB]);
+    token = readControlToken(paths.controlDir);
+    updateRemote(paths.controlDir, () => ({
+      version: 1,
+      provider: "tailscale-serve",
+      state: "on",
+      host: HOST,
+      ports: { web: 443, server: 8443, launcher: 9443 },
+      targets: { web: 5174, server: 4776, launcher: 4779 },
+      owner: { login: OWNER },
+      hostHeader: "preserved",
+      enabledAt: new Date().toISOString(),
+      verifiedAt: new Date().toISOString(),
+    }));
+    devices = createDevices({ controlDir: paths.controlDir });
+    phoneToken = devices.claim({ code: devices.mintCode().code, label: "iPhone", origin: `https://${HOST}` }).token;
+    const browserPairing = {
+      serverUrl: "http://127.0.0.1:4773",
+      mint: () => {
+        if (pairingFails) throw new Error("the server's `auth pairing create` failed");
+        const code = `PAIRCODE${minted.length}`;
+        minted.push(code);
+        return code;
+      },
+    };
+    server = await startControlServer({
+      port: 0,
+      paths,
+      launcherVersion: "0.0.1",
+      t3Version: "test",
+      dev: true,
+      ensureOnStart: false,
+      devices,
+      tickets: createTickets({ now: () => clock }),
+      browserRequests: createPairingRequests({ now: () => clock }),
+      browserPairing,
+    });
+    port = server.address().port;
+  });
+  after(() => {
+    server?.close();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  const ask = (headers = { origin: WEB, "user-agent": CHROME }) => request(port, { method: "POST", url: "/v1/pairing/browser-requests", headers: { ...json, ...headers }, body: {} });
+  const collect = (asked, headers = { origin: WEB }) => request(port, { method: "POST", url: "/v1/pairing/browser-requests/collect", headers: { ...json, ...headers }, body: { id: asked.id, secret: asked.secret } });
+  const master = () => ({ authorization: `Bearer ${token}` });
+  const approve = (code, headers = master()) => request(port, { method: "POST", url: "/v1/pairing/browser-requests/approve", headers: { ...json, ...headers }, body: { code } });
+  const list = (headers = master()) => request(port, { method: "GET", url: "/v1/pairing/browser-requests", headers });
+  const decline = () => request(port, { method: "DELETE", url: "/v1/pairing/browser-requests", headers: master() });
+  const remote = (extra = {}) => ({ host: `${HOST}:9443`, "tailscale-user-login": OWNER, origin: `https://${HOST}`, "x-forwarded-for": "100.64.0.7", ...extra });
+
+  it("asks, shows on the computer without its code, is approved by the typed code, and collects a /pair link once", async () => {
+    const asked = await ask();
+    assert.equal(asked.status, 200);
+    assert.equal(asked.headers["access-control-allow-origin"], WEB);
+    assert.equal(asked.headers["cache-control"], "no-store");
+    assert.match(asked.json.secret, /^oprs_/);
+    const listed = await list();
+    assert.deepEqual(listed.json.requests.map((entry) => [entry.id, entry.agent]), [[asked.json.id, "Chrome on macOS"]]);
+    assert.ok(!JSON.stringify(listed.json).includes(asked.json.secret) && !JSON.stringify(listed.json).includes(asked.json.code.replace("-", "")));
+    assert.equal((await collect(asked.json)).status, 202, "still waiting");
+    const approved = await approve(asked.json.code);
+    assert.equal(approved.status, 200);
+    assert.equal(approved.json.approved.id, asked.json.id);
+    const collected = await collect(asked.json);
+    assert.equal(collected.status, 200);
+    assert.equal(collected.json.state, "approved");
+    const link = new URL(collected.json.link, WEB);
+    assert.equal(link.origin, WEB, "a path on the asking browser's own origin");
+    assert.equal(link.pathname, "/pair");
+    assert.equal(link.searchParams.get("host"), "http://127.0.0.1:4773");
+    assert.equal(link.searchParams.get("control"), `http://127.0.0.1:${port}`);
+    const fragment = new URLSearchParams(link.hash.slice(1));
+    assert.equal(fragment.get("token"), minted.at(-1), "the server pairing is minted at collect time");
+    assert.ok(!collected.json.link.includes(token), "the link never carries the master token");
+    const redeemed = await request(port, { method: "POST", url: "/v1/pairing/redeem", headers: { ...json, origin: WEB }, body: { ticket: fragment.get("controlTicket") } });
+    assert.equal(redeemed.json.controlToken, token, "its ticket swaps for the token as a printed link's does");
+    const again = await collect(asked.json);
+    assert.equal(again.status, 401, "a replayed collect");
+    assert.equal(again.json.code, "request_unknown");
+    assert.equal(minted.length, 1, "no second pairing for a replay");
+  });
+
+  it("refuses an ask from another site, without an Origin, as text, through a rebinding Host or over remote access", async () => {
+    assert.equal((await ask({ origin: "http://evil.example" })).status, 403, "another site's page");
+    const bare = await ask({ "user-agent": "curl/8" });
+    assert.equal(bare.status, 403);
+    assert.equal(bare.json.code, "browser_only");
+    assert.equal((await request(port, { method: "POST", url: "/v1/pairing/browser-requests", headers: { "content-type": "text/plain", origin: WEB }, body: "{}" })).status, 415, "JSON only, so a cross-site form can't send it");
+    assert.equal((await ask({ origin: WEB, host: `evil.example:${port}` })).status, 421, "DNS rebinding");
+    assert.equal((await ask({ origin: WEB, host: "localhost.evil.example" })).status, 421);
+    const viaTailnet = await ask(remote());
+    assert.equal(viaTailnet.status, 403, "a request through remote access");
+    assert.equal(viaTailnet.json.code, "local_only");
+    assert.equal((await list()).json.requests.length, 0, "none of them made a request");
+  });
+
+  it("only the computer's own token lists, approves or declines: no bearer, a phone, the master token remotely", async () => {
+    const asked = (await ask()).json;
+    assert.equal((await list({})).status, 401, "no bearer");
+    assert.equal((await approve(asked.code, {})).status, 401);
+    assert.equal((await approve(asked.code, { authorization: `Bearer ${phoneToken}` })).status, 401, "a phone's token on a local request is no credential");
+    const phone = await approve(asked.code, { ...remote(), authorization: `Bearer ${phoneToken}` });
+    assert.equal(phone.status, 403, "a phone through remote access");
+    assert.equal(phone.json.code, "local_only");
+    assert.equal((await list({ ...remote(), authorization: `Bearer ${phoneToken}` })).json.code, "local_only");
+    const masterRemote = await approve(asked.code, { ...remote(), ...master() });
+    assert.equal(masterRemote.status, 403);
+    assert.equal(masterRemote.json.code, "local_only");
+    assert.equal((await approve(asked.code, { ...master(), origin: "http://evil.example" })).status, 403, "the master token from another site's page");
+    assert.equal((await collect(asked)).status, 202, "none of those approved it");
+    assert.equal((await decline()).json.declined, 1);
+    const declined = await collect(asked);
+    assert.equal(declined.status, 403);
+    assert.equal(declined.json.code, "request_declined");
+  });
+
+  it("a wrong code is refused, five void every waiting request, and the right one can't approve after", async () => {
+    const asked = (await ask()).json;
+    const wrong = await approve("AAA-AAA");
+    assert.equal(wrong.status, 409);
+    assert.equal(wrong.json.code, "bad_code");
+    for (let index = 0; index < 3; index += 1) await approve("AAA-AAA");
+    assert.equal((await approve("AAA-AAA")).json.code, "codes_voided");
+    assert.equal((await approve(asked.code)).json.code, "bad_code");
+    assert.equal((await collect(asked)).json.code, "request_declined");
+  });
+
+  it("a collect needs the request's secret and its own Origin, and an expired request says so", async () => {
+    const asked = (await ask()).json;
+    await approve(asked.code);
+    assert.equal((await collect({ id: asked.id, secret: `oprs_${"B".repeat(43)}` })).status, 401, "another secret");
+    assert.equal((await collect(asked, { origin: OTHER_WEB })).status, 401, "another allowed Origin");
+    assert.equal((await collect(asked, {})).status, 403, "no Origin");
+    assert.equal((await collect(asked, { origin: "http://evil.example" })).status, 403, "another site");
+    assert.equal((await request(port, { method: "GET", url: "/v1/pairing/browser-requests/collect", headers: { origin: WEB } })).status, 405);
+    assert.equal((await collect(asked)).status, 200, "the refused tries spent nothing");
+    const stale = (await ask()).json;
+    clock += REQUEST_TTL_MS;
+    const expired = await collect(stale);
+    assert.equal(expired.status, 410);
+    assert.equal(expired.json.code, "request_expired");
+  });
+
+  it("a server that can't pair leaves the approval for the next collect", async () => {
+    const asked = (await ask()).json;
+    await approve(asked.code);
+    pairingFails = true;
+    const failed = await collect(asked);
+    assert.equal(failed.status, 503);
+    assert.equal(failed.json.code, "pairing_failed");
+    pairingFails = false;
+    assert.equal((await collect(asked)).status, 200);
+  });
+});

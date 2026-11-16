@@ -219,7 +219,7 @@ export function createEventsService({
         continue;
       }
       if (config === null || catalog === null) {
-        next.triggers[id] = { ...trigger, lastPollAt: iso(), lastError: config === null ? "Apps aren't set up on this computer" : "Apps aren't answering right now" };
+        next.triggers[id] = { ...trigger, lastPollAt: iso(), lastError: config === null ? "Apps aren't running on this computer" : "Apps aren't answering right now" };
         continue;
       }
       next.triggers[id] = await lookAt(kit, trigger, { config, catalog, webhook });

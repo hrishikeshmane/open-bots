@@ -10,6 +10,7 @@
 //      that doesn't exist yet registered once its CLI is found (Codex Bots appear with no Set up);
 //   3. the instances whose CLI changed probed again.
 // T3 is only written through its own RPC (`sync`, a short session the supervisor mints and revokes).
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 
 import { importKit } from "../kit.mjs";
@@ -17,7 +18,7 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3Cli, revokeWithT3Cli } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
-import { botsProviderEnvironment, CLI_INSTALL_DIRS, cliSearchPath, findOnPath, sandboxToolsBin } from "./sandbox.mjs";
+import { botsLauncherPlan, CLI_INSTALL_DIRS, cliSearchPath, findOnPath, isProviderEnvName, readOwnerProviderNames, sandboxToolsBin, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandbox.mjs";
 
 export const PICKUP_EVERY_MS = 30_000;
 /** The short session a pickup writes T3's settings with (setup.mjs SETUP_SCOPES). */
@@ -46,12 +47,22 @@ export function cliSignature(command, { pathValue = process.env.PATH ?? "", home
  * The upserts a look makes (pure), in order: `[{ instanceId, instance, created }]`. `found`: which
  * CLIs are there; `managed`: each instance's launcher-managed environment now; `enabled`: whether a
  * new entry is on (off: a dev launcher without --with-claude/--with-codex). An existing entry is
- * rewritten only when its managed environment differs, and keeps its on/off.
+ * rewritten only when its managed environment differs, and keeps its on/off. T3 keeps a sensitive
+ * value in its own secret store and leaves it empty in settings.json: `sent` (name -> digest of
+ * the value this launcher last wrote) says such an entry still holds the value wanted.
  */
-export function pickupUpserts({ instances, found, managed, homes, enabled, kits }) {
+export function pickupUpserts({ instances, found, managed, homes, enabled, kits, sent = new Map(), written = new Set() }) {
   const { bots, codex } = kits;
   const plans = [
-    { cli: "claude", instanceId: bots.BOTS_PROVIDER_INSTANCE_ID, matches: bots.botsEnvironmentMatches, environment: bots.botsInstanceEnvironment, config: bots.botsProviderInstanceConfig },
+    {
+      cli: "claude",
+      instanceId: bots.BOTS_PROVIDER_INSTANCE_ID,
+      matches: bots.botsEnvironmentMatches,
+      environment: bots.botsInstanceEnvironment,
+      config: bots.botsProviderInstanceConfig,
+      // A provider variable the owner's Claude Code settings dropped goes from the Bots too.
+      prune: (current, wanted) => withoutStaleProviderEnvironment(current, wanted.filter((entry) => isProviderEnvName(entry.name)), written),
+    },
     {
       cli: "codex",
       instanceId: codex.CODEX_BOTS_INSTANCE_ID,
@@ -63,15 +74,28 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits 
   const out = [];
   for (const plan of plans) {
     const existing = instances?.[plan.instanceId];
-    const current = Array.isArray(existing?.environment) ? existing.environment : [];
+    const listed = Array.isArray(existing?.environment) ? existing.environment : [];
+    const current = plan.prune ? plan.prune(listed, managed[plan.cli]) : listed;
     if (existing === undefined || existing === null) {
       if (found[plan.cli]) out.push({ instanceId: plan.instanceId, created: true, instance: plan.config(homes[plan.cli], plan.environment([], managed[plan.cli]), enabled[plan.cli]) });
       continue;
     }
-    if (plan.matches(current, managed[plan.cli])) continue;
+    if (current.length === listed.length && plan.matches(asStored(current, managed[plan.cli], sent), managed[plan.cli])) continue;
     out.push({ instanceId: plan.instanceId, created: false, instance: plan.config(homes[plan.cli], plan.environment(current, managed[plan.cli]), existing.enabled !== false) });
   }
   return out;
+}
+
+/** A digest of a sensitive value, to know it again without keeping it. */
+export const secretDigest = (value) => crypto.createHash("sha256").update(String(value)).digest("hex");
+
+/** `current` with each sensitive entry T3 stored apart (empty here) read as the wanted value when this launcher last wrote that value. */
+function asStored(current, wanted, sent) {
+  return current.map((entry) => {
+    if (entry?.sensitive !== true || entry.value) return entry;
+    const want = wanted.find((each) => each.name === entry.name);
+    return want !== undefined && sent.get(entry.name) === secretDigest(want.value) ? { ...entry, value: want.value } : entry;
+  });
 }
 
 /**
@@ -82,6 +106,7 @@ export function pickupUpserts({ instances, found, managed, homes, enabled, kits 
 export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs = CLI_INSTALL_DIRS }) {
   const home = paths.homes?.[0];
   let last = null;
+  const sent = new Map();
   let running = null;
   let timer = null;
   const loadKits = async () => kits ?? { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
@@ -96,8 +121,9 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
     // Settings and denies before T3 runs anything from a new place: claude-bots' on a change (or before it is registered), codex-bots' config before it is.
     if (found.claude && (changed.claude || !instances["claude-bots"])) await ensureBots();
     if (found.codex && (changed.codex || !instances["codex-bots"])) await ensureCodex();
+    const plan = botsLauncherPlan({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs });
     const managed = {
-      claude: botsProviderEnvironment({ env, toolsBin: sandboxToolsBin(paths), home, serverHome: paths.serverHome, botTmp: paths.botTmpDir, installDirs }),
+      claude: plan.environment,
       codex: codexProviderEnvironment(paths, { env, installDirs }),
     };
     const upserts = pickupUpserts({
@@ -107,13 +133,18 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
       homes: { claude: paths.claudeBotsDir, codex: paths.codexBotsDir },
       enabled: { claude: paths.devWithClaude !== false, codex: paths.devWithCodex !== false },
       kits: await loadKits(),
+      sent,
+      // The owner's settings unreadable just now: nothing of theirs is taken from the instance on this look.
+      written: plan.owner === null ? new Set() : readOwnerProviderNames(paths.controlDir),
     });
     const upserted = new Set(upserts.map((upsert) => upsert.instanceId));
     const refresh = PICKUP_CLIS.filter(({ command, instanceId }) => upserted.has(instanceId) || (changed[command] && last !== null && instances[instanceId])).map(({ instanceId }) => instanceId);
     if (upserts.length > 0 || refresh.length > 0) {
       await sync({ upserts, refresh });
+      for (const entry of managed.claude) if (entry.sensitive === true) sent.set(entry.name, secretDigest(entry.value));
       for (const upsert of upserts) log(`providers: ${upsert.created ? "registered" : "updated"} ${upsert.instanceId}`);
     }
+    if (plan.owner !== null) writeOwnerProviderNames(paths.controlDir, plan.owner);
     last = now;
     return { upserts, refresh };
   };

@@ -14,7 +14,6 @@
 //
 // Dev launchers only (QA's offline fake Serve): OPEN_BOTS_DEV_TAILNET_ADDRESS (where the tailnet
 // name resolves) and OPEN_BOTS_DEV_TAILNET_CA (a PEM file the self-test trusts).
-import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as https from "node:https";
@@ -23,12 +22,13 @@ import { CHALLENGE_PATH, proofMatches } from "./control/challenge.mjs";
 import { controlPaths } from "./control/config.mjs";
 import { createDevices } from "./control/devices.mjs";
 import { createControlCall } from "./controlCall.mjs";
+import { recordedExecutorPort } from "./control/executor.mjs";
 import { DEFAULT_REMOTE_PORTS, NEVER_MAPPED_PORTS, ONE_ORIGIN_PORTS, readRemote, remoteState, remoteUrls, turnRemoteOff, updateRemote } from "./remote/config.mjs";
 import { authorityOf, GATE_DEFAULT_PORT } from "./remote/gate.mjs";
 import { terminalQr } from "./remote/qr.mjs";
 import { ROUTER_DEFAULT_PORT } from "./remote/router.mjs";
 import { checkServe, mappingHolder, ownerAclRule, readTailnet, runTailscale, serveCommands, serveExpectations, serveMappings, serveOffCommands, stderrLabel, tailscaleBin, verifyRemote } from "./remote/tailscale.mjs";
-import { wordOf } from "./statusWords.mjs";
+import { StatusError, wordOf } from "./statusWords.mjs";
 
 const PORT_KEYS = ["web", "server", "launcher"];
 
@@ -199,21 +199,30 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
  * The commands. `ctx`: { layout, ports: { t3, web, control }, values, say, die, running: () =>
- * boolean (this install's supervisor is up), ownEnvironmentId: () => string | null }.
+ * boolean (this install's supervisor is up), ownEnvironmentId: () => string | null }. The
+ * supervisor runs `turnOn` for the web app's switch (POST /v1/remote/on) in process, so it also
+ * passes `token()` (its own), `listeners()` (its gate's and router's status, as GET /v1/remote
+ * has them), `bin` (its tailscale command) and two hooks: `progress(phase)` ("tailscale", "serve",
+ * "check") and `warn(text)`. The steps and checks are the CLI's, unchanged.
  */
 export function createRemoteCli(ctx) {
   const { layout, ports, values, say, die } = ctx;
   // What goes to stdout as it is (the QR code, --plain): `ctx.write` for a caller that captures it (openbots setup, tests).
   const write = ctx.write ?? ((text) => process.stdout.write(text));
+  const progress = ctx.progress ?? (() => {});
+  const warn = ctx.warn ?? (() => {});
   const paths = controlPaths(layout);
   const controlDir = paths.controlDir;
-  const bin = tailscaleBin();
-  const run = (args) => runTailscale(args, { bin });
-  const forbidden = [ports.t3, 4312, 4399, ...NEVER_MAPPED_PORTS];
+  const bin = ctx.bin ?? tailscaleBin();
+  const run = (args, timeoutMs) => runTailscale(args, { bin, ...(timeoutMs === undefined ? {} : { timeoutMs }) });
+  const forbidden = [ports.t3, 4312, 4399, ...[recordedExecutorPort(paths, { dev: layout.dev === true })].filter((port) => port !== null), ...NEVER_MAPPED_PORTS];
   const cli = layout.dev ? "npm run openbots --" : "openbots";
 
   // The master token and this install's launcher API, after its proof (controlCall.mjs).
-  const { token, api } = createControlCall({ layout, port: ports.control, die, running: ctx.running });
+  const call = createControlCall({ layout, port: ports.control, die, running: ctx.running });
+  const { api } = call;
+  const token = ctx.token ?? call.token;
+  const listenerStatus = ctx.listeners ?? (() => api("GET", "/v1/remote"));
 
   /**
    * Polls the launcher's remote status until its gate (and, for one origin, its router) hold the
@@ -224,7 +233,7 @@ export function createRemoteCli(ctx) {
     const deadline = Date.now() + timeoutMs;
     const wanted = [["gate", "the server gate", record.targets.server, "--gate-port"], ...(record.layout === "one-origin" ? [["router", "the router", record.targets.router, "--router-port"]] : [])];
     for (;;) {
-      const status = await api("GET", "/v1/remote");
+      const status = await listenerStatus();
       let ready = true;
       for (const [key, name, port, flag] of wanted) {
         const listener = status?.[key] ?? null;
@@ -288,8 +297,8 @@ export function createRemoteCli(ctx) {
     if (now.free.mine) return { removed: false, gone: true, why: "it's gone already" };
     // Someone else's now: not ours to remove, and nothing of ours is left there.
     if (!now.mapped.mine) return { removed: false, gone: true, why: `it changed: Tailscale Serve sends it to ${mappingHolder(now, port)} now, so it's left alone` };
-    const result = spawnSync(bin, ["serve", `--https=${port}`, "off"], { encoding: "utf8", timeout: 30_000 });
-    return result.status === 0 ? { removed: true, gone: true, why: null } : { removed: false, gone: false, why: `\`tailscale serve\` failed (${stderrLabel(result.stderr || result.stdout)})` };
+    const result = await run(["serve", `--https=${port}`, "off"], 30_000);
+    return result.ok ? { removed: true, gone: true, why: null } : { removed: false, gone: false, why: `\`tailscale serve\` failed (${stderrLabel(result.stderr || result.stdout)})` };
   }
 
   /** Removes a record's own mappings (each re-read first); true when none of them is left. */
@@ -307,11 +316,14 @@ export function createRemoteCli(ctx) {
     return clear;
   }
 
-  /** Runs `tailscale serve` lines (T3's way: no flag needed); a failure is named by its label, never its stderr. */
-  function runServe(lines) {
+  /**
+   * Runs `tailscale serve` lines (T3's way: no flag needed); a failure is named by its label, never
+   * its stderr. Without blocking: the supervisor runs this too, and it answers requests meanwhile.
+   */
+  async function runServe(lines) {
     for (const line of lines) {
-      const result = spawnSync(line[0], line.slice(1), { encoding: "utf8", timeout: 30_000 });
-      if (result.status !== 0) die(serveFailure(result.stderr || result.stdout, cli), "TAILSCALE_PROBLEM");
+      const result = await run(line.slice(1), 30_000);
+      if (!result.ok) die(serveFailure(result.stderr || result.stdout, cli), "TAILSCALE_PROBLEM");
       say(`ran: ${line.join(" ")}`);
     }
   }
@@ -320,9 +332,10 @@ export function createRemoteCli(ctx) {
    * Turns remote access on and returns its record. One origin by default: one Serve port
    * (`httpsPort`, else the first of 443, 8443, 10443 nothing else maps) to the router;
    * `--ports web=…,server=…,launcher=…` makes phase C's three. The Serve line runs here unless
-   * `apply` is false (`--no-apply`: printed, exit code 2, null returned).
+   * `apply` is false (`--no-apply`: printed, exit code 2, null returned). `preferredPort`: tried
+   * before those three (the web app's switch passes the last record's, so a phone's address stays).
    */
-  async function enable({ httpsPort = values["https-port"], apply = values["no-apply"] !== true, gatePort: gateOverride, routerPort: routerOverride } = {}) {
+  async function enable({ httpsPort = values["https-port"], apply = values["no-apply"] !== true, gatePort: gateOverride, routerPort: routerOverride, preferredPort = null } = {}) {
     if (!ctx.running()) die(`this install isn't running: \`${cli} start\` first, then \`${cli} url\``, "SERVER_NOT_RUNNING");
     const threeOrigins = values.ports !== undefined;
     const previous = readRemote(controlDir);
@@ -335,6 +348,7 @@ export function createRemoteCli(ctx) {
       die(error.message, wordOf(error, "USAGE"));
     }
     const { gatePort, routerPort } = listenerPorts({ ...(gateOverride === undefined ? {} : { gate: gateOverride }), ...(routerOverride === undefined ? {} : { router: routerOverride }) });
+    progress("tailscale");
     const local = await localFacts();
     const { tailnet, serveText } = await readTailscale();
     say(`tailnet: ${tailnet.host}, logged in as ${tailnet.owner}`);
@@ -350,7 +364,7 @@ export function createRemoteCli(ctx) {
       const checked = checkServe(serveText, { ...expected, forbidden });
       return { checked, held: Object.entries(expected.ports).filter(([key, port]) => !checked.free[key] && !checked.mapped[key] && !own.has(port)).map(([, port]) => port) };
     };
-    const candidates = threeOrigins ? [remotePorts] : wanted !== null ? [wanted] : ONE_ORIGIN_PORTS;
+    const candidates = threeOrigins ? [remotePorts] : wanted !== null ? [wanted] : [...new Set([...(preferredPort === null ? [] : [preferredPort]), ...ONE_ORIGIN_PORTS])];
     let chosen = null;
     let checked = null;
     for (const candidate of candidates) {
@@ -374,6 +388,7 @@ export function createRemoteCli(ctx) {
     if (tailnet.others > 0) {
       say(`warning: other people's devices (or tagged ones) are on this tailnet (${tailnet.others}). Add an access rule so only yours can reach port${servePorts.length === 1 ? "" : "s"} ${servePorts.join(", ")}:`);
       say(`  ${ownerAclRule({ owner: tailnet.owner, ports: chosen.ports })}`);
+      warn(`Other people's devices are on this tailnet (${tailnet.others}). They can't get in (every request must come from a device signed in as ${tailnet.owner}), but an access rule in Tailscale keeps them off the port too: \`${ownerAclRule({ owner: tailnet.owner, ports: chosen.ports })}\``);
       say(`  Requests from anyone else are refused here anyway (the owner check); the rule keeps them off ${servePorts.length === 1 ? "the port" : "the ports"}.`);
     }
     const mappings = serveMappings(chosen);
@@ -386,10 +401,15 @@ export function createRemoteCli(ctx) {
         process.exitCode = 2;
         return null;
       }
-      runServe(lines);
+      progress("serve");
+      await runServe(lines);
       const again = await readTailscale();
       const after = checkServe(again.serveText, { ...serveExpectations(chosen), forbidden });
-      if (!after.ok || mappings.some(({ key }) => !after.mapped[key])) die(`Tailscale Serve doesn't show the mapping after running it: ${after.problems.join(" ") || "check `tailscale serve status`"}`, "TAILSCALE_PROBLEM");
+      if (!after.ok || mappings.some(({ key }) => !after.mapped[key])) {
+        // Nothing records these yet, so `url off` would never find them: what this run mapped comes out again.
+        for (const { key, port, target } of mappings) if (after.mapped[key] && own.get(port)?.target !== target) await run(["serve", `--https=${port}`, "off"], 30_000);
+        die(`Tailscale Serve doesn't show the mapping after running it: ${after.problems.join(" ") || "check `tailscale serve status`"}`, "TAILSCALE_PROBLEM");
+      }
     }
     // Ours to remove again (url off, stop): a line this run made, or the mapping an earlier one made.
     const managed = lines.length > 0 || (previous?.managed === true && mappings.every(({ port, target }) => own.get(port)?.target === target));
@@ -409,6 +429,7 @@ export function createRemoteCli(ctx) {
       resumeOnStart: false,
     }));
     say("checking it through the tailnet name (nothing secret is sent)…");
+    progress("check");
     const listening = await waitForListeners(record);
     if (!listening.ok) {
       turnRemoteOff(controlDir, `The self-test didn't run: ${listening.why}`);
@@ -419,7 +440,7 @@ export function createRemoteCli(ctx) {
     for (const step of result.steps) say(`  ${step.ok ? "ok" : "failed"}: ${step.step}: ${step.why}`);
     if (!result.ok) {
       turnRemoteOff(controlDir, `The self-test failed: ${result.steps.at(-1)?.why ?? "unknown"}`);
-      die("remote access stays off", "TAILSCALE_PROBLEM");
+      die(`the address didn't check out through your tailnet (${result.steps.at(-1)?.why ?? "unknown"}); remote access stays off`, "TAILSCALE_PROBLEM");
     }
     const at = new Date().toISOString();
     const on = updateRemote(controlDir, (current) => ({ ...current, state: "on", hostHeader: result.hostHeader, enabledAt: at, verifiedAt: at, pendingSince: null, off: null, problem: null }));
@@ -508,7 +529,7 @@ export function createRemoteCli(ctx) {
       process.exitCode = 1;
       return;
     }
-    const now = await api("GET", "/v1/remote");
+    const now = await listenerStatus();
     const listeners = [["gate", "The server gate", stored.targets.server], ...(stored.layout === "one-origin" ? [["router", "The router", stored.targets.router]] : [])];
     for (const [key, name, port] of listeners) {
       const listener = now?.[key] ?? null;
@@ -635,6 +656,36 @@ export function createRemoteCli(ctx) {
   }
 
   return { enable: enableCommand, turnOn: enable, url, status, check, off, pairPhone, devices, releaseForStop, resumeAfterStart, removeOwnMapping };
+}
+
+/**
+ * Turning remote access on inside the supervisor (the web app's switch, POST /v1/remote/on): the
+ * CLI's own `turnOn`, with the supervisor's state paths (`root`, `dev`, `t3Home`), ports, token,
+ * listeners and tailscale command; `say` lines go to `log`, and a refusal throws its status word.
+ * `stored`: the record from before (turned off, or stopped), whose loopback ports are kept and whose
+ * address is tried first. Resolves to the record now on.
+ */
+export function turnOnInProcess({ root, dev, t3Home, ports, token, listeners, bin, log, ownEnvironmentId, progress, warn, stored }) {
+  const cli = createRemoteCli({
+    layout: { root, dev: dev === true, t3Home },
+    ports,
+    values: {},
+    say: (line) => log(`remote: ${line}`),
+    die: (message, word) => {
+      throw new StatusError(word, message);
+    },
+    running: () => true,
+    ownEnvironmentId,
+    token,
+    listeners,
+    bin,
+    progress,
+    warn,
+  });
+  return cli.turnOn({
+    apply: true,
+    ...(stored === null ? {} : { preferredPort: stored.ports.web, gatePort: stored.targets.server, ...(stored.targets.router === undefined ? {} : { routerPort: stored.targets.router }) }),
+  });
 }
 
 /**

@@ -753,8 +753,8 @@ describe("the bots instance's home pointers (dedicated $HOME, FOUNDATION §11h)"
     assert.deepEqual(homePointers({ env: {}, home, serverHome: home }), []);
     assert.deepEqual(homePointers({ env: {}, home }), []);
     const names = (entries) => entries.map((entry) => entry.name);
-    assert.deepEqual(names(botsProviderEnvironment({ env: { PATH: "", ...POINTERS }, home, serverHome: `${home}/` })), ["PATH", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
-    const dedicated = botsProviderEnvironment({ env: { PATH: "" }, home, serverHome });
+    assert.deepEqual(names(botsProviderEnvironment({ env: { PATH: "", ...POINTERS }, home, serverHome: `${home}/`, platform: "linux" })), ["PATH", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
+    const dedicated = botsProviderEnvironment({ env: { PATH: "" }, home, serverHome, platform: "linux" });
     assert.deepEqual(names(dedicated), ["PATH", "AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE", "CLAUDE_SECURESTORAGE_CONFIG_DIR"]);
     for (const entry of dedicated) assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(entry.name), entry.name);
   });
@@ -767,7 +767,7 @@ describe("the bots instance's home pointers (dedicated $HOME, FOUNDATION §11h)"
     // The owner's own CLAUDE_CONFIG_DIR when the launcher has one (absolute only).
     assert.equal(ownerLoginStore({ env: { CLAUDE_CONFIG_DIR: "/srv/owner-claude" }, home, platform: "darwin" }), "/srv/owner-claude");
     assert.equal(ownerLoginStore({ env: { CLAUDE_CONFIG_DIR: "relative" }, home, platform: "linux" }), path.join(home, ".claude"));
-    const entry = botsProviderEnvironment({ env: { PATH: "", CLAUDE_CONFIG_DIR: "/srv/owner-claude" }, home, serverHome }).at(-1);
+    const entry = botsProviderEnvironment({ env: { PATH: "", CLAUDE_CONFIG_DIR: "/srv/owner-claude" }, home, serverHome, platform: "linux" }).at(-1);
     assert.deepEqual(entry, { name: OWNER_LOGIN_ENV, value: "/srv/owner-claude" });
     assert.ok(MANAGED_BOTS_ENVIRONMENT.includes(OWNER_LOGIN_ENV));
   });

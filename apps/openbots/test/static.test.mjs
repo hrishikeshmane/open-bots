@@ -128,7 +128,7 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
   let server;
   let port;
   before(async () => {
-    server = await startStaticServer({ root, host: "127.0.0.1", port: 0, config: { defaultServerUrl: "http://127.0.0.1:4773" }, remote: () => remote });
+    server = await startStaticServer({ root, host: "127.0.0.1", port: 0, config: { defaultServerUrl: "http://127.0.0.1:4773", controlUrl: "http://127.0.0.1:4779" }, remote: () => remote });
     port = server.address().port;
   });
   after(() => server.close());
@@ -152,6 +152,7 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
     const body = JSON.parse(answer.body);
     assert.deepEqual(body.remote, { web: `https://${HOST}`, server: `https://${HOST}:8443`, launcher: `https://${HOST}:9443`, name: "box" });
     assert.equal(body.defaultServerUrl, `https://${HOST}:8443`);
+    assert.equal(body.controlUrl, undefined, "a phone is never told where a browser on the computer asks to connect");
     assert.equal(answer.headers["strict-transport-security"], "max-age=31536000");
     // Dictate may ask for the mic on this origin only; still no camera or location.
     assert.equal(answer.headers["permissions-policy"], "camera=(), microphone=(self), geolocation=()");
@@ -165,6 +166,7 @@ describe("static server: Host and remote access (phone-loop §7.5, Fable change 
     // Loopback: no remote URLs, no remote headers, the loopback CSP instead.
     const local = await get(port, "/openbots.json", { host: `127.0.0.1:${port}` });
     assert.equal(JSON.parse(local.body).remote, undefined);
+    assert.equal(JSON.parse(local.body).controlUrl, "http://127.0.0.1:4779");
     assert.equal(local.headers["content-security-policy"], loopbackCsp(inlineScriptHashes(root)));
     assert.equal(local.headers["permissions-policy"], undefined);
     assert.equal(local.headers["strict-transport-security"], undefined);

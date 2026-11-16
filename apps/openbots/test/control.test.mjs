@@ -892,7 +892,7 @@ describe("managedRules", () => {
       const settings = buildBotsSettings(null, null, rules);
       assert.deepEqual(settings.sandbox.network.deniedDomains, rules.deniedDomains);
       assert.equal(settings.sandbox.network.allowLocalBinding, false);
-      assert.equal(settings.sandbox.network.strictAllowlist, undefined, "other hosts still prompt per host (approval-first)");
+      assert.equal(settings.sandbox.network.strictAllowlist, undefined, "other hosts still prompt per host");
       // An update replaces the old managed list without dropping a user's own entry.
       const again = buildBotsSettings({ sandbox: { network: { deniedDomains: ["127.0.0.1", "localhost", "::1", "evil.example"] } } }, { deniedDomains: ["127.0.0.1", "localhost", "::1"] }, rules);
       assert.deepEqual(again.sandbox.network.deniedDomains, [...rules.deniedDomains, "evil.example"]);

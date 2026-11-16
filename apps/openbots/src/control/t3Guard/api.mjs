@@ -16,6 +16,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { nodeCommand } from "../../env.mjs";
 import { readEndpoints } from "../endpoints.mjs";
 import { ensureRoot, readManaged, writeManaged } from "../fsguard.mjs";
 import { loadPermissionsKit, recordLevelUse } from "../permissions.mjs";
@@ -201,7 +202,7 @@ export function folderHooksProblem(folders) {
  * The command clears NODE_OPTIONS and NODE_PATH: the hook runs with Claude's environment, and a
  * `--require` there would run before the script (security review F8).
  */
-export function t3GuardInstall(paths, { node = process.execPath, script = HOOK_SCRIPT, managedProblem = () => managedHooksProblem({ locations: [...(MANAGED_SETTINGS[process.platform] ?? []), path.join(paths.claudeBotsDir, REMOTE_SETTINGS_FILE)] }) } = {}) {
+export function t3GuardInstall(paths, { node = nodeCommand(), script = HOOK_SCRIPT, managedProblem = () => managedHooksProblem({ locations: [...(MANAGED_SETTINGS[process.platform] ?? []), path.join(paths.claudeBotsDir, REMOTE_SETTINGS_FILE)] }) } = {}) {
   const missing = (problem) => ({ hook: null, problem });
   const plainFile = (file) => {
     try {

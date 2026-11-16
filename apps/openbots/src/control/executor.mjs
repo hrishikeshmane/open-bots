@@ -11,7 +11,8 @@
 //
 // Modes (<state>/control/executor.json, written by `openbots executor setup`):
 //   managed   the launcher supervises `executor serve` (pinned version) on loopback with keys it
-//             minted in <state>/executor/secrets (sidecar.mjs); dev port 4399, prod 4312
+//             minted in <state>/executor/secrets (sidecar.mjs); dev port 4399, prod 4312, or
+//             the next free one up when a first setup finds that taken (freeExecutorPort)
 //   external  the user runs Executor (e.g. as its own Unix user); URL + raw key file given
 //   fake      dev/QA only (a dev launcher): connectors-mcp's FakeBackend over a fixture file in
 //             <state>/executor/fake/, which doubles as the fake vault (connect/disconnect edit it)
@@ -26,8 +27,11 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { kitFile } from "../kit.mjs";
+import { processInfo } from "../listener.mjs";
 import { acquireLock } from "../lock.mjs";
+import { LAUNCHER_DEFAULT_PORTS } from "../notify/egress.mjs";
 import { canonicalPath, REPO_ROOT } from "../paths.mjs";
+import { BROWSER_BLOCKED_PORTS, portBindError, portHolder } from "../ports.mjs";
 import { cleanEnv } from "../env.mjs";
 import { launcherPorts } from "./endpoints.mjs";
 import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
@@ -169,6 +173,68 @@ export function validateExecutorUrl(raw, { launcherPorts: taken = new Set() } = 
   return url.origin;
 }
 
+/** How many ports a first setup tries, from the default up. */
+const PORT_SCAN = 40;
+
+/** A bind error on [::1] that counts (ports.mjs `busyPorts`' rule): a host without IPv6 loopback has nothing to take it. */
+const v6LoopbackError = (code) => (code === null || ["EADDRNOTAVAIL", "EAFNOSUPPORT", "EINVAL"].includes(code) ? null : code);
+
+/** Why `port` can't be listened on now, on 127.0.0.1 or [::1] ("EADDRINUSE", "EACCES"…), or null: the check `start` makes for the launcher's own ports. */
+export async function executorPortBusy(port, { bindError = portBindError } = {}) {
+  return (await bindError(port, "127.0.0.1")) ?? v6LoopbackError(await bindError(port, "::1"));
+}
+
+/**
+ * The port a first managed setup records: the default for this layout, or the next one up that
+ * can be listened on now. Never one browsers (and Node's fetch) refuse, the user's T3 ports, this
+ * launcher's (`launcherPorts`) or another OpenBots default (an install not started yet would find
+ * its own taken). `from`: start there instead. Throws (`reason: "port"`) when none of the
+ * PORT_SCAN ports from there is free.
+ */
+export async function freeExecutorPort(paths, { dev = false, bindError = portBindError, from } = {}) {
+  const own = dev ? DEFAULT_EXECUTOR_PORT.dev : DEFAULT_EXECUTOR_PORT.prod;
+  const first = from ?? own;
+  const last = Math.min(first + PORT_SCAN - 1, 65535);
+  const skip = new Set([...RESERVED_PORTS, ...launcherPorts(paths), ...[...LAUNCHER_DEFAULT_PORTS].filter((port) => port !== own), ...BROWSER_BLOCKED_PORTS]);
+  for (let port = first; port <= last; port += 1) {
+    if (!skip.has(port) && (await executorPortBusy(port, { bindError })) === null) return port;
+  }
+  throw Object.assign(new Error(`no port from ${first} to ${last} is free on this computer`), { reason: "port" });
+}
+
+/**
+ * A port asked for (`--executor-port`) as a number. Throws on one that is no port, one browsers and
+ * Node's fetch refuse (the Bots' adapters could never reach it), the user's T3 ports or this
+ * launcher's (validateExecutorUrl).
+ */
+export function askedExecutorPort(paths, raw) {
+  const text = String(raw).trim();
+  const port = /^\d{1,5}$/.test(text) ? Number(text) : 0;
+  if (port < 1 || port > 65535) throw new GuardError(400, `--executor-port takes a port (1-65535), not ${JSON.stringify(String(raw)).slice(0, 40)}`);
+  if (BROWSER_BLOCKED_PORTS.has(port)) throw new GuardError(400, `port ${port} is one browsers and Node refuse to connect to; pick another`);
+  validateExecutorUrl(`http://127.0.0.1:${port}`, { launcherPorts: launcherPorts(paths) });
+  return port;
+}
+
+/** A managed Executor's binary as executorFetch.mjs installs it: `<state>/executor/runtime/<version>-<platform>/executor`. */
+const EXECUTOR_BINARY = /[/\\]executor[/\\]runtime[/\\][^/\\]+[/\\]executor(?:\.exe)?$/;
+
+/**
+ * Who holds `port`, in the apps' own words ("another program (pid 4242, python3)"), or null when
+ * the listener table names no one (ports.mjs `portHolder`). An OpenBots Executor, another
+ * install's or this one's left running, is named for what it is, never by its binary (the apps UI
+ * never says "Executor").
+ */
+export function executorPortUser(paths, port, { holder = portHolder, info = processInfo } = {}) {
+  const who = holder(port);
+  if (who === null || who === "a program of another user") return who;
+  const pid = /^pid (\d+), executor(?:\.exe)?$/.exec(who)?.[1];
+  const exe = pid === undefined ? null : (info(Number(pid))?.argv[0] ?? null);
+  if (exe === null || !EXECUTOR_BINARY.test(exe)) return `another program (${who})`;
+  const ours = spellings(exe).some((spelling) => spellings(executorDirs(paths).runtimeDir).some((dir) => inside(spelling, dir)));
+  return ours ? `this install's apps, still running from an earlier start (pid ${pid})` : `another OpenBots install's apps (pid ${pid})`;
+}
+
 /**
  * Where a managed Executor reads its app catalog (`EXECUTOR_CATALOG_URL`; without one its catalog
  * is empty): an https feed, or http on loopback (QA), no credentials, query or fragment.
@@ -259,6 +325,16 @@ export function readExecutorConfig(paths, { dev = false } = {}) {
     return { config: validateExecutorConfig(JSON.parse(raw.toString("utf8")), paths, { dev }), problem: null };
   } catch (error) {
     return { config: null, problem: `${EXECUTOR_CONFIG_FILE}: ${error.message}` };
+  }
+}
+
+/** The port this install's Executor is recorded on (it may have moved off the default: `freeExecutorPort`), or null. */
+export function recordedExecutorPort(paths, { dev = false } = {}) {
+  try {
+    const url = readExecutorConfig(paths, { dev }).config?.url;
+    return typeof url === "string" ? Number(new URL(url).port) || null : null;
+  } catch {
+    return null;
   }
 }
 
@@ -638,7 +714,7 @@ export async function executorCatalog(paths, config, { fresh = false } = {}) {
 
 /** GET /v1/executor/connections/:id: `{ connection, state: pending|completed|expired|cancelled, account? }`. */
 export async function connectionState(paths, config, id) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
+  if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
   if (config.mode === "fake") {
     // Same as a real Executor: a completed connection changes the app list (C-001: no stale row).
@@ -661,7 +737,7 @@ export async function connectionState(paths, config, id) {
 }
 
 export async function cancelConnection(paths, config, id) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
+  if (config === null) throw new GuardError(409, "Apps aren't running");
   const connection = seg(id, CONNECTION_ID, "connection id");
   if (config.mode === "fake") return fakeCancel(paths, config, id);
   await call(config, "POST", `/v1/account-connections/${connection}/cancel`, { body: {} });
@@ -674,7 +750,7 @@ export async function cancelConnection(paths, config, id) {
  * "manual"` means the service keeps the grant until the user revokes it there.
  */
 export async function disconnect(paths, config, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet");
+  if (config === null) throw new GuardError(409, "Apps aren't running");
   if (!isRecord(body)) throw new GuardError(400, "body must be { app, requirement, account }");
   const app = seg(body.app, APP_ID, "app id");
   const requirement = seg(body.requirement, NAME, "requirement");

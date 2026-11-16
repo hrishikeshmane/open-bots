@@ -38,6 +38,13 @@ const jsonOf = (text) => {
 /** The argument list for a device's narrowed pairing (exported for the test that pins it). */
 export const devicePairingArgs = (deviceId) => ["auth", "pairing", "create", "--json", "--ttl", DEVICE_PAIRING_TTL, "--label", deviceSessionLabel(deviceId), ...DEVICE_SERVER_SCOPES.flatMap((scope) => ["--scope", scope])];
 
+/**
+ * An approved browser's pairing on this computer (control/pairingRequests.mjs): what `openbots pair`
+ * mints (label `bot-web`, the server's own scopes for a paired browser), for 2 minutes, since the
+ * browser exchanges it at once.
+ */
+export const browserPairingArgs = () => ["auth", "pairing", "create", "--json", "--ttl", DEVICE_PAIRING_TTL, "--label", "bot-web"];
+
 /** The device's sessions in a `auth session list --json` answer: `[{ sessionId, issuedAt }]`, not revoked. */
 export function deviceSessionsIn(listJson, deviceId) {
   const sessions = Array.isArray(listJson) ? listJson : (listJson?.sessions ?? []);
@@ -82,15 +89,17 @@ export function createDeviceSessions(t3, { runCli = run } = {}) {
     const result = runCli(t3, args, 15_000);
     if (result.status !== 0) throw new Error(`the server's \`auth ${credential.kind} revoke\` failed: ${lastLine(result)}`);
   };
+  const mint = (args) => {
+    const result = runCli(t3, args);
+    if (result.status !== 0) throw new Error(`the server's \`auth pairing create\` failed: ${lastLine(result)}`);
+    const parsed = jsonOf(result.stdout);
+    const credential = parsed?.credential ?? parsed?.token ?? parsed?.pairingToken;
+    if (typeof credential !== "string" || credential === "") throw new Error("the server's pairing answer had no credential");
+    return { credential };
+  };
   return {
-    mintPairing(deviceId) {
-      const result = runCli(t3, devicePairingArgs(deviceId));
-      if (result.status !== 0) throw new Error(`the server's \`auth pairing create\` failed: ${lastLine(result)}`);
-      const parsed = jsonOf(result.stdout);
-      const credential = parsed?.credential ?? parsed?.token ?? parsed?.pairingToken;
-      if (typeof credential !== "string" || credential === "") throw new Error("the server's pairing answer had no credential");
-      return { credential };
-    },
+    mintPairing: (deviceId) => mint(devicePairingArgs(deviceId)),
+    mintBrowserPairing: () => mint(browserPairingArgs()),
     /**
      * Revokes the device's sessions and its open pairings (a revoke). With `before` (epoch ms; a
      * renewal done): only its sessions issued before then, and only once a newer one exists.

@@ -13,6 +13,8 @@ if (!process.env.OPEN_BOTS_TEST_STAND_INS) {
     fs.writeFileSync(path.join(dir, name), `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version}"; exit 0; fi\necho "stand-in ${name}: no provider in the launcher's tests" >&2\nexit 97\n`, { mode: 0o755 });
   }
   process.env.OPEN_BOTS_TEST_STAND_INS = dir;
+  // No launcher a test starts reads the owner's own Claude Code settings (sandbox.mjs ownerProviderEnvironment).
+  process.env.OPEN_BOTS_CLAUDE_SETTINGS = path.join(dir, "no-claude-settings.json");
   process.env.PATH = `${dir}${path.delimiter}${process.env.PATH ?? ""}`;
   process.on("exit", () => fs.rmSync(dir, { recursive: true, force: true }));
 }

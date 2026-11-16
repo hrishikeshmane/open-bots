@@ -484,7 +484,7 @@ export function managedCodexConfig({ denies, botFolders = [], hostSkills = [], z
     apps: { _default: { enabled: false } },
     permissions: {
       [CODEX_PERMISSION_PROFILE]: {
-        description: "OpenBots Bot: approval-first, host secrets unreadable, no network",
+        description: "OpenBots Bot: host secrets unreadable, no network",
         extends: ":workspace",
         filesystem,
         network: { enabled: false },

@@ -166,6 +166,44 @@ export function portHolder(port, { procRoot = "/proc", uid = process.getuid?.() 
   return pids.length === 0 ? null : describeProcess(pids[0], { procRoot, platform });
 }
 
+/**
+ * The ports other OpenBots installs on this machine recorded (`roots`: their state dirs, `own`
+ * left out): a first start never takes one, so a stopped dev stack or app install keeps its ports.
+ */
+export function otherInstallPorts(roots, own) {
+  const ports = new Set();
+  for (const root of new Set(roots.map((dir) => path.resolve(dir)))) {
+    if (root === path.resolve(own)) continue;
+    const recorded = readRecordedPorts({ runDir: path.join(root, "run") });
+    if (recorded) for (const port of Object.values(recorded)) ports.add(port);
+  }
+  return ports;
+}
+
+/**
+ * A first start's ports (nothing recorded yet): each default one that is taken (`taken(port)`, async)
+ * or recorded by another install (`reserved`) moves ten up, skipping ports browsers refuse, until a
+ * free one. Ports a flag or a variable set stay as they are, so `start` still says they're busy.
+ * The moved ones get the source "free".
+ */
+export async function firstStartPorts(resolved, { taken, reserved = new Set(), tries = 20 }) {
+  const out = { ...resolved };
+  const used = new Set(Object.values(resolved).map((entry) => entry.port));
+  for (const key of Object.keys(NAMES)) {
+    const entry = resolved[key];
+    if (entry?.source !== "default" || (!reserved.has(entry.port) && !(await taken(entry.port)))) continue;
+    let port = entry.port;
+    for (let attempt = 0; attempt < tries; attempt += 1) {
+      port = openablePortAbove(port);
+      if (used.has(port) || reserved.has(port) || (await taken(port))) continue;
+      used.add(port);
+      out[key] = { port, source: "free" };
+      break;
+    }
+  }
+  return out;
+}
+
 /** Keys among `keys` that share a port: `[{ keys: [a, b], labels, port }]` (the server and the web app on one port can't both listen). */
 export function sharedPorts(resolved, keys) {
   const out = [];

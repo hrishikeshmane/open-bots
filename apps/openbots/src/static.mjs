@@ -243,6 +243,8 @@ export function createStaticHandler({ root, config, serviceWorker = false, remot
         // The remote URLs come from remote.json only; the loopback server URL means nothing on a phone.
         const urls = remoteUrls(record);
         Object.assign(body, { defaultServerUrl: urls.server, remote: { ...urls, name: record.host.split(".")[0] } });
+        // A phone never asks to connect the way a browser on the computer does.
+        delete body.controlUrl;
       }
       response.end(JSON.stringify(body));
       return;

@@ -42,10 +42,13 @@
 //   POST   /v1/executor/turn-on {}                     get apps ready: set up (managed), install the pinned release and start Executor, in the background
 //                                                     (`turnOn.progress`); the launcher's start runs the same step unless apps are off
 //   POST   /v1/executor/remote {host}                  apps on another computer (user@host): coming soon (`{ state: "coming_soon" }`)
-//   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`
+//   GET    /v1/executor/available                      Executor's own catalog of apps to add, each with `added`; the custom
+//                                                     kinds (`custom`) and `allowLocal` (OPEN_BOTS_APPS_ALLOW_LOCAL=1)
 //   POST   /v1/executor/apps {entry,name?}             add an app from that catalog (grants nothing to any Bot)
-//   POST   /v1/executor/apps/custom {name,url}         add a custom app from an MCP server URL (validated; grants nothing)
-//   POST   /v1/executor/apps/remove {id}               remove an app from Executor (its Bots lose it first)
+//   POST   /v1/executor/apps/custom {name,url,kind?,key?}  add a custom app from an MCP server URL or an OpenAPI spec URL,
+//                                                     with its key straight into the vault (never returned or written here;
+//                                                     executorApps.mjs, customApps.mjs; grants nothing)
+//   POST   /v1/executor/apps/remove {id}               remove an app from Executor (its Bots lose it first; a custom app's keys go too)
 //   POST   /v1/executor/held/release {slug}            a held-back slug (appQuarantine.mjs) back, once Executor no longer has that app
 //   GET    /v1/connectors                              every Bot's grant and install state
 //   POST   /v1/connectors/refresh {app?}               regenerate installed Bots (grants.mjs)
@@ -106,6 +109,12 @@
 //                                                     local only; 60 s, memory only: tickets.mjs)
 //   POST   /v1/pairing/redeem {ticket}                 no bearer: the ticket, once, within its minute; a local request, an allowed
 //                                                     Origin (or none), JSON. { controlToken }; 410 ticket_used / ticket_expired, 401 bad_ticket
+//   POST   /v1/pairing/browser-requests {}             no bearer: a browser on this computer asks to connect { id, secret, code,
+//                                                     expiresAt }; a local request, an allowed Origin, JSON (pairingRequests.mjs)
+//   POST   /v1/pairing/browser-requests/collect {id, secret}  no bearer: 202 waiting, or once approved { state, link } (a /pair link:
+//                                                     a 2-minute server pairing and a ticket); 401 request_unknown, 410 expired, 403 declined
+//   GET|DELETE /v1/pairing/browser-requests            the waiting requests (never a code) / Not now (master token, local only)
+//   POST   /v1/pairing/browser-requests/approve {code} the code the asking browser shows, typed on this computer (master token, local only)
 //   POST   /v1/devices/codes {label?}                  a phone claim code { code, expiresAt, link } (master token, local only)
 //   POST   /v1/devices/claim {code, label}             no bearer: the code; the remote web Origin; JSON. { device, controlToken,
 //                                                     server: { url, pairingCode } } (a narrowed server pairing, 2 min)
@@ -113,10 +122,14 @@
 //   GET|DELETE /v1/devices/self                        this credential's scopes and device / Sign out this phone
 //   POST   /v1/devices/self/renew, …/renewed           a fresh narrowed pairing and a rotated token; then the old sessions go
 //   GET    /v1/remote, POST /v1/remote/check|off       remote access status, a check now, turn it off (admin)
+//   GET    /v1/remote/setup                            what Tailscale still needs before remote access can be on (admin; read-only)
+//   POST   /v1/remote/on {}                            turn it on: the CLI's own flow in the background, `turnOn` in GET /v1/remote
+//                                                     (master token, local only: ../remote/turnOn.mjs)
 //
 // Security: bound to 127.0.0.1 only; loopback peers only; Host must be this
 // loopback address (DNS rebinding); every request but a CORS preflight, the
-// challenge, a phone's claim, a pairing ticket's redeem and a Page's view link needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
+// challenge, a phone's claim, a pairing ticket's redeem, a browser's request to connect (and its collect) and a Page's view link
+// needs `Authorization: Bearer <token>`; CORS answers only bot-web origins the
 // launcher registered (`start`, `pair --web-port`). Remote access (docs/hld/phone-loop.md §7.5):
 // while remote.json is on, the remote launcher Host and exactly one remote web Origin (from
 // remote.json, never a request) are honoured too; a remote request (../remote/requests.mjs)
@@ -188,6 +201,8 @@ import { activeRemote, remoteUrls, turnRemoteOff } from "../remote/config.mjs";
 import { isRemoteRequest, ownerRefusal, remoteAuthority } from "../remote/requests.mjs";
 import { createDevices, deviceMayCall, isNativeClient } from "./devices.mjs";
 import { createTickets, TICKET_REFUSALS } from "./tickets.mjs";
+import { createPairingRequests, REQUEST_REFUSALS } from "./pairingRequests.mjs";
+import { createTurnOnJob } from "../remote/turnOn.mjs";
 import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
@@ -205,6 +220,14 @@ const RENEWS_PER_DAY = 3;
 export const RECONCILE_AFTER_REVOKE_MS = Object.freeze([5_000, 30_000, 120_000, 300_000]);
 /** Devices unseen for 60 days are dropped at start and this often. */
 const PRUNE_EVERY_MS = 6 * 3_600_000;
+/** The no-bearer path a browser on this computer asks to connect on (POST), and collects its link at (`…/collect`). */
+const BROWSER_REQUESTS = "/v1/pairing/browser-requests";
+/** A refused collect's HTTP status, by code (pairingRequests.mjs). */
+const COLLECT_STATUS = Object.freeze({ request_unknown: 401, request_expired: 410, request_declined: 403 });
+/** The pairing family's routes, and turning remote access on: the computer's own master token only, never a phone or a remote request. */
+function assertComputer(context) {
+  if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
+}
 /** POST /v1/devices/claim, in total (every remote peer is loopback). */
 const NO_FD_CHECKS_FOR_PHONES = "This computer can't check files inside a Bot's folder safely for a phone: open them on the computer.";
 const NO_FD_WRITES_FOR_PHONES = "This computer can't add files to a Bot's folder safely for a phone: add them on the computer.";
@@ -411,6 +434,20 @@ export async function startControlServer({
   claimsPerMinute = CLAIMS_PER_MINUTE,
   /** Pairing links' one-time tickets (tickets.mjs); one with the real clock when not given (tests pass a fake clock). */
   tickets = createTickets(),
+  /** Browsers on this computer asking to connect (pairingRequests.mjs); tests pass one with a fake clock. */
+  browserRequests = createPairingRequests(),
+  /**
+   * The server pairing an approved browser collects (the supervisor's, with the pinned server's
+   * CLI, behind its server guard): `{ serverUrl, mint: () => pairingCode }`. null: 503.
+   */
+  browserPairing = null,
+  /**
+   * Turns remote access on (the supervisor's: remoteCli.mjs `turnOn` in process), `({ progress,
+   * warn }) => Promise`. null: POST /v1/remote/on answers 503 (a sidecar, tests).
+   */
+  remoteEnable = null,
+  /** `async () => tailscaleReadiness`: what Tailscale still needs (GET /v1/remote/setup); null: 503. */
+  remoteSetup = null,
   /**
    * T3's RPC for Claude Code and Codex picked up while the launcher runs (providerPickup.mjs
    * createProviderSync, the supervisor's); null: no pickup (tests, a sidecar).
@@ -779,7 +816,7 @@ export async function startControlServer({
     // Executor (executor.mjs): status, the grantable catalog, the connect flow, disconnect.
     // A dev launcher whose apps step starts the fake Executor (QA) has no glibc to need.
     ["GET", ["v1", "executor"], async () => ({ ...(await Executor.executorStatus(paths, { dev: paths.dev, sidecar: (config) => sidecarStatus(paths, config), ...devHostProblem() })), turnOn, heldApps: ExecutorApps.heldApps(paths) })],
-    // Apps made ready on request (the web app's Set up apps or retry, `openbots setup`): `openbots executor setup` + `start` as one step (computer only).
+    // Apps made ready on request (the web app's Turn on, Start apps or Try again, `openbots setup`): `openbots executor setup` + `start` as one step (computer only).
     ["POST", ["v1", "executor", "turn-on"], async (request) => {
       await readJson(request, 1024);
       return startTurnOn();
@@ -787,19 +824,20 @@ export async function startControlServer({
     // Apps on another computer (`Use another computer`, user@host): not built yet; the dialog says so.
     ["POST", ["v1", "executor", "remote"], async (request) => ExecutorRemote.remoteExecutor(await readJson(request, 1024))],
     // Adding apps inside OpenBots (executorApps.mjs): Executor's catalog, an entry from it, a custom MCP server.
-    ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig())],
+    ["GET", ["v1", "executor", "available"], () => ExecutorApps.availableApps(executorConfig(), { allowLocal: ExecutorApps.localAppsAllowed() })],
     // App icons from our own origin (executorIcons.mjs), and the live status feed (executorLive.mjs).
     ["GET", ["v1", "executor", "icons", ":file"], (_request, params) => iconReply(paths, params.file)],
     ["GET", ["v1", "executor", "live"], (_request, _params, context) => liveStream(executorLive, context.cors)],
     ["POST", ["v1", "executor", "apps"], async (request) => ExecutorApps.addCatalogApp(paths, executorConfig(), await readJson(request, 4096))],
-    ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 4096))],
+    // The switch is the launcher's environment, read per request so a test sets it around its own server.
+    ["POST", ["v1", "executor", "apps", "custom"], async (request) => ExecutorApps.addCustomApp(paths, executorConfig(), await readJson(request, 8192), { allowLocal: ExecutorApps.localAppsAllowed(), serverPort: request.socket.localPort })],
     ["POST", ["v1", "executor", "apps", "remove"], async (request) => ExecutorApps.removeApp(paths, executorConfig(), await readJson(request, 1024))],
     ["POST", ["v1", "executor", "held", "release"], async (request) => ExecutorApps.releaseHeldApp(paths, executorConfig(), await readJson(request, 1024))],
     ["GET", ["v1", "executor", "catalog"], (request) => Executor.executorCatalog(paths, executorConfig(), { fresh: query(request).get("fresh") === "1" })],
     // Signing in inside OpenBots (executorSignIn.mjs): a browser sign-in returning to our own page, a key form, the owner's sign-in keys.
     ["POST", ["v1", "executor", "sign-in"], async (request, _params, context) => {
       const body = await readJson(request, 4096);
-      if (executorConfig() === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+      if (executorConfig() === null) throw new GuardError(409, "Apps aren't running", "executor_off");
       const origin = SignIn.returnOrigin({ origin: context.origin ?? body?.origin, remote: context.remote, allowed: allowedOrigin });
       const started = await SignIn.startSignIn(paths, executorConfig(), body, { origin });
       if (started.kind === "completed") started.refreshed = await Grants.refreshGrants(paths, {}, { dev: paths.dev });
@@ -1012,6 +1050,24 @@ export async function startControlServer({
       if (context.remote || context.device !== null) throw new GuardError(403, LOCAL_ONLY_MESSAGE, "local_only");
       return tickets.mint();
     }],
+    // Browsers on this computer asking to connect (pairingRequests.mjs): the computer's prompt reads
+    // them, and the owner types the code one of them shows. The ask and its collect (no bearer) are
+    // answered before the bearer check, below.
+    ["GET", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
+      assertComputer(context);
+      return { requests: browserRequests.waiting() };
+    }],
+    ["POST", ["v1", "pairing", "browser-requests", "approve"], async (request, _params, context) => {
+      const body = await readJson(request, 1024);
+      assertComputer(context);
+      const approved = browserRequests.approve(body?.code);
+      if (!approved.ok) throw new GuardError(409, REQUEST_REFUSALS[approved.code], approved.code);
+      return { approved: approved.request };
+    }],
+    ["DELETE", ["v1", "pairing", "browser-requests"], (_request, _params, context) => {
+      assertComputer(context);
+      return { declined: browserRequests.declineAll() };
+    }],
     // Phones (devices.mjs; docs/hld/phone-loop.md §7.6 to §7.8). The claim itself (no bearer) is
     // answered before the bearer check, below.
     ["POST", ["v1", "devices", "codes"], async (request, _params, context) => {
@@ -1071,8 +1127,21 @@ export async function startControlServer({
       if (revoked === null) throw new GuardError(404, "no such phone");
       return { revoked: true, ...forgetDevice(revoked) };
     }],
-    // Remote access (../remote/): the status, a check now, off (the web app narrows, never widens).
+    // Remote access (../remote/): the status, what Tailscale still needs, a check now, off, and on:
+    // the CLI's own flow, started by the computer's master token only (never a phone).
     ["GET", ["v1", "remote"], () => remoteStatus()],
+    ["GET", ["v1", "remote", "setup"], async () => {
+      if (remoteSetup === null) throw new GuardError(503, "this launcher can't read Tailscale", "unavailable");
+      return remoteSetup();
+    }],
+    ["POST", ["v1", "remote", "on"], async (request, _params, context) => {
+      await readJson(request);
+      assertComputer(context);
+      if (activeRemote(paths.controlDir).state === "on") return remoteStatus();
+      if (remoteTurnOn === null) throw new GuardError(503, "This OpenBots can't turn remote access on from the app.", "unavailable");
+      if (!remoteTurnOn.start()) throw new GuardError(409, "Remote access is being turned on already.", "turning_on");
+      return remoteStatus();
+    }],
     ["POST", ["v1", "remote", "check"], async (request) => {
       await readJson(request);
       if (remoteVerifier === null) throw new GuardError(503, "this launcher doesn't verify remote access");
@@ -1097,6 +1166,24 @@ export async function startControlServer({
       throw new GuardError(503, "the server didn't make a pairing for the phone; try again", "pairing_failed");
     }
   };
+  /** The web app's switch turning remote access on (../remote/turnOn.mjs); every step re-reads the remote topic. */
+  const remoteTurnOn = remoteEnable === null ? null : createTurnOnJob({ enable: remoteEnable, onChange: () => launcherStream.invalidate(["v1", "remote"]) });
+  /**
+   * An approved browser's link, made only when it collects: its own origin's /pair with a 2-minute
+   * server pairing and a 60-second launcher ticket (redeemed as a printed link's is).
+   */
+  const browserLink = () => {
+    if (browserPairing === null) throw new GuardError(503, "this launcher can't pair a browser with its server", "no_server_cli");
+    let pairingCode;
+    try {
+      pairingCode = browserPairing.mint();
+    } catch (error) {
+      onError(error);
+      throw new GuardError(503, "OpenBots' server didn't make a pairing for this browser; try again", "pairing_failed");
+    }
+    const { ticket } = tickets.mint();
+    return `/pair?host=${encodeURIComponent(browserPairing.serverUrl)}&control=${encodeURIComponent(`http://127.0.0.1:${boundPort}`)}#token=${encodeURIComponent(pairingCode)}&controlTicket=${ticket}`;
+  };
   const remoteStatus = () => {
     const { record, state, stored } = activeRemote(paths.controlDir);
     return {
@@ -1112,6 +1199,7 @@ export async function startControlServer({
       gate: gateStatus(),
       router: routerStatus(),
       layout: stored?.layout ?? null,
+      turnOn: remoteTurnOn?.status() ?? null,
     };
   };
   /** A non-admin's view of the notifications info: no ntfy server or topic, only its own subscription. */
@@ -1258,6 +1346,32 @@ export async function startControlServer({
         const redeemed = tickets.redeem(body?.ticket);
         if (!redeemed.ok) return send(response, redeemed.code === "bad_ticket" ? 401 : 410, { error: TICKET_REFUSALS[redeemed.code], code: redeemed.code }, cors);
         return send(response, 200, { controlToken: token }, cors);
+      }
+      // A browser on this computer asks to connect (pairingRequests.mjs). No bearer, so it grants
+      // nothing by itself: only the code typed on the computer approves it. A local request from an
+      // allowed browser Origin (another site's page was refused above), JSON (so it is preflighted).
+      if (pathname === BROWSER_REQUESTS && request.method === "POST") {
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks to connect a browser", code: "browser_only" }, cors);
+        await readJson(request, 1024);
+        const opened = browserRequests.open({ origin, agent: request.headers["user-agent"] });
+        if (!opened.ok) return send(response, 429, { error: REQUEST_REFUSALS[opened.code], code: opened.code }, cors);
+        launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+        return send(response, 200, opened.value, cors);
+      }
+      // The asking browser collects its link once approved: the request's secret, from the Origin it asked from.
+      if (pathname === `${BROWSER_REQUESTS}/collect`) {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks to connect a browser", code: "browser_only" }, cors);
+        const body = await readJson(request, 4096);
+        const collected = browserRequests.collect({ id: body?.id, secret: body?.secret, origin });
+        if (collected.state === "refused") return send(response, COLLECT_STATUS[collected.code], { error: REQUEST_REFUSALS[collected.code], code: collected.code }, cors);
+        if (collected.state === "waiting") return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
+        const link = browserLink();
+        collected.done();
+        launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+        return send(response, 200, { state: "approved", link }, cors);
       }
       // A Page's view link (pages.mjs): no bearer, since a browser tab opens it; the ticket names one page.
       if (pathname.startsWith(PAGE_VIEW_PREFIX)) {

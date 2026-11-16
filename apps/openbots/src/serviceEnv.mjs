@@ -5,9 +5,11 @@
 // applies it itself in `openbots run` and in the cron lines' `start --from-service`, the same way
 // under systemd, launchd and cron (no EnvironmentFile syntax to agree with).
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 
-import { SYSTEM_PATH_DIRS, findOnPath } from "./control/sandbox.mjs";
+import { nodeCommand } from "./env.mjs";
+import { SYSTEM_PATH_DIRS, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
 
 export const SERVICE_ENV_FILE = "service.env";
 const HEADER = "# OpenBots service environment, written by `openbots setup` (one NAME=value per line)";
@@ -15,19 +17,22 @@ const HEADER = "# OpenBots service environment, written by `openbots setup` (one
 /** Provider variables setup offers to keep, never their values in its output. Secrets need their own yes. */
 export const PROVIDER_VARIABLES = Object.freeze([
   "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_MANTLE",
   "CLAUDE_CODE_USE_VERTEX",
   "AWS_REGION",
   "AWS_PROFILE",
   "AWS_CONFIG_FILE",
   "AWS_SHARED_CREDENTIALS_FILE",
   "ANTHROPIC_MODEL",
+  "ANTHROPIC_DEFAULT_OPUS_MODEL",
+  "ANTHROPIC_DEFAULT_SONNET_MODEL",
   "ANTHROPIC_DEFAULT_HAIKU_MODEL",
   "ANTHROPIC_VERTEX_PROJECT_ID",
   "CLOUD_ML_REGION",
   // Where the owner's own Claude Code keeps its login, when not the default: the Bots sign in with it (sandbox.mjs ownerLoginStore).
   "CLAUDE_CONFIG_DIR",
 ]);
-export const SECRET_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY"]);
+export const SECRET_VARIABLES = Object.freeze(["ANTHROPIC_API_KEY", "AWS_BEARER_TOKEN_BEDROCK"]);
 
 export const serviceEnvFile = (layout) => path.join(layout.root, "config", SERVICE_ENV_FILE);
 
@@ -158,13 +163,13 @@ export function applyHostEnv(layout, target = process.env, options = {}) {
 }
 
 /**
- * The service's PATH: the dirs of node (this process's), claude, codex and tailscale as found on
+ * The service's PATH: the dirs of node (this process's), claude, codex (also in the install dirs under `home`) and tailscale as found on
  * `pathValue`, the command's dir, then the system dirs. Never the rest of the shell's PATH.
  */
-export function servicePath({ nodePath = process.execPath, pathValue = process.env.PATH ?? "", binDir = null } = {}) {
+export function servicePath({ nodePath = nodeCommand(), pathValue = process.env.PATH ?? "", binDir = null, home = os.homedir() } = {}) {
   const dirs = [path.dirname(nodePath)];
   for (const tool of ["claude", "codex", "tailscale"]) {
-    const found = findOnPath(tool, pathValue);
+    const found = findOnPath(tool, tool === "tailscale" ? pathValue : cliSearchPath(pathValue, home));
     if (found) dirs.push(path.dirname(found));
   }
   if (binDir) dirs.push(binDir);

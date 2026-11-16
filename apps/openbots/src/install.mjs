@@ -232,6 +232,19 @@ export function installVersion(layout, { sourceDir, version, log = () => {} }) {
   }
 }
 
+/** a is newer than b (numeric parts compare as numbers; a release is newer than its prerelease, 0.4.0 > 0.4.0-rc.1). */
+export function newerVersion(a, b) {
+  const parts = (value) => String(value).split(/[.-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
+  const [x, y] = [parts(a), parts(b)];
+  for (let index = 0; index < Math.max(x.length, y.length); index += 1) {
+    if (x[index] === y[index]) continue;
+    if (x[index] === undefined) return typeof y[index] === "string";
+    if (y[index] === undefined) return typeof x[index] !== "string";
+    return typeof x[index] === "number" && typeof y[index] === "number" ? x[index] > y[index] : String(x[index]) > String(y[index]);
+  }
+  return false;
+}
+
 /** A strict release version (semver): it names a dir, so nothing in it can climb out of `versions/`. */
 export const isReleaseVersion = (version) => typeof version === "string" && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(version) && version.length <= 64;
 
@@ -308,19 +321,71 @@ export function pruneVersions(layout, keep) {
 /** A word for sh, single-quoted. */
 export const shQuote = (value) => `'${String(value).replaceAll("'", "'\\''")}'`;
 
-/** The command's text: this Node (else the `node` on PATH), the install's current launcher, this state dir by default. */
-export function shimText({ nodePath, launcher, root }) {
+/**
+ * The command's text: this Node (else the `node` on PATH), the install's current launcher, this
+ * state dir by default. `electron`: the Node is the desktop app's binary, which runs as Node only
+ * with ELECTRON_RUN_AS_NODE (else `openbots --version` opens the app).
+ */
+export function shimText({ nodePath, launcher, root, electron = false }) {
   return [
     "#!/bin/sh",
     SHIM_MARKER,
     "# `openbots uninstall` removes it",
     `node=${shQuote(nodePath)}`,
     '[ -x "$node" ] || node=node',
+    ...(electron ? ["ELECTRON_RUN_AS_NODE=1", "export ELECTRON_RUN_AS_NODE"] : []),
     `[ -n "\${OPEN_BOTS_HOME:-}" ] || OPEN_BOTS_HOME=${shQuote(root)}`,
     "export OPEN_BOTS_HOME",
     `exec "$node" ${shQuote(launcher)} "$@"`,
     "",
   ].join("\n");
+}
+
+/**
+ * The Node an install's command runs: `node` itself, or, when this launcher runs on the desktop
+ * app's Electron, `<root>/app/node`, a link to the app's binary that every launch from the app
+ * points at wherever the app is now (linkRuntime), so moving the app doesn't break the command.
+ */
+export function runtimeNode(layout, { execPath = process.execPath, electron = Boolean(process.versions.electron) } = {}) {
+  return electron ? { nodePath: path.join(appPaths(layout).appRoot, "node"), electron: true } : { nodePath: execPath, electron: false };
+}
+
+/**
+ * `<root>/node/bin/node`: a `node` for programs others start (Claude starts the connectors MCP
+ * server and the guard hook; Bots run `node`), which runs the desktop app's binary (`execPath`,
+ * where the app is now: every launcher run on it writes this again) as Node, with
+ * ELECTRON_RUN_AS_NODE set by itself. Outside `<root>/app`, which Bots can't read. Returns its path.
+ */
+export function writeNodeShim(layout, execPath = process.execPath) {
+  const file = path.join(layout.root, "node", "bin", "node");
+  const text = `#!/bin/sh\n# node for OpenBots on the desktop app's Electron, written by the launcher\nELECTRON_RUN_AS_NODE=1 exec ${shQuote(execPath)} "$@"\n`;
+  try {
+    if (fs.readFileSync(file, "utf8") === text) return file;
+  } catch {
+    // none yet
+  }
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const tmp = `${file}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, text, { mode: 0o755 });
+  fs.chmodSync(tmp, 0o755);
+  fs.renameSync(tmp, file);
+  return file;
+}
+
+/** Points `<root>/app/node` at `execPath` (a new link renamed over the old). True when it changed. */
+export function linkRuntime(layout, execPath = process.execPath) {
+  const link = path.join(appPaths(layout).appRoot, "node");
+  try {
+    if (fs.readlinkSync(link) === execPath) return false;
+  } catch {
+    // none yet, or not a link
+  }
+  fs.mkdirSync(path.dirname(link), { recursive: true, mode: 0o700 });
+  const tmp = `${link}.tmp-${process.pid}`;
+  fs.rmSync(tmp, { force: true });
+  fs.symlinkSync(execPath, tmp);
+  fs.renameSync(tmp, link);
+  return true;
 }
 
 /** Who wrote the file at `file`: "setup", "checkout" (install-cli), "other", or null (none there). */

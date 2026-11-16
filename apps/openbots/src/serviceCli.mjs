@@ -7,6 +7,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { appPaths, readInstall, writeInstall } from "./install.mjs";
+import { nodeCommand } from "./env.mjs";
 import { PACKAGED } from "./kit.mjs";
 import { APP_DIR } from "./paths.mjs";
 import {
@@ -65,14 +66,16 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   /** What `install` would write for `kind`: `{ kind, name, file, text, lines, commands }`. */
   function plan(kind, name = nameOf()) {
     const launcher = launcherPath();
-    const program = [process.execPath, launcher, "run"];
+    // The desktop app's Electron needs its `node` shim (env.mjs nodeCommand): launchd and cron start it with no ELECTRON_RUN_AS_NODE.
+    const node = nodeCommand();
+    const program = [node, launcher, "run"];
     const file = serviceFile(kind, name, home);
     if (kind === "systemd-user") return { kind, name, file, text: renderSystemdUnit({ program, root: layout.root, logPath }), commands: managerCommands(kind, name, { uid, file }) };
     if (kind === "launchd") {
       const text = renderLaunchdPlist({ label: launchdLabel(name), program, root: layout.root, logPath, homeDir: home, environmentPath: servicePath() });
       return { kind, name, file, text, commands: managerCommands(kind, name, { uid, file }) };
     }
-    if (kind === "cron") return { kind, name, file: null, lines: renderCronLines({ name, node: process.execPath, launcher, root: layout.root, logPath }), commands: null };
+    if (kind === "cron") return { kind, name, file: null, lines: renderCronLines({ name, node, launcher, root: layout.root, logPath }), commands: null };
     return die(`no service kind ${JSON.stringify(kind)}`, "USAGE");
   }
 

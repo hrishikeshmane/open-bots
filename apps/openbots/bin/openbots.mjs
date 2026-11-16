@@ -23,13 +23,13 @@ import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from 
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
-import { botsProviderEnvironment, findOnPath, sandboxToolsBin } from "../src/control/sandbox.mjs";
+import { botsLauncherPlan, findOnPath, readOwnerProviderNames, sandboxToolsBin, writeOwnerProviderNames } from "../src/control/sandbox.mjs";
 import { executorCommand, managedAppsLine, stopManagedExecutor } from "../src/executorCli.mjs";
 import { statusBlockers } from "../src/statusBlockers.mjs";
 import { cleanEnv } from "../src/env.mjs";
 import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
-import { appPaths, currentVersion, defaultBinDir, installVersion, readInstall } from "../src/install.mjs";
+import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
@@ -41,7 +41,7 @@ import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
 import { redactLog, redactShared, serverLogText } from "../src/logRedact.mjs";
 import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
-import { busyPorts, busyPortsMessage, describeConflicts, listenersSettled, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
+import { busyPorts, busyPortsMessage, describeConflicts, firstStartPorts, listenersSettled, otherInstallPorts, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
 import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
@@ -385,6 +385,16 @@ try {
 } catch (error) {
   die(error.message, wordOf(error, "BAD_SETTING"));
 }
+// Run by the desktop app (its Electron as Node): the install's command follows the app to wherever it is now.
+if (PACKAGED && !layout.dev && process.versions.electron && fs.existsSync(appPaths(layout).current)) {
+  try {
+    linkRuntime(layout);
+    // What Claude starts for the Bots runs on Node through this, never the app's GUI (env.mjs nodeCommand).
+    process.env.OPEN_BOTS_NODE = writeNodeShim(layout);
+  } catch {
+    // the command keeps its old link; setup repairs it
+  }
+}
 // The release package run from somewhere else (npx's cache, an `npm i -g`) while an install exists:
 // that install's launcher answers, so there is one OpenBots per state dir (install-v04 §3.1).
 if (PACKAGED && !layout.dev && !["setup", "update", "uninstall"].includes(command)) {
@@ -418,11 +428,11 @@ try {
 } catch (error) {
   die(error.message, wordOf(error, "BAD_SETTING"));
 }
-const t3Port = ports.t3.port;
-const webPort = ports.web.port;
-const ctlPort = ports.control.port;
-const t3Url = `http://127.0.0.1:${t3Port}`;
-const webUrl = `http://127.0.0.1:${webPort}`;
+let t3Port = ports.t3.port;
+let webPort = ports.web.port;
+let ctlPort = ports.control.port;
+let t3Url = `http://127.0.0.1:${t3Port}`;
+let webUrl = `http://127.0.0.1:${webPort}`;
 
 // Every command checks isolation before touching files or the network. Then
 // make sure the run directory exists: the lock lives there, and a fresh state
@@ -433,6 +443,35 @@ try {
   die(error.message, wordOf(error, "NOT_ISOLATED"));
 }
 fs.mkdirSync(layout.runDir, { recursive: true, mode: 0o700 });
+
+/**
+ * An install's first start (nothing recorded, nothing running): default ports another program or
+ * another OpenBots install holds move to free ones (ports.mjs firstStartPorts), which the start
+ * records for every later command. The dev stack keeps its fixed ports and says when one is busy.
+ */
+async function chooseFirstStartPorts() {
+  if (layout.dev || recordedPorts !== null || supervisorAlive(readPid())) return;
+  const roots = [resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: "" } }).root, resolveLayout({ dev: true }).root];
+  const chosen = await firstStartPorts(ports, {
+    taken: async (port) => (await busyPorts({ t3: { port } }, ["t3"], { holder: () => null })).length > 0,
+    reserved: otherInstallPorts(roots, layout.root),
+  });
+  const moved = Object.keys(chosen).filter((key) => chosen[key].port !== ports[key].port);
+  if (moved.length === 0) return;
+  try {
+    assertIsolated(layout, [chosen.t3.port, chosen.web.port, chosen.control.port]);
+  } catch (error) {
+    die(error.message, wordOf(error, "NOT_ISOLATED"));
+  }
+  const label = { t3: "server", web: "web app", control: "launcher API" };
+  say(`the usual ports are taken here, so this install uses ${moved.map((key) => `${label[key]} :${chosen[key].port}`).join(", ")} (remembered)`);
+  ports = chosen;
+  t3Port = ports.t3.port;
+  webPort = ports.web.port;
+  ctlPort = ports.control.port;
+  t3Url = `http://127.0.0.1:${t3Port}`;
+  webUrl = `http://127.0.0.1:${webPort}`;
+}
 
 /**
  * A running install keeps the ports it started on: an explicit port (flag or variable) that
@@ -651,11 +690,15 @@ function writeT3Settings() {
   const builtInHomes = builtInInstanceHomes(paths.builtInHomesDir);
   for (const home of Object.values(builtInHomes)) fs.mkdirSync(home, { recursive: true, mode: 0o700 });
   // The bots instance's managed environment for T3's own environment (the server's PATH, the dedicated $HOME).
-  const botsEnvironment = botsProviderEnvironment({ env: process.env, toolsBin: sandboxToolsBin(paths), home: layout.userHome, serverHome: layout.serverHome, botTmp: layout.botTmpDir });
+  const botsPlan = botsLauncherPlan({ env: process.env, toolsBin: sandboxToolsBin(paths), home: layout.userHome, serverHome: layout.serverHome, botTmp: layout.botTmpDir });
+  const botsEnvironment = botsPlan.environment;
+  // The owner's Claude settings unreadable just now (null): their variables on the instance stay as they are until the next look.
+  const ownerProviderNames = botsPlan.owner === null ? null : readOwnerProviderNames(paths.controlDir);
   // codex-bots' too (its PATH, the same home pointers and the host's extra environment).
   const codexEnvironment = codexProviderEnvironment(paths, { env: process.env });
-  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, codexEnvironment });
+  const next = launcherT3Settings(settings, { dev, models, builtInHomes, botsEnvironment, ownerProviderNames, codexEnvironment });
   fs.writeFileSync(settingsFile, `${JSON.stringify(next, null, 2)}\n`);
+  if (botsPlan.owner !== null) writeOwnerProviderNames(paths.controlDir, botsPlan.owner);
   if (models.restricted) say(`chat titles run on ${next.textGenerationModelSelection.instanceId} / ${next.textGenerationModelSelection.model}`);
 }
 
@@ -783,6 +826,8 @@ async function devViteHolds(web) {
  *   web app there, the supervisor) listens on it.
  */
 async function verifyPairTargets() {
+  // Never started (nothing recorded, no supervisor): what answers on the default ports is another install's.
+  if (recordedPorts === null && liveSupervisor() === null && ports.t3.source === "default") die(`this install (${layout.root}) hasn't started yet; start it first (\`openbots start\`)`, "SERVER_NOT_RUNNING");
   const env = await descriptor();
   if (!env) die(`the server does not answer at ${t3Url}; start this install first (\`openbots start\`), or drop --port to use the ports it recorded`, "SERVER_NOT_RUNNING");
   const own = ownEnvironmentId();
@@ -961,6 +1006,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   if (webRoot !== null && !fs.existsSync(path.join(webRoot, "index.html"))) {
     die(PACKAGED ? `no web app at ${webRoot}: this install is incomplete; run \`openbots setup\` again` : `no bot-web bundle at ${webRoot}; run \`npm run build\` first, or pass --no-web (dev uses Vite)`, "WEB_APP_MISSING");
   }
+  await chooseFirstStartPorts();
   // Fail fast on a port another program holds (fix/cli-polish): before anything is copied, recorded or started.
   const neededKeys = await checkPortsFree(["t3", ...(webRoot === null ? [] : ["web"]), "control"], { justStopped });
   migrateServerLog();
@@ -1602,12 +1648,20 @@ switch (command) {
       interactive,
       askYes,
       inheritedChanges: Array.isArray(inheritedChanges) ? inheritedChanges : [],
-      ports: { t3: t3Port, web: webPort, control: ctlPort },
-      webUrl,
-      t3Url,
+      // Getters: a first start may move the ports (portsProblem, chooseFirstStartPorts).
+      get ports() {
+        return { t3: t3Port, web: webPort, control: ctlPort };
+      },
+      get webUrl() {
+        return webUrl;
+      },
+      get t3Url() {
+        return t3Url;
+      },
       running: runningNow,
       portsProblem: async () => {
         if (supervisorAlive(readPid())) return null;
+        await chooseFirstStartPorts();
         const busy = await busyPorts(ports, ["t3", "web", "control"]);
         return busy.length > 0 ? busyPortsMessage(busy) : null;
       },

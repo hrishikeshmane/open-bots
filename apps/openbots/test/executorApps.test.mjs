@@ -268,7 +268,7 @@ describe("adding apps through a stub of executor@2.0.0-beta.37's dashboard API",
   it("lists Executor's catalog without remote icons, marking what is added already", async () => {
     const listed = await request(port, { url: "/v1/executor/available", headers: auth() });
     assert.equal(listed.status, 200);
-    assert.deepEqual(listed.json.custom, ["mcp"]);
+    assert.deepEqual([listed.json.custom, listed.json.allowLocal], [["mcp", "openapi"], false], "OPEN_BOTS_APPS_ALLOW_LOCAL is off by default");
     assert.deepEqual(
       listed.json.entries.map((entry) => [entry.id, entry.name, entry.added, entry.auth.map((a) => a.kind)]),
       [
@@ -307,20 +307,29 @@ describe("adding apps through a stub of executor@2.0.0-beta.37's dashboard API",
     assert.equal(probe.status, 422);
     assert.equal(probe.json.code, "url_unreachable", "Executor's mcp_probe: the page says it couldn't reach the address");
     assert.equal(probe.json.error, "Could not reach this MCP server. Check the URL and try again.");
+    // A server that wants a static key: the page asks for one (and the add goes again with it, deployed).
+    failNext = [422, { _tag: "CatalogImportFailed", code: "agent_setup_required", detection: { _tag: "CredentialsRequired", scheme: "bearer", signals: [] }, message: "This server needs a key. [agent_setup_required]" }];
+    assert.deepEqual(await post("/v1/executor/apps/custom", { name: "Keyed", url: "https://mcp.example.com/mcp" }).then((r) => [r.status, r.json.code]), [422, "key_required"]);
+    failNext = [422, { _tag: "CatalogImportFailed", code: "agent_setup_required", detection: { _tag: "Undetermined", reason: "not_mcp" }, message: "Needs an agent. [agent_setup_required]" }];
+    assert.deepEqual(await post("/v1/executor/apps/custom", { name: "Odd", url: "https://mcp.example.com/mcp" }).then((r) => [r.status, r.json.code]), [422, "not_an_app"]);
 
     const before = seen.length;
     for (const [body, code] of [
       [{ name: "X", url: "file:///etc/passwd" }, "https_required"],
       [{ name: "X", url: "https://169.254.169.254/" }, "blocked_address"],
       [{ name: "X", url: "http://127.0.0.1:4779/" }, "launcher_port"],
-      [{ name: "X", url: "https://a.example.com/", kind: "openapi" }, "kind_unsupported"],
+      [{ name: "X", url: "https://a.example.com/", kind: "graphql" }, "kind_unsupported"],
+      // An OpenAPI spec or a keyed MCP server here only with OPEN_BOTS_APPS_ALLOW_LOCAL=1.
+      [{ name: "X", url: "http://127.0.0.1:4978/openapi.json", kind: "openapi" }, "private_address"],
+      [{ name: "X", url: "http://127.0.0.1:4978/mcp", key: "k-1" }, "private_address"],
+      [{ name: "X", url: "https://a.example.com/", key: "two words" }, "key_invalid"],
     ]) {
       const refused = await post("/v1/executor/apps/custom", body);
       assert.equal(refused.status, 400, JSON.stringify(body));
       assert.equal(refused.json.code, code, JSON.stringify(refused.json));
     }
     assert.equal((await post("/v1/executor/apps/custom", { name: "X", url: "https://a.example.com/", extra: 1 })).status, 400);
-    assert.equal((await post("/v1/executor/apps/custom", { name: "X", url: `https://a.example.com/${"a".repeat(5000)}` })).status, 413, "4 KiB body cap");
+    assert.equal((await post("/v1/executor/apps/custom", { name: "X", url: `https://a.example.com/${"a".repeat(9000)}` })).status, 413, "8 KiB body cap");
     assert.equal(seen.length, before, "nothing refused here reached Executor");
   });
 
@@ -393,13 +402,13 @@ describe("adding apps on the fake Executor (dev QA)", () => {
     putAllowlist(m.paths.connectorsDir, "chief", { version: 1, apps: [{ slug: "github", classes: ["read"] }] });
     const applied = [];
     const result = await removeApp(m.paths, config, { id: wiki.id }, { apply: async (_paths, botId, grant) => void applied.push([botId, grant.apps.map((app) => app.slug)]) });
-    assert.deepEqual(result, { removed: { id: wiki.id, slug: "team-wiki", name: "Team Wiki" }, bots: ["scout"], failed: [] });
+    assert.deepEqual(result, { removed: { id: wiki.id, slug: "team-wiki", name: "Team Wiki" }, bots: ["scout"], failed: [], accounts: 0 });
     assert.deepEqual(applied, [["scout", ["github"]]], "only the Bot granted it, without it");
     assert.equal(readFakeFixture(config).apps.some((app) => app.id === wiki.id), false);
     // Gone already, or no id: said so, nothing else changes.
     await assert.rejects(removeApp(m.paths, config, { id: wiki.id }), /isn't added any more/);
     await assert.rejects(removeApp(m.paths, config, {}), /body must be \{ id \}/);
-    await assert.rejects(removeApp(m.paths, null, { id: "x" }), /Turn on apps first/);
+    await assert.rejects(removeApp(m.paths, null, { id: "x" }), /Apps aren't running/);
     // Over HTTP too (admin): an unknown id is a 404.
     assert.equal((await post("/v1/executor/apps/remove", { id: "app_nope" })).status, 404);
   });

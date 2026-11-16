@@ -192,7 +192,7 @@ async function storedClients(config, issuer = null) {
  * stored key; none given, a stored manual key for the method's issuer is used when there is one.
  */
 export async function startSignIn(paths, config, body, { origin }) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   if (!isRecord(body)) throw new GuardError(400, "body must be { app, requirement }");
   const app = idOf(body.app, APP_ID, "app id");
   const requirement = idOf(body.requirement, NAME, "requirement");
@@ -260,7 +260,7 @@ export function parseCallbackUrl(raw, { allowed = () => false } = {}) {
  * the connection by its `state` and completes it: `{ account, app, appName, connection }`.
  */
 export async function completeSignIn(paths, config, body, { allowed }) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   const url = parseCallbackUrl(body?.callbackUrl, { allowed });
   if (config.mode === "fake") throw new GuardError(409, "the fake Executor signs in by itself", "failed");
   const found = await executor(config, "POST", "/v1/account-connections/oauth/find", { body: { owner: OWNER, callbackUrl: url.href } });
@@ -301,7 +301,7 @@ function fieldsOf(value) {
  * Connect anyway: `check: false`). Then Executor saves it: `{ account }`.
  */
 export async function submitSignIn(paths, config, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   if (!isRecord(body)) throw new GuardError(400, "body must be { connection, method, fields }");
   const connection = idOf(body.connection, ID, "connection id");
   const method = idOf(body.method, NAME, "method");
@@ -314,7 +314,9 @@ export async function submitSignIn(paths, config, body) {
     if (typeof app === "string" && APP_ID.test(app)) {
       let checked = null;
       try {
-        checked = await executorRequest(config, "POST", `/v1/apps/${encodeURIComponent(app)}/credential-checks?owner=${OWNER}`, { body: { provider: current.provider, method, fields } });
+        // beta.37 answers a connection's provider as `{ id, definition }`; the check takes the id.
+        const provider = typeof current.provider === "string" ? current.provider : current.provider?.id;
+        checked = await executorRequest(config, "POST", `/v1/apps/${encodeURIComponent(app)}/credential-checks?owner=${OWNER}`, { body: { provider, method, fields } });
       } catch (error) {
         // An app that can't check keys is no refusal; anything else is "couldn't check".
         if (!/Unsupported|NotCheckable|not checkable|HealthUnavailable/i.test(String(error?.message ?? ""))) throw refuse(409, "couldn't check the key", "check_failed", error?.message);
@@ -356,7 +358,7 @@ export async function listSignInKeys(config) {
  * it. The secret goes to Executor (encrypted there) and is never returned.
  */
 export async function saveSignInKey(config, family, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   const issuers = familyIssuers(family);
   if (issuers.length === 0) throw new GuardError(404, "no such sign-in key");
   const clientId = typeof body?.clientId === "string" ? body.clientId.trim() : "";
@@ -383,7 +385,7 @@ export async function saveSignInKey(config, family, body) {
 
 /** DELETE /v1/executor/sign-in-keys/:family: removes the key (accounts already signed in keep working until they need to sign in again). */
 export async function removeSignInKey(config, family) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   const issuers = familyIssuers(family);
   if (issuers.length === 0) throw new GuardError(404, "no such sign-in key");
   if (config.mode === "fake") {
@@ -403,7 +405,7 @@ export async function removeSignInKey(config, family) {
 
 /** POST /v1/executor/accounts/:id/rename { label }: what OpenBots calls the account ("Work", "you@gmail.com"). */
 export async function renameAccount(config, id, body) {
-  if (config === null) throw new GuardError(409, "Apps aren't set up yet", "executor_off");
+  if (config === null) throw new GuardError(409, "Apps aren't running", "executor_off");
   const account = idOf(id, ID, "account id");
   const label = typeof body?.label === "string" ? body.label.trim() : "";
   if (label.length === 0 || label.length > 120 || /[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(label)) throw new GuardError(400, "A name is one line, up to 120 characters.", "bad_label");

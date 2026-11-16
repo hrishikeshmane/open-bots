@@ -312,7 +312,7 @@ describe("the handoff ledger (fails closed, denied to Bots)", () => {
     const old = { ...good, id: "ho_0000000000000002", key: "handoff:j:0", state: "declined", updatedAt: "2026-01-01T00:00:00.000Z" };
     writeLedger(m.paths, [good, old], { problemOf, openStates: kit.OPEN_HANDOFF_STATES, nowMs: Date.parse("2026-10-16T08:00:00.000Z") });
     assert.deepEqual(readLedger(m.paths, { problemOf }).records.map((record) => record.id), [good.id]);
-    assert.throws(() => writeLedger(m.paths, [{ ...good, state: "flying" }], { problemOf, openStates: kit.OPEN_HANDOFF_STATES }), /bad state/);
+    assert.throws(() => writeLedger(m.paths, [{ ...good, state: "flying" }], { problemOf, openStates: kit.OPEN_HANDOFF_STATES, nowMs: Date.parse("2026-10-16T08:00:00.000Z") }), /bad state/);
     const file = path.join(m.paths.handoffsDir, "ledger.json");
     fs.chmodSync(file, 0o644);
     assert.match(readLedger(m.paths, { problemOf }).reason, /mode 644/);

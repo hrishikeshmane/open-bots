@@ -38,6 +38,7 @@ import { createHash } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
+import { nodeCommand } from "../env.mjs";
 import { botFolder, botIdentity, ceilingViolation, importCeiling, storedBotState, writeBotMcpConnectors } from "./bots.mjs";
 import { connectorEnsureState, connectorSandboxPolicy, ensureBotsSettings, UNSANDBOXED_CONNECTORS_CONFIRM, UNSANDBOXED_CONNECTORS_WARNING } from "./botsSettings.mjs";
 import {
@@ -133,7 +134,7 @@ export function expectedEntry(paths, config, { botId, folder, apps, snapshot }) 
       ? { CONNECTORS_BACKEND: "fake", CONNECTORS_FAKE_FIXTURE: config.fixture }
       : { CONNECTORS_EXECUTOR_URL: config.url, CONNECTORS_EXECUTOR_KEY_FILE: config.keyFile };
   return {
-    command: process.execPath,
+    command: nodeCommand(),
     args: [CONNECTORS_CLI, "serve", "--bot", botId, "--apps", FORMATTED(apps), "--bot-dir", folder, "--mode", "interactive"],
     env: {
       ...env,
@@ -236,7 +237,7 @@ async function applyUnlocked(paths, botId, allowlist, { dev }) {
     throw error;
   }
   const { config, problem } = readExecutorConfig(paths, { dev });
-  if (config === null) throw new GuardError(409, problem ?? "Apps aren't set up yet: connect one on Connect apps first");
+  if (config === null) throw new GuardError(409, problem ?? "Apps aren't running: start them on Connect apps first");
   // A held-back slug (appQuarantine.mjs) is installed for no Bot; the saved allowlist keeps it.
   const apps = withoutQuarantined(paths, allowlist.apps);
   // Without the sandbox, approving any shell command hands out the Executor key: no acting grant

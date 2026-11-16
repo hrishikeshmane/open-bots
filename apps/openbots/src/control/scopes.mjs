@@ -151,6 +151,12 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/devices/codes": "device:mint",
   // A pairing link's one-time ticket for the master token: the computer only.
   "POST /v1/pairing/tickets": "device:mint",
+  // Browsers on this computer asking to connect (pairingRequests.mjs): only the computer's own
+  // token sees them, approves one by its code or says Not now. The ask and its collect carry no
+  // bearer and are answered before this table (server.mjs), like the ticket's redeem.
+  "GET /v1/pairing/browser-requests": "device:mint",
+  "POST /v1/pairing/browser-requests/approve": "device:mint",
+  "DELETE /v1/pairing/browser-requests": "device:mint",
   "GET /v1/devices": "admin",
   "DELETE /v1/devices": "admin",
   "GET /v1/devices/self": "device:self",
@@ -159,8 +165,11 @@ export const ROUTE_SCOPES = Object.freeze({
   "POST /v1/devices/self/renewed": "device:self",
   "DELETE /v1/devices/:id": "admin",
   "GET /v1/remote": "admin",
+  "GET /v1/remote/setup": "admin",
   "POST /v1/remote/check": "admin",
   "POST /v1/remote/off": "admin",
+  // Turning it on widens who can reach this computer: the computer's own token only, as Add a phone.
+  "POST /v1/remote/on": "device:mint",
   // Handoffs (handoffsApi.mjs): a phone reads the ledger (peer bubbles and cards come only from it);
   // every tap, Always allow included, stays on the computer in phase 1.
   ...HANDOFF_ROUTE_SCOPES,

@@ -37,10 +37,12 @@ import { readBotsModels } from "./control/botsSettings.mjs";
 import { createRoomHost } from "./control/roomHost.mjs";
 import { readClock } from "./limits/clock.mjs";
 import { startStaticServer } from "./static.mjs";
-import { activeRemote, remoteUrls } from "./remote/config.mjs";
+import { activeRemote, readRemote, remoteUrls } from "./remote/config.mjs";
 import { createDeviceSessions } from "./remote/deviceSessions.mjs";
 import { createRemoteManager } from "./remote/manager.mjs";
-import { runTailscale } from "./remote/tailscale.mjs";
+import { runTailscale, tailscaleBin, tailscaleReadiness } from "./remote/tailscale.mjs";
+import { turnOnInProcess } from "./remoteCli.mjs";
+import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
 import { pinSettingsTick } from "./t3Settings.mjs";
 import { createServerGuard, guardedSession } from "./serverGuard.mjs";
@@ -121,9 +123,12 @@ function launch() {
   fs.writeSync(log, `\n=== ${new Date().toISOString()} starting ${config.command} ${config.args.join(" ")}\n`);
   const startedAt = Date.now();
   t3StartedAtIso = new Date(startedAt).toISOString();
+  // ELECTRON_RUN_AS_NODE is for the programs that run the desktop app's binary (set per child,
+  // as T3 does): never the server's, or a Bot's Electron program would start as Node.
+  const { ELECTRON_RUN_AS_NODE: _electron, ...serverEnv } = cleanEnv(config.extraEnv ?? {});
   child = spawn(config.command, config.args, {
     cwd: config.t3Home,
-    env: cleanEnv(config.extraEnv ?? {}),
+    env: serverEnv,
     stdio: ["ignore", log, log],
   });
   fs.closeSync(log);
@@ -231,7 +236,8 @@ if (config.webRoot) {
       root: config.webRoot,
       host: config.webHost,
       port: config.webPort,
-      config: config.webConfig,
+      // `controlUrl`: where a browser here asks to connect without a terminal (control/pairingRequests.mjs); loopback answers only.
+      config: config.control ? { ...config.webConfig, controlUrl: `http://127.0.0.1:${config.control.port}` } : config.webConfig,
       serviceWorker: config.serviceWorker === true,
       remote: remoteNow,
       onError: (error) => note(`web request error: ${error?.message ?? error}`),
@@ -344,12 +350,16 @@ if (config.control) {
   }
   // Remote access: the gate while remote.json is on, re-verified every 10 minutes (remote/manager.mjs).
   const t3Port = Number(new URL(config.t3Url).port);
+  // Looked up on each use, so a Tailscale installed after this started is found (Check again); a command the start named itself stays.
+  const startBin = config.remote?.tailscale ?? "tailscale";
+  const tailscaleCommand = () => (startBin === "tailscale" ? tailscaleBin(process.env) : startBin);
+  const tailscale = (args) => runTailscale(args, { bin: tailscaleCommand(), env: { ...process.env, ...(config.remote?.tailscaleEnv ?? {}) } });
   remoteManager = createRemoteManager({
     controlDir,
     ports: { t3: t3Port, web: config.webPort, control: config.control.port },
     // No Serve mapping may reach the server itself, Executor (prod and dev) or the user's own T3.
-    forbidden: [t3Port, 4312, 4399, ...(config.remote?.forbiddenPorts ?? [])],
-    run: (args) => runTailscale(args, { bin: config.remote?.tailscale ?? "tailscale", env: { ...process.env, ...(config.remote?.tailscaleEnv ?? {}) } }),
+    forbidden: [t3Port, 4312, 4399, ...[Executor.recordedExecutorPort(rulesPaths, { dev: rulesPaths.dev })].filter((port) => port !== null), ...(config.remote?.forbiddenPorts ?? [])],
+    run: tailscale,
     log: note,
     onOff: (change) => controlServer?.remoteOff?.(change),
     // A phone's bearer goes upstream only to this install's server.
@@ -370,6 +380,39 @@ if (config.control) {
     // "Allow for this site": the Bot's active browser-site rules (Claude Bots only; cached by the store's mtime and size).
     siteAllowed: createSiteAllowed(computerPaths, { isClaudeBot: (botId) => storedBotState(computerPaths, botId)?.providerInstanceId === RULES_INSTANCE_ID }),
   });
+  // A phone's narrowed session on the server, and an approved browser's pairing, through the pinned server's CLI (remote/deviceSessions.mjs).
+  const deviceSessions = createDeviceSessions({ command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home });
+  const ownEnvironmentId = () => {
+    try {
+      return fs.readFileSync(path.join(config.t3Home, "userdata", "environment-id"), "utf8").trim() || null;
+    } catch {
+      return null;
+    }
+  };
+  // What Tailscale still needs (GET /v1/remote/setup): read at most every 3 s however many tabs ask.
+  let setupRead = null;
+  const remoteSetup = () => {
+    if (setupRead === null || Date.now() - setupRead.at > 3_000) setupRead = { at: Date.now(), value: tailscaleReadiness({ run: tailscale }) };
+    return setupRead.value;
+  };
+  // The web app's switch (POST /v1/remote/on): the CLI's own `turnOn`, in process, with this
+  // supervisor's token, tailscale command and listeners; its words go to the log. A record from
+  // before (turned off, or stopped) keeps its loopback ports and, when still free, its address.
+  const remoteEnable = ({ progress, warn }) =>
+    turnOnInProcess({
+      root: config.control.paths.root,
+      dev: config.control.paths.dev,
+      t3Home: config.t3Home,
+      ports: { t3: t3Port, web: config.webPort, control: config.control.port },
+      token: () => readControlToken(controlDir),
+      listeners: async () => ({ gate: remoteManager.gateStatus(), router: remoteManager.routerStatus() }),
+      bin: tailscaleCommand(),
+      log: note,
+      ownEnvironmentId,
+      progress,
+      warn,
+      stored: readRemote(controlDir),
+    });
   try {
     controlServer = await startControlServer({
       ...config.control,
@@ -391,8 +434,18 @@ if (config.control) {
       appsOnStart: true,
       // Claude Code and Codex picked up while this runs: the Bots instances written through a short server session (providerPickup.mjs).
       providerSync: createProviderSync({ url: config.t3Url, t3: t3Cli, guard: serverGuard }),
-      // A phone's narrowed session on the server, through the pinned server's CLI (remote/deviceSessions.mjs).
-      deviceSessions: createDeviceSessions({ command: config.command, env: config.extraEnv ?? {}, t3Home: config.t3Home }),
+      deviceSessions,
+      // An approved browser's pairing goes to the server's port only while this install's server holds it.
+      browserPairing: {
+        serverUrl: config.t3Url,
+        mint: () => {
+          const guard = serverGuard.check();
+          if (!guard.ok) throw new Error(`no pairing for a browser: ${guard.reason ?? "this install's server doesn't hold its port"}`);
+          return deviceSessions.mintBrowserPairing().credential;
+        },
+      },
+      remoteEnable,
+      remoteSetup,
       remoteVerifier: () => remoteManager.verifyNow(),
       gateStatus: () => remoteManager.gateStatus(),
       routerStatus: () => remoteManager.routerStatus(),

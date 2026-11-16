@@ -29,9 +29,9 @@ import * as path from "node:path";
 
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
-import { botsSandboxSupport, botTmpTooLong, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, cliSearchPath, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
-import { appPaths, currentVersion, defaultBinDir, installVersion, onPath, pruneVersions, readInstall, switchCurrent, writeInstall, writeShim } from "./install.mjs";
+import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
 import { loadScriptClient } from "./limits/kit.mjs";
 import { APP_DIR, REPO_ROOT, canonicalPath } from "./paths.mjs";
@@ -94,7 +94,8 @@ export function sandboxPackagesCommand(release, has = (tool) => findOnPath(tool,
   return null;
 }
 
-/** a is newer than b (numeric parts compare as numbers; a release is newer than its prerelease, 0.4.0 > 0.4.0-rc.1). */
+export { newerVersion };
+
 /** Setup's last line. "All set up already" only when nothing is left under Next (a stranger read it as done while the sandbox was red). */
 export function setupSummary({ seconds, check, changes, nexts }) {
   const took = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
@@ -104,17 +105,6 @@ export function setupSummary({ seconds, check, changes, nexts }) {
   return nexts.length === 0 ? `Done in ${took}. Nothing changed: it was all set up already.` : `Done in ${took}. Nothing changed.${left}`;
 }
 
-export function newerVersion(a, b) {
-  const parts = (value) => String(value).split(/[.-]/).map((part) => (/^\d+$/.test(part) ? Number(part) : part));
-  const [x, y] = [parts(a), parts(b)];
-  for (let index = 0; index < Math.max(x.length, y.length); index += 1) {
-    if (x[index] === y[index]) continue;
-    if (x[index] === undefined) return typeof y[index] === "string";
-    if (y[index] === undefined) return typeof x[index] !== "string";
-    return typeof x[index] === "number" && typeof y[index] === "number" ? x[index] > y[index] : String(x[index]) > String(y[index]);
-  }
-  return false;
-}
 
 /**
  * `ctx` (from the launcher's CLI): `layout`, `version`, `pin` (the server package), `values` (the
@@ -269,7 +259,7 @@ export async function runSetup(ctx) {
 
   // 3. Claude for your Bots.
   out();
-  out("Claude for your Bots. They use your Claude Code sign-in, never its settings, hooks or tools.");
+  out("Claude for your Bots. They use your Claude Code sign-in and provider, never its hooks, tools or other settings.");
   const claude = findProviderCli("claude", { home });
   if (claude === null) {
     warn("Claude Code", "not installed");
@@ -285,7 +275,9 @@ export async function runSetup(ctx) {
 
   // What the service keeps from this shell (it doesn't inherit one): names only on screen. What is
   // saved stays (another shell may lack AWS_PROFILE or the API key); a new or changed value is
-  // asked about; only `--forget-env NAME` removes one. PATH is rebuilt every time.
+  // asked about; only `--forget-env NAME` removes one. PATH is rebuilt every time. The owner's Claude
+  // Code settings' provider variables are not kept here: the launcher reads them live (sandbox.mjs
+  // ownerProviderEnvironment), so a rotated token keeps working.
   const saved = readServiceEnv(layout) ?? {};
   const forget = values["forget-env"] ?? [];
   for (const name of forget) out(`  - ${name} ${name in saved ? "is no longer kept" : "wasn't kept"} for the service`);
@@ -419,7 +411,7 @@ export async function runSetup(ctx) {
     // Opened in this computer's browser when there is one (a desktop, a person at the terminal), else printed.
     out("On this computer:");
     await ctx.printPairing();
-    out("Then: the first visit opens OpenBot, your first Bot. Say hello; it asks before anything that sends or changes something.");
+    out("Then: the first visit opens OpenBot, your first Bot. Say hello; it asks before it sends, deletes or pays.");
   }
   out("");
   out("Later: openbots status · openbots url (a new phone code) · openbots open (a new link in your browser) · openbots help");
@@ -554,9 +546,17 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
     const kit = await importKit("t3-adapter/botsInstance");
     const settings = readT3Settings(path.join(ctx.layout.t3Home, "userdata", "settings.json"));
     const instance = settings?.providerInstances?.[kit.BOTS_PROVIDER_INSTANCE_ID];
-    const environment = Array.isArray(info.providerEnvironment) ? info.providerEnvironment : [];
+    // The control API's list, then the owner's Claude Code provider variables, which only the launcher reads (sandbox.mjs ownerProviderEnvironment).
+    const listed = Array.isArray(info.providerEnvironment) ? info.providerEnvironment : [];
+    const environment = [...listed, ...(ownerProviderEnvironment({ home: ctx.layout.userHome }) ?? []).filter((entry) => !listed.some((each) => each.name === entry.name))];
+    // The server keeps a credential's value apart (its entry here is empty), so a credential is compared by name; a changed one is the launcher's next look to write.
+    const stored = Array.isArray(instance?.environment) ? instance.environment : [];
     const configured =
-      instance?.driver === "claudeAgent" && instance?.enabled !== false && instance?.config?.homePath === info.configDir && kit.botsEnvironmentMatches(Array.isArray(instance.environment) ? instance.environment : [], environment);
+      instance?.driver === "claudeAgent" &&
+      instance?.enabled !== false &&
+      instance?.config?.homePath === info.configDir &&
+      kit.botsEnvironmentMatches(stored, environment.filter((entry) => entry.sensitive !== true)) &&
+      environment.every((entry) => entry.sensitive !== true || stored.some((each) => each?.name === entry.name && each.sensitive === true));
     const session = issueSession(ctx);
     try {
       const { withT3Script } = await loadScriptClient();
@@ -615,22 +615,23 @@ const issueSession = (ctx) => parseIssuedSession(ctx.t3Cli(["auth", "session", "
  * it (a newer one is switched to; an older one only after a yes), old versions pruned to two, and
  * the command. `decide(question, yes)` asks. `{ changes, active, shim, binDir }`.
  */
-export async function installSelf({ layout, version, binDir, decide }) {
+export async function installSelf({ layout, version, binDir, decide, runtime = runtimeNode(layout) }) {
   const changes = [];
   const result = installVersion(layout, { sourceDir: APP_DIR, version });
   if (result.changed) changes.push(`installed ${version}`);
+  if (runtime.electron && linkRuntime(layout)) changes.push("the app's runtime link");
   const before = currentVersion(layout);
   let active = before ?? version;
   if (before !== version && (before === null || newerVersion(version, before) || (await decide(`OpenBots ${before} is installed. Switch it to this ${version}?`, false)))) {
     switchCurrent(layout, version);
-    writeInstall(layout, { version, previous: before, installedAt: new Date().toISOString(), nodePath: process.execPath });
+    writeInstall(layout, { version, previous: before, installedAt: new Date().toISOString(), nodePath: runtime.nodePath });
     changes.push(before === null ? "current version" : `switched ${before} -> ${version}`);
     active = version;
   }
   const record = readInstall(layout) ?? {};
   const removed = pruneVersions(layout, [active, record.previous].filter(Boolean));
   if (removed.length > 0) changes.push(`removed old version${removed.length === 1 ? "" : "s"} ${removed.join(", ")}`);
-  const shim = writeShim(binDir, { nodePath: process.execPath, launcher: appPaths(layout).launcher, root: layout.root }, { force: false });
+  const shim = writeShim(binDir, { ...runtime, launcher: appPaths(layout).launcher, root: layout.root }, { force: false });
   if (shim.changed) {
     changes.push("command");
     writeInstall(layout, { binFile: shim.file });

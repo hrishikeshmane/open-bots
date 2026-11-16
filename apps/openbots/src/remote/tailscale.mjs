@@ -10,11 +10,23 @@
 // Web: { "<host>:<port>": { Handlers: { "<path>": { Proxy, Path, Text } } } },
 // AllowFunnel: { "<host>:<port>": true }, Foreground: { "<session>": ServeConfig } }.
 import { spawn } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 import { NEVER_MAPPED_PORTS, normalizeTailnetHost } from "./config.mjs";
 
-/** The tailscale CLI: OPEN_BOTS_TAILSCALE (a path, e.g. the macOS app's binary) or `tailscale` on PATH. */
-export const tailscaleBin = (env = process.env) => (typeof env.OPEN_BOTS_TAILSCALE === "string" && env.OPEN_BOTS_TAILSCALE.trim() !== "" ? env.OPEN_BOTS_TAILSCALE.trim() : "tailscale");
+/** The Mac app's own CLI (Tailscale's docs): the app installs no `tailscale` on PATH unless asked to. */
+export const MAC_APP_TAILSCALE = "/Applications/Tailscale.app/Contents/MacOS/Tailscale";
+
+/**
+ * The tailscale CLI: OPEN_BOTS_TAILSCALE (a path), else `tailscale` on PATH, else on macOS the
+ * Tailscale app's own binary when the app is installed, else `tailscale` (which then reads as not installed).
+ */
+export function tailscaleBin(env = process.env, { platform = process.platform, exists = fs.existsSync } = {}) {
+  if (typeof env.OPEN_BOTS_TAILSCALE === "string" && env.OPEN_BOTS_TAILSCALE.trim() !== "") return env.OPEN_BOTS_TAILSCALE.trim();
+  const onPath = String(env.PATH ?? "").split(path.delimiter).some((dir) => dir !== "" && exists(path.join(dir, "tailscale")));
+  return !onPath && platform === "darwin" && exists(MAC_APP_TAILSCALE) ? MAC_APP_TAILSCALE : "tailscale";
+}
 
 /** Runs the tailscale CLI: `{ ok, code, stdout, stderr, missing }` (missing: not installed). */
 export function runTailscale(args, { bin = tailscaleBin(), env = process.env, timeoutMs = 10_000 } = {}) {
@@ -56,29 +68,58 @@ const parseJson = (text) => {
 };
 
 /**
- * This node on its tailnet, from `tailscale status --json`: `{ ok, host, owner, problem, others,
- * tagged }`. `owner`: the self-node's user login (Fable change 4: remote access needs one; a tagged
- * node has none). `others`: devices owned by someone else, or tagged, that the tailnet may let in.
+ * This node on its tailnet, from `tailscale status --json`: `{ ok, host, owner, problem, code,
+ * others, tagged }`. `owner`: the self-node's user login (Fable change 4: remote access needs one; a
+ * tagged node has none). `others`: devices owned by someone else, or tagged, that the tailnet may
+ * let in. `code` names the problem for the web app (`tailscaleReadiness`): `no_json`, `logged_out`,
+ * `not_running`, `no_magicdns`, `no_https`, `tagged`, `no_owner`.
  */
 export function readTailnet(statusText) {
   const status = typeof statusText === "string" ? parseJson(statusText) : statusText;
-  if (status === null || typeof status !== "object") return { ok: false, problem: "`tailscale status --json` gave no JSON" };
-  if (status.BackendState !== "Running") return { ok: false, problem: status.BackendState === "NeedsLogin" ? "Tailscale is logged out. Log in, then try again." : `Tailscale isn't running (${String(status.BackendState ?? "unknown")}).` };
+  if (status === null || typeof status !== "object") return { ok: false, code: "no_json", problem: "`tailscale status --json` gave no JSON" };
+  if (status.BackendState !== "Running") {
+    return status.BackendState === "NeedsLogin" ? { ok: false, code: "logged_out", problem: "Tailscale is logged out. Log in, then try again." } : { ok: false, code: "not_running", problem: `Tailscale isn't running (${String(status.BackendState ?? "unknown")}).` };
+  }
   const self = status.Self ?? {};
   const host = normalizeTailnetHost(self.DNSName);
-  if (host === null) return { ok: false, problem: "This computer has no MagicDNS name on a ts.net tailnet. Turn on MagicDNS in the Tailscale admin console." };
-  if (status.CurrentTailnet && status.CurrentTailnet.MagicDNSEnabled === false) return { ok: false, problem: "MagicDNS is off for this tailnet. Turn it on in the Tailscale admin console." };
+  if (host === null) return { ok: false, code: "no_magicdns", problem: "This computer has no MagicDNS name on a ts.net tailnet. Turn on MagicDNS in the Tailscale admin console." };
+  if (status.CurrentTailnet && status.CurrentTailnet.MagicDNSEnabled === false) return { ok: false, code: "no_magicdns", problem: "MagicDNS is off for this tailnet. Turn it on in the Tailscale admin console." };
   if (Array.isArray(status.CertDomains) && !status.CertDomains.map((name) => normalizeTailnetHost(name)).includes(host)) {
-    return { ok: false, problem: "HTTPS certificates are off for this tailnet. Turn on HTTPS in the Tailscale admin console." };
+    return { ok: false, code: "no_https", problem: "HTTPS certificates are off for this tailnet. Turn on HTTPS in the Tailscale admin console." };
   }
   const tagged = Array.isArray(self.Tags) && self.Tags.length > 0;
-  if (tagged) return { ok: false, host, tagged: true, problem: "This computer is a tagged device, so there's no owner to check requests against. Remote access needs a computer logged in to Tailscale as you." };
+  if (tagged) return { ok: false, code: "tagged", host, tagged: true, problem: "This computer is a tagged device, so there's no owner to check requests against. Remote access needs a computer logged in to Tailscale as you." };
   const user = status.User?.[String(self.UserID)];
   const owner = typeof user?.LoginName === "string" && user.LoginName.trim() !== "" ? user.LoginName.trim() : null;
-  if (owner === null) return { ok: false, host, problem: "Tailscale doesn't name the user this computer is logged in as, so requests can't be checked against you." };
+  if (owner === null) return { ok: false, code: "no_owner", host, problem: "Tailscale doesn't name the user this computer is logged in as, so requests can't be checked against you." };
   const peers = Object.values(status.Peer ?? {});
   const others = peers.filter((peer) => (Array.isArray(peer?.Tags) && peer.Tags.length > 0) || String(peer?.UserID) !== String(self.UserID)).length;
-  return { ok: true, host, owner, others, tagged: false, problem: null };
+  return { ok: true, host, owner, others, tagged: false, problem: null, code: null };
+}
+
+/**
+ * What stands between this computer and remote access, read-only (Settings › Computer asks before
+ * it offers the switch): `{ ready, code, problem, host, owner, others }`. `code`: readTailnet's, or
+ * `not_installed` (no tailscale command), `not_running` (the CLI can't reach Tailscale),
+ * `logged_out`, `serve_denied` (this user may not run Tailscale Serve: an operator, once, on Linux)
+ * or `serve_unreadable`. Changes nothing in Tailscale.
+ */
+export async function tailscaleReadiness({ run = runTailscale } = {}) {
+  const fail = (code, problem, extra = {}) => ({ ready: false, code, problem, host: null, owner: null, others: 0, ...extra });
+  const status = await run(["status", "--json"]);
+  if (!status.ok && status.missing) return fail("not_installed", "Tailscale isn't installed on this computer.");
+  // `status --json` answers a logged-out Tailscale with JSON and a failing exit code on some versions.
+  const tailnet = readTailnet(status.stdout);
+  if (!status.ok && tailnet.code === "no_json") {
+    return stderrLabel(status.stderr) === "not-logged-in" ? fail("logged_out", "Tailscale is logged out. Log in, then try again.") : fail("not_running", "Tailscale isn't running on this computer.");
+  }
+  if (!tailnet.ok) return fail(tailnet.code, tailnet.problem, { host: tailnet.host ?? null });
+  const serve = await run(["serve", "status", "--json"]);
+  if (!serve.ok) {
+    const denied = stderrLabel(serve.stderr) === "permission-denied";
+    return fail(denied ? "serve_denied" : "serve_unreadable", denied ? "Tailscale doesn't let OpenBots set up its address yet: this user isn't a Tailscale operator." : "Tailscale didn't say what it serves, so remote access can't watch for Funnel.", { host: tailnet.host, owner: tailnet.owner });
+  }
+  return { ready: true, code: null, problem: null, host: tailnet.host, owner: tailnet.owner, others: tailnet.others };
 }
 
 /**

@@ -215,9 +215,11 @@ export async function resolveServer(server, { allowPrivate, lookup = defaultLook
 /**
  * One request to a resolved server (resolveServer), connected to the pinned address only. No
  * redirects are followed (a 3xx is just a status), the body is read up to `maxResponseBytes`.
- * Resolves `{ status }`; rejects with EgressError on a network failure or the deadline.
+ * Resolves `{ status }`; with `collect`, `{ status, body, overflow, complete }` (the body kept up
+ * to the cap; `overflow`: the answer was longer and was cut off). Rejects with EgressError on a
+ * network failure or the deadline.
  */
-export function pinnedRequest(target, { method = "POST", path = "/", headers = {}, body, timeoutMs = 10_000, maxResponseBytes = 16 * 1024 }) {
+export function pinnedRequest(target, { method = "POST", path = "/", headers = {}, body, timeoutMs = 10_000, maxResponseBytes = 16 * 1024, collect = false }) {
   return new Promise((resolve, reject) => {
     const client = target.url.protocol === "https:" ? https : http;
     const literal = net.isIP(target.host) !== 0;
@@ -237,11 +239,16 @@ export function pinnedRequest(target, { method = "POST", path = "/", headers = {
       },
       (response) => {
         let size = 0;
+        const chunks = [];
+        let overflow = false;
         response.on("data", (chunk) => {
           size += chunk.length;
-          if (size > maxResponseBytes) response.destroy();
+          if (size > maxResponseBytes) {
+            overflow = true;
+            response.destroy();
+          } else if (collect) chunks.push(chunk);
         });
-        const done = () => resolve({ status: response.statusCode ?? 0 });
+        const done = () => resolve(collect ? { status: response.statusCode ?? 0, body: Buffer.concat(chunks), overflow, complete: response.complete } : { status: response.statusCode ?? 0 });
         response.on("end", done);
         response.on("close", done);
         response.on("error", done);

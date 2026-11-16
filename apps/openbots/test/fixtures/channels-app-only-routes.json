@@ -149,5 +149,10 @@
  "GET /v1/stream",
  "POST /v1/t3-guard",
  "GET /v1/bots/:bot/pages",
- "POST /v1/bots/:bot/pages/:page/view"
+ "POST /v1/bots/:bot/pages/:page/view",
+ "GET /v1/pairing/browser-requests",
+ "POST /v1/pairing/browser-requests/approve",
+ "DELETE /v1/pairing/browser-requests",
+ "GET /v1/remote/setup",
+ "POST /v1/remote/on"
 ]

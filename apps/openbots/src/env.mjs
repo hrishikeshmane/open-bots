@@ -23,6 +23,14 @@ export const SCRUBBED_ENV_PATTERNS = Object.freeze([
   /^AI_AGENT$/,
 ]);
 
+/**
+ * The Node a program the launcher hands to someone else runs on (an MCP server's or a hook's
+ * command, the Bots' `node`): `$OPEN_BOTS_NODE` when the launcher runs on the desktop app's
+ * Electron (install.mjs writeNodeShim: a `node` that sets ELECTRON_RUN_AS_NODE itself, since Claude
+ * and T3 drop that variable from their children), else this process's own binary.
+ */
+export const nodeCommand = (env = process.env) => (typeof env.OPEN_BOTS_NODE === "string" && env.OPEN_BOTS_NODE !== "" ? env.OPEN_BOTS_NODE : process.execPath);
+
 export function isScrubbedEnvKey(key) {
   return SCRUBBED_ENV_PATTERNS.some((pattern) => pattern.test(key));
 }

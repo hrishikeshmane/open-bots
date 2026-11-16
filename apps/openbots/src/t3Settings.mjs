@@ -4,7 +4,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { extraEnvironmentNames, MANAGED_BOTS_ENVIRONMENT } from "./control/sandbox.mjs";
+import { extraEnvironmentNames, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT } from "./control/sandbox.mjs";
 
 /**
  * codex-bots' managed environment names (codexBotsConfig.mjs CODEX_MANAGED_ENV_NAMES; a test checks
@@ -46,10 +46,16 @@ function builtInInstanceEntry(instanceId, home) {
  * of the host's `$OPEN_BOTS_HOME_POINTERS` and `$OPEN_BOTS_PROVIDER_ENV` (`env`): the user's own
  * variables and secrets stay as they are.
  */
-export function withManagedEnvironment(current, managed, names = MANAGED_BOTS_ENVIRONMENT, env = process.env) {
+export function withManagedEnvironment(current, managed, names = MANAGED_BOTS_ENVIRONMENT, env = process.env, { providerNames = null } = {}) {
   const all = new Set([...names, ...extraEnvironmentNames(env)]);
-  const own = (Array.isArray(current) ? current : []).filter((entry) => isRecord(entry) && !all.has(entry.name));
-  return [...own, ...managed.filter((entry) => isRecord(entry) && all.has(entry.name)).map((entry) => ({ name: entry.name, value: entry.value }))];
+  // The bots instance: the owner's Claude Code provider variables are the launcher's too (sandbox.mjs
+  // ownerProviderEnvironment): those it brings now, and those it wrote before (`providerNames`:
+  // readOwnerProviderNames), so one the owner's settings dropped goes from the instance as well.
+  // Never another provider-named variable: one the owner set on the instance themselves stays.
+  const provider = providerNames === null ? new Set() : new Set([...providerNames, ...managed.filter((entry) => isRecord(entry) && isProviderEnvName(entry.name)).map((entry) => entry.name)]);
+  const isManaged = (name) => all.has(name) || provider.has(name);
+  const own = (Array.isArray(current) ? current : []).filter((entry) => isRecord(entry) && !isManaged(entry.name));
+  return [...own, ...managed.filter((entry) => isRecord(entry) && isManaged(entry.name)).map((entry) => ({ name: entry.name, value: entry.value, ...(entry.sensitive === true ? { sensitive: true } : {}) }))];
 }
 
 /**
@@ -172,7 +178,7 @@ export function readT3Settings(file) {
  * and new threads on the fake agent. Other
  * instances and keys stay as they are. Returns a new object.
  */
-export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, codexEnvironment = null, env = process.env } = {}) {
+export function launcherT3Settings(settings, { dev = null, models = null, builtInHomes = null, botsEnvironment = null, ownerProviderNames = null, codexEnvironment = null, env = process.env } = {}) {
   const next = isRecord(settings) ? { ...settings } : {};
   const instances = isRecord(next.providerInstances) ? { ...next.providerInstances } : {};
   // Never on the user's own ~/.codex or ~/.claude, whatever the file or T3's UI said; `--with-claude` does not change it.
@@ -183,7 +189,7 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // names and values: the adapter registers every name of this list (botsInstance.ts
   // managedEnvironmentNames), so a start leaves Set up's entry as it is (test/t3Settings.test.mjs).
   if (Array.isArray(botsEnvironment) && isRecord(instances["claude-bots"])) {
-    instances["claude-bots"] = { ...instances["claude-bots"], environment: withManagedEnvironment(instances["claude-bots"].environment, botsEnvironment, MANAGED_BOTS_ENVIRONMENT, env) };
+    instances["claude-bots"] = { ...instances["claude-bots"], environment: withManagedEnvironment(instances["claude-bots"].environment, botsEnvironment, MANAGED_BOTS_ENVIRONMENT, env, { providerNames: ownerProviderNames }) };
   }
   // Long home chats compact themselves while idle, just before Claude's prompt cache expires (T3's
   // IdleCompactionService, over 200,000 tokens), so the owner's next message doesn't pay a full
