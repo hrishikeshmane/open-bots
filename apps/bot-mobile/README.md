@@ -18,6 +18,29 @@ npx expo start --dev-client              # Metro, for later runs
 Typecheck and tests: `node scripts/ws.mjs typecheck @open-bots/bot-mobile`, `node scripts/ws.mjs test @open-bots/bot-mobile`
 (pure modules under `src/lib`).
 
+## Layout: phones, the iPhone Duo, wide windows
+
+Every bar is UIKit's (`src/lib/glass.ts`, the options T3's mobile app uses): transparent, with the
+list's large title collapsing as it scrolls and content scrolling under it. That is what makes the
+app behave like Messages on the iPhone Duo: closed, iOS moves Back and the bar's buttons into the
+Duo's side bar (the camera and status bar live there; a side safe area, top inset 0), and screens
+take their side insets from a native `SafeAreaView` (`edges={["left", "right"]}`), which measures
+the view itself, so a sheet or modal gets its own. Top and bottom insets come from
+`lib/screenInsets.ts` (a 12 pt floor at the top). The chat's title is a glass capsule and its
+composer a glass pill (`Glass.tsx`, expo-blur), both floating over the feed with nothing behind them, as
+Messages; the composer drops the home-indicator inset while the keyboard is up.
+
+A wide window (the open Duo's 951×669 pt, an iPad; `lib/layout.ts`, 700 pt) shows two columns
+(`SplitScreen`): the Bots list in a 360 pt column with its own native bar, the chosen Bot's chat
+beside it under its title capsule; the chat the phone had pushed (unfolding) or else the newest Bot is open
+until one is picked. A phone pushes
+the Chat route instead; the list asks `lib/chatTarget.ts` which. Feed and composer keep a centered
+column (`COLUMN` in `theme.ts`, 720 pt) in either.
+
+Check both poses: the Duo simulator needs the iOS 27.1+ runtime (`xcodebuild -downloadPlatform iOS`),
+T3's Device list shows a simulator only after it has booted once, and the Device panel's
+`agent-device fold open|closed` switches between the outer (466×678) and inner display.
+
 ## QA in the simulator
 
 With no tap tool on the machine (T3's Device panel off, no idb), `scripts/qa-driver.mjs` drives the

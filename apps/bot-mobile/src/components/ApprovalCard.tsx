@@ -10,7 +10,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-nati
 
 import { onQa } from "../dev/qa";
 import { phoneApproval } from "../lib/feed";
-import { RADIUS, type Theme } from "../theme";
+import { RADIUS, floatShadow, type Theme } from "../theme";
 
 export function ApprovalCard(props: {
   readonly row: Extract<BotFeedRow, { readonly kind: "approval" }>;
@@ -41,11 +41,11 @@ export function ApprovalCard(props: {
   useEffect(() => onQa("answer", (decision) => pressRef.current(decision)), []);
 
   return (
-    <View testID="approval-card" style={[styles.card, { backgroundColor: theme.surface, borderColor: theme.border }]}>
+    <View testID="approval-card" style={[styles.card, { backgroundColor: theme.botBubble }]}>
       <Text style={[styles.title, { color: theme.strong }]}>{row.title}</Text>
       {row.subtitle ? <Text style={[styles.subtitle, { color: theme.muted }]}>{row.subtitle}</Text> : null}
       {row.detail ? (
-        <View style={[styles.detail, { backgroundColor: theme.control }]}>
+        <View style={[styles.detail, { backgroundColor: theme.dark ? theme.control : theme.surface }]}>
           <Text selectable style={[row.detailIsCommand ? styles.mono : styles.plain, { color: theme.text }]}>
             {row.detail}
           </Text>
@@ -65,7 +65,7 @@ export function ApprovalCard(props: {
                 accessibilityRole="button"
                 disabled={busy !== null}
                 onPress={() => answer(action.decision)}
-                style={[styles.button, { backgroundColor: primary ? theme.primary : theme.control, opacity: busy !== null && busy !== action.decision ? 0.5 : 1 }]}
+                style={[styles.button, primary ? { backgroundColor: theme.primary } : [{ backgroundColor: theme.dark ? theme.control : theme.surface }, floatShadow(theme)], { opacity: busy !== null && busy !== action.decision ? 0.5 : 1 }]}
               >
                 {busy === action.decision ? (
                   <ActivityIndicator color={primary ? theme.primaryFg : theme.strong} />
@@ -82,7 +82,7 @@ export function ApprovalCard(props: {
 }
 
 const styles = StyleSheet.create({
-  card: { borderWidth: StyleSheet.hairlineWidth, borderRadius: RADIUS["2xl"], padding: 14, gap: 8, marginVertical: 6 },
+  card: { borderRadius: 20, padding: 14, gap: 8, marginVertical: 6 },
   title: { fontSize: 15, fontWeight: "600" },
   subtitle: { fontSize: 13 },
   detail: { borderRadius: RADIUS.lg, padding: 10 },
@@ -90,6 +90,6 @@ const styles = StyleSheet.create({
   plain: { fontSize: 14, lineHeight: 20 },
   note: { fontSize: 13, lineHeight: 18 },
   actions: { flexDirection: "row", gap: 8, marginTop: 4 },
-  button: { flex: 1, height: 40, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
+  button: { flex: 1, height: 44, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
   buttonText: { fontSize: 15, fontWeight: "600" },
 });

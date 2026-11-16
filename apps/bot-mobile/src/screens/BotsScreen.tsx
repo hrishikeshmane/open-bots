@@ -1,31 +1,56 @@
 /**
- * Home = the Bots of the host on screen (research 12 §2: a flat list by recency, avatar, name, time,
- * one status line): bot-kit roster's words per row. The host's name at the top opens the host
- * switcher; + pairs another computer.
+ * Home = the Bots of the host on screen, as bot-web's phone home (features/roster/RosterSection.tsx
+ * `PhoneHome`, `PinTile` and `PhoneRow`; SYNC.md: adapted): the pinned Bots as a grid of big faces
+ * when there are two or more (Grok's home), then bot-kit roster's sections and rows, each a 46 px
+ * avatar carrying its status as a badge, the name with its time on the right, and one line; no tag
+ * or word, and unread shows in the time and the line. The native bar carries the large title and the
+ * "+" that pairs another computer (`botsScreenOptions`); the host's name under the title opens the
+ * host switcher. A row opens its chat where the window puts chats (lib/chatTarget.ts).
  */
-import { IconChevronDown, IconPlus } from "@tabler/icons-react-native";
-import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { rowTime } from "@open-bots/bot-kit/roster";
-import { useMemo } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { IconChevronDown } from "@tabler/icons-react-native";
+import type { NativeStackNavigationOptions, NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { rowTime, type RosterRow, type RosterSectionView } from "@open-bots/bot-kit/roster";
+import { useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, SectionList, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { BotAvatar } from "../components/Avatar";
+import { RosterAvatar } from "../components/Avatar";
 import { useBotList, useConnection, useHosts } from "../connection/hooks";
-import type { BotRow } from "../lib/bots";
+import { botSections } from "../lib/bots";
+import { useChatTarget } from "../lib/chatTarget";
+import { glassHeader } from "../lib/glass";
 import type { RootStack } from "../navigation";
-import { RADIUS, useTheme, type Theme } from "../theme";
+import { COLUMN, RADIUS, useTheme, type Theme } from "../theme";
 import { connectionWord } from "./HostsScreen";
 
-export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bots">) {
+type Nav = Pick<NativeStackNavigationProp<RootStack>, "navigate">;
+
+/** The Bots list's bar: a large title that collapses as the list scrolls, and "+" to pair a computer. */
+export function botsScreenOptions(theme: Theme, navigation: Nav): NativeStackNavigationOptions {
+  return {
+    ...glassHeader(theme),
+    title: "Bots",
+    headerLargeTitleEnabled: true,
+    headerBackVisible: false,
+    unstable_headerRightItems: () => [{ type: "button", label: "Pair a computer", icon: { type: "sfSymbol", name: "plus" }, onPress: () => navigation.navigate("Pair") }],
+  };
+}
+
+const NO_SECTIONS: ReadonlyArray<RosterSectionView> = [];
+
+export function BotsScreen({ navigation }: { readonly navigation: Nav }) {
   const theme = useTheme();
-  const insets = useSafeAreaInsets();
   const { active } = useHosts();
   const environmentId = active?.environmentId ?? null;
   const connection = useConnection(environmentId);
   const list = useBotList(environmentId);
+  const target = useChatTarget();
+  // The pin grid's faces size to a third of the list (bot-web's `fluid` tile): 96 on a phone, smaller in a column.
+  const [width, setWidth] = useState(390);
+  const pinSize = Math.min(PIN_SIZE, Math.floor(width / 3) - 28);
   const now = Date.now();
-  const rows = list.status === "ready" || list.status === "error" ? list.rows : [];
+  const view = list.status === "ready" || list.status === "error" ? list.view : null;
+  const { sections, headings } = useMemo(() => (view === null ? { sections: NO_SECTIONS, headings: false } : botSections(view)), [view]);
   const notice = connection !== null && !connection.ready ? connectionWord(connection) : list.status === "error" ? list.error : null;
 
   const empty = useMemo(() => {
@@ -37,58 +62,101 @@ export function BotsScreen({ navigation }: NativeStackScreenProps<RootStack, "Bo
   }, [list.status, theme]);
 
   return (
-    <View style={{ flex: 1, backgroundColor: theme.canvas }}>
-      <View style={[styles.header, { paddingTop: insets.top + 8 }]}>
-        <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={[styles.hostPill, { backgroundColor: theme.control }]}>
-          <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
-          <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
-            {active?.label ?? "OpenBots"}
-          </Text>
-          <IconChevronDown size={16} color={theme.muted} />
-        </Pressable>
-        <Pressable testID="pair-another" accessibilityRole="button" accessibilityLabel="Pair a computer" onPress={() => navigation.navigate("Pair")} style={[styles.round, { backgroundColor: theme.control }]}>
-          <IconPlus size={20} color={theme.strong} />
-        </Pressable>
-      </View>
-      <Text style={[styles.title, { color: theme.strong }]}>Bots</Text>
-      {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
-      <FlatList
+    <SafeAreaView edges={["left", "right"]} style={{ flex: 1, backgroundColor: theme.canvas }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      <SectionList
         testID="bots-list"
-        data={rows}
+        sections={sections.map((section) => ({ key: section.id, title: section.title, data: section.rows }))}
         keyExtractor={(row) => row.slug}
-        contentContainerStyle={{ paddingBottom: insets.bottom + 24 }}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={[COLUMN, styles.list]}
+        stickySectionHeadersEnabled={false}
+        ListHeaderComponent={
+          <View style={styles.header}>
+            <Pressable testID="host-switcher" accessibilityRole="button" accessibilityLabel="Switch computer" onPress={() => navigation.navigate("Hosts")} style={({ pressed }) => [styles.hostPill, { backgroundColor: pressed ? theme.rowHover : theme.control }]}>
+              <View style={[styles.dot, { backgroundColor: connection?.ready ? theme.success : theme.faint }]} />
+              <Text numberOfLines={1} style={[styles.hostName, { color: theme.strong }]}>
+                {active?.label ?? "OpenBots"}
+              </Text>
+              <IconChevronDown size={15} color={theme.muted} />
+            </Pressable>
+            {notice ? <Text style={[styles.notice, { color: theme.muted }]}>{notice}</Text> : null}
+            {view !== null && view.pinnedShown.length > 1 ? (
+              <View testID="bots-pins" style={styles.pins}>
+                {view.pinnedShown.map((row) => (
+                  <PinTile key={row.slug} row={row} theme={theme} size={pinSize} selected={target.selected?.slug === row.slug} onPress={() => (environmentId !== null && row.threadId !== null ? target.open({ environmentId, slug: row.slug, threadId: row.threadId }) : undefined)} />
+                ))}
+                {view.pinnedMore ? (
+                  <View style={styles.pin}>
+                    <View style={[styles.pinMore, { width: pinSize, height: pinSize, borderRadius: pinSize / 2, backgroundColor: theme.control }]}>
+                      <Text style={[styles.pinMoreText, { color: theme.muted }]}>+{view.pinnedMore.count}</Text>
+                    </View>
+                    <Text style={[styles.pinName, { color: theme.muted }]}>More</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+        }
         ListEmptyComponent={empty}
+        renderSectionHeader={headings ? ({ section }) => <Text style={[styles.sectionTitle, { color: theme.muted }]}>{section.title}</Text> : undefined}
         renderItem={({ item }) => (
           <BotRowView
             row={item}
             theme={theme}
             now={now}
+            selected={target.selected?.slug === item.slug}
             onPress={() => {
-              if (environmentId !== null && item.homeThreadId !== null) navigation.navigate("Chat", { environmentId, slug: item.slug, threadId: item.homeThreadId });
+              if (environmentId !== null && item.threadId !== null) target.open({ environmentId, slug: item.slug, threadId: item.threadId });
             }}
           />
         )}
       />
-    </View>
+    </SafeAreaView>
   );
 }
 
-function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readonly now: number; readonly onPress: () => void }) {
+/** bot-web's PinTile: the face, big, with its badge, and the name only (the badge carries the state). */
+function PinTile(props: { readonly row: RosterRow; readonly theme: Theme; readonly size: number; readonly selected: boolean; readonly onPress: () => void }) {
   const { row, theme } = props;
-  const time = rowTime(row.at, props.now);
-  const accent = row.status === "needs-you" ? theme.warning : row.status === "error" ? theme.error : row.status === "working" ? (row.avatar?.color ?? theme.bot) : null;
   return (
-    <Pressable testID={`bot-row-${row.slug}`} accessibilityRole="button" onPress={props.onPress} disabled={row.homeThreadId === null} style={({ pressed }) => [styles.row, pressed ? { backgroundColor: theme.rowHover } : null]}>
-      <BotAvatar shape={row.avatar?.shape} color={row.avatar?.color} fallbackColor={theme.bot} size={52} />
+    <Pressable testID={`bot-pin-${row.slug}`} accessibilityRole="button" accessibilityLabel={row.name} accessibilityState={{ selected: props.selected }} onPress={props.onPress} disabled={row.threadId === null} style={({ pressed }) => [styles.pin, pressed ? { transform: [{ scale: 0.96 }] } : null]}>
+      <RosterAvatar shape={row.avatar?.shape} color={row.avatar?.color} seed={row.slug} status={row.status} size={props.size} theme={theme} badgeSize={18} />
+      <Text numberOfLines={1} style={[styles.pinName, { color: theme.strong, fontWeight: row.unread ? "600" : "500" }]}>
+        {row.name}
+      </Text>
+    </Pressable>
+  );
+}
+
+const PIN_SIZE = 96;
+
+/** bot-web's PhoneRow: a 48 px cell for the avatar, then the name with its time, and the line under them. */
+function BotRowView(props: { readonly row: RosterRow; readonly theme: Theme; readonly now: number; readonly selected: boolean; readonly onPress: () => void }) {
+  const { row, theme } = props;
+  const time = rowTime(row.activityAt, props.now);
+  const label = time ? `${row.name}, ${row.statusLine}, ${time}` : `${row.name}, ${row.statusLine}`;
+  return (
+    <Pressable
+      testID={`bot-row-${row.slug}`}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ selected: props.selected }}
+      onPress={props.onPress}
+      disabled={row.threadId === null}
+      style={({ pressed }) => [styles.row, props.selected ? { backgroundColor: theme.control } : pressed ? { backgroundColor: theme.rowHover } : null]}
+    >
+      <View style={styles.avatarCell}>
+        <RosterAvatar shape={row.avatar?.shape} color={row.avatar?.color} seed={row.slug} status={row.status} size={46} theme={theme} ring={props.selected ? theme.control : theme.canvas} />
+      </View>
       <View style={styles.rowBody}>
         <View style={styles.rowTop}>
           <Text numberOfLines={1} style={[styles.name, { color: theme.strong }]}>
             {row.name}
           </Text>
-          {row.word ? <Text style={[styles.word, { color: accent ?? theme.muted }]}>{row.word}</Text> : time ? <Text style={[styles.time, { color: theme.faint }]}>{time}</Text> : null}
+          {time ? <Text style={[styles.time, { color: row.unread ? theme.strong : theme.faint }]}>{time}</Text> : null}
         </View>
-        <Text numberOfLines={1} style={[styles.line, { color: row.status === "unread" ? theme.text : theme.muted, fontWeight: row.status === "unread" ? "500" : "400" }]}>
-          {row.line}
+        <Text numberOfLines={1} style={[styles.line, { color: row.unread ? theme.text : theme.muted }]}>
+          {row.statusLine}
         </Text>
       </View>
     </Pressable>
@@ -96,19 +164,24 @@ function BotRowView(props: { readonly row: BotRow; readonly theme: Theme; readon
 }
 
 const styles = StyleSheet.create({
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, gap: 12 },
-  hostPill: { flexDirection: "row", alignItems: "center", gap: 6, height: 36, paddingHorizontal: 12, borderRadius: RADIUS.pill, flexShrink: 1 },
+  list: { paddingHorizontal: 8, paddingBottom: 24 },
+  header: { paddingHorizontal: 12, paddingBottom: 6, gap: 8 },
+  hostPill: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 6, height: 32, paddingHorizontal: 12, borderRadius: RADIUS.pill, maxWidth: "100%" },
   dot: { width: 7, height: 7, borderRadius: 4 },
-  hostName: { fontSize: 15, fontWeight: "600", flexShrink: 1 },
-  round: { width: 36, height: 36, borderRadius: RADIUS.pill, alignItems: "center", justifyContent: "center" },
-  title: { fontSize: 32, fontWeight: "700", letterSpacing: -0.6, paddingHorizontal: 20, marginTop: 14, marginBottom: 6 },
-  notice: { fontSize: 14, paddingHorizontal: 20, marginBottom: 6 },
-  empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 20, marginTop: 24 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10 },
-  rowBody: { flex: 1, minWidth: 0, gap: 2 },
-  rowTop: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  name: { flex: 1, fontSize: 16, fontWeight: "600" },
-  word: { fontSize: 13, fontWeight: "600" },
-  time: { fontSize: 13 },
-  line: { fontSize: 14 },
+  hostName: { fontSize: 14, fontWeight: "600", flexShrink: 1 },
+  notice: { fontSize: 14 },
+  pins: { flexDirection: "row", flexWrap: "wrap", paddingTop: 12, paddingBottom: 6 },
+  pin: { width: "33.333%", alignItems: "center", gap: 8, paddingVertical: 6, paddingHorizontal: 4 },
+  pinName: { fontSize: 15, maxWidth: "100%" },
+  pinMore: { alignItems: "center", justifyContent: "center" },
+  pinMoreText: { fontSize: 22, fontWeight: "600" },
+  sectionTitle: { fontSize: 13, paddingHorizontal: 12, paddingTop: 14, paddingBottom: 4 },
+  empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 12, marginTop: 24 },
+  row: { flexDirection: "row", alignItems: "center", gap: 14, paddingHorizontal: 12, paddingVertical: 12, borderRadius: RADIUS["2xl"] },
+  avatarCell: { width: 48, alignItems: "center" },
+  rowBody: { flex: 1, minWidth: 0 },
+  rowTop: { flexDirection: "row", alignItems: "center", gap: 4 },
+  name: { flex: 1, fontSize: 16.5, lineHeight: 24, fontWeight: "500" },
+  time: { fontSize: 13.5, paddingLeft: 8, fontVariant: ["tabular-nums"] },
+  line: { fontSize: 15, lineHeight: 21, marginTop: 1 },
 });

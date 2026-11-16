@@ -2,10 +2,17 @@
  * A Bot's reply as native markdown: T3 Code's renderer (react-native-enriched-markdown, T3's own
  * patched build) with the style map from T3's apps/mobile/src/native/EnrichedMarkdownText.tsx
  * `enrichedStyle` (SYNC.md: adapted), in bot-web's tokens. No file embeds, skill links or math in v1.
+ * In Expo Go, which has no custom native modules, the text shows as it is (a quick look at the app
+ * on a phone; the dev build renders markdown).
  */
-import { EnrichedMarkdownText, type MarkdownStyle } from "react-native-enriched-markdown";
+import Constants, { ExecutionEnvironment } from "expo-constants";
 import { useMemo } from "react";
-import { Linking, Platform, StyleSheet, useWindowDimensions } from "react-native";
+import { Linking, Platform, StyleSheet, Text, useWindowDimensions } from "react-native";
+import type { EnrichedMarkdownText as EnrichedMarkdownTextType, MarkdownStyle } from "react-native-enriched-markdown";
+
+// Required only outside Expo Go: the module's TurboModule lookup throws where the native side is missing.
+const EnrichedMarkdownText: typeof EnrichedMarkdownTextType | null =
+  Constants.executionEnvironment === ExecutionEnvironment.StoreClient ? null : (require("react-native-enriched-markdown") as { EnrichedMarkdownText: typeof EnrichedMarkdownTextType }).EnrichedMarkdownText;
 
 import type { Theme } from "../theme";
 
@@ -57,6 +64,13 @@ const openLink = ({ url }: { readonly url: string }) => {
 export function Markdown(props: { readonly markdown: string; readonly theme: Theme }) {
   const { fontScale } = useWindowDimensions();
   const style = useMemo(() => enrichedStyle(props.theme, fontScale), [props.theme, fontScale]);
+  if (EnrichedMarkdownText === null) {
+    return (
+      <Text selectable style={{ color: props.theme.text, fontSize: FONT_SIZE, lineHeight: LINE_HEIGHT, marginBottom: 8 }}>
+        {props.markdown}
+      </Text>
+    );
+  }
   return (
     <EnrichedMarkdownText
       markdown={props.markdown}

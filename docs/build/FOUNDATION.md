@@ -53,6 +53,10 @@ specs as T3's apps/web uses). Two pnpm 11 defaults had to be handled:
   `@noble/hashes` (T3's catalog, used by its `shared` package) verify SSH signatures on share
   files in pure TS (`bots/signature.ts`: ssh-ed25519, ecdsa-sha2-nistp256), and `yaml` (T3's
   catalog, used by its server) reads BotMRR Markdown's frontmatter (`bots/mausbot.ts`).
+- bot-mobile's expo modules beyond the first version's: `expo-blur` (the translucent surface under
+  the chat's floating composer and a wide window's chat bar, as T3 mobile's `GlassBackdrop`) and
+  `expo-splash-screen` (the launch screen; its config plugin is the only way Expo 58 sets one). Both
+  at the versions `vendor/t3code/apps/mobile/package.json` pins.
 - Supply-chain verification fetches registry metadata for all 2,231 lockfile entries on the
   first install (3-4 min) and fails on registry 502s; `overlay install` retries 3 times.
   Later installs use pnpm's cached verdict.
