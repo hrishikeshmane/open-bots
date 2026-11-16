@@ -2,7 +2,7 @@
 
 ## Set up a checkout
 
-Follow [Develop](README.md#develop) in the README: Node 26.12.1, `npm run setup`, `npm run dev`.
+Follow [Develop](README.md#develop) in the README: Node 26.13.1, `npm run setup`, `npm run dev`.
 Then read [AGENTS.md](AGENTS.md). It has the rules every change follows, the commands, and the
 per-area guides in [docs/dev/](docs/dev/README.md). If you work through a coding agent, point it at
 AGENTS.md first.

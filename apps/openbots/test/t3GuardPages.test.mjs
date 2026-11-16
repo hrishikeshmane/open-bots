@@ -175,6 +175,14 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     assert.ok(denied(pages.check({ tool: "html_preview", input: { html: 42 } }, ctx)));
   });
 
+  it("denies a page named by path (T3 reads that file from anywhere), even one in the folder or beside html", () => {
+    fs.writeFileSync(path.join(m.alpha, "page.html"), "<!doctype html><p>x</p>");
+    for (const tool of pages.TOOLS) {
+      assert.ok(denied(pages.check({ tool, input: { path: path.join(m.alpha, "page.html"), title: "x", height: 100 } }, ctx)), tool);
+      assert.ok(denied(pages.check({ tool, input: { html: "<p>x</p>", path: path.join(m.outside, "x.html"), title: "x", height: 100 } }, ctx)), tool);
+    }
+  });
+
   it("through decide(): page runs at every level; a denied image is a deny at every level", async () => {
     for (const level of ["ask", "important", "everything"]) {
       const at = { ...ctx, level };

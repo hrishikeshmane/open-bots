@@ -503,7 +503,7 @@ describe("dictation", () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 
-  it("leaves a draft that changed while it listened alone", async () => {
+  it("keeps a draft that changed while it listened, and adds what it heard after it", async () => {
     scope.SpeechRecognition = FakeRecognition;
     localStorage.setItem("openbots.voice.v1", JSON.stringify({ v: 1, allowed: [{ kind: "cloud-google", at: "2026-10-21T00:00:00.000Z" }] }));
     const onSend = vi.fn(async () => true);
@@ -511,16 +511,14 @@ describe("dictation", () => {
     const view = render({ phone: true, runtimeLocked: true, onSend, ref });
     await click(view.querySelector("[data-testid=composer-dictate]"));
     expect(recognition().started).toBe(true);
-    act(() => recognition().say("never lands"));
+    act(() => recognition().say("and this"));
     // Edit as a new message, say, puts other text in while it listens.
     act(() => ref.current!.setText("written by hand"));
     await click(view.querySelector("[data-testid=dictate-confirm]"));
     await afterExit();
-    expect(field(view).value).toBe("written by hand");
-    const status = view.querySelector("[data-testid=dictate-status]");
-    expect(status?.getAttribute("data-kind")).toBe("error");
-    expect(status?.textContent).toMatch(/draft changed/);
-    expect(view.querySelector("[data-testid=composer-dictate]")?.getAttribute("data-phase")).toBe("error");
+    expect(field(view).value).toBe("written by hand and this");
+    expect(view.querySelector("[data-testid=dictate-status]")).toBeNull();
+    expect(view.querySelector("[data-testid=composer-dictate]")?.getAttribute("data-phase")).toBe("idle");
     expect(onSend).not.toHaveBeenCalled();
   });
 
@@ -551,9 +549,11 @@ describe("dictation", () => {
     const phase = () => view.querySelector("[data-testid=composer]")?.getAttribute("data-dictation");
     const stopWithError = async (byHand: string) => {
       await click(view.querySelector("[data-testid=composer-dictate]"));
-      act(() => recognition().say("never lands"));
       act(() => ref.current!.setText(byHand));
-      await click(view.querySelector("[data-testid=dictate-confirm]"));
+      act(() => {
+        recognition().onerror?.({ error: "not-allowed" });
+        recognition().onend?.();
+      });
       await afterExit();
       expect(view.querySelector("[data-testid=dictate-status]")?.getAttribute("data-kind")).toBe("error");
       expect(offered(view, "composer-attach")).toHaveLength(0);

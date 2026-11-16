@@ -26,32 +26,32 @@
     "@react-navigation/native-stack": "7.21.0",
     "@tabler/icons-react-native": "^3.44.0",
     "effect": "catalog:",
-    "expo": "58.0.14",
-    "expo-blur": "58.0.4",
-    "expo-camera": "~58.0.10",
-    "expo-clipboard": "~58.0.3",
-    "expo-constants": "~58.0.12",
+    "expo": "58.0.23",
+    "expo-blur": "58.0.5",
+    "expo-camera": "~58.0.14",
+    "expo-clipboard": "~58.0.4",
+    "expo-constants": "~58.0.15",
     "expo-crypto": "~58.0.7",
-    "expo-dev-client": "~58.0.14",
+    "expo-dev-client": "~58.0.18",
     "expo-haptics": "~58.0.7",
-    "expo-linking": "~58.0.13",
-    "expo-network": "~58.0.3",
+    "expo-linking": "~58.0.16",
+    "expo-network": "~58.0.4",
     "expo-secure-store": "~58.0.2",
-    "expo-splash-screen": "~58.0.10",
+    "expo-splash-screen": "~58.0.13",
     "react": "catalog:",
-    "react-native": "0.88.0",
-    "react-native-enriched-markdown": "file:../mobile/deps/react-native-enriched-markdown-1.2.0-t3.16-29ddd424.tgz",
-    "react-native-gesture-handler": "~3.3.0",
+    "react-native": "0.88.1",
+    "react-native-enriched-markdown": "file:../mobile/deps/react-native-enriched-markdown-1.2.0-t3.18-16db4c75.tgz",
+    "react-native-gesture-handler": "~3.5.0",
     "react-native-reanimated": "4.7.1",
-    "react-native-safe-area-context": "~5.10.1",
-    "react-native-screens": "file:../mobile/deps/react-native-screens-5.0.0-t3.48.tgz",
-    "react-native-svg": "15.16.0",
-    "react-native-worklets": "0.13.0"
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-screens": "file:../mobile/deps/react-native-screens-5.0.0-t3.50.tgz",
+    "react-native-svg": "15.16.1",
+    "react-native-worklets": "0.13.1"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
     "@types/react": "catalog:",
-    "babel-preset-expo": "~58.0.17",
+    "babel-preset-expo": "~58.0.24",
     "vite-plus": "catalog:"
   },
   "enriched-markdown": {
@@ -60,7 +60,7 @@
   },
   "expo": {
     "install": {
-      "exclude": ["react-native-screens", "react-native-enriched-markdown"]
+      "exclude": ["react-native-screens", "react-native-enriched-markdown", "react-native-gesture-handler", "react-native-svg", "react-native-worklets"]
     },
     "autolinking": {
       "buildFromSource": ["react-native-screens", "react-native-reanimated"]

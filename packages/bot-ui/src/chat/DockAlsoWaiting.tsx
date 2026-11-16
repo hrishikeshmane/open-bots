@@ -26,8 +26,8 @@ export function DockAlsoWaiting(props: {
   readonly onShow: () => void;
 }) {
   return (
-    <div className={lineClassName} data-testid="dock-also-waiting">
-      <span aria-hidden className="flex size-3.5 shrink-0 items-center justify-center">
+    <div className={cn(lineClassName, "items-baseline")} data-testid="dock-also-waiting">
+      <span aria-hidden className="flex size-3.5 shrink-0 self-center items-center justify-center">
         <HourglassIcon />
       </span>
       <span className="min-w-0 truncate" data-testid="dock-also-waiting-text">

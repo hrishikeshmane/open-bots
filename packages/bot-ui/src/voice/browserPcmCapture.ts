@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/speech/browserPcmCapture.ts @ a9e709f15f (see ../../SYNC.md):
+// Adapted from T3 Code apps/web/src/speech/browserPcmCapture.ts @ 295a0a7332 (see ../../SYNC.md):
 // the voice-input types come through the adapter (the only importer of T3 packages).
 import type {
   PreparedVoiceTranscription,

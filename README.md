@@ -58,7 +58,7 @@ Your Bots use your Claude Code sign-in, so there's nothing more to sign in.
 It ends by opening OpenBots in your browser, signed in (with no browser, it prints the link).
 It takes about a minute, most of it one download of about 120 MB.
 
-No release file? Build one from a checkout (this needs Node 26.12.1 and git, see [From a checkout](docs/guide/install.md#from-a-checkout)):
+No release file? Build one from a checkout (this needs Node 26.13.1 and git, see [From a checkout](docs/guide/install.md#from-a-checkout)):
 
 ```sh
 git clone https://github.com/hrishikeshmane/open-bots openbots && cd openbots
@@ -164,7 +164,7 @@ All of them: [Commands](docs/guide/commands.md).
 
 ## Develop
 
-You can work on OpenBots on a Mac or on Linux. You need git and Node 26.12.1.
+You can work on OpenBots on a Mac or on Linux. You need git and Node 26.13.1.
 The repo's `.nvmrc` and `.node-version` name that version.
 
 ```sh
@@ -175,7 +175,7 @@ npm run setup                   # a few minutes the first time: installs and dow
 npm run dev                     # a dev server with a scripted fake agent, and the web app
 ```
 
-With mise, run `mise install node@26.12.1 && mise shell node@26.12.1` instead of the nvm line.
+With mise, run `mise install node@26.13.1 && mise shell node@26.13.1` instead of the nvm line.
 
 `npm run dev` opens a pairing link in your browser, or prints it. The link signs you in to the web app at http://127.0.0.1:5174.
 The dev server keeps its state in `~/opne-bots-dev` and runs on port 4773, so it never touches an OpenBots or T3 you already run.

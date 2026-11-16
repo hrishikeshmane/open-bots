@@ -1,6 +1,7 @@
-// Copied from T3 Code apps/web/src/components/ui/alert-dialog.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/alert-dialog.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { AlertDialog as AlertDialogPrimitive } from "@base-ui/react/alert-dialog";
+import { useRender } from "@base-ui/react/use-render";
 
 import { cn } from "../lib/utils";
 import {
@@ -8,7 +9,12 @@ import {
   DIALOG_MOBILE_SHEET_CLASS,
   DIALOG_POPUP_CLASS,
 } from "./dialog-styles";
-import { ControlledOpenContext, renderRetainedPopup } from "./dialog";
+import {
+  ControlledOpenContext,
+  DialogAction,
+  renderRetainedPopup,
+  useDialogActionInitialFocus,
+} from "./dialog";
 
 function AlertDialog<Payload>(props: AlertDialogPrimitive.Root.Props<Payload>) {
   return (
@@ -53,23 +59,31 @@ function AlertDialogPopup({
   bottomStickOnMobile?: boolean;
   portalContainer?: AlertDialogPrimitive.Portal.Props["container"];
 }) {
+  const { popupRef, initialFocus } = useDialogActionInitialFocus();
+  const popup = useRender({
+    ref: popupRef,
+    render: (
+      <AlertDialogPrimitive.Popup
+        className={cn(
+          DIALOG_POPUP_CLASS,
+          "row-start-2 max-h-full max-w-lg text-popover-foreground",
+          bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
+          className,
+        )}
+        data-slot="alert-dialog-popup"
+        initialFocus={initialFocus}
+        render={renderRetainedPopup}
+        {...props}
+      />
+    ),
+  });
   return (
     <AlertDialogPortal container={portalContainer}>
       <AlertDialogBackdrop />
       <AlertDialogViewport
         className={cn(bottomStickOnMobile && "max-sm:grid-rows-[1fr_auto] max-sm:p-0 max-sm:pt-12")}
       >
-        <AlertDialogPrimitive.Popup
-          className={cn(
-            DIALOG_POPUP_CLASS,
-            "row-start-2 max-h-full max-w-lg text-popover-foreground",
-            bottomStickOnMobile && DIALOG_MOBILE_SHEET_CLASS,
-            className,
-          )}
-          data-slot="alert-dialog-popup"
-          render={renderRetainedPopup}
-          {...props}
-        />
+        {popup}
       </AlertDialogViewport>
     </AlertDialogPortal>
   );
@@ -112,7 +126,7 @@ function AlertDialogFooter({
 function AlertDialogTitle({ className, ...props }: AlertDialogPrimitive.Title.Props) {
   return (
     <AlertDialogPrimitive.Title
-      className={cn("wrap-anywhere shrink-0 font-semibold text-xl leading-none", className)}
+      className={cn("wrap-anywhere shrink-0 font-semibold text-xl leading-snug", className)}
       data-slot="alert-dialog-title"
       {...props}
     />
@@ -148,5 +162,6 @@ export {
   AlertDialogTitle,
   AlertDialogDescription,
   AlertDialogClose,
+  DialogAction as AlertDialogAction,
   AlertDialogViewport,
 };

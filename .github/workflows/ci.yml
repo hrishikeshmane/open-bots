@@ -22,9 +22,9 @@ jobs:
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
-          # T3 pins Node 26.12.1 for development (#23165); Node 25+ ships without corepack, which
+          # T3 pins its development Node, 26.13.1 (engines.node, since #23165); Node 25+ ships without corepack, which
           # brings T3's pnpm (12, from its packageManager).
-          node-version: 26.12.1
+          node-version: 26.13.1
       - run: npm install -g corepack@0.36.0 && corepack enable
       - name: Setup (submodule, overlay install, launcher)
         run: npm run setup

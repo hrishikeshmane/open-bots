@@ -14,9 +14,9 @@ describe("the settings type scale (T3 #24865)", () => {
     expect(html).not.toContain("text-foreground/70");
   });
 
-  it("gives a row's description the wider, balanced, full-muted line", () => {
+  it("gives a row's description the wider, evenly wrapped, full-muted line", () => {
     const html = renderToStaticMarkup(<SettingsRow title="Push" description="Sends to your phone." />);
-    expect(html).toContain('<p class="max-w-2xl text-balance text-xs leading-normal text-muted-foreground">Sends to your phone.</p>');
+    expect(html).toContain('<p class="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">Sends to your phone.</p>');
     expect(html).toMatch(/data-slot="settings-row" class="group\/settings-row /);
   });
 });

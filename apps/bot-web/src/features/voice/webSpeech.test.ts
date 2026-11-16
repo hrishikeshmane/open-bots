@@ -73,7 +73,7 @@ describe("where dictation runs", () => {
 
 describe("the binding under T3's controller", () => {
   function setup(local: boolean) {
-    let draft: VoiceDraftSnapshot = { ownerKey: "draft", text: "Note: ", selection: { start: 6, end: 6 }, revision: 0 };
+    let draft: VoiceDraftSnapshot = { ownerKey: "draft", text: "Note: ", selection: { start: 6, end: 6 } };
     const commits: Array<string> = [];
     let controller: VoiceInputController | null = null;
     const binding = new WebSpeechBinding({ scope: { SpeechRecognition: Fake, navigator: chrome }, onStatus: (status) => void controller?.handleRecorderStatus(status) });
@@ -88,11 +88,11 @@ describe("the binding under T3's controller", () => {
       readDraft: () => draft,
       commitDraft: (text) => {
         commits.push(text);
-        draft = { ...draft, text, revision: draft.revision + 1 };
+        draft = { ...draft, text };
       },
       onStateChange: () => undefined,
     });
-    return { controller, binding, commits, edit: (text: string) => (draft = { ...draft, text, revision: draft.revision + 1 }) };
+    return { controller, binding, commits, edit: (text: string) => (draft = { ...draft, text }) };
   }
 
   it("a transcript lands in the draft (and only there)", async () => {
@@ -107,15 +107,15 @@ describe("the binding under T3's controller", () => {
     expect(controller.currentState.phase).toBe("idle");
   });
 
-  it("a draft edited while listening isn't overwritten", async () => {
+  it("a draft edited while listening keeps the edit, and what was heard goes in after it", async () => {
     const { controller, commits, edit } = setup(false);
     await controller.start();
     expect(Fake.last!.processLocally).toBe(false);
     Fake.last!.hear("never mind");
-    edit("Typed meanwhile");
+    edit("Note: pasted link");
     await controller.stop();
-    expect(commits).toEqual([]);
-    expect(controller.currentState).toMatchObject({ phase: "error" });
+    expect(commits).toEqual(["Note: pasted link never mind"]);
+    expect(controller.currentState.phase).toBe("idle");
   });
 
   it("recognition ending by itself finishes with what it heard; an error says why", async () => {

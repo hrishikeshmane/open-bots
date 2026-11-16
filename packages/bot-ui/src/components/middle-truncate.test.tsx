@@ -33,8 +33,8 @@ describe("splitForMiddleTruncate", () => {
 describe("MiddleTruncate markup", () => {
   it("clips the head without a CSS ellipsis and gives the tail the ellipsis", () => {
     const html = renderToStaticMarkup(<MiddleTruncate value="open-bots-state-machine" />);
-    expect(html).toContain('<span class="peer min-w-0 overflow-hidden">open-bots-state-</span>');
-    expect(html).toContain(`<span class="shrink-0 peer-data-overflow:before:content-[&#x27;…&#x27;]">machine</span>`);
+    expect(html).toContain('<span class="peer min-w-0 overflow-hidden whitespace-pre">open-bots-state-</span>');
+    expect(html).toContain(`<span class="shrink-0 whitespace-pre peer-data-overflow:before:content-[&#x27;…&#x27;]">machine</span>`);
     expect(html).not.toContain("truncate");
   });
 

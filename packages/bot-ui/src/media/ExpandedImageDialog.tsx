@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/chat/ExpandedImageDialog.tsx @ a9e709f15f (SYNC.md).
+// Adapted from T3 Code apps/web/src/components/chat/ExpandedImageDialog.tsx @ 295a0a7332 (SYNC.md).
 // The dialog, close button, previous and next with the arrow keys, the "name (i/n)" caption, the
 // failure state and focus return as upstream, with plain props instead of T3's preview atom.
 // Dropped: video, MediaActions, SnapShot accessibility details, MorphIcon, context-menu checks,
@@ -7,7 +7,7 @@
 // vertical swipe drags it away (lightboxMotion.ts). Opened or closed from the keyboard (Enter on
 // a thumbnail, Esc) it appears and goes at once: a key never animates (Emil's frequency rule).
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { flushSync } from "react-dom";
 
@@ -76,7 +76,10 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   const backdropRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const motion = useRef({ closing: false, done: false, suppressClick: false, drag: null as Drag | null });
-  const [returnFocusTarget] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
+  const [returnFocus] = useState(() => {
+    const target = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return { target, focusVisible: target?.matches(":focus-visible") ?? false };
+  });
 
   const imageCount = images.length;
   const index = imageCount > 0 ? (((startIndex + imageOffset) % imageCount) + imageCount) % imageCount : 0;
@@ -114,9 +117,10 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   const finish = () => {
     if (motion.current.done) return;
     motion.current.done = true;
-    // The host unmounts the dialog outright, so Base UI never runs finalFocus.
+    // The host unmounts the dialog outright, so Base UI never runs finalFocus. Preserve mouse focus when Escape closes it.
     flushSync(onClose);
-    if (returnFocusTarget?.isConnected) returnFocusTarget.focus({ preventScroll: true });
+    const { target, focusVisible } = returnFocus;
+    if (target?.isConnected) target.focus({ preventScroll: true, focusVisible });
   };
 
   // Every close starts from what is on screen now (mid-open, mid-drag, mid-settle).
@@ -274,7 +278,7 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
           <DialogPrimitive.Popup
             className="relative row-start-1 flex h-full max-h-[92vh] min-h-0 w-[92vw] min-w-0 max-w-[92vw] flex-col items-center justify-center overflow-visible outline-none [--media-width:92vw] [--media-height:min(calc((100vh-var(--native-titlebar-height,0px))*0.86),calc(100vh-var(--native-titlebar-height,0px)-160px))] sm:[--media-width:calc(92vw-96px)]"
             data-testid="lightbox"
-            finalFocus={() => returnFocusTarget}
+            finalFocus={() => returnFocus.target}
             initialFocus={closeButtonRef}
             onClick={(event) => {
               if (event.target === event.currentTarget) close();
@@ -283,8 +287,9 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
             ref={attachPopup}
           >
             <DialogTitle className="sr-only">Expanded image preview</DialogTitle>
-            <Button aria-label="Close image preview" className="absolute right-0 top-0 z-20" data-lightbox-chrome="" onClick={close} ref={closeButtonRef} size="icon-sm" type="button" variant="media-close">
-              <XIcon />
+            <Button aria-label="Back, close image preview" className="absolute left-0 top-0 z-20 max-[8rem]:left-1/2 max-[8rem]:-translate-x-1/2" data-lightbox-chrome="" onClick={close} ref={closeButtonRef} size="sm" type="button" variant="media-close">
+              <ArrowLeftIcon aria-hidden="true" />
+              Back
             </Button>
             {imageCount > 1 && (
               <Button

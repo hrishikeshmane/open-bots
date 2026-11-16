@@ -33,10 +33,10 @@ Guardrails. Follow every one of them:
 - "Done" means I saw it work in the browser, not that a command exited 0.
 
 Steps:
-1. Prerequisites. Run and report: `node -v` (a checkout needs 26.12.1, the version `.nvmrc`
+1. Prerequisites. Run and report: `node -v` (a checkout needs 26.13.1, the version `.nvmrc`
    names), `corepack --version`, `git --version`, `claude --version`, and the OS and CPU
    architecture. On Linux also run `command -v bwrap socat` and `unshare -Urn true && echo userns-ok`.
-   If Node 26.12.1 or corepack is missing, stop and tell me how to install them for this OS
+   If Node 26.13.1 or corepack is missing, stop and tell me how to install them for this OS
    (`npm install -g corepack` brings corepack). If Claude Code is missing, tell me how to install
    it: OpenBots doesn't install it, and picks it up within a minute whenever I do.
 2. The sandbox (Linux only; a Mac has nothing to install). If bwrap or socat is missing, give me the

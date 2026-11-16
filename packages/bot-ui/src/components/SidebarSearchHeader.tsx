@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/sidebar/SidebarThreadHeader.tsx @ 9e09926d97 (see
+// Adapted from T3 Code apps/web/src/components/sidebar/SidebarThreadHeader.tsx @ 295a0a7332 (see
 // ../../SYNC.md). The search field and its trailing "+" as upstream: an inline SidebarInput
 // type="search" as a combobox over the results listbox (aria-controls, aria-activedescendant
 // only while the active result exists), a clear X, and SidebarHeaderIconButton (a size-7 button
@@ -22,7 +22,6 @@ import { SidebarInput, SidebarMenuButton } from "./sidebar";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
 
 export interface SidebarSearchHeaderProps {
-  searchFieldRef?: RefObject<HTMLDivElement | null>;
   /** Absent: no "+" at all. */
   onNew?: ((event: ReactMouseEvent) => void) | undefined;
   newDisabled?: boolean;
@@ -43,7 +42,6 @@ export interface SidebarSearchHeaderProps {
 }
 
 export function SidebarSearchHeader({
-  searchFieldRef,
   onNew,
   newDisabled = false,
   newLabel = "New Bot",
@@ -67,10 +65,7 @@ export function SidebarSearchHeader({
 
   return (
     <div className="flex items-center gap-1">
-      <div
-        ref={searchFieldRef}
-        className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70"
-      >
+      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <SearchIcon className="size-4 shrink-0 text-(--sidebar-icon-color)" />
         <SidebarInput
           ref={searchInputRef}

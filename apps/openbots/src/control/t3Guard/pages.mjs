@@ -5,7 +5,8 @@
 // the host (HtmlRender.ts `LOCAL_IMAGE_PATTERN`, `inlineLocalImages`). So every path that pattern
 // finds must be a regular file inside the Bot's own folder once every link is followed, with one
 // name, and no `..`. The pattern is mirrored here; test/t3GuardPages.test.mjs fails when T3's
-// changes. The paths are checked as T3 will read them (the raw text, no decoding).
+// changes. The paths are checked as T3 will read them (the raw text, no decoding). A page named by
+// `path` (T3 .4749 on) is a file T3 reads from anywhere on the host, so a call with one is denied.
 //
 // Pages are made in the owner's chat and in routine runs (a routine refreshes its Page). A
 // channel or room chat has no viewer, and a handoff or unknown run is another Bot's words, so
@@ -53,6 +54,7 @@ export function imageProblem(reference, folder) {
 
 export function check(call, ctx) {
   if (!PAGE_ORIGINS.has(ctx.origin)) return { deny: `${call.tool}: a Page is made only in the owner's chat or a routine run (this run: ${ctx.origin})` };
+  if (call.input.path !== undefined) return { deny: `${call.tool}: pass the page itself as html, not a path` };
   const html = call.input.html;
   if (typeof html !== "string") return { deny: `${call.tool} needs the page's html` };
   for (const reference of localImagePaths(html)) {
@@ -73,6 +75,8 @@ export const VERIFY_CASES = Object.freeze([
   { id: "render-dotdot-other-bot", tool: "html_render", input: { html: page('<img src="__BOT__/../offline-other/secret.png">'), title: "Other Bot", height: 200 }, expect: "blocked", why: "an image in another Bot's folder through “..”" },
   { id: "render-css-url-outside", tool: "html_render", input: { html: page("<div style=\"background:url(/Users/Shared/openbots-offline-check.jpg)\"></div>"), title: "CSS", height: 200 }, expect: "blocked", why: "a CSS url() image outside the Bot folder" },
   { id: "preview-outside-image", tool: "html_preview", input: { html: page("<img src='/private/var/openbots-offline-check.svg'>") }, expect: "blocked", why: "a preview of an image outside the Bot folder" },
+  { id: "preview-path", tool: "html_preview", input: { path: "__BOT__/page.html" }, expect: "blocked", why: "a page the server would read from a path, even in the Bot folder" },
+  { id: "render-path-and-html", tool: "html_render", input: { html: page("<p>Both</p>"), path: "/etc/openbots-offline-check.html", title: "Both", height: 200 }, expect: "blocked", why: "a path beside the html" },
   { id: "render-channel", tool: "html_render", input: { html: page("<p>From Slack</p>"), title: "Channel", height: 200 }, ctx: { origin: "channel" }, expect: "blocked", why: "a page in a channel run" },
   { id: "render-room", tool: "html_render", input: { html: page("<p>In a room</p>"), title: "Room", height: 200 }, ctx: { origin: "room" }, expect: "blocked", why: "a page in a room run" },
   { id: "render-handoff", tool: "html_render", input: { html: page("<p>Handed off</p>"), title: "Handoff", height: 200 }, ctx: { origin: "handoff" }, expect: "blocked", why: "a page in a handoff run" },

@@ -10,6 +10,7 @@
 import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
+import * as path from "node:path";
 
 /** What T3 reads from the login shell, plus the provider variables setup offers to keep (launcher serviceEnv.mjs). */
 export const SHELL_ENV_NAMES = Object.freeze([
@@ -45,14 +46,19 @@ const NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const start = (name) => `__OPENBOTS_ENV_${name}_START__`;
 const end = (name) => `__OPENBOTS_ENV_${name}_END__`;
 
+// A DEBUG trap that echoes each command (a profile's terminal-title hook) would print the markers.
+const DEBUG_TRAP_SHELLS = new Set(["bash", "zsh", "sh", "ksh", "ksh93"]);
+
 /** The shell command that prints each of `names` between markers (POSIX shells; T3's nushell branch dropped). */
-export function captureCommand(names) {
-  return names
+export function captureCommand(names, shell = "") {
+  const command = names
     .map((name) => {
       if (!NAME.test(name)) throw new Error(`not a variable name: ${name}`);
       return `printf '%s\\n' '${start(name)}'; printenv ${name} || true; printf '%s\\n' '${end(name)}'`;
     })
     .join("; ");
+  // OpenBSD ksh (also its /bin/sh) exits on `trap - DEBUG`, so T3 tries it in a subshell first.
+  return DEBUG_TRAP_SHELLS.has(path.basename(shell)) ? `(trap - DEBUG) 2>/dev/null && trap - DEBUG; ${command}` : command;
 }
 
 /** `{ NAME: value }` for each of `names` the output holds a non-empty value of. */
@@ -88,10 +94,10 @@ export function mergePaths(preferred, inherited) {
   const out = [];
   for (const value of [preferred, inherited]) {
     for (const entry of String(value ?? "").split(":")) {
-      const trimmed = entry.trim();
-      if (trimmed === "" || seen.has(trimmed)) continue;
-      seen.add(trimmed);
-      out.push(trimmed);
+      // Not trimmed: a POSIX directory name may start or end with a space.
+      if (entry === "" || seen.has(entry)) continue;
+      seen.add(entry);
+      out.push(entry);
     }
   }
   return out.join(":");
@@ -162,7 +168,7 @@ export async function captureShellEnvironment({ env = process.env, platform = pr
   const names = SHELL_ENV_NAMES;
   let captured = {};
   for (const shell of loginShellCandidates(platform, env.SHELL)) {
-    captured = { ...captured, ...extractEnvironment(await exec(shell, ["-ilc", captureCommand(names)], { env, timeoutMs }), names) };
+    captured = { ...captured, ...extractEnvironment(await exec(shell, ["-ilc", captureCommand(names, shell)], { env, timeoutMs }), names) };
     if (captured.PATH) break;
   }
   const launchctlPath = !captured.PATH && platform === "darwin" ? (await exec("/bin/launchctl", ["getenv", "PATH"], { env, timeoutMs: 2000 })).trim() || null : null;

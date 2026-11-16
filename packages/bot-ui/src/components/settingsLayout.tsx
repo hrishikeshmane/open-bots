@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/settings/settingsLayout.tsx @ 9e09926d97 (SYNC.md).
+// Adapted from T3 Code apps/web/src/components/settings/settingsLayout.tsx @ 295a0a7332 (SYNC.md).
 // SettingsSection, SettingsRow and SettingsUnavailableGroup with their markup and classes as
 // upstream. Dropped: the settings-search targets, the project/environment scope (inheritance,
 // reset-to-inherited, the inert "lacks permission" control) and the server-settings keys, which
@@ -33,7 +33,7 @@ export function SettingsSection({
       {hideTitle ? (
         <h2 className="sr-only">{title}</h2>
       ) : (
-        <div data-settings-scroll-target className="flex min-h-7 items-start justify-between gap-4 px-3 sm:px-4">
+        <div data-settings-scroll-target className="flex min-h-7 flex-wrap items-start justify-between gap-x-4 gap-y-1 px-3 sm:px-4">
           <div className="flex min-w-0 items-center gap-1">
             <h2 className="flex min-h-7 items-center gap-2 text-base font-semibold text-foreground">
               {icon}
@@ -41,7 +41,7 @@ export function SettingsSection({
             </h2>
             {titleAction}
           </div>
-          <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div>
+          {headerAction ? <div className="flex min-h-7 min-w-7 items-center justify-end">{headerAction}</div> : null}
         </div>
       )}
       <SettingsGroup data-settings-scroll-target={hideTitle ? "" : undefined} variant={variant}>
@@ -95,16 +95,16 @@ export function SettingsRow({
         className,
       )}
     >
-      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_minmax(10rem,auto)] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
+      <div className="flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8">
         <div className="min-w-0 flex-1 space-y-1">
           <div className="flex min-h-5 items-center gap-1.5">
             <h3 className="text-sm font-medium text-foreground">{title}</h3>
           </div>
-          {description ? <p className="max-w-2xl text-balance text-xs leading-normal text-muted-foreground">{description}</p> : null}
+          {description ? <p className="max-w-2xl text-pretty text-xs leading-normal text-muted-foreground">{description}</p> : null}
           {status ? <div className="pt-0.5 text-xs text-muted-foreground">{status}</div> : null}
         </div>
         {control ? (
-          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end">{control}</div>
+          <div className="flex w-full min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:w-auto @min-[32rem]/settings-row:justify-end @min-[32rem]/settings-row:[&_[data-slot=select-trigger]]:min-w-40">{control}</div>
         ) : null}
       </div>
       {children}

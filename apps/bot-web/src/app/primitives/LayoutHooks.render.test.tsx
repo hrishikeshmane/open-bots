@@ -4,7 +4,7 @@
  * vendored history is squashed, so no PR numbers), in a DOM: the stable callback is updated in an
  * insertion effect, so a child's layout effect already calls this render's function; and
  * MiddleTruncate fits its head (`data-overflow`, a clip after the last whole character, the tail
- * slid over the slack) and refits when the head changes at the same size. jsdom has no layout, so
+ * slid over the slack) in a microtask after the commit, and refits when the head changes at the same size. jsdom has no layout, so
  * widths are stubbed: 10px a character in a 95px head.
  */
 import { MiddleTruncate } from "@open-bots/bot-ui/components/middle-truncate";
@@ -95,9 +95,12 @@ describe("MiddleTruncate fit", () => {
 
   const head = () => host!.querySelector<HTMLElement>("span > span.peer")!;
   const tail = () => head().nextElementSibling as HTMLElement;
+  // Heads fit together in a microtask after the commit (still before paint).
+  const fitted = () => Promise.resolve();
 
-  it("marks an overflowing head, clips the partial glyph and slides the tail over the slack", () => {
+  it("marks an overflowing head, clips the partial glyph and slides the tail over the slack", async () => {
     render(<MiddleTruncate value="open-bots-state-machine" />);
+    await fitted();
     expect(head().textContent).toBe("open-bots-state-");
     expect(head().hasAttribute("data-overflow")).toBe(true);
     // 9 whole characters fit (90px of 95), leaving 5px of slack.
@@ -105,11 +108,13 @@ describe("MiddleTruncate fit", () => {
     expect(tail().style.translate).toBe("-5px 0");
   });
 
-  it("refits a new head at the same size", () => {
+  it("refits a new head at the same size", async () => {
     render(<MiddleTruncate value="open-bots-state-machine" />);
+    await fitted();
     expect(head().hasAttribute("data-overflow")).toBe(true);
     overflowing = false;
     render(<MiddleTruncate value="open-bots-other-machine" />);
+    await fitted();
     expect(head().textContent).toBe("open-bots-other-");
     expect(head().hasAttribute("data-overflow")).toBe(false);
     expect(head().style.clipPath).toBe("");

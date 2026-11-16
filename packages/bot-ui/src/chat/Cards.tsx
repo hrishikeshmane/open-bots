@@ -871,7 +871,7 @@ export function QuestionFields(props: {
                       </span>
                       {question.multiSelect ? (
                         <span className="pointer-events-none flex items-center" data-testid="question-check">
-                          <CheckboxMark checked={selected} />
+                          <CheckboxMark checked={selected} variant="contrast" />
                         </span>
                       ) : null}
                     </button>

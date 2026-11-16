@@ -7,9 +7,9 @@
  *   browser  the browser's speech recognition (webSpeech.ts), only when the server can't: no speech
  *            support or unreachable, or its model not downloaded and setup put off ("Not now").
  *
- * The draft is the composer's text and caret, owned by its draft key; every edit bumps a revision,
- * so a draft that changed while it listened is left alone (the controller's "stale"). Dictation
- * only ever writes the draft through `commit`: it never sends.
+ * The draft is the composer's text and caret, owned by its draft key. An edit made while it listened
+ * stays, and what was heard goes in after it (the controller maps the caret onto the edited text, as
+ * in T3 web). Dictation only ever writes the draft through `commit`: it never sends.
  *
  * Stops: the draft key changes (ownerChanged), the tab is hidden (appMovedToBackground), the route
  * changes (stopSignal), the composer goes away (dispose). ⌘D starts it too (useDictationShortcut).
@@ -59,7 +59,7 @@ interface Session {
   readonly binding: WebSpeechBinding;
   readonly controller: VoiceInputController;
   /** The latest target and server, read by the controller's callbacks. */
-  live: { target: DictationTarget; revision: number; run: number; engine: Engine; locale: string; environmentId: EnvironmentId | null };
+  live: { target: DictationTarget; run: number; engine: Engine; locale: string; environmentId: EnvironmentId | null };
 }
 
 export function useDictation(target: DictationTarget, options: { readonly scope?: SpeechScope } = {}) {
@@ -75,7 +75,7 @@ export function useDictation(target: DictationTarget, options: { readonly scope?
   const supported = dictationOffered({ server: server.status, canCapture, browserSpeech, setupDeclined: server.setupDeclined });
 
   const [session] = useState<Session>(() => {
-    const live: Session["live"] = { target, revision: 0, run: 0, engine: "server", locale: "auto", environmentId };
+    const live: Session["live"] = { target, run: 0, engine: "server", locale: "auto", environmentId };
     let controller: VoiceInputController | null = null;
     const binding = new WebSpeechBinding({ ...(scope ? { scope } : {}), onStatus: (status) => void controller?.handleRecorderStatus(status) });
     const capture = createServerCapture({
@@ -122,7 +122,7 @@ export function useDictation(target: DictationTarget, options: { readonly scope?
         const current = live;
         const text = current.target.text;
         const selection = current.target.readSelection() ?? { start: text.length, end: text.length };
-        return { ownerKey: current.target.ownerKey, text, selection, revision: current.revision };
+        return { ownerKey: current.target.ownerKey, text, selection };
       },
       commitDraft: (text, selection) => live.target.commit(text, selection),
       onStateChange: (next) => {
@@ -144,11 +144,6 @@ export function useDictation(target: DictationTarget, options: { readonly scope?
     if (!voiceInputBlocksSubmission(controller.currentState)) liveRecording.end();
   }, [controller, session]);
 
-  // Every edit is a new revision (T3's createVoiceInputTarget): a draft edited mid-listen stays as it is.
-  useLayoutEffect(() => {
-    session.live.revision += 1;
-    session.live.target = target;
-  }, [session, target.text]);
   useLayoutEffect(() => {
     session.live.target = target;
   });

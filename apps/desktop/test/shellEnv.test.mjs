@@ -13,6 +13,13 @@ test("a real shell prints what the capture command asks for, between markers", (
   assert.throws(() => captureCommand(["BAD;NAME"]));
 });
 
+test("a profile's DEBUG trap that echoes every command doesn't print the markers into the capture", () => {
+  const names = ["PATH", "AWS_REGION"];
+  const echoing = `trap 'echo "$BASH_COMMAND"' DEBUG; ${captureCommand(names, "/bin/bash")}`;
+  const output = execFileSync("/bin/bash", ["-c", echoing], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
+  assert.deepEqual(extractEnvironment(output, names), { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" });
+});
+
 test("the shell's PATH comes first, and the app keeps what it was opened with", () => {
   const patch = environmentPatch(
     { PATH: "/Users/u/.nvm/versions/node/v24/bin:/usr/bin", AWS_REGION: "us-west-2", LANG: "en_GB.UTF-8" },

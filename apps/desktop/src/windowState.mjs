@@ -12,8 +12,14 @@ export const MIN_SIZE = { width: 420, height: 520 };
 
 const isRect = (value) => value !== null && typeof value === "object" && ["x", "y", "width", "height"].every((key) => Number.isFinite(value[key]));
 
+// A window snapped to a display edge can be reported 1px past that edge (T3's SAVED_BOUNDS_EDGE_TOLERANCE_PX).
+const EDGE_TOLERANCE_PX = 1;
+
 const fits = (bounds, display) =>
-  bounds.x >= display.x && bounds.y >= display.y && bounds.x + bounds.width <= display.x + display.width && bounds.y + bounds.height <= display.y + display.height;
+  bounds.x >= display.x - EDGE_TOLERANCE_PX &&
+  bounds.y >= display.y - EDGE_TOLERANCE_PX &&
+  bounds.x + bounds.width <= display.x + display.width + EDGE_TOLERANCE_PX &&
+  bounds.y + bounds.height <= display.y + display.height + EDGE_TOLERANCE_PX;
 
 /** The bounds to open with: the saved ones while they fit a display, else the default size (centred by Electron). */
 export function initialBounds(saved, displays) {

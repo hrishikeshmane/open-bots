@@ -57,7 +57,6 @@ const DRAFT: VoiceDraftSnapshot = {
   ownerKey: "bot:chat",
   text: "Remember to",
   selection: { start: 11, end: 11 },
-  revision: 1,
 };
 
 describe("@open-bots/t3-adapter/voice", () => {
@@ -85,10 +84,19 @@ describe("@open-bots/t3-adapter/voice", () => {
     expect(states.map((s) => s.phase)).toEqual(["preparing", "recording", "transcribing", "idle"]);
   });
 
-  it("leaves a draft edited mid-recording alone", async () => {
+  it("keeps an edit made mid-recording and adds the transcript after it", async () => {
     const { controller, commits, setDraft } = harness(DRAFT);
     await controller.start();
-    setDraft({ ...DRAFT, text: "Remember to call", revision: 2 });
+    setDraft({ ...DRAFT, text: "Remember to call" });
+    await controller.stop();
+    expect(commits).toEqual([{ text: "Remember to call buy milk", selection: { start: 25, end: 25 } }]);
+    expect(controller.currentState.phase).toBe("idle");
+  });
+
+  it("leaves another owner's draft alone", async () => {
+    const { controller, commits, setDraft } = harness(DRAFT);
+    await controller.start();
+    setDraft({ ...DRAFT, ownerKey: "bot:other" });
     await controller.stop();
     expect(commits).toEqual([]);
     expect(controller.currentState.phase).toBe("error");
@@ -160,6 +168,7 @@ describe("toSpeechStatusView", () => {
     supportsStreaming: true,
     supportsTranslation: false,
     acceleration: "auto" as const,
+    benchmarkTier: "cpu" as const,
     modelUnloadTimeout: "min_15" as const,
     gpuDevices: [],
   };

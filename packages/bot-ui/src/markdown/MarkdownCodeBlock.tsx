@@ -1,12 +1,10 @@
-// Adapted from T3 Code apps/web/src/components/chat/MarkdownCodeBlock.tsx @ a9e709f15f (see ../../SYNC.md).
+// Adapted from T3 Code apps/web/src/components/chat/MarkdownCodeBlock.tsx @ 295a0a7332 (see ../../SYNC.md).
 import type { DiffsHighlighter } from "@pierre/diffs";
 import { toHtml } from "hast-util-to-html";
-import { Check, Copy } from "lucide";
-import { WrapTextIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, WrapTextIcon } from "lucide-react";
 import React, { useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { Button } from "../components/button";
-import { MorphIcon } from "../components/MorphIcon";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
@@ -140,7 +138,7 @@ export function MarkdownCodeBlock({
   const wrapLabel = wrapped ? "Disable line wrap" : "Wrap lines";
   const copyLabel = copied ? "Copied" : "Copy code";
 
-  const handleCopy = () => copyToClipboard(code);
+  const handleCopy = () => copyToClipboard(code.endsWith("\n") ? code.slice(0, -1) : code);
 
   const copyButton = (
     <Tooltip>
@@ -155,7 +153,7 @@ export function MarkdownCodeBlock({
           />
         }
       >
-        <MorphIcon className="size-3" icon={copied ? Check : Copy} />
+        {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
       </TooltipTrigger>
       <TooltipPopup side="top">{copyLabel}</TooltipPopup>
     </Tooltip>

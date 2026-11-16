@@ -320,6 +320,9 @@ export const T3_DENIED_TOOLS = [
   "task_status",
   "task_cancel",
   "orchestrator_capabilities",
+  // T3's tool search, for clients that defer its tools (McpToolExposure.ts): it lists T3's tools and
+  // loads the ones it finds for the session. Claude and Codex sessions are listed every tool but it.
+  "tool_search",
   // Holds this thread in Working while a background task runs (Claude only). Harmless on its own
   // (it names task ids, starts and stops nothing), but a Bot's turn state is the launcher's to keep,
   // so it opens only with delegate_task and the task tools, in the Helpers group (t3Guard/helpers.mjs).
@@ -342,6 +345,13 @@ export const T3_DENIED_TOOLS = [
   // Its thread's provider, model or runtime mode (e.g. the user's ~/.claude instance), and preferences.
   "t3_thread_configure",
   "t3_environment_preferences_update",
+  // T3's own look: its published themes and the server's default; set publishes CSS that T3's web
+  // app and this machine's desktop app load. A Bot's look is bot-web's tokens, never the owner's T3.
+  "t3_theme_read",
+  "t3_theme_set",
+  // A mid-turn message in its own chat (T3's Claude system prompt asks for it). bot-web's feed
+  // doesn't show it, so the owner would never read what the Bot sent: denied until the feed does.
+  "send_to_user",
   // Fork a thread, merge one back into another, or read its transfers: other chats' context.
   "t3_thread_transfer",
   // Reads of other threads and projects: every Bot's chat and folder layout, in one environment.

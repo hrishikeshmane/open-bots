@@ -291,3 +291,10 @@ sentence: `admin`: `{ state, host, ports, owner, urls, verifiedat, off, problem,
 sentence: off (never on: `openbots url` / `remote enable` only)
 sentence: a primary bot's home chat ends with openbots' own `offer` feed row (zero model turns, after openbot's first run): the existing routine card for look ahead (weekdays 08:30, source `proposal:primary-look-ahead:<slug>`);
 sentence: build bot-web, then `node scripts/qa/remote-e2e.ts [--t3-port 4851 --control-port 4852 --web-port 5251 --gate-port 4853 --router-port 4854] [--shots dir]` (about 2 minutes, 69 checks: `openbots url` and its coexistence and funnel refusals, the router's adversarial paths through serve, the phone flows on one origin under its csp, `url off` and `stop` removing the mapping they made, `start` bringing it back).
+
+# T3 v0.1.10-nightly.20261115.4749 moved its development Node from 26.12.1 to 26.13.1 (engines.node).
+# Now: docs/dev/commands.md and AGENTS.md "Commands" name 26.13.1, as .nvmrc and .node-version do.
+code: mise install node@26.12.1
+code: mise exec node@26.12.1 -- npm run …
+sentence: a checkout needs node 26.12.1, t3's development node (pnpm 12.14.0 comes via corepack;
+sentence: with mise: `mise install node@26.12.1`, then `mise exec node@26.12.1 -- npm run …` (don't change the global default).

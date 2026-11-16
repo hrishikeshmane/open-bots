@@ -527,11 +527,12 @@ are disabled in dev (Codex would also run thread-title generation).
     `allowedTools: ["mcp__t3-code__*"]`, so every `t3-code` tool not denied or asked ran with no card:
     `t3_thread_read` of any thread in the environment (every other Bot's chat), `t3_thread_search`,
     the project and pending-request reads, `task_cancel`, the pull-request writes. Every tool the
-    pinned T3 defines (71 at `v0.1.8-nightly.20261107.4340`, in
+    pinned T3 defines (75 at `v0.1.10-nightly.20261115.4749`, in
     `apps/server/src/mcp/toolkits/*/tools.ts`) is in exactly one list (`botsSettings.mjs`):
-    `T3_DENIED_TOOLS` (61: decision 3's messaging and launching, `run_scheduled_task_now`,
+    `T3_DENIED_TOOLS` (65: decision 3's messaging and launching, `run_scheduled_task_now`,
     reads of other threads, projects, queues, worktrees and pending requests, every project, thread
-    and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, `request_secret`,
+    and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, T3's theme tools,
+    `send_to_user` (bot-web's feed doesn't show it), `tool_search`, `request_secret`,
     `preview_act`, whose host paths T3's SERVER reads, below, and since §11e every browser tool),
     `T3_ASK_TOOLS` (none since §11e), `T3_ALLOWED_TOOLS` (1: `t3_environment_read`, read-only, the
     probe of `verify:bots-permissions` (c)) and `T3_GUARDED_TOOLS` (9: the T3 guard's routines,
@@ -556,7 +557,9 @@ are disabled in dev (Codex would also run thread-title generation).
     only the Bot's own tools, not T3's server. Cost: Claude Bots render no inline HTML pages (the
     chat still shows them for other drivers); an upstream ask for a T3 option that keeps inlining
     inside the thread's workspace would let them back on ask. Since §11m both open through the T3
-    guard, which pins every image path to the Bot's own folder. The remaining browser tools take no
+    guard, which pins every image path to the Bot's own folder. From T3 .4749 both also take a
+    `path`, an `.html` file T3's server reads for a full-access thread; the guard denies any call
+    that names one (`t3Guard/pages.mjs`), so a Page is always the html the Bot passed. The remaining browser tools take no
     host path (navigation is http(s) only, `packages/shared/src/preview.ts` `normalizePreviewUrl`;
     `preview_snapshot` `save` and `preview_recording_stop` write into T3's `browser-artifacts` under
     names T3 picks);

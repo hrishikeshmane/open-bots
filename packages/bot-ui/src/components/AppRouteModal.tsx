@@ -1,4 +1,4 @@
-// Ported by hand from T3 Code apps/web/src/components/AppRouteModal.tsx @ 29f33af7d7 (adapted, see
+// Ported by hand from T3 Code apps/web/src/components/AppRouteModal.tsx @ 295a0a7332 (adapted, see
 // sync-manifest.json): `onClose` is a prop instead of `useCloseAppModal()`, the phone's full-screen
 // layout uses env() safe areas (we have no `pt-safe` utility) and switches at `md` (our phone layout,
 // < 768px) instead of `sm`, the popup's scale is skipped under reduced motion, Esc is ignored
@@ -111,7 +111,12 @@ export function AppRouteModal({
           details.cancel();
           return;
         }
-        if (!nextOpen) setOpen(false);
+        if (nextOpen) return;
+        // Closing unmounts a focused field without a blur, so commit-on-blur rows would
+        // drop what was typed. Blur first so they commit.
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement && popupRef.current?.contains(focused)) focused.blur();
+        setOpen(false);
       }}
       onOpenChangeComplete={(nextOpen) => {
         if (!nextOpen) onClose();
@@ -120,7 +125,9 @@ export function AppRouteModal({
       <DialogPrimitive.Portal>
         <DialogBackdrop />
         <DialogPrimitive.Viewport
-          className="fixed inset-0 z-50 flex items-center justify-center md:p-6 lg:p-10"
+          // Electron hit-tests drag regions under the backdrop regardless of z-index; without
+          // this, presses above the modal move the window instead of dismissing it.
+          className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] md:p-6 lg:p-10"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
           }}

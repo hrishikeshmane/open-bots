@@ -1,4 +1,4 @@
-// Adapted from T3 Code apps/web/src/components/chat/MarkdownCodeBlock.logic.ts @ a9e709f15f (see ../../SYNC.md).
+// Adapted from T3 Code apps/web/src/components/chat/MarkdownCodeBlock.logic.ts @ 295a0a7332 (see ../../SYNC.md).
 import type { ExtraProps as ReactMarkdownExtraProps } from "react-markdown";
 
 const FENCE_TITLE_ATTR_REGEX = /(?:^|\s)(?:title|file(?:name)?)=(?:"([^"]+)"|'([^']+)'|(\S+))/i;

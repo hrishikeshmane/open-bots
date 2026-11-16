@@ -1,34 +1,17 @@
-// Copied from T3 Code apps/web/src/components/ui/anchoredCopyToast.ts @ 9e09926d97 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/anchoredCopyToast.ts @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import type { RefObject } from "react";
 import { anchoredToastManager } from "./toast";
 
 export const ANCHORED_COPY_TOAST_TIMEOUT_MS = 1000;
 
-export function showAnchoredCopySuccessToast(ref: RefObject<HTMLButtonElement | null>) {
-  if (!ref.current) return;
-  anchoredToastManager.add({
-    data: {
-      tooltipStyle: true,
-    },
-    positionerProps: {
-      anchor: ref.current,
-    },
-    timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
-    title: "Copied!",
-  });
-}
-
 export function showAnchoredCopyErrorToast(ref: RefObject<HTMLButtonElement | null>, error: Error) {
   if (!ref.current) return;
   anchoredToastManager.add({
-    data: {
-      tooltipStyle: true,
-    },
+    type: "error",
     positionerProps: {
       anchor: ref.current,
     },
-    timeout: ANCHORED_COPY_TOAST_TIMEOUT_MS,
     title: "Failed to copy",
     description: error.message,
   });

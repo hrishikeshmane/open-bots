@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/empty.tsx @ 9e09926d97 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/empty.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { cva, type VariantProps } from "class-variance-authority";
 

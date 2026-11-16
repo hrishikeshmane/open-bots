@@ -1,28 +1,3 @@
-// Copied from T3 Code apps/web/src/textDirection.ts @ 9e09926d97 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/textDirection.ts @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-export type TextDirection = "ltr" | "rtl";
-
-// Hebrew through Arabic Extended-A, their presentation forms, and the
-// supplementary right-to-left blocks.
-const RTL_LETTER = /[֐-ࣿיִ-﷿ﹰ-﻿\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u;
-const LETTER = /\p{L}/u;
-
-/**
- * `dir="auto"` misreads Arabic prose that opens with an English term.
- * Count words so mixed prose follows its main language; break ties with the first word.
- */
-export function textDirection(text: string): TextDirection | undefined {
-  let rtlWords = 0;
-  let ltrWords = 0;
-  let first: TextDirection | undefined;
-  for (const word of text.split(/\s+/)) {
-    const letter = LETTER.exec(word)?.[0];
-    if (!letter) continue;
-    const direction = RTL_LETTER.test(letter) ? "rtl" : "ltr";
-    first ??= direction;
-    if (direction === "rtl") rtlWords += 1;
-    else ltrWords += 1;
-  }
-  if (rtlWords === ltrWords) return first;
-  return rtlWords > ltrWords ? "rtl" : "ltr";
-}
+export * from "@open-bots/t3-adapter/shared/textDirection";

@@ -39,8 +39,9 @@ export function FoldedSettingsSection({
   return (
     <section id={id} tabIndex={-1} className="min-w-0 scroll-mt-4 outline-none" data-testid={`fold-${id}`} data-open={open || undefined}>
       <Collapsible open={open} onOpenChange={setOpen} render={<SettingsGroup className="min-w-0" divided={false} />}>
-        <div className="flex items-center gap-4 px-3 sm:px-4">
-          <CollapsibleTrigger className="flex min-h-11 min-w-0 flex-1 items-center gap-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md">
+        {/* On a narrow screen the controls drop below the title instead of covering it. */}
+        <div className="flex flex-wrap items-center gap-x-4 px-3 sm:px-4">
+          <CollapsibleTrigger className="flex min-h-11 min-w-0 flex-1 basis-40 items-center gap-2 py-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring rounded-md">
             <ChevronRightIcon
               aria-hidden
               className={cn(
@@ -53,10 +54,10 @@ export function FoldedSettingsSection({
               <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{summary}</span>
             ) : null}
           </CollapsibleTrigger>
-          {control ? <div className="flex shrink-0 items-center">{control}</div> : null}
+          {control ? <div className="ms-auto flex max-w-full items-center py-1.5">{control}</div> : null}
         </div>
         <CollapsiblePanel>
-          <div className="border-t border-border/50 [&>*+*]:border-t [&>*+*]:border-border/50">
+          <div className="border-t border-border/50 *:not-first:border-t *:not-first:border-border/50">
             {children}
           </div>
         </CollapsiblePanel>

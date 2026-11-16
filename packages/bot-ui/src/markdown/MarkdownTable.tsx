@@ -1,6 +1,6 @@
-// Copied from T3 Code apps/web/src/components/chat/MarkdownTable.tsx @ a9e709f15f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/chat/MarkdownTable.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-import { Check, Copy } from "lucide";
+import { CheckIcon, CopyIcon } from "lucide-react";
 import { useRef, type ComponentProps } from "react";
 
 import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
@@ -8,7 +8,6 @@ import {
   serializeTableElementToCsv,
   serializeTableElementToMarkdown,
 } from "../lib/markdown-clipboard";
-import { MorphIcon } from "../components/MorphIcon";
 import { Button } from "../components/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/menu";
 import { ScrollArea } from "../components/scroll-area";
@@ -58,7 +57,7 @@ export function MarkdownTable({ children, ...props }: ComponentProps<"table">) {
                 />
               }
             >
-              <MorphIcon className="size-3" icon={copied ? Check : Copy} />
+              {copied ? <CheckIcon className="size-3" /> : <CopyIcon className="size-3" />}
             </TooltipTrigger>
             <TooltipPopup side="top">{copyLabel}</TooltipPopup>
           </Tooltip>

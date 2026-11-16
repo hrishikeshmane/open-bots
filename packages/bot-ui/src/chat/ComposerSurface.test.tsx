@@ -51,9 +51,9 @@ describe("ComposerSurface", () => {
     expect(main).not.toContain("polygon(");
   });
 
-  it("draws the context strip as a bare row", () => {
+  it("draws the context strip as a row of page-coloured glass", () => {
     const strip = classOf(renderToStaticMarkup(<ComposerSurface.ContextStrip />), 'data-slot="composer-context-strip"');
-    expect(strip).toBe("group/composer-context relative flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground");
+    expect(strip).toBe("group/composer-context surface-glass relative flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground");
   });
 });
 

@@ -5,8 +5,8 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 const TOOLKITS = path.join("apps", "server", "src", "mcp", "toolkits");
-// Tool.make("name", …) or Tool.make(SOME_CONSTANT, …)
-const TOOL_MAKE = /Tool\.make\(\s*(?:"([a-z0-9_]+)"|([A-Z][A-Z0-9_]*))/g;
+// Tool.make("name", …), Tool.make(SOME_CONSTANT, …) or Tool.make(Module.SOME_CONSTANT, …)
+const TOOL_MAKE = /Tool\.make\(\s*(?:"([a-z0-9_]+)"|(?:[A-Za-z_$][\w$]*\.)?([A-Z][A-Z0-9_]*)(?![\w$]))/g;
 
 /**
  * `{ names, files, unresolved }`: every tool name in `<t3>/apps/server/src/mcp/toolkits/<kit>/tools.ts`

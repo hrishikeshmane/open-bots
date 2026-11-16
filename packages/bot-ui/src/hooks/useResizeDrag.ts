@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/hooks/useResizeDrag.ts @ a9e709f15f by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/hooks/useResizeDrag.ts @ 295a0a7332 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { type PointerEvent, useState } from "react";
 

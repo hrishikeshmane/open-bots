@@ -203,17 +203,10 @@ const MAX_HIGHLIGHT_CACHE_CHARS = 20 * 1024 * 1024;
 const highlightedHtmlCache = new Map<string, string>();
 let highlightedHtmlCacheChars = 0;
 
-function fnv1a32(value: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < value.length; index++) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
-}
-
+// The key holds the code itself: a hash would let two different blocks share
+// highlighted HTML. The length prefix keeps a language with ":" unambiguous.
 export function highlightCacheKey(code: string, language: string, theme: DiffThemeName): string {
-  return `${fnv1a32(code).toString(36)}:${code.length}:${language}:${theme}`;
+  return `${language.length}:${language}:${theme}:${code}`;
 }
 
 export function readHighlightedHtml(key: string): string | undefined {
@@ -228,10 +221,11 @@ export function writeHighlightedHtml(key: string, html: string): void {
   const previous = highlightedHtmlCache.get(key);
   if (previous !== undefined) {
     highlightedHtmlCache.delete(key);
-    highlightedHtmlCacheChars -= previous.length;
+    highlightedHtmlCacheChars -= key.length + previous.length;
   }
   highlightedHtmlCache.set(key, html);
-  highlightedHtmlCacheChars += html.length;
+  // An entry's size counts its key, which holds the code.
+  highlightedHtmlCacheChars += key.length + html.length;
   for (const [oldestKey, oldest] of highlightedHtmlCache) {
     if (
       highlightedHtmlCache.size <= MAX_HIGHLIGHT_CACHE_ENTRIES &&
@@ -240,6 +234,6 @@ export function writeHighlightedHtml(key: string, html: string): void {
       break;
     }
     highlightedHtmlCache.delete(oldestKey);
-    highlightedHtmlCacheChars -= oldest.length;
+    highlightedHtmlCacheChars -= oldestKey.length + oldest.length;
   }
 }

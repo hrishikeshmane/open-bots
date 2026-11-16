@@ -80,7 +80,7 @@ describe("photo prep", () => {
     expect(result.ok && result.recompressed).toBe(false);
   });
 
-  it("makes an iPhone HEIC a JPEG named like it", async () => {
+  it("makes an iPhone HEIC a JPEG named like it, decoded by heic-to where the browser can't", async () => {
     // An `ispe` box (4032 × 3024) inside meta/iprp/ipco, as an iPhone writes it.
     const box = (name: string, ...contents: Uint8Array[]) => {
       const bytes = new Uint8Array(8 + contents.reduce((size, content) => size + content.length, 0));
@@ -97,8 +97,11 @@ describe("photo prep", () => {
     new DataView(dimensions.buffer).setUint32(4, 4032);
     new DataView(dimensions.buffer).setUint32(8, 3024);
     const heic = new File([box("ftyp", new TextEncoder().encode("heic"), new Uint8Array(4)), box("meta", new Uint8Array(4), box("iprp", box("ipco", box("ispe", dimensions))))], "IMG_0002.HEIC", { type: "" });
-    mocks.heicTo.mockResolvedValueOnce(new Blob([new Uint8Array(2048)], { type: "image/jpeg" }));
+    stubBrowser({ width: 4032, height: 3024 }, () => 2048);
+    vi.stubGlobal("createImageBitmap", vi.fn(async () => Promise.reject(new Error("no HEIC decoder"))));
+    mocks.heicTo.mockResolvedValueOnce({ width: 4032, height: 3024, close: vi.fn() });
     const result = await prepareImageForAttachment(heic, 10 * MB);
+    expect(mocks.heicTo).toHaveBeenCalledWith(expect.objectContaining({ type: "bitmap" }));
     expect(result.ok && result.file.name).toBe("IMG_0002.jpg");
     expect(result.ok && result.file.type).toBe("image/jpeg");
   });

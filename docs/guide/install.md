@@ -10,7 +10,7 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | --- | --- |
 | **Computer** | Linux x64, tested on Amazon Linux 2 and newer, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). No Windows install yet. |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
-| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.12.1 and git. |
+| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.13.1 and git. |
 | **Claude** | [Claude Code](https://code.claude.com/) installed and signed in once, as for T3 Code, with any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. OpenBots doesn't install it. Install it before or after OpenBots: OpenBots looks on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and picks it up within a minute, with no restart and no setup again. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
@@ -357,9 +357,9 @@ A checkout updates with `git pull && npm run setup && npm run build && openbots 
 
 ## From a checkout
 
-Contributors run OpenBots from a clone. It needs Node 26.12.1 exactly (the version the chat
+Contributors run OpenBots from a clone. It needs Node 26.13.1 exactly (the version the chat
 server's own workspace builds with), its `corepack` (Node 26 doesn't bring one: `npm install -g
-corepack`), and git. With mise: `mise install node@26.12.1`, then `mise exec node@26.12.1 -- npm run setup`.
+corepack`), and git. With mise: `mise install node@26.13.1`, then `mise exec node@26.13.1 -- npm run setup`.
 `npm run setup` downloads the pinned server's archive
 into the shared cache once (every other worktree reuses it) and installs it for the dev stack,
 `npm run build` builds the web app, and `npm run install-cli` puts a small

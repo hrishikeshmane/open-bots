@@ -20,6 +20,12 @@ test("a window from an unplugged monitor opens at the default size", () => {
   assert.deepEqual(initialBounds(null, [laptop]), DEFAULT_SIZE);
 });
 
+test("a window snapped 1px past a display's edge still opens there; 2px past does not", () => {
+  const snapped = { x: -1, y: 24, width: 1514, height: 922 };
+  assert.deepEqual(initialBounds({ bounds: snapped, maximized: false }, [laptop]), snapped);
+  assert.deepEqual(initialBounds({ bounds: { ...snapped, x: -2 }, maximized: false }, [laptop]), DEFAULT_SIZE);
+});
+
 test("saved state reads back; a broken file reads as none", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-desktop-"));
   const file = path.join(dir, "window-state.json");
