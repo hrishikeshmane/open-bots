@@ -9,7 +9,7 @@
  */
 import { revealText } from "../bots/hidden.ts";
 import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCallResult, normalizeCodexCallResults, type CodexApprovalCheckResult, type CodexBotsInfo, type CodexCallResult } from "./codexBots.ts";
-import type { DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteStatus } from "./devices.ts";
+import type { BrowserRequest, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
 import { parsePermissions, type PermissionLevel, type PermissionsView } from "../permissions/index.ts";
@@ -108,6 +108,11 @@ export interface BotsProviderInfo {
   };
   /** Whether connector grants may write, send or delete now. */
   readonly connectors: ConnectorSandboxPolicy;
+  /**
+   * The T3 guard (launcher t3Guard/): `ok` while Claude Bots may save routines, start helpers and
+   * show Pages; `missing` otherwise, and from an older launcher, which has none.
+   */
+  readonly t3Guard?: "ok" | "missing";
   readonly options: BotsProviderOptions;
   /** Can Claude's Bash sandbox run on this host (Linux: bwrap and socat on PATH)? */
   readonly sandbox: {
@@ -468,6 +473,7 @@ export function normalizeBotsProviderInfo(raw: unknown): BotsProviderInfo {
     devRuleOfferInstances: (Array.isArray(info.devRuleOfferInstances) ? info.devRuleOfferInstances : []).filter((entry): entry is string => typeof entry === "string"),
     devCompactInstances: (Array.isArray(info.devCompactInstances) ? info.devCompactInstances : []).filter((entry): entry is string => typeof entry === "string"),
     bedrock: info.bedrock === true,
+    t3Guard: info.t3Guard === "ok" ? "ok" : "missing",
     savedRules: {
       broken: records(record(info.savedRules).broken)
         .filter((entry) => typeof entry.botId === "string" && typeof entry.reason === "string")
@@ -658,8 +664,11 @@ export interface ExecutorTurnOn {
   readonly at: string | null;
   /** How far setting up is (0-100) while `starting`: the pinned release's download is most of it. */
   readonly progress?: number | null;
-  /** Why it failed: `host` (this computer can't run apps), `install` (the download or its check), `start`. */
-  readonly reason?: "host" | "install" | "start" | null;
+  /**
+   * Why it failed: `host` (this computer can't run apps), `install` (the download or its check),
+   * `start`, `port` (another program on this computer uses the apps' port; `error` names it).
+   */
+  readonly reason?: "host" | "install" | "start" | "port" | null;
 }
 
 /** Apps on another computer (`POST /v1/executor/remote`): not built yet, so `coming_soon`. */
@@ -696,10 +705,15 @@ export interface AvailableApps {
   readonly configured: boolean;
   readonly mode: ExecutorMode | null;
   readonly entries: ReadonlyArray<AvailableAppEntry>;
-  /** Custom sources Executor adds by URL: `mcp` (an MCP server). */
-  readonly custom: ReadonlyArray<"mcp">;
+  /** Custom sources Executor adds by URL: `mcp` (an MCP server), `openapi` (an OpenAPI 3 spec). */
+  readonly custom: ReadonlyArray<CustomApiKind>;
+  /** The owner turned on local apps where OpenBots runs: addresses on that computer and its private network may be added. Absent on an older launcher. */
+  readonly allowLocal?: boolean;
   readonly at: string;
 }
+
+/** What "Add your own API" adds: an MCP server, or an API from its OpenAPI spec. */
+export type CustomApiKind = "mcp" | "openapi";
 
 /** An app just added to Executor; it reaches no Bot until a grant names it (`granted` stays empty). */
 export interface AddedApp {
@@ -707,6 +721,20 @@ export interface AddedApp {
   readonly granted: ReadonlyArray<string>;
   /** A server on this computer: the one local address Executor may now reach (`http://127.0.0.1:<port>`). */
   readonly localOrigin?: string;
+}
+
+/**
+ * `POST /v1/executor/apps/custom`: the app made from your own API and what adding it found (each
+ * field absent on an older launcher). The key itself never comes back.
+ */
+export interface AddedCustomApp extends AddedApp {
+  readonly kind?: CustomApiKind;
+  /** How many tools the API offered right after adding; null for an MCP server added without a key (it may sign in with a browser next). */
+  readonly tools?: number | null;
+  /** Where the key goes on each call (`Authorization` for a bearer token), or null without one. */
+  readonly keySent?: { readonly in: "header" | "query"; readonly name: string; readonly host?: string } | null;
+  /** The service confirmed the key. An OpenAPI key can't be checked until a Bot uses it. */
+  readonly keyChecked?: boolean;
 }
 
 export type CatalogAppState = "connected" | "not_connected" | "unhealthy" | "not_installed" | "blocked";
@@ -797,6 +825,8 @@ export interface RemovedApp {
   readonly removed: { readonly id: string; readonly slug: string; readonly name: string };
   readonly bots: ReadonlyArray<string>;
   readonly failed: ReadonlyArray<{ readonly botId: string; readonly error: string }>;
+  /** The saved keys removed with the app (your own API's key); absent on an older launcher. */
+  readonly accounts?: number;
 }
 
 export interface ExecutorCatalog {
@@ -1598,8 +1628,8 @@ export function makeControlClient(options: ControlClientOptions) {
     executorIcon: (url: string) => (/^\/v1\/executor\/icons\/[0-9a-f]{16}\.(svg|png|webp)$/.test(url) ? call<Uint8Array>("GET", url) : Promise.resolve({ ok: false as const, status: 400, error: "not an app icon" })),
     /** Adds an app from Executor's catalog (grants it to no Bot). */
     addCatalogApp: (input: { readonly entry: string; readonly name?: string }) => call<AddedApp>("POST", "/v1/executor/apps", { json: input }),
-    /** Adds a custom app from an MCP server URL (https, or http on this computer; grants it to no Bot). */
-    addCustomApp: (input: { readonly name: string; readonly url: string }) => call<AddedApp>("POST", "/v1/executor/apps/custom", { json: input }),
+    /** Adds your own API: an OpenAPI spec or an MCP server by its address, with its key if it needs one (grants it to no Bot). */
+    addCustomApp: (input: { readonly name: string; readonly url: string; readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string }) => call<AddedCustomApp>("POST", "/v1/executor/apps/custom", { json: input }),
     /** Removes an app from Executor; every Bot granted it loses it first (a failed delete: 502 `delete_failed`, `detail` names them). */
     removeApp: (id: string) => call<RemovedApp>("POST", "/v1/executor/apps/remove", { json: { id } }),
     /** Gives a held-back slug back once its app is gone from Executor (409 `still_there` before). */
@@ -1798,6 +1828,14 @@ export function makeControlClient(options: ControlClientOptions) {
       revoke: (id: string) => call<DeviceRevoked>("DELETE", `/v1/devices/${segment(id)}`),
       revokeAll: () => call<{ readonly revoked: ReadonlyArray<{ readonly id: string } & DeviceRevoked> }>("DELETE", "/v1/devices"),
     },
+    /** Browsers on this computer asking to connect (the computer only; ./devices.ts `askToConnectBrowser`). */
+    browserRequests: {
+      list: () => call<{ readonly requests: ReadonlyArray<BrowserRequest> }>("GET", "/v1/pairing/browser-requests"),
+      /** The code the asking browser shows, typed here: 409 `bad_code`, `codes_voided` after five wrong ones. */
+      approve: (code: string) => call<{ readonly approved: BrowserRequest }>("POST", "/v1/pairing/browser-requests/approve", { json: { code } }),
+      /** Not now: every waiting browser is told no. */
+      declineAll: () => call<{ readonly declined: number }>("DELETE", "/v1/pairing/browser-requests"),
+    },
     /**
      * Event routines ("When something happens in…" GitHub, Linear or Sentry; bot-kit `events`): the
      * connected apps a trigger can watch, a Bot's triggers, save (create or change the routine and
@@ -1856,9 +1894,12 @@ export function makeControlClient(options: ControlClientOptions) {
       /** The Bot's channel chat: its delivered message ids and the owner's own words ("via Slack", "via Telegram"). */
       messages: (surface: ChannelSurface, bot: string) => mapped(call<unknown>("GET", `/v1/channels/${segment(surface)}/messages?bot=${segment(bot)}`), normalizeChannelMessages),
     },
-    /** Remote access (the computer only): status, a check now, off. It is turned on with `openbots url`. */
+    /** Remote access (the computer only): status, what Tailscale still needs, a check now, on, off. */
     remote: {
       status: () => call<RemoteStatus>("GET", "/v1/remote"),
+      setup: () => call<RemoteSetup>("GET", "/v1/remote/setup"),
+      /** Starts the launcher's own turn-on (`turnOn` in the status follows it); 409 `turning_on` while one runs. */
+      on: () => call<RemoteStatus>("POST", "/v1/remote/on", { json: {} }),
       check: () => call<RemoteStatus>("POST", "/v1/remote/check", { json: {} }),
       off: () => call<RemoteStatus>("POST", "/v1/remote/off", { json: {} }),
     },
@@ -1877,3 +1918,4 @@ export * from "./channels.ts";
 export * from "./codexBots.ts";
 export * from "./computer.ts";
 export * from "./devices.ts";
+export * from "./remoteSwitch.ts";

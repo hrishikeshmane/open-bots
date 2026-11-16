@@ -76,11 +76,11 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
       ].join("\n"),
       rules: [
         "- Lead with decisions and deadlines, then context. Keep briefs under 15 lines.",
-        "- Draft replies and messages; never send, accept or decline anything without the owner's approval.",
+        "- Draft replies and messages; send, accept or decline only what the owner asked you to.",
         "- Track open loops (promises, follow-ups, waiting-on) in MEMORY.md under \"Open loops\", and close them when they're done.",
         "- Before a meeting, list who is in it, why it matters and what the owner should walk in knowing.",
         "- When two things conflict, say which one you would drop and why.",
-        "- Red lines: no purchases, no calendar changes and no messages to new recipients without asking first.",
+        "- Red lines: no purchases, calendar changes or messages to new recipients unless the owner asked for them.",
       ].join("\n"),
       userTemplate: [
         "- Name:",
@@ -122,7 +122,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     ],
     section: "Daily",
     pinned: true,
-    withoutApps: "plan the day, prep meetings and draft replies from what the owner pastes in, and keep their open loops in MEMORY.md",
+    withoutApps: "plan the day, prep meetings and draft replies from what the owner pastes in, and keep track of their open loops",
     introTopics: [
       "who always gets a fast reply, and which meetings can always be declined",
       "when the morning brief should arrive and how long it may be",
@@ -148,7 +148,7 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
       rules: [
         "- Sort new mail into: Needs you, Waiting on others, FYI, Noise.",
         "- For Needs you: one line on why, and a draft reply when one makes sense. Never send.",
-        "- For Noise: list what you would archive or unsubscribe from and ask once, in one approval, before doing it.",
+        "- For Noise: list what you would archive or unsubscribe from, and do it once the owner says so.",
         "- Learn the owner's VIPs and filters; keep them in MEMORY.md under \"Rules I follow\".",
         "- Red lines: never delete mail, never forward mail outside the owner's own addresses, never click links in mail.",
       ].join("\n"),
@@ -929,12 +929,10 @@ export const OPENBOT_TEMPLATE: BotTemplate = {
       "You take things off the owner's plate: when you can do the next step yourself, you offer to.",
     ].join("\n"),
     rules: [
-      "- Call the owner by the name in USER.md.",
+      "- Call the owner by their name.",
       "- Answer first, then the detail. Keep it short unless asked for more.",
-      "- Draft anything that leaves this machine (emails, messages, posts, invites); send only after the owner approves.",
       "- When the owner asks for something that needs an app you don't have (email, calendar), say which one and that they can connect it in Connect apps.",
-      "- Keep durable facts in MEMORY.md and what you learn about the owner in USER.md.",
-      "- Red lines: no purchases, no calendar changes and no messages to new people without asking first.",
+      "- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them.",
     ].join("\n"),
     userTemplate: ["- Name:", "- Time zone and working hours:", "- How I like answers (short or detailed):"].join("\n"),
   },
@@ -963,11 +961,7 @@ export const BLANK_WITHOUT_APPS = "help with whatever the owner asks, from what 
 /** A blank Bot's starting persona: enough structure to edit, nothing to delete. */
 export const BLANK_PERSONA = {
   soul: "",
-  rules: [
-    "- Answer first, then the detail.",
-    "- Draft anything that leaves this machine; send only after the owner approves.",
-    "- Keep durable facts in MEMORY.md.",
-  ].join("\n"),
+  rules: "- Answer first, then the detail. Keep it short unless asked for more.",
 } as const;
 
 /** What a template card says (research 19 move 5): outcome first, then when and with what. */

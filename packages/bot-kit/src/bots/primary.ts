@@ -25,9 +25,10 @@ export const LOOK_AHEAD_WEEKDAYS: ReadonlyArray<number> = [1, 2, 3, 4, 5];
 /** At most this many teammates are named in the prompt. */
 export const LOOK_AHEAD_TEAM_MAX = 12;
 
-/** The bubble's words, exactly. */
+/** The bubble's words, exactly. `summary`: what the routine does, on its card (its prompt sits behind a disclosure). */
 export const PRIMARY_OFFER_COPY = {
   bubble: "I'm your primary Bot now. Want me to look ahead each weekday morning and offer to take things off your plate? I'll stay quiet when there's nothing.",
+  summary: "Looks over your day and suggests up to three things it could take off your plate. It only suggests, and stays quiet when there's nothing.",
   notNow: "Not now",
   dismiss: "Don't offer again",
 } as const;
@@ -43,13 +44,19 @@ export interface Teammate {
   readonly name: string;
 }
 
-/** "Inbox Concierge (inbox-concierge), Scout (scout)", or null with no one else. */
+/**
+ * "Inbox Concierge, Scout", or null with no one else. Names alone (a handoff's "to" takes a name);
+ * the id only beside a name two teammates share, or in place of a missing name.
+ */
 function teamLine(team: ReadonlyArray<Teammate>): string | null {
-  const named = team
+  const mates = team
     .map((mate) => ({ slug: mate.slug, name: mate.name.replace(/\s+/g, " ").trim() }))
     .filter((mate) => mate.slug !== "")
-    .slice(0, LOOK_AHEAD_TEAM_MAX)
-    .map((mate) => (mate.name === "" || mate.name === mate.slug ? mate.slug : `${mate.name} (${mate.slug})`));
+    .slice(0, LOOK_AHEAD_TEAM_MAX);
+  // As handoffs fold a "to" (handoffs/block.ts resolveHandoffTarget).
+  const fold = (name: string) => name.normalize("NFKC").toLowerCase();
+  const shared = new Set(mates.map((mate) => fold(mate.name)).filter((name, index, all) => name !== "" && all.indexOf(name) !== index));
+  const named = mates.map((mate) => (mate.name === "" ? mate.slug : shared.has(fold(mate.name)) && mate.name !== mate.slug ? `${mate.name} (${mate.slug})` : mate.name));
   return named.length === 0 ? null : named.join(", ");
 }
 

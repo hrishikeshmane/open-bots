@@ -1346,45 +1346,7 @@ export interface UsageSummaryState {
   readonly summary: UsageSummaryView | null;
 }
 
-// ---------------------------------------------------------------- computer (T3's server browser)
-
-/** One browser tab T3 keeps for a thread (`preview.*`). */
-export interface ComputerTabView {
-  readonly tabId: string;
-  readonly url: string | null;
-  readonly title: string | null;
-  /** "idle" | "loading" | "loaded" | "failed". */
-  readonly state: string;
-  readonly failure: string | null;
-  /** "server": T3's own headless browser, watchable from any client. "desktop": a T3 desktop window. */
-  readonly runtime: string;
-  /** An agent session drives it (it opened the tab). */
-  readonly agentOwned: boolean;
-  /** The agent asked viewers to show it. */
-  readonly revealed: boolean;
-  readonly updatedAt: string;
-}
-
-/** A thread's computer: whether the server has one, and its open tabs (live). */
-export interface ComputerView {
-  /** unsupported: this server has no server browser (`capabilities.serverBrowser`). */
-  readonly status: "loading" | "ready" | "unsupported" | "error";
-  readonly error: string | null;
-  readonly tabs: ReadonlyArray<ComputerTabView>;
-}
-
-/** Where and how a viewer connects to a tab's stream (a short-lived ticket; refresh before reconnecting). */
-export interface ComputerStreamAccess {
-  readonly httpBase: string;
-  readonly wsBase: string;
-  readonly query: Readonly<Record<string, string>>;
-  readonly credentials: boolean;
-}
-
-export type ComputerAccessState =
-  | { readonly status: "loading" }
-  | { readonly status: "ready"; readonly access: ComputerStreamAccess }
-  | { readonly status: "error"; readonly error: string };
+// ---------------------------------------------------------------- computer (a Bot's screen stream)
 
 export interface ComputerStreamControl {
   readonly canOperate: boolean;

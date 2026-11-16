@@ -103,15 +103,20 @@ describe("tool switches", () => {
 });
 
 describe("what each class means", () => {
-  it("says what the Bot could do and that non-read classes always ask", () => {
+  it("says what the Bot could do, and whether it asks first at the Bot's permission level", () => {
     const gmail = connectorApp("gmail");
-    expect(classConsequence("read", gmail)).toMatch(/without asking/);
-    expect(classConsequence("outbound", gmail)).toMatch(/send email as you.*forwarding.*every time/);
-    expect(classConsequence("outbound", connectorApp("slack"))).toMatch(/post messages as you/);
-    expect(classConsequence("outbound", connectorApp("google-calendar"))).toMatch(/invite people/);
-    expect(classConsequence("destructive", gmail)).toMatch(/delete or trash.*every time/);
-    expect(classConsequence("financial", connectorApp("stripe"))).toBe("Moving money is off for now.");
-    for (const cls of ["write", "outbound", "destructive"] as const) expect(classConsequence(cls, connectorApp("notion"))).toMatch(/Asks/);
+    for (const level of ["ask", "important", "everything", null] as const) expect(classConsequence("read", gmail, level)).toMatch(/without asking/);
+    expect(classConsequence("outbound", gmail, "important")).toBe("Can send email as you and set up forwarding. Shows you the draft and asks first.");
+    expect(classConsequence("outbound", connectorApp("slack"), "important")).toBe("Can post messages as you. Shows you the message and asks first.");
+    expect(classConsequence("outbound", connectorApp("google-calendar"), "ask")).toMatch(/^Can create events and invite people as you\. Asks you first\.$/);
+    expect(classConsequence("destructive", gmail, "important")).toMatch(/delete or trash.*Asks you first\.$/);
+    // The default level runs app changes; Acts without asking runs sends and deletes too.
+    expect(classConsequence("write", gmail, "important")).toBe("Can save drafts and change labels in Gmail. Its permission level lets it do this without asking.");
+    expect(classConsequence("write", gmail, "ask")).toBe("Can save drafts and change labels in Gmail. Asks you first.");
+    for (const cls of ["outbound", "destructive"] as const) expect(classConsequence(cls, connectorApp("notion"), "everything")).toMatch(/lets it do this without asking\.$/);
+    // Not read yet: what it can do, and no claim about asking.
+    for (const cls of ["write", "outbound", "destructive"] as const) expect(classConsequence(cls, connectorApp("notion"), null)).not.toMatch(/ask/i);
+    expect(classConsequence("financial", connectorApp("stripe"), "everything")).toBe("Moving money is off for now.");
   });
 
   it("Executor's kebab slugs get the chat's app looks", () => {

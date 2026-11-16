@@ -14,7 +14,7 @@ import { assessDestination, knownDestinationCheck, rememberDestinations } from "
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -694,6 +694,21 @@ describe.skipIf(!hasFake)("feed: Stop while a card waits (RC-05)", () => {
     expect(memoryChips(completedAnyway(stopped({ decision: "decline", answeredAt: stoppedAt })))).toEqual([]);
     // Allowed and completed: it did.
     expect(memoryChips(completedAnyway(stopped({ decision: "accept", answeredAt: stoppedAt })))).toHaveLength(1);
+  });
+
+  it("says a memory edit in plain words: what it knows about you, its memory, never the file's name", () => {
+    expect(memoryEditLine(["/bots/chief/USER.md"])).toBe("Updated what it knows about you");
+    expect(memoryEditLine(["MEMORY.md", "memory/trips.md"])).toBe("Memory updated");
+    expect(memoryEditLine(["USER.md", "MEMORY.md"])).toBe("Updated its memory and what it knows about you");
+    // A file the owner can open in the Bot's folder keeps its name (the caller's own words).
+    expect(memoryEditLine(["USER.md", "out/report.md"])).toBeNull();
+    expect(memoryEditLine(["SOUL.md"])).toBeNull();
+    expect(memoryEditLine([])).toBeNull();
+    // The intro's answer, allowed: its USER.md edit's chip says so in those words, with no file name beside it.
+    const allowed = stopped({ decision: "accept", answeredAt: stoppedAt });
+    const userEdit = { ...allowed, items: allowed.items.map((item) => (item.kind === "file_change" ? { ...item, status: "completed" } : item)) };
+    const chips = only(derive(userEdit, openAll(userEdit)), "chip").filter((chip) => chip.icon === "memory");
+    expect(chips.map((chip) => [chip.text, chip.detail])).toEqual([["Updated what it knows about you", null]]);
   });
 
   it("keeps the fold's time when the card is answered long after the Stop (it read '<1s')", () => {

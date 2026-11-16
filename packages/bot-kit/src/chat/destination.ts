@@ -1225,25 +1225,3 @@ export function rememberDestinations(ids: ReadonlyArray<string> | null | undefin
   const kept = (ids ?? []).filter((id) => !fresh.has(id));
   return [...kept, ...new Set(added)].slice(-max);
 }
-
-// ---------------------------------------------------------------- rooms
-
-/**
- * A send a ROOM's turn asked for, to anywhere that isn't the room itself, needs an owner tap
- * however known the destination is (research 16f §3.3: refuse room-originated posts to non-room
- * destinations without an owner tap). Nothing calls this yet: a room seat has no apps (no
- * .mcp.json, launcher roomSeats.mjs), so a room's turn can't send anywhere. A seat that gets
- * apps needs it, with the room's own destinations from RoomState and the origin from the run.
- */
-export function roomSendNeedsOwnerTap(input: {
-  /** Where the run that asked came from: the Bot's home chat, a routine, or a room (its slug). */
-  readonly origin: { readonly kind: "home" } | { readonly kind: "routine" } | { readonly kind: "room"; readonly room: string };
-  /** The send's known-destination keys (`DestinationView.keys`). */
-  readonly keys: ReadonlyArray<string>;
-  /** Keys that ARE the room (its own channel, its members' addresses). */
-  readonly roomKeys: ReadonlyArray<string>;
-}): boolean {
-  if (input.origin.kind !== "room") return false;
-  const room = new Set(input.roomKeys);
-  return input.keys.length === 0 || input.keys.some((key) => !room.has(key));
-}

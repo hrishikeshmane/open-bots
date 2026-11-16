@@ -15,7 +15,7 @@
  *   t3.bots.createWorkspace (+ paused routines) / update / remove / ensureProviderInstance / supervise / providerStatusAtom(env) /
  *     restartIdleSession (a quiet thread's next turn starts a new session: persona and memory reload)
  *   t3.usage.planAtom(env) / summaryAtom(env, { sinceDay, untilDay, timeZone }) / threadAtom(env, thread) / historyAtom(env, thread, cursor, since)
- *   t3.computer.computerAtom(env, thread) / streamAccessAtom(env) / connectStream / framePainter
+ *   t3.computer.framePainter(canvas)        // paints a Bot's screen frames (the launcher streams them)
  *   t3.access.atom(env) / revokeClient       // AccessView: every signed-in device (T3's access stream)
  *   t3.voice.status / model / downloadModel / transcribe / cleanUp   // the server's speech-to-text (voice.ts)
  *   runT3Command(registry, command, input)  → CommandResult

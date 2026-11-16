@@ -7,12 +7,13 @@
  *   const draft = draftFromAllowlist(state.allowlist);          // GrantDraft[]
  *   const next = setClass(draft, "gmail", "outbound", true);
  *   const allowlist = toAllowlist(next);                       // { version: 1, apps }
- *   classConsequence("outbound", connectorApp("gmail"));       // "Can send email as you…"
+ *   classConsequence("outbound", connectorApp("gmail"), "important");  // "Can send email as you…"
  */
 import { connectorActionLabel, connectorApp, connectorTool, type ConnectorApp } from "../chat/connectors.ts";
 import type { CatalogApp, CatalogTool, ConnectorAllowlist, ConnectorAuditEntry, ConnectorSandboxPolicy, ConnectorsOverview, ToolClassName } from "../control/index.ts";
 import type { BotSpec } from "../domain/botSpec.ts";
 import type { BotState } from "../domain/botState.ts";
+import { connectorAction, permissionVerdict, type PermissionLevel } from "../permissions/index.ts";
 import { classLabel } from "./access.ts";
 import { CODEX_NO_APPS } from "./appsSetup.ts";
 
@@ -22,6 +23,7 @@ export * from "./appRequest.ts";
 export * from "./appsSetup.ts";
 export * from "./appsCatalog.ts";
 export * from "./appsCopy.ts";
+export * from "./customApi.ts";
 
 /** Every class, least to most consequential. */
 export const CLASS_ORDER: ReadonlyArray<ToolClassName> = ["read", "write", "outbound", "destructive", "financial"];
@@ -44,37 +46,36 @@ export const CLASS_LABEL: Readonly<Record<ToolClassName, string>> = {
 const sortClasses = (classes: Iterable<ToolClassName>): Array<ToolClassName> => CLASS_ORDER.filter((cls) => new Set(classes).has(cls));
 
 /**
- * One honest line: what a Bot could do in this app with this class, and when it asks. Non-read
- * classes ask (Allow once / Deny, never "for this session"); read runs without asking. These lines
- * don't know the Bot's permission level, which may run some classes without asking
- * (permissions/index.ts `connectorAction`).
+ * One honest line: what a Bot could do in this app with this class, and whether it asks first at
+ * the Bot's permission level (`connectorAction`, the launcher's table). Read runs without asking
+ * at every level; `level` null (not read yet) says only what the class lets it do.
  */
-export function classConsequence(cls: ToolClassName, app: Pick<ConnectorApp, "label" | "kind">): string {
+export function classConsequence(cls: ToolClassName, app: Pick<ConnectorApp, "label" | "kind">, level: PermissionLevel | null): string {
   const name = app.label;
-  switch (cls) {
-    case "read":
-      return app.kind === "email" ? `Reads your mail in ${name} without asking.` : app.kind === "calendar" ? `Reads your calendar without asking.` : app.kind === "chat" ? `Reads channels and messages in ${name} without asking.` : `Reads ${name} without asking.`;
-    case "write":
-      return app.kind === "email"
-        ? `Can save drafts and change labels in ${name}. Asks you each time.`
+  if (cls === "read") return app.kind === "email" ? `Reads your mail in ${name} without asking.` : app.kind === "calendar" ? `Reads your calendar without asking.` : app.kind === "chat" ? `Reads channels and messages in ${name} without asking.` : `Reads ${name} without asking.`;
+  if (cls === "financial") return "Moving money is off for now.";
+  const can =
+    cls === "write"
+      ? app.kind === "email"
+        ? `Can save drafts and change labels in ${name}.`
         : app.kind === "chat" || app.kind === "calendar"
-          ? `Can change things in ${name} that only you see. Asks you each time.`
-          : `Can create and change things in ${name}. Asks you each time.`;
-    case "outbound":
-      return app.kind === "email"
-        ? `Can send email as you and set up forwarding. Shows you the draft and asks first, every time.`
-        : app.kind === "chat"
-          ? `Can post messages as you. Shows you the message and asks first, every time.`
-          : app.kind === "calendar"
-            ? `Can create events and invite people as you. Asks first, every time.`
-            : app.kind === "code"
-              ? `Can open issues and post comments others see. Asks first, every time.`
-              : `Can send or share things others see, as you. Asks first, every time.`;
-    case "destructive":
-      return `Can delete or trash things in ${name}, possibly for good. Asks first, every time.`;
-    case "financial":
-      return "Moving money is off for now.";
-  }
+          ? `Can change things in ${name} that only you see.`
+          : `Can create and change things in ${name}.`
+      : cls === "outbound"
+        ? app.kind === "email"
+          ? "Can send email as you and set up forwarding."
+          : app.kind === "chat"
+            ? "Can post messages as you."
+            : app.kind === "calendar"
+              ? "Can create events and invite people as you."
+              : app.kind === "code"
+                ? "Can open issues and post comments others see."
+                : "Can send or share things others see, as you."
+        : `Can delete or trash things in ${name}, possibly for good.`;
+  if (level === null) return can;
+  if (permissionVerdict(level, connectorAction(cls)) === "run") return `${can} Its permission level lets it do this without asking.`;
+  const shows = cls === "outbound" && app.kind === "email" ? "Shows you the draft and asks first." : cls === "outbound" && app.kind === "chat" ? "Shows you the message and asks first." : "Asks you first.";
+  return `${can} ${shows}`;
 }
 
 /** One app in the grant editor. */

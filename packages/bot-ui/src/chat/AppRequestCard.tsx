@@ -198,7 +198,8 @@ export function AppConnectCard(props: AppConnectCardProps) {
           verified={props.verified}
         />
         {props.connected && (props.accounts.length > 0 || props.addAccount) ? (
-          <div className={cn("mt-3 flex flex-wrap items-center gap-2 px-4", props.landed && "enter-pop")} data-testid="app-accounts">
+          // The feed's jump pill steps aside from it (bot-web jumpPill.ts): its chips read like buttons.
+          <div className={cn("mt-3 flex flex-wrap items-center gap-2 px-4", props.landed && "enter-pop")} data-keep-visible="" data-testid="app-accounts">
             {props.accounts.map((account) => (
               <span className="inline-flex h-8 max-w-full min-w-0 items-center gap-1.5 rounded-full border border-border px-3 text-[14px] text-foreground" data-testid="app-account-chip" key={account.id} title={account.label}>
                 <span className="min-w-0 truncate">{account.label}</span>

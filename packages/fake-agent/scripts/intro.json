@@ -4,7 +4,7 @@
   "chunkMs": 25,
   "steps": [
     {
-      "say": "Hi, I'm your new Bot. Tell me what you need. I'll check with you before anything important.\n\n{{intro.apps}}"
+      "say": "Hi, I'm your new Bot. Tell me what you need.\n\n{{intro.apps}}"
     },
     {
       "question": "A few quick questions so I can do this well.",
@@ -21,7 +21,7 @@
       "oldText": "- How I like updates (short or detailed):",
       "newText": "- How I like updates (short or detailed): {{answers.updates}}\n- Reach me: {{answers.hours}}\n- Off limits: {{answers.never}}",
       "ask": true,
-      "onAccept": [{ "say": "Saved to USER.md: updates as {{answers.updates}}, reach you {{answers.hours}}." }],
+      "onAccept": [{ "say": "Noted: updates as {{answers.updates}}, reach you {{answers.hours}}." }],
       "onDecline": [{ "say": "Okay, I won't save that. I'll keep it in mind for this chat." }]
     }
   ],
@@ -33,7 +33,7 @@
         "items": ["user_input_request", "file_change", "approval_request", "assistant_message"],
         "questions": 1,
         "approvals": 1,
-        "text": ["I'm your new Bot", "Saved to USER.md: updates as Short bullets, reach you Mornings."]
+        "text": ["I'm your new Bot", "Noted: updates as Short bullets, reach you Mornings."]
       }
     },
     {

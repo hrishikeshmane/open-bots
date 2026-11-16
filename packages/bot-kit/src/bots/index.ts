@@ -17,8 +17,10 @@
  *   sessions             SESSION_START_FILES, changedSessionFiles, loadsAtSessionStart, pending restarts (a persona or
  *                        memory edit restarts the Bot's session so the next turn reads it)
  *   refresh              planAgentsRefresh (the launcher's ensure brings an untouched AGENTS.md up to date)
+ *   abilities            what a Bot was given beyond its apps: abilityState, abilityLine (routines, helpers, Pages, skills)
  *   directory            joinBotRecords (linear, cached), reuseRecords, toRosterEntry, homeThreadOf, specDrift, specGate (the one gate for a new bot.json baseline)
  */
+export * from "./abilities.ts";
 export * from "./apps.ts";
 export * from "./avatar.ts";
 export * from "./bundle.ts";

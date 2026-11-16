@@ -1,8 +1,8 @@
-import type { ChatItem } from "@open-bots/t3-adapter/types";
+import type { ChatItem, ThreadSummary } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { helperDockNote, helperInDock } from "./dock.ts";
-import { HELPER_STATE_WORDS, helperLive, helperRows, helpersChip, type HelperRow } from "./helperRows.ts";
+import { botHelpers, HELPER_STATE_WORDS, helperLive, helperRows, helpersChip, type HelperRow } from "./helperRows.ts";
 
 const subagent = (childThreadId: string | null, status: string, more: { readonly title?: string | null; readonly prompt?: string; readonly runId?: string } = {}) =>
   ({ kind: "subagent", id: `i-${childThreadId}-${status}`, status, childThreadId, title: more.title ?? null, prompt: more.prompt ?? "Look into it", progress: null, result: null, runId: more.runId ?? "run-1" }) as unknown as ChatItem;
@@ -66,5 +66,38 @@ describe("helpers' cards in the parent's dock", () => {
 
   it("labels the card with the helper's name", () => {
     expect(helperDockNote({ name: "Compare venues" })).toBe("Helper: Compare venues");
+  });
+});
+
+describe("a Bot's helpers across its chats (Bot settings › Helpers)", () => {
+  const shell = (id: string, more: Partial<Record<keyof ThreadSummary, unknown>> = {}) =>
+    ({ id, projectId: "p-ana", helperOf: "t-home", title: `Helper ${id}`, status: "idle", activityRunStatus: "completed", pendingRuntimeRequest: null, createdAt: "2026-11-14T09:00:00.000Z", ...more }) as unknown as ThreadSummary;
+
+  it("lists only this Bot's helper chats, newest first, with the chat each was started from", () => {
+    const rows = botHelpers(
+      [
+        shell("h-old", { createdAt: "2026-11-13T09:00:00.000Z" }),
+        shell("t-home", { helperOf: null, title: "Ana" }),
+        shell("h-other", { projectId: "p-ben" }),
+        shell("h-new", { helperOf: "t-side", createdAt: "2026-11-14T10:00:00.000Z", title: "  " }),
+      ],
+      "p-ana",
+    );
+    expect(rows).toEqual([
+      { threadId: "h-new", name: "A helper", state: "done", parentThreadId: "t-side", startedAt: "2026-11-14T10:00:00.000Z" },
+      { threadId: "h-old", name: "Helper h-old", state: "done", parentThreadId: "t-home", startedAt: "2026-11-13T09:00:00.000Z" },
+    ]);
+  });
+
+  it("says what each is doing from its own chat's run, and needs you while a request is open", () => {
+    const state = (more: Partial<Record<keyof ThreadSummary, unknown>>) => botHelpers([shell("h", more)], "p-ana")[0]!.state;
+    expect(state({ status: "running" })).toBe("working");
+    expect(state({ status: "waiting" })).toBe("working");
+    expect(state({ status: "idle", activityRunStatus: "running" })).toBe("working");
+    expect(state({ status: "running", pendingRuntimeRequest: { id: "r", kind: "approval" } })).toBe("needs-you");
+    expect(state({ status: "failed" })).toBe("failed");
+    expect(state({ status: "idle", activityRunStatus: "interrupted" })).toBe("stopped");
+    expect(state({ status: "cancelled" })).toBe("stopped");
+    expect(state({ status: "idle", activityRunStatus: null })).toBe("done");
   });
 });

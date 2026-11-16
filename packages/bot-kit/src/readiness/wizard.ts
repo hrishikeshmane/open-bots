@@ -37,6 +37,14 @@ export const SETUP_STEP_TITLES: Readonly<Record<SetupStepId, string>> = {
   "first-bot": "First Bot",
 };
 
+/** One line under the wizard's title; Connect's rows speak for themselves. */
+export const SETUP_STEP_LINES: Readonly<Record<SetupStepId, string | undefined>> = {
+  connect: undefined,
+  // The launcher points the Bots' Claude at the owner's login only (CLAUDE_SECURESTORAGE_CONFIG_DIR).
+  "sign-in": "Your Bots use your own Claude Code sign-in and provider, never its hooks, tools or other settings.",
+  "first-bot": "OpenBot is your assistant. One tap makes it and opens its chat.",
+};
+
 /** Plainer titles in the wizard than the checklist's (no plumbing words). */
 const WIZARD_TITLES: Readonly<Record<string, string>> = {
   server: "Reach your computer",

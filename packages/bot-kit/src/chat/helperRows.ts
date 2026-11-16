@@ -72,3 +72,43 @@ export function helpersChip(rows: ReadonlyArray<HelperRow>, latestRunId: string 
   const latest = latestRunId === null ? 0 : rows.filter((row) => row.runId === latestRunId).length;
   return latest === 0 ? null : helpers(latest);
 }
+
+/** One helper a Bot started, from its helper chat's shell row (Bot settings › Helpers). */
+export interface BotHelperRow {
+  readonly threadId: string;
+  readonly name: string;
+  readonly state: HelperState;
+  /** The chat it was started from: its cards dock there. */
+  readonly parentThreadId: string;
+  /** When it started (ISO), "" when the server didn't say. */
+  readonly startedAt: string;
+}
+
+/** A shell row's run status as a helper's state; an idle chat reads its latest run's (`activityRunStatus`). */
+const SHELL_STATE: Readonly<Record<string, HelperState>> = {
+  preparing: "working",
+  queued: "working",
+  starting: "working",
+  running: "working",
+  waiting: "working",
+  completed: "done",
+  failed: "failed",
+  interrupted: "stopped",
+  cancelled: "stopped",
+  rolled_back: "stopped",
+};
+
+/**
+ * Every helper a Bot started, across its chats: its project's helper chats (`helperOf`, T3's own
+ * lineage), newest first. A helper with a request open needs you whatever its run says.
+ */
+export function botHelpers(threads: ReadonlyArray<ThreadSummary>, projectId: string): ReadonlyArray<BotHelperRow> {
+  return threads
+    .filter((thread) => thread.projectId === projectId && typeof thread.helperOf === "string" && thread.helperOf !== "")
+    .map((thread): BotHelperRow => {
+      const status = thread.status === "idle" ? (thread.activityRunStatus ?? "completed") : thread.status;
+      const state = thread.pendingRuntimeRequest !== null ? "needs-you" : (SHELL_STATE[status] ?? "done");
+      return { threadId: thread.id, name: thread.title.trim() || "A helper", state, parentThreadId: thread.helperOf!, startedAt: thread.createdAt };
+    })
+    .toSorted((a, b) => (a.startedAt < b.startedAt ? 1 : a.startedAt > b.startedAt ? -1 : 0));
+}

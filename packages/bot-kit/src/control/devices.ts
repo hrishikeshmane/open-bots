@@ -85,6 +85,97 @@ export interface RemoteStatus {
   readonly router?: { readonly listening: boolean; readonly port: number | null; readonly error: { readonly port: number; readonly code: string } | null } | null;
   /** "one-origin" (one URL: web, server and launcher share it) or "three-origin" (phase C). */
   readonly layout?: "one-origin" | "three-origin" | null;
+  /** The web app's switch turning it on (POST /v1/remote/on); null from a launcher that can't. Absent from older launchers. */
+  readonly turnOn?: RemoteTurnOn | null;
+}
+
+/** What the launcher is doing to turn remote access on, step by step (`phase` while running). */
+export interface RemoteTurnOn {
+  readonly state: "idle" | "running" | "done" | "failed";
+  /** Reading Tailscale, adding the one Serve address, checking it through the tailnet name. */
+  readonly phase: "tailscale" | "serve" | "check" | null;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
+  readonly error: { readonly message: string; readonly word: string } | null;
+  /** Said once on the way: other people's devices share the tailnet (with the access rule that keeps them off). */
+  readonly warning: string | null;
+}
+
+/**
+ * `GET /v1/remote/setup`: what stands between this computer and remote access, read from Tailscale
+ * without changing it. `code` names the first missing piece (`RemoteSetupCode`).
+ */
+export interface RemoteSetup {
+  readonly ready: boolean;
+  readonly code: RemoteSetupCode | null;
+  readonly problem: string | null;
+  readonly host: string | null;
+  readonly owner: string | null;
+  readonly others: number;
+}
+
+export type RemoteSetupCode = "not_installed" | "not_running" | "logged_out" | "no_magicdns" | "no_https" | "tagged" | "no_owner" | "serve_denied" | "serve_unreadable" | "no_json";
+
+/** A browser on this computer asking to connect, as the computer's prompt sees it (never its code). */
+export interface BrowserRequest {
+  readonly id: string;
+  /** The web app's origin it asked from. */
+  readonly origin: string;
+  /** "Chrome on macOS", from its User-Agent: a hint, since any local program can send any. */
+  readonly agent: string;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+}
+
+/** `POST /v1/pairing/browser-requests`: this browser's request. Only it holds `secret`; it shows `code` ("K7Q-2M4"). */
+export interface BrowserRequestAsk {
+  readonly id: string;
+  readonly secret: string;
+  readonly code: string;
+  readonly expiresAt: string;
+}
+
+/** Why the launcher refused an ask or a collect (control/pairingRequests.mjs). */
+export type BrowserRequestRefusal = "rate_limited" | "too_many" | "request_unknown" | "request_expired" | "request_declined" | "browser_only" | "local_only";
+
+type NoBearerResult<A> = { readonly ok: true; readonly value: A } | { readonly ok: false; readonly status: number; readonly error: string; readonly code?: string };
+
+async function noBearerPost<A>(
+  url: string,
+  body: unknown,
+  // A plain fetch on purpose, as redeemPairingTicket.
+  // @effect-diagnostics-next-line globalFetch:off
+  fetchImpl: typeof globalThis.fetch = (input, init) => globalThis.fetch(input, init),
+): Promise<NoBearerResult<A>> {
+  let response: Response;
+  try {
+    response = await fetchImpl(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  } catch (error) {
+    return { ok: false, status: 0, error: `OpenBots on this computer didn't answer (${String(error)}).` };
+  }
+  const json = (await response.json().catch(() => null)) as (A & { error?: string; code?: string }) | null;
+  if (!response.ok || json === null) return { ok: false, status: response.status, error: json?.error ?? `OpenBots refused (${response.status})`, ...(typeof json?.code === "string" ? { code: json.code } : {}) };
+  return { ok: true, value: json };
+}
+
+/**
+ * Asks the computer's own launcher to connect this browser (no bearer): it answers a short code to
+ * show, which the owner types where OpenBots is signed in on this computer.
+ */
+export function askToConnectBrowser(launcherUrl: string, fetchImpl?: typeof globalThis.fetch): Promise<NoBearerResult<BrowserRequestAsk>> {
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests`, {}, fetchImpl);
+}
+
+/**
+ * Collects this browser's link once the owner approved its code: `waiting` (keep asking), or
+ * `approved` with a /pair link on this origin (a one-time server pairing and launcher ticket).
+ */
+export function collectBrowserLink(
+  launcherUrl: string,
+  ask: Pick<BrowserRequestAsk, "id" | "secret">,
+  fetchImpl?: typeof globalThis.fetch,
+): Promise<NoBearerResult<{ readonly state: "waiting"; readonly expiresAt: string } | { readonly state: "approved"; readonly link: string }>> {
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/collect`, { id: ask.id, secret: ask.secret }, fetchImpl);
 }
 
 /** A label for this phone from its browser ("iPhone", "Android phone"), without asking. */

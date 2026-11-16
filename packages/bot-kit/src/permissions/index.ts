@@ -138,20 +138,24 @@ export const isLevelRuleId = (ruleId: string | null | undefined): boolean => typ
 
 /**
  * The words for each level: `line` is its one name wherever a person reads it (Settings ›
- * Permissions, the Bot panel, the chat's safety line), `summary` what runs and what asks.
+ * Permissions, the Bot panel, the chat's safety line), `summary` what runs and what asks, `apps`
+ * what it does in an app ("Scout asks before sending or deleting anything").
  */
-export const PERMISSION_LEVEL_COPY: Readonly<Record<PermissionLevel, { readonly line: string; readonly summary: string }>> = {
+export const PERMISSION_LEVEL_COPY: Readonly<Record<PermissionLevel, { readonly line: string; readonly summary: string; readonly apps: string }>> = {
   ask: {
     line: "Asks every time",
     summary: "Reads run. Everything else asks first.",
+    apps: "asks before making changes",
   },
   important: {
     line: "Asks for important things",
     summary: "Reads, searches, edits in its folder and app changes run. Sending, deleting, paying and commands outside its folder ask.",
+    apps: "asks before sending or deleting anything",
   },
   everything: {
     line: "Acts without asking",
     summary: "Runs without asking, except payments, edits outside its folder and commands outside the sandbox. It still can't read your own passwords and keys.",
+    apps: "acts without asking, except payments",
   },
 };
 

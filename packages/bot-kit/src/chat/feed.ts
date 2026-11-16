@@ -506,7 +506,16 @@ export const FRESH_BOUNDARY = {
 const freshBoundary = (messageId: string): Extract<BotFeedRow, { kind: "boundary" }> => ({ kind: "boundary", key: `boundary:${messageId}`, text: FRESH_BOUNDARY.started, note: FRESH_BOUNDARY.note, next: false });
 
 /** A run that did work and completed with no reply at all (no text, card or error). */
-export const NO_REPLY_TEXT = "The turn ended without a reply";
+export const NO_REPLY_TEXT = "It finished without replying";
+
+/** Why an app's card asked, in the owner's words ("Slack · asked because sending asks first"). */
+const CLASS_ASKS: Readonly<Record<ConnectorClass, string>> = {
+  read: "reading asks",
+  write: "changes ask",
+  outbound: "sending asks",
+  destructive: "deleting asks",
+  financial: "payments ask",
+};
 
 /** A codex-bots approval the gate has not answered yet (FeedOptions.approvalGate). */
 export const CODEX_GATE_CHECKING = "Checking that this runs in the Bot's sandbox…";
@@ -757,6 +766,22 @@ export function defaultIsMemoryPath(path: string): boolean {
   const normalized = path.replace(/\\/g, "/");
   const name = normalized.split("/").at(-1) ?? normalized;
   return name === "MEMORY.md" || name === "USER.md" || name === "SOUL.md" || name === "DREAMS.md" || /(^|\/)memory\//.test(normalized);
+}
+
+/**
+ * A finished edit of the Bot's memory in plain words, or null when it touched any other file (a
+ * file in its folder keeps its name: the owner can open it). USER.md is what it knows about the
+ * owner; MEMORY.md and memory/ are its memory. The step list (a details view) keeps the names.
+ */
+export function memoryEditLine(paths: ReadonlyArray<string>): string | null {
+  const kinds = new Set<"you" | "memory" | "other">();
+  for (const path of paths) {
+    const normalized = path.replace(/\\/g, "/");
+    const name = normalized.split("/").at(-1) ?? normalized;
+    kinds.add(name === "USER.md" ? "you" : name === "MEMORY.md" || /(^|\/)memory\//.test(normalized) ? "memory" : "other");
+  }
+  if (kinds.size === 0 || kinds.has("other")) return null;
+  return kinds.size === 2 ? "Updated its memory and what it knows about you" : kinds.has("you") ? "Updated what it knows about you" : "Memory updated";
 }
 
 const T3_ROUTINE_TOOLS: Readonly<Record<string, string>> = {
@@ -1238,7 +1263,7 @@ export function createBotFeedDeriver() {
         // "Asked because this Bot runs Supervised" was the default reason, and every chat's header
         // now says "Asks first".
         subtitle: connector
-          ? `${connector.app.label} · asked because ${toolClass === "read" ? "this app" : toolClass ?? "this"} actions ask first`
+          ? `${connector.app.label} · asked because ${toolClass === null ? "its actions ask" : CLASS_ASKS[toolClass]} first`
           : web?.kind === "fetch"
             ? web.host
             : appLabel && tool?.kind !== "command"
@@ -1721,7 +1746,7 @@ export function createBotFeedDeriver() {
               key: `outcome:${item.id}`,
               icon: item.secretStatus === "saved" ? "secret-saved" : item.secretStatus === "declined" ? "secret-declined" : "ended",
               text: item.secretStatus === "saved" ? `${item.label} saved` : item.secretStatus === "declined" ? `Declined: ${item.label}` : `${item.label}: request ended`,
-              detail: item.secretStatus === "saved" ? "Stored securely, never shown to the agent" : null,
+              detail: item.secretStatus === "saved" ? "Stored securely. The Bot never sees it." : null,
               app: null,
             });
           }
@@ -1733,13 +1758,15 @@ export function createBotFeedDeriver() {
           if (item.status === "completed" && !declined.has(item.id)) {
             const memory = item.paths.filter(isMemoryPath);
             if (memory.length > 0) {
+              // Plain words for the owner's and the Bot's own memory; another memory file (SOUL.md…) by its name.
+              const plain = memoryEditLine(memory);
               center(item, {
                 kind: "chip",
                 key: `chip:${item.id}`,
                 icon: "memory",
-                text: "Memory updated",
+                text: plain ?? "Memory updated",
                 strong: null,
-                detail: memory.map((path) => path.split("/").at(-1) ?? path).join(", "),
+                detail: plain !== null ? null : memory.map((path) => path.split("/").at(-1) ?? path).join(", "),
                 tone: "default",
                 more: null,
               });

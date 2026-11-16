@@ -7,40 +7,39 @@ import { CLASS_LABEL } from "./index.ts";
 const allowlist = (...apps: ConnectorAllowlist["apps"]): ConnectorAllowlist => ({ version: 1, apps });
 
 describe("botAccess (the Can access line)", () => {
-  it("says what each app may do: reads freely, and every class beyond reading asks first", () => {
+  it("says what each app may do: reads freely, and what else it can do (its level says what asks)", () => {
     const access = botAccess({
       allowlist: allowlist({ slug: "gmail", classes: ["read", "write", "outbound"] }, { slug: "slack", classes: ["read"] }),
     });
     expect(access.state).toBe("apps");
-    expect(access.line).toBe("Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely)");
+    expect(access.line).toBe("Can access: Gmail (reads freely; can change and send) · Slack (reads freely)");
     expect(access.compact).toBe("Gmail · Slack");
     expect(access.apps.map((app) => app.connected)).toEqual([null, null]);
   });
 
-  it("names every asked class, with each kind's verb, least to most consequential", () => {
+  it("names every granted class, with each kind's verb, least to most consequential", () => {
     expect(accessWords(["read"], "email")).toEqual(["reads freely"]);
-    // Drafts and label changes ask too (write is a non-read class).
-    expect(accessWords(["read", "write"], "email")).toEqual(["reads freely", "asks before changing"]);
-    expect(accessWords(["read", "outbound"], "chat")).toEqual(["reads freely", "asks before posting"]);
-    expect(accessWords(["read", "write", "outbound"], "calendar")).toEqual(["reads freely", "asks before changing or inviting"]);
-    expect(accessWords(["read", "outbound", "destructive"], "code")).toEqual(["reads freely", "asks before posting or deleting"]);
-    expect(accessWords(["read", "write", "outbound", "destructive"], "email")).toEqual(["reads freely", "asks before changing, sending or deleting"]);
-    expect(accessWords(["read", "destructive"], "docs")).toEqual(["reads freely", "asks before deleting"]);
+    expect(accessWords(["read", "write"], "email")).toEqual(["reads freely", "can change"]);
+    expect(accessWords(["read", "outbound"], "chat")).toEqual(["reads freely", "can post"]);
+    expect(accessWords(["read", "write", "outbound"], "calendar")).toEqual(["reads freely", "can change and invite"]);
+    expect(accessWords(["read", "outbound", "destructive"], "code")).toEqual(["reads freely", "can post and delete"]);
+    expect(accessWords(["read", "write", "outbound", "destructive"], "email")).toEqual(["reads freely", "can change, send and delete"]);
+    expect(accessWords(["read", "destructive"], "docs")).toEqual(["reads freely", "can delete"]);
     // Exactly as granted (code review 8): no read granted, no "reads freely"; classes come out in order.
-    expect(accessWords(["outbound", "write"], "email")).toEqual(["asks before changing or sending"]);
-    expect(botAccess({ allowlist: allowlist({ slug: "gmail", classes: ["outbound"] }) }).line).toBe("Can access: Gmail (asks before sending)");
+    expect(accessWords(["outbound", "write"], "email")).toEqual(["can change and send"]);
+    expect(botAccess({ allowlist: allowlist({ slug: "gmail", classes: ["outbound"] }) }).line).toBe("Can access: Gmail (can send)");
   });
 
-  it("chips and the line speak one vocabulary (Fable r1: no \"Write · Send and share\" beside \"asks before changing\")", () => {
+  it("chips and the line speak one vocabulary (Fable r1: no \"Write · Send and share\" beside \"can change\")", () => {
     expect((["read", "write", "outbound", "destructive", "financial"] as const).map((cls) => classLabel(cls))).toEqual(["Read", "Change", "Send", "Delete", "Move money"]);
     expect(CLASS_LABEL).toEqual({ read: "Read", write: "Change", outbound: "Send", destructive: "Delete", financial: "Move money" });
     expect(classLabel("outbound", "chat")).toBe("Post");
     expect(classLabel("outbound", "calendar")).toBe("Invite");
     expect(classLabel("outbound", "docs")).toBe("Share");
-    // Each chip's verb is the line's: Change → changing, Post → posting.
+    // Each chip's verb is the line's: Change → can change, Post → can post.
     for (const kind of ["email", "chat", "calendar", "docs", "code"] as const) {
       const line = accessWords(["read", "write", "outbound", "destructive"], kind).join("; ");
-      for (const cls of ["write", "outbound", "destructive"] as const) expect(line).toContain(classVerb(cls, kind)[1]);
+      for (const cls of ["write", "outbound", "destructive"] as const) expect(line).toContain(classVerb(cls, kind)[0]);
     }
   });
 
@@ -75,7 +74,7 @@ describe("botAccess (the Can access line)", () => {
       ],
     });
     // Not connected, nothing runs: no "reads freely" for it.
-    expect(access.line).toBe("Can access: Google Calendar (reads freely; asks before inviting) · Gmail (not connected)");
+    expect(access.line).toBe("Can access: Google Calendar (reads freely; can invite) · Gmail (not connected)");
     expect(access.apps.map((app) => app.connected)).toEqual([true, false]);
   });
 
@@ -113,7 +112,7 @@ describe("botAccess (the Can access line)", () => {
       ],
       policy: { nonReadAllowed: true, sandboxed: true, unsandboxedOptIn: false, warning: "w", confirm: "c" },
     };
-    expect(botAccessFromOverview(overview, "chief").line).toBe("Can access: Gmail (reads freely; asks before sending)");
+    expect(botAccessFromOverview(overview, "chief").line).toBe("Can access: Gmail (reads freely; can send)");
     expect(botAccessFromOverview(overview, "paused").line).toBe("Apps paused: sandbox off");
     expect(botAccessFromOverview(overview, "broken").line).toBe("No apps");
     expect(botAccessFromOverview(overview, "other").line).toBe("No apps");

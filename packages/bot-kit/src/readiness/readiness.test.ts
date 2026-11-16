@@ -27,6 +27,7 @@ import {
   type ReadinessCheck,
   type ReadinessInput,
 } from "./index.ts";
+import { setupWizard } from "./wizard.ts";
 
 const connection = (overrides: Partial<ServerConnectionView>): ServerConnectionView => ({
   phase: "connected",
@@ -325,7 +326,7 @@ describe("readinessReport", () => {
       commands: ["claude", "/login"],
     });
     // One sign-in: the owner's Claude Code (T3's own), never a second one in a folder of the Bots'.
-    expect(byId(loggedOut, "bots-login")?.hint).toMatch(/your own Claude Code sign-in/);
+    expect(byId(loggedOut, "bots-login")?.hint).toMatch(/your own Claude Code/);
     expect(byId(loggedOut, "bots-login")?.hint).not.toMatch(/Bots' own Claude folder|CLAUDE_CONFIG_DIR/);
     const unverified = readinessReport(
       input({ bots: bots({ authenticated: false, authStatus: "unknown", authType: null, message: "Could not verify Claude authentication status from initialization result." }) }),
@@ -878,9 +879,35 @@ describe("executorCheck (connectors)", () => {
     expect(escaped.hint).toMatch(/Remove sandbox\.excludedCommands from the bots settings\.json/);
   });
 
-  it("shows Executor's own problems, e.g. a data dir with its keys in the environment (review F5 round 2)", () => {
-    const legacy = executorCheck({ executor: { state: "ok", status: status({ problems: ["This Executor data dir takes its keys from the environment"] }) }, cli: "openbots" });
-    expect(legacy).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37 · This Executor data dir takes its keys from the environment" });
+  // check-host's finding on every managed install: Executor keeps keys.json 0600 for the owner's user.
+  const keysReadable = { id: "executor_keys_readable", level: "warn" as const, message: "/home/u/.openbots/executor/data/keys.json (API key and vault encryption key) is readable by this user." };
+  const fresh = { state: "ok" as const, status: status({ findings: [keysReadable], sidecar: { running: true, pid: 42, restarts: 0, log: "/l", keys: { storage: "file", problem: null } } }) };
+
+  it("a new install's keys.json, denied to Bots, warns nowhere a first run looks; Diagnostics still names it", () => {
+    const report = readinessReport(input({ executor: fresh }));
+    expect(byId(report, "executor")?.status).toBe("ok");
+    expect(byId(report, "executor-keys")).toBeUndefined();
+    expect(safetyCheckNeedingLook(report)).toBeNull();
+    expect(setupWizard(report).steps.flatMap((step) => step.rows).map((row) => row.id)).not.toContain("executor");
+    expect(byId(report, "executor")?.hint).toContain("keys.json");
+  });
+
+  it("a keys.json Bots are not denied is still a warning (Codex next to the vault too)", () => {
+    const exposed = readinessReport(input({ executor: { state: "ok", status: status({ findings: [keysReadable], protection: null }) } }));
+    expect(byId(exposed, "executor")?.status).toBe("warning");
+    // A safety cue: setup shows it.
+    expect(setupWizard(exposed).steps.flatMap((step) => step.rows).map((row) => row.id)).toContain("executor");
+    const codex = executorCheck({ executor: { state: "ok", status: status({ findings: [keysReadable, { id: "codex_instances", level: "warn", message: "Codex is enabled next to the Executor vault." }] }) }, cli: "openbots" });
+    expect(codex).toMatchObject({ status: "warning", summary: "managed · 127.0.0.1:4312 · executor 2.0.0-beta.37 · Codex is enabled next to the Executor vault." });
+  });
+
+  it("a legacy data dir with its keys in the environment warns in Diagnostics only, never in setup or the account menu (review F5 round 2)", () => {
+    const legacy = { state: "ok" as const, status: status({ problems: ["This Executor data dir takes its keys from the environment"], sidecar: { running: true, pid: 42, restarts: 0, log: "/l", keys: { storage: "env", problem: "This Executor data dir takes its keys from the environment" } } }) };
+    const report = readinessReport(input({ executor: legacy }));
+    expect(byId(report, "executor-keys")).toMatchObject({ status: "warning", blocking: false, summary: "This Executor data dir takes its keys from the environment" });
+    expect(byId(report, "executor")?.status).toBe("ok");
+    expect(safetyCheckNeedingLook(report)).toBeNull();
+    expect(setupWizard(report).steps.flatMap((step) => step.rows).map((row) => row.id)).not.toContain("executor-keys");
   });
 });
 

@@ -15,7 +15,6 @@ import {
   privateSoundingWord,
   rawMessageHeaders,
   rememberDestinations,
-  roomSendNeedsOwnerTap,
   type DestinationContext,
   type DestinationFlagKind,
 } from "./destination.ts";
@@ -549,16 +548,6 @@ describe("known destinations", () => {
     expect(knownDestinationCheck(ids, null)).toBeNull();
     // Another install's salt makes other ids for the same destination.
     expect(knownDestinationId("mail:a@example.com", SALT)).not.toBe(knownDestinationId("mail:a@example.com", "b".repeat(64)));
-  });
-});
-
-describe("room-originated sends (rooms not built: the hook only)", () => {
-  it("need an owner tap for anywhere but the room", () => {
-    const keys = ["chat:slack:acme:#team-ops"];
-    expect(roomSendNeedsOwnerTap({ origin: { kind: "home" }, keys, roomKeys: [] })).toBe(false);
-    expect(roomSendNeedsOwnerTap({ origin: { kind: "room", room: "ops" }, keys, roomKeys: keys })).toBe(false);
-    expect(roomSendNeedsOwnerTap({ origin: { kind: "room", room: "ops" }, keys, roomKeys: [] })).toBe(true);
-    expect(roomSendNeedsOwnerTap({ origin: { kind: "room", room: "ops" }, keys: [], roomKeys: [] })).toBe(true);
   });
 });
 

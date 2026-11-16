@@ -198,7 +198,7 @@ describe("botRuntimeModeRefusal", () => {
   it("keeps threads on both Bots instances Supervised and leaves other instances alone", () => {
     for (const instance of ["claude-bots", CODEX_BOTS_INSTANCE_ID]) {
       expect(botRuntimeModeRefusal(instance, "approval-required")).toBeNull();
-      for (const mode of ["full-access", "auto", "auto-accept-edits", "anything"]) expect(botRuntimeModeRefusal(instance, mode)).toMatch(/Supervised/);
+      for (const mode of ["full-access", "auto", "auto-accept-edits", "anything"]) expect(botRuntimeModeRefusal(instance, mode)).toMatch(/can't switch to another mode: its permission level/);
     }
     expect(botRuntimeModeRefusal("codex", "full-access")).toBeNull();
     expect(botRuntimeModeRefusal(null, "full-access")).toBeNull();

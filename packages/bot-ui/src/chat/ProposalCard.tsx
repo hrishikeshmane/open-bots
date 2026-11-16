@@ -1,10 +1,11 @@
 /**
  * A routine proposal in a Bot's reply (bot-kit routines/proposal.ts): what it does (the exact
  * prompt, as plain text: never Markdown or HTML), when (in words, the next runs, on the owner's
- * clock), where it runs, and its runs a day against the cap. Nothing exists until Create routine.
- * Props only; bot-web decides the state and does the work.
+ * clock), where it runs, and its runs a day against the cap. An offer OpenBots writes itself (the
+ * primary Bot's Look ahead) says what it does in one plain line instead, its exact prompt one tap
+ * away. Nothing exists until Create routine. Props only; bot-web decides the state and does the work.
  */
-import { CalendarClockIcon, CircleCheckIcon, CircleSlashIcon, PencilIcon } from "lucide-react";
+import { CalendarClockIcon, ChevronRightIcon, CircleCheckIcon, CircleSlashIcon, PencilIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { Spinner } from "../components/spinner";
@@ -15,15 +16,17 @@ export interface RoutineProposalView {
   readonly title: string;
   /** Sent as is, each time it runs. */
   readonly prompt: string;
+  /** What it does in plain words (an offer of OpenBots' own): shown instead of the prompt, which folds behind it. */
+  readonly summary?: string | null;
   /** "Weekdays at 7:30 AM", "Every hour", "Once, on Sat, Oct 17 at 9:00 AM". */
   readonly when: string;
   /** The zone the times are in, when it isn't this browser's; else null. */
   readonly zone: string | null;
   /** "Mon, Oct 19, 7:30 AM", … (at most three). */
   readonly nextRuns: ReadonlyArray<string>;
-  /** "1 run a day · this Bot's cap is 48". */
-  readonly perDay: string;
-  /** "In Chief of Staff's chat, asking before it acts". */
+  /** "1 run a day · this Bot's cap is 48", or null to leave the line out. */
+  readonly perDay: string | null;
+  /** "In Chief of Staff's chat, at its permission level". */
   readonly where: string;
   /** It runs one time (a reminder): its prompt "It sends this:", never "…each time:". */
   readonly once?: boolean;
@@ -43,6 +46,15 @@ function Line(props: { readonly label: string; readonly children: ReactNode; rea
       <dt className="text-muted-foreground">{props.label}</dt>
       <dd className="min-w-0 text-foreground">{props.children}</dd>
     </div>
+  );
+}
+
+/** Plain text on purpose: a proposal's prompt never renders as Markdown or HTML. */
+function PromptText(props: { readonly prompt: string }) {
+  return (
+    <p className="mt-1 max-h-48 overflow-y-auto rounded-lg bg-control px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="proposal-prompt" dir="auto">
+      {props.prompt}
+    </p>
   );
 }
 
@@ -92,15 +104,31 @@ export function RoutineProposalCard(props: {
             </Line>
           ) : null}
           <Line label="Where">{view.where}</Line>
-          <Line label="Runs" testId="proposal-per-day">
-            {view.perDay}
-          </Line>
+          {view.perDay === null ? null : (
+            <Line label="Runs" testId="proposal-per-day">
+              {view.perDay}
+            </Line>
+          )}
         </dl>
-        <p className="mt-2.5 mb-1 text-xs text-muted-foreground max-md:text-[13px]">{view.once ? "It sends this:" : "It sends this each time:"}</p>
-        {/* Plain text on purpose: a proposal's prompt never renders as Markdown or HTML. */}
-        <p className="max-h-48 overflow-y-auto rounded-lg bg-control px-3 py-2 text-[13px] leading-relaxed break-words whitespace-pre-wrap text-strong max-md:text-sm" data-testid="proposal-prompt" dir="auto">
-          {view.prompt}
-        </p>
+        {view.summary ? (
+          <>
+            <p className="mt-2.5 text-[13px] leading-relaxed text-foreground max-md:text-sm" data-testid="proposal-summary" dir="auto">
+              {view.summary}
+            </p>
+            <details className="group mt-1.5" data-testid="proposal-details">
+              <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-muted-foreground select-none hover:text-foreground max-md:min-h-11 max-md:text-[13px] [&::-webkit-details-marker]:hidden">
+                {view.once ? "What it sends" : "What it sends each time"}
+                <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) group-open:rotate-90 motion-reduce:transition-none" />
+              </summary>
+              <PromptText prompt={view.prompt} />
+            </details>
+          </>
+        ) : (
+          <>
+            <p className="mt-2.5 text-xs text-muted-foreground max-md:text-[13px]">{view.once ? "It sends this:" : "It sends this each time:"}</p>
+            <PromptText prompt={view.prompt} />
+          </>
+        )}
         {state.kind === "blocked" ? (
           <p className="mt-2 text-xs text-warning-foreground max-md:text-[13px]" data-testid="proposal-blocked" role="status">
             {state.reason}

@@ -4,14 +4,15 @@
  * (`GET /v1/connectors`: allowlist, paused) plus its sandbox policy, never from the spec.
  *
  *   botAccess({ allowlist, paused: null })
- *     .line     "Can access: Gmail (reads freely; asks before changing or sending) · Slack (reads freely)"
+ *     .line     "Can access: Gmail (reads freely; can change and send) · Slack (reads freely)"
  *     .compact  "Gmail · Slack"
  *   botAccess({ allowlist: null }).line                  "No apps"
  *   botAccess({ allowlist, paused: "sandbox" }).line     "Apps paused: sandbox off"
  *
- * Honest about asking: reads run without asking (the launcher allows read tools by exact name),
- * and every other class asks first, every time (its managed `ask` rules), so each granted one is
- * named after "asks before". An app that can't run says so instead ("not connected").
+ * Honest about asking: reads run without asking (the launcher allows read tools by exact name);
+ * each other granted class is named after "can", and the Bot's permission level says which of them
+ * ask first (permissions/index.ts, said beside this line). An app that can't run says so instead
+ * ("not connected").
  */
 import { classVerb, connectorApp, type ConnectorAppKind } from "../chat/connectors.ts";
 
@@ -40,9 +41,9 @@ export interface BotAccessApp {
   readonly label: string;
   /** Exactly the granted classes, in order (financial included: it is named as off in v1). */
   readonly classes: ReadonlyArray<ToolClassName>;
-  /** "reads freely", "asks before changing or sending"; only "not connected" while Executor has no account. */
+  /** "reads freely", "can change and send"; only "not connected" while Executor has no account. */
   readonly words: ReadonlyArray<string>;
-  /** "Gmail (reads freely; asks before changing or sending)". */
+  /** "Gmail (reads freely; can change and send)". */
   readonly text: string;
   /** False while the app is granted but not connected in Executor; null when the catalog isn't known. */
   readonly connected: boolean | null;
@@ -68,18 +69,18 @@ export function classLabel(cls: ToolClassName, kind: ConnectorAppKind = "other")
   return verb[0]!.toUpperCase() + verb.slice(1);
 }
 
-/** "changing", "changing or sending", "changing, sending or deleting". */
-const orList = (items: ReadonlyArray<string>) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items.at(-1)}`);
+/** "change", "change and send", "change, send and delete". */
+const andList = (items: ReadonlyArray<string>) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
 
 /**
  * One app's words, exactly as granted: reading never asks ("reads freely", only when read is
- * granted), every acting class asks first ("asks before changing or sending"), and moving money
- * is named as off, never dropped ("move money: off for now").
+ * granted), each acting class with its chip's verb ("can change and send"), and moving money is
+ * named as off, never dropped ("move money: off for now").
  */
 export function accessWords(classes: ReadonlyArray<ToolClassName>, kind: ConnectorAppKind): ReadonlyArray<string> {
   const has = new Set(classes);
-  const asks = (["write", "outbound", "destructive"] as const).filter((cls) => has.has(cls)).map((cls) => classVerb(cls, kind)[1]);
-  return [...(has.has("read") ? ["reads freely"] : []), ...(asks.length > 0 ? [`asks before ${orList(asks)}`] : []), ...(has.has("financial") ? ["move money: off for now"] : [])];
+  const acts = (["write", "outbound", "destructive"] as const).filter((cls) => has.has(cls)).map((cls) => classVerb(cls, kind)[0]);
+  return [...(has.has("read") ? ["reads freely"] : []), ...(acts.length > 0 ? [`can ${andList(acts)}`] : []), ...(has.has("financial") ? ["move money: off for now"] : [])];
 }
 
 const PAUSE_TEXT: Readonly<Record<AccessPause, string>> = {

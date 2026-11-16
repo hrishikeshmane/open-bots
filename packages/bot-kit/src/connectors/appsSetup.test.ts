@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExecutorStatus } from "../control/index.ts";
-import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPower, appsSetupLine, canTurnOn, customAppUrlProblem, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
+import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPortProblem, appsPower, appsSetupLine, canTurnOn, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
+import { customAppUrlProblem } from "./customApi.ts";
 
 const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
   configured: true,
@@ -88,6 +89,16 @@ describe("one tap: setting up, and apps on another computer", () => {
     expect(appsElsewhere(off({ hostProblem, turnOn: { state: "starting", error: null, at: null } }))).toBeNull();
   });
 
+  it("apps another program's port kept from starting: one line, the launcher's sentence as its detail, never another computer", () => {
+    const port = off({ configured: true, mode: "managed", turnOn: { state: "failed", error: "port 4312 on this computer is in use by another program (pid 4242, python3)", at: null, reason: "port" } });
+    expect(appsPortProblem(port)).toEqual({ line: "Apps can't start: another program on this computer is using their port.", detail: "port 4312 on this computer is in use by another program (pid 4242, python3)" });
+    expect(appsElsewhere(port)).toBeNull();
+    expect(appsPortProblem(off({ turnOn: { state: "failed", error: "exited 1", at: null, reason: "start" } }))).toBeNull();
+    expect(appsPortProblem(off({ turnOn: { state: "starting", error: null, at: null, reason: "port" } }))).toBeNull();
+    expect(appsPortProblem(status({ turnOn: { state: "failed", error: "x", at: null, reason: "port" } }))).toBeNull();
+    expect(appsPortProblem(null)).toBeNull();
+  });
+
   it("checks user@host as typed", () => {
     expect(remoteHostProblem("me@desktop.local")).toBeNull();
     expect(remoteHostProblem("build-box")).toBeNull();
@@ -126,6 +137,25 @@ describe("the launcher's refusals in words", () => {
     expect(addAppErrorText({ code: "url_unreachable", error: "Executor: CatalogImportFailed: …" })).toBe("Couldn't reach that address.");
     expect(addAppErrorText({ code: "import_failed", error: "Executor: CatalogImportFailed: …" })).toBe("Something went wrong.");
     expect(addAppErrorText({ code: "app_held", error: "Another app was added under \"slack\"…" })).toMatch(/Another app/);
+  });
+
+  it("says each refusal of an API's address or spec in one plain line, never the runtime's words", () => {
+    const lines: ReadonlyArray<readonly [string, string | undefined, string]> = [
+      ["private_address", "loopback", "An address on this computer isn't allowed here."],
+      ["private_address", "private", "An address on your private network isn't allowed here."],
+      ["private_address", undefined, "An address on this computer or your private network isn't allowed here."],
+      ["dns_failed", undefined, "Couldn't find that address. Check its spelling."],
+      ["spec_unreachable", undefined, "Couldn't download the spec from that address."],
+      ["spec_too_large", undefined, "That spec is too large to add."],
+      ["spec_not_json", undefined, "That spec isn't JSON. Use the spec's JSON address."],
+      ["spec_unsupported", undefined, "That isn't an OpenAPI 3 spec."],
+      ["no_operations", undefined, "That spec has no operations a Bot could use."],
+      ["no_tools", undefined, "That address has no tools a Bot could use."],
+      ["kind_unsupported", undefined, "OpenBots can't add this kind of API yet."],
+      ["build_failed", undefined, "OpenBots couldn't add it. Try again."],
+      ["apps_down", undefined, "Apps aren't running. Try again in a moment."],
+    ];
+    for (const [code, reason, line] of lines) expect(addAppErrorText({ code, error: "Executor: ImportFailed: 10.0.0.4 refused", ...(reason ? { reason } : {}) })).toBe(line);
   });
 });
 

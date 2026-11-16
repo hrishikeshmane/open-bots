@@ -63,7 +63,7 @@ describe("introMessage", () => {
     // Short before its questions, which come as T3's question card (never the approval card: policy.ts isPermissionRequest).
     expect(text).toContain("Everything you write before your questions stays under 60 words");
     expect(text).toContain("Ask them with your AskUserQuestion tool, in one call");
-    expect(text).toContain("Tell me what you need. I'll check with you before anything important.");
+    expect(text).toContain("end with exactly \"Tell me what you need.\"");
     expect(text).not.toMatch(/leaves this machine|ask before anything/);
     expect(text).toContain("2. **Your apps**");
     expect(text).toContain("3. **2–3 short questions**");

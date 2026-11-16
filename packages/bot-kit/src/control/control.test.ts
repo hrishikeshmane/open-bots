@@ -246,6 +246,13 @@ describe("normalizeBotsProviderInfo", () => {
     expect(normalizeBotsProviderInfo(null).sandbox.required).toBe(true);
   });
 
+  it("says whether the T3 guard is open (Bots' routines, helpers and Pages); an older launcher has none", () => {
+    expect(normalizeBotsProviderInfo({ t3Guard: "ok" }).t3Guard).toBe("ok");
+    expect(normalizeBotsProviderInfo({ t3Guard: "missing", t3GuardProblem: "probe failed" }).t3Guard).toBe("missing");
+    expect(normalizeBotsProviderInfo({}).t3Guard).toBe("missing");
+    expect(normalizeBotsProviderInfo({ t3Guard: true }).t3Guard).toBe("missing");
+  });
+
   it("normalizes where T3's text generation runs (an older launcher: all unknown)", () => {
     expect(normalizeBotsProviderInfo({}).textGeneration).toEqual({ instanceId: null, model: null, botsInstance: null, pinned: false, projectOverrides: [], warning: null, reason: null });
     const info = normalizeBotsProviderInfo({

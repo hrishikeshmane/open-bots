@@ -12,6 +12,7 @@ import {
   lookAheadProposalJson,
   lookAheadSource,
   offerMark,
+  PRIMARY_OFFER_COPY,
   primaryBotSlug,
   showsLookAheadOffer,
   withOfferMark,
@@ -120,11 +121,20 @@ describe("the Look ahead routine", () => {
     expect(prompt).toContain("routine, handoff or app card");
     expect(prompt).toContain("reply with just NO_REPLY");
     expect(prompt).toContain("Don't write or send anything.");
-    expect(prompt).toContain("Your teammates: Inbox Concierge (inbox-concierge), scout.");
+    // Names alone (the card shows no ids); an id only where two teammates share a name, so a handoff still finds one.
+    expect(prompt).toContain("Your teammates: Inbox Concierge, scout.");
+    expect(lookAheadPrompt([...team, { slug: "inbox-concierge-2", name: "Inbox  Concierge" }])).toContain(
+      "Your teammates: Inbox Concierge (inbox-concierge), scout, Inbox Concierge (inbox-concierge-2).",
+    );
     expect(lookAheadPrompt([])).not.toContain("teammates");
     expect(findHiddenChars(prompt)).toEqual([]);
     // It is a block a reply could carry, too: nothing in it closes the fence early.
     expect(splitProposals(`\`\`\`openbots-routine\n${lookAheadProposalJson(team)}\n\`\`\``, { streaming: false }).blocks).toHaveLength(1);
+  });
+
+  it("says on its card what it does in one plain line, with no file names, ids or markers", () => {
+    expect(PRIMARY_OFFER_COPY.summary).not.toMatch(/\.md\b|NO_REPLY|\(|prompt/);
+    expect(PRIMARY_OFFER_COPY.summary.split(/(?<=\.)\s/)).toHaveLength(2);
   });
 
   it("is found again by its card's source, one per Bot", () => {

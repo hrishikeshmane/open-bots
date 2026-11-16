@@ -10,8 +10,6 @@ import type { AppIcon, ExecutorStatus } from "../control/index.ts";
 import type { AppPreset } from "./appsCatalog.ts";
 import { urlErrorLine } from "./appsCopy.ts";
 
-/** The safety model in one line, wherever apps are introduced. */
-export const APPS_SAFETY_LINE = "Reads run. Writes, sends and deletes ask you first. Move money is off.";
 /** A search that finds no app (apps-v2 Appendix B): the way on is its address. */
 export const NO_PRESET_LINE = "Add it from its URL.";
 export const noAppLine = (query: string) => `No app called “${query.trim()}”. ${NO_PRESET_LINE}`;
@@ -132,29 +130,17 @@ export function remoteHostProblem(raw: string): string | null {
   return null;
 }
 
-const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+/** Apps couldn't start because another program on this computer holds their port. */
+export const APPS_PORT_LINE = "Apps can't start: another program on this computer is using their port.";
 
 /**
- * What's wrong with a custom app's MCP server URL as typed (null: it can be sent; the launcher
- * checks it again, resolves it and refuses its own ports). Executor takes MCP servers only.
+ * Apps couldn't start because another program on this computer uses their port: the line Connect
+ * apps shows with Try again, and as `detail` the launcher's sentence naming that program ("port
+ * 4312 on this computer is in use by another program (pid 4242, python3)"). Else null.
  */
-export function customAppUrlProblem(raw: string): string | null {
-  const value = raw.trim();
-  if (value.length === 0) return "Paste the MCP server's URL.";
-  if (value.length > 2048) return "That URL is too long.";
-  if (/\s|[{}]/.test(value) || /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/u.test(value)) return "That URL has spaces, hidden characters or placeholders.";
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return "That isn't a URL. It starts with https://.";
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return "Use an https:// address.";
-  if (url.protocol === "http:" && !LOOPBACK.has(url.hostname)) return "Use https://. Plain http:// works only for a server on this computer.";
-  if (url.protocol === "https:" && LOOPBACK.has(url.hostname)) return "For a server on this computer use http://127.0.0.1:<port>.";
-  if (url.username || url.password) return "Leave the user name and password out of the URL. You're asked to sign in if the server needs one.";
-  if (url.search || url.hash) return "Leave the query and fragment (after ? or #) out of the URL.";
-  return null;
+export function appsPortProblem(status: ExecutorStatus | null): { readonly line: string; readonly detail: string } | null {
+  if (status === null || appsPower(status) !== "failed" || status.turnOn?.reason !== "port") return null;
+  return { line: APPS_PORT_LINE, detail: status.turnOn.error ?? "" };
 }
 
 /** What adding a local app lets Executor do, said once it is added. */
@@ -162,8 +148,15 @@ export function localOriginLine(origin: string): string {
   return `Apps may now reach ${origin} on this computer, and no other address here.`;
 }
 
+/** An address on this computer (`loopback`) or its private network (`private`), refused unless the owner turned local apps on. */
+function privateAddressLine(reason: string | undefined): string {
+  if (reason === "loopback") return "An address on this computer isn't allowed here.";
+  if (reason === "private") return "An address on your private network isn't allowed here.";
+  return "An address on this computer or your private network isn't allowed here.";
+}
+
 /** The launcher's refusal of an added app, in the page's words (by its `code`; else its message). */
-export function addAppErrorText(error: { readonly code?: string | undefined; readonly error: string }): string {
+export function addAppErrorText(error: { readonly code?: string | undefined; readonly error: string; readonly reason?: string | undefined }): string {
   switch (error.code) {
     case "name_taken":
       return "An app with this name is already added. Choose another name.";
@@ -178,13 +171,41 @@ export function addAppErrorText(error: { readonly code?: string | undefined; rea
     case "entry_missing":
       return "That app isn't in the catalog any more. Refresh the list.";
     case "executor_off":
-      return "Apps aren't set up yet. Try again in a moment.";
+      return "Apps aren't running yet. Try again in a moment.";
+    case "apps_down":
+      return "Apps aren't running. Try again in a moment.";
     case "local_only":
       return "Add apps from your computer.";
+    case "private_address":
+      return privateAddressLine(error.reason);
+    case "dns_failed":
+      return "Couldn't find that address. Check its spelling.";
+    case "spec_unreachable":
+      return "Couldn't download the spec from that address.";
+    case "spec_too_large":
+      return "That spec is too large to add.";
+    case "spec_not_json":
+      return "That spec isn't JSON. Use the spec's JSON address.";
+    case "spec_unsupported":
+      return "That isn't an OpenAPI 3 spec.";
+    case "no_operations":
+      return "That spec has no operations a Bot could use.";
+    case "no_tools":
+      return "That address has no tools a Bot could use.";
+    case "kind_unsupported":
+      return "OpenBots can't add this kind of API yet.";
+    case "build_failed":
+      return "OpenBots couldn't add it. Try again.";
+    case "key_required":
+    case "needs_key":
+      return "This app needs a key.";
+    case "key_invalid":
+      return "That key can't be used. Paste the key alone, with no spaces.";
+    case "key_rejected":
+      return "The service didn't accept this key.";
     case "url_unreachable":
     case "not_an_app":
     case "timeout":
-    case "needs_key":
     case "slug_granted":
       return urlErrorLine(error.code, { name: "" });
     // OpenBots' own words (the launcher's): say them as they are.
@@ -195,6 +216,8 @@ export function addAppErrorText(error: { readonly code?: string | undefined; rea
     case "sandbox_required":
       return error.error;
     default:
+      // The web app's own words for apps that didn't start (`setup_port`, `setup_install`, …): said as they are.
+      if (error.code?.startsWith("setup_")) return error.error;
       // Executor's own words never reach the page (apps-v2 §4); Diagnostics has them.
       return error.code === undefined ? error.error : "Something went wrong.";
   }

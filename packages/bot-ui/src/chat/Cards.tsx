@@ -980,7 +980,7 @@ export const SecretCard = memo(function SecretCard(props: {
           />
         </form>
         <p className="mt-1.5 text-xs text-muted-foreground max-md:text-[13px]">
-          {props.row.answerable ? "Stored securely, never shown to the agent" : "Waiting for an answer in the chat that asked"}
+          {props.row.answerable ? "Stored securely. The Bot never sees it." : "Waiting for an answer in the chat that asked"}
         </p>
       </ChatCardBody>
       <ChatCardFooter>

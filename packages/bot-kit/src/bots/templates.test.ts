@@ -7,7 +7,7 @@ import { buildExport, parseImport } from "./bundle.ts";
 import { searchTemplates } from "./catalog.ts";
 import { lintSpec } from "./lint.ts";
 import { draftFromTemplate, planNewBot, type PlanContext } from "./plan.ts";
-import { BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
+import { BLANK_PERSONA, BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE, TEMPLATE_CATEGORIES, templateOutcome, type BotTemplate } from "./templates.ts";
 
 const model = { instanceId: "fake", model: "default" };
 const context: PlanContext = {
@@ -38,6 +38,20 @@ describe("template cards", () => {
       const shown = [template.tagline, template.description, ...template.requiredConnectors.map((connector) => connector.reason)].join("\n");
       expect(shown, template.id).not.toMatch(/asks? (before|first)|without your approval|until you (approve|say so)|you approve|nothing (sends|leaves|is sent)/i);
     }
+  });
+
+  it("leave asking first to the permission level: no rule tells the Bot to wait for an approval", () => {
+    // OPEN_BOTS_RULES says the level decides; a rule that always waits would contradict "Acts without asking".
+    const waits = /without (the owner's )?approval|after the owner approves|without asking first|send only after/i;
+    for (const [id, rules] of [...[...BOT_TEMPLATES, OPENBOT_TEMPLATE].map((template) => [template.id, template.persona.rules] as const), ["blank", BLANK_PERSONA.rules] as const]) {
+      expect(rules, id).not.toMatch(waits);
+    }
+    expect(OPENBOT_TEMPLATE.persona.rules).toContain("- Red lines: no purchases, calendar changes or messages to new people unless the owner asked for them.");
+  });
+
+  it("show the first Bot's and a blank Bot's rules without file names (Bot settings shows them)", () => {
+    for (const rules of [OPENBOT_TEMPLATE.persona.rules, BLANK_PERSONA.rules]) expect(rules).not.toMatch(/\b[A-Z]+\.md\b/);
+    expect(findTemplate("chief-of-staff")!.withoutApps).not.toMatch(/\.md\b/);
   });
 
   it("covers a template without routines or apps", () => {

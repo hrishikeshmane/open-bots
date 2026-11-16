@@ -62,13 +62,19 @@ export const FIRST_RUN_COPY = {
 /** How many app cards the first run offers at most. */
 export const FIRST_RUN_APP_MAX = 2;
 
+/** What the first run's last two bubbles say and show: the connect line and the app cards (slugs). */
+export interface FirstRunOffer {
+  readonly apps: ReadonlyArray<string>;
+  readonly connect: string;
+}
+
 /**
  * What the first run's last bubbles offer, from the apps this install can connect now (`available`:
  * slugs, best first; v0.7 §0 "the first thing we promise must work"): Gmail and Google Calendar
  * when they are there, else the first ones that are (with words that don't promise email), else
  * no cards and only the invitation to ask.
  */
-export function firstRunAppOffer(available: ReadonlyArray<string>): { readonly apps: ReadonlyArray<string>; readonly connect: string } {
+export function firstRunAppOffer(available: ReadonlyArray<string>): FirstRunOffer {
   const here = new Set(available);
   const preferred = FIRST_RUN_APPS.filter((slug) => here.has(slug));
   if (preferred.includes("gmail")) return { apps: preferred, connect: FIRST_RUN_COPY.connect };
@@ -111,9 +117,22 @@ export function firstRunBubbles(firstRun: BotFirstRun | undefined | null): Reado
   return bubbles;
 }
 
-/** The script's last line so far, for the roster row's preview (a chat whose only messages are the script's), or null with no first run. */
-export function firstRunLastLine(firstRun: BotFirstRun | undefined | null): string | null {
-  return firstRunBubbles(firstRun).findLast((bubble) => bubble.text !== "")?.text ?? null;
+/**
+ * The connect bubble's words as the chat shows them, from what can be connected here: the offer's
+ * line, the script's own with no offer (undefined: a computer that can't run apps, or a caller
+ * that doesn't read them), or null while the list is still read (the bubble waits for its cards).
+ */
+export function firstRunConnectLine(offer: FirstRunOffer | null | undefined): string | null {
+  return offer === undefined ? FIRST_RUN_COPY.connect : offer === null ? null : offer.connect;
+}
+
+/**
+ * The script's last line so far, for the roster row's preview (a chat whose only messages are the
+ * script's), or null with no first run. `offer` as the chat has it, so the row says what the chat says.
+ */
+export function firstRunLastLine(firstRun: BotFirstRun | undefined | null, offer?: FirstRunOffer | null): string | null {
+  const lines = firstRunBubbles(firstRun).map((bubble) => (bubble.id === "connect" ? firstRunConnectLine(offer) : bubble.text));
+  return lines.findLast((line): line is string => line !== null && line !== "") ?? null;
 }
 
 /** A name as either field saves it (one line, no invisible characters, at most 60), or null when there is none. */

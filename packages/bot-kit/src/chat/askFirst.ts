@@ -1,8 +1,8 @@
 /**
  * The one safety line every chat header carries (docs/design/simplify-v04.md change 3, §6 row 5):
  * "Asks first · No apps", "Asks first · 2 rules · Gmail · Slack", "Asks first · edits allowed this
- * session · No apps". One vocabulary everywhere: "Asks first" as the short label, "asks before it
- * acts" in sentences; "Supervised" is T3's name for the mode and never shows. Pure.
+ * session · No apps". "Asks first" is the short label while the Bot's level is unknown; "Supervised"
+ * is T3's name for the mode and never shows. Pure.
  *
  * It never claims more than is true (design review of M1). With the Bot's permission level known,
  * the mode part is that level's words (PERMISSION_LEVEL_COPY) and the sentence adds what else runs
@@ -17,8 +17,6 @@ import { PERMISSION_LEVEL_COPY, type PermissionLevel } from "../permissions/inde
 
 /** The short label (headers, template cards). */
 export const ASKS_FIRST = "Asks first";
-/** The same promise in a sentence ("It asks before it acts."). */
-export const ASKS_BEFORE_IT_ACTS = "asks before it acts";
 /** The edits grant's part of the line (adapter `editGrants`: "Allow edits this session"). */
 export const EDITS_ALLOWED_THIS_SESSION = "edits allowed this session";
 
@@ -34,7 +32,7 @@ export interface SafetyLineAccess {
   readonly state: "none" | "apps" | "paused";
   /** "No apps", "Gmail · Slack +2", "Apps paused". */
   readonly compact: string;
-  /** "Can access: Gmail (reads freely; asks before changing or sending)", "No apps", … */
+  /** "Can access: Gmail (reads freely; can change and send)", "No apps", … */
   readonly line: string;
 }
 

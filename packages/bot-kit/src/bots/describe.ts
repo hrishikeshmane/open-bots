@@ -88,7 +88,7 @@ export function describePrompt(text: string): string {
     "",
     "Rules for the draft:",
     "- Never write anything into MEMORY.md or a memory/ folder, and never tell the Bot to: the text is not something the Bot learned about its owner. Facts the Bot needs go in its rules; its work goes in its job folder.",
-    "- It drafts and asks first: nothing is sent, posted, bought, booked, deleted or changed without the owner's approval.",
+    "- Write no rules about asking the owner first or waiting for approval: the owner's permission level decides that.",
     // Real Haiku (describe-real, 2026-10-21) wrote "never store or share passwords" into a red line, which the
     // install lint reads as a secret request: the draft doesn't name them at all.
     "- Don't mention passwords, keys, account numbers or sign-in links anywhere, not even to forbid them (OpenBots keeps sign-ins out of every Bot), and include no personal details about anyone.",
@@ -117,6 +117,12 @@ const MEMORY_LINE = /\bMEMORY\.md\b|\bmemory\//i;
 
 const failure = (message: string, path: ReadonlyArray<string | number> = []): Result.Result<never, ImportFailure> =>
   Result.fail({ reason: "invalid", message: `The draft didn't come back in the right shape: ${message}. Try again.`, issues: [{ path, message }] });
+
+/** The text with its first letter capitalized (an app's name as the model wrote it may start one). */
+const sentence = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** "A", "A and B", "A, B and C". */
+const listOf = (names: ReadonlyArray<string>): string => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
 const isObject = (value: unknown): value is Json => Predicate.isObject(value) && !Array.isArray(value);
 const oneLine = (value: string) => value.replace(/\s+/g, " ").trim();
@@ -211,6 +217,7 @@ export function parseDescribeReply(reply: string, context: { readonly text: stri
   if (!Array.isArray(appsValue)) return failure('"apps" must be a list', ["apps"]);
   const requiredConnectors: Array<{ app: string; classes: ["read"]; reason: string; optional: true }> = [];
   const unknownApps: Array<string> = [];
+  const overApps: Array<string> = [];
   for (const [index, entry] of appsValue.entries()) {
     if (!isObject(entry) || typeof entry["app"] !== "string" || Object.keys(entry).some((key) => key !== "app" && key !== "reason")) return failure(`apps[${index}] must be {"app", "reason"}`, ["apps", index]);
     const slug = entry["app"].trim().toLowerCase();
@@ -220,13 +227,19 @@ export function parseDescribeReply(reply: string, context: { readonly text: stri
     }
     if (requiredConnectors.some((connector) => connector.app === slug)) continue;
     if (requiredConnectors.length === MAX_APPS) {
-      unknownApps.push(appName(slug));
+      overApps.push(appName(slug));
       continue;
     }
     const reason = typeof entry["reason"] === "string" && oneLine(entry["reason"]) !== "" ? clip(oneLine(entry["reason"]), 400) : `Reads ${appName(slug)} for its work.`;
     requiredConnectors.push({ app: slug, classes: ["read"], reason, optional: true });
   }
-  if (unknownApps.length > 0) notes.push(`Not asked for: ${unknownApps.join(", ")} (only apps OpenBots knows, at most ${MAX_APPS}).`);
+  // An app the model's own notes already name as left out is said once, in its words.
+  const unsaid = unknownApps.filter((app) => !modelNotes.some((note) => note.toLowerCase().includes(app.toLowerCase())));
+  if (unsaid.length > 0) {
+    const one = unsaid.length === 1;
+    notes.push(sentence(`${listOf(unsaid)} ${one ? "isn't an app" : "aren't apps"} OpenBots can connect, so it doesn't ask for ${one ? "it" : "them"}.`));
+  }
+  if (overApps.length > 0) notes.push(`${listOf(overApps)} ${overApps.length === 1 ? "is" : "are"} left out: a new Bot asks for at most ${MAX_APPS} apps.`);
 
   // Routines: daily or weekly at a time, or every N hours; at most three.
   const routinesValue = json["routines"] ?? [];

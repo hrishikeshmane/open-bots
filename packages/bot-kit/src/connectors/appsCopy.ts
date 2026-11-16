@@ -64,8 +64,6 @@ export function urlErrorLine(code: string | undefined, { name }: { readonly name
       return "The server took too long.";
     case "name_taken":
       return `You already have an app called ${name || "that"}.`;
-    case "needs_key":
-      return "This server needs a key. OpenBots can add it once it signs in with a browser.";
     case "https_required":
       return "Use https://, or http:// for an app on this computer.";
     case "blocked_address":

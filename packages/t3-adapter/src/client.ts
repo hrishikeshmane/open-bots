@@ -44,7 +44,7 @@ export function makeT3Client(host: T3Host, options: T3ClientOptions = {}) {
     search: makeSearch(runtime),
     bots: makeBots(runtime, servers, options.bots),
     usage: makeUsage(runtime),
-    computer: makeComputer(runtime),
+    computer: makeComputer(),
     access: makeAccess(runtime),
     voice: makeVoice(runtime),
   };

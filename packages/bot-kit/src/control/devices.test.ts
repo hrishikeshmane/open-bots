@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { claimDevice, cleanClaimCode, phoneLabel, redeemPairingTicket } from "./devices.ts";
+import { askToConnectBrowser, claimDevice, cleanClaimCode, collectBrowserLink, phoneLabel, redeemPairingTicket } from "./devices.ts";
 
 describe("phone pairing helpers", () => {
   it("cleans a typed code into ABCD-EFGH-JKLM, or refuses it", () => {
@@ -45,5 +45,27 @@ describe("phone pairing helpers", () => {
       throw new TypeError("fetch failed");
     });
     expect(down).toMatchObject({ ok: false, status: 0 });
+  });
+
+  it("asks to connect this browser and collects its link with JSON and no bearer, and reads a refusal", async () => {
+    const calls: Array<{ url: string; init: RequestInit | undefined }> = [];
+    const answer = (status: number, body: unknown) => async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+    };
+    const asked = await askToConnectBrowser("http://127.0.0.1:4779/", answer(200, { id: "opr_1", secret: "oprs_x", code: "K7Q-2M4", expiresAt: "2026-11-14T12:05:00Z" }));
+    expect(asked).toEqual({ ok: true, value: { id: "opr_1", secret: "oprs_x", code: "K7Q-2M4", expiresAt: "2026-11-14T12:05:00Z" } });
+    expect(calls[0]?.url).toBe("http://127.0.0.1:4779/v1/pairing/browser-requests");
+    expect(calls[0]?.init?.headers).toEqual({ "content-type": "application/json" });
+    const waiting = await collectBrowserLink("http://127.0.0.1:4779", { id: "opr_1", secret: "oprs_x" }, answer(202, { state: "waiting", expiresAt: "x" }));
+    expect(waiting).toEqual({ ok: true, value: { state: "waiting", expiresAt: "x" } });
+    expect(calls[1]?.url).toBe("http://127.0.0.1:4779/v1/pairing/browser-requests/collect");
+    expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ id: "opr_1", secret: "oprs_x" });
+    const declined = await collectBrowserLink("http://127.0.0.1:4779", { id: "opr_1", secret: "oprs_x" }, answer(403, { error: "OpenBots on this computer said no to this browser.", code: "request_declined" }));
+    expect(declined).toEqual({ ok: false, status: 403, error: "OpenBots on this computer said no to this browser.", code: "request_declined" });
+    const down = await askToConnectBrowser("http://127.0.0.1:4779", async () => {
+      throw new TypeError("fetch failed");
+    });
+    expect(down.ok === false && down.status).toBe(0);
   });
 });

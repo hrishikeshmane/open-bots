@@ -32,6 +32,9 @@ describe("describePrompt", () => {
     expect(prompt).toMatch(/Only these slugs/);
     expect(prompt).toMatch(/Never write anything into MEMORY\.md/);
     expect(prompt).toMatch(/Don't mention passwords/);
+    // Asking first is the owner's permission level, never a drafted rule (it would contradict "Acts without asking").
+    expect(prompt).toContain("Write no rules about asking the owner first or waiting for approval: the owner's permission level decides that.");
+    expect(prompt).not.toMatch(/without the owner's approval/);
     expect(prompt).not.toMatch(/grok|\bt3\b|thread|seat/i);
   });
 
@@ -56,7 +59,11 @@ describe("parseDescribeReply", () => {
     expect(parsed.pinned).toBe(false);
     // Known apps only, read and optional.
     expect(parsed.spec.requiredConnectors).toEqual([{ app: "gmail", classes: ["read"], reason: "Reads the landlord's emails to keep the repair log current.", optional: true }]);
-    expect(notes.join("\n")).toMatch(/Not asked for: rentpay/);
+    expect(notes.filter((note) => /rentpay/i.test(note))).toHaveLength(1);
+    // Not named in the model's own notes: said once by the code, as a sentence.
+    const unnamed = parseDescribeReply(JSON.stringify({ ...fixture, notes: [] }), context);
+    if (!Result.isSuccess(unnamed)) throw new Error("expected a draft");
+    expect(unnamed.success.notes).toContain("Rentpay isn't an app OpenBots can connect, so it doesn't ask for it.");
     // Never MEMORY.md: the line is dropped and said so.
     expect(parsed.spec.persona.rules).not.toMatch(/MEMORY/);
     expect(parsed.spec.persona.rules).toMatch(/flat\/rent\.md/);
@@ -111,6 +118,6 @@ describe("parseDescribeReply", () => {
     if (!Result.isSuccess(result)) throw new Error("expected a draft");
     expect(result.success.parsed.spec.requiredConnectors.map((connector) => connector.app)).toEqual(["gmail", "slack", "notion", "linear"]);
     expect(result.success.parsed.spec.starterRoutines.map((routine) => routine.schedule)).toEqual([1, 2, 3].map((n) => ({ type: "interval", everyMs: n * 3_600_000 })));
-    expect(result.success.notes.join("\n")).toMatch(/Not asked for: GitHub/);
+    expect(result.success.notes).toContain("GitHub is left out: a new Bot asks for at most 4 apps.");
   });
 });

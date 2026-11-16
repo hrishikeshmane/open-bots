@@ -491,7 +491,7 @@ function botsLoginCheck(input: ReadinessInput, info: BotsProviderInfo | null): R
       ...base,
       status: "error",
       summary: "Your Bots aren't signed in to Claude.",
-      hint: `Your Bots use your own Claude Code sign-in (never its settings, hooks or tools): sign in to Claude Code once by running \`claude\` and typing /login. ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
+      hint: `Sign in to your own Claude Code once: run \`claude\`, then type /login. ${info?.bedrock === true ? "An API key or inherited Amazon Bedrock count too." : "An API key counts too."}`,
       commands: login,
       action: "refresh-bots",
     });
@@ -675,13 +675,11 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       ...(status.mode === "managed" ? { action: "connect-apps" as const } : { commands: [`${input.cli} executor status`] }),
     });
   }
-  const warnings = status.findings.filter((finding) => finding.level === "warn");
+  // A keys.json the owner's user can read is how Executor keeps its keys: with Bots denied it, nothing to fix.
+  const keysReadable = status.findings.find((finding) => finding.id === KEYS_READABLE) ?? null;
+  const warnings = status.findings.filter((finding) => finding.level === "warn" && !(finding === keysReadable && status.protection?.ok === true));
   if (warnings.length > 0) {
     return check({ ...base, status: "warning", summary: `${where} · ${warnings.map((finding) => finding.message).join(" ")}`, hint: "Codex Bots can read Executor's vault (its sandbox does not restrict reads): keep Codex off on this server, or run Executor as its own Unix user.", action: "connect-apps" });
-  }
-  if (status.problems.length > 0) {
-    // E.g. a managed data dir an earlier build made with its keys in Executor's environment.
-    return check({ ...base, status: "warning", summary: `${where} · ${status.problems.join(" ")}`, action: "connect-apps" });
   }
   if (info !== null && !info.connectors.sandboxed) {
     // The remedy that fits: settings that escape the sandbox, a sandbox installed but optional, or missing tools.
@@ -704,7 +702,28 @@ export function executorCheck(input: Pick<ReadinessInput, "executor" | "cli">, i
       action: "connect-apps",
     });
   }
-  return check({ ...base, status: "ok", summary: where, action: "connect-apps" });
+  return check({
+    ...base,
+    status: "ok",
+    summary: where,
+    ...(keysReadable ? { hint: `${keysReadable.message} Bots are denied it, so this is expected. To keep your other agents out too, run Executor as its own Unix user.` } : {}),
+    action: "connect-apps",
+  });
+}
+
+/** connectors-mcp check-host's finding for a keys.json this user can read. */
+const KEYS_READABLE = "executor_keys_readable";
+
+/**
+ * Where Executor keeps its keys, only when that is a problem: a data dir an earlier OpenBots made
+ * with its keys in the environment, or a keys.json the launcher can't use. Its fix is a terminal
+ * one and no new install has it, so it is no safety cue (not in SAFETY_CHECK_IDS): Diagnostics
+ * shows it, setup and the account menu don't.
+ */
+export function executorKeysCheck(input: Pick<ReadinessInput, "executor">): ReadinessCheck | null {
+  const probe = input.executor;
+  if (probe?.state !== "ok" || !probe.status.configured || probe.status.problems.length === 0) return null;
+  return check({ id: "executor-keys", group: "bots", title: "Apps' keys", status: "warning", summary: probe.status.problems.join(" ") });
 }
 
 function firstBotCheck(input: ReadinessInput, info: BotsProviderInfo | null): ReadinessCheck {
@@ -1127,6 +1146,7 @@ export function readinessReport(input: ReadinessInput): ReadinessReport {
     sandboxCheck(info, input.cli),
     mcpCheck(info, mcpWarnings(info ?? EMPTY_INFO)),
     executorCheck(input, info),
+    ...[executorKeysCheck(input)].filter((item) => item !== null),
     ...(input.codexBots === undefined ? [] : codexReadinessChecks(input.codexBots)),
     firstBotCheck(input, info),
     pushCheck(input),
@@ -1261,4 +1281,5 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
 export { explainRunFailure, matchesBlocker, trackBlockerSince, type RunBlocker } from "./runFailure.ts";
 export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadinessWarnings, codexRunBlocker, codexWarningsOf, type CodexReadinessInput } from "./codex.ts";
 export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";
-export { setupWizard, wizardTitle, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";
+export { botsClaudeNeed, openBotStartBlock, OPENBOT_START_LINES, type BotsClaudeNeed, type OpenBotStartBlock, type OpenBotStartInput } from "./openBotStart.ts";
+export { setupWizard, wizardTitle, SETUP_STEP_LINES, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";

@@ -230,7 +230,7 @@ const DISPATCH = { auto: "auto", queue: "queue", steer: "steer", start: "start" 
 /** Why a thread on `instanceId` may not switch to `runtimeMode`, or null (Bots stay Supervised). Exported for tests. */
 export function botRuntimeModeRefusal(instanceId: string | null, runtimeMode: RuntimeModeName): string | null {
   if (instanceId !== BOTS_PROVIDER_INSTANCE_ID && instanceId !== CODEX_BOTS_INSTANCE_ID) return null;
-  return runtimeMode === CODEX_BOT_RUNTIME_MODE ? null : "A Bot always asks before it acts (Supervised); its chat can't switch to another mode";
+  return runtimeMode === CODEX_BOT_RUNTIME_MODE ? null : "A Bot's chat can't switch to another mode: its permission level (Settings › Permissions) says what runs without asking";
 }
 
 

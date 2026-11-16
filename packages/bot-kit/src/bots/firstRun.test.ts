@@ -9,6 +9,8 @@ import {
   FIRST_RUN_START,
   firstRunAppOffer,
   firstRunBubbles,
+  firstRunConnectLine,
+  firstRunLastLine,
   firstRunWaiting,
   OPENBOT_NAME,
   skipFirstRun,
@@ -149,5 +151,20 @@ describe("the apps the first run offers", () => {
     expect(firstRunAppOffer(["notion", "linear", "atlassian"])).toEqual({ apps: ["notion", "linear"], connect: FIRST_RUN_COPY.connectOther });
     expect(firstRunAppOffer(["google-calendar", "notion"])).toEqual({ apps: ["google-calendar", "notion"], connect: FIRST_RUN_COPY.connectOther });
     expect(firstRunAppOffer([])).toEqual({ apps: [], connect: FIRST_RUN_COPY.connectNone });
+  });
+
+  it("gives the roster's preview the line the chat shows over the same cards (no email promised beside Notion)", () => {
+    const done = { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: NOW } as const;
+    const notion = firstRunAppOffer(["notion", "linear"]);
+    expect(firstRunConnectLine(notion)).toBe(FIRST_RUN_COPY.connectOther);
+    expect(firstRunLastLine(done, notion)).toBe(FIRST_RUN_COPY.connectOther);
+    expect(firstRunLastLine(done, firstRunAppOffer([]))).toBe(FIRST_RUN_COPY.connectNone);
+    expect(firstRunLastLine(done, firstRunAppOffer(["gmail"]))).toBe(FIRST_RUN_COPY.connect);
+    // Still reading what can be connected: the chat holds the line back, so the preview says the one before it.
+    expect(firstRunConnectLine(null)).toBeNull();
+    expect(firstRunLastLine(done, null)).toBe(FIRST_RUN_COPY.about);
+    // No offer at all (a computer that can't run apps): the script's own words, in both places.
+    expect(firstRunLastLine(done)).toBe(FIRST_RUN_COPY.connect);
+    expect(firstRunLastLine(FIRST_RUN_START, notion)).toBe(FIRST_RUN_COPY.askName);
   });
 });
