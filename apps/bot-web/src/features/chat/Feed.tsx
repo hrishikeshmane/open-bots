@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -19,6 +19,7 @@ import { summarizeWorkSteps, type ApprovalDecision, type EnvironmentId } from "@
 import { browserTimeZone, installZone, useRoutineClock } from "~/lib/routineClock";
 
 import { FirstRunRow, type FirstRunContext } from "./FirstRun";
+import { jumpPillCovers } from "./jumpPill";
 import { PrimaryOfferRow, type PrimaryOfferContext } from "./PrimaryOffer";
 import { StarterOfferRow, type StarterOfferContext } from "./StarterOffer";
 import { AttachmentStrip, HtmlArtifact } from "./Attachments";
@@ -278,12 +279,15 @@ function stepSummary(steps: Extract<BotFeedRow, { kind: "steps" }>["steps"]): st
 
 /**
  * What a folded turn did, after its time (review r1 SHOULD 4): one step in its own words ("Edited
- * MEMORY.md"), several in T3's summary ("Read 3 files and ran 2 commands"); thoughts alone say nothing.
+ * notes.md"; an edit of its memory in plain words, bot-kit `memoryEditLine`), several in T3's
+ * summary ("Read 3 files and ran 2 commands"); thoughts alone say nothing.
  */
 export function foldSummary(steps: Extract<BotFeedRow, { kind: "worked" }>["steps"]): string | null {
   const work = steps.filter((step) => step.icon !== "thought");
   if (work.length === 0) return null;
-  const said = work.length === 1 ? [work[0]!.app?.label, work[0]!.label, work[0]!.mono].filter(Boolean).join(" ") : stepSummary(work);
+  const only = work.length === 1 ? work[0]! : null;
+  const memory = only !== null && only.icon === "edit" && only.label === "Edited" ? memoryEditLine(only.files ?? []) : null;
+  const said = only === null ? stepSummary(work) : (memory ?? [only.app?.label, only.label, only.mono].filter(Boolean).join(" "));
   // A long chat's collapsed group (#26240) shows only its first step until loaded: say the rest.
   const more = work.reduce((sum, step) => sum + (step.deferred?.more ?? 0), 0);
   if (more === 0) return said;
@@ -789,20 +793,15 @@ export function Feed(props: {
     remember();
   }, [takeGlide, glideFrom, remember]);
 
-  // The pill never covers a card's buttons (design review r1, 390 wide): while a control of the
-  // feed is under it, it steps aside (fades, takes no taps) until the next scroll moves it clear.
+  // The pill never covers a card's buttons or its accounts (jumpPill.ts): while one is under it,
+  // it steps aside (fades, takes no taps) until the next scroll moves it clear.
   const jumpPill = useRef<HTMLDivElement>(null);
   const [jumpAside, setJumpAside] = useState(false);
   const checkUnderJump = useCallback(() => {
     const pill = jumpPill.current;
     const feed = scroller.current;
     if (!pill || !feed || typeof document.elementsFromPoint !== "function") return;
-    const rect = pill.getBoundingClientRect();
-    const y = rect.top + rect.height / 2;
-    const covered = [rect.left + 2, rect.left + rect.width / 2, rect.right - 2].some((x) =>
-      document.elementsFromPoint(x, y).some((element) => !pill.contains(element) && feed.contains(element) && element.closest("button, a[href], [role=button], input, textarea, select") !== null),
-    );
-    setJumpAside(covered);
+    setJumpAside(jumpPillCovers(pill, feed, (x, y) => document.elementsFromPoint(x, y)));
   }, []);
   const onScroll = useCallback(() => {
     const element = scroller.current;
@@ -1070,12 +1069,13 @@ export function Feed(props: {
   return (
     <ChatFilesProvider rows={rows} slug={props.filesSlug ?? null}>
     <MessageActionsProvider value={props.messageActions ?? null}>
-    <div className="relative min-h-0 flex-1" onKeyDown={(event) => scroller.current !== null && roveMessages(event.nativeEvent, scroller.current)}>
+    {/* On a computer the reach banner's room (ReachBanner --reach-banner-room) comes off the top of the scroll area: no row sits under it. */}
+    <div className="relative min-h-0 flex-1 md:pt-[var(--reach-banner-room,0px)]" onKeyDown={(event) => scroller.current !== null && roveMessages(event.nativeEvent, scroller.current)}>
       <div
         aria-busy={historyLoading || undefined}
         aria-label="Conversation"
         // Under T3's header row on desktop (shell design §3); the phone header floats, with its solid canvas.
-        className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
+        className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)] md:in-data-[reach-banner]:[mask-image:linear-gradient(to_bottom,transparent,black_24px)]"
         data-testid="chat-feed"
         onScroll={onScroll}
         ref={scroller}

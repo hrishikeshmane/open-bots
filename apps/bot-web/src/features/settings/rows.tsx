@@ -167,10 +167,14 @@ export function Fold(props: {
   );
 }
 
-/** A label over several Folds, each its own card. */
+/**
+ * A label over several Folds, each its own card. A link to the first Fold brings its label into
+ * view with it: scrolled to the Fold alone, the label's last line sat cut under the page's title,
+ * and the "g" of "Troubleshooting" read as a stray chevron.
+ */
 export function Folds(props: { readonly id?: string; readonly title: string; readonly testId?: string; readonly children: ReactNode }) {
   return (
-    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 scroll-mt-4 outline-none" data-testid={props.testId} id={props.id} tabIndex={props.id ? -1 : undefined}>
+    <section className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5 scroll-mt-4 outline-none [&>h2+section]:scroll-mt-12" data-testid={props.testId} id={props.id} tabIndex={props.id ? -1 : undefined}>
       <h2 className={cn(LABEL, "pb-0")}>{props.title}</h2>
       {props.children}
     </section>
@@ -205,6 +209,8 @@ export function ConfirmDialog(props: {
   readonly onConfirm: () => void;
   readonly busy?: boolean;
   readonly testId?: string;
+  /** `default`: a confirm that adds something (Turn on), not one that takes away. */
+  readonly tone?: "destructive" | "default";
 }) {
   return (
     <AlertDialog onOpenChange={props.onOpenChange} open={props.open}>
@@ -215,7 +221,7 @@ export function ConfirmDialog(props: {
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button className={cn(DIALOG_PILL, PHONE_TAP)} variant="ghost" />}>Cancel</AlertDialogClose>
-          <Button className={cn(DIALOG_PILL, PHONE_TAP)} data-testid={props.testId} disabled={props.busy === true} onClick={props.onConfirm} variant="destructive">
+          <Button className={cn(DIALOG_PILL, PHONE_TAP)} data-testid={props.testId} disabled={props.busy === true} onClick={props.onConfirm} variant={props.tone ?? "destructive"}>
             {props.confirm}
           </Button>
         </AlertDialogFooter>

@@ -184,7 +184,7 @@ export function BotForm(props: {
           value={draft.model.instanceId || null}
         >
           <SelectTrigger className={PHONE_SELECT} data-testid="bot-provider" id={id}>
-            <SelectValue placeholder="No provider" />
+            <SelectValue placeholder="No model yet" />
           </SelectTrigger>
           <SelectPopup>
             {props.providers.map((choice) => (
@@ -362,7 +362,7 @@ export function BotForm(props: {
             data-testid="more-options-toggle"
           >
             More options
-            <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", provider" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
+            <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
             {/* Chevrons last, as every disclosure and row in the app. */}
             <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
           </CollapsibleTrigger>

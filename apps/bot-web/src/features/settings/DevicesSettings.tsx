@@ -1,8 +1,9 @@
 /**
  * Settings › Computer's "Your computer" and "Manage devices" (docs/hld/phone-loop.md §7.7, §7.8;
  * Grok's Settings › Computer). On the computer: remote access as a switch under "Your computer"
- * (on with its address; turning it on asks for `openbots url` on the computer, the only way it
- * turns on, and the switch follows the launcher's live state; off is a confirm here), then Pair a
+ * that follows the launcher's live state only (bot-kit `remoteSwitch`): what Tailscale still needs
+ * first, with its fix; turning it on runs the launcher's own flow (POST /v1/remote/on) with its
+ * steps shown; off is a confirm here. Then Pair a
  * phone (a one-time code as a QR code and in letters, 10 minutes) and every device signed in to
  * this server: T3's own access stream (t3-adapter `access`), so a browser paired with a link shows
  * up too, named by its device, with Sign out, and "Sign out others". A browser's sign-in is its own
@@ -11,8 +12,9 @@
  * through the launcher (that also stops its pushes). On a phone: this phone, and Sign out this phone.
  */
 import { useAtomValue } from "@effect/atom-react";
-import type { DeviceCode, DeviceView, RemoteStatus } from "@open-bots/bot-kit/control";
+import { remoteSwitch, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { AccessClientView, EnvironmentId } from "@open-bots/t3-adapter";
@@ -24,11 +26,11 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
 import { t3 } from "../../connection/client";
 import { applyTopic, useLauncherTopic } from "../../connection/launcherEvents";
-import { devicesTopic, remoteTopic } from "../../connection/launcherTopics";
+import { devicesTopic, remoteSetupTopic, remoteTopic } from "../../connection/launcherTopics";
 import { setActiveEnvironment, useActiveEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { forgetDeviceSelf, useDeviceSelf } from "../../lib/devices";
-import { CommandLine, launcherCli, PHONE_HIT } from "../connection/ui";
+import { CodeText, CommandLine, launcherCli, PHONE_HIT } from "../connection/ui";
 import { ConfirmDialog, NEEDS_CONTROLS, NEEDS_UPDATE, Row, SECONDARY, Section } from "./rows";
 
 const ago = (iso: string | null | undefined, now: number): string | null => {
@@ -103,47 +105,46 @@ function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () =
 }
 
 /**
- * Remote access as Grok's switch: on shows its address; turning it on shows the one command that
- * turns it on (the CLI sets up Tailscale and proves the address), and the switch follows the
- * launcher's live state once it has; turning it off asks first (`onOff`).
+ * Remote access as Grok's switch, on only while the launcher says on (bot-kit `remoteSwitch`):
+ * first what Tailscale still needs, with its fix and Check again; then a switch whose on runs the
+ * launcher's own flow (`onOn`; its steps show here) and whose off asks first (`onOff`). A launcher
+ * from before keeps the command.
  */
-function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error: string | null; readonly onOff: () => void; readonly busy: boolean }) {
-  const { remote } = props;
-  const [asked, setAsked] = useState(false);
-  const on = remote?.state === "on" && remote.urls !== null;
-  const pending = remote?.state === "pending";
-  // Once it is on, the ask is done: off again later shows the plain off line.
-  if ((on || pending) && asked) setAsked(false);
+function RemoteRow(props: {
+  readonly remote: RemoteStatus | null;
+  readonly setup: RemoteSetup | "missing" | null;
+  readonly error: string | null;
+  readonly busy: boolean;
+  readonly onOn: () => void;
+  readonly onOff: () => void;
+  readonly onRecheck: () => void;
+}) {
+  const view = remoteSwitch(props.remote, props.setup);
   const description =
-    remote === null ? (
+    view.kind === "checking" ? (
       (props.error ?? "Checking…")
-    ) : on ? (
+    ) : view.kind === "on" ? (
       <>
-        On for your devices on your tailnet: <span className="tabular-nums" data-testid="remote-address">{remote.urls!.web}</span>
+        On for your devices on your tailnet: <span className="tabular-nums" data-testid="remote-address">{view.address}</span>
       </>
-    ) : pending ? (
-      "Turning on…"
-    ) : asked ? (
-      "To finish, run this on this computer. It turns on here once it's done."
-    ) : remote.off?.reason ? (
-      `Off: ${remote.off.reason}`
+    ) : view.kind === "turning-on" ? (
+      <span className="inline-flex items-center gap-1.5">
+        <Spinner className="size-3.5 shrink-0" /> {view.step}
+      </span>
     ) : (
-      "Reach OpenBots from your phone over Tailscale."
+      <CodeText text={view.text} />
     );
+  const warning = props.remote?.turnOn?.warning ?? null;
   return (
     <Row
       control={
         <Switch
           aria-label="Remote access"
-          checked={on || pending || asked}
+          checked={view.kind === "on"}
           className={PHONE_HIT}
           data-testid="remote-switch"
-          disabled={remote === null || props.busy}
-          onCheckedChange={(next) => {
-            if (next) setAsked(true);
-            else if (on || pending) props.onOff();
-            else setAsked(false);
-          }}
+          disabled={props.busy || !(view.kind === "on" || view.kind === "off" || view.kind === "failed")}
+          onCheckedChange={(next) => (next ? props.onOn() : props.onOff())}
         />
       }
       description={description}
@@ -152,7 +153,30 @@ function RemoteRow(props: { readonly remote: RemoteStatus | null; readonly error
       testId="remote-status"
       title="Remote access"
     >
-      {asked && !on && !pending ? <CommandLine className="enter-fade" command={launcherCli().phoneUrlCommand} /> : null}
+      {view.kind === "needs" ? (
+        <div className="flex flex-wrap items-center gap-2 enter-fade" data-code={view.code ?? undefined} data-testid="remote-needs">
+          {view.fix?.kind === "command" ? <CommandLine className="w-full" command={view.fix.command} /> : null}
+          {view.fix?.kind === "link" ? (
+            <Button className={SECONDARY} data-testid="remote-fix" render={<a href={view.fix.href} rel="noreferrer" target="_blank" />} size="xs" variant="ghost">
+              {view.fix.label}
+            </Button>
+          ) : null}
+          <Button className={SECONDARY} data-testid="remote-recheck" onClick={props.onRecheck} size="xs" variant="ghost">
+            Check again
+          </Button>
+        </div>
+      ) : view.kind === "command-only" ? (
+        <CommandLine className="enter-fade" command={launcherCli().phoneUrlCommand} />
+      ) : view.kind === "on" ? (
+        <div className="grid gap-1.5 text-[13px] text-muted-foreground enter-fade" data-testid="remote-phone-note">
+          <p>{`Your phone needs Tailscale too, signed in${view.owner ? ` as ${view.owner}` : " as you"}.`}</p>
+          {warning ? (
+            <p className="[overflow-wrap:anywhere]" data-testid="remote-warning">
+              <CodeText text={warning} />
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </Row>
   );
 }
@@ -285,7 +309,7 @@ function sameDevice(a: DeviceItem, b: DeviceItem): boolean {
 }
 
 /** What a confirm dialog is about to sign out or turn off (one dialog for the whole list). */
-type Pending = { readonly kind: "device"; readonly item: DeviceItem } | { readonly kind: "others"; readonly count: number } | { readonly kind: "remote-off" };
+type Pending = { readonly kind: "device"; readonly item: DeviceItem } | { readonly kind: "others"; readonly count: number } | { readonly kind: "remote-off" } | { readonly kind: "remote-on"; readonly owner: string | null };
 
 function pendingCopy(pending: Pending): { readonly title: string; readonly description: string; readonly confirm: string } {
   switch (pending.kind) {
@@ -311,6 +335,12 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
         title: "Turn off remote access?",
         description: "Your phone and your other devices can't reach OpenBots until you turn it on again.",
         confirm: "Turn off",
+      };
+    case "remote-on":
+      return {
+        title: "Turn on remote access?",
+        description: `OpenBots adds one private address in Tailscale. Only your devices signed in to Tailscale${pending.owner ? ` as ${pending.owner}` : " as you"} can reach it, and each one still needs a code from this computer. Nothing is public.`,
+        confirm: "Turn on",
       };
   }
 }
@@ -350,6 +380,9 @@ function ComputerDevices() {
   const devicesNow = useLauncherTopic(devicesTopic, true, control);
   const remote = remoteNow.status === "ready" || remoteNow.status === "error" ? remoteNow.value : null;
   const error = remoteNow.status !== "error" ? null : remoteNow.httpStatus === 404 ? NEEDS_UPDATE : remoteNow.error;
+  // What Tailscale still needs: asked only while remote access is off (the launcher reads Tailscale each time).
+  const setupNow = useLauncherTopic(remoteSetupTopic, remote !== null && remote.state !== "on" ? true : null, control);
+  const setup: RemoteSetup | "missing" | null = setupNow.status === "ready" ? setupNow.value : setupNow.status === "error" ? (setupNow.httpStatus === 404 || setupNow.httpStatus === 503 ? "missing" : setupNow.value) : null;
   const phones = (devicesNow.status === "ready" || devicesNow.status === "error" ? devicesNow.value?.devices : null) ?? NO_PHONES;
   const items = useMemo(() => deviceRows(access.clients, phones), [access.clients, phones]);
   // The open code was used: the phone it paired names it (`codeId`); another code's phone doesn't count.
@@ -410,11 +443,29 @@ function ComputerDevices() {
     if (result?.ok) applyTopic(remoteTopic, true, result.value, control);
     else setMessage(result?.error ?? "Couldn't turn it off.");
   };
+  const turnOn = async () => {
+    setMessage(null);
+    const result = await client?.remote.on();
+    if (result?.ok) applyTopic(remoteTopic, true, result.value, control);
+    else setMessage(result?.error ?? "Couldn't turn it on.");
+  };
+  const recheck = async () => {
+    const result = await client?.remote.setup();
+    if (result?.ok) applyTopic(remoteSetupTopic, true, result.value, control);
+  };
+  // Add a phone while remote access is off says why, and takes you to the switch.
+  const toRemote = () => {
+    const row = document.getElementById("remote-access");
+    row?.scrollIntoView({ block: "center", behavior: "smooth" });
+    row?.focus({ preventScroll: true });
+  };
+  const remoteView = remoteSwitch(remote, setup);
   const confirm = async () => {
     if (pending === null) return;
     setBusy(true);
     if (pending.kind === "device") await signOut(pending.item);
     else if (pending.kind === "others") await signOutOthers();
+    else if (pending.kind === "remote-on") await turnOn();
     else await turnOff();
     setBusy(false);
     setConfirmOpen(false);
@@ -423,7 +474,15 @@ function ComputerDevices() {
   return (
     <>
       <Section id="this-computer" title="Your computer">
-        <RemoteRow busy={busy} error={error} onOff={() => ask({ kind: "remote-off" })} remote={remote} />
+        <RemoteRow
+          busy={busy}
+          error={error}
+          onOff={() => ask({ kind: "remote-off" })}
+          onOn={() => ask({ kind: "remote-on", owner: setup !== null && setup !== "missing" ? setup.owner : null })}
+          onRecheck={() => void recheck()}
+          remote={remote}
+          setup={setup}
+        />
       </Section>
       <Section id="devices" title="Manage devices">
         {code !== null ? (
@@ -431,11 +490,24 @@ function ComputerDevices() {
         ) : (
           <Row
             control={
-              <Button className={SECONDARY} data-testid="add-phone" disabled={!on || busy} onClick={() => void addPhone()} size="xs" variant="ghost">
-                Add a phone
-              </Button>
+              on ? (
+                <Button className={SECONDARY} data-testid="add-phone" disabled={busy} onClick={() => void addPhone()} size="xs" variant="ghost">
+                  Add a phone
+                </Button>
+              ) : (
+                <Button className={SECONDARY} data-testid="add-phone-setup" onClick={toRemote} size="xs" variant="ghost">
+                  {remoteView.kind === "needs" ? "Set up Tailscale" : "Turn on remote access"}
+                </Button>
+              )
             }
-            description={on ? "Shows a QR code that works once, for 10 minutes." : "Turn on remote access first."}
+            description={
+              on
+                ? "Shows a QR code that works once, for 10 minutes."
+                : remoteView.kind === "turning-on"
+                  ? "Remote access is turning on. Then a QR code connects your phone."
+                  : "Your phone reaches this computer through remote access, which is off. Turn it on above, then add your phone here."
+            }
+            testId="add-phone-row"
             title="Phone"
           />
         )}
@@ -479,7 +551,8 @@ function ComputerDevices() {
         onConfirm={() => void confirm()}
         onOpenChange={setConfirmOpen}
         open={confirmOpen}
-        testId={pending?.kind === "others" ? "devices-sign-out-others-confirm" : pending?.kind === "remote-off" ? "remote-off-confirm" : "device-sign-out-confirm"}
+        testId={pending?.kind === "others" ? "devices-sign-out-others-confirm" : pending?.kind === "remote-off" ? "remote-off-confirm" : pending?.kind === "remote-on" ? "remote-on-confirm" : "device-sign-out-confirm"}
+        tone={pending?.kind === "remote-on" ? "default" : "destructive"}
         title={copy?.title ?? ""}
       />
     </>

@@ -15,7 +15,8 @@ import type { AppChatContext } from "./appChat";
 
 const calls = { refresh: [] as Array<string>, saved: [] as Array<{ slug: string; entry: GrantDraft }>, restarts: 0, turnOn: 0 };
 const device = { phone: false };
-const OFF = { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: [], turnOn: { state: "idle", error: null, at: null } };
+const NOT_RUNNING = { configured: false, mode: null, url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: [], turnOn: { state: "idle", error: null, at: null } };
+const executor: { value: object } = { value: NOT_RUNNING };
 let refreshGate: Promise<void> = Promise.resolve();
 
 vi.mock("@tanstack/react-router", async (importOriginal) => {
@@ -35,7 +36,7 @@ vi.mock("../../lib/connectors", () => ({
   startConnect: async () => ({ ok: false, error: "no", status: 0 }),
   connectionSettled: async () => undefined,
   cancelConnect: async () => undefined,
-  useExecutor: () => ({ status: "ready", value: OFF, at: 0 }),
+  useExecutor: () => ({ status: "ready", value: executor.value, at: 0 }),
   // The grant card's tool switches read the tools off for every Bot.
   useConnectorsOverview: () => ({ status: "loading" }),
   turnOnApps: async () => {
@@ -118,6 +119,7 @@ afterEach(async () => {
   calls.restarts = 0;
   calls.turnOn = 0;
   device.phone = false;
+  executor.value = NOT_RUNNING;
   refreshGate = Promise.resolve();
   window.sessionStorage.clear();
 });
@@ -166,10 +168,12 @@ describe("app request card", () => {
     expect($("app-request-problem")?.textContent).not.toContain("ignore previous");
   });
 
-  it("apps not set up: Set up apps on the card, one tap (computer); a phone is told to do it from the computer", async () => {
+  it("apps not running: Start apps on the card, one tap (computer); a phone is told to start them from the computer", async () => {
     const off = context({ stateFor: (req) => appRequestState({ request: req, botName: "Scout", support: { ok: true }, executor: false, apps: [], saved: [], ceiling: OPEN, canAct: true }) });
     await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
-    expect($("app-request-line")?.textContent).toContain("Set up apps, connect Gmail");
+    expect($("app-request-card")?.textContent).toContain("Apps aren't running");
+    expect($("app-request-line")?.textContent).toContain("When apps are ready, connect Gmail and give it to Scout.");
+    expect($("app-request-turn-on")?.textContent).toBe("Start apps");
     await click($("app-request-turn-on"));
     expect(calls.turnOn).toBe(1);
     await act(async () => root?.unmount());
@@ -177,6 +181,20 @@ describe("app request card", () => {
     device.phone = true;
     await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
     expect($("app-request-turn-on")).toBeNull();
-    expect($("app-request-line")?.textContent).toContain("Set them up from your computer.");
+    expect($("app-request-line")?.textContent).toContain("Start them from your computer.");
+  });
+
+  it("apps the owner turned off: the card says so and offers Turn on; while they get ready it says how far", async () => {
+    const off = context({ stateFor: (req) => appRequestState({ request: req, botName: "Scout", support: { ok: true }, executor: false, apps: [], saved: [], ceiling: OPEN, canAct: true }) });
+    executor.value = { ...NOT_RUNNING, off: true };
+    await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
+    expect($("app-request-card")?.textContent).toContain("Apps are off");
+    expect($("app-request-turn-on")?.textContent).toBe("Turn on");
+    await act(async () => root?.unmount());
+    host?.remove();
+    executor.value = { ...NOT_RUNNING, turnOn: { state: "starting", error: null, at: null, progress: 40 } };
+    await render(createElement(AppRequestRow, { context: off, row: request(GMAIL) }));
+    expect($("app-request-card")?.textContent).toContain("Getting apps ready… 40%");
+    expect($("app-request-turn-on")?.textContent).toBe("Getting apps ready…");
   });
 });

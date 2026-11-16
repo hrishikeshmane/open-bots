@@ -12,7 +12,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { canRunBots, pickNewBotModel, restrictBotsModels, unavailableModelNote } from "@open-bots/bot-kit/prefs";
-import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
+import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
 
 import { t3 } from "../../connection/client";
@@ -73,6 +73,8 @@ export interface BotProviderChoices {
   readonly defaultNote: string | null;
   /** The bots instance as T3 reports it (configured, logged in). */
   readonly botsReady: boolean;
+  /** T3's status of the bots instance, for why a new Bot has no model (bot-kit `botsClaudeNeed`). */
+  readonly bots: BotsProviderStatus;
   readonly driverOf: (instanceId: string) => string | null;
   /** The model does not resolve on this host (the launcher's `models`): the sentence to show, else null. */
   readonly unavailableNote: (model: ModelRef) => string | null;
@@ -123,6 +125,7 @@ export function useBotProviderChoices(environmentId: EnvironmentId | null): BotP
       defaultModel: pick.model,
       defaultNote: pick.note,
       botsReady: botsVerified && bots?.ready === true,
+      bots: status,
       driverOf: (instanceId: string) => choices.find((choice) => choice.instanceId === instanceId)?.driver ?? null,
       unavailableNote: (model: ModelRef) => unavailableModelNote(model, BOTS_PROVIDER_INSTANCE_ID, hostModels),
       proven,

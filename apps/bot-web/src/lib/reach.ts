@@ -94,14 +94,17 @@ export function appSavedHere(): boolean {
 /**
  * The copy for a state (the notice and the chat banner say the same). `local`: the page is on this
  * computer's loopback. `saved`: the app is saved on this device (`appSavedHere`). `cli`: the
- * launcher's command (`openbots`). A command is in backticks: render it with `CodeText`.
+ * launcher's command (`openbots`). `startable`: the OpenBots app's window, which starts it again
+ * itself (the caller shows Start, and no command). `mac`: the OpenBots app exists for this computer.
+ * `command`: the one to run, shown with Copy; the page reconnects by itself once it's back.
  */
 export function reachCopy(
   state: Exclude<ReachState, "live">,
-  options: { readonly local: boolean; readonly waiting: string | null; readonly saved?: boolean; readonly cli?: string },
-): { readonly title: string; readonly body: string } {
+  options: { readonly local: boolean; readonly waiting: string | null; readonly saved?: boolean; readonly cli?: string; readonly startable?: boolean; readonly mac?: boolean },
+): { readonly title: string; readonly body: string; readonly command?: string } {
   const waiting = options.waiting;
-  const start = `\`${options.cli ?? "openbots"} start\``;
+  const startCommand = `${options.cli ?? "openbots"} start`;
+  const start = `\`${startCommand}\``;
   switch (state) {
     case "phone-offline":
       return waiting
@@ -109,10 +112,11 @@ export function reachCopy(
         : { title: "This device is offline", body: "OpenBots reconnects as soon as the network is back. Nothing you can answer is shown until then." };
     case "computer-unreachable":
       if (options.local) {
-        return {
-          title: waiting ? `${waiting} is waiting, but OpenBots isn't running` : "OpenBots isn't running on this computer",
-          body: options.saved ? `Start it with ${start}. Until then this is the copy of the app saved here, and nothing can be answered.` : `Start it with ${start}. Nothing can be answered until it's back.`,
-        };
+        const title = waiting ? `${waiting} is waiting, but OpenBots isn't running` : "OpenBots isn't running on this computer";
+        const meanwhile = options.saved ? "Until then this is the copy of the app saved here, and nothing can be answered." : "Nothing can be answered until it's back.";
+        if (options.startable) return { title, body: `Start it again from here. ${meanwhile}` };
+        const how = options.mac ? "Open the OpenBots app to start it, or run this on this computer." : "Start it by running this on this computer.";
+        return { title, body: `${how} This page reconnects by itself. ${meanwhile}`, command: startCommand };
       }
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: "Can't reach your computer: it may be asleep, or the connection to it dropped. Connect to answer: nothing is sent from here until then." }

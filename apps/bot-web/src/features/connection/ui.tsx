@@ -61,8 +61,14 @@ export function CommandLine(props: { readonly command: string; readonly classNam
         $
       </span>
       {/* A phone wraps it (QA MVP: "npm run openbots -- tool…" at 390); a wide screen keeps one line. */}
-      <code className="min-w-0 flex-1 truncate select-all max-md:overflow-visible max-md:py-2 max-md:whitespace-normal max-md:[overflow-wrap:anywhere]" title={props.command}>
-        {props.command}
+      <code className="min-w-0 flex-1 truncate select-all max-md:overflow-visible max-md:py-2 max-md:whitespace-normal max-md:[overflow-wrap:break-word]" title={props.command}>
+        {/* A line breaks between words, not at a short word's hyphen (`--` split across two lines); a long path still wraps. */}
+        {props.command.split(" ").map((word, index) => (
+          <span key={index}>
+            {index > 0 ? " " : null}
+            <span className={word.includes("-") && word.length <= 30 ? "whitespace-nowrap" : undefined}>{word}</span>
+          </span>
+        ))}
       </code>
       <button
         aria-label={copied ? "Copied" : `Copy ${props.command}`}

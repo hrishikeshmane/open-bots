@@ -1,6 +1,6 @@
 /** Pieces the connectors pages and the details section share. */
 import type { ConnectorAppKind } from "@open-bots/bot-kit/chat";
-import { appsHostProblem, CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
+import { APPS_PORT_LINE, appsHostProblem, CLASS_LABEL, CLASS_ORDER, classLabel, connectorApp } from "@open-bots/bot-kit/connectors";
 import { iconFor } from "@open-bots/bot-kit/connectors";
 import type { AppIcon, ConnectorsOverview, ExecutorStatus, ToolClassName } from "@open-bots/bot-kit/control";
 import { useTheme } from "@open-bots/bot-ui/hooks/useTheme";
@@ -204,6 +204,7 @@ export function appsProblems(status: ExecutorStatus): ReadonlyArray<string> {
   const problems: Array<string> = [];
   if (!status.reachable && status.mode === "external") problems.push(`Your apps server at ${status.url?.replace(/^https?:\/\//, "") ?? "its address"} isn't answering. Start it again on its computer.`);
   else if (!status.reachable && status.mode === "managed" && appsHostProblem(status) === null && status.turnOn?.state === "failed" && status.turnOn.reason === "start") problems.push(`Apps didn't start${status.turnOn.error ? `: ${status.turnOn.error}` : "."}`);
+  else if (!status.reachable && status.mode === "managed" && status.turnOn?.state === "failed" && status.turnOn.reason === "port") problems.push(status.turnOn.error ? `Apps can't start: ${status.turnOn.error}.` : APPS_PORT_LINE);
   if (status.keyFile && !status.keyFile.ok) problems.push(`The apps key file ${status.keyFile.problem}.`);
   if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Usage & providers › Claude to rewrite the bots settings.");
   for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push(finding.message);

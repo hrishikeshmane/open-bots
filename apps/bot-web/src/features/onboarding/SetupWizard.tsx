@@ -6,7 +6,8 @@
  * shows the failing step only, folds what passed into "N checks passed", and polls while open,
  * so there is no Re-check. The full checklist is Settings › Advanced › Diagnostics.
  */
-import { setupWizard, wizardTitle, type ReadinessCheck, type SetupStep } from "@open-bots/bot-kit/readiness";
+import { useAtomValue } from "@effect/atom-react";
+import { botsClaudeNeed, setupWizard, SETUP_STEP_LINES, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog } from "@open-bots/bot-ui/components/dialog";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -18,6 +19,7 @@ import { ChevronRightIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { APP_NAME } from "../../app/version";
+import { t3 } from "../../connection/client";
 import { useLauncherControl } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots";
 import { writePrefs } from "../../lib/prefs";
@@ -25,21 +27,11 @@ import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { FirstBotOffer } from "../bots/FirstBotOffer";
 import { takeJustPaired } from "../connection/firstRun";
 import { useLandingBot } from "../home/useLandingBot";
-import { recheck } from "../connection/launcher";
 import { toast } from "../../lib/toast";
-import { CommandLine, launcherCli, PHONE_TAP, StatusGlyph } from "../connection/ui";
+import { CommandLine, PHONE_TAP, StatusGlyph } from "../connection/ui";
+import { ClaudeSignInAction, useSignInProbe } from "./ClaudeSignIn";
 import { ActionButton } from "./ReadinessChecklist";
 import { useReadiness } from "./useReadiness";
-
-/** How often the open wizard reads the launcher again, and asks the server to probe the Bots' sign-in. */
-const LOGIN_PROBE_MS = 12_000;
-
-/** One line under the title; Connect's rows speak for themselves (calm, review r1). */
-const STEP_LINES: Readonly<Record<SetupStep["id"], string | undefined>> = {
-  connect: undefined,
-  "sign-in": "Your Bots sign in to Claude with a login of their own, never yours.",
-  "first-bot": "OpenBot is your assistant. One tap makes it and opens its chat.",
-};
 
 /** The dialog opens on its title (made focusable here), not on the first link or button. */
 const focusTitle = (): HTMLElement | boolean => {
@@ -50,27 +42,28 @@ const focusTitle = (): HTMLElement | boolean => {
   return title;
 };
 
-/**
- * On the sign-in step, while the tab is visible, T3 is asked to probe the Bots' login every 12 s:
- * a sign-in in a terminal is nothing the launcher or T3 hears about by itself. Everything else
- * the wizard shows arrives on the launcher's stream.
- */
-function useSignInProbe(environmentId: EnvironmentId | null, active: boolean) {
-  useEffect(() => {
-    if (!active) return;
-    const timer = window.setInterval(() => {
-      if (!document.hidden) void recheck(environmentId);
-    }, LOGIN_PROBE_MS);
-    return () => window.clearInterval(timer);
-  }, [environmentId, active]);
-}
-
 /** Actions whose button is the fix itself (Set up, Connect, Pair): the row needs no hint beside it. */
 const FIX_BUTTONS: ReadonlySet<string> = new Set(["ensure-bots", "ensure-codex-bots", "connect", "pair-control"]);
 
-function StepRow(props: { readonly item: ReadinessCheck; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null; readonly next?: boolean }) {
+function StepRow(props: {
+  readonly item: ReadinessCheck;
+  readonly environmentId: EnvironmentId | null;
+  readonly httpBaseUrl: string | null;
+  readonly next?: boolean;
+  /** Signing in (to Claude, or Codex for the Codex Bots) is this row's fix: the desktop app's button, else the command to copy. */
+  readonly signIn?: "claude" | "codex" | null;
+}) {
   const { item } = props;
   const waiting = item.status === "pending";
+  // One thing to copy (the first, the recommended way); Diagnostics lists every one.
+  const commands =
+    item.commands.length > 0 ? (
+      <div className="grid gap-1.5">
+        {item.commands.slice(0, 1).map((command) => (
+          <CommandLine command={command} key={command} />
+        ))}
+      </div>
+    ) : null;
   if (props.next) {
     // One thing at a time: what comes after the first row is one line (it opens once that one is done).
     return (
@@ -91,14 +84,7 @@ function StepRow(props: { readonly item: ReadinessCheck; readonly environmentId:
             {item.hint && !(item.action !== null && FIX_BUTTONS.has(item.action)) ? ` ${item.hint}` : ""}
           </p>
         </div>
-        {item.commands.length > 0 ? (
-          <div className="grid gap-1.5">
-            {/* One thing to copy (the first, the recommended way); Diagnostics lists every one. */}
-            {item.commands.slice(0, 1).map((command) => (
-              <CommandLine command={command} key={command} />
-            ))}
-          </div>
-        ) : null}
+        {props.signIn ? <ClaudeSignInAction environmentId={props.environmentId} fallback={commands} probes={false} provider={props.signIn} /> : commands}
         {/* No Re-check: the wizard polls. */}
         {item.action === "refresh-bots" || item.action === "refresh-codex-bots" ? null : (
           <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={item} />
@@ -170,7 +156,9 @@ export function SetupWizard() {
   }, [answered, blocked, shown, toBot, finish, openBot, paired]);
 
   const current = wizard.steps[Math.min(wizard.current, wizard.steps.length - 1)]!;
+  // On the sign-in step T3 is asked to probe the Bots' login every 12 s; the rest arrives on the launcher's stream.
   useSignInProbe(environmentId, shown && current.id === "sign-in");
+  const signIn = botsClaudeNeed(useAtomValue(t3.bots.providerStatusAtom(environmentId))) === "sign-in";
 
   // Esc skips: the Dialog's close calls the latest finish.
   const skipRef = useRef(finish);
@@ -186,13 +174,12 @@ export function SetupWizard() {
     );
   }
 
-  const { cli } = launcherCli();
   const passed = wizard.passed;
   return (
     // A tap outside never closes setup (T3's WelcomeWizard: disablePointerDismissal); Esc skips, like Skip.
     <Dialog disablePointerDismissal onOpenChange={(open) => (open ? undefined : skipRef.current(toBot ?? "/"))} open>
       <WizardPopup bottomStickOnMobile={false} data-step={current.id} data-testid="setup-wizard" initialFocus={focusTitle} showCloseButton={false}>
-        <WizardHeader description={STEP_LINES[current.id]} title={`Set up ${APP_NAME}`}>
+        <WizardHeader description={SETUP_STEP_LINES[current.id]} title={`Set up ${APP_NAME}`}>
           <WizardSteps currentStep={wizard.current} steps={wizard.steps.map((step) => step.title)} />
           {/* T3's steps drop their names below 640px; the current one's name stays readable. */}
           <p className="text-[14px] font-medium text-strong sm:hidden" data-testid="wizard-step-name">
@@ -211,18 +198,11 @@ export function SetupWizard() {
               <Spinner className="size-4" /> Checking…
             </p>
           ) : (
-            <div className="grid gap-4">
-              <ul className="grid gap-4" data-testid="wizard-rows">
-                {current.rows.map((item, index) => (
-                  <StepRow environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} item={item} key={item.id} next={index > 0} />
-                ))}
-              </ul>
-              {current.id === "sign-in" ? (
-                <p className="text-[13px] text-muted-foreground max-md:text-[14px]" data-testid="wizard-sign-in-alt">
-                  Or run <code className="font-mono text-[12px] text-foreground">{cli} setup</code> in a terminal: it signs them in for you. This page moves on once they are.
-                </p>
-              ) : null}
-            </div>
+            <ul className="grid gap-4" data-testid="wizard-rows">
+              {current.rows.map((item, index) => (
+                <StepRow environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} item={item} key={item.id} next={index > 0} signIn={signIn && item.id === "bots-login" ? "claude" : item.id === "codex-bots-login" && item.status === "error" ? "codex" : null} />
+              ))}
+            </ul>
           )}
           {/* A safety cue never waits for its own step (simplify-v04 §6 row 12): a sandbox that is off shows here too. */}
           {current.id !== "connect"

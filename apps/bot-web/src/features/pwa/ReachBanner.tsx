@@ -10,8 +10,10 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CloudOffIcon, HourglassIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
-import { CodeText, launcherCli } from "../connection/ui";
+import { StartOpenBots } from "../connection/StartOpenBots";
+import { CodeText, CommandLine, launcherCli } from "../connection/ui";
 import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, type LastOpen } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
 
@@ -35,22 +37,57 @@ function useWaitingName(pathname: string): string | null {
 }
 
 /**
- * The banner's height as `--reach-banner-h` on <html> while it shows: on phones the chat leaves
- * that much room above its first rows, which the banner would cover (QA v0.2 design note).
+ * The banner's room on <html> while it shows. `--reach-banner-h`: on phones the chat leaves that
+ * much room above its first rows, which the banner would cover (QA v0.2 design note).
+ * `--reach-banner-room`: on a computer the chat's scroll area starts below the banner, so no row
+ * ever sits under it (the banner is 24px into the chat's top, under ChatHeader's -mb-6, plus 8px);
+ * `data-reach-banner` fades that area's top edge in, as the header's own fade does without it.
  */
 function useBannerSpace() {
   const [node, setNode] = useState<HTMLDivElement | null>(null);
   useEffect(() => {
     if (node === null) return;
     const root = document.documentElement;
-    const observer = new ResizeObserver(() => root.style.setProperty("--reach-banner-h", `${Math.ceil(node.getBoundingClientRect().height) + 8}px`));
+    const observer = new ResizeObserver(() => {
+      const height = Math.ceil(node.getBoundingClientRect().height);
+      root.style.setProperty("--reach-banner-h", `${height + 8}px`);
+      root.style.setProperty("--reach-banner-room", `${height + 32}px`);
+    });
     observer.observe(node);
+    root.setAttribute("data-reach-banner", "");
     return () => {
       observer.disconnect();
       root.style.removeProperty("--reach-banner-h");
+      root.style.removeProperty("--reach-banner-room");
+      root.removeAttribute("data-reach-banner");
     };
   }, [node]);
   return setNode;
+}
+
+/** The chat pane's edges (the shell's main pane), so the banner centres over the chat, not the window beside a sidebar. */
+function useMainPaneEdges(active: boolean): { readonly left: number; readonly right: number } | null {
+  const [edges, setEdges] = useState<{ readonly left: number; readonly right: number } | null>(null);
+  useEffect(() => {
+    const main = active ? document.querySelector<HTMLElement>("[data-testid=main-pane]") : null;
+    if (main === null) {
+      setEdges(null);
+      return;
+    }
+    const measure = () => {
+      const rect = main.getBoundingClientRect();
+      setEdges({ left: Math.round(rect.left), right: Math.round(window.innerWidth - rect.right) });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(main);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [active]);
+  return edges;
 }
 
 export function ReachBanner() {
@@ -64,11 +101,16 @@ export function ReachBanner() {
   const appReachable = useAppReach(onChat && online && serverDown);
   const state = reachState({ online, appReachable, serverDown: health.state === "server-down" });
   const waiting = useWaitingName(pathname);
+  const edges = useMainPaneEdges(onChat && state !== "live");
   if (!onChat || state === "live") return null;
-  const copy = reachCopy(state, { local: isLoopback(window.location.hostname), waiting, saved: appSavedHere(), cli: launcherCli().cli });
+  const local = isLoopback(window.location.hostname);
+  const copy = reachCopy(state, { local, waiting, saved: appSavedHere(), cli: launcherCli().cli, startable: startFromDesktop !== null, mac: onMac });
   const Icon = state === "phone-offline" ? WifiOffIcon : waiting !== null ? HourglassIcon : CloudOffIcon;
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[60px] z-40 flex justify-center px-3 max-md:top-[calc(env(safe-area-inset-top)+4rem)]">
+    <div
+      className="pointer-events-none fixed inset-x-0 top-[60px] z-40 flex justify-center px-3 max-md:top-[calc(env(safe-area-inset-top)+4rem)]"
+      style={edges === null ? undefined : { left: edges.left, right: edges.right }}
+    >
       <div
         className={cn("pointer-events-auto grid w-full max-w-md grid-cols-[auto_minmax(0,1fr)] gap-x-3 rounded-xl border border-border-soft bg-surface p-3.5 shadow-float", waiting !== null && "border-warning/40")}
         data-state={state}
@@ -83,6 +125,8 @@ export function ReachBanner() {
           <p className="mt-0.5 text-[12.5px] text-muted-foreground max-md:text-[14px]">
             <CodeText text={copy.body} />
           </p>
+          {copy.command ? <CommandLine className="mt-2" command={copy.command} /> : null}
+          {state === "computer-unreachable" && local ? <StartOpenBots className="mt-2" /> : null}
         </div>
       </div>
     </div>

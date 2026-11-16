@@ -12,6 +12,7 @@
  *   disableDevicePush()          unsubscribe here, and remove the entry
  *   removeDevice(id)             revoke another device's pushes (Settings' device list)
  *   syncDevicePush(info)         at start: a key the launcher rotated, or an entry it dropped, re-registers
+ *   botPushRow(…)                what a Bot's Notifications switch does here (mute it, or set this device up)
  */
 import type { NotificationsInfo, WebPushSubscriptionView } from "@open-bots/bot-kit/notify";
 import { useSyncExternalStore } from "react";
@@ -77,6 +78,26 @@ export function pushSupport(input: {
   if (input.worker === "off" || input.worker === "insecure") return "worker-off";
   if (input.permission === "denied") return "denied";
   return "ok";
+}
+
+/**
+ * A Bot's Notifications switch (Bot settings › Notifications), from what the launcher and this
+ * browser say. With pushes going somewhere (ntfy, or any device), the switch mutes or unmutes the
+ * Bot. Without, it starts this browser's own push set-up right there when it can (`set-up-here`),
+ * else the row says why and links to the one control that can (`set-up-elsewhere`).
+ */
+export type BotPushRow =
+  | { readonly kind: "loading" }
+  | { readonly kind: "delivering"; readonly on: boolean; readonly via: "phone" | "devices" }
+  | { readonly kind: "set-up-here" }
+  | { readonly kind: "set-up-elsewhere"; readonly why: Exclude<DeviceSupport, "ok"> | "old-launcher" | "unread" };
+
+export function botPushRow(input: { readonly info: NotificationsInfo | null; readonly loading: boolean; readonly support: DeviceSupport; readonly on: (info: NotificationsInfo) => boolean }): BotPushRow {
+  const { info } = input;
+  if (info === null) return input.loading ? { kind: "loading" } : { kind: "set-up-elsewhere", why: "unread" };
+  if (info.configured || (info.webPush?.subscriptions.length ?? 0) > 0) return { kind: "delivering", on: input.on(info), via: info.configured ? "phone" : "devices" };
+  if (info.webPush === undefined) return { kind: "set-up-elsewhere", why: "old-launcher" };
+  return input.support === "ok" ? { kind: "set-up-here" } : { kind: "set-up-elsewhere", why: input.support };
 }
 
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);

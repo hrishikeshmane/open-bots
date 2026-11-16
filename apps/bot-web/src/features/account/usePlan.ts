@@ -20,7 +20,7 @@ export function usePlan(environmentId: EnvironmentId | null): PlanState {
   const plan = useAtomValue(t3.usage.planAtom(environmentId));
   const bots = useAtomValue(t3.bots.providerStatusAtom(environmentId));
   const meter = selectPlanMeter(plan, { preferInstanceIds: [BOTS_PROVIDER_INSTANCE_ID] });
-  const fallback = bots.configured ? (bots.authenticated ? describeLogin(bots) : bots.authStatus === "unauthenticated" ? "Bots not logged in" : null) : null;
+  const fallback = bots.configured ? (bots.authenticated ? describeLogin(bots) : bots.authStatus === "unauthenticated" ? "Claude Code isn't signed in" : null) : null;
   return { meter, fallback };
 }
 

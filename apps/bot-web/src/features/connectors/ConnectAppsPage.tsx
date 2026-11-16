@@ -2,7 +2,7 @@
  * Connect apps as OpenBots' own (docs/design/apps-v2.md §1; Grok's Connect Apps in T3's Dialog). The
  * sidebar's pill opens it over the page you are on (`ConnectAppsDialog`, one for the whole app:
  * `openConnectApps(view)` from anywhere); `/apps` is the same body as a page. One search (apps by
- * name, line and category, and your skills; a pasted URL becomes Add your own app), the category
+ * name, line and category, and your skills; a pasted URL becomes Add your own API), the category
  * pills, then the catalog as sections (`catalog.ts`: Recommended, one per category with View all;
  * every app under one heading). "N connected" opens Manage (installed apps, your skills). Tapping
  * a card opens its detail; its end control does its own thing. Signing in happens here too (a
@@ -11,12 +11,13 @@
  * Adding or connecting an app gives no Bot anything: that's the Bot's Apps page or a chat's card.
  *
  * Sizes are Grok's 0c4b at its real scale (a 1.5× shot, not 2×): a 900px modal, r14; 18px title;
- * 14px names and lines; 66px rows; 97 × 26 pills. Add your own app is the last row of a search
+ * 14px names and lines; 66px rows; 97 × 26 pills. Add your own API is the last row of a search
  * and of a short catalog (apps not set up: no chips, so no More), and an entry under More; never in
  * the full catalog's resting list.
  */
 import {
   APP_GROUPS,
+  appsPortProblem,
   appsPower,
   canTurnOn,
   CODEX_NO_APPS,
@@ -286,8 +287,8 @@ function Loading() {
   );
 }
 
-/** What "Add your own app" takes, said in its tooltip (AddFromUrl: only MCP can be added today). */
-const ADD_OWN_FORMATS = "From an MCP server's URL. OpenAPI and GraphQL come later.";
+/** What "Add your own API" takes, said in its tooltip (AddFromUrl). */
+const ADD_OWN_FORMATS = "An OpenAPI spec or an MCP server, with its key if it needs one.";
 
 /** A single list (a category, a search) shows this many, then more as you scroll. */
 const PAGE = 40;
@@ -362,7 +363,8 @@ function Grid(props: {
   };
   const focusOf = (card: AppCard) => props.focus !== null && (props.focus === card.key || (card.app !== null && props.focus === `app:${card.app.id}`));
   const cardsOf = (cards: ReadonlyArray<AppCard>) => cards.map((card) => <AppCardView card={card} focused={focusOf(card)} key={card.key} status={props.status} />);
-  const stopped = props.status.configured && !props.status.reachable && !down && props.status.turnOn?.state !== "starting";
+  // Another program on the apps' port: AppsSetupLine says so with Try again, so not "Apps aren't running" as well.
+  const stopped = props.status.configured && !props.status.reachable && !down && props.status.turnOn?.state !== "starting" && appsPortProblem(props.status) === null;
   const searching = query.trim().length > 0;
   const addOwn = (
     <Tooltip>
@@ -372,7 +374,7 @@ function Grid(props: {
             <span aria-hidden="true" className="grid size-10 place-items-center rounded-[10px] bg-control text-muted-foreground">
               <PlusIcon className="size-4" />
             </span>
-            <span className="min-w-0 truncate text-[14px] leading-5 text-strong">Add your own app</span>
+            <span className="min-w-0 truncate text-[14px] leading-5 text-strong">Add your own API</span>
           </button>
         }
       />
@@ -384,7 +386,7 @@ function Grid(props: {
   return (
     <div className="grid scroll-mt-6" data-testid="connect-apps-page" ref={top}>
       <HeldApps status={props.status} />
-      {/* One search for apps and skills; a pasted address becomes Add your own app (T3's InputGroup, a pill). */}
+      {/* One search for apps and skills; a pasted address becomes Add your own API (T3's InputGroup, a pill). */}
       <div className="grid gap-3">
         <div className="flex items-center gap-2">
           <div className={SEARCH_PILL}>
@@ -399,7 +401,7 @@ function Grid(props: {
         <AppsSetupLine status={props.status} />
         {/* No diagnostics here (the keys file, the launcher's findings): Settings › Advanced › Apps has them. */}
         {stopped ? <AppsStopped status={props.status} /> : null}
-        {/* The chips: one row that never wraps (it scrolls sideways on a phone), More for the rest and Add your own app. A short catalog is one list: nothing to filter. */}
+        {/* The chips: one row that never wraps (it scrolls sideways on a phone), More for the rest and Add your own API. A short catalog is one list: nothing to filter. */}
         {!short && pills.length + more.length > 1 ? (
           <div className="-mx-1 -my-1 flex items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] max-sm:-mx-6 max-sm:px-6">
             <ToggleGroup aria-label="Categories" className="shrink-0 gap-2" onValueChange={(value) => pick((value[0] as AppGroupId | "all" | undefined) ?? "all")} value={[MORE_GROUPS.some((entry) => entry.id === group) ? "" : group]} variant="default">
@@ -431,7 +433,7 @@ function Grid(props: {
                   <>
                     {more.length > 0 ? <MenuSeparator /> : null}
                     <MenuItem data-testid="apps-more-add-url" onClick={() => pushView({ kind: "url", url: "" })}>
-                      <PlusIcon /> Add your own app
+                      <PlusIcon /> Add your own API
                     </MenuItem>
                   </>
                 )}
@@ -453,7 +455,7 @@ function Grid(props: {
               <LinkIcon className="size-4" />
             </span>
             <span className="min-w-0 text-[14px] leading-5">
-              <span className="block truncate text-strong">Add your own app</span>
+              <span className="block truncate text-strong">Add your own API</span>
               <span className="block truncate text-muted-foreground">{url}</span>
             </span>
           </button>
@@ -480,7 +482,7 @@ function Grid(props: {
         )}
         {single !== null && single.cards.length > shown ? <div aria-hidden="true" className="h-8" ref={sentinel} /> : null}
         {skillsFound.length > 0 ? <SkillsList skills={skillsFound} testId="apps-skills" title="Your skills" /> : null}
-        {/* Only skills matched: the search still ends with Add your own app. */}
+        {/* Only skills matched: the search still ends with Add your own API. */}
         {searching && url === null && !phone && single !== null && single.cards.length === 0 && skillsFound.length > 0 ? <div className="-mx-2.5 grid sm:grid-cols-2">{addOwn}</div> : null}
         {/* Without the sandbox the footnote's caveat stays in sight. */}
         {policy?.sandboxed === false ? (
@@ -618,7 +620,8 @@ export function RemoveAppDialog(props: { readonly app: CatalogApp; readonly bots
       const lost = "lost" in result ? result.lost : undefined;
       const took = lost && lost.bots.length > 0 ? ` ${botList(lost.bots, props.botNames)} lost it already.` : "";
       const none = lost && lost.failed.length > 0 ? ` ${botList(lost.failed, props.botNames)} ${lost.failed.length === 1 ? "has" : "have"} no apps until you give them again.` : "";
-      return setError(`${result.code === "delete_failed" ? `${props.app.name} wasn't removed. Try again.` : "Something went wrong."}${took}${none}`);
+      // `accounts_left`: the app is gone but its saved key isn't; the launcher's own plain line says so.
+      return setError(`${result.code === "delete_failed" ? `${props.app.name} wasn't removed. Try again.` : result.code === "accounts_left" ? result.error : "Something went wrong."}${took}${none}`);
     }
     resetConnectFlow(props.app);
     props.onOpenChange(false);

@@ -81,7 +81,8 @@ export const filterPagesByTitle = (pages: ReadonlyArray<PageEntry>, query: strin
   return needle === "" ? pages : pages.filter((page) => page.title.toLocaleLowerCase().includes(needle));
 };
 
-export function PagesSection(props: { readonly slug: string; readonly botName: string; readonly list: PagesList; readonly query: string }) {
+/** `heading`: the list's name ("Pages" in the Library; Bot settings › Pages, whose title says that, names it "Its Pages"). */
+export function PagesSection(props: { readonly slug: string; readonly botName: string; readonly list: PagesList; readonly query: string; readonly heading?: string }) {
   const now = useMinuteNow();
   const { list } = props;
   const pages = list.status === "ready" ? filterPagesByTitle(list.pages, props.query) : [];
@@ -91,7 +92,7 @@ export function PagesSection(props: { readonly slug: string; readonly botName: s
     <section aria-labelledby="files-pages" className="grid gap-2" data-testid="files-pages">
       <div className="flex items-baseline gap-2">
         <h2 className="text-[13px] font-semibold text-strong max-md:text-[15px]" id="files-pages">
-          Pages
+          {props.heading ?? "Pages"}
         </h2>
         {list.status === "ready" && list.pages.length > 0 ? <span className="ms-auto text-xs text-faint">{searching ? `${pages.length} of ${list.pages.length}` : list.pages.length === 1 ? "1 page" : `${list.pages.length} pages`}</span> : null}
       </div>

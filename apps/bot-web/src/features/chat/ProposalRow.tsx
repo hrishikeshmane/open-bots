@@ -58,27 +58,30 @@ function runsOf(routine: RoutineView, entry: RoutineClockEntry | null): number {
   return routine.schedule.type === "daily" ? 1 : 0;
 }
 
-function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, offer = false): RoutineProposalView {
+/** `summary`: an offer of OpenBots' own says what it does in plain words, its prompt folded, and no runs line (the cap speaks only past it, in the warning). */
+function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null): RoutineProposalView {
   const text = whenText(when, zone, { viewerZone: browserTimeZone() });
   const format = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
   const perDay = runsPerDay(when);
   return {
     title,
     prompt,
+    summary,
     when: text.sentence,
     zone: text.zone,
     nextRuns: when.kind === "once" ? [] : nextRuns(when, zone, nowMs).map((at) => format.format(at)),
-    // An offer of OpenBots' own (the primary Bot's Look ahead) says it against the cap in one breath.
-    perDay: offer ? `${perDay === 1 ? "1 run a day" : `${perDay} runs a day`} of your ${cap}` : `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
-    where: `In ${botName}'s chat, asking before it acts`,
+    perDay: summary !== null ? null : `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
+    where: `In ${botName}'s chat, at its permission level`,
     once: when.kind === "once",
   };
 }
 
-/** An offer OpenBots makes with this card (features/chat/PrimaryOffer.tsx): its own source, and Not now. */
+/** An offer OpenBots makes with this card (features/chat/PrimaryOffer.tsx): its own source, what it does in plain words, and Not now. */
 export interface ProposalOffer {
   /** The card's id with the launcher (`proposal:…`), instead of the reply item's. */
   readonly source: string;
+  /** What the routine does, shown in place of its prompt (bot-kit PRIMARY_OFFER_COPY.summary). */
+  readonly summary: string;
   readonly onNotNow: () => void;
 }
 
@@ -133,7 +136,7 @@ export function ProposalRow(props: {
   let state: RoutineProposalState;
   if (reviving && created !== null) {
     const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
-    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, true);
+    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, offer?.summary ?? null);
     const capBlock = limits.status === "ready" ? lookAheadCapBlock(limits.value.pause) : null;
     if (phone) state = { kind: "blocked", reason: "Turn it on on your computer: a phone can't change routines." };
     else if (context === null || context.target === null) state = { kind: "blocked", reason: "This Bot has no home chat or model yet, so it can't have routines." };
@@ -147,7 +150,7 @@ export function ProposalRow(props: {
     }
   } else if (created !== null) {
     const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
-    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, offer !== null);
+    view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, offer?.summary ?? null);
     state = { kind: "created", note: made?.warning ?? null };
   } else if (row.refused) {
     // A handoff's run (or one nobody can attribute) can't set up automatic work: nothing to create or edit.
@@ -156,7 +159,7 @@ export function ProposalRow(props: {
     state = { kind: "invalid", reason: parsed.reason };
   } else {
     const { proposal } = parsed;
-    view = viewOf(proposal.title, proposal.prompt, proposal.when, zone, context?.botName ?? "this Bot", cap, nowMs, offer !== null);
+    view = viewOf(proposal.title, proposal.prompt, proposal.when, zone, context?.botName ?? "this Bot", cap, nowMs, offer?.summary ?? null);
     const perDay = runsPerDay(proposal.when);
     const notReady = clockReadiness(clock);
     if (phone) {

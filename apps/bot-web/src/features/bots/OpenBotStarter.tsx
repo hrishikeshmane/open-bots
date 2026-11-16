@@ -11,6 +11,7 @@
  * OpenBots' own scripted rows, and its first model turn is the owner's first message.
  */
 import { draftFromTemplate, OPENBOT_TEMPLATE, planNewBot } from "@open-bots/bot-kit/bots";
+import { openBotStartBlock, type OpenBotStartBlock } from "@open-bots/bot-kit/readiness";
 import { toast } from "~/lib/toast";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useSyncExternalStore } from "react";
@@ -48,15 +49,30 @@ const setPhase = (next: Phase) => {
 /**
  * Whether OpenBot is about to be made here (Home and setup show a quiet wait instead), and `start`
  * to make it. Not while anything else is unknown. `canStart` and `startNow`: the same OpenBot made
- * on a tap (Home with no Bots, after the first one was deleted: v0.7 "one path to a first Bot").
+ * on a tap (Home with no Bots, after the first one was deleted: v0.7 "one path to a first Bot");
+ * `block` says why it can't be made now (bot-kit `openBotStartBlock`), null when it can.
  */
-export function useOpenBotStart(): { readonly due: boolean; readonly start: () => Promise<string | null>; readonly canStart: boolean; readonly startNow: () => Promise<string | null> } {
+export function useOpenBotStart(): {
+  readonly due: boolean;
+  readonly start: () => Promise<string | null>;
+  readonly canStart: boolean;
+  readonly block: OpenBotStartBlock | null;
+  readonly startNow: () => Promise<string | null>;
+} {
   const phone = useIsPhoneCredential();
   const directory = useBotDirectory();
   const prefs = usePrefs();
   const providers = useBotProviderChoices(directory.environmentId);
   const now = useSyncExternalStore(subscribe, () => phase);
-  const canStart = !phone && directory.status === "ready" && directory.records.length === 0 && directory.environmentId !== null && directory.root !== null && providers.defaultModel !== null;
+  const block = openBotStartBlock({
+    phone,
+    directoryReady: directory.status === "ready" && directory.environmentId !== null && directory.root !== null,
+    botCount: directory.records.length,
+    hasModel: providers.defaultModel !== null,
+    providersLoaded: providers.loaded,
+    bots: providers.bots,
+  });
+  const canStart = block === null;
   // Only on the landing a pairing opens, once per browser (`start` then asks the launcher whether
   // the install was set up before); and until the made one shows in the directory, so no
   // "No Bots yet" flashes between its creation and its listing.
@@ -109,7 +125,7 @@ export function useOpenBotStart(): { readonly due: boolean; readonly start: () =
     });
     return manual;
   };
-  return { due, start, canStart, startNow };
+  return { due, start, canStart, block, startNow };
 }
 
 /**

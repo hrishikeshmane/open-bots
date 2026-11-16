@@ -7,7 +7,7 @@
  * running them there is coming soon). Adding apps is the grid's (ConnectAppsPage.tsx). Adding an
  * app gives it to no Bot. No command anywhere.
  */
-import { appsElsewhere, appsOffLine, appsSetupLine, remoteHostProblem } from "@open-bots/bot-kit/connectors";
+import { appsElsewhere, appsOffLine, appsPortProblem, appsSetupLine, remoteHostProblem } from "@open-bots/bot-kit/connectors";
 import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
@@ -23,7 +23,8 @@ import { SmallButton } from "./parts";
 /**
  * While apps get ready: "Getting apps ready… 40%". Turned off by the owner: "Apps are off." and
  * Turn on. A computer that can't run them (or whose setup failed): one plain line, "Use another
- * computer" and, after a failed download, Try again. Else nothing.
+ * computer" and, after a failed download, Try again. Another program on their port: one line (the
+ * launcher's sentence naming it as its tooltip) and Try again. Else nothing.
  */
 export function AppsSetupLine(props: { readonly status: ExecutorStatus | null }) {
   const [remote, setRemote] = useState(false);
@@ -48,6 +49,19 @@ export function AppsSetupLine(props: { readonly status: ExecutorStatus | null })
         <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]">{off}</p>
         <SmallButton className="rounded-full" data-testid="apps-turn-on" disabled={retrying} onClick={retry} variant="secondary">
           {retrying ? <Spinner className="size-3.5" /> : null} Turn on
+        </SmallButton>
+      </div>
+    );
+  }
+  const port = elsewhere === null ? appsPortProblem(props.status) : null;
+  if (port !== null) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-1" data-testid="apps-port">
+        <p className="min-w-0 flex-1 text-xs text-muted-foreground max-md:text-[13.5px]" title={port.detail || undefined}>
+          {port.line}
+        </p>
+        <SmallButton data-testid="apps-retry" disabled={retrying} onClick={retry} variant="ghost">
+          {retrying ? <Spinner className="size-3.5" /> : null} Try again
         </SmallButton>
       </div>
     );

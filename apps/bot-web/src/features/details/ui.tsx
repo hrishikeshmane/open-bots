@@ -9,9 +9,21 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ChevronRightIcon } from "lucide-react";
 import { createContext, useContext, useSyncExternalStore, type ComponentProps, type ReactNode, type Ref } from "react";
 
-/** T3's SettingsSection; its card clips the rows' hover to its rounded corners. */
+/** The title of the Bot settings page on screen (features/bots/BotSettingsPage), null elsewhere. */
+export const PageTitleContext = createContext<string | null>(null);
+
+/**
+ * T3's SettingsSection; its card clips the rows' hover to its rounded corners. On a Bot settings
+ * page that already says its title ("Apps" over "Apps"), the section doesn't say it again: with no
+ * header action it has no heading (screen readers keep it); with one, its heading is the Bot's own
+ * list ("Its routines" beside +), so the action isn't left unlabelled.
+ */
 export function PaneSection(props: ComponentProps<typeof SettingsSection>) {
-  return <SettingsSection {...props} className={cn("[&>:last-child]:overflow-hidden", props.className)} />;
+  const page = useContext(PageTitleContext);
+  const className = cn("[&>:last-child]:overflow-hidden", props.className);
+  if (props.hideTitle || page === null || props.title !== page) return <SettingsSection {...props} className={className} />;
+  if (props.headerAction === undefined || props.headerAction === null) return <SettingsSection {...props} className={className} hideTitle />;
+  return <SettingsSection {...props} className={className} title={`Its ${page.toLocaleLowerCase()}`} />;
 }
 
 /** A line inside a card that isn't a row (an empty state, a note): SettingsRow's padding and type. */

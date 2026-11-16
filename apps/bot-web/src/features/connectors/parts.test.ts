@@ -1,6 +1,21 @@
-/** An own icon's tile follows the variant it shows (dark glyph on white, light glyph on a dark tile). */
+/**
+ * What Settings › Advanced says is wrong with apps, and an own icon's tile, which follows the
+ * variant it shows (dark glyph on white, light glyph on a dark tile).
+ */
+import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { describe, expect, it } from "vite-plus/test";
-import { ownIconTileClass } from "./parts";
+import { appsProblems, ownIconTileClass } from "./parts";
+
+describe("appsProblems (Settings › Advanced)", () => {
+  const managed = (turnOn: NonNullable<ExecutorStatus["turnOn"]>): ExecutorStatus => ({ configured: true, mode: "managed", url: null, version: null, reachable: false, error: null, keyFile: null, dataDir: null, protection: null, sidecar: null, findings: [], problems: [], turnOn });
+
+  it("says which program holds the apps' port, as it says why apps didn't start", () => {
+    expect(appsProblems(managed({ state: "failed", error: "port 4312 on this computer is in use by another program (pid 4242, python3)", at: null, reason: "port" }))).toEqual(["Apps can't start: port 4312 on this computer is in use by another program (pid 4242, python3)."]);
+    expect(appsProblems(managed({ state: "failed", error: null, at: null, reason: "port" }))).toEqual(["Apps can't start: another program on this computer is using their port."]);
+    expect(appsProblems(managed({ state: "failed", error: "exited with code 1", at: null, reason: "start" }))).toEqual(["Apps didn't start: exited with code 1"]);
+    expect(appsProblems({ ...managed({ state: "failed", error: "x", at: null, reason: "port" }), reachable: true })).toEqual([]);
+  });
+});
 
 describe("ownIconTileClass", () => {
   it("puts a dark variant on T3's card tile, dark in light theme too", () => {

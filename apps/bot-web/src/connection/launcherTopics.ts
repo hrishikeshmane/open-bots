@@ -11,7 +11,9 @@ import {
   type ChannelSurface,
   type ConnectionState,
   type ControlHealth,
+  type BrowserRequest,
   type DeviceView,
+  type RemoteSetup,
   type RemoteStatus,
   type RoutineClockInfo,
 } from "@open-bots/bot-kit/control";
@@ -36,6 +38,10 @@ export const channelMessagesTopic = topicFamily({
 });
 export const devicesTopic = topicFamily<true, { readonly devices: ReadonlyArray<DeviceView>; readonly openCodes: number }>({ path: () => "/v1/devices", normalize: asIs });
 export const remoteTopic = topicFamily<true, RemoteStatus>({ path: () => "/v1/remote", normalize: asIs });
+/** What Tailscale still needs before remote access can be on (read-only; the launcher reads Tailscale each time). */
+export const remoteSetupTopic = topicFamily<true, RemoteSetup>({ path: () => "/v1/remote/setup", normalize: asIs });
+/** Browsers on this computer asking to connect (the computer only). */
+export const browserRequestsTopic = topicFamily<true, { readonly requests: ReadonlyArray<BrowserRequest> }>({ path: () => "/v1/pairing/browser-requests", normalize: asIs });
 export const computerTopic = topicFamily({ path: (bot: string) => `/v1/bots/${segment(bot)}/computer`, normalize: normalizeComputerInfo });
 export const botLimitsTopic = topicFamily<string, BotLimitsResponse>({ path: (bot) => `/v1/bots/${segment(bot)}/limits`, normalize: asIs });
 export const eventSourcesTopic = topicFamily<true, EventSources>({ path: () => "/v1/events/sources", normalize: asIs });

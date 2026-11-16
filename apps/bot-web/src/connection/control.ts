@@ -174,6 +174,18 @@ export async function redeemLinkControl(
   return { ok: false, error: `${result.error} ${again}` };
 }
 
+/**
+ * `callback` when another tab of this browser saved a launcher token (it was paired there, with
+ * `openbots open` or a link): an unpaired page reloads into it. Returns the unsubscribe.
+ */
+export function onLauncherControlSavedElsewhere(callback: () => void): () => void {
+  const listener = (event: StorageEvent) => {
+    if (event.key === STORAGE_KEY && event.newValue !== null) callback();
+  };
+  window.addEventListener("storage", listener);
+  return () => window.removeEventListener("storage", listener);
+}
+
 /** Saves (or with null, forgets) the launcher control token of one paired server. */
 export function setLauncherControl(environmentId: string, control: { readonly url: string; readonly token: string; readonly device?: boolean } | null): void {
   const { [environmentId]: _previous, ...rest } = readEntries();

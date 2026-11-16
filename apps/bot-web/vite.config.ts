@@ -20,6 +20,8 @@ const pin = JSON.parse(NodeFS.readFileSync(NodePath.join(repoRoot, "t3-pin.json"
 const appVersion = process.env.OPEN_BOTS_WEB_VERSION?.trim() || pkg.version;
 const port = Number(process.env.OPEN_BOTS_WEB_PORT ?? 5174);
 const defaultServerUrl = process.env.OPEN_BOTS_DEFAULT_SERVER_URL ?? "http://127.0.0.1:4773";
+// Where an unpaired browser asks the launcher to connect with a code (features/connection/ConnectBrowser).
+const controlUrl = `http://127.0.0.1:${Number(process.env.OPEN_BOTS_CONTROL_PORT ?? 4779)}`;
 // The T3 release this build expects (version-skew warning). QA can pretend another pin to
 // see the skew states without touching the server: OPEN_BOTS_EXPECTED_T3_VERSION=0.0.47 npm run dev:web.
 const expectedT3Version = process.env.OPEN_BOTS_EXPECTED_T3_VERSION?.trim() || pin.tag.replace(/^v/, "");
@@ -40,7 +42,7 @@ function openbotsConfig(): Plugin {
     configureServer(server) {
       server.middlewares.use("/openbots.json", (_request, response) => {
         response.setHeader("content-type", "application/json");
-        response.end(JSON.stringify({ defaultServerUrl, t3Version }));
+        response.end(JSON.stringify({ defaultServerUrl, t3Version, controlUrl }));
       });
     },
     configurePreviewServer(server) {
@@ -53,7 +55,7 @@ function openbotsConfig(): Plugin {
         }
         response.setHeader("content-type", "application/json");
         response.setHeader("cache-control", "no-store");
-        response.end(JSON.stringify({ defaultServerUrl, t3Version, allowAnyBotProvider: true, serviceWorker: false, buildId }));
+        response.end(JSON.stringify({ defaultServerUrl, t3Version, allowAnyBotProvider: true, serviceWorker: false, buildId, controlUrl }));
       });
     },
   };

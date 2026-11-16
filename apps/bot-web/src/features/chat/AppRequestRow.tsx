@@ -3,11 +3,11 @@
  * `openbots-app` block), or a failed connector call whose app needs signing in again. The card
  * opens the owner's own grant editor for that one app (AppGrantDialog: read only to start, the
  * sandbox and an imported Bot's ceiling as on Bot settings → Apps), or the sign-in page. Apps not
- * set up yet: one tap sets them up here (the card shows how far). After a
- * save the Bot's sessions restart (RC-02), so its next turn has the app; Continue says so to it.
- * The block itself grants nothing.
+ * running (still getting ready, turned off, or stopped): one tap starts them here (the card shows
+ * how far). After a save the Bot's sessions restart (RC-02), so its next turn has the app;
+ * Continue says so to it. The block itself grants nothing.
  */
-import { accessList, addAppErrorText, appsElsewhere, appsSetupLine, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
+import { accessList, addAppErrorText, appsElsewhere, appsOffLine, appsSetupLine, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { ToolClassName } from "@open-bots/bot-kit/control";
 import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
@@ -56,7 +56,7 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   // Continue is for what this card did (its Save or its sign-in), never an app the Bot already had.
   const [signedInHere, setSignedInHere] = useState(false);
   const acted = saved !== null || signedInHere;
-  // Apps not set up: one tap sets them up right here (the launcher's route is computer only).
+  // Apps not running: one tap starts them right here (the launcher's route is computer only).
   const phone = useIsPhoneCredential();
   const executor = useExecutor();
   const executorStatus = "value" in executor ? executor.value : null;
@@ -139,16 +139,19 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
         const openApps: AppRequestAction = { label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: phone || !canTurnOn(executorStatus) ? "secondary" : "ghost", testId: "app-request-open-apps" };
         const starting = turning || executorStatus?.turnOn?.state === "starting";
         const elsewhere = starting ? null : appsElsewhere(executorStatus);
+        // Apps are on by default: getting ready, turned off by the owner (Turn on), or stopped (Start apps).
+        const off = !starting && appsOffLine(executorStatus) !== null;
+        const subtitle = starting ? (appsSetupLine(executorStatus) ?? "Getting apps ready…") : off ? "Apps are off" : "Apps aren't running";
         view = elsewhere !== null
           ? { title, subtitle: "Apps need another computer", line: elsewhere.line, tone: "blocked", actions: [{ ...openApps, tone: "secondary" }] }
           : phone
-          ? { title, subtitle: "Apps aren't set up yet", line: `${state.line} Set them up from your computer.`, tone: "blocked", actions: [] }
+          ? { title, subtitle, line: starting ? state.line : `${state.line} ${off ? "Turn them on" : "Start them"} from your computer.`, tone: "blocked", actions: [] }
           : {
               title,
-              subtitle: starting ? (appsSetupLine(executorStatus) ?? "Setting up apps…") : "Apps aren't set up yet",
+              subtitle,
               line: state.line,
               tone: "blocked",
-              actions: canTurnOn(executorStatus) || starting ? [{ label: starting ? "Setting up apps…" : "Set up apps", onClick: () => void turnOn(), tone: "primary", busy: starting, testId: "app-request-turn-on" }, openApps] : [openApps],
+              actions: canTurnOn(executorStatus) || starting ? [{ label: starting ? "Getting apps ready…" : off ? "Turn on" : "Start apps", onClick: () => void turnOn(), tone: "primary", busy: starting, testId: "app-request-turn-on" }, openApps] : [openApps],
             };
         break;
       }

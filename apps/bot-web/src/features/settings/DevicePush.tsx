@@ -11,17 +11,36 @@ import { BellRingIcon, MonitorSmartphoneIcon, SendIcon } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { useServiceWorkerState } from "../../lib/pwa";
-import { deviceSupport, disableDevicePush, enableDevicePush, removeDevice, testDevicePush, thisDevice, useDeviceEntry, type DeviceSupport } from "../../lib/webpush";
+import { devBotProvider } from "../../lib/bots/lifecycle";
+import { deviceSupport, disableDevicePush, enableDevicePush, removeDevice, testDevicePush, thisDevice, useDeviceEntry, type BotPushRow, type DeviceSupport } from "../../lib/webpush";
 import { NEEDS_UPDATE, PILL, Row, SECONDARY, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 
+/** The launcher's own flag, named only where a developer reads it (a dev launcher or build: `devBotProvider`). */
+const WORKER_OFF_DEV = "OpenBots on your computer serves the app without its offline service worker (started with --no-service-worker, or a dev stack), and pushes to this device need it.";
+
 const SUPPORT_TEXT: Readonly<Record<Exclude<DeviceSupport, "ok">, string>> = {
   unsupported: "This browser can't get pushes. Use ntfy below.",
-  "ios-install": "On iPhone and iPad, pushes reach an app added to the Home Screen only, and that needs phone access, which comes later. Use ntfy below for now.",
+  "ios-install": "On iPhone and iPad, pushes reach OpenBots only from the Home Screen: in Safari, tap Share, then Add to Home Screen, and open OpenBots from there. Or use ntfy below.",
   insecure: "Pushes need a secure address: https, or this computer's own 127.0.0.1.",
-  "worker-off": "OpenBots on your computer serves the app without its offline service worker (started with --no-service-worker), and pushes to this device need it.",
+  "worker-off": "OpenBots on your computer was started without the app's offline copy, and pushes to this device need it. Restart OpenBots the usual way to bring it back, or use ntfy below.",
   dev: "A development build: the offline service worker, and with it pushes to this device, runs only in the built app.",
   denied: "Blocked by the browser: allow notifications for this site in its site settings, then turn this on.",
+};
+
+/**
+ * A Bot's Notifications row when this browser can't set its pushes up there (lib/webpush
+ * `botPushRow`): why, in a line, and the Settings row that can (`settingsLink`).
+ */
+export const BOT_PUSH_SET_UP: Readonly<Record<Extract<BotPushRow, { kind: "set-up-elsewhere" }>["why"], { readonly text: string; readonly row: string }>> = {
+  unsupported: { text: "This browser can't get pushes. Push through ntfy instead.", row: "push-ntfy" },
+  "ios-install": { text: "On iPhone and iPad, add OpenBots to the Home Screen first, then turn this on there.", row: "this-device" },
+  insecure: { text: "Pushes need a secure address here. Push through ntfy instead.", row: "push-ntfy" },
+  "worker-off": { text: "This copy of the app can't get pushes. Push through ntfy instead.", row: "push-ntfy" },
+  dev: { text: "A development build can't get pushes. Push through ntfy instead.", row: "push-ntfy" },
+  denied: { text: "The browser blocks notifications for this site: allow them in its site settings.", row: "this-device" },
+  "old-launcher": { text: "This version of OpenBots pushes only through ntfy.", row: "push-ntfy" },
+  unread: { text: "Couldn't read your push settings.", row: "push" },
 };
 
 export function GroupLabel(props: { readonly children: ReactNode }) {
@@ -91,7 +110,9 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
 
   const description =
     support !== "ok"
-      ? SUPPORT_TEXT[support]
+      ? support === "worker-off" && devBotProvider()
+        ? WORKER_OFF_DEV
+        : SUPPORT_TEXT[support]
       : on
         ? `On, even while OpenBots is closed. ${deviceLine(mine, now)}.`
         : "Encrypted for this browser; arrives even while OpenBots is closed.";

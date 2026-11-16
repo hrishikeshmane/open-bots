@@ -1,5 +1,5 @@
 /** The readiness report in words: the verdict sentence and the "N of M ready" line. */
-import { setupWizard, wizardTitle, type ReadinessCheck, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { isProviderCheck, setupWizard, wizardTitle, type ReadinessCheck, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 
 const titles = (items: ReadonlyArray<ReadinessCheck>) => items.map((item) => item.title).join(", ");
 
@@ -29,14 +29,35 @@ export function setupNextLine(report: Pick<ReadinessReport, "checks" | "blocked"
 }
 
 /**
- * "4 of 8 ready · 1 needs you": only what keeps Bots from running needs you, the count the setup
- * wizard shows (QA MVP: "5 need you" beside one blocker); the rest is "3 to look at".
+ * Optional: what comes after Bots can run (Push to your phone, the first Bot), not what they need.
+ * It counts only while it reports a problem (a push that fails, a Bot on a model this computer
+ * lacks); not set up yet, or fine, it's no "1 to look at".
  */
-export function readinessSummary(report: Pick<ReadinessReport, "done" | "total" | "attention" | "blocked">): string {
-  const needing = report.blocked.length;
-  const look = Math.max(0, report.attention - needing);
-  const tail = needing > 0 ? ` · ${needing} need${needing === 1 ? "s" : ""} you` : look > 0 ? ` · ${look} to look at` : "";
-  return `${report.done} of ${report.total} ready${tail}`;
+const optional = (check: ReadinessCheck) => check.group === "next" && !check.blocking;
+const counts = (check: ReadinessCheck) => check.status !== "off" && (!optional(check) || check.status === "error" || check.status === "warning");
+const wantsYou = (check: ReadinessCheck) => check.status === "error" || check.status === "warning" || check.status === "todo" || check.status === "unknown";
+
+/** "1 needs you", "2 to look at", or "": only what keeps Bots from running needs you. */
+function attentionText(checks: ReadonlyArray<ReadinessCheck>, blocked: ReadonlyArray<ReadinessCheck>): string {
+  const needing = blocked.length;
+  const look = Math.max(0, checks.filter(wantsYou).length - needing);
+  return needing > 0 ? `${needing} need${needing === 1 ? "s" : ""} you` : look > 0 ? `${look} to look at` : "";
+}
+
+/**
+ * Diagnostics' line, "4 of 8 ready · 1 needs you": what its list shows, counted as the setup
+ * wizard counts (QA MVP: "5 need you" beside one blocker). Optional checks stay out unless they
+ * report a problem. The providers' checks are Settings › Usage & providers' (ReadinessChecklist
+ * leaves them out), so they are counted there, and the line says so when one wants you.
+ */
+export function readinessSummary(report: Pick<ReadinessReport, "checks" | "blocked">): string {
+  const counted = report.checks.filter(counts);
+  const shown = counted.filter((check) => !isProviderCheck(check));
+  const providers = counted.filter(isProviderCheck);
+  const here = attentionText(shown, report.blocked.filter((check) => !isProviderCheck(check)));
+  const there = attentionText(providers, report.blocked.filter(isProviderCheck));
+  const tail = [here, there === "" ? "" : `${there} in Usage & providers`].filter((part) => part !== "");
+  return [`${shown.filter((check) => check.status === "ok").length} of ${shown.length} ready`, ...tail].join(" · ");
 }
 
 /** "2026-10-14 09:46 UTC · -long-project-dir/eaa9….jsonl" → the time and the last path segment (the full text is the title). */

@@ -8,6 +8,9 @@ import type { ReactNode } from "react";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
 import { appSavedHere, reachCopy, useAppReach } from "../../lib/reach";
+import { ConnectBrowser } from "./ConnectBrowser";
+import { onMac, startFromDesktop } from "./desktopStart";
+import { StartOpenBots } from "./StartOpenBots";
 import { shortHostLabel, useActiveServer } from "./health";
 import { CodeText, CommandLine, launcherCli, PHONE_TAP } from "./ui";
 
@@ -39,29 +42,47 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   const notice = ((): Notice | null => {
     if (health.state === "server-down" && appReachable === false) {
       const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
-      const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli });
+      const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli, startable: startFromDesktop !== null, mac: onMac });
       const text = <CodeText text={copy.body} />;
-      return { state: "computer-unreachable", icon: <CloudOffIcon />, title: copy.title, body: text, line: text, action: null };
+      // Start in the OpenBots app; else the command, with Copy. Either way the page reconnects by itself.
+      const action = loopback && startFromDesktop !== null ? <StartOpenBots /> : copy.command ? <CommandLine className="w-full max-w-md" command={copy.command} /> : null;
+      return { state: "computer-unreachable", icon: <CloudOffIcon />, title: copy.title, body: text, line: text, action };
     }
     switch (health.state) {
       case "none":
-        return {
-          state: "none",
-          icon: <PlugZapIcon />,
-          title: "No server yet",
-          body: (
-            <>
-              OpenBots runs on a server you control. On it, this prints a link that connects this browser:
-              <CommandLine className="mt-2 max-w-md" command={pairCommand} />
-            </>
-          ),
-          line: <CodeText nowrap text={`To connect this browser, run \`${pairCommand}\` on the computer your Bots live on.`} />,
-          action: (
-            <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm">
-              Connect a server
-            </Button>
-          ),
-        };
+        return props.variant === "page"
+          ? {
+              state: "none",
+              icon: <PlugZapIcon />,
+              title: "Connect this browser",
+              body: null,
+              line: "This browser isn't connected to OpenBots yet.",
+              action: (
+                <>
+                  <ConnectBrowser command={pairCommand} />
+                  <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="ghost">
+                    Use another server
+                  </Button>
+                </>
+              ),
+            }
+          : {
+              state: "none",
+              icon: <PlugZapIcon />,
+              title: "No server yet",
+              body: (
+                <>
+                  OpenBots runs on a server you control. On it, this prints a link that connects this browser:
+                  <CommandLine className="mt-2 max-w-md" command={pairCommand} />
+                </>
+              ),
+              line: null,
+              action: (
+                <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm">
+                  Connect a server
+                </Button>
+              ),
+            };
       case "server-down": {
         const detail = <span title={health.rawDetail ?? undefined}>{health.detail ?? "It does not answer."}</span>;
         const retrying = health.retryAt !== null ? " OpenBots keeps retrying." : "";
@@ -100,12 +121,15 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
               <CommandLine className="mt-2 max-w-md" command={pairCommand} />
             </>
           ),
-          line: <CodeText nowrap text={`Run \`${pairCommand}\` on your computer for a new link.`} />,
-          action: (
-            <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant={props.variant === "page" ? "default" : "outline"}>
-              Connect again
-            </Button>
-          ),
+          line: "The server no longer accepts this browser. Connect it again.",
+          action:
+            props.variant === "page" ? (
+              <ConnectBrowser command={pairCommand} />
+            ) : (
+              <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="outline">
+                Connect again
+              </Button>
+            ),
         };
       case "blocked": {
         const detail = <span title={health.rawDetail ?? undefined}>{health.detail ?? "Check the server address and version."}</span>;

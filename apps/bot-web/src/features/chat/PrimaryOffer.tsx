@@ -133,7 +133,7 @@ export function PrimaryOfferRow(props: { readonly context: PrimaryOfferContext |
       <ProposalRow
         context={props.proposals}
         environmentId={props.environmentId}
-        offer={{ source: context.source, onNotNow: () => setLeaving("not-now") }}
+        offer={{ source: context.source, summary: PRIMARY_OFFER_COPY.summary, onNotNow: () => setLeaving("not-now") }}
         row={{ itemId: "primary-offer", index: 0, json: context.json, refused: null }}
       />
     </div>

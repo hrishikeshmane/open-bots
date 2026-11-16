@@ -347,7 +347,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
       ) : null}
       {providers.choices.length === 0 ? (
         <p className="mt-4 px-3 text-xs text-warning-foreground sm:px-4" data-testid="no-provider">
-          No provider can run Bots here yet: sign your Bots in to Claude, then reload.
+          Bots can't run here yet: sign in to Claude Code on your computer, then reload.
         </p>
       ) : null}
       <ActionBar

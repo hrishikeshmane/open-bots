@@ -1,6 +1,7 @@
 import { createRoute } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
+import { BrowserRequests } from "./BrowserRequests";
 import { ConnectPage } from "./ConnectPage";
 import { DeviceRenewal } from "./DeviceRenewal";
 import { PairPhoneRoute } from "./PairPhoneRoute";
@@ -16,7 +17,11 @@ export default defineFeature({
     createRoute({ getParentRoute: () => root, path: "/pair/phone", component: PairPhoneRoute }),
   ],
   // A phone renews its server session before it ends (lib/devices.ts).
-  overlays: [{ id: "connection.device-renewal", component: DeviceRenewal }],
+  // The computer: a browser here asking to connect, approved by the code it shows (BrowserRequests.tsx).
+  overlays: [
+    { id: "connection.device-renewal", component: DeviceRenewal },
+    { id: "connection.browser-requests", component: BrowserRequests },
+  ],
   // Phones only: the home's first-run / connection state, before the roster (same order, id first).
   // The server's address and version are Settings' (Servers, About), not a right column on every page.
   sidebar: [{ id: "connection.phone-home", order: 100, slot: "main", component: PhoneConnectionHome }],

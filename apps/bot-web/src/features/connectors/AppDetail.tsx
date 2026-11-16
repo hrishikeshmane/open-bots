@@ -1,7 +1,8 @@
 /**
  * An app's detail (docs/design/apps-v2.md §3), a view of Connect apps (T3's settings rows): its
  * icon, name and line with Connect or Connected; What it can do (Reads, Changes, Sends, Deletes,
- * each but reads "asks first", Move money off; then each tool's switch, folded: off for every Bot);
+ * with no word on asking: each Bot's permission level decides that; Move money off; then each
+ * tool's switch, folded: off for every Bot);
  * Bots with access (each a link to
  * that Bot's Apps) and Give to a Bot; Accounts (a row each: its health, "⋯" Sign in again, Rename,
  * Disconnect; then Add another account); Remove last.
@@ -195,7 +196,6 @@ function Capabilities(props: { readonly app: CatalogApp | null; readonly toolsOf
               <span className="min-w-0 flex-1 text-sm text-foreground">
                 {CAPABILITY[cls]} <span className="text-muted-foreground">({tools.length})</span>
               </span>
-              {cls === "read" ? null : <span className="text-xs text-muted-foreground">asks first</span>}
             </div>
           ))}
         {money ? (

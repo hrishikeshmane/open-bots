@@ -34,7 +34,14 @@ vi.mock("../../lib/prefs", () => ({
     return state.prefs;
   },
 }));
-vi.mock("./providers", () => ({ useBotProviderChoices: () => ({ defaultModel: { instanceId: "claude-bots", model: "claude-sonnet-5-5" }, driverOf: () => "claudeAgent" }) }));
+vi.mock("./providers", () => ({
+  useBotProviderChoices: () => ({
+    defaultModel: { instanceId: "claude-bots", model: "claude-sonnet-5-5" },
+    loaded: true,
+    bots: { configured: true, enabled: true, authenticated: true, authStatus: "authenticated" },
+    driverOf: () => "claudeAgent",
+  }),
+}));
 vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => (options: { readonly to: string }) => void state.navigations.push(options.to),

@@ -5,7 +5,7 @@
  */
 import { appName } from "@open-bots/bot-kit/bots";
 import type { AppCard } from "@open-bots/bot-kit/connectors";
-import { levelOf, type PermissionLevel } from "@open-bots/bot-kit/permissions";
+import { levelOf, PERMISSION_LEVEL_COPY, type PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { AppConnectCard, type AppConnectAccount } from "@open-bots/bot-ui/chat/AppRequestCard";
 import { useEffect, useState } from "react";
 
@@ -15,14 +15,7 @@ import { connectCard } from "./AppCard";
 import { openConnectApps } from "./dialogStore";
 import { AppMark } from "./parts";
 
-/** What the Bot does with an app at each permission level (bot-kit PERMISSION_LEVEL_COPY's rules). */
-const ASKS: Readonly<Record<PermissionLevel, string>> = {
-  ask: "asks before making changes",
-  important: "asks before sending or deleting anything",
-  everything: "acts without asking, except payments",
-};
-
-export const appsCaption = (bot: string, level: PermissionLevel) => `${bot} ${ASKS[level]}. Disconnect at any time.`;
+export const appsCaption = (bot: string, level: PermissionLevel) => `${bot} ${PERMISSION_LEVEL_COPY[level].apps}. Disconnect at any time.`;
 
 let levels: { readonly at: number; readonly read: Promise<((slug: string) => PermissionLevel) | null> } | null = null;
 

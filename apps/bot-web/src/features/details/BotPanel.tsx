@@ -11,18 +11,18 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { auditRow } from "@open-bots/bot-kit/connectors";
-import { levelOf, PERMISSION_LEVEL_COPY, PERMISSION_LEVELS, isPermissionLevel, type PermissionLevel } from "@open-bots/bot-kit/permissions";
+import { PERMISSION_LEVEL_COPY } from "@open-bots/bot-kit/permissions";
 import type { RosterStatus } from "@open-bots/bot-kit/roster";
 import { botRoutines } from "@open-bots/bot-kit/routines";
 import { voiceLabel } from "@open-bots/bot-kit/voice";
 import { BotAvatar, type AvatarState } from "@open-bots/bot-ui/avatar/BotAvatar";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
+import { MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { BlocksIcon, CheckIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, Settings2Icon, Volume2Icon } from "lucide-react";
+import { BlocksIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, Settings2Icon, Volume2Icon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -30,11 +30,10 @@ import type { ShellSelection } from "../../app/shell/selection";
 import { appModalOf } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
-import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
+import { useIsPhoneCredential } from "../../connection/control";
 import { useComputerAvailable } from "../../connection/launcherComputer";
 import { useBotRecord } from "../../lib/bots";
 import { readCssDuration } from "../../lib/cssTime";
-import { usePermissions } from "../../lib/permissions";
 import { revealAppsSection, revealDetailsSection, useBotAccess, useBotAudit } from "../../lib/connectors";
 import { boundSurfacesOf, useChannels } from "../channels/store";
 import { SURFACE_ICONS } from "../channels/surfaceIcon";
@@ -47,6 +46,7 @@ import { clearPanelTab, requestRoutineDialog, usePanelTabIntent, useRoutineInten
 import { MemorySection } from "./MemorySection";
 import { useRosterSnapshot } from "../roster/useRoster";
 import { NeedsYouSection } from "./panelParts";
+import { LevelGlyph, LevelMenu, levelFailedText, useLevelChoice } from "./PermissionLevel";
 import { RoutinesSection } from "./RoutinesSection";
 import { ScreenSection } from "./ScreenPreview";
 import { suggestedSteps, type Readiness, type SuggestionId } from "./suggested";
@@ -469,87 +469,33 @@ function Voice(props: { readonly slug: string }) {
   );
 }
 
-/** How long the row says it saved before the ⌄ comes back. */
-const SAVED_MS = 1600;
-
 /**
- * How much it does without asking (bot-kit permissions; the launcher keeps it): the row opens the
- * three levels, and a change says so in place, the ⌄ becoming a check for a moment. Read from the
- * tab's one permissions store (lib/permissions), so the panel opens on the level it already knows
- * and the chat's safety line follows the change. A phone's token can't change it: the row opens
+ * How much it does without asking (./PermissionLevel, the same control as Bot settings ›
+ * Permissions): the row opens the three levels. A phone's token can't change it: the row opens
  * Settings › Permissions there.
  */
 function Permissions(props: { readonly slug: string }) {
   const navigate = useNavigate();
-  const phone = useIsPhoneCredential();
-  const { view, error, save } = usePermissions();
-  const [pending, setPending] = useState<PermissionLevel | null>(null);
-  const [saved, setSaved] = useState(false);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!saved) return;
-    const timer = setTimeout(() => setSaved(false), SAVED_MS);
-    return () => clearTimeout(timer);
-  }, [saved]);
-  if (view === null) return null;
-  const level = pending ?? levelOf(view, props.slug);
-  const control = phone ? null : launcherControlClient();
+  const choice = useLevelChoice(props.slug);
+  const { level } = choice;
+  if (level === null) return null;
   const heading = PERMISSION_LEVEL_COPY[level].line;
-  if (control === null) {
+  if (!choice.editable) {
     return (
       <PanelGroup label="Permissions" testId="details-permissions">
         <PanelRow data-level={level} data-testid="permissions-row" heading={heading} onClick={() => void navigate({ to: "/settings", hash: "bot-permissions" })} title={PERMISSION_LEVEL_COPY[level].summary} />
       </PanelGroup>
     );
   }
-  const choose = (next: PermissionLevel) => {
-    if (next === levelOf(view, props.slug)) return;
-    setPending(next);
-    setSaved(false);
-    setFailed(false);
-    void (async () => {
-      const result = await control.permissions.setBot(props.slug, next);
-      await save(Promise.resolve(result));
-      setPending(null);
-      if (result.ok) setSaved(true);
-      else setFailed(true);
-    })();
-  };
   return (
     <PanelGroup label="Permissions" testId="details-permissions">
-      <Menu>
-        <MenuTrigger
-          render={<button className={PANEL_ROW} data-level={level} data-saved={saved || undefined} data-testid="permissions-row" title={PERMISSION_LEVEL_COPY[level].summary} type="button" />}
-        >
-          <PanelRowText heading={heading} subtitle={failed ? <span className="text-error-foreground">{`Couldn't save that${error ? ` (${error})` : ""}`}</span> : undefined} />
-          {/* The ⌄ and the check share one spot and crossfade: nothing moves when it saves. */}
-          <span aria-hidden="true" className="grid size-4 shrink-0 *:col-start-1 *:row-start-1 *:transition-opacity *:duration-(--duration-color)">
-            <ChevronDownIcon className={cn("size-4 text-muted-foreground", saved && "opacity-0")} />
-            <CheckIcon className={cn("size-4 text-success-foreground", !saved && "opacity-0")} data-testid="permissions-saved" />
-          </span>
-          <span aria-live="polite" className="sr-only">
-            {saved ? "Saved" : ""}
-          </span>
-        </MenuTrigger>
-        <MenuPopup align="end" className="w-64" data-testid="permissions-menu">
-          <MenuRadioGroup
-            onValueChange={(next) => {
-              if (isPermissionLevel(next)) choose(next);
-            }}
-            value={level}
-          >
-            {PERMISSION_LEVELS.map((option) => (
-              <MenuRadioItem closeOnClick data-testid={`permissions-level-${option}`} key={option} value={option}>
-                <span className="flex items-center gap-2">
-                  {/* The row's own words: one name for each level, in the row and in its menu. */}
-                  <span className="min-w-0 flex-1">{PERMISSION_LEVEL_COPY[option].line}</span>
-                  <MenuRadioItemIndicator />
-                </span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        </MenuPopup>
-      </Menu>
+      <LevelMenu
+        choice={{ ...choice, level }}
+        trigger={<button className={PANEL_ROW} data-level={level} data-saved={choice.saved || undefined} data-testid="permissions-row" title={PERMISSION_LEVEL_COPY[level].summary} type="button" />}
+      >
+        <PanelRowText heading={heading} subtitle={choice.failed !== null ? <span className="text-error-foreground">{levelFailedText(choice.failed)}</span> : undefined} />
+        <LevelGlyph saved={choice.saved} />
+      </LevelMenu>
     </PanelGroup>
   );
 }

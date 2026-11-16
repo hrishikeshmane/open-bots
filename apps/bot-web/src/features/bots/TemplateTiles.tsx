@@ -227,7 +227,7 @@ export function TemplateTiles(props: {
       {/* Above the rows, so it is read before a tap. */}
       {unavailable ? (
         <p className="px-3 text-xs text-muted-foreground sm:px-4" data-testid="no-provider">
-          {oneTap.noProvider ? "No provider can run Bots here yet: sign your Bots in to Claude first." : "Your Bots aren't signed in yet, so a tap can't make one."}
+          {oneTap.noProvider ? "Bots can't run here yet: sign in to Claude Code on your computer first." : "Claude Code isn't signed in on your computer yet, so a tap can't make a Bot."}
           {" "}
           {/* Inline in the line; on a phone its padding makes a 44px tap without a taller line. */}
           <Link className="font-medium text-foreground underline underline-offset-2 max-md:-mx-1.5 max-md:-my-3.5 max-md:px-1.5 max-md:inline-block max-md:py-3.5 max-md:leading-4" data-testid="no-provider-sign-in" to="/welcome">
@@ -259,7 +259,7 @@ export function TemplateTiles(props: {
                 // When it runs and which apps it uses: the tooltip and the name, not a third line (calm-ui §1.8, QA MVP).
                 data-apps={outcome.apps}
                 data-runs={outcome.runs}
-                title={`${outcome.runs} · ${outcome.apps}${props.keys && index < 9 ? ` · ${index + 1}` : ""}`}
+                title={`${outcome.runs} · ${outcome.apps}${props.keys && index < 9 ? ` · Press ${index + 1}` : ""}`}
                 type="button"
               >
                 <span className="shrink-0">

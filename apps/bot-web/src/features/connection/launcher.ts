@@ -43,8 +43,8 @@ function probeOf(url: string, health: Resource<{ readonly launcher?: string; rea
   };
 }
 
-/** The launcher probe for the active server and the bots provider info it last gave (also while it doesn't answer). */
-function useLauncherState(): { readonly probe: ControlProbe; readonly last: BotsProviderInfo | null } {
+/** The shared launcher probe for the active server; follows a new pairing, Forget or a server switch. */
+export function useLauncher(): ControlProbe {
   const environmentId = useActiveEnvironment()?.environmentId ?? null;
   const saved = useSavedEnvironments();
   const savedKey = saved.isReady ? saved.environments.map((environment) => environment.environmentId).join(" ") : null;
@@ -57,30 +57,13 @@ function useLauncherState(): { readonly probe: ControlProbe; readonly last: Bots
   const control = useLauncherControl(environmentId);
   const health = useLauncherTopic(healthTopic, true, control);
   const info = useLauncherTopic(botsProviderTopic, true, control);
-  if (control === null) return { probe: { state: "missing" }, last: null };
-  return { probe: probeOf(control.url, health, info), last: info.status === "ready" || info.status === "error" ? info.value : null };
-}
-
-/** The shared launcher probe for the active server; follows a new pairing, Forget or a server switch. */
-export function useLauncher(): ControlProbe {
-  return useLauncherState().probe;
+  if (control === null) return { state: "missing" };
+  return probeOf(control.url, health, info);
 }
 
 /** The bots provider info when the launcher answered, else null. */
 export function launcherInfo(current: ControlProbe): BotsProviderInfo | null {
   return current.state === "ok" ? current.info : null;
-}
-
-/**
- * Whether Bots get the server's browser (the launcher's `agentBrowser.allowed`; false in this
- * version: its tabs could share your signed-in sites). An older launcher that says nothing: true.
- * While it doesn't answer, what it said last; null when it never did; undefined without a launcher
- * token (the server's own view then).
- */
-export function useBotBrowser(): { readonly allowed: boolean | null | undefined; readonly checking: boolean } {
-  const { probe, last } = useLauncherState();
-  if (probe.state === "missing") return { allowed: undefined, checking: false };
-  return { allowed: probe.state === "ok" || last !== null ? (last?.agentBrowser?.allowed ?? true) : null, checking: probe.state === "checking" };
 }
 
 /** The models that resolve for Bots on this host (`GET /v1/bots-provider` `models`), null until the launcher answers. */

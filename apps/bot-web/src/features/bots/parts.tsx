@@ -1,35 +1,51 @@
 /** Small pieces the lifecycle pages share. */
-import { appName, describeSchedule, type DraftHidden, type RoutinePlan } from "@open-bots/bot-kit/bots";
+import { appName, describeSchedule, hiddenLabel, revealSegments, type DraftHidden, type RoutinePlan } from "@open-bots/bot-kit/bots";
 import type { ConnectorRequirement, RoutineSpec } from "@open-bots/bot-kit/domain";
+import { modelCostHints } from "@open-bots/bot-kit/prefs";
 import { routineTitle } from "@open-bots/bot-kit/routines";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
+import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import type { ModelRef } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
 import { EraserIcon, PauseIcon, PlugIcon, Repeat2Icon, ShieldAlertIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { formatChord } from "../../app/shell/shortcuts";
-import { CodeText, launcherCli, PHONE_TAP } from "../connection/ui";
+import { ConnectBrowser } from "../connection/ConnectBrowser";
+import { launcherCli, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
 import { LAUNCHER_UNREACHABLE, type BotDirectory } from "../../lib/bots";
+import { Field } from "./BotForm";
+import { sameModel, type useBotProviderChoices } from "./providers";
 
 /** What a page shows until the directory can be used, or null when it can. */
 export function DirectoryGate(props: { readonly directory: BotDirectory; readonly children: ReactNode }) {
   const { directory } = props;
   if (directory.status === "no-server") {
     return (
-      <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect a server</Button>} title="No server yet">
-        <CodeText nowrap text={`To connect this browser, run \`${launcherCli().pairCommand}\` on the computer your Bots live on.`} />
+      <Notice
+        action={
+          <>
+            <ConnectBrowser command={launcherCli().pairCommand} />
+            <Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm" variant="ghost">
+              Use another server
+            </Button>
+          </>
+        }
+        title="Connect this browser"
+      >
+        This browser isn't connected to OpenBots yet.
       </Notice>
     );
   }
   if (directory.status === "no-control") {
     return (
-      <Notice action={<Button className={`rounded-full px-4 ${PHONE_TAP}`} render={<Link to="/connect" />} size="sm">Connect again</Button>} testId="needs-control" title="Connect this browser again">
-        <CodeText nowrap text={`To make and change Bots, run \`${launcherCli().pairCommand}\` on the computer your Bots live on and open its link.`} />
+      <Notice action={<ConnectBrowser command={launcherCli().pairCommand} />} testId="needs-control" title="Connect this browser again">
+        To make and change Bots, connect this browser to OpenBots on this computer again.
       </Notice>
     );
   }
@@ -217,5 +233,68 @@ export function HiddenCharsAlert(props: {
         </Button>
       </AlertDescription>
     </Alert>
+  );
+}
+
+/** Text as the file has it; invisible characters become visible chips, struck out: the install removes them. */
+export function Revealed(props: { readonly text: string; readonly testId?: string }) {
+  const segments = useMemo(() => revealSegments(props.text), [props.text]);
+  if (props.text.trim() === "") return <p className="text-[13px] text-faint">Empty.</p>;
+  return (
+    <pre className="max-h-72 overflow-auto rounded-lg bg-control p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-text" data-testid={props.testId}>
+      {segments.map((segment, index) =>
+        "text" in segment ? (
+          segment.text
+        ) : (
+          <mark
+            className="mx-px rounded bg-warning-surface px-1 text-[10.5px] font-semibold text-warning-foreground line-through decoration-1"
+            data-hidden-char=""
+            key={index}
+            title={`${segment.hidden.name}: removed on install`}
+          >
+            {hiddenLabel(segment)}
+          </mark>
+        ),
+      )}
+    </pre>
+  );
+}
+
+/** The model a Bot made here runs on (Import's and a draft's): every provider's models, with their cost hints. */
+export function RunsOnField(props: { readonly providers: ReturnType<typeof useBotProviderChoices>; readonly model: ModelRef | null; readonly onChange: (model: ModelRef) => void }) {
+  const { providers, model } = props;
+  return (
+    <Field hint={sameModel(model, providers.defaultModel) && providers.defaultNote ? <span data-testid="bot-model-note">{providers.defaultNote}</span> : undefined} label="Runs on">
+      {(id) => {
+        const items = providers.choices.flatMap((choice) => {
+          const hints = modelCostHints(choice.models, { proven: providers.proven });
+          return choice.models.map((m) => {
+            const hint = hints.get(m.slug) ?? null;
+            return { value: `${choice.instanceId}\u0000${m.slug}`, label: `${choice.label} · ${m.name}${hint ? ` (${hint})` : ""}` };
+          });
+        });
+        return (
+          <Select
+            items={items}
+            onValueChange={(value: string | null) => {
+              const [instanceId, modelSlug] = (value ?? "").split("\u0000");
+              if (instanceId && modelSlug) props.onChange({ instanceId, model: modelSlug });
+            }}
+            value={model ? `${model.instanceId}\u0000${model.model}` : null}
+          >
+            <SelectTrigger className={PHONE_SELECT} data-testid="import-model" id={id}>
+              <SelectValue placeholder="No model yet" />
+            </SelectTrigger>
+            <SelectPopup>
+              {items.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        );
+      }}
+    </Field>
   );
 }

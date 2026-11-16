@@ -28,6 +28,7 @@ import { useBotRules } from "../../lib/savedRules";
 import { toast } from "../../lib/toast";
 import { COMPUTER_HELP, computerStatus } from "./computerStatus";
 import { NotificationsRow, UsageRow } from "./OverviewSection";
+import { LevelGlyph, LevelMenu, levelFailedText, useLevelChoice } from "./PermissionLevel";
 import { RulesSection } from "./RulesSection";
 import { PaneNote, PaneSection, RowList, RowStatic, browserZone, useMinuteNow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
@@ -60,27 +61,57 @@ export function useBotSafetyLine(slug: string | null) {
   return { line: chatSafetyLine({ runtimeMode: RUNTIME_MODES.supervised, bot: true, access: access ?? null, rules: activeRules, editsThisSession, level }), access, rules };
 }
 
-/** Bot settings › Permissions: the safety line on top, then the saved rules (or the one line saying there are none). */
+/**
+ * Bot settings › Permissions: the safety line on top with the level's control (./PermissionLevel,
+ * the panel's own: each level with what runs and what asks), then the saved rules (or the one line
+ * saying there are none). A phone sees the level; it changes on the computer.
+ */
 export function BotRulesPage(props: DetailsSectionProps) {
   const slug = props.selection.kind === "bot" ? props.selection.slug : null;
   const { line, access, rules } = useBotSafetyLine(slug);
+  const choice = useLevelChoice(slug ?? "");
+  const { level } = choice;
   const empty = rules.status !== "off" && rules.status !== "error" && rules.view?.status === "ok" && rules.view.rules.length === 0;
   return (
     <>
-      <SettingsGroup className="flex items-start gap-3 px-3 py-3 sm:px-4" data-testid="bot-settings-safety" divided={false}>
-        {line.tone === "default" ? <ShieldCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning-foreground" />}
-        <div className="min-w-0 text-sm">
-          <p className="font-medium text-foreground" data-asks-first={line.asksFirst ? "" : undefined} data-testid="bot-settings-asks-first">
-            {line.label}
-          </p>
-          <p className="text-muted-foreground">{line.detail}</p>
-          {/* What it can reach, when there is more to say than the line's apps ("Gmail (read, drafts…)"). */}
-          {access && access.state !== "none" && !line.description.includes(access.line) ? (
-            <p className={cn("mt-1 text-xs", access.state === "paused" ? "text-warning-foreground" : "text-muted-foreground")} data-state={access.state} data-testid="bot-settings-access">
-              {access.line}
+      <SettingsGroup className="flex flex-wrap items-start gap-x-3 gap-y-2.5 px-3 py-3 sm:px-4" data-testid="bot-settings-safety" divided={false}>
+        <div className="flex min-w-0 flex-1 basis-64 items-start gap-3">
+          {line.tone === "default" ? <ShieldCheckIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <TriangleAlertIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning-foreground" />}
+          <div className="min-w-0 text-sm">
+            <p className="font-medium text-foreground" data-asks-first={line.asksFirst ? "" : undefined} data-testid="bot-settings-asks-first">
+              {line.label}
             </p>
-          ) : null}
+            <p className="text-muted-foreground">{line.detail}</p>
+            {/* What it can reach, when there is more to say than the line's apps ("Gmail (read, drafts…)"). */}
+            {access && access.state !== "none" && !line.description.includes(access.line) ? (
+              <p className={cn("mt-1 text-xs", access.state === "paused" ? "text-warning-foreground" : "text-muted-foreground")} data-state={access.state} data-testid="bot-settings-access">
+                {access.line}
+              </p>
+            ) : null}
+            {choice.failed !== null ? (
+              <p className="mt-1 text-xs text-error-foreground" data-testid="bot-settings-level-error" role="alert">
+                {levelFailedText(choice.failed)}
+              </p>
+            ) : null}
+          </div>
         </div>
+        {level === null ? null : choice.editable ? (
+          <LevelMenu
+            choice={{ ...choice, level }}
+            described
+            popupClassName="w-80 max-w-[calc(100vw-2rem)]"
+            trigger={
+              <Button aria-label="Change its permission level" className="shrink-0 max-md:ms-7 max-md:h-11" data-level={level} data-saved={choice.saved || undefined} data-testid="bot-settings-level" size="sm" variant="outline" />
+            }
+          >
+            Change
+            <LevelGlyph saved={choice.saved} />
+          </LevelMenu>
+        ) : (
+          <p className="shrink-0 text-xs text-muted-foreground max-md:ms-7 sm:pt-0.5" data-testid="bot-settings-level-phone">
+            Change this on your computer.
+          </p>
+        )}
       </SettingsGroup>
       <RulesSection selection={props.selection} />
       {empty ? (

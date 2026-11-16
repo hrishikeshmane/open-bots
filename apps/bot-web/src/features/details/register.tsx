@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { botRoutines, routineTitle, scheduleText } from "@open-bots/bot-kit/routines";
 import { toast } from "~/lib/toast";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { BellIcon, MonitorIcon, Repeat2Icon, ShieldIcon } from "lucide-react";
+import { BellIcon, LayoutDashboardIcon, MonitorIcon, PuzzleIcon, Repeat2Icon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
@@ -12,9 +12,9 @@ import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
+import { BotHelpersPage, BotPagesPage, BotRoutinesPage, BotSkillsPage } from "./abilityPages";
 import { BotPanelSection, PanelTabOpener } from "./BotPanel";
 import { requestRoutineDialog } from "./intents";
-import { RoutinesSection } from "./RoutinesSection";
 import { BotComputerPage, BotRulesPage, BotUsagePage } from "./settingsPages";
 import { useDetailsBot } from "./useDetailsBot";
 
@@ -23,8 +23,9 @@ import { useDetailsBot } from "./useDetailsBot";
  * column, tablet sheet, phone sheet) is Grok's: the Bot's face and name, then Activity (what it
  * does and what comes next) and Library (what it keeps: Memory, Files and Chats, one door each),
  * ./BotPanel. What the Bot *is* goes in "{Name} settings" (features/bots/BotSettingsPage.tsx), the
- * panel's last row: Permissions (the safety line, then the saved rules), Computer, Routines and
- * Notifications (with the Bot's usage). Plus two pages under the Bot: `/bots/:slug/memory` (every memory entry: search, view, edit
+ * panel's last row: Permissions (the safety line and its level, then the saved rules), Computer,
+ * Routines, Helpers, Pages, Skills (./abilityPages: what it was given and made) and Notifications
+ * (with the Bot's usage). Plus two pages under the Bot: `/bots/:slug/memory` (every memory entry: search, view, edit
  * as text) and `/bots/:slug/computer` (the Bot's browser, live).
  * Routines are in the palette for the selected Bot.
  */
@@ -86,7 +87,10 @@ export default defineFeature({
   botSettings: [
     { id: "rules", order: 20, title: "Permissions", icon: ShieldIcon, component: BotRulesPage },
     { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage, requires: "computer" },
-    { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: RoutinesSection },
+    { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: BotRoutinesPage },
+    { id: "helpers", order: 55, title: "Helpers", icon: UsersIcon, component: BotHelpersPage },
+    { id: "pages", order: 60, title: "Pages", icon: LayoutDashboardIcon, component: BotPagesPage },
+    { id: "skills", order: 65, title: "Skills", icon: PuzzleIcon, component: BotSkillsPage },
     { id: "usage", order: 90, title: "Notifications", icon: BellIcon, component: BotUsagePage },
   ],
   commands: [

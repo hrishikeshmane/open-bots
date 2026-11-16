@@ -7,8 +7,25 @@
  * BotState.firstRun, so a reload resumes and a finished script never plays again. The composer
  * stays live: the owner's first message ends the script (`skip`) and is the first real turn.
  */
-import { answerBotName, answerOwnerName, FIRST_RUN_COPY, firstRunAppOffer, FIRST_RUN_NAME_MAX, FIRST_RUN_PACE_MS, firstRunBubbles, firstRunWaiting, skipFirstRun, withOwnerName, type BotRecord, type FirstRunBubble, type FirstRunField } from "@open-bots/bot-kit/bots";
+import {
+  answerBotName,
+  answerOwnerName,
+  FIRST_RUN_COPY,
+  firstRunAppOffer,
+  firstRunConnectLine,
+  FIRST_RUN_NAME_MAX,
+  FIRST_RUN_PACE_MS,
+  firstRunBubbles,
+  firstRunWaiting,
+  skipFirstRun,
+  withOwnerName,
+  type BotRecord,
+  type FirstRunBubble,
+  type FirstRunField,
+  type FirstRunOffer,
+} from "@open-bots/bot-kit/bots";
 import { appsHostProblem, RECOMMENDED_FIRST, type AppCard } from "@open-bots/bot-kit/connectors";
+import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -40,13 +57,41 @@ export interface FirstRunContext {
    * that opens a list without its app) and the line before them; null while the list is read.
    * Absent (a test, an older caller): the script's own Gmail and Google Calendar.
    */
-  readonly offer?: { readonly apps: ReadonlyArray<string>; readonly connect: string; readonly cards: ReadonlyMap<string, AppCard> } | null;
+  readonly offer?: FirstRunCards | null;
   /** Connect on a card: Connect apps opens at that app and its sign-in starts (apps-v2 §5). */
   readonly openApps: (slug: string) => void;
   /** Phones don't pull the keyboard up by themselves. */
   readonly autoFocus: boolean;
   /** The Bot the cards are for (their "Let OpenBot use Gmail" and caption). */
   readonly bot?: { readonly slug: string; readonly name: string } | null;
+}
+
+/** The offer and the cards behind it. */
+export type FirstRunCards = FirstRunOffer & { readonly cards: ReadonlyMap<string, AppCard> };
+
+/**
+ * What the first run's last bubbles offer on this install, read once for the chat and the roster
+ * row's preview so both say the same line: the apps that can be connected now, best first (Connect
+ * apps' own order: RECOMMENDED_FIRST), null while the list is read. `elsewhere`: this computer
+ * can't run apps, so the script's own words and cards show, saying so.
+ */
+export function useFirstRunOffer(): { readonly status: ExecutorStatus | null; readonly cards: ReadonlyArray<AppCard> | null; readonly offer: FirstRunCards | null; readonly elsewhere: boolean } {
+  const executor = useExecutor();
+  const status = "value" in executor ? executor.value : null;
+  const { cards } = useAppCards(status);
+  const offer = useMemo(() => {
+    if (cards === null) return null;
+    const bySlug = new Map<string, AppCard>();
+    for (const card of cards) {
+      if (card.state === "unavailable" || card.state === "down") continue;
+      const slug = card.app?.slug ?? card.tile;
+      if (!bySlug.has(slug)) bySlug.set(slug, card);
+    }
+    const rank = (slug: string) => (RECOMMENDED_FIRST.includes(slug) ? RECOMMENDED_FIRST.indexOf(slug) : RECOMMENDED_FIRST.length);
+    const slugs = [...bySlug.keys()].toSorted((a, b) => rank(a) - rank(b));
+    return { ...firstRunAppOffer(slugs), cards: bySlug };
+  }, [cards]);
+  return { status, cards, offer, elsewhere: appsHostProblem(status) !== null };
 }
 
 /** The first bubble's wait (after the chat shows), and the one after an answer. */
@@ -145,25 +190,10 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
     });
   }, []);
 
-  const executor = useExecutor();
-  const status = "value" in executor ? executor.value : null;
   const catalog = useConnectorCatalog();
   const apps = "value" in catalog ? (catalog.value?.apps ?? null) : null;
   const connected = useMemo(() => new Set((apps ?? []).filter((app) => app.state === "connected").map((app) => app.slug)), [apps]);
-  const { cards } = useAppCards(status);
-  // Only apps that can be connected here, best first (Connect apps' own order: RECOMMENDED_FIRST).
-  const offer = useMemo(() => {
-    if (cards === null) return null;
-    const bySlug = new Map<string, AppCard>();
-    for (const card of cards) {
-      if (card.state === "unavailable" || card.state === "down") continue;
-      const slug = card.app?.slug ?? card.tile;
-      if (!bySlug.has(slug)) bySlug.set(slug, card);
-    }
-    const rank = (slug: string) => (RECOMMENDED_FIRST.includes(slug) ? RECOMMENDED_FIRST.indexOf(slug) : RECOMMENDED_FIRST.length);
-    const slugs = [...bySlug.keys()].toSorted((a, b) => rank(a) - rank(b));
-    return { ...firstRunAppOffer(slugs), cards: bySlug };
-  }, [cards]);
+  const { status, cards, offer, elsewhere: appsElsewhere } = useFirstRunOffer();
   const openApps = useCallback(
     (slug: string) => {
       const card = (cards ?? []).find((candidate) => candidate.key === `entry:${slug}` || candidate.app?.slug === slug || candidate.tile === slug) ?? null;
@@ -173,7 +203,6 @@ export function useFirstRun(input: { readonly record: BotRecord | null; readonly
     },
     [cards, status],
   );
-  const appsElsewhere = appsHostProblem(status) !== null;
   const autoFocus = shell.mode !== "phone";
   const botSlug = record?.slug ?? null;
   const botName = record?.spec?.name ?? null;
@@ -212,9 +241,9 @@ export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly c
       </div>
     );
   }
-  // Still reading what can be connected: the line waits with its cards.
-  if (bubble.id === "connect" && offer === null) return null;
-  const text = bubble.id === "connect" && offer ? offer.connect : bubble.text;
+  // Still reading what can be connected: the line waits with its cards (the roster's preview reads the same line).
+  const text = bubble.id === "connect" ? firstRunConnectLine(offer) : bubble.text;
+  if (text === null) return null;
   return (
     <Bubble className={bubble.field ? "w-full" : undefined} id={bubble.id}>
       <p dir="auto">{text}</p>

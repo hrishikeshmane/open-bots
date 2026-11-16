@@ -68,4 +68,12 @@ describe("foldSummary with a collapsed group", () => {
     expect(foldSummary([step("a", { label: "Read", mono: "day-001.md", deferred: { more: 159, anchorId: "a" } })])).toBe("Read day-001.md and 159 more steps");
     expect(foldSummary([step("a", { label: "Read", mono: "x.md" })])).toBe("Read x.md");
   });
+
+  it("says an edit of the Bot's memory in plain words, and any other file by its name", () => {
+    expect(foldSummary([step("a", { icon: "edit", label: "Edited", mono: "USER.md", files: ["USER.md"] })])).toBe("Updated what it knows about you");
+    expect(foldSummary([step("a", { icon: "edit", label: "Edited", mono: "MEMORY.md", files: ["MEMORY.md"] })])).toBe("Memory updated");
+    expect(foldSummary([step("a", { icon: "edit", label: "Edited", mono: "notes.md", files: ["out/notes.md"] })])).toBe("Edited notes.md");
+    // An edit that didn't finish says so with the file's name.
+    expect(foldSummary([step("a", { icon: "edit", label: "Couldn't edit", mono: "USER.md", files: ["USER.md"] })])).toBe("Couldn't edit USER.md");
+  });
 });

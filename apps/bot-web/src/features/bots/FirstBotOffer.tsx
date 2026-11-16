@@ -5,6 +5,7 @@
  * Phones can't create a Bot: they say where to.
  */
 import { BOT_TEMPLATES, OPENBOT_TEMPLATE } from "@open-bots/bot-kit/bots";
+import { OPENBOT_START_LINES } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -13,6 +14,9 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
+import { useBotDirectory } from "../../lib/bots";
+import { ClaudeSignInAction } from "../onboarding/ClaudeSignIn";
+import { settingsLink } from "../settings/sections";
 import { BotAvatar } from "./Avatar";
 import { useOpenBotStart } from "./OpenBotStarter";
 
@@ -37,12 +41,46 @@ export function FirstBotStart(props: { readonly className?: string; readonly onC
   );
 }
 
+const LINK = "text-foreground underline underline-offset-4 hover:text-strong";
+
+/** Why "Start with OpenBot" waits, when the owner can do something about it, with the way to do it. Nothing while it only loads. */
+export function FirstBotStartLine(props: { readonly className?: string }) {
+  const { block } = useOpenBotStart();
+  const environmentId = useBotDirectory().environmentId;
+  const line = block === null ? null : OPENBOT_START_LINES[block];
+  if (block === null || line === null) return null;
+  return (
+    <div className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-muted-foreground max-md:text-[14px]", props.className)} data-block={block} data-testid="first-bot-blocked">
+      <span>{line}</span>
+      {block === "sign-in" ? (
+        // The setup wizard's sign-in step has the command to copy, and moves on by itself.
+        <ClaudeSignInAction environmentId={environmentId} fallback={<Link className={LINK} to="/welcome">Sign in</Link>} probes />
+      ) : block === "unavailable" ? (
+        <Link className={LINK} {...settingsLink("claude")}>
+          Details
+        </Link>
+      ) : (
+        <Link className={LINK} to="/welcome">
+          Open setup
+        </Link>
+      )}
+    </div>
+  );
+}
+
 /** Home with no Bots: the one calm page, one pill; the templates are a link in its line. */
 export function NoBotsPage(props: { readonly "data-testid"?: string }) {
   const phone = useIsPhoneCredential();
   return (
     <EmptyState
-      action={phone ? undefined : <FirstBotStart />}
+      action={
+        phone ? undefined : (
+          <div className="grid justify-items-center gap-3">
+            <FirstBotStart />
+            <FirstBotStartLine className="justify-center" />
+          </div>
+        )
+      }
       data-empty="no-bots"
       data-testid={props["data-testid"]}
       line={
@@ -88,6 +126,7 @@ export function FirstBotOffer(props: { readonly className?: string; readonly onC
           Browse {BOT_TEMPLATES.length} templates
         </Button>
       </div>
+      <FirstBotStartLine />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { FIRST_RUN_COPY, FIRST_RUN_START } from "@open-bots/bot-kit/bots";
+import { FIRST_RUN_COPY, FIRST_RUN_START, firstRunAppOffer } from "@open-bots/bot-kit/bots";
 import { toRosterRow } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
@@ -122,6 +122,11 @@ describe("roster records", () => {
     expect(line(FIRST_RUN_START, { messageId: "m1", role: "assistant", text: "Hello there", fromUser: false } as never)).toBe("Hello there");
     expect(line(FIRST_RUN_START, undefined)).toBe("");
     expect(line(undefined, null)).toBe("No messages yet");
+    // With Notion and Linear offered (no Gmail here), the row says the chat's line, not "Connect your email…".
+    const done = { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: "2026-10-21T00:00:00.000Z" } as const;
+    const offered = toRosterRow(toRosterInput(record(done), null, null, false, firstRunAppOffer(["notion", "linear"]))).statusLine;
+    expect(offered === FIRST_RUN_COPY.connectOther || (offered.endsWith("…") && FIRST_RUN_COPY.connectOther.startsWith(offered.slice(0, -1)))).toBe(true);
+    expect(offered).not.toMatch(/email/i);
   });
 
   it("says a Stop paused handoffs for all Bots, with Turn back on on a computer and where to on a phone (QA v0.2)", () => {

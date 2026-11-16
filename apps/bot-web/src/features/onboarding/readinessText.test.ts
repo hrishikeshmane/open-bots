@@ -28,12 +28,33 @@ describe("readinessVerdict", () => {
 });
 
 describe("readinessSummary", () => {
+  const many = (n: number, status: ReadinessCheck["status"], more: Partial<ReadinessCheck> = {}) => Array.from({ length: n }, (_, index) => ({ ...check(`${status}${index}`, `${status} ${index}`, status), ...more }));
+  const summary = (checks: ReadonlyArray<ReadinessCheck>) => readinessSummary({ checks, blocked: checks.filter((item) => item.blocking && (item.status === "error" || item.status === "todo")) });
+
   it("counts what is ready; only what blocks Bots needs you, as the setup wizard counts it (QA MVP: 5 against 1 blocker)", () => {
-    const blocked = (n: number) => Array.from({ length: n }, (_, index) => check(`b${index}`, `B${index}`, "error"));
-    expect(readinessSummary({ done: 4, total: 9, attention: 5, blocked: blocked(1) })).toBe("4 of 9 ready · 1 needs you");
-    expect(readinessSummary({ done: 4, total: 8, attention: 3, blocked: blocked(3) })).toBe("4 of 8 ready · 3 need you");
-    expect(readinessSummary({ done: 6, total: 8, attention: 2, blocked: [] })).toBe("6 of 8 ready · 2 to look at");
-    expect(readinessSummary({ done: 8, total: 8, attention: 0, blocked: [] })).toBe("8 of 8 ready");
+    expect(summary([...many(4, "ok"), ...many(1, "error"), ...many(4, "warning", { blocking: false })])).toBe("4 of 9 ready · 1 needs you");
+    expect(summary([...many(4, "ok"), ...many(3, "todo"), ...many(1, "off")])).toBe("4 of 7 ready · 3 need you");
+    expect(summary([...many(6, "ok"), ...many(2, "warning", { blocking: false })])).toBe("6 of 8 ready · 2 to look at");
+    expect(summary(many(8, "ok"))).toBe("8 of 8 ready");
+  });
+
+  it("leaves optional checks out while they're only not set up or fine, and counts them when they report a problem", () => {
+    const push = (status: ReadinessCheck["status"]) => ({ ...check("push", "Push to your phone", status), group: "next" as const, blocking: false });
+    const firstBot = (status: ReadinessCheck["status"]) => ({ ...check("first-bot", "Create your first Bot", status), group: "next" as const, blocking: false });
+    expect(summary([...many(8, "ok"), push("todo")])).toBe("8 of 8 ready");
+    expect(summary([...many(8, "ok"), push("off"), firstBot("todo")])).toBe("8 of 8 ready");
+    expect(summary([...many(8, "ok"), push("ok"), firstBot("ok")])).toBe("8 of 8 ready");
+    expect(summary([...many(8, "ok"), push("warning")])).toBe("8 of 9 ready · 1 to look at");
+    expect(summary([...many(8, "ok"), firstBot("warning"), push("error")])).toBe("8 of 10 ready · 2 to look at");
+  });
+
+  it("counts what Diagnostics lists, and says where a provider's check that wants you is (Usage & providers)", () => {
+    const login = (status: ReadinessCheck["status"]) => check("bots-login", "Bots login", status);
+    const codex = (status: ReadinessCheck["status"]) => ({ ...check("provider:codex", "Codex", status), group: "providers" as const, blocking: false });
+    expect(summary([...many(5, "ok"), login("ok"), codex("ok")])).toBe("5 of 5 ready");
+    expect(summary([...many(5, "ok"), login("unknown")])).toBe("5 of 5 ready · 1 to look at in Usage & providers");
+    expect(summary([...many(5, "ok"), login("todo"), codex("warning")])).toBe("5 of 5 ready · 1 needs you in Usage & providers");
+    expect(summary([...many(4, "ok"), ...many(1, "warning", { blocking: false }), login("todo")])).toBe("4 of 5 ready · 1 to look at · 1 needs you in Usage & providers");
   });
 });
 

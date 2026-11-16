@@ -15,7 +15,6 @@ import {
   byRisk,
   describeSchedule,
   convertMausbotTeam,
-  DRAFT_NOTICE,
   MAUSBOT_FORMAT_NAMES,
   MAX_MAUSBOT_BYTES,
   mausbotFormatOf,
@@ -23,7 +22,6 @@ import {
   githubListsKey,
   githubSigningKeysUrl,
   installSigner,
-  hiddenLabel,
   IMPORT_ACCEPT,
   LEGACY_SHARE_EXTENSION,
   lintSummary,
@@ -31,7 +29,6 @@ import {
   parseImport,
   planImport,
   planRoutines,
-  revealSegments,
   sectionsInUse,
   shareFileKind,
   stripHiddenChars,
@@ -45,12 +42,10 @@ import {
 } from "@open-bots/bot-kit/bots";
 import { SECTION_MAX } from "@open-bots/bot-kit/domain";
 import { formatFileSize } from "@open-bots/bot-kit/files";
-import { modelCostHints } from "@open-bots/bot-kit/prefs";
 import { Alert, AlertDescription, AlertTitle } from "@open-bots/bot-ui/components/alert";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
 import { Input } from "@open-bots/bot-ui/components/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
@@ -59,18 +54,18 @@ import type { ModelRef } from "@open-bots/t3-adapter";
 import { useNavigate } from "@tanstack/react-router";
 import * as Result from "effect/Result";
 import { BanIcon, EyeIcon, FileUpIcon, InfoIcon, OctagonAlertIcon, ShieldCheckIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
-import { PHONE_HIT, PHONE_INPUT, PHONE_SELECT, PHONE_TAP } from "../connection/ui";
+import { PHONE_HIT, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
 import { BotAvatar } from "./Avatar";
 import { Field, FormSection } from "./BotForm";
 import { createBot, useBotDirectory } from "../../lib/bots";
-import { ActionBar, ChordHint, ConnectorList, DirectoryGate, isSubmitChord, RoutineList, sameNameHint } from "./parts";
-import { sameModel, useBotProviderChoices } from "./providers";
+import { ActionBar, ChordHint, ConnectorList, DirectoryGate, isSubmitChord, Revealed, RoutineList, RunsOnField, sameNameHint } from "./parts";
+import { useBotProviderChoices } from "./providers";
 import { TaskModal } from "./TaskModal";
 import { errorSentence } from "../../lib/errorSentence";
 
@@ -276,30 +271,6 @@ function ImportError(props: { readonly failure: { readonly reason: string; reado
   );
 }
 
-/** Text as the file has it; invisible characters become visible chips, struck out: the install removes them. */
-function Revealed(props: { readonly text: string; readonly testId?: string }) {
-  const segments = useMemo(() => revealSegments(props.text), [props.text]);
-  if (props.text.trim() === "") return <p className="text-[13px] text-faint">Empty.</p>;
-  return (
-    <pre className="max-h-72 overflow-auto rounded-lg bg-control p-3 font-mono text-[12px] leading-relaxed whitespace-pre-wrap break-words text-text" data-testid={props.testId}>
-      {segments.map((segment, index) =>
-        "text" in segment ? (
-          segment.text
-        ) : (
-          <mark
-            className="mx-px rounded bg-warning-surface px-1 text-[10.5px] font-semibold text-warning-foreground line-through decoration-1"
-            data-hidden-char=""
-            key={index}
-            title={`${segment.hidden.name}: removed on install`}
-          >
-            {hiddenLabel(segment)}
-          </mark>
-        ),
-      )}
-    </pre>
-  );
-}
-
 function Findings(props: { readonly findings: ReadonlyArray<LintFinding> }) {
   return (
     <ul className="grid gap-2" data-testid="lint-findings">
@@ -327,11 +298,8 @@ export interface PreviewItem {
   readonly lead: boolean;
 }
 
-/**
- * The preview and install of one Bot or a team. `draft`: a Bot drafted from the owner's description
- * (New Bot › Describe, bot-kit describe.ts): the same pipeline and consent, said to be a draft.
- */
-export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; readonly team: TeamImport | null; readonly source: string | null; readonly draft?: boolean }) {
+/** The preview and install of one Bot or a team from a file (a described Bot has its own: DraftPreview.tsx). */
+export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem>; readonly team: TeamImport | null; readonly source: string | null }) {
   const { team } = props;
   const [selected, setSelected] = useState(0);
   // A team installs only once every member was opened here: one click never installs a Bot the
@@ -417,13 +385,6 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
       }}
     >
       {team !== null ? <TeamSummary items={props.items} onSelect={select} seen={seen} selected={selected} team={team} /> : null}
-      {props.draft ? (
-        <Alert data-testid="draft-notice" variant="info">
-          <InfoIcon />
-          <AlertDescription>{DRAFT_NOTICE}</AlertDescription>
-        </Alert>
-      ) : null}
-
       <div className="flex items-start gap-4 rounded-xl border border-border-soft bg-surface p-4 shadow-card" data-testid="import-bot-card">
         <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={52} />
         <div className="grid min-w-0 flex-1 gap-1">
@@ -436,7 +397,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
                 {spec.label}
               </span>
             ) : null}
-            <span className="rounded-md bg-control px-1.5 py-px text-[11px] font-medium text-muted-foreground">{props.draft ? "Draft" : "Imported"}</span>
+            <span className="rounded-md bg-control px-1.5 py-px text-[11px] font-medium text-muted-foreground">Imported</span>
           </div>
           <p className="text-[13px] text-muted-foreground">{spec.description || "No description."}</p>
           <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11.5px] text-faint">
@@ -447,7 +408,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
             <span>{spec.provenance.createdWith}</span>
             <span className="inline-flex items-center gap-1 text-muted-foreground" data-testid="import-pinned" title={parsed.integrity}>
               {parsed.pinned ? <ShieldCheckIcon className="size-3 text-success" /> : <InfoIcon className="size-3" />}
-              {parsed.pinned ? "integrity checked" : team !== null ? "converted here (no author's digest)" : props.draft ? "drafted here" : "unpinned (no digest)"}
+              {parsed.pinned ? "integrity checked" : team !== null ? "converted here (no author's digest)" : "unpinned (no digest)"}
             </span>
             {legacyFile ? (
               <span data-testid="import-legacy-file" title="Exported before the OpenBots name. It imports the same way; new exports end in .openbots.json.">
@@ -455,8 +416,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
               </span>
             ) : null}
           </div>
-          {/* A draft is the owner's own: no one to have signed it. */}
-          {props.draft ? null : <SignatureLine check={parsed.signature} github={github} />}
+          <SignatureLine check={parsed.signature} github={github} />
         </div>
       </div>
 
@@ -569,38 +529,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
               {(id) => <Input className={PHONE_INPUT} data-testid="import-install-name" id={id} maxLength={80} onChange={(event) => setName(event.currentTarget.value)} value={name} />}
             </Field>
           ) : null}
-          <Field hint={sameModel(model, providers.defaultModel) && providers.defaultNote ? <span data-testid="bot-model-note">{providers.defaultNote}</span> : undefined} label="Runs on">
-            {(id) => {
-              const items = providers.choices.flatMap((choice) => {
-                const hints = modelCostHints(choice.models, { proven: providers.proven });
-                return choice.models.map((m) => {
-                  const hint = hints.get(m.slug) ?? null;
-                  return { value: `${choice.instanceId}\u0000${m.slug}`, label: `${choice.label} · ${m.name}${hint ? ` (${hint})` : ""}` };
-                });
-              });
-              return (
-                <Select
-                  items={items}
-                  onValueChange={(value: string | null) => {
-                    const [instanceId, modelSlug] = (value ?? "").split("\u0000");
-                    if (instanceId && modelSlug) setModel({ instanceId, model: modelSlug });
-                  }}
-                  value={model ? `${model.instanceId}\u0000${model.model}` : null}
-                >
-                  <SelectTrigger className={PHONE_SELECT} data-testid="import-model" id={id}>
-                    <SelectValue placeholder="No provider" />
-                  </SelectTrigger>
-                  <SelectPopup>
-                    {items.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectPopup>
-                </Select>
-              );
-            }}
-          </Field>
+          <RunsOnField model={model} onChange={setModel} providers={providers} />
           <Field label="Section">
             {(id) => (
               <>
@@ -641,7 +570,7 @@ export function ImportPreview(props: { readonly items: ReadonlyArray<PreviewItem
       >
         <Button className={PHONE_TAP} data-testid="import-install" disabled={blocked} onClick={() => void install()} type="button">
           {busy ? <Spinner className="size-4" /> : null}
-          {busy ? (props.draft ? "Creating…" : "Installing…") : props.draft ? "Create Bot" : props.items.length > 1 ? `Install ${props.items.length} Bots` : "Install Bot"}
+          {busy ? "Installing…" : props.items.length > 1 ? `Install ${props.items.length} Bots` : "Install Bot"}
           {busy ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
         </Button>
       </ActionBar>

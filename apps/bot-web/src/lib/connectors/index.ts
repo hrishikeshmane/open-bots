@@ -30,15 +30,17 @@
  *   ensureAppsOn()               the first Connect or Add: apps on already, or set up now (one tap)
  *   connectRemoteComputer(host)  "Use another computer" (user@host): coming soon
  *   addCatalogApp(entry)         add an app from Executor's catalog (useAvailableApps lists it)
- *   addCustomApp(name, url)      add a custom app from an MCP server URL
+ *   addCustomApp(name, url, o)   add your own API: an OpenAPI spec or an MCP server, with its key if it needs one
  *   handOverDraftEdit(slug, edit) a card's text edited in place, handed to the launcher before its Allow
  *   dropDraftEdit(slug, edit)     …and dropped again when that Allow failed
  *   Neither add grants anything: a Bot gets an app only from its Apps page or a chat's card.
  */
 import { connectorCatalogFromManifest, type ConnectorCatalog } from "@open-bots/bot-kit/chat";
-import { botAccessFromOverview, draftFromAllowlist, toAllowlist, type BotAccess, type GrantDraft } from "@open-bots/bot-kit/connectors";
+import { APPS_PORT_LINE, botAccessFromOverview, draftFromAllowlist, toAllowlist, type BotAccess, type GrantDraft } from "@open-bots/bot-kit/connectors";
 import type {
   AddedApp,
+  AddedCustomApp,
+  CustomApiKind,
   RemovedApp,
   AvailableApps,
   CatalogApp,
@@ -72,7 +74,7 @@ export type Loadable<A> =
 
 export type ActionResult<A> =
   | { readonly ok: true; readonly value: A }
-  | { readonly ok: false; readonly error: string; readonly status: number; readonly code?: string };
+  | { readonly ok: false; readonly error: string; readonly status: number; readonly code?: string; readonly reason?: string };
 
 interface Entry {
   state: Loadable<unknown>;
@@ -300,8 +302,8 @@ export function useBotAudit(slug: string | null, limit = 8, refreshMs?: number):
 }
 
 /**
- * The Bot's "Can access" line (bot-kit `botAccess`: "Can access: Gmail (read, drafts, asks before
- * sending)", "No apps", "Apps paused: sandbox off") from the launcher's overview and Executor's
+ * The Bot's "Can access" line (bot-kit `botAccess`: "Can access: Gmail (reads freely; can change and
+ * send)", "No apps", "Apps paused: sandbox off") from the launcher's overview and Executor's
  * catalog, shared by every surface that shows the Bot; null until the overview is known.
  */
 export function useBotAccess(slug: string | null): BotAccess | null {
@@ -599,7 +601,7 @@ export async function disconnectAccount(app: CatalogApp, requirement: string, ac
 /**
  * Sets apps up and starts Executor (POST /v1/executor/turn-on: `executor setup` + `start` in the
  * background). The launcher already does this as it starts; this is Turn on for apps the owner
- * turned off, Start apps, Try again, a chat card's Set up apps, Connect apps restarting a managed
+ * turned off, Start apps, Try again, a chat card's Start apps or Turn on, Connect apps restarting a managed
  * Executor that is down, and a first Connect or Add before the launcher's start finished. Resolves
  * once it is no longer starting (on, or failed with its reason), re-reading the status every 1 s.
  */
@@ -628,7 +630,9 @@ export async function turnOnApps({ timeoutMs = 180_000 }: { readonly timeoutMs?:
   await afterWrite();
   await refreshConnectors("available");
   if (state.state === "starting") return { ok: false, error: "Apps are still setting up. Try again in a minute.", status: 0 };
-  return state.state === "failed" ? { ok: false, error: state.reason === "host" || state.reason === "install" ? "Apps couldn't be set up on this computer." : "Apps didn't start. Try again.", status: 0, code: `setup_${state.reason ?? "start"}` } : { ok: true, value: state };
+  if (state.state !== "failed") return { ok: true, value: state };
+  const error = state.reason === "host" || state.reason === "install" ? "Apps couldn't be set up on this computer." : state.reason === "port" ? APPS_PORT_LINE : "Apps didn't start. Try again.";
+  return { ok: false, error, status: 0, code: `setup_${state.reason ?? "start"}` };
 }
 
 /**
@@ -659,9 +663,11 @@ export async function connectRemoteComputer(host: string): Promise<ActionResult<
   return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
 }
 
-const added = async (result: ControlResult<AddedApp>): Promise<ActionResult<AddedApp>> => {
+const added = async <A extends AddedApp,>(result: ControlResult<A>): Promise<ActionResult<A>> => {
   await Promise.all([refreshConnectors("available"), refreshConnectors("catalog")]);
-  return result.ok ? { ok: true, value: result.value } : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }) };
+  return result.ok
+    ? { ok: true, value: result.value }
+    : { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(result.reason === undefined ? {} : { reason: result.reason }) };
 };
 
 /** Adds an app from Executor's catalog; no Bot gets it until you grant it. */
@@ -704,9 +710,14 @@ export async function removeApp(app: CatalogApp): Promise<ActionResult<RemovedAp
   return { ok: false, error: result.error, status: result.status, ...(result.code === undefined ? {} : { code: result.code }), ...(lost === undefined ? {} : { lost }) };
 }
 
-/** Adds a custom app from an MCP server URL (the launcher checks it again); no Bot gets it until you grant it. */
-export async function addCustomApp(name: string, url: string): Promise<ActionResult<AddedApp>> {
+/**
+ * Adds your own API: an OpenAPI spec or an MCP server by its address (the launcher checks it
+ * again), with its key if it needs one. The key goes to the apps vault on the computer and is sent
+ * only when given; no Bot gets the app until you grant it.
+ */
+export async function addCustomApp(name: string, url: string, options: { readonly kind?: CustomApiKind; readonly key?: string; readonly keyHost?: string } = {}): Promise<ActionResult<AddedCustomApp>> {
   const control = launcherControlClient();
   if (control === null) return missing;
-  return added(await control.addCustomApp({ name: name.trim(), url: url.trim() }));
+  const key = options.key?.trim() ?? "";
+  return added(await control.addCustomApp({ name: name.trim(), url: url.trim(), ...(options.kind === undefined ? {} : { kind: options.kind }), ...(key === "" ? {} : { key }), ...(options.keyHost === undefined ? {} : { keyHost: options.keyHost }) }));
 }

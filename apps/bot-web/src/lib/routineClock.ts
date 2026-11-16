@@ -115,8 +115,8 @@ export type SaveRoutineResult = { readonly ok: true; readonly value: RoutineView
 export function clockReadiness(current: ClockState): string | null {
   if (current.status === "ready" || (current.status === "error" && current.value !== null)) return null;
   if (current.status === "no-control") return "Connect this browser again to create routines here.";
-  if (current.status === "error") return `This install's routine clock can't be read: ${current.error}`;
-  return "Reading this install's routine clock…";
+  if (current.status === "error") return `Couldn't check this computer's routines: ${current.error}`;
+  return "Checking this computer's routines…";
 }
 
 /**

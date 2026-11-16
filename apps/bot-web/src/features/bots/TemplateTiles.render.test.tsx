@@ -21,6 +21,7 @@ vi.mock("./providers", () => ({
     defaultModel: state.defaultModel,
     defaultNote: null,
     botsReady: state.defaultModel !== null,
+    bots: { configured: true, enabled: true, authenticated: state.defaultModel !== null, authStatus: state.defaultModel === null ? "unauthenticated" : "authenticated" },
     driverOf: () => "claudeAgent",
     unavailableNote: () => null,
     proven: null,
@@ -79,7 +80,7 @@ describe("New Bot's tiles", () => {
     expect(tile.disabled).toBe(true);
     expect(tile.className).toContain("opacity-50");
     const line = view.querySelector("[data-testid=no-provider]");
-    expect(line?.textContent).toBe("Your Bots aren't signed in yet, so a tap can't make one. Sign in");
+    expect(line?.textContent).toBe("Claude Code isn't signed in on your computer yet, so a tap can't make a Bot. Sign in");
     // Quiet, not amber (v0.5 review nit).
     expect(line?.className).toContain("text-muted-foreground");
     expect(view.querySelector("[data-testid=no-provider-sign-in]")?.getAttribute("href")).toBe("/welcome");
@@ -99,6 +100,16 @@ describe("New Bot's tiles", () => {
     expect(rows.length).toBe(14);
     expect(view.querySelectorAll("[data-testid=template-does]").length).toBe(rows.length);
     expect([...view.querySelectorAll("[data-testid=template-promise]")].map((node) => node.textContent)).toEqual(["Routines start paused. Add apps whenever you like."]);
+  });
+
+  it("say in a row's tooltip when it runs, its apps and the key that moves to it, never a bare number", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const keyed = (await render({ keys: true })).querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!;
+    expect(keyed.title).toBe("Weekdays at 7:30 AM · 2 more · Gmail, Google Calendar, Slack · Press 1");
+    await act(async () => root?.unmount());
+    host?.remove();
+    const plain = (await render()).querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!;
+    expect(plain.title).toBe("Weekdays at 7:30 AM · 2 more · Gmail, Google Calendar, Slack");
   });
 
   it("open a row's preview, where Customize opens that template's form; a row is one control, nothing beside it (FLOW-WALK A23)", async () => {

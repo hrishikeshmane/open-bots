@@ -2,8 +2,9 @@
  * `/bots/new/describe` (research 23 recommendation 2): the owner says what Bot they want, or pastes
  * a page's text; the launcher runs ONE model turn on the chat titles' model (`POST /v1/drafts`,
  * never a Bot's chat), and the reply becomes an ordinary share file through bot-kit
- * `parseDescribeReply` → `parseImport`. The draft then lands in the import preview: lint, notes on
- * what was guessed or left out, routines paused, nothing granted, Create after the owner checks it.
+ * `parseDescribeReply` → `parseImport`. The draft then lands in its own simple preview (DraftPreview:
+ * the import's checks and consent, said plainly): notes on what was guessed or left out, routines
+ * paused, nothing granted, Create after the owner checks it.
  * Nothing is fetched: a link in the text stays text.
  */
 import { DESCRIBE_MAX_CHARS, describeTextProblem, parseDescribeReply, type DescribedDraft } from "@open-bots/bot-kit/bots";
@@ -20,7 +21,7 @@ import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient } from "../../connection/control";
 import { PHONE_TAP } from "../connection/ui";
 import { Field } from "./BotForm";
-import { ImportPreview } from "./ImportPage";
+import { DraftPreview } from "./DraftPreview";
 import { ActionBar, ChordHint, isSubmitChord } from "./parts";
 
 export function DescribeBot() {
@@ -65,7 +66,7 @@ export function DescribeBot() {
             <PencilIcon /> Change the description
           </Button>
         </div>
-        <ImportPreview draft items={[{ parsed: draft.parsed, notes: draft.notes, lead: false }]} key={draft.parsed.integrity} source="Described" team={null} />
+        <DraftPreview draft={draft} key={draft.parsed.integrity} />
       </div>
     );
   }

@@ -13,6 +13,10 @@
  *   remote                only on the remote origin (Tailscale Serve, phase C): this computer's three
  *                         remote URLs and its name, from the launcher's remote.json. The app pairs a
  *                         phone with these and nothing a link says (docs/hld/phone-loop.md §7.5).
+ *   controlUrl            only on loopback: this computer's launcher API, where an unpaired browser
+ *                         here asks to connect without a terminal (features/connection/ConnectBrowser)
+ *
+ * main.tsx renders once it has loaded, so `runtimeConfig()` is the loaded config on every screen.
  */
 export interface RuntimeConfig {
   readonly defaultServerUrl?: string;
@@ -21,6 +25,7 @@ export interface RuntimeConfig {
   readonly serviceWorker?: boolean;
   readonly buildId?: string | null;
   readonly remote?: { readonly web: string; readonly server: string; readonly launcher: string; readonly name: string };
+  readonly controlUrl?: string;
 }
 
 /** This origin's remote URLs when the app is served over remote access (and only from its own origin), else null. */
@@ -47,7 +52,7 @@ export const runtimeConfigReady: Promise<RuntimeConfig> =
           return current;
         });
 
-/** The config as loaded so far (empty until the fetch resolves). */
+/** The loaded config (main.tsx renders after the fetch; empty if it failed). */
 export function runtimeConfig(): RuntimeConfig {
   return current;
 }

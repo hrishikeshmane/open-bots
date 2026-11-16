@@ -11,6 +11,7 @@
  */
 import { accessList, addApp, connectorApp, grantIssues, sameGrant } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ToolClassName } from "@open-bots/bot-kit/control";
+import { PERMISSION_LEVEL_COPY } from "@open-bots/bot-kit/permissions";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -18,6 +19,7 @@ import { useEffect, useState } from "react";
 
 import { restartBotSessions } from "../../lib/bots/sessions";
 import { refreshConnectors, saveAppGrant } from "../../lib/connectors";
+import { useBotPermissionLevel } from "../../lib/permissions";
 import { GrantCard } from "../connectors/BotAppsPage";
 import { PHONE_TAP } from "../connectors/parts";
 import { useConnectFlow } from "../connectors/useConnectFlow";
@@ -89,6 +91,7 @@ function GrantEditorBody(props: DialogProps) {
 
   const draft = drafts.find((entry) => entry.slug === app.slug) ?? null;
   const canAct = context.policy === null || context.policy.nonReadAllowed;
+  const level = useBotPermissionLevel(context.slug);
   const issues = grantIssues(drafts, context.ceiling, context.apps, context.policy);
   const blocking = issues.blocking.filter((issue) => issue.slug === app.slug);
   const changed = !sameGrant(drafts, context.saved);
@@ -123,7 +126,7 @@ function GrantEditorBody(props: DialogProps) {
             Give {props.botName} {label}
           </DialogTitle>
           <DialogDescription>
-            Reads run without asking. Anything else asks you every time, with Allow once or Deny.
+            {level === null ? "Reads run without asking." : `Reads run without asking; ${props.botName} ${PERMISSION_LEVEL_COPY[level].apps}.`}
             {beyondRead.length > 0 ? ` ${props.botName} asked to ${accessList(props.wants)}: turn on what you want; only read is on to start.` : null}
           </DialogDescription>
         </DialogHeader>
@@ -136,6 +139,7 @@ function GrantEditorBody(props: DialogProps) {
                 canAct={canAct}
                 ceiling={context.ceiling.enforced ? (context.ceiling.byApp.get(app.slug)?.classes ?? []) : null}
                 draft={draft}
+                level={level}
                 onChange={(next) => setDrafts(next(drafts))}
                 onRemove={() => props.onOpenChange(false)}
                 paused={false}

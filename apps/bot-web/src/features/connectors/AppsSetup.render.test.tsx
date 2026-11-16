@@ -154,6 +154,16 @@ describe("apps in one tap", () => {
     expect(calls.turnOn).toBe(1);
   });
 
+  it("another program on the apps' port: one line naming it in its tooltip, and Try again, not another computer", async () => {
+    const error = "port 4312 on this computer is in use by another program (pid 4242, python3)";
+    await render(createElement(AppsSetupLine, { status: { ...OFF, configured: true, mode: "managed", turnOn: { state: "failed", error, at: null, reason: "port" } } }));
+    expect($("apps-port")?.textContent).toContain("Apps can't start: another program on this computer is using their port.");
+    expect($("apps-port")?.querySelector("p")?.getAttribute("title")).toBe(error);
+    expect($("use-another-computer")).toBeNull();
+    await act(async () => $("apps-retry")!.click());
+    expect(calls.turnOn).toBe(1);
+  });
+
   it("a held-back app says what to remove, and Check again asks the launcher", async () => {
     await render(createElement(HeldApps, { status: { ...ON, heldApps: [{ slug: "slack", appId: "app_x", name: "Team Chat", at: null }] } }));
     expect($("held-app")?.textContent).toContain("Remove “Team Chat” from your apps");

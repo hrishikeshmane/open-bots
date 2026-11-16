@@ -1,5 +1,5 @@
 /** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, knownNames.ts). */
-import { firstRunLastLine } from "@open-bots/bot-kit/bots";
+import { firstRunLastLine, type FirstRunOffer } from "@open-bots/bot-kit/bots";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
@@ -23,14 +23,15 @@ export interface RosterRecord {
  * A record as the roster's plain input. `preview` is its home thread's newest message from
  * `t3.thread.previewsAtom` (T3's shell carries none): undefined while unknown, null for none.
  * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
- * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's).
+ * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's),
+ * with `firstRunOffer` (FirstRun.tsx `useFirstRunOffer`) deciding its connect line as the chat does.
  * `primary`: it is the one primary Bot (`~/lib/bots` primarySlugOf: the star).
  * Until its bot.json is read, a Bot goes by the name this browser last showed for it, else its slug.
  */
-export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null, primary = false): RosterBotInput {
+export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null, primary = false, firstRunOffer?: FirstRunOffer | null): RosterBotInput {
   const placement = record.state?.placement;
   const thread = record.homeThread;
-  const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun) : null;
+  const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun, firstRunOffer) : null;
   if (record.spec) rememberName(record.slug, record.spec.name);
   return {
     slug: record.slug,

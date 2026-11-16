@@ -91,7 +91,7 @@ describe("an app's page: tools off for every Bot", () => {
     const view = () => createElement(AppDetailView, { card: card as never, status: null });
     await render(view());
     expect($("tool-switches-toggle")?.textContent).toContain("Tools: 3 of 4 on");
-    expect([...document.querySelectorAll('[data-testid="detail-capability"]')].map((row) => row.textContent)).toEqual(["Reads (1)", "Changes (1)asks first", "Sends (1)asks first"]);
+    expect([...document.querySelectorAll('[data-testid="detail-capability"]')].map((row) => row.textContent)).toEqual(["Reads (1)", "Changes (1)", "Sends (1)"]);
     await open();
     expect(rows()).toEqual(["read users.messages.list:on", "read users.labels.list:off", "write users.drafts.create:on", "outbound users.messages.send:on"]);
     await flip("users.messages.send");
@@ -120,6 +120,7 @@ describe("a Bot's grant card: tools off for this Bot", () => {
       },
       onRemove: () => undefined,
       paused: false,
+      level: null,
       saved: true,
     });
     await render(createElement(GrantCard, props()));

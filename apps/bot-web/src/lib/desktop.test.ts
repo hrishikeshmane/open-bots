@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 vi.mock("../connection/client", () => ({ t3: {} }));
 
-import { desktopNotices } from "./desktop";
+import { claudeSignIn, desktopNotices, providerSignIn, type DesktopBridge } from "./desktop";
 
 type Row = Parameters<typeof desktopNotices>[1][number];
 const row = (slug: string, status: Row["status"], extra: Partial<Row> = {}): Row => ({ slug, name: slug[0]!.toUpperCase() + slug.slice(1), status, pendingRequestId: null, handoffWaiting: false, ...extra });
@@ -32,5 +32,31 @@ describe("desktopNotices", () => {
     const before = desktopNotices(null, [row("ana", "needs-you", { pendingRequestId: "r1" })], null).memory;
     expect(desktopNotices(before, [row("ana", "needs-you", { pendingRequestId: "r1" })], null).notices).toEqual([]);
     expect(desktopNotices(before, [row("ana", "needs-you", { pendingRequestId: "r2" })], null).notices.map((notice) => notice.kind)).toEqual(["needs-you"]);
+  });
+});
+
+describe("claudeSignIn", () => {
+  const bridge = (extra: Partial<DesktopBridge> = {}): DesktopBridge => ({ version: 1, platform: "darwin", role: "main", report: () => undefined, notify: () => undefined, popOut: () => undefined, onNavigate: () => () => undefined, onSend: () => () => undefined, ...extra });
+
+  it("the desktop app opens Terminal for the sign-in", () => {
+    const signInToClaude = vi.fn();
+    const way = claudeSignIn(bridge({ signInToClaude }));
+    expect(way.kind).toBe("terminal");
+    if (way.kind === "terminal") way.open();
+    expect(signInToClaude).toHaveBeenCalledTimes(1);
+  });
+
+  it("a browser, or a desktop build from before, shows the command to copy", () => {
+    expect(claudeSignIn(null).kind).toBe("copy");
+    expect(claudeSignIn(bridge()).kind).toBe("copy");
+  });
+
+  it("Codex Bots get their own: Terminal for codex login, never Claude's", () => {
+    const signInToClaude = vi.fn();
+    const signInToCodex = vi.fn();
+    const way = providerSignIn("codex", bridge({ signInToClaude, signInToCodex }));
+    if (way.kind === "terminal") way.open();
+    expect([signInToCodex.mock.calls.length, signInToClaude.mock.calls.length]).toEqual([1, 0]);
+    expect(providerSignIn("codex", bridge({ signInToClaude })).kind).toBe("copy");
   });
 });

@@ -7,6 +7,8 @@
  *                                   "Ana needs you" (a sound), "Ana failed"; the first sighting is a
  *                                   baseline and the Bot you are looking at is never announced
  *   sendFromDesktop(slug, text)     a quick ask or a notification's reply into the Bot's home chat
+ *   providerSignIn(provider, bridge) Terminal running `claude auth login` or `codex login` in the
+ *                                   desktop app, the command to copy elsewhere
  *
  * The rules are the roster announcer's (bot-kit `nextRosterAnnouncement`), so a screen reader, the
  * sidebar and a notification agree on what changed.
@@ -48,10 +50,28 @@ export interface DesktopBridge {
   popOut(path: string): void;
   onNavigate(callback: (path: string) => void): () => void;
   onSend(callback: (request: { readonly slug: string; readonly text: string }) => Promise<DesktopSendResult>): () => void;
+  /** Opens Terminal running `claude auth login`, the owner's own login the Bots use. Absent before desktop builds had it. */
+  signInToClaude?(): void;
+  /** Opens Terminal running `codex login` into the Codex Bots' home. Absent before desktop builds had it. */
+  signInToCodex?(): void;
+  /** Starts OpenBots if it isn't running, then signs this window in again (the stopped-server banner's Start). */
+  retry?(): void;
 }
 
 export const desktop: DesktopBridge | null =
   typeof window === "undefined" ? null : ((window as Window & { readonly openbotsDesktop?: DesktopBridge }).openbotsDesktop ?? null);
+
+/** How this page gets the Bots signed in: the desktop app opens Terminal, anywhere else the owner copies the command. */
+export type ProviderSignIn = { readonly kind: "terminal"; readonly open: () => void } | { readonly kind: "copy" };
+export type SignInProvider = "claude" | "codex";
+
+export function providerSignIn(provider: SignInProvider, bridge: DesktopBridge | null = desktop): ProviderSignIn {
+  const open = provider === "claude" ? bridge?.signInToClaude : bridge?.signInToCodex;
+  if (bridge === null || open === undefined) return { kind: "copy" };
+  return { kind: "terminal", open: () => open.call(bridge) };
+}
+
+export const claudeSignIn = (bridge: DesktopBridge | null = desktop): ProviderSignIn => providerSignIn("claude", bridge);
 
 type NoticeRow = Pick<RosterRow, "slug" | "name" | "status" | "pendingRequestId" | "handoffWaiting">;
 

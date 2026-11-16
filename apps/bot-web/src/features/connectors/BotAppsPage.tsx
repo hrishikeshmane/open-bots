@@ -28,6 +28,7 @@ import {
   type GrantDraft,
 } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, GrantResult, ToolClassName } from "@open-bots/bot-kit/control";
+import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@open-bots/bot-ui/components/menu";
@@ -44,6 +45,7 @@ import { useServerInfo } from "../../connection/hooks";
 import { runtimeConfig } from "../../connection/runtimeConfig";
 import { useBotRecord } from "../../lib/bots";
 import { revokeBotGrants, saveBotGrants, useBotConnectors, useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
+import { useBotPermissionLevel } from "../../lib/permissions";
 import { AppsSetupLine } from "./AppsSetup";
 import { AllowUnsandboxedDialog, AppMark, ClassChips, ExecutorGate, Notice, PHONE_TAP, SandboxNotice, Section, SmallButton, SWITCH_HIT } from "./parts";
 import { ToolSwitches } from "./ToolSwitches";
@@ -156,6 +158,7 @@ function GrantEditor(props: {
   const policy = "value" in overview ? (overview.value?.policy ?? null) : null;
   const paused = "value" in overview ? (overview.value?.bots.find((bot) => bot.botId === props.slug)?.paused ?? null) : null;
   const canAct = policy === null || policy.nonReadAllowed;
+  const level = useBotPermissionLevel(props.slug);
   const issues = grantIssues(current, ceiling, apps, policy);
   const sandboxIssues = issues.blocking.filter((issue) => issue.kind === "needs-sandbox");
   const suggestions = suggestedApps(props.spec, apps, current);
@@ -343,6 +346,7 @@ function GrantEditor(props: {
               paused={paused !== null && saved.some((entry) => entry.slug === draft.slug)}
               draft={draft}
               key={draft.slug}
+              level={level}
               onChange={(next) => edit(next(current))}
               onRemove={() => {
                 const isSaved = saved.some((entry) => entry.slug === draft.slug);
@@ -464,6 +468,8 @@ export function GrantCard(props: {
   readonly canAct: boolean;
   /** The saved grant is paused (the launcher starts none of its apps, reads included). */
   readonly paused: boolean;
+  /** The Bot's permission level (which classes ask first), null until it is read. */
+  readonly level: PermissionLevel | null;
   readonly onChange: (next: (drafts: ReadonlyArray<GrantDraft>) => ReadonlyArray<GrantDraft>) => void;
   readonly onRemove: () => void;
   /** Without a Remove button (the chat's app dialog: Cancel there). */
@@ -571,8 +577,8 @@ export function GrantCard(props: {
                       : needsSandbox && !on
                         ? "Needs the sandbox on this server."
                         : needsSandbox
-                          ? `${classConsequence(cls, { label: name, kind: look.kind })} Paused without the sandbox.`
-                          : classConsequence(cls, { label: name, kind: look.kind })}
+                          ? `${classConsequence(cls, { label: name, kind: look.kind }, props.level)} Paused without the sandbox.`
+                          : classConsequence(cls, { label: name, kind: look.kind }, props.level)}
                   </span>
                 </span>
                 {always ? (

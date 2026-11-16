@@ -6,6 +6,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { botPushOn } from "@open-bots/bot-kit/notify";
 import { runsPhrase, tokenCoverageNotes, tokensPartial } from "@open-bots/bot-kit/usage";
 import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
+import { Button } from "@open-bots/bot-ui/components/button";
 import { Switch } from "@open-bots/bot-ui/components/switch";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BellIcon, ChevronRightIcon, MonitorIcon, SparklesIcon } from "lucide-react";
@@ -13,7 +14,11 @@ import { useState } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { t3 } from "../../connection/client";
+import { useServiceWorkerState } from "../../lib/pwa";
 import { setBotPush, usePush } from "../../lib/push";
+import { botPushRow, deviceSupport, enableDevicePush } from "../../lib/webpush";
+import { BOT_PUSH_SET_UP } from "../settings/DevicePush";
+import { settingsLink } from "../settings/sections";
 import { formatPercent, formatTokens } from "../account/format";
 import { useLauncherComputer } from "../../connection/launcherComputer";
 import { computerStatus } from "./computerStatus";
@@ -193,47 +198,78 @@ function UsageBreakdown(props: {
  * is off and disabled, with one line on how to set it up (the stored choice holds for when it is).
  * Nothing here notifies from the browser itself (research 18 bug 1).
  */
+/**
+ * The Bot's push switch. With pushes going somewhere it mutes or unmutes the Bot (the launcher's
+ * `mutedBots`). Without, turning it on sets this browser up for pushes right here (Settings › This
+ * device's own flow, lib/webpush), with the Bot on; where this browser can't, the row says why and
+ * links straight to the Settings row that can (DevicePush `BOT_PUSH_SET_UP`).
+ */
 export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" | "name"> }) {
   const push = usePush();
   const pushInfo = "value" in push ? push.value : null;
-  // Set up means ntfy on with a topic, or any browser subscribed to Web Push (This device).
-  const configured = pushInfo?.configured === true;
-  const delivering = configured || (pushInfo?.webPush?.subscriptions.length ?? 0) > 0;
-  const on = pushInfo !== null && delivering && botPushOn(pushInfo.config, props.bot.slug);
-  const loading = pushInfo === null && push.status === "loading";
+  const worker = useServiceWorkerState();
+  const row = botPushRow({ info: pushInfo, loading: push.status === "loading", support: worker === "starting" ? "ok" : deviceSupport(worker), on: (info) => botPushOn(info.config, props.bot.slug) });
+  const [setting, setSetting] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const turnOn = async () => {
+    setSetting(true);
+    setProblem(null);
+    const result = await enableDevicePush();
+    if (result.ok && pushInfo !== null && !botPushOn(pushInfo.config, props.bot.slug)) await setBotPush(props.bot.slug, true);
+    setSetting(false);
+    if (!result.ok) setProblem(result.error);
+  };
+  const label = `Notifications from ${props.bot.name}`;
+  const switchClass = "relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5";
+  const elsewhere = row.kind === "set-up-elsewhere" ? BOT_PUSH_SET_UP[row.why] : null;
   return (
     <RowStatic
-      data-push={on ? "on" : "off"}
-      data-push-setup={delivering ? "ready" : loading ? "loading" : "none"}
+      data-push={row.kind === "delivering" && row.on ? "on" : "off"}
+      data-push-setup={row.kind === "delivering" ? "ready" : row.kind === "loading" ? "loading" : row.kind === "set-up-here" ? "here" : "none"}
       data-testid="details-notifications"
       end={
-        <Switch
-          aria-label={`Notifications from ${props.bot.name}`}
-          checked={on}
-          className="relative max-md:pointer-coarse:after:absolute max-md:pointer-coarse:after:-inset-3.5"
-          data-testid="details-notifications-switch"
-          disabled={!delivering}
-          onCheckedChange={(checked) => void setBotPush(props.bot.slug, checked)}
-        />
+        row.kind === "delivering" ? (
+          <Switch aria-label={label} checked={row.on} className={switchClass} data-testid="details-notifications-switch" onCheckedChange={(checked) => void setBotPush(props.bot.slug, checked)} />
+        ) : row.kind === "set-up-here" ? (
+          <Switch
+            aria-label={label}
+            checked={setting}
+            className={switchClass}
+            data-testid="details-notifications-switch"
+            disabled={setting}
+            onCheckedChange={(checked) => {
+              if (checked) void turnOn();
+            }}
+          />
+        ) : elsewhere !== null ? (
+          <Button className="max-md:h-11" data-testid="details-notifications-settings" render={<Link {...settingsLink(elsewhere.row)} />} size="xs" variant="outline">
+            Set up
+          </Button>
+        ) : null
       }
       icon={<BellIcon />}
       subtitle={
-        delivering ? (
-          !on ? "Muted for this Bot" : configured ? "Pushes to your phone" : "Pushes to your devices"
-        ) : loading ? (
+        row.kind === "delivering" ? (
+          !row.on ? "Muted for this Bot" : row.via === "phone" ? "Pushes to your phone" : "Pushes to your devices"
+        ) : row.kind === "loading" ? (
           "Loading…"
+        ) : row.kind === "set-up-here" ? (
+          problem !== null ? (
+            <span className="text-warning-foreground" data-testid="details-notifications-problem" role="alert">
+              {problem}
+            </span>
+          ) : setting ? (
+            "Asking this browser…"
+          ) : (
+            "Off. Turn on to get a push on this device when it needs you, even with OpenBots closed."
+          )
         ) : (
-          <>
-            Set up push in{" "}
-            <Link className="underline decoration-border underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center" data-testid="details-notifications-settings" hash="notifications" to="/settings">
-              Settings › Notifications
-            </Link>
-          </>
+          elsewhere?.text
         )
       }
       heading="Notifications"
-      // The set-up line carries the Settings link: it wraps rather than truncating the link away.
-      wrapSubtitle={!delivering}
+      // The set-up lines say why and what to do: they wrap rather than truncate.
+      wrapSubtitle={row.kind !== "delivering"}
     />
   );
 }
