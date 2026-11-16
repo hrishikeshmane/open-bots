@@ -12,7 +12,7 @@ import { after, before, describe, it } from "node:test";
 
 import { startFakeExecutorHttp } from "../../../scripts/qa/fake-executor-http.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { appFiles, checkRemoteUrl, CUSTOM_APPS_FILE, fetchSpec, MCP_SDK, parseKey, scrubKey, specFacts } from "../src/control/customApps.mjs";
+import { APPS_FRAMEWORK, appFiles, checkRemoteUrl, CUSTOM_APPS_FILE, fetchSpec, MCP_SDK, parseKey, scrubKey, specFacts } from "../src/control/customApps.mjs";
 import { installFakeFixture, readExecutorConfig, readFakeFixture, writeExecutorConfig } from "../src/control/executor.mjs";
 import { parseCustomRequest } from "../src/control/executorApps.mjs";
 import { GuardError } from "../src/control/fsguard.mjs";
@@ -160,7 +160,7 @@ describe("the request, the key and the spec", () => {
     assert.ok(keyed["provider.ts"].includes(`name: ${JSON.stringify(name)},`), "the name as a JSON string literal");
     assert.ok(keyed["provider.ts"].includes(`hosts: ["notes.example.com"]`));
     assert.match(keyed["index.ts"], /liveOpenapiRouter\(\{ \.\.\.configuration, account: \{ method: account\.method, fields: \{ token: account\.fields\.token \} \}/);
-    assert.deepEqual(JSON.parse(keyed["package.json"]), { name: "team-notes-ops", private: true, type: "module", dependencies: { apps: "0.0.1-beta.120" } });
+    assert.deepEqual(JSON.parse(keyed["package.json"]), { name: "team-notes-ops", private: true, type: "module", dependencies: { apps: APPS_FRAMEWORK } });
 
     const fallback = JSON.parse(byPath(appFiles("openapi-key", { ...input, openapi: { ...openapi, placement: specFacts(PUBLIC, "https://x.example/s.json").placement } }))["openapi.json"]);
     assert.deepEqual(fallback.securitySchemes, { openbots_key: { type: "http", scheme: "bearer" } });
@@ -177,7 +177,7 @@ describe("the request, the key and the spec", () => {
     assert.deepEqual(Object.keys(mcp), ["index.ts", "provider.ts", "package.json"]);
     assert.ok(mcp["provider.ts"].includes(`export const url = "https://mcp.tracker.example/mcp"`));
     assert.match(mcp["provider.ts"], /health: \(check\) => mcpHealth/);
-    assert.deepEqual(JSON.parse(mcp["package.json"]).dependencies, { apps: "0.0.1-beta.120", "@modelcontextprotocol/sdk": MCP_SDK });
+    assert.deepEqual(JSON.parse(mcp["package.json"]).dependencies, { apps: APPS_FRAMEWORK, "@modelcontextprotocol/sdk": MCP_SDK });
     assert.match(mcp["index.ts"], /destructiveHint === true \? always\(\)/);
   });
 

@@ -199,8 +199,8 @@ kind guess, the address and key checks, the launcher's codes as one line under t
 found state's lines) takes an address (an OpenAPI 3 spec in JSON, or an MCP server), a name and an optional key
 (a password field, never shown back, cleared after the add). `POST /v1/executor/apps/custom { name, url, kind, key }`
 ([control API](control-api.md)): an MCP server without a key is Executor's own import, as before; an OpenAPI spec
-or a keyed MCP server is app source the launcher writes (`control/customApps.mjs` `SOURCES`, verified on the pinned
-beta.37) and Executor builds (`POST /v1/apps/deploy`), then the key goes in through a connection and submit, and
+or a keyed MCP server is app source the launcher writes (`control/customApps.mjs` `SOURCES`, verified on beta.37; a
+bump runs `scripts/qa/custom-api-real.ts` on the new pin) and Executor builds (`POST /v1/apps/deploy`), then the key goes in through a connection and submit, and
 the app must list a tool or it is taken out again. The found state lists the tools by class from the catalog and
 says where the key goes; Done opens the app's detail (grants, tool switches, levels: nothing new). The tools'
 classes are connectors-mcp's as for any app: GET and HEAD operations come back read-only, the rest ask by the

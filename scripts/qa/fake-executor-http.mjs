@@ -1,5 +1,5 @@
 // A fake Executor over HTTP (QA and the launcher's unit tests), speaking the routes of
-// executor@2.0.0-beta.37 that OpenBots uses (research 22 §2), with a fake authorization server in
+// executor@2.0.0-beta.54 that OpenBots uses (research 22 §2; the catalog as { apps, feed }), with a fake authorization server in
 // the same process. The launcher runs against it in `external` mode, so the real code paths run:
 // the catalog, adding apps, the live overview (SSE), account connections with OAuth (setup, start,
 // find, complete) returning to OpenBots' own /apps/callback, keys (credential checks, submit),
@@ -251,7 +251,7 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
   function route(method, url, body) {
     const p = url.pathname;
     // ---- catalog and adding apps
-    if (method === "GET" && p === "/dashboard/api/catalog") return ok(entries.map(({ _kind, ...entry }) => entry));
+    if (method === "GET" && p === "/dashboard/api/catalog") return ok({ apps: entries.map(({ _kind, ...entry }) => entry), feed: { status: "available" } });
     if (method === "POST" && p === "/dashboard/api/catalog/import") {
       if (!entries.some((entry) => entry.id === body?.entry)) return fail(422, "CatalogImportFailed", "No such catalog entry.", { code: "catalog_entry" });
       if (state.apps.some((app) => app.name === body.name)) return fail(409, "AppNameTaken", "An app with this name already exists.");

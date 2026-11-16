@@ -1,7 +1,7 @@
 /**
  * ConnectorBackend over Executor v2's local HTTP API (`executor serve`, loopback, bearer key).
  *
- * Contract source: Executor `packages/sdk/src/contracts/{tools,apps}.ts` at `executor@2.0.0-beta.37`.
+ * Contract source: Executor `packages/sdk/src/contracts/{tools,apps}.ts` at `executor@2.0.0-beta.37` (unchanged through beta.54).
  * Only four endpoints are reachable from this client; every other path, including the whole
  * management surface (deploy, accounts, OAuth clients, schedules, webhooks…), is refused before a
  * request is built. The bearer key is read from a file and kept in a private field; it is never

@@ -24,8 +24,13 @@ export const MAX_KEY = 4096;
 export const MAX_SPEC_BYTES = 4 * 1024 * 1024;
 export const SPEC_TIMEOUT_MS = 10_000;
 export const CUSTOM_APPS_FILE = "custom-apps.json";
-/** The host's app framework (resolved by Executor itself, no npm) and the MCP SDK its MCP router needs. */
-export const APPS_FRAMEWORK = "0.0.1-beta.120";
+/**
+ * The app framework the pinned Executor carries (its runtime-packages.txt `apps@…` line) and the MCP
+ * SDK its MCP router needs. Executor builds an app with its own copy only when the app asks for
+ * exactly that version; any other is installed from npm at build time. `npm run executor:bump`
+ * rewrites APPS_FRAMEWORK from the runtime it downloads.
+ */
+export const APPS_FRAMEWORK = "0.0.1-beta.138";
 export const MCP_SDK = "1.32.1";
 /** The one account requirement a keyed custom app declares, and its key method. */
 export const REQUIREMENT = "service";

@@ -12,7 +12,7 @@ import { after, before, describe, it } from "node:test";
 import { controlPaths } from "../src/control/config.mjs";
 import { putAllowlist } from "../src/control/connectors.mjs";
 import { installFakeFixture, readExecutorConfig, readFakeFixture, validateCatalogUrl, validateExecutorConfig, writeExecutorConfig, writeFakeFixture } from "../src/control/executor.mjs";
-import { removeApp, slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
+import { catalogEntries, removeApp, slugOfName, validateAppName, validateSourceUrl } from "../src/control/executorApps.mjs";
 import { managedCommand } from "../src/control/executorSidecar.mjs";
 
 const RUNTIME = { runtime: { binary: "/state/executor/runtime/2.0.0-beta.37-linux-x64/executor" } };
@@ -234,10 +234,13 @@ describe("adding apps through a stub of executor@2.0.0-beta.37's dashboard API",
         if (req.headers.authorization !== `Bearer ${KEY}`) return send(401, {});
         const made = (name) => ({ id: `app_${seen.length}`, slug: forcedSlug ?? slugOfName(name), name, owner: "local", activeDeployment: "dpl_1", copiedFrom: null, requirements: { capabilities: {}, accounts: name === "Notion" ? { notion: {} } : {} } });
         if (req.method === "GET" && req.url === "/dashboard/api/catalog") {
-          return send(200, [
-            { id: "ent_notion", package: "@x/notion", name: "Notion", description: "Pages", category: "Docs", auth: [{ method: "token", kind: "secrets" }], icons: [{ src: "https://cdn.example.com/notion.svg" }] },
-            { id: "ent_linear", package: "@x/linear", name: "Linear", description: "Issues", auth: [{ method: "oauth", kind: "oauth2", label: "Sign in" }], icons: [] },
-          ]);
+          return send(200, {
+            apps: [
+              { id: "ent_notion", package: "@x/notion", name: "Notion", description: "Pages", category: "Docs", auth: [{ method: "token", kind: "secrets" }], icons: [{ src: "https://cdn.example.com/notion.svg" }] },
+              { id: "ent_linear", package: "@x/linear", name: "Linear", description: "Issues", auth: [{ method: "oauth", kind: "oauth2", label: "Sign in" }], icons: [] },
+            ],
+            feed: { status: "available" },
+          });
         }
         if (req.method === "GET" && req.url === "/v1/apps?owner=local") return send(200, [{ id: "app_old", slug: "linear", name: "Linear", copiedFrom: { name: "@x/linear" } }]);
         if (req.method === "POST" && (req.url === "/dashboard/api/catalog/import" || req.url === "/dashboard/api/apps/import")) {
@@ -263,6 +266,16 @@ describe("adding apps through a stub of executor@2.0.0-beta.37's dashboard API",
     server?.close();
     stub?.close();
     m?.cleanup();
+  });
+
+  it("reads the catalog as { apps, feed } (Executor 2.0.0-beta.44 on) and as the array before; a feed Executor couldn't read is an error, not an empty list", () => {
+    const entry = { id: "ent_notion", package: "@x/notion", name: "Notion" };
+    assert.deepEqual(catalogEntries([entry]), [entry]);
+    assert.deepEqual(catalogEntries({ apps: [entry], feed: { status: "available" } }), [entry]);
+    assert.deepEqual(catalogEntries({ apps: [], feed: { status: "off" } }), []);
+    assert.deepEqual(catalogEntries({ apps: [entry], feed: { status: "unavailable" } }), [entry], "what it still holds is listed");
+    assert.deepEqual(catalogEntries(null), []);
+    assert.throws(() => catalogEntries({ apps: [], feed: { status: "unavailable", description: "The feed timed out." } }), (error) => error.status === 502 && error.tag === "CatalogFeedUnavailable" && /unavailable \(The feed timed out\.\)/.test(error.message));
   });
 
   it("lists Executor's catalog without remote icons, marking what is added already", async () => {

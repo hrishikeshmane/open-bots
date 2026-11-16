@@ -6,12 +6,16 @@
 //   npm run executor:bump -- --dry-run          print the target and stop
 //
 // Updates together: executor-pin.json (the release's SHA256SUMS, its own sha256, every
-// platform's sha256 and size) and EXECUTOR_VERSION in apps/openbots/src/control/executor.mjs.
+// platform's sha256 and size), EXECUTOR_VERSION in apps/openbots/src/control/executor.mjs, and
+// APPS_FRAMEWORK in customApps.mjs (the app framework the downloaded runtime carries: an app that
+// asks for another version is built from npm, not from Executor's own copy).
 // Then this host's archive is downloaded into the shared cache, checked against the pin just
 // written and tried (`executor --version`) in a scratch state dir. Then typecheck, the package
 // tests and the launcher tests. It never commits; it prints the commit command when all pass.
 // What it can't check: Executor's HTTP API itself (routes, shapes). Read the release notes, then
-// run a real Connect (docs/dev/connectors.md) before shipping a bump.
+// run `node scripts/qa/custom-api-real.ts` and a real Connect (docs/dev/connectors.md) before
+// shipping a bump. A bump goes forward only: a newer Executor migrates its data on its first start,
+// and the older one refuses data it doesn't know.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -23,6 +27,7 @@ const explicit = args.find((arg) => !arg.startsWith("--")) ?? null;
 const REPO = "UsefulSoftwareCo/executor";
 const CONSTANT_FILE = path.join(repoRoot, "apps", "openbots", "src", "control", "executor.mjs");
 const PIN_FILE = path.join(repoRoot, "executor-pin.json");
+const FRAMEWORK_FILE = path.join(repoRoot, "apps", "openbots", "src", "control", "customApps.mjs");
 
 const { EXECUTOR_PLATFORMS, OPTIONAL_EXECUTOR_PLATFORMS, ensureExecutorRuntime, executorArchiveName, executorPinFromSums, executorReleaseUrl, isExecutorVersion, readExecutorPin } = await import(
   "../apps/openbots/src/executorFetch.mjs"
@@ -44,7 +49,7 @@ async function newestVersion() {
 async function step(label, command, commandArgs, options = {}) {
   log(`${label} …`);
   const code = await run(command, commandArgs, { gentle: true, ...options });
-  if (code !== 0) fail(`${label} failed (exit ${code}). Nothing was committed. To return to the previous pin: \`git restore executor-pin.json apps/openbots/src/control/executor.mjs\`.`);
+  if (code !== 0) fail(`${label} failed (exit ${code}). Nothing was committed. To return to the previous pin: \`git restore executor-pin.json apps/openbots/src/control/executor.mjs apps/openbots/src/control/customApps.mjs\` (the code only: data a newer Executor has opened doesn't go back).`);
 }
 
 const previous = readExecutorPin(PIN_FILE).version;
@@ -82,6 +87,14 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-executor-bump-")
 try {
   const runtime = await ensureExecutorRuntime({ root: scratch }, { pin: readExecutorPin(PIN_FILE), log });
   log(`Executor ${version} runs here: ${runtime.binary}`);
+  // The framework version comes from a download: only a plain version string is written into code.
+  const framework = /^apps@(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)$/m.exec(fs.readFileSync(path.join(runtime.dir, "runtime-packages.txt"), "utf8"))?.[1];
+  if (!framework) fail(`Executor ${version} lists no apps@<version> in runtime-packages.txt: APPS_FRAMEWORK (customApps.mjs) can't follow it`);
+  const frameworkSource = fs.readFileSync(FRAMEWORK_FILE, "utf8");
+  const frameworkLine = /export const APPS_FRAMEWORK = "[^"]+";/;
+  if (!frameworkLine.test(frameworkSource)) fail(`${path.relative(repoRoot, FRAMEWORK_FILE)} has no APPS_FRAMEWORK line`);
+  fs.writeFileSync(FRAMEWORK_FILE, frameworkSource.replace(frameworkLine, `export const APPS_FRAMEWORK = "${framework}";`));
+  log(`its app framework is ${framework} (APPS_FRAMEWORK)`);
 } catch (error) {
   fail(`Executor ${version} does not install here: ${error.message}. Nothing was committed; \`git restore executor-pin.json apps/openbots/src/control/executor.mjs\` returns to ${previous}.`);
 } finally {
@@ -102,5 +115,6 @@ log(`all checks passed for Executor ${version}. Before committing:`);
 log(`  read the release notes since ${previous}: https://github.com/${REPO}/releases`);
 log("  grep the old version in comments and test fixtures: git grep -n " + JSON.stringify(previous));
 log("  run a real Connect against the new runtime (docs/dev/connectors.md)");
-log(`  git add executor-pin.json apps/openbots/src/control/executor.mjs`);
+log("  node scripts/qa/custom-api-real.ts   # own APIs against the new runtime (build bot-web first)");
+log(`  git add executor-pin.json apps/openbots/src/control/executor.mjs apps/openbots/src/control/customApps.mjs`);
 log(`  git commit -m "chore(executor): bump to ${version}"`);

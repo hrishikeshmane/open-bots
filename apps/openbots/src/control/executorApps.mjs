@@ -1,9 +1,11 @@
 // Adding apps to Executor from OpenBots, through Executor's own API as its dashboard
-// uses it (executor@2.0.0-beta.37, read from its bundled dashboard and checked against a real one):
-//   GET  /dashboard/api/catalog            Executor's catalog: { id, package, name, description,
-//                                          category?, auth: [{ method, kind, label? }], icons }.
-//                                          Executor reads it from EXECUTOR_CATALOG_URL; without
-//                                          one it is empty (a state, said so on the page)
+// uses it (read from executor@2.0.0-beta.37's bundled dashboard; checked against a real beta.54):
+//   GET  /dashboard/api/catalog            Executor's catalog: { apps: [{ id, package, name,
+//                                          description, category?, auth: [{ method, kind, label? }],
+//                                          icons }], feed: { status } } (the array alone before
+//                                          beta.44; catalogEntries reads both). Executor reads it
+//                                          from EXECUTOR_CATALOG_URL; a feed it can't read is
+//                                          feed.status "unavailable", not a 502
 //   POST /dashboard/api/catalog/import     { entry, name } → the new app (CatalogImportFailed 422,
 //                                          AppNameTaken 409)
 //   POST /dashboard/api/apps/import        { source: { kind: "mcp", name, url } }: a custom app from
@@ -33,7 +35,7 @@ import { connectorBotIds, getAllowlist, installedApps, readInstalled } from "./c
 import { appFiles, blockedName, checkRemoteUrl, CUSTOM_KINDS, customAppOf, fetchSpec, forgetCustomApp, HIDDEN, KEY_METHOD, MAX_SOURCE_URL, parseKey, recordCustomApp, REQUIREMENT, scrubKey, specFacts, specOperations } from "./customApps.mjs";
 import { applyGrants, refreshGrants } from "./grants.mjs";
 import { launcherPorts } from "./endpoints.mjs";
-import { executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
+import { ExecutorError, executorRequest, invalidateCatalog, probeExecutor, readFakeFixture, writeExecutorConfig, writeFakeFixture } from "./executor.mjs";
 import { catalogIcons } from "./executorIcons.mjs";
 import { restartSidecar } from "./executorSidecar.mjs";
 import { GuardError, removeManaged } from "./fsguard.mjs";
@@ -203,6 +205,22 @@ function entryView(entry, rank) {
 }
 
 /**
+ * The entries of Executor's `GET /dashboard/api/catalog`: `{ apps, feed }` since 2.0.0-beta.44, the
+ * array itself before. A feed Executor couldn't read used to be its 502; now it is
+ * `feed.status: "unavailable"` beside no apps, which stays an error here (the page says the list
+ * couldn't load, never "nothing to add").
+ */
+export function catalogEntries(catalog) {
+  if (Array.isArray(catalog)) return catalog;
+  const apps = Array.isArray(catalog?.apps) ? catalog.apps : [];
+  if (apps.length === 0 && catalog?.feed?.status === "unavailable") {
+    const said = [catalog.feed.message, catalog.feed.description, catalog.feed.error?.description].find((value) => typeof value === "string" && value !== "");
+    throw new ExecutorError(502, `Executor: its catalog is unavailable${said ? ` (${said.slice(0, 300)})` : ""}`, "CatalogFeedUnavailable");
+  }
+  return apps;
+}
+
+/**
  * GET /v1/executor/available: Executor's catalog, each entry with `added` (an app copied from its
  * package is in Executor already), which custom sources OpenBots adds (`["mcp", "openapi"]`), and
  * whether apps on this computer or a private network may be added (`allowLocal`).
@@ -218,7 +236,9 @@ export async function availableApps(config, { allowLocal = false } = {}) {
     listed = Array.isArray(fixture.catalog) ? fixture.catalog : [];
     installed = fixture.apps.map((app) => ({ copiedFrom: app.copiedFrom ?? null }));
   } else {
-    [listed, installed] = await Promise.all([executorRequest(config, "GET", "/dashboard/api/catalog"), executorRequest(config, "GET", "/v1/apps?owner=local").catch(() => [])]);
+    let catalog;
+    [catalog, installed] = await Promise.all([executorRequest(config, "GET", "/dashboard/api/catalog"), executorRequest(config, "GET", "/v1/apps?owner=local").catch(() => [])]);
+    listed = catalogEntries(catalog);
   }
   const added = new Set((Array.isArray(installed) ? installed : []).map((app) => app?.copiedFrom?.name).filter((name) => typeof name === "string"));
   const entries = (Array.isArray(listed) ? listed : [])
