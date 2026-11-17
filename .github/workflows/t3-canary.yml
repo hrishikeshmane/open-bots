@@ -22,9 +22,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Submodules come from `npm run setup` (shallow, not recursive), as in ci.yml: T3 Code's repo
+      # has nested submodule paths with no URL, which make checkout's pass over submodules fail.
       - uses: actions/checkout@v4
         with:
-          submodules: true
+          submodules: false
           fetch-depth: 1
       - uses: actions/setup-node@v4
         with:
