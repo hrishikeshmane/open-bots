@@ -12,14 +12,12 @@
 OpenBots gives you AI Bots that run on your own computer and ask before anything important.
 Each Bot has its own job, memory and apps.
 Bots can use about 1,800 apps, such as Gmail, Notion and Linear, and any MCP server you add.
-On Linux, a Bot can also have its own web browser.
+Bots come with browser use and computer use.
 
 There's no OpenBots subscription and no account with us.
-Bots run on the Claude Code you already use, on your own plan, and OpenBots finds it by itself.
-Codex works too, after one sign-in.
+Bots run on your Claude Code or Codex subscription, the one you already have.
 
-You use OpenBots in a web app on your computer or your phone, and with the `openbots` command.
-A desktop app for Macs and a native phone app are coming.
+OpenBots comes with everything included: a mobile app, a desktop app, a web app and a CLI.
 
 OpenBots is in private beta (0.6.0-alpha.13). It installs on Linux x64 and on Macs with Apple silicon, not on Windows yet.
 You can also [connect from your laptop](#use-it-from-your-laptop) to OpenBots running on another computer.
