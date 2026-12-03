@@ -2,16 +2,24 @@
 
 # OpenBots
 
-**AI teammates that run on your own computer and ask before anything important.**
+**A free, open-source alternative to Grok Bot, Meta Muse and OpenAI Dots.**
 
 <p>
   <img src="docs/showcase/web-chat-approval-1440-dark.png" width="620" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
   <img src="docs/showcase/phone-chat-approval-390-dark.png" width="179" alt="The same chat on a phone, with the same card above the composer">
 </p>
 
-OpenBots is a web app for one person. You make a few Bots and chat with them.
+OpenBots gives you AI Bots that run on your own computer and ask before anything important.
 Each Bot has its own job, memory and apps.
-Bots run on the `claude` and `codex` tools you already use, on your own plans.
+Bots can use about 1,800 apps, such as Gmail, Notion and Linear, and any MCP server you add.
+On Linux, a Bot can also have its own web browser.
+
+There's no OpenBots subscription and no account with us.
+Bots run on the Claude Code you already use, on your own plan, and OpenBots finds it by itself.
+Codex works too, after one sign-in.
+
+You use OpenBots in a web app on your computer or your phone, and with the `openbots` command.
+A desktop app for Macs and a native phone app are coming.
 
 OpenBots is in private beta (0.6.0-alpha.13). It installs on Linux x64 and on Macs with Apple silicon, not on Windows yet.
 You can also [connect from your laptop](#use-it-from-your-laptop) to OpenBots running on another computer.
