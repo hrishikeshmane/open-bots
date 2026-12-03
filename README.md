@@ -74,10 +74,9 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 <img src="docs/showcase/openbot-first-run-1440-dark.png" width="720" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
 
-**On your phone.** Your Bots, a chat with a card to approve, and a room.
+**On your phone.** A chat with a card to approve, and a room.
 
 <p>
-  <img src="docs/showcase/phone-home-390-dark.png" width="240" alt="The phone home: pinned Chief of Staff, Inbox Triage and Research Analyst, then Expense Manager with its last message">
-  <img src="docs/showcase/phone-chat-approval-390-dark.png" width="240" alt="Chief of Staff's chat on a phone, with a card to approve above the composer">
-  <img src="docs/showcase/phone-room-390-dark.png" width="240" alt="The Offsite room on a phone: Research Analyst and Expense Manager answer, then Chief of Staff">
+  <img src="docs/showcase/phone-chat-approval-390-dark.png" width="300" alt="Chief of Staff's chat on a phone, with a card to approve above the composer">
+  <img src="docs/showcase/phone-room-390-dark.png" width="300" alt="The Offsite room on a phone: Research Analyst and Expense Manager answer, then Chief of Staff">
 </p>
