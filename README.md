@@ -4,7 +4,10 @@
 
 **A free, open-source alternative to Grok Bot, Meta Muse and OpenAI Dots.**
 
-<img src="docs/showcase/web-chat-approval-1440-dark.png" width="720" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
+<p>
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
+  <img src="docs/showcase/phone-home-390-dark.png" height="380" alt="The phone home: pinned Chief of Staff, Inbox Triage and Research Analyst, then Expense Manager with its last message">
+</p>
 
 AI Bots that run on your own computer.
 Each Bot has its own job, memory and apps, plus browser use and computer use.
