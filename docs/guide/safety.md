@@ -1,6 +1,6 @@
 # Safety and your data, in full
 
-The [README](../../README.md#safety) has the short version. This page has all of it,
+The [README](../../README.md) has the short version. This page has all of it,
 and how to check each claim yourself.
 
 ## How the pieces fit

@@ -6,6 +6,7 @@
 - [Routines](routines.md): schedules, the week view, catching up.
 - [Handoffs between Bots](handoffs.md)
 - [Rooms](rooms.md): several Bots in one conversation.
+- [A Bot's own browser](computer.md): browsing, Take over, downloads.
 - [Connected apps](connectors.md): about 1,800 apps, sign-in, Google and Microsoft keys.
 - [Your phone](remote-access.md): the app, pushes and remote access over Tailscale.
 - [Channels: your Bot in Slack](channels.md): a DM with your Bot; [in a locked-down workspace](channels-slack-locked-down.md).
