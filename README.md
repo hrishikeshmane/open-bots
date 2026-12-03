@@ -9,7 +9,7 @@
   <img src="docs/showcase/phone-chat-approval-390-dark.png" width="179" alt="The same chat on a phone, with the same card above the composer">
 </p>
 
-AI Bots that run on your own computer and ask before anything important.
+AI Bots that run on your own computer.
 Each Bot has its own job, memory and apps, plus browser use and computer use.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
 Mobile app, desktop app, web app and CLI, all included.
