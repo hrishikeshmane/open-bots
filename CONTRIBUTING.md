@@ -2,7 +2,20 @@
 
 ## Set up a checkout
 
-Follow [Develop](README.md#develop) in the README: Node 26.13.1, `npm run setup`, `npm run dev`.
+You need git and Node 26.13.1 on a Mac or Linux. The repo's `.nvmrc` names that version.
+
+```sh
+git clone https://github.com/hrishikeshmane/open-bots openbots && cd openbots
+nvm install && nvm use          # or: fnm use, or mise
+npm install -g corepack         # Node 26 doesn't include it; it brings pnpm
+npm run setup                   # takes a few minutes the first time
+npm run dev                     # a dev server with a fake agent, plus the web app
+```
+
+`npm run dev` opens a sign-in link for the web app at http://127.0.0.1:5174.
+The dev server uses port 4773 and keeps its data in `~/opne-bots-dev`, so it doesn't touch an OpenBots you already run.
+`npm run openbots -- stop` stops it. Run `npm run check` before you send a change.
+
 Then read [AGENTS.md](AGENTS.md). It has the rules every change follows, the commands, and the
 per-area guides in [docs/dev/](docs/dev/README.md). If you work through a coding agent, point it at
 AGENTS.md first.
