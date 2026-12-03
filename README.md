@@ -45,7 +45,7 @@ Pick from about 1,800 apps and sign in once. A Bot asks for the app it needs, an
 
 <p>
   <img src="docs/showcase/connect-apps-1440-light.png" width="400" alt="Connect apps: a search box, categories, Recommended apps with their icons, then every app A to Z">
-  <img src="docs/showcase/connect-02b-grant-dialog-1440-light.png" width="400" alt="Give Expense Manager Gmail: the signed-in account, Read always on, and switches for Change, Send and Delete, each of which asks every time">
+  <img src="docs/showcase/bot-panel-1440-dark.png" width="400" alt="Chief of Staff's chat with today's plan as a table and a card asking to change notes/today.md; the panel beside it shows a failed Morning brief, the Bot's computer (off) and its routines">
 </p>
 <img src="docs/showcase/connect-01b-app-request-card-1440-light.png" width="560" alt="Expense Manager asks for Gmail in its chat: why it wants it, that it asks to read only, and a Give Expense Manager Gmail button">
 
