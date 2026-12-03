@@ -39,6 +39,23 @@ OpenBots is in private beta. Testing it? Start with [the beta guide](docs/beta.m
 
 Bots ask before they send, delete or pay, and your data stays on your machine. [Safety](docs/guide/safety.md)
 
+## Connect your apps
+
+Pick from about 1,800 apps and sign in once. A Bot asks for the app it needs, and you choose what it may do.
+
+<p>
+  <img src="docs/showcase/connect-apps-1440-light.png" width="400" alt="Connect apps: a search box, categories, Recommended apps with their icons, then every app A to Z">
+  <img src="docs/showcase/connect-02b-grant-dialog-1440-light.png" width="400" alt="Give Expense Manager Gmail: the signed-in account, Read always on, and switches for Change, Send and Delete, each of which asks every time">
+</p>
+<img src="docs/showcase/connect-01b-app-request-card-1440-light.png" width="560" alt="Expense Manager asks for Gmail in its chat: why it wants it, that it asks to read only, and a Give Expense Manager Gmail button">
+
+## Rooms and your first Bot
+
+<p>
+  <img src="docs/showcase/room-1440-dark.png" width="400" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon, then Chief of Staff, the lead, works on the next one">
+  <img src="docs/showcase/openbot-first-run-1440-dark.png" width="400" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
+</p>
+
 ## More
 
 [All guides](docs/guide/README.md) · [Commands](docs/guide/commands.md) · [Troubleshooting](docs/guide/troubleshooting.md) · [FAQ](docs/guide/faq.md) · [Contributing](CONTRIBUTING.md)
