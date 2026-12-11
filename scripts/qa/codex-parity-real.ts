@@ -7,7 +7,7 @@
 // the dev root's host.env (read only), the sandbox tools copied in, and the offline suite's Codex stamp
 // when it names this host's Codex (scripts/lib/privateStack.mjs). Never 3773/3774, the shared 4773/4779/5174
 // or the test installs.
-//   setup (free): both Bots instances Set up in Settings › Usage & providers; "Codex approvals" must not warn when
+//   setup (free): both Bots instances Set up in Settings › Models and usage; "Codex approvals" must not warn when
 //      the stamp was copied; a Codex Bot made in the New Bot form (Skip intro) and a sender Bot on the fake
 //      agent (no model).
 //   1. USER.md: the owner's answers, the file-change card answered Allow once in bot-web, USER.md written.
@@ -241,7 +241,7 @@ try {
     return result.value;
   };
 
-  // ---- setup: both Bots instances in Settings › Usage & providers (no model) --------------------------------
+  // ---- setup: both Bots instances in Settings › Models and usage (no model) --------------------------------
   const setup = browse(
     "setup",
     [
@@ -259,7 +259,7 @@ try {
     ],
     150_000,
   );
-  check("setup: claude-bots and codex-bots set up in Settings › Usage & providers, codex-bots logged in", setup.get("s.botsInstance") === true && setup.get("s.codexInstance") === true && setup.get("s.codexLogin") === true, { claude: setup.get("s.botsSetup"), codex: setup.get("s.codexSetup") });
+  check("setup: claude-bots and codex-bots set up in Settings › Models and usage, codex-bots logged in", setup.get("s.botsInstance") === true && setup.get("s.codexInstance") === true && setup.get("s.codexLogin") === true, { claude: setup.get("s.botsSetup"), codex: setup.get("s.codexSetup") });
   const codexInfo = await control.codexBots();
   if (!codexInfo.ok) throw new Error(`codex-bots: ${codexInfo.error}`);
   info("setup: Codex approvals", { row: setup.get("s.approvals"), verified: codexInfo.value.verified });

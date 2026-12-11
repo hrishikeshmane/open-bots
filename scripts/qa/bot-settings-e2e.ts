@@ -308,7 +308,7 @@ try {
     await shot(page, `${width}-settings-advanced-diagnostics`);
   }
 
-  // What Diagnostics' line points at: Settings › Usage & providers, where the providers' checks are.
+  // What Diagnostics' line points at: Settings › Models and usage, where the providers' checks are.
   await desk.goto(`${web}/settings#usage`);
   await desk.waitFor("[data-testid=settings][data-section=usage]", { timeout: 20_000 }).catch(() => undefined);
   await sleep(3000);

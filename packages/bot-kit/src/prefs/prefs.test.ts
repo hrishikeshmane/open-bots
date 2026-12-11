@@ -133,23 +133,24 @@ describe("writePrefs", () => {
 
   it("adds the roster layout without a version bump (older documents read the defaults)", () => {
     const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, welcome: { seenAt: "t" } }) });
-    expect(readPrefs(store).roster).toEqual({ showRawT3Projects: false, sectionOrder: [], pinOrder: [] });
+    expect(readPrefs(store).roster).toEqual({ showRawT3Projects: false, sectionOrder: [], pinOrder: [], sidebarOrder: "recent" });
     writePrefs(store, { roster: { showRawT3Projects: true } });
     const next = writePrefs(store, { roster: { pinOrder: ["chief", "inbox"] } });
-    expect(next.roster).toEqual({ showRawT3Projects: true, sectionOrder: [], pinOrder: ["chief", "inbox"] });
+    expect(next.roster).toEqual({ showRawT3Projects: true, sectionOrder: [], pinOrder: ["chief", "inbox"], sidebarOrder: "recent" });
     expect(next.welcome.seenAt).toBe("t");
     expect(JSON.parse(store.map.get(PREFS_KEY)!)).toMatchObject({ version: 1, roster: { showRawT3Projects: true, pinOrder: ["chief", "inbox"] } });
   });
 
   it("decodes roster orders as distinct, trimmed names and drops anything else", () => {
-    const prefs = decodePrefs({ roster: { showRawT3Projects: "yes", sectionOrder: [" Daily ", "Daily", "", 3, "Projects"], pinOrder: "chief" } });
-    expect(prefs.roster).toEqual({ showRawT3Projects: false, sectionOrder: ["Daily", "Projects"], pinOrder: [] });
+    const prefs = decodePrefs({ roster: { showRawT3Projects: "yes", sectionOrder: [" Daily ", "Daily", "", 3, "Projects"], pinOrder: "chief", sidebarOrder: "alphabet" } });
+    expect(prefs.roster).toEqual({ showRawT3Projects: false, sectionOrder: ["Daily", "Projects"], pinOrder: [], sidebarOrder: "recent" });
+    expect(decodePrefs({ roster: { sidebarOrder: "yours" } }).roster.sidebarOrder).toBe("yours");
   });
 
   it("keeps a newer bot-web's roster keys when rewriting", () => {
     const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, roster: { compact: true, pinOrder: ["a"] } }) });
     writePrefs(store, { roster: { sectionOrder: ["S"] } });
-    expect(JSON.parse(store.map.get(PREFS_KEY)!).roster).toEqual({ compact: true, showRawT3Projects: false, sectionOrder: ["S"], pinOrder: ["a"] });
+    expect(JSON.parse(store.map.get(PREFS_KEY)!).roster).toEqual({ compact: true, showRawT3Projects: false, sectionOrder: ["S"], pinOrder: ["a"], sidebarOrder: "recent" });
   });
 
   it("still returns the merged prefs when storage refuses the write", () => {

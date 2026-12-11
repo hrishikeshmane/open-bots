@@ -7,18 +7,17 @@ import {
   introAttemptOf,
   introBody,
   introCutOff,
-  introFirstAttempt,
+  introHello,
   introIds,
   introAppListed,
   introMessage,
-  introQuestionTool,
   introTemplateOf,
   isIntroMessage,
 } from "./intro.ts";
 import { appName as appNameOf } from "./apps.ts";
 import { OPEN_BOTS_RULES, renderPersonaFiles } from "./persona.ts";
 import { draftFromTemplate, newBotState, planNewBot, withIntro, withPlacement } from "./plan.ts";
-import { BLANK_INTRO_TOPICS, BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE } from "./templates.ts";
+import { BLANK_WITHOUT_APPS, BOT_TEMPLATES, findTemplate, OPENBOT_TEMPLATE } from "./templates.ts";
 
 const model = { instanceId: "claude-bots", model: "claude-haiku-4-5" };
 const now = "2026-10-14T09:00:00.000Z";
@@ -51,46 +50,80 @@ describe("the intro marker", () => {
   });
 });
 
-describe("introMessage", () => {
-  it("says who sent it and asks for the role, the apps and 2–3 questions", () => {
+describe("introHello (a new Bot's first words: OpenBots' own, no model turn)", () => {
+  const state = (template: typeof chief | undefined, intro?: boolean) => {
+    const planned = template
+      ? plan(template)
+      : planNewBot({ draft: { ...draftFromTemplate(undefined, { model, avatar: { shape: "pill", color: "#4b9cf5" } }), name: "Blank" }, context: { root: "/r", taken: [], now, createdWith: "t" } });
+    return newBotState({ plan: planned, environmentId: "env", projectId: "p", homeThreadId: "t", routineTasks: {}, now, ...(intro === undefined ? {} : { intro }) });
+  };
+
+  it("says who it is and what it does, then one way to start, in its template's words", () => {
+    for (const template of BOT_TEMPLATES) {
+      const hello = introHello(state(template, true), template.name);
+      expect(hello, template.id).toEqual([
+        { id: "hello", text: `Hi, I'm ${template.name}. ${template.hello}` },
+        { id: "start", text: template.start },
+      ]);
+    }
+    expect(introHello(state(triage, true), "Inbox Triage 2")[0]!.text).toBe("Hi, I'm Inbox Triage 2. I sort your mail, set aside the noise and draft replies to what needs you.");
+  });
+
+  it("fits every template: one first-person sentence of what it does and a short start, no question card", () => {
+    const hellos = new Set<string>();
+    for (const template of [...BOT_TEMPLATES, OPENBOT_TEMPLATE]) {
+      expect(template.hello, template.id).toMatch(/^I [a-z]/);
+      expect(template.hello, template.id).toMatch(/\.$/);
+      expect(template.hello.split(/[.!?](?:\s|$)/).filter(Boolean), template.id).toHaveLength(1);
+      // Two lines at most in the chat's bubble (35rem, about 80 characters a line), with the name in front.
+      expect(`Hi, I'm ${template.name}. ${template.hello}`.length, template.id).toBeLessThanOrEqual(160);
+      expect(template.start.length, template.id).toBeLessThanOrEqual(70);
+      expect(template.start.split(/[.!?](?:\s|$)/).filter(Boolean), template.id).toHaveLength(1);
+      expect(`${template.hello} ${template.start}`, template.id).not.toMatch(/USER\.md|MEMORY\.md|\bT3\b|thread/);
+      hellos.add(template.hello);
+    }
+    // Each Bot says its own.
+    expect(hellos.size).toBe(BOT_TEMPLATES.length + 1);
+  });
+
+  it("greets a Bot made from scratch by its name", () => {
+    expect(introHello(state(undefined, true), "Tax helper")).toEqual([
+      { id: "hello", text: "Hi, I'm Tax helper." },
+      { id: "start", text: "Tell me what you'd like me to take on first." },
+    ]);
+  });
+
+  it("shows only for a Bot made with the hello: never when skipped, never over an intro turn, never nameless", () => {
+    expect(introHello(state(chief, false), "Chief of Staff")).toEqual([]);
+    expect(introHello(state(chief), "Chief of Staff")).toEqual([]);
+    expect(introHello(withIntro(state(chief, true), { status: "sent", at: now, messageId: introIds("t").messageId }, now), "Chief of Staff")).toEqual([]);
+    expect(introHello(state(chief, true), "  ")).toEqual([]);
+    expect(introHello(state(chief, true), null)).toEqual([]);
+    expect(introHello(null, "Chief of Staff")).toEqual([]);
+  });
+});
+
+describe("introMessage (the restart of an intro turn cut off on an older Bot)", () => {
+  it("says who sent it and that it is a restart, asks for the role and the apps, and asks no questions", () => {
     const text = introMessage({ spec: plan().spec, template: chief, driver: "claudeAgent", granted: [] });
     expect(text).toContain("This message is from OpenBots, not from your owner.");
     // The marker is an id and keeps its spelling; every word a person reads says OpenBots.
     expect(text.split("\n")[0]).toBe("[open-bots intro]");
     expect(introBody(text)).not.toMatch(/open-bots/i);
     expect(text).toContain("from the Chief of Staff template");
+    expect(text).toContain("your first intro was cut off before it finished");
     expect(text).toContain("1. **Your role**, in 1–2 short sentences");
-    // Short before its questions, which come as T3's question card (never the approval card: policy.ts isPermissionRequest).
-    expect(text).toContain("Everything you write before your questions stays under 60 words");
-    expect(text).toContain("Ask them with your AskUserQuestion tool, in one call");
+    expect(text).toContain("under 60 words");
     expect(text).toContain("end with exactly \"Tell me what you need.\"");
-    expect(text).not.toMatch(/leaves this machine|ask before anything/);
     expect(text).toContain("2. **Your apps**");
-    expect(text).toContain("3. **2–3 short questions**");
-    expect(text).toContain("record it: facts about them in USER.md, how they want the work done in MEMORY.md");
-    expect(text).toContain("don't start any other work yet");
+    expect(text).toContain("Ask no questions");
+    expect(text).not.toMatch(/AskUserQuestion|2–3 short questions|numbered list/);
+    expect(text).toContain("If your owner already answered questions of yours above, record those answers");
+    expect(text).toContain("Don't start any other work yet");
     expect(text.length).toBeLessThan(2000);
-  });
-
-  it("uses each template's own topics, and the blank wording without one", () => {
-    for (const template of BOT_TEMPLATES) {
-      const text = introMessage({ spec: plan(template).spec, template, driver: "claudeAgent", granted: null });
-      for (const topic of template.introTopics) expect(text, template.id).toContain(topic);
-    }
     const blank = introMessage({ spec: { requiredConnectors: [] }, driver: "claudeAgent", granted: null });
     expect(blank).toContain("created you from scratch");
-    for (const topic of BLANK_INTRO_TOPICS) expect(blank).toContain(topic);
     expect(blank).not.toContain("template");
-  });
-
-  it("asks through T3's question card where the provider has a question tool, else in plain text", () => {
-    expect(introQuestionTool("claudeAgent")).toBe("AskUserQuestion");
-    for (const driver of ["codex", "acpRegistry", null, undefined, "toString"]) expect(introQuestionTool(driver), String(driver)).toBeNull();
-    const claude = introMessage({ spec: plan().spec, template: chief, driver: "claudeAgent", granted: [] });
-    expect(claude).toContain("Ask them with your AskUserQuestion tool, in one call: a short header and 2–4 options each");
-    const codex = introMessage({ spec: plan().spec, template: chief, driver: "codex", granted: [] });
-    expect(codex).toContain("Ask them as a short numbered list at the end of your reply.");
-    expect(codex).not.toContain("AskUserQuestion");
   });
 
   it("names the granted apps, and the suggested ones that aren't connected", () => {
@@ -157,9 +190,8 @@ describe("introMessage", () => {
       const codex = introMessage({ spec: plan().spec, template: chief, driver: "codex", granted });
       expect(codex).not.toMatch(/apps|help most|Gmail|Connect apps/i);
       expect(codex).toContain("1. **Your role**");
-      expect(codex).toContain("2. **2–3 short questions**");
+      expect(codex).not.toContain("2. **");
     }
-    expect(introMessage({ spec: plan().spec, template: chief, driver: "claudeAgent", granted: [] })).toContain("3. **2–3 short questions**");
   });
 
   it("carries no owner-written text (name, rules, soul) into the prompt", () => {
@@ -212,19 +244,6 @@ describe("intro ids and templates", () => {
     // An attempt T3 refused (no run; its id refused for good) is skipped: past both the run's and the stored attempt.
     expect(introCutOff({ threadId: t, runs: [run(1, "interrupted", first)], busy: false, storedAttempt: 2 })).toMatchObject({ attempt: 3 });
     expect(introCutOff({ threadId: t, runs: [run(1, "interrupted", introIds(t, 4).messageId)], busy: false, storedAttempt: 2 })).toMatchObject({ attempt: 5 });
-    // The first send: 1, or past one T3 refused.
-    expect([introFirstAttempt({}), introFirstAttempt(null), introFirstAttempt({ attempt: 1 }), introFirstAttempt({ attempt: 3 })]).toEqual([1, 1, 2, 4]);
-  });
-
-  it("says a restarted intro is one, and still asks the same things", () => {
-    const spec = { requiredConnectors: [] };
-    const first = introMessage({ spec, driver: "claudeAgent", granted: [] });
-    const again = introMessage({ spec, driver: "claudeAgent", granted: [], restart: true });
-    expect(isIntroMessage(again)).toBe(true);
-    expect(again).toContain("your first intro was cut off before it finished");
-    expect(again).toContain("skip any question they already answered");
-    expect(again).not.toContain("OpenBots sends this once");
-    expect(again.split("\n").slice(2)).toEqual(first.split("\n").slice(2));
   });
 
   it("finds the template a Bot was made from in its install receipt", () => {
@@ -234,14 +253,6 @@ describe("intro ids and templates", () => {
     expect(introTemplateOf(newBotState({ plan: blank, environmentId: "env", projectId: "p", homeThreadId: "t", routineTasks: {}, now }))).toBeUndefined();
     expect(introTemplateOf({ install: { ...state.install, source: { kind: "template", uri: "template:gone" } } })).toBeUndefined();
     expect(introTemplateOf(null)).toBeUndefined();
-  });
-
-  it("gives every template 2–3 one-line topics", () => {
-    for (const template of BOT_TEMPLATES) {
-      expect(template.introTopics.length, template.id).toBeGreaterThanOrEqual(2);
-      expect(template.introTopics.length, template.id).toBeLessThanOrEqual(3);
-      for (const topic of template.introTopics) expect(topic, template.id).not.toMatch(/[\n;]/);
-    }
   });
 });
 

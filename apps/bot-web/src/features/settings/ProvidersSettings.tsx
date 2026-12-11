@@ -1,25 +1,27 @@
 /**
- * Settings › Usage & providers, after T3's Providers settings (_chat.settings.providers.tsx, ProviderSettingsPanel):
+ * Settings › Models and usage, after T3's Providers settings (_chat.settings.providers.tsx, ProviderSettingsPanel):
  * one row per provider the Bots run on, T3's list row (bot-ui `ProviderRow`: icon, name, status dot,
  * "Signed in · Amazon Bedrock") with the one action that moves it on, and what it opens to: its
  * readiness checks (they left Advanced › Diagnostics). Over them, Usage: the figure the account
  * menu shows (its plan, the share used, when it resets) and the Bots' tokens over 7 days. A signed-in
  * provider whose account isn't that one has its own usage under its row. The server's own Claude
- * and Codex (always off here) are the last fold.
+ * and Codex (always off here) are the last fold. While the Bots' Claude needs you, its row holds
+ * setup's own Connect Claude card (onboarding/ConnectClaude, install-ux's flow), never a second one.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { builtinProviderChecks, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { botsClaudeNeed, builtinProviderChecks, codexWarningsOf, providerRows, type ProviderRow as ProviderRowModel, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { ClaudeAI, OpenAI } from "@open-bots/bot-ui/components/Icons";
 import { ProviderRow } from "@open-bots/bot-ui/components/ProviderRow";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { t3 } from "../../connection/client";
 import { PlanCard, ProviderUsage } from "../account/PlanCard";
 import { usePlan } from "../account/usePlan";
 import { launcherInfo } from "../connection/launcher";
+import { ConnectClaude } from "../onboarding/ConnectClaude";
 import { ActionButton, CheckRow } from "../onboarding/ReadinessChecklist";
 import { useReadiness } from "../onboarding/useReadiness";
 import { Fold, PILL, Section, useTargeted } from "./rows";
@@ -49,6 +51,8 @@ function ProviderEntry(props: {
   readonly httpBaseUrl: string | null;
   readonly targeted: boolean;
   readonly usage: boolean;
+  /** Setup's Connect Claude card, while it has something to do. */
+  readonly connect?: ReactNode;
 }) {
   const { row } = props;
   const [open, setOpen] = useState(row.needsYou || props.targeted);
@@ -61,7 +65,17 @@ function ProviderEntry(props: {
     <div className="min-w-0 scroll-mt-4" id={row.id}>
       <ProviderRow
         // Open, its checks below carry the same button: once is enough.
-        action={open && row.action !== "sign-in" ? null : <RowAction environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} row={row} />}
+        action={
+          props.connect ? (
+            open ? null : (
+              <Button className={PILL} data-testid={`provider-${row.id}-connect`} onClick={() => setOpen(true)} size="xs">
+                Connect
+              </Button>
+            )
+          ) : open && row.action !== "sign-in" ? null : (
+            <RowAction environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} row={row} />
+          )
+        }
         data-testid={`provider-${row.id}`}
         detail={row.detail}
         displayName={row.title}
@@ -71,6 +85,7 @@ function ProviderEntry(props: {
         open={open}
         status={row.dot}
       >
+        {props.connect ? <div className="mb-3 min-w-0">{props.connect}</div> : null}
         <ul className="overflow-hidden rounded-xl border border-border-soft bg-surface" data-testid={`provider-${row.id}-checks`}>
           {row.checks.map((item) => (
             <CheckRow codexWarnings={codexWarnings} environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} info={props.info} item={item} key={item.id} />
@@ -86,7 +101,7 @@ function ProviderEntry(props: {
   );
 }
 
-/** Usage & providers' first section: the account menu's figure (its "Usage · 38% used"), here whole. */
+/** Models and usage's first section: the account menu's figure (its "Usage · 38% used"), here whole. */
 export function PlanUsageSection() {
   const { environment } = useReadiness();
   return (
@@ -103,6 +118,7 @@ export function ProvidersSettings() {
   const claude = useAtomValue(t3.bots.providerStatusAtom(environmentId));
   const codex = useAtomValue(t3.bots.codexProviderStatusAtom(environmentId));
   const rows = providerRows(report, { claude, codex });
+  const claudeNeed = botsClaudeNeed(claude);
   const info = launcherInfo(probe);
   const targeted = { claude: useTargeted("claude"), codex: useTargeted("codex") };
   // The account Usage shows above; another provider's own usage goes under its row.
@@ -121,6 +137,9 @@ export function ProvidersSettings() {
             report={report}
             row={row}
             targeted={targeted[row.id]}
+            {...(row.id === "claude" && claudeNeed !== "ready" && claudeNeed !== "checking"
+              ? { connect: <ConnectClaude environmentId={environmentId} loginCommand={info?.loginCommand ?? "claude"} need={claudeNeed} /> }
+              : {})}
             // Usage once the provider is signed in: before that there is nothing to read (review S1).
             // Each provider shows its own account and its own Bots' tokens (CP-08), once.
             usage={environmentId !== null && row.headline.startsWith("Signed in") && instanceOf(row.id) !== shownInstance}

@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { launcherControlClient } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots/directory";
+import { botName } from "../../lib/bots/knownNames";
 import { notifyRulesChanged, onRulesChanged } from "../../lib/savedRules";
 import { RuleRow } from "../details/RulesSection";
 import { RowList } from "../details/ui";
@@ -55,7 +56,7 @@ export function RulesSettings() {
   const control = useMemo(() => launcherControlClient(), []);
   const directory = useBotDirectory();
   const bots = useMemo(
-    () => directory.records.filter((record) => record.state !== null).map((record) => ({ slug: record.slug, name: typeof record.spec?.name === "string" && record.spec.name.trim() !== "" ? record.spec.name : record.slug })),
+    () => directory.records.filter((record) => record.state !== null).map((record) => ({ slug: record.slug, name: botName(record) })),
     [directory.records],
   );
   const { list: read } = useAllBotRules(control, bots);

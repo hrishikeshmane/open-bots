@@ -28,7 +28,7 @@ type Phase =
   | { readonly kind: "ready"; readonly held: ChannelHeld["messages"]; readonly busy: ChannelHeldChoice | "continue" | null }
   | { readonly kind: "done"; readonly ok: boolean; readonly text: string };
 
-/** The way out of a page that couldn't continue: Home, and Settings › Notifications › Channels where this device can open it. */
+/** The way out of a page that couldn't continue: Home, and Settings › Channels where this device can open it. */
 function WayOut(props: { readonly settings: boolean }) {
   const link = "text-[14px] text-muted-foreground underline underline-offset-2 hover:text-foreground max-md:inline-flex max-md:min-h-11 max-md:items-center";
   return (
@@ -38,7 +38,7 @@ function WayOut(props: { readonly settings: boolean }) {
       </Link>
       {props.settings ? (
         <Link className={link} hash="channels" to="/settings">
-          Settings › Notifications › Channels
+          Settings › Channels
         </Link>
       ) : null}
     </div>

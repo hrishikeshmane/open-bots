@@ -34,10 +34,12 @@ export interface BotTemplate {
   readonly section: string;
   readonly pinned: boolean;
   /**
-   * The creation intro turn (intro.ts): what the Bot asks its owner about first, the answers
-   * that would most improve its work. Topics, not questions: the Bot words its own.
+   * The new Bot's hello (intro.ts `introHello`): what it does, in one first-person sentence after
+   * "Hi, I'm <name>." OpenBots shows it itself, so it costs no model turn.
    */
-  readonly introTopics: ReadonlyArray<string>;
+  readonly hello: string;
+  /** The hello's second line: one concrete way to start, in the owner's words to ask. */
+  readonly start: string;
   /**
    * The creation intro turn (intro.ts) when none of its apps can be connected here (apps can't
    * run on this computer, or Connect apps doesn't list them): what the Bot does without them, a
@@ -48,11 +50,6 @@ export interface BotTemplate {
 }
 
 const HOUR = 60 * 60_000;
-const BLANK_INTRO_TOPICS_LIST: ReadonlyArray<string> = [
-  "what the owner wants help with first",
-  "how they like answers (short or detailed) and when to check in",
-  "anything the Bot should never do or touch",
-];
 const WEEKDAYS = [1, 2, 3, 4, 5] as const;
 
 export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
@@ -123,11 +120,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Daily",
     pinned: true,
     withoutApps: "plan the day, prep meetings and draft replies from what the owner pastes in, and keep track of their open loops",
-    introTopics: [
-      "who always gets a fast reply, and which meetings can always be declined",
-      "when the morning brief should arrive and how long it may be",
-      "the projects and open loops that matter most right now",
-    ],
+    hello: "I keep your day on track: a morning brief, replies drafted for what needs you, and follow-ups nobody drops.",
+    start: "Ask me to plan today, or tell me what's on your plate.",
   },
   {
     id: "inbox-triage",
@@ -177,11 +171,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Daily",
     pinned: false,
     withoutApps: "sort and sum up emails the owner pastes in, and draft the replies that need them",
-    introTopics: [
-      "senders and topics that are always \"Needs you\"",
-      "what is safe to treat as Noise (newsletters, receipts, notifications)",
-      "how often to sweep, and how the owner wants to hear about it",
-    ],
+    hello: "I sort your mail, set aside the noise and draft replies to what needs you.",
+    start: "Ask me to go through your inbox, or paste in an email to sort.",
   },
   {
     id: "expense-manager",
@@ -232,11 +223,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Personal",
     pinned: false,
     withoutApps: "keep the monthly ledger from receipts pasted in or saved to its folder, and flag duplicates or odd charges",
-    introTopics: [
-      "the home currency, and the amount above which a charge gets flagged",
-      "the expense categories the owner already uses",
-      "where receipts and invoices arrive (which inbox, which folder)",
-    ],
+    hello: "I gather receipts and invoices into a clean ledger for each month, and flag duplicates or odd charges.",
+    start: "Ask me to find this month's receipts, or paste one in.",
   },
   {
     id: "research-analyst",
@@ -290,11 +278,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Projects",
     pinned: false,
     withoutApps: "research questions on the web and write short briefs with sources, the morning news brief included",
-    introTopics: [
-      "the owner's field, and how deep a brief should go",
-      "sources the owner trusts, and ones to avoid",
-      "the topics to watch every week",
-    ],
+    hello: "I dig into a question and come back with a short brief, with a source for every claim.",
+    start: "What should I look into first?",
   },
   {
     id: "meeting-prep",
@@ -354,11 +339,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Daily",
     pinned: false,
     withoutApps: "write a prep note for a meeting from the invite, names or notes the owner pastes in",
-    introTopics: [
-      "which meetings matter most and which never need prep",
-      "when the prep notes should be ready, the evening before or the morning of",
-      "what the owner always wants to know before walking in",
-    ],
+    hello: "I write a short prep note for each meeting: who's coming, what it's for and what to bring.",
+    start: "Ask me to prep your next meeting, or paste in an invite.",
   },
   {
     id: "project-tracker",
@@ -425,11 +407,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Projects",
     pinned: false,
     withoutApps: "keep a page per project from the updates the owner shares, flag what is slipping and draft the status update",
-    introTopics: [
-      "the projects to track and their next important dates",
-      "where the team's issues and plans live",
-      "who reads the status updates and how long they should be",
-    ],
+    hello: "I keep a page for each project with its status, dates and blockers, and flag what's slipping before it's late.",
+    start: "Tell me about a project you're running and I'll start its page.",
   },
   {
     id: "sales-follow-ups",
@@ -487,11 +466,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Work",
     pinned: false,
     withoutApps: "keep a simple pipeline from the leads the owner shares, say who is owed a reply and draft the follow-up",
-    introTopics: [
-      "what the owner sells, to whom, and the stages a deal goes through",
-      "how follow-ups should sound and how soon a quiet lead needs one",
-      "where deals are tracked today",
-    ],
+    hello: "I tell you who's owed a reply and draft the follow-up, so no lead goes cold.",
+    start: "Ask me who needs a follow-up, or tell me about a deal.",
   },
   {
     id: "support-drafts",
@@ -550,11 +526,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Work",
     pinned: false,
     withoutApps: "draft clear answers to customer questions the owner pastes in, from answers and docs they share",
-    introTopics: [
-      "the product, its customers and the questions that come up most",
-      "the tone replies should have",
-      "which topics always go to a person (refunds, outages, legal)",
-    ],
+    hello: "I draft clear, friendly answers to customer questions from your own docs, for you to send.",
+    start: "Paste in a customer question and I'll draft the answer.",
   },
   {
     id: "social-posts",
@@ -612,11 +585,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Work",
     pinned: false,
     withoutApps: "keep the owner's post ideas and turn them into drafts in their voice",
-    introTopics: [
-      "who the owner writes for and where they post",
-      "the topics they want to be known for",
-      "examples of posts they like, their own or others'",
-    ],
+    hello: "I keep your post ideas and turn them into drafts in your own voice, for you to publish.",
+    start: "Give me an idea, or paste in a post that sounds like you.",
   },
   {
     id: "recruiting-coordinator",
@@ -676,11 +646,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Work",
     pinned: false,
     withoutApps: "track roles and candidates from what the owner shares, prepare interview days and draft candidate replies",
-    introTopics: [
-      "the open roles and the interview stages for each",
-      "how quickly candidates should hear back",
-      "where candidates and interview feedback are tracked today",
-    ],
+    hello: "I keep every candidate moving: interview days ready, feedback chased and replies drafted for you to send.",
+    start: "Tell me about a role you're hiring for.",
   },
   {
     id: "study-buddy",
@@ -729,11 +696,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Personal",
     pinned: false,
     withoutApps: "explain topics in plain words, quiz the owner and keep a list of what to revisit, from notes they paste in",
-    introTopics: [
-      "what the owner is studying and the goal or exam date",
-      "how they learn best: examples, diagrams or practice questions",
-      "how often to quiz, and how hard",
-    ],
+    hello: "I explain things in plain words, quiz you, and keep track of what to go over again.",
+    start: "What are you learning right now?",
   },
   {
     id: "travel-planner",
@@ -784,11 +748,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Personal",
     pinned: false,
     withoutApps: "plan trips with the owner and keep one page per trip from the bookings they paste in",
-    introTopics: [
-      "the trips coming up and who is going",
-      "how the owner likes to travel: pace, budget and comfort",
-      "where bookings and confirmations usually arrive",
-    ],
+    hello: "I plan trips with you and keep one page per trip, with bookings, day plans and a packing list.",
+    start: "Where are you going next?",
   },
   {
     id: "deal-watcher",
@@ -833,11 +794,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Personal",
     pinned: false,
     withoutApps: "keep the owner's wishlist and check prices on the public product pages they share",
-    introTopics: [
-      "the items the owner is waiting to buy, and the price that would make each worth it",
-      "the shops they trust, and their country and currency",
-      "how often to check, and how to hear about a drop",
-    ],
+    hello: "I keep your wishlist and tell you when a price drops below what you'd pay.",
+    start: "Send me a product link and the price you're waiting for.",
   },
   {
     id: "home-admin",
@@ -895,11 +853,8 @@ export const BOT_TEMPLATES: ReadonlyArray<BotTemplate> = [
     section: "Personal",
     pinned: false,
     withoutApps: "keep the owner's bills, renewals and appointments from what they share, with a heads-up before each is due",
-    introTopics: [
-      "the bills and renewals to track, and when each is due",
-      "the reminders the owner wants (what and when), like medication or appointments",
-      "how early a heads-up should come, and what should never wait",
-    ],
+    hello: "I keep track of bills, renewals and appointments, and give you a heads-up before each one is due.",
+    start: "Tell me about a bill or renewal coming up.",
   },
 ];
 
@@ -943,8 +898,9 @@ export const OPENBOT_TEMPLATE: BotTemplate = {
   ],
   section: "Daily",
   pinned: true,
-  introTopics: BLANK_INTRO_TOPICS_LIST,
   withoutApps: "answer questions, draft messages and plan the day from what the owner shares",
+  hello: "I help with work and everyday life: answers, drafts, plans and follow-ups.",
+  start: "Tell me what you need.",
 };
 
 export function findTemplate(id: string | null | undefined): BotTemplate | undefined {
@@ -952,8 +908,6 @@ export function findTemplate(id: string | null | undefined): BotTemplate | undef
   return id === OPENBOT_TEMPLATE.id ? OPENBOT_TEMPLATE : BOT_TEMPLATES.find((template) => template.id === id);
 }
 
-/** What a blank Bot asks about in its intro turn (a template has its own `introTopics`). */
-export const BLANK_INTRO_TOPICS: ReadonlyArray<string> = BLANK_INTRO_TOPICS_LIST;
 
 /** What a blank Bot does without apps, in its intro turn (a template has its own `withoutApps`). */
 export const BLANK_WITHOUT_APPS = "help with whatever the owner asks, from what they share in the chat";

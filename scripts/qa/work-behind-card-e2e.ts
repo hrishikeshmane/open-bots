@@ -3,8 +3,10 @@
 // throwaway stack (this checkout's launcher, a scratch state dir, the server on --t3-port, its
 // launcher API on --control-port, this checkout's built web app on --web-port; never 3773/3774 or
 // the shared 4773/4779/5174) with this checkout's fake agent (no model call):
-//   1. Chief of Staff's home chat opens on the template intro's three questions, unanswered (its
-//      run stays open, the card waits on the owner);
+//   1. Chief of Staff's home chat waits on a question card, unanswered (its run stays open, the
+//      card waits on the owner). New Bots no longer ask anything when they are made (their chat
+//      opens on OpenBots' own hello, bots/intro.ts introHello), so the card is a scripted question
+//      the fake agent asks, as any Bot may ask one in the middle of its work;
 //   2. its routine's Run now, from the routine dialog: the note never says "Ran", the fire waits in
 //      the chat behind the card, the queue strip says it waits for your answer (never "after the
 //      current reply"), the row's marker is Needs you (never Running), and the dialog's last-run
@@ -61,7 +63,7 @@ const FAKE = { instanceId: "fake", model: "default" };
 const COS = "chief-of-staff";
 const RA = "research-analyst";
 const script = (steps: ReadonlyArray<unknown>) => `/script ${JSON.stringify({ steps })}`;
-// The template intro's questions (packages/fake-agent/scripts/intro.json), left unanswered.
+// A Bot's question card, left unanswered: the old intro's two questions, asked by a scripted turn.
 const QUESTIONS = {
   question: "A few quick questions so I can do this well.",
   fields: [

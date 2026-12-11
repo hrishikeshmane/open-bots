@@ -34,7 +34,6 @@ import {
   loadsAtSessionStart,
   editedBotState,
   withVoice,
-  introFirstAttempt,
   introIds,
   introMessage,
   introTemplateOf,
@@ -133,8 +132,8 @@ const changedElsewhere = (status: number, error: string) =>
 export function makeLifecycle(deps: LifecycleDeps) {
   /**
    * Creates a Bot from a plan (new, template, duplicate or import) and stores its state.
-   * `intro` (the create form only): true records the creation intro as pending (sendIntro sends
-   * it when the owner first opens the chat), false as skipped; absent records none.
+   * `intro` (the create forms only): true records the intro as pending (its chat opens on bot-kit
+   * `introHello`, OpenBots' own words: nothing is sent), false as skipped; absent records none.
    */
   async function createBot(input: {
     readonly environmentId: EnvironmentId;
@@ -697,87 +696,13 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return appsListedHere({ status: status.value, entries: available?.ok ? available.value.entries : null, apps: catalog?.ok ? catalog.value.apps : null });
   }
 
-  /** One intro at a time per Bot in this tab (re-renders and a second call share it). */
-  const introsInFlight = new Map<string, Promise<ActionResult<IntroOutcome>>>();
-
-  /**
-   * Sends a new Bot's creation intro (bot-kit intro.ts) if its state says it's pending: the
-   * first time the owner opens its chat (features/bots `IntroSender`), so a template's Connect
-   * apps step comes first and the session starts with those grants. A chat that already started
-   * (the owner wrote first, a run is going) gets none: "skipped". Once: the T3 command and
-   * message ids are fixed per home thread, so a repeat (another tab, a lost reply) is replayed by
-   * T3, never a second turn; the outcome goes into BotState, so a reload doesn't send again. A
-   * failed send stays pending (the next open retries with the same ids). Runs on the Bot's own
-   * thread, so on its model and instance, Supervised like every turn.
-   */
-  function sendIntro(input: {
-    readonly environmentId: EnvironmentId;
-    readonly control: ControlClient;
-    readonly record: BotRecord;
-    /** The driver of the Bot's provider instance (claudeAgent asks through T3's question card). */
-    readonly driver: string | null;
-    /**
-     * Why the Bot may not run where it is (`botProviderProblem`), or null. Then nothing is sent
-     * and the intro stays pending: it goes out once the Bot is moved to an allowed instance.
-     */
-    readonly providerProblem?: string | null;
-  }): Promise<ActionResult<IntroOutcome>> {
-    const key = `${input.environmentId}/${input.record.slug}`;
-    const running = introsInFlight.get(key);
-    if (running) return running;
-    const attempt = sendIntroOnce(input).finally(() => introsInFlight.delete(key));
-    introsInFlight.set(key, attempt);
-    return attempt;
-  }
-
-  async function sendIntroOnce(input: Parameters<typeof sendIntro>[0]): Promise<ActionResult<IntroOutcome>> {
-    const { environmentId, control, record } = input;
-    const thread = record.homeThread;
-    if (record.state?.intro?.status !== "pending" || thread === null || record.spec === null) return { ok: true, value: "none" };
-    if (input.providerProblem) return { ok: true, value: "none" };
-    if (thread.latestUserMessageAt !== null || thread.latestRunStartedAt !== null || thread.activeRunId !== null) {
-      await storeIntro(control, record.slug, { status: "skipped", at: deps.now() });
-      await deps.refresh(control);
-      return { ok: true, value: "skipped" };
-    }
-    // What the launcher granted it now (none yet is a 404); unknown when the read fails.
-    const apps = await control.connectors(record.slug);
-    const granted: ReadonlyArray<IntroGrant> | null = apps.ok ? (apps.value.allowlist?.apps ?? []) : apps.status === 404 ? [] : null;
-    const appsHere = input.driver === "codex" ? null : await readAppsHere(control);
-    // 1, or past an attempt T3 refused before (it refuses that command id for good).
-    const attempt = introFirstAttempt(record.state.intro);
-    const ids = introIds(thread.id, attempt);
-    const sent = await deps.sendMessage({
-      environmentId,
-      threadId: thread.id,
-      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, appsHere }),
-      commandId: ids.commandId,
-      messageId: ids.messageId,
-      dispatchMode: "start",
-    });
-    if (!sent.ok) {
-      // T3 certainly didn't run it (adapter `sendFailure` "refused", which T3 keeps for that id for
-      // good, or "not-sent"): the next try takes the next attempt's ids. Otherwise ("unknown") T3
-      // may have it, and the same ids are the safe retry (T3 replays them).
-      if (sendFailure(sent) !== "unknown") {
-        await storeIntro(control, record.slug, (current) => withAttempt(current, attempt));
-        await deps.refresh(control);
-      }
-      return failed(`Couldn't start ${record.spec.name}'s intro: ${sent.error}`);
-    }
-    // Recorded after the send: a lost write only means the next open finds the chat started.
-    await storeIntro(control, record.slug, (current) => ({ ...current, status: "sent", at: deps.now(), messageId: ids.messageId }));
-    await deps.refresh(control);
-    return { ok: true, value: "sent" };
-  }
-
   /**
    * Starts a Bot's intro again after it was cut off (RC-17; bot-kit `introCutOff`: a server
    * restart or Stop interrupted the intro's turn, or it failed, and nothing came after it). The
-   * chat offers it only then; here the state must say the intro was sent (a pending one goes
-   * through sendIntro, a skipped one never comes). `attempt` (2, 3…) fixes the new turn's ids,
+   * chat offers it only then; here the state must say the intro was sent (a pending one is the
+   * hello, which sends nothing; a skipped one never comes). `attempt` (2, 3…) fixes the new turn's ids,
    * so a second tab restarting it too is replayed by T3, never a second turn. The text says it is
-   * a restart, so the Bot skips what the owner already answered. BotState records the new id.
+   * a restart and asks no questions. BotState records the new id.
    */
   function restartIntro(input: {
     readonly environmentId: EnvironmentId;
@@ -809,7 +734,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     const sent = await deps.sendMessage({
       environmentId,
       threadId: thread.id,
-      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, appsHere, restart: true }),
+      text: introMessage({ spec: record.spec, template: introTemplateOf(record.state), driver: input.driver, granted, appsHere }),
       commandId: ids.commandId,
       messageId: ids.messageId,
       dispatchMode: "start",
@@ -829,11 +754,8 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return { ok: true, value: undefined };
   }
 
-  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun };
+  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, restartIntro, storeFirstRun };
 }
-
-/** What sendIntro did: sent it, recorded it as skipped (the chat had started), or nothing was due. */
-export type IntroOutcome = "sent" | "skipped" | "none";
 
 export interface DeleteReport {
   /** The folder was outside the launcher's Bot root and was left in place. */

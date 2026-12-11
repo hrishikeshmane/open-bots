@@ -27,43 +27,45 @@ function light(element: HTMLElement): void {
   element.addEventListener("animationend", done);
 }
 
+/** Find the row (waiting up to WAIT_MS for it to render), bring it into view and light it; returns a stop. */
+export function revealRow(row: string): () => void {
+  const started = performance.now();
+  let frame = 0;
+  let stop = () => {};
+  const look = () => {
+    const element = document.getElementById(row);
+    const scroller = element?.closest<HTMLElement>("[data-settings-scroll]") ?? null;
+    if (element === null || scroller === null) {
+      if (performance.now() - started < WAIT_MS) frame = requestAnimationFrame(look);
+      return;
+    }
+    scrollTo(element, scroller);
+    element.focus({ preventScroll: true });
+    light(element);
+    // Rows above it that load late push it down: follow it until they settle or the reader scrolls.
+    const content = scroller.firstElementChild;
+    const follow = new ResizeObserver(() => {
+      // The row itself may have been drawn again (its loading state, then its data).
+      const current = document.getElementById(row);
+      if (current !== null) scrollTo(current, scroller);
+    });
+    if (content !== null) follow.observe(content);
+    const timer = window.setTimeout(() => stop(), SETTLE_MS);
+    const reader = { passive: true } as const;
+    stop = () => {
+      follow.disconnect();
+      window.clearTimeout(timer);
+      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.removeEventListener(type, stop);
+    };
+    for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.addEventListener(type, stop, reader);
+  };
+  frame = requestAnimationFrame(look);
+  return () => {
+    cancelAnimationFrame(frame);
+    stop();
+  };
+}
+
 export function useRevealRow(row: string | null): void {
-  useEffect(() => {
-    if (row === null) return;
-    const started = performance.now();
-    let frame = 0;
-    let stop = () => {};
-    const look = () => {
-      const element = document.getElementById(row);
-      const scroller = element?.closest<HTMLElement>("[data-settings-scroll]") ?? null;
-      if (element === null || scroller === null) {
-        if (performance.now() - started < WAIT_MS) frame = requestAnimationFrame(look);
-        return;
-      }
-      scrollTo(element, scroller);
-      element.focus({ preventScroll: true });
-      light(element);
-      // Rows above it that load late push it down: follow it until they settle or the reader scrolls.
-      const content = scroller.firstElementChild;
-      const follow = new ResizeObserver(() => {
-        // The row itself may have been drawn again (its loading state, then its data).
-        const current = document.getElementById(row);
-        if (current !== null) scrollTo(current, scroller);
-      });
-      if (content !== null) follow.observe(content);
-      const timer = window.setTimeout(() => stop(), SETTLE_MS);
-      const reader = { passive: true } as const;
-      stop = () => {
-        follow.disconnect();
-        window.clearTimeout(timer);
-        for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.removeEventListener(type, stop);
-      };
-      for (const type of ["wheel", "touchstart", "pointerdown", "keydown"] as const) scroller.addEventListener(type, stop, reader);
-    };
-    frame = requestAnimationFrame(look);
-    return () => {
-      cancelAnimationFrame(frame);
-      stop();
-    };
-  }, [row]);
+  useEffect(() => (row === null ? undefined : revealRow(row)), [row]);
 }
