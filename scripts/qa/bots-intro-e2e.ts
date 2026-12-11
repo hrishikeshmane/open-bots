@@ -150,6 +150,9 @@ steps.push(
   // OpenBot is the primary Bot from the start (bots/primary.ts; BotState.primary, checked below),
   // with no Look ahead offer while its first run still waits.
   probe("z.offer", `!!${q("[data-testid=primary-offer]")}`),
+  // A brand-new install's only Bot is calm: its card is no "waiting on you" badge (the primary's star instead).
+  until("z.row", `!!${q("[data-testid=roster-row][data-slug=openbot] [data-badge]")}`, 10_000),
+  probe("z.badge", `${q("[data-testid=roster-row][data-slug=openbot] [data-badge]")}?.dataset.badge ?? null`),
 );
 
 // 1. A blank Bot with the hello.
@@ -317,6 +320,7 @@ try {
   check("an empty install's first visit lands in OpenBot's chat", got("z.landed") === "/bots/openbot", got("z.landed"));
   check("…on its scripted first run, with no card", got("z.script") === true && got("z.card") === false, [got("z.script"), got("z.card")]);
   check("…and offers no Look ahead while its first run asks", got("z.offer") === false, got("z.offer"));
+  check("…and its row is not marked as waiting on you (the primary's star)", got("z.badge") === "primary", got("z.badge"));
   check("create form: Skip intro is off by default", got("form.skipIntro") === "false", got("form.skipIntro"));
   check("create form: says what the first chat does", got("form.note") === "It opens with a short hello: what it does and how to start.", got("form.note"));
   const a = String(got("a.slug") ?? "");
