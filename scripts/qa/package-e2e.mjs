@@ -659,6 +659,13 @@ if (only.has("installer") && openbots && serverArchive !== null) {
       })();
       check("… into the default state dir and command folder, on the node on PATH", currentOf(istate) === from && fs.existsSync(path.join(ibin, "openbots")) && record !== null && fs.realpathSync(record.nodePath) === fs.realpathSync(process.execPath) && !fs.existsSync(path.join(istate, "node-runtime")), `${currentOf(istate)}, node ${record?.nodePath}`);
       check("… with no staging left", !filesUnder(istate).some((file) => /^\.install-/.test(file)));
+      // A first setup fetches no browser: no Bot has its computer on yet, and the Computer tab installs
+      // it when one does (setup.mjs setupBrowser). The full report (this run's, when the host needs
+      // anything) may say so in one note; it never names a command to run. The short report has no
+      // Browser row at all: scripts/qa/first-run-journey.mjs reads that one.
+      const browserFiles = filesUnder(istate).filter((file) => file.includes("chrome-headless-shell"));
+      const browserRow = first.stdout.split("\n").find((line) => /^\s+\S\s+Browser\s/.test(line)) ?? "";
+      check("… and the first setup fetches no browser and names no command for one", first.status === 0 && browserFiles.length === 0 && !/playwright|npx|`/.test(browserRow) && !/playwright|chromium-headless-shell/i.test(`${first.stdout}${first.stderr}`) && (browserRow === "" || /^\s+-\s+Browser\s+not on this computer yet: the Computer tab installs it when a Bot needs one/.test(browserRow)), browserFiles.length ? `fetched: ${browserFiles.slice(0, 2).join(", ")}` : browserRow.trim() || "no Browser row");
       const status = icli(["status", "--json"]);
       const running = (() => {
         try {
