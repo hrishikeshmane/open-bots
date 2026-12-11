@@ -5,7 +5,7 @@
  */
 import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
-import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
+import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
@@ -28,7 +28,8 @@ import { ComputerShot } from "./ComputerShot";
 import { ChatFilesProvider } from "./FileCards";
 import { MessageActionsProvider, ReplyMessage, UserMessage, type MessageActions } from "./MessageRows";
 import { roveMessages, seatRovingRow } from "./messageRoving";
-import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
+import { FailureCard } from "./FailureCard";
+import type { ModelSwitchAction } from "./ModelSwitch";
 import { ProposalRow, type ProposalContext } from "./ProposalRow";
 import { AppRequestRow } from "./AppRequestRow";
 import { HandoffAnswerRow, HandoffRow, PeerRow, type HandoffChatContext } from "./handoffChat";
@@ -480,14 +481,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
         />,
       );
     case "error":
-      if (row.cause === "model-unavailable") return inBot(<ModelUnavailableCard action={props.actions.modelSwitch} onRetry={props.actions.onRetryRun} row={row} />);
-      return inBot(
-        <ErrorCard
-          onRetry={props.actions.onRetryRun}
-          resetLabel={row.resetAt ? `Resets ${new Date(row.resetAt).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : null}
-          row={row}
-        />,
-      );
+      return inBot(<FailureCard modelSwitch={props.actions.modelSwitch} onRetry={props.actions.onRetryRun} row={row} />);
     case "artifact":
       return inBot(<HtmlArtifact environmentId={props.environmentId} html={row.html} />);
     case "chat-link":

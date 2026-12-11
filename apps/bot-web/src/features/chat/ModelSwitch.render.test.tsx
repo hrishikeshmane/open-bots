@@ -23,7 +23,7 @@ const row: Extract<BotFeedRow, { kind: "error" }> = {
   resetAt: null,
   canRetry: true,
   details: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid..",
-  cause: "model-unavailable",
+  action: "switch-model",
   model: "claude-haiku-4-5",
   header: null,
   continues: true,

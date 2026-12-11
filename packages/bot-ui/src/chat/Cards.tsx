@@ -35,7 +35,6 @@ import {
   ListChecksIcon,
   MailIcon,
   MessageCircleQuestionIcon,
-  RotateCcwIcon,
   PowerIcon,
   SearchIcon,
   ShieldCheckIcon,
@@ -1000,29 +999,17 @@ type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
 
 /**
  * A failed run (mockup: a red inline card under the run). The provider's own words (`row.details`:
- * the raw API error) stay folded under "Details" (fresh-install QA FI-12). `actions` replaces the
- * footer's Try again (the model switch, FI-02); `message` replaces the row's sentence.
+ * the raw API error) stay folded under "Details" (fresh-install QA FI-12). `actions` is the footer:
+ * the one thing to tap for the row's `action` (bot-web FailureCard, the model switch FI-02), or
+ * nothing; `message` replaces the row's sentence.
  */
-export const ErrorCard = memo(function ErrorCard(props: {
-  readonly row: ErrorRow;
-  readonly onRetry?: (() => void) | undefined;
-  readonly resetLabel?: string | null | undefined;
-  readonly message?: ReactNode;
-  readonly actions?: ReactNode;
-}) {
+export const ErrorCard = memo(function ErrorCard(props: { readonly row: ErrorRow; readonly message?: ReactNode; readonly actions?: ReactNode }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const retry =
-    props.row.canRetry && props.onRetry ? (
-      <ChatCardButton onClick={props.onRetry}>
-        <RotateCcwIcon className="size-3.5" />
-        Try again
-      </ChatCardButton>
-    ) : null;
-  const footer = props.actions ?? retry;
+  const footer = props.actions ?? null;
   return (
-    <ChatCard data-cause={props.row.cause ?? undefined} data-testid="error-card" role="alert" tone="error">
-      <ChatCardHeader icon={<TriangleAlertIcon />} subtitle={props.resetLabel ?? undefined} title={props.row.title} tone="error" />
+    <ChatCard data-action={props.row.action ?? undefined} data-testid="error-card" role="alert" tone="error">
+      <ChatCardHeader icon={<TriangleAlertIcon />} title={props.row.title} tone="error" />
       <ChatCardBody>
         <p className="text-muted-foreground">{props.message ?? props.row.message}</p>
         {props.row.details ? (
@@ -1046,8 +1033,8 @@ export const ErrorCard = memo(function ErrorCard(props: {
           </div>
         ) : null}
       </ChatCardBody>
-      {/* Actions of their own (the model switch): on phones the primary takes the full row. */}
-      {footer ? <ChatCardFooter stack={props.actions !== undefined}>{footer}</ChatCardFooter> : <div className="h-3" />}
+      {/* On phones the primary takes the full row. */}
+      {footer ? <ChatCardFooter stack>{footer}</ChatCardFooter> : <div className="h-3" />}
     </ChatCard>
   );
 });
