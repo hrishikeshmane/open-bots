@@ -1,22 +1,23 @@
 #!/usr/bin/env node
-// OpenBot's first run (first-run UX: bot-kit bots/firstRun.ts, bot-web OpenBotStarter and
+// OpenBot's first run (bot-kit bots/firstRun.ts, bot-web OpenBotStarter and
 // features/chat/FirstRun.tsx) end to end in a headless browser, on a PRIVATE throwaway stack (this
 // checkout's launcher, a scratch state dir, the server on --t3-port, its launcher API on
 // --control-port, this checkout's production build on --web-port; the shared :4773/:4779/:5174 and
-// the user's 3773/3774 are never touched) with THIS checkout's fake agent (no model call):
-//   1. the first visit after pairing lands in OpenBot's chat (made then), not Home; the sidebar lists it;
-//   2. hello and "What should I call you?" with a field, paced; nothing sent to the model;
-//   3. reload: it resumes at the same question;
-//   4. a name + Enter: USER.md's Name line says it; "Nice to meet you, <name>…" offering OpenBot as row A (one tap
-//      keeps it; Grok's lettered choice), the field below it empty for something else;
-//      then "A little about me" with its bullets, the Connect line and the Gmail and Google Calendar cards;
-//   5. a new name + Enter renames the Bot (bot.json, the chat header's name); BotState.firstRun is done;
-//   6. Connect on the Gmail card opens the Connect apps dialog;
-//   7. a typed message starts exactly one turn (the fake agent's reply), and T3 has that one message;
-//   8. reload: everything shows at once (no replay), the fields answered, nothing waits.
-//   --shots DIR: the first run at 1440×900 and 390×844, light and dark (a fresh stack's OpenBot each
-//   is not needed: the same chat, before and after the answers).
-// The private stack is stopped and its state removed at the end (--keep keeps the state dir).
+// the user's 3773/3774 are never touched) with THIS checkout's fake agent (no model call). Two
+// fresh stacks, one after the other:
+//   pick: 1. the first visit after pairing lands in OpenBot's chat (made then), not Home;
+//         2. the hello, then what it sees, then the card of starter jobs, paced; no name question,
+//            no field, nothing sent; BotState.firstRun moves to the card shown;
+//         3. reload: everything at once, nothing animating;
+//         4. the job that needs Gmail says so and opens Connect apps; the last choice (by tap, and
+//            by its key D) puts the cursor in the composer and sends nothing;
+//         5. one tap on a job: exactly one user message with that job's words, and one reply; the
+//            card goes; BotState.firstRun is done (picked);
+//         6. reload: the hello and what it saw, the message and the reply, no card.
+//   type: a message typed before any pick ends the script (done, skipped) and is the one turn.
+//   --shots DIR: the first run at 1440×900 and 390×844, light and dark, before the pick and after
+//   the first reply.
+// Each stack is stopped and its state removed at the end (--keep keeps the state dirs).
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371] [--shots DIR] [--keep]
@@ -45,22 +46,9 @@ for (const port of [values["web-port"]!, values["t3-port"]!, values["control-por
   if (["3773", "3774", "4773", "4779", "5174", "4883", "4889", "5284"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; the others other stacks')`);
 }
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
-const web = `http://127.0.0.1:${values["web-port"]}`;
-const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-ftux-e2e-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
-for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
-const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
-let cached: { readonly token: string; readonly at: number } | null = null;
-const t3 = (...scopes: Array<string>) => {
-  if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
-  if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
-  return { url: t3Url, token: cached.token };
-};
 const instance = "fake";
 const agentLabel = "Fake agent";
-const OWNER = "Ada";
-const RENAMED = "Penny";
 
 let failures = 0;
 const check = (name: string, ok: boolean, detail?: unknown) => {
@@ -77,116 +65,129 @@ const until = (name: string, expression: string, ms = 25_000): Step => ({
 });
 const q = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
 const bubbles = `[...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble)`;
-const bubbleText = (id: string) => `(${q(`[data-testid=first-run][data-bubble=${id}]`)}?.innerText ?? null)`;
-const fieldIn = (id: string) => `[data-testid=first-run][data-bubble=${id}] [data-testid=first-run-field]`;
-const answerIn = (id: string) => `(${q(`[data-testid=first-run][data-bubble=${id}] [data-testid=first-run-answer]`)}?.innerText.trim() ?? null)`;
-/** The page's own launcher pairing (the private stack's): BotState and USER.md of the Bot on screen. */
-const inPage = (what: "state" | "user") =>
-  `(async () => { const slug = location.pathname.split('/')[2]; const entries = JSON.parse(localStorage.getItem('openbots:launcher-control:v2') || '{}'); const c = Object.values(entries)[0]; const r = await fetch(c.url + '/v1/bots/' + slug + ${what === "state" ? "'/state'" : "'/memory/USER.md'"}, { headers: { authorization: 'Bearer ' + c.token } }); if (!r.ok) return 'HTTP ' + r.status; const v = await r.json(); return ${what === "state" ? "v.firstRun ?? null" : "v.contents"}; })()`;
-// The chat header's name (the title menu's button).
-const pill = `(${q("[data-testid=chat-header-name]")}?.innerText.trim() ?? document.title)`;
+const bubbleText = (id: string) => `(${q(`[data-testid=first-run][data-bubble=${id}]`)}?.innerText.trim() ?? null)`;
+const jobs = `[...document.querySelectorAll('[data-testid=first-run-job]')].map((el) => el.dataset.job + ':' + el.innerText.replace(/\\s+/g, ' ').replace(/^[A-D] /, '').trim())`;
+const users = `[...document.querySelectorAll('[data-testid=user-message]')].map((el) => el.innerText.trim())`;
+const replies = `document.querySelectorAll('[data-testid=assistant-message]').length`;
+const focused = `(document.activeElement?.dataset?.testid ?? document.activeElement?.tagName ?? null)`;
+/** The page's own launcher pairing (the private stack's): BotState.firstRun of the Bot on screen. */
+const storedFirstRun = `(async () => { const slug = location.pathname.split('/')[2]; const entries = JSON.parse(localStorage.getItem('openbots:launcher-control:v2') || '{}'); const c = Object.values(entries)[0]; const r = await fetch(c.url + '/v1/bots/' + slug + '/state', { headers: { authorization: 'Bearer ' + c.token } }); if (!r.ok) return 'HTTP ' + r.status; const v = await r.json(); return v.firstRun ?? null; })()`;
+const storedUntil = (name: string, test: string) =>
+  probe(name, `new Promise((resolve) => { const t0 = Date.now(); const tick = async () => { const v = await ${storedFirstRun}; if ((v && (${test})) || Date.now() - t0 > 15000) resolve(v); else setTimeout(tick, 300); }; tick(); })`);
 const rosterNames = `[...document.querySelectorAll('[data-testid=roster-row]')].map((el) => el.innerText.split('\\n')[0])`;
+const NAME_QUESTION = /call you|call me|your name|my name/i;
+const SHOT_SIZES = [
+  ["1440x900-light", 1440, 900, false],
+  ["1440x900-dark", 1440, 900, true],
+  ["390x844-light", 390, 844, false],
+  ["390x844-dark", 390, 844, true],
+] as const;
+const shots = (prefix: string, ready: string): Array<Step> =>
+  values.shots
+    ? SHOT_SIZES.flatMap(([label, width, height, dark]) => [
+        { viewport: [width, height] },
+        { dark },
+        until(`shot.${prefix}.${label}`, ready),
+        { sleep: 900 },
+        { screenshot: path.join(values.shots!, `${prefix}-${label}.png`) },
+      ])
+    : [];
 
-const steps: Array<Step> = [];
-// 1–2. The first visit after pairing: OpenBot's chat, the first two bubbles paced.
-steps.push(
+/** A reload of the page: the chat comes back from the stored state. */
+const reopened: ReadonlyArray<Step> = [{ eval: "location.reload(), 'reloaded'" }, { waitFor: "[data-testid=app-shell]" }];
+
+const pickSteps: Array<Step> = [];
+// 1–2. The first visit after pairing: OpenBot's chat, its bubbles paced.
+// Setup (onboarding's, not the first run's) shows first when something blocks the Bots on this
+// host, such as a sign-in the fake stack doesn't have: it is skipped as a person would, with Esc.
+const pastSetup: ReadonlyArray<Step> = [
+  until("a.route", `location.pathname.startsWith('/bots/') || !!${q("[data-testid=setup-wizard]")}`, 30_000),
+  probe("a.setup", `${q("[data-testid=setup-wizard]")}?.dataset.step ?? null`),
+  { eval: `(${q("[data-testid=setup-wizard]")} ? (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) : false, 'ok')` },
+];
+pickSteps.push(
+  ...pastSetup,
   probe("a.landed", `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname.startsWith('/bots/') || Date.now() - t0 > 30000 ? resolve(location.pathname) : setTimeout(tick, 100)); tick(); })`),
   until("a.hello", `${bubbles}.includes('hello')`),
   probe("a.hello.only", bubbles),
-  until("a.ask", `${bubbles}.includes('ask-name')`, 5000),
-  probe("a.texts", `[${bubbleText("hello")}, ${bubbleText("ask-name")}]`),
-  probe("a.field", `!!${q(fieldIn("ask-name"))}`),
+  until("a.noticed", `${bubbles}.includes('noticed')`, 8000),
+  probe("a.noticed.before.card", `!${bubbles}.includes('jobs')`),
+  until("a.jobs", `${bubbles}.includes('jobs')`, 5000),
+  probe("a.texts", `[${bubbleText("hello")}, ${bubbleText("noticed")}, ${bubbleText("jobs")}]`),
+  probe("a.jobs.list", jobs),
+  probe("a.group", `(() => { const g = ${q("[data-testid=first-run][data-bubble=jobs]")}; return g ? { role: g.getAttribute('role'), label: document.getElementById(g.getAttribute('aria-labelledby'))?.textContent ?? null, buttons: g.querySelectorAll('button[data-testid=first-run-job]').length } : null; })()`),
+  probe("a.names", `new RegExp(${JSON.stringify(NAME_QUESTION.source)}, 'i').test(document.querySelector('[data-testid=chat-feed]')?.innerText ?? '')`),
+  probe("a.fields", `document.querySelectorAll('[data-testid=first-run] input, [data-testid=first-run] textarea').length`),
   probe("a.composer", `!${q("[data-testid=composer-input]")}?.disabled`),
   probe("a.empty", `!!${q("[data-testid=chat-empty]")}`),
   probe("a.userBubbles", `document.querySelectorAll('[data-testid=user-message]').length`),
   probe("a.roster", rosterNames),
-  probe("a.state", inPage("state")),
+  storedUntil("a.state", "v.step === 'bot-name'"),
+  // A name set in Settings (the first run asks none): the account row then shows it, not the computer's name.
+  probe("a.owner", `(async () => { const c = Object.values(JSON.parse(localStorage.getItem('openbots:launcher-control:v2') || '{}'))[0]; const r = await fetch(c.url + '/v1/owner', { method: 'PUT', headers: { authorization: 'Bearer ' + c.token, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Sam Rivera' }) }); return r.status; })()`),
 );
-if (values.shots) steps.push({ sleep: 400 }, { screenshot: path.join(values.shots, "1-hello-desktop-1440x900-light.png") });
-// 3. Reload: the same question.
-steps.push(
-  { eval: "location.reload(), 'reloaded'" },
-  { waitFor: "[data-testid=app-shell]" },
-  until("b.ask", `${bubbles}.includes('ask-name') && !!${q(fieldIn("ask-name"))}`),
-  probe("b.bubbles", bubbles),
+// 3. Reload: everything at once, nothing moving.
+pickSteps.push(
+  ...reopened,
+  // From the moment the chat shows, the script is all there.
+  until("b.chat", `!!${q("[data-testid=first-run]")}`, 15_000),
+  probe("b.all", `${bubbles}.join() === 'hello,noticed,jobs'`),
+  probe("b.moving", `document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('[data-row-key^="first-run:"]')).length`),
 );
-// 4. The owner's name.
-steps.push(
-  { type: [fieldIn("ask-name"), OWNER] },
-  { press: "Enter" },
-  until("c.askBot", `${bubbles}.includes('ask-bot-name')`),
-  probe("c.error", `[...document.querySelectorAll('[data-testid=first-run] [role=alert]')].map((el) => el.textContent)`),
-  probe("c.focus", `document.activeElement?.dataset?.testid ?? document.activeElement?.tagName`),
-  probe("c.answer", answerIn("ask-name")),
-  probe("c.askBot.text", bubbleText("ask-bot-name")),
-  probe("c.prefill", `({ suggestion: ${q("[data-testid=first-run][data-bubble=ask-bot-name] [data-testid=first-run-suggestion]")}?.textContent ?? null, value: ${q(fieldIn("ask-bot-name"))}?.value ?? null, placeholder: ${q(fieldIn("ask-bot-name"))}?.placeholder ?? null })`),
-  until("c.apps", `${bubbles}.includes('apps')`, 8000),
-  probe("c.about", bubbleText("about")),
-  probe("c.connect", bubbleText("connect")),
-  probe("c.cards", `[...document.querySelectorAll('[data-testid=first-run-app]')].map((el) => el.dataset.app + ':' + el.innerText.replace(/\\s+/g, ' ').trim())`),
-  probe("c.user", inPage("user")),
-  probe("c.state", inPage("state")),
-);
-if (values.shots) steps.push({ sleep: 500 }, { screenshot: path.join(values.shots, "2-script-desktop-1440x900-light.png") });
-// 5. The Bot's new name.
-steps.push(
-  { eval: `(() => { const f = ${q(fieldIn("ask-bot-name"))}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(f, ''); f.dispatchEvent(new Event('input', { bubbles: true })); return 'cleared'; })()` },
-  { type: [fieldIn("ask-bot-name"), RENAMED] },
-  { press: "Enter" },
-  until("d.answer", `${answerIn("ask-bot-name")} === ${JSON.stringify(RENAMED)}`, 20_000),
-  until("d.pill", `${pill}.includes(${JSON.stringify(RENAMED)})`, 15_000),
-  probe("d.state", `new Promise((resolve) => { const t0 = Date.now(); const tick = async () => { const v = await ${inPage("state")}; if ((v && v.step === 'done') || Date.now() - t0 > 15000) resolve(v); else setTimeout(tick, 300); }; tick(); })`),
-  probe("d.roster", rosterNames),
-);
-// 6. Connect opens the Connect apps dialog.
-steps.push(
-  { click: "[data-testid=first-run-app][data-app=gmail] [data-testid=first-run-connect]" },
-  until("e.dialog", `!!${q("[data-testid=connect-apps-dialog]")}`, 10_000),
+pickSteps.push(...shots("before-pick", `${bubbles}.join() === 'hello,noticed,jobs'`), { viewport: [1440, 900] }, { dark: false }, { sleep: 500 });
+// 4. The job that needs an app opens Connect apps; the last choice gives the composer, by tap and by key.
+pickSteps.push(
+  probe("c.needs", `${q("[data-testid=first-run-job][data-job=inbox]")}?.innerText.includes(${JSON.stringify(FIRST_RUN_COPY.needs("Gmail"))}) ?? null`),
+  { eval: `(${q("[data-testid=first-run-job][data-job=inbox]")}?.click(), 'clicked')` },
+  until("c.dialog", `!!${q("[data-testid=connect-apps-dialog]")}`, 10_000),
   { press: "Escape" },
-  until("e.closed", `!${q("[data-testid=connect-apps-dialog]")}`, 5000),
+  until("c.closed", `!${q("[data-testid=connect-apps-dialog]")}`, 5000),
+  probe("c.where", `location.pathname + location.search + location.hash`),
+  { click: "[data-testid=first-run-job][data-job=other]" },
+  { sleep: 300 },
+  probe("c.active", `(() => { const a = document.activeElement; return a ? a.tagName + ' ' + (a.dataset?.testid ?? '') + ' ' + (a.getAttribute('aria-label') ?? '') : null; })()`),
+  until("c.other.tap", `${focused} === 'composer-input'`, 3000),
+  { eval: "(document.activeElement?.blur(), 'blurred')" },
+  { press: "d" },
+  until("c.other.key", `${focused} === 'composer-input'`, 3000),
+  { sleep: 600 },
+  probe("c.sent", `document.querySelectorAll('[data-testid=user-message]').length`),
+  probe("c.still", bubbles),
+  { eval: "(document.activeElement?.blur(), 'blurred')" },
 );
-// 7. A typed message starts one turn.
-steps.push(
-  { type: ["[data-testid=composer-input]", "Hello! What can you do?"] },
-  { press: "Enter" },
-  until("f.bubble", `document.querySelectorAll('[data-testid=user-message]').length === 1`),
-  until("f.reply", `document.querySelectorAll('[data-testid=assistant-message]').length >= 1`, 30_000),
+// 5. One tap on a job: one message, one reply.
+pickSteps.push(
+  probe("d.job", `(() => { const el = ${q("[data-testid=first-run-job][data-job=research]")}; return el ? el.dataset.job : null; })()`),
+  { click: "[data-testid=first-run-job][data-job=research]" },
+  until("d.user", `${users}.length === 1`),
+  until("d.reply", `${replies} >= 1`, 30_000),
   { sleep: 1500 },
-  probe("f.bubbles", bubbles),
+  probe("d.users", users),
+  probe("d.bubbles", bubbles),
+  storedUntil("d.state", "v.step === 'done'"),
 );
-// 8. Reload: no replay, nothing waits.
-steps.push(
-  { eval: "location.reload(), 'reloaded'" },
-  { waitFor: "[data-testid=app-shell]" },
-  until("g.all", `${bubbles}.length === 6`),
-  probe("g.fields", `document.querySelectorAll('[data-testid=first-run-field]').length`),
-  probe("g.answers", `[${answerIn("ask-name")}, ${answerIn("ask-bot-name")}]`),
-  probe("g.reply", `document.querySelectorAll('[data-testid=assistant-message]').length`),
+// 6. Reload: no replay, no card.
+pickSteps.push(
+  ...reopened,
+  until("e.all", `${bubbles}.join() === 'hello,noticed' && ${replies} >= 1`, 15_000),
+  probe("e.users", users),
+  ...shots("after-reply", `${bubbles}.join() === 'hello,noticed' && ${replies} >= 1`),
 );
-if (values.shots) {
-  for (const [label, width, height, dark] of [
-    ["desktop-1440x900-light", 1440, 900, false],
-    ["desktop-1440x900-dark", 1440, 900, true],
-    ["phone-390x844-light", 390, 844, false],
-    ["phone-390x844-dark", 390, 844, true],
-  ] as const) {
-    steps.push(
-      { viewport: [width, height] },
-      { dark },
-      { eval: "location.reload(), 'reloaded'" },
-      { waitFor: "[data-testid=app-shell]" },
-      until(`shot.${label}`, `${bubbles}.length === 6`),
-      { sleep: 900 },
-      // The top of the chat: the script itself.
-      { eval: `(() => { const el = ${q("[data-testid=chat-feed]")}; if (el) el.scrollTop = 0; return !!el; })()` },
-      { sleep: 400 },
-      { screenshot: path.join(values.shots, `3-done-top-${label}.png`) },
-      { eval: `(() => { const el = ${q("[data-testid=chat-feed]")}; if (el) el.scrollTop = el.scrollHeight; return !!el; })()` },
-      { sleep: 400 },
-      { screenshot: path.join(values.shots, `4-done-bottom-${label}.png`) },
-    );
-  }
-}
+
+const TYPED = "Hello. What can you do?";
+const typeSteps: Array<Step> = [
+  ...pastSetup,
+  until("t.jobs", `${bubbles}.includes('jobs')`, 30_000),
+  { type: ["[data-testid=composer-input]", TYPED] },
+  { press: "Enter" },
+  until("t.user", `${users}.length === 1`),
+  until("t.reply", `${replies} >= 1`, 30_000),
+  until("t.gone", `!${bubbles}.includes('jobs')`, 5000),
+  probe("t.users", users),
+  storedUntil("t.state", "v.step === 'done'"),
+  ...reopened,
+  until("t.reload", `${bubbles}.join() === 'hello,noticed' && ${replies} >= 1`, 15_000),
+];
 
 interface Report {
   readonly evals: ReadonlyArray<unknown>;
@@ -194,122 +195,156 @@ interface Report {
   readonly screenshots: ReadonlyArray<string>;
   readonly error?: string;
 }
-const stepsFile = path.join(scratch, "steps.json");
+interface Run {
+  readonly got: (name: string) => unknown;
+  readonly ms: (name: string) => number | undefined;
+  readonly report: Report;
+  /** OpenBot's home chat as the server has it: the owner's messages and whether a turn runs. */
+  readonly thread: { readonly users: ReadonlyArray<string>; readonly turns: number; readonly running: boolean } | null;
+  readonly bots: ReadonlyArray<string>;
+  readonly intro: unknown;
+}
+
+/** A fresh private stack with no Bots, `steps` after pairing, then the server's side; always stopped. */
+async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<Run> {
+  const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `openbots-ftux-e2e-${label}-`)));
+  const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+  for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
+  const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = (...scopes: Array<string>) => {
+    if (scopes.length > 0) return { url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token };
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) cached = { token: (JSON.parse(openbots("token", "--json")) as { token: string }).token, at: Date.now() };
+    return { url: t3Url, token: cached.token };
+  };
+  const stepsFile = path.join(scratch, "steps.json");
+  try {
+    process.stdout.write(`[${label}] private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratch})\n`);
+    openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+    const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+    await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
+      client.upsertLocalAcpInstance({ instanceId: instance, displayName: agentLabel, commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
+    );
+    const providers = (await withT3Script(t3(), (client) => client.providers)) as ReadonlyArray<{ instanceId: string; displayName: string | null; enabled: boolean }>;
+    const agent = providers.find((provider) => provider.instanceId === instance && provider.enabled);
+    if (!agent || (agent.displayName ?? "") !== agentLabel) throw new Error(`no enabled provider instance ${instance} named ${agentLabel}`);
+    // The guard: OpenBot is made on the default model's instance; only the fake agent may be one here.
+    const enabled = providers.filter((provider) => provider.enabled).map((provider) => provider.instanceId);
+    if (enabled.some((id) => id !== instance && id !== "codex-bots" && id !== "claude-bots")) process.stdout.write(`note: other enabled instances ${JSON.stringify(enabled)}\n`);
+    // A fake Executor with Gmail and Google Calendar not signed in (Stripe is): the card's inbox
+    // job says it needs Gmail. (A host that can't run apps offers no app job: firstRun.test.ts.)
+    const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>> };
+    for (const app of fixture.apps.filter((candidate) => candidate.slug === "gmail" || candidate.slug === "google-calendar")) {
+      app.failWith = "AccountRequired";
+      app.accounts = {};
+    }
+    const fixtureFile = path.join(scratch, "fixture.json");
+    fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
+    openbots("executor", "setup", "--fake", "--fixture", fixtureFile);
+    const before = await control.listBots();
+    check(`[${label}] an install with no Bots`, before.ok && before.value.bots.length === 0, before.ok ? before.value.bots.map((bot) => bot.slug) : before.error);
+
+    const pairLink = () => {
+      const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+      if (!link) throw new Error("no pairing link");
+      return link;
+    };
+    fs.writeFileSync(stepsFile, JSON.stringify([{ viewport: [1440, 900] }, { dark: false }, { goto: pairLink() }, { waitFor: "[data-testid=app-shell]" }, ...steps]), { mode: 0o600 });
+    let report: Report;
+    try {
+      report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", stepsFile, "--timeout", "40000"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
+    } catch (error) {
+      const stdout = (error as { stdout?: string }).stdout;
+      report = stdout ? (JSON.parse(stdout) as Report) : { evals: [], pageErrors: [], screenshots: [], error: String(error) };
+    } finally {
+      fs.rmSync(stepsFile, { force: true });
+    }
+    const seen = new Map<string, unknown>();
+    const timing = new Map<string, number>();
+    for (const value of report.evals) {
+      if (typeof value !== "string" || !value.startsWith('{"name"')) continue;
+      const parsed = JSON.parse(value) as { name: string; value: unknown; ms?: number };
+      seen.set(parsed.name, parsed.value);
+      if (parsed.ms !== undefined) timing.set(parsed.name, parsed.ms);
+    }
+    // The server's side: OpenBot's one chat, what the owner sent and how many turns ran.
+    const bots = await control.listBots();
+    const listed = bots.ok ? bots.value.bots.map((bot) => bot.botId) : [];
+    const state = await control.botState("openbot");
+    const threadId = state.ok ? ((state.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
+    const view = threadId === null ? null : await withT3Script(t3(), (client) => client.thread(threadId));
+    return {
+      got: (name) => seen.get(name),
+      ms: (name) => timing.get(name),
+      report,
+      thread:
+        view === null
+          ? null
+          : { users: view.messages.filter((message) => message.role === "user").map((message) => message.text), turns: view.items.filter((item) => item.type === "user_message").length, running: view.running },
+      bots: listed,
+      intro: state.ok ? (state.value as { intro?: unknown }).intro : state.error,
+    };
+  } finally {
+    try {
+      openbots("stop");
+    } catch {
+      // already stopped
+    }
+    fs.rmSync(stepsFile, { force: true });
+    if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 try {
   if (values.shots) fs.mkdirSync(values.shots, { recursive: true });
-  process.stdout.write(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratch})\n`);
-  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
-  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
-  await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
-    client.upsertLocalAcpInstance({ instanceId: instance, displayName: agentLabel, commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }),
-  );
-  const providers = (await withT3Script(t3(), (client) => client.providers)) as ReadonlyArray<{ instanceId: string; displayName: string | null; enabled: boolean }>;
-  const agent = providers.find((provider) => provider.instanceId === instance && provider.enabled);
-  if (!agent || (agent.displayName ?? "") !== agentLabel) throw new Error(`no enabled provider instance ${instance} named ${agentLabel}`);
-  // The guard: OpenBot is made on the default model's instance; only the fake agent may be one here.
-  const enabled = providers.filter((provider) => provider.enabled).map((provider) => provider.instanceId);
-  if (enabled.some((id) => id !== instance && id !== "codex-bots" && id !== "claude-bots")) process.stdout.write(`note: other enabled instances ${JSON.stringify(enabled)}\n`);
-  // A fake Executor (Gmail not signed in): the cards offer Connect on any host. (A host that can't
-  // run apps shows one line instead: FirstRun.render.test.tsx.)
-  const fixture = JSON.parse(fs.readFileSync(path.join(repo, "packages/connectors-mcp/integration/fake-executor.json"), "utf8")) as { apps: Array<Record<string, unknown>> };
-  const gmail = fixture.apps.find((app) => app.slug === "gmail");
-  if (gmail) {
-    gmail.failWith = "AccountRequired";
-    gmail.accounts = {};
-  }
-  const fixtureFile = path.join(scratch, "fixture.json");
-  fs.writeFileSync(fixtureFile, JSON.stringify(fixture));
-  openbots("executor", "setup", "--fake", "--fixture", fixtureFile);
-  const before = await control.listBots();
-  check("an install with no Bots", before.ok && before.value.bots.length === 0, before.ok ? before.value.bots.map((bot) => bot.slug) : before.error);
-
-  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
-  if (!link) throw new Error("no pairing link");
-  steps.unshift({ viewport: [1440, 900] }, { dark: false }, { goto: link }, { waitFor: "[data-testid=app-shell]" });
-  fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
-  let report: Report;
-  try {
-    report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--url", "about:blank", "--steps", stepsFile, "--timeout", "40000"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })) as Report;
-  } catch (error) {
-    const stdout = (error as { stdout?: string }).stdout;
-    report = stdout ? (JSON.parse(stdout) as Report) : { evals: [], pageErrors: [], screenshots: [], error: String(error) };
-  } finally {
-    fs.rmSync(stepsFile, { force: true });
-  }
-  const seen = new Map<string, unknown>();
-  const timing = new Map<string, number>();
-  for (const value of report.evals) {
-    if (typeof value !== "string" || !value.startsWith('{"name"')) continue;
-    const parsed = JSON.parse(value) as { name: string; value: unknown; ms?: number };
-    seen.set(parsed.name, parsed.value);
-    if (parsed.ms !== undefined) timing.set(parsed.name, parsed.ms);
-  }
-  const got = (name: string) => seen.get(name);
+  const pick = await onFreshStack("pick", pickSteps);
+  const got = pick.got;
   const json = (name: string) => JSON.stringify(got(name));
-  check("browser run finished", report.error === undefined, report.error);
-
+  check("browser run finished", pick.report.error === undefined, pick.report.error);
+  if (got("a.setup") !== null) process.stdout.write(`note: setup showed first (step ${String(got("a.setup"))}) and was skipped\n`);
   check("first visit after pairing lands in OpenBot's chat, not Home", got("a.landed") === "/bots/openbot", got("a.landed"));
   check("the sidebar lists OpenBot", (got("a.roster") as Array<string> | undefined)?.includes("OpenBot") === true, got("a.roster"));
-  check("bubble 1 first, alone", json("a.hello.only") === JSON.stringify(["hello"]), got("a.hello.only"));
-  check("bubble 2 ~600 ms later", (timing.get("a.ask") ?? 0) >= 300 && (timing.get("a.ask") ?? 9999) <= 2000, timing.get("a.ask"));
-  check("the words of bubbles 1 and 2", json("a.texts") === JSON.stringify([FIRST_RUN_COPY.hello, `${FIRST_RUN_COPY.askName}`]) || (got("a.texts") as Array<string>)?.[1]?.startsWith(FIRST_RUN_COPY.askName) === true, got("a.texts"));
-  check("bubble 2 has its field", got("a.field") === true);
-  check("the composer is live", got("a.composer") === true);
-  check("no empty-chat placeholder under the script, no user bubble", got("a.empty") === false && got("a.userBubbles") === 0, [got("a.empty"), got("a.userBubbles")]);
-  check("BotState.firstRun starts at the name", json("a.state") === JSON.stringify({ script: "openbot", step: "name" }), got("a.state"));
-  check("reload: resumes at the same question", got("b.ask") === true && json("b.bubbles") === JSON.stringify(["hello", "ask-name"]), got("b.bubbles"));
-  check("no error saving the name", json("c.error") === "[]", [got("c.error"), got("c.focus")]);
-  check("the name is shown as saved", got("c.answer") === OWNER, got("c.answer"));
-  check("bubble 3 greets by name", got("c.askBot.text") !== null && String(got("c.askBot.text")).startsWith(FIRST_RUN_COPY.askBotName(OWNER)), got("c.askBot.text"));
-  const prefill = got("c.prefill") as { suggestion: string | null; value: string | null; placeholder: string | null } | undefined;
-  check('bubble 3 offers "A OpenBot" (one tap keeps it), its field empty, "Something else"', prefill?.suggestion === "AOpenBot" && prefill.value === "" && prefill.placeholder === "Something else", prefill);
-  check("bubble 4: a little about me, two bullets", String(got("c.about")).includes(FIRST_RUN_COPY.about) && FIRST_RUN_COPY.aboutBullets.every((line) => String(got("c.about")).includes(line)), got("c.about"));
-  check("then the Connect line", got("c.connect") === FIRST_RUN_COPY.connect, got("c.connect"));
-  const cards = (got("c.cards") as Array<string> | undefined) ?? [];
-  check("bubble 5: Gmail and Google Calendar cards", cards.length === 2 && /^gmail:(\S )?Gmail\b/.test(cards[0]!) && /^google-calendar:(\S )?Google Calendar\b/.test(cards[1]!), cards);
-  check("the name is in USER.md", /^- Name: Ada$/m.test(String(got("c.user"))), String(got("c.user")).slice(0, 200));
-  check("BotState.firstRun is at the Bot's name", json("c.state") === JSON.stringify({ script: "openbot", step: "bot-name", ownerName: OWNER }), got("c.state"));
-  check("the rename shows as saved", got("d.answer") === true);
-  check("the chat header says the new name", got("d.pill") === true);
-  const done = got("d.state") as { step?: string; botName?: string; ownerName?: string } | null;
-  check("BotState.firstRun is done", done?.step === "done" && done.botName === RENAMED && done.ownerName === OWNER, done);
-  check("Connect opens the Connect apps dialog", got("e.dialog") === true && got("e.closed") === true, [got("e.dialog"), got("e.closed")]);
-  check("a typed message: one bubble and a reply", got("f.bubble") === true && got("f.reply") === true);
-  check("the script stays at the top", (got("f.bubbles") as Array<string> | undefined)?.length === 6, got("f.bubbles"));
-  check("reload: all six at once, nothing waits", got("g.all") === true && got("g.fields") === 0 && (timing.get("g.all") ?? 9999) < 8000, [got("g.fields"), timing.get("g.all")]);
-  check("reload: the answers", json("g.answers") === JSON.stringify([OWNER, RENAMED]), got("g.answers"));
+  check("the hello first, alone", json("a.hello.only") === JSON.stringify(["hello"]), got("a.hello.only"));
+  check("what it sees next, before the card, paced", got("a.noticed.before.card") === true && (pick.ms("a.noticed") ?? 0) >= 300 && (pick.ms("a.noticed") ?? 9999) <= 6000, [got("a.noticed.before.card"), pick.ms("a.noticed")]);
+  check("then the card, paced", got("a.jobs") === true && (pick.ms("a.jobs") ?? 0) >= 300 && (pick.ms("a.jobs") ?? 9999) <= 2500, pick.ms("a.jobs"));
+  const texts = (got("a.texts") as Array<string | null> | undefined) ?? [];
+  check("the hello says who it is", texts[0] === FIRST_RUN_COPY.hello("OpenBot"), texts[0]);
+  check("what it sees: true for this install (one Bot, Stripe connected)", texts[1] === "I'm your only Bot so far, and I can already use Stripe.", texts[1]);
+  const group = got("a.group") as { role: string; label: string; buttons: number } | null;
+  check("the card is a group named by its question, four buttons", group?.role === "group" && group.label === FIRST_RUN_COPY.question && group.buttons === 4, group);
+  const list = (got("a.jobs.list") as Array<string> | undefined) ?? [];
+  check("three jobs then the last choice: inbox (needs Gmail), research, planning", list.length === 4 && list[0]!.startsWith("inbox:") && list[1]!.startsWith("research:") && list[2]!.startsWith("plan:") && list[3] === `other:${FIRST_RUN_COPY.other}`, list);
+  check("no name question anywhere, no field in the script", got("a.names") === false && got("a.fields") === 0, [got("a.names"), got("a.fields")]);
+  check("the composer is live; no empty-chat placeholder; nothing sent", got("a.composer") === true && got("a.empty") === false && got("a.userBubbles") === 0, [got("a.composer"), got("a.empty"), got("a.userBubbles")]);
+  check("BotState.firstRun: the card has shown", JSON.stringify(got("a.state")) === JSON.stringify({ script: "openbot", step: "bot-name" }), got("a.state"));
+  check("reload: everything at once, nothing moving", got("b.chat") === true && got("b.all") === true && got("b.moving") === 0, [pick.ms("b.chat"), got("b.all"), got("b.moving")]);
+  check("the inbox job says it needs Gmail, and opens Connect apps", got("c.needs") === true && got("c.dialog") === true && got("c.closed") === true, [got("c.needs"), got("c.dialog"), got("c.closed")]);
+  check("the last choice puts the cursor in the composer, by tap and by its key", got("c.other.tap") === true && got("c.other.key") === true, [got("c.other.tap"), got("c.other.key"), got("c.where"), got("c.active")]);
+  check("…and sends nothing; the card stays", got("c.sent") === 0 && JSON.stringify(got("c.still")) === JSON.stringify(["hello", "noticed", "jobs"]), [got("c.sent"), got("c.still")]);
+  const research = "I'd like you to research something for me. Ask me what it is, then come back with a short summary and your sources.";
+  check("one tap on a job: exactly one message with its words, and a reply", got("d.user") === true && got("d.reply") === true && JSON.stringify(got("d.users")) === JSON.stringify([research]), got("d.users"));
+  check("the card goes once it's sent", JSON.stringify(got("d.bubbles")) === JSON.stringify(["hello", "noticed"]), got("d.bubbles"));
+  const done = got("d.state") as { step?: string; skipped?: boolean; at?: string } | null;
+  check("BotState.firstRun is done (picked, not skipped)", done?.step === "done" && done.skipped === undefined && typeof done.at === "string", done);
+  check("reload: no replay, no card, the one message", got("e.all") === true && JSON.stringify(got("e.users")) === JSON.stringify([research]), [got("e.all"), got("e.users")]);
+  check("the server has exactly that one message and one turn", pick.thread !== null && pick.thread.users.length === 1 && pick.thread.users[0]!.startsWith(research) && pick.thread.turns === 1 && !pick.thread.running, pick.thread);
+  check("one Bot, openbot, no intro turn", pick.bots.length === 1 && pick.bots[0] === "openbot" && pick.intro === undefined, [pick.bots, pick.intro]);
   if (values.shots) {
-    for (const label of ["desktop-1440x900-light", "desktop-1440x900-dark", "phone-390x844-light", "phone-390x844-dark"]) check(`screenshots ${label}`, got(`shot.${label}`) === true);
-    process.stdout.write(`${report.screenshots.length} screenshots in ${values.shots}\n`);
+    for (const prefix of ["before-pick", "after-reply"]) for (const [label] of SHOT_SIZES) check(`screenshot ${prefix} ${label}`, got(`shot.${prefix}.${label}`) === true);
+    process.stdout.write(`${pick.report.screenshots.length} screenshots in ${values.shots}\n`);
   }
-  check("no page errors", report.pageErrors.length === 0, report.pageErrors);
+  check("no page errors (pick)", pick.report.pageErrors.length === 0, pick.report.pageErrors);
 
-  // T3's side: the renamed Bot, its one message and one turn (nothing before the owner wrote).
-  const bots = await control.listBots();
-  const listed = bots.ok ? bots.value.bots : [];
-  check("one Bot, openbot", listed.length === 1 && listed[0]!.botId === "openbot", listed.map((bot) => bot.botId));
-  const state = await control.botState("openbot");
-  const threadId = state.ok ? ((state.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
-  check("no intro turn recorded", state.ok && (state.value as { intro?: unknown }).intro === undefined, state.ok ? (state.value as { intro?: unknown }).intro : state.error);
-  if (threadId !== null) {
-    const view = await withT3Script(t3(), (client) => client.thread(threadId));
-    const users = view.messages.filter((message) => message.role === "user");
-    check("T3 has exactly the owner's one message", users.length === 1 && users[0]!.text.startsWith("Hello! What can you do?"), users.map((message) => message.text.slice(0, 60)));
-    check("…and one turn", view.items.filter((item) => item.type === "user_message").length === 1 && !view.running, { running: view.running });
-  } else check("T3 has the home thread", false);
-  const root = state.ok ? (state.value as { workspaceRoot?: string }).workspaceRoot : undefined;
-  const botJson = root ? fs.readFileSync(path.join(root, "bot.json"), "utf8") : null;
-  check("bot.json has the new name", typeof botJson === "string" && (JSON.parse(botJson) as { name?: string }).name === RENAMED, typeof botJson === "string" ? (JSON.parse(botJson) as { name?: string }).name : botJson);
+  const typed = await onFreshStack("type", typeSteps);
+  check("browser run finished (type)", typed.report.error === undefined, typed.report.error);
+  check("a typed message first: one message and a reply, the card goes", typed.got("t.user") === true && typed.got("t.reply") === true && typed.got("t.gone") === true && JSON.stringify(typed.got("t.users")) === JSON.stringify([TYPED]), [typed.got("t.gone"), typed.got("t.users")]);
+  const skipped = typed.got("t.state") as { step?: string; skipped?: boolean } | null;
+  check("BotState.firstRun is done (skipped)", skipped?.step === "done" && skipped.skipped === true, skipped);
+  check("reload: the hello and what it saw, no card", typed.got("t.reload") === true);
+  check("the server has exactly the typed message and one turn", typed.thread !== null && typed.thread.users.length === 1 && typed.thread.users[0]!.startsWith(TYPED) && typed.thread.turns === 1, typed.thread);
+  check("no page errors (type)", typed.report.pageErrors.length === 0, typed.report.pageErrors);
 } catch (error) {
   check("the run", false, String((error as Error)?.stack ?? error));
-} finally {
-  try {
-    openbots("stop");
-  } catch {
-    // already stopped
-  }
-  fs.rmSync(stepsFile, { force: true });
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
 }
 process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
 process.exit(failures === 0 ? 0 : 1);

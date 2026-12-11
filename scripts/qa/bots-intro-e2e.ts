@@ -137,10 +137,10 @@ const steps: Array<Step> = [];
 // 0. An empty install's first visit lands in OpenBot's chat (first-run UX): its scripted bubbles, no intro turn.
 steps.push(
   probe("z.landed", `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname.startsWith('/bots/') || Date.now() - t0 > 30000 ? resolve(location.pathname) : setTimeout(tick, 100)); tick(); })`),
-  until("z.script", `!!${q("[data-testid=first-run][data-bubble=ask-name]")}`),
+  until("z.script", `!!${q("[data-testid=first-run][data-bubble=jobs]")}`),
   probe("z.card", `!!${q("[data-testid=question-card]")} || !!${q("[data-testid=approval-card]")}`),
   // OpenBot is the primary Bot from the start (bots/primary.ts): the star by its name, and no
-  // Look ahead offer while its first run still asks.
+  // Look ahead offer while its first run still waits.
   until("z.star", `!!${q("[data-testid=roster-row][data-slug=openbot] [data-testid=roster-primary-star]")}`),
   probe("z.offer", `!!${q("[data-testid=primary-offer]")}`),
 );
@@ -395,7 +395,7 @@ try {
   const openBot = await control.botState("openbot");
   const openBotThread = openBot.ok ? ((openBot.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
   check("OpenBot: BotState.primary is set when it's made", openBot.ok && (openBot.value as { primary?: boolean }).primary === true, openBot.ok ? (openBot.value as { primary?: boolean }).primary : openBot.error);
-  check("OpenBot: no intro in its state, a first run instead", openBot.ok && (openBot.value as { intro?: unknown }).intro === undefined && (openBot.value as { firstRun?: { step?: string } }).firstRun?.step === "name", openBot.ok ? openBot.value : openBot.error);
+  check("OpenBot: no intro in its state, a first run instead", openBot.ok && (openBot.value as { intro?: unknown }).intro === undefined && ["name", "bot-name"].includes((openBot.value as { firstRun?: { step?: string } }).firstRun?.step ?? ""), openBot.ok ? openBot.value : openBot.error);
   const openBotView = openBotThread ? await withT3Script(t3(), (client) => client.thread(openBotThread)) : null;
   check("OpenBot: T3 has no message in its chat (zero model turns)", openBotView !== null && openBotView.messages.length === 0, openBotView?.messages.length);
   const skippedThread = b ? await threadOf(b) : null;

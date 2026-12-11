@@ -3,10 +3,10 @@
  * install opens into OpenBot's chat, not an empty Home. Mounted once in the shell, it makes OpenBot
  * when a pairing lands on Home or setup (`/`, `/welcome`) with the directory read and no Bot in it
  * (connection/firstRun.ts `openBotOffered`, once per page), this browser never made one (prefs
- * `welcome.openBotAt`), and the launcher knows no owner's name. OpenBot's first question saves that
- * name (FirstRun), so once someone answered it, a deleted OpenBot is not made again by itself in
- * any browser: Home offers it on a tap (FirstBotOffer). The launcher keeps no record that a Bot was
- * ever made, so one deleted before anyone gave a name comes back in a browser that never made it.
+ * `welcome.openBotAt`), and the launcher knows no owner's name (Settings › General sets it), so once
+ * one is set, a deleted OpenBot is not made again by itself in any browser: Home offers it on a tap
+ * (FirstBotOffer). The launcher keeps no record that a Bot was ever made, and the first run asks no
+ * names, so one deleted before a name was set comes back in a browser that never made it.
  * On the computer only (a phone can't create a Bot). Nothing is sent: OpenBot's first messages are
  * OpenBots' own scripted rows, and its first model turn is the owner's first message.
  */
@@ -130,7 +130,7 @@ export function useOpenBotStart(): {
 
 /**
  * Whether this install was set up before, as far as the launcher can say: it has the owner's name
- * (OpenBot's first question saves it, so does Settings › General). An older launcher without the
+ * (Settings › General saves it). An older launcher without the
  * route, or one that doesn't answer, says nothing: a fresh install still opens into OpenBot.
  */
 async function setUpBefore(): Promise<boolean> {

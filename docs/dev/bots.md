@@ -140,26 +140,34 @@ again (or the toast's Retry), so a refusal never loops.
 lands on `/` or `/welcome` with the directory read, no Bots and a default model, it makes OpenBot
 (template `openbot`: a general assistant, no apps required, no routines; not in the New Bot gallery)
 and opens its chat; once per browser (prefs `welcome.openBotAt`), and only while the launcher has no
-owner name (`GET /v1/owner`: OpenBot's first question saves it). So once someone gave a name, a
-deleted OpenBot is not made again by itself in any browser. The launcher keeps no record that a Bot
-was ever made, so one deleted before anyone gave a name comes back in a browser that never made it.
-Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its
-first messages are OpenBots' own feed rows (`first-run`, before the thread's rows), paced 600 ms
-(`FIRST_RUN_PACE_MS`): hello → "What should I call you?" (Enter writes USER.md's `- Name:` line,
-`withOwnerName`) → "Nice to meet you, <name>…" with a field prefilled OpenBot (Enter renames it
-through the edit save, `renameBot`; it may be left) → "A little about me" → the Connect line → Gmail
-and Google Calendar cards (Connect opens the Connect apps dialog; a host that can't run apps,
-`appsHostProblem`, says so in one line). Progress is `BotState.firstRun` (`name` → `bot-name` →
-`done`, `skipped` when the owner wrote first; a phone may change it), so a reload resumes and a done
-one never replays. Zero model turns: the owner's first message is the first turn. Template Bots
-keep their intro, under 60 words before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`).
-A Bot's question is the question card unless it is an ACP form elicitation or its options would
-remember a permission (t3-adapter `isPermissionRequest`: T3 ids an AskUserQuestion field by its
-question text, so words in it are no evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971
---control-port 4972 --web-port 5371] [--shots DIR]` (private stack, fake agent and fake Executor:
-landing, pacing, reload, USER.md, rename, Connect, one turn, no replay). Test ids `first-run`
-(`data-bubble`), `first-run-field`, `first-run-answer`, `first-run-app` (`data-app`),
-`first-run-connect`, `home-openbot`, `wizard-openbot`.
+owner name (`GET /v1/owner`, set in Settings › General). The first run asks no names, so a deleted
+OpenBot can come back by itself in a browser that never made one until a name is set there.
+Home and setup wait quietly meanwhile ("Setting up OpenBot…"). It gets no intro turn: its first
+messages are OpenBots' own feed rows (`first-run`, before the thread's rows), paced by
+`FIRST_RUN_PACE` (300 ms, then 700 ms each): the hello (`hello`) → what it sees (`noticed`,
+`firstRunNoticed` over `FirstRunFacts`: other Bots, connected and connectable apps, whether apps run
+here; at most two sentences, only what those say) → the card of starter jobs (`jobs`,
+`firstRunJobs`: an inbox job when Gmail is connected, a today job when Google Calendar is, else one
+of them marked `needs` its app when it can be connected here, then research, planning and a regular
+check, three in all, plus "I'll type my own"). A pick sends the job's message through ChatView's own
+send, as the owner's first message; a job that `needs` an app opens Connect apps there instead;
+the last choice focuses the composer. Keys A to D pick while the card is the last row and focus is
+not in a text field. A message typed first ends it too (`skipped`). Progress is `BotState.firstRun`,
+in the old name script's step spellings because the launcher's check accepts only those (`name` =
+fresh, plays from the top; `bot-name` = the card has shown, a reload shows it at once with no
+motion, the row's `entrance: false`; `done`), so an install stopped half-way through the old
+script loads into the new one. A done script keeps the hello and what it saw; the card goes.
+`features/chat/firstRunImport.ts` `firstRunImportSummary` is the seam for importing another tool's
+setup: null today; a summary shows as one more bubble (`imported`) after the card. Zero model
+turns: the owner's first message is the first turn. Template Bots keep their intro, under 60 words
+before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`). A Bot's question is the question
+card unless it is an ACP form elicitation or its options would remember a permission (t3-adapter
+`isPermissionRequest`: T3 ids an AskUserQuestion field by its question text, so words in it are no
+evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371]
+[--shots DIR]` (two private stacks, fake agent and fake Executor: landing, pacing, the card, reload
+without motion, the job that needs Gmail, the last choice by tap and key, one tap = one message and
+one reply, a typed message first, no replay). Test ids `first-run` (`data-bubble`),
+`first-run-job` (`data-job`), `home-openbot`, `wizard-openbot`.
 
 ## Bring in from Claude Code and Codex
 

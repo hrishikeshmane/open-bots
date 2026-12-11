@@ -291,16 +291,24 @@ and wait until you want them. Apps are on from the start: connect one when you w
 
 ### Your first Bot
 
-A new install opens into **OpenBot**, a general assistant made for you on the first visit.
+A new install opens into **OpenBot**, a general assistant made for you on the first visit. It
+speaks first:
 
-1. It says hi and asks what to call you. Your answer goes into its `USER.md`.
-2. It asks what to call it. Keep "OpenBot" or type another name.
-3. It says what it does, and offers **Gmail** and **Google Calendar**, each with **Connect**.
+1. It says who it is.
+2. It says what it sees on this install: how many other Bots you have, which apps it can already
+   use, and whether you can connect one here.
+3. It asks what to take on first, with three starter jobs and **I'll type my own**. The jobs
+   follow what is connected: an inbox job when Gmail is, a today job when Google Calendar is,
+   otherwise research, planning a week and keeping an eye on something. A job that needs an app
+   says so, and picking it opens **Connect apps** there.
 
-These first messages are OpenBots' own: no model call until you type. Type anything at any point
-and it answers as a normal Bot. OpenBot is made once per browser.
+Pick a job with a tap or its key (**A** to **D**): it goes to OpenBot as your first message, and
+it answers. **I'll type my own** puts the cursor in the message box, and anything you type first
+works the same way. OpenBot asks no names: rename it, or tell it yours, in its settings and in
+**Settings › General**. These first messages are OpenBots' own: no model call until you pick or
+type. OpenBot is made once per browser.
 
-<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
+<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: a hello, a line about what it sees on this install, and a card asking what to take on first with three starter jobs and I'll type my own, the message box ready underneath">
 
 ### More Bots
 
