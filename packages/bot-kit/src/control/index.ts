@@ -370,10 +370,10 @@ const record = (value: unknown): Record<string, unknown> =>
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
 /** `GET`/`PUT /v1/owner`: the owner's name, null when none is set (or the answer has no string). */
-function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null }> {
+function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }> {
   if (!result.ok) return result;
-  const name = record(result.value).name;
-  return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null } };
+  const { name, openBotMade } = record(result.value);
+  return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null, openBotMade: openBotMade === true } };
 }
 
 /** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken); its stream topic reads the same. */
@@ -1422,10 +1422,11 @@ export function makeControlClient(options: ControlClientOptions) {
      * The owner's name (Settings › General › Your name): one for the install, kept by the launcher
      * so the phone and the computer agree. null: none set. `set` sends it as typed; the launcher
      * trims it, makes blank null and refuses one over 60 characters or with a control character.
+     * `openBotMade`: the install's first Bot was made once (false from a launcher that doesn't say).
      */
     owner: {
-      get: async (): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
-      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
+      get: async (): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
+      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
     },
     /**
      * Bring in from Claude Code and Codex (docs/design/import.md; the computer only). `scan` reads

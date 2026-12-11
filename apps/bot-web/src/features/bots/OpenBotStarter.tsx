@@ -129,13 +129,13 @@ export function useOpenBotStart(): {
 }
 
 /**
- * Whether this install was set up before, as far as the launcher can say: it has the owner's name
- * (Settings › General saves it). An older launcher without the
+ * Whether this install was set up before, as far as the launcher can say: its first Bot was made
+ * once, or it has the owner's name (Settings › General saves it). An older launcher without the
  * route, or one that doesn't answer, says nothing: a fresh install still opens into OpenBot.
  */
 async function setUpBefore(): Promise<boolean> {
   const owner = await launcherControlClient()?.owner.get();
-  return owner?.ok === true && owner.value.name !== null;
+  return owner?.ok === true && (owner.value.openBotMade === true || owner.value.name !== null);
 }
 
 /** A tap's OpenBot while it is being made (a second tap waits on the same one). */

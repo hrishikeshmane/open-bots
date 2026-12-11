@@ -100,7 +100,7 @@
 //   GET|PUT /v1/limits, GET|PUT|DELETE /v1/bots/:botId/limits  the cap on automatic work (../limits/api.mjs)
 //   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
 //                                                     routines' zones and once reminders (../limits/clock.mjs)
-//   GET|PUT /v1/owner                                  the owner's name (ownerApi.mjs)
+//   GET|PUT /v1/owner                                  the owner's name, and whether the first Bot was ever made (ownerApi.mjs)
 //   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
 //                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
 //   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only

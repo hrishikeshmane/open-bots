@@ -352,7 +352,7 @@ Handoffs between Bots (docs/hld/handoffs-rooms.md "Phase 1 as built"; `handoffsA
 
 ### `GET`/`PUT /v1/owner` `{ name }`
 
-The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/control/owner.json` 0600; bot-web `~/lib/owner`): `{ name: string | null }`, one for the install so the phone and the computer agree; PUT trims, collapses whitespace, makes blank null, refuses over 60 characters or a control character (400 `BAD_REQUEST`). Unset, the app shows the computer's short name. Phone scopes: GET `read`, PUT `admin`
+The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/control/owner.json` 0600; bot-web `~/lib/owner`): `{ name: string | null }` (plus `openBotMade: true` once this install's first Bot was made: a state saved with `firstRun` writes `<state>/control/openbot-made.json`, so a new browser never makes OpenBot by itself again after it is deleted), one for the install so the phone and the computer agree; PUT trims, collapses whitespace, makes blank null, refuses over 60 characters or a control character (400 `BAD_REQUEST`). Unset, the app shows the computer's short name. Phone scopes: GET `read`, PUT `admin`
 
 ### `POST /v1/import/scan` `{}`, `GET /v1/import/ledger`, `POST /v1/import/runs` `{ id, at, made }`, `DELETE /v1/import/runs/:id[/made]` `{ keys }`, `POST /v1/import/notes` `{ slug, path, contents, line }`, `POST /v1/import/notes/remove` `{ slug, path, integrity, line }`
 
