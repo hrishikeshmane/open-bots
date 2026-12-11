@@ -61,10 +61,22 @@ const PROC_NS = fs.existsSync("/proc/self/ns") ? false : "Linux only: the bwrap 
 
 describe("openbots tools on macOS: nothing to install, the Seatbelt trial says how it stands", () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-mac-"));
-  // Laid out as on a Mac (paths.mjs botTmpRoot: a short temp root when the state's is too long for Claude's sandbox).
-  const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") }, platform: "darwin" });
   after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const command = (sub, macTrial) => {
+  /**
+   * Laid out as on a Mac for `uid` (the process's when undefined): the state's temp root is too long
+   * for Claude's sandbox, so paths.mjs botTmpRoot picks the short one in /private/tmp, as an install
+   * has it (not the test run's scratch folder, which is longer). Only named here, never made.
+   */
+  const macLayout = (uid) => {
+    const scratch = process.env.OPEN_BOTS_SHORT_TMP_DIR;
+    delete process.env.OPEN_BOTS_SHORT_TMP_DIR;
+    try {
+      return resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: path.join(root, "state") }, platform: "darwin", ...(uid === undefined ? {} : { uid }) });
+    } finally {
+      if (scratch !== undefined) process.env.OPEN_BOTS_SHORT_TMP_DIR = scratch;
+    }
+  };
+  const command = (layout, sub, macTrial) => {
     const lines = [];
     const before = process.exitCode;
     process.exitCode = undefined;
@@ -74,15 +86,19 @@ describe("openbots tools on macOS: nothing to install, the Seatbelt trial says h
     return { text: lines.join("\n"), code };
   };
 
-  it("says no tools are needed when Seatbelt passes, and why not with exit 1 when it fails, for every subcommand", () => {
-    for (const sub of ["status", "install", "record"]) {
-      assert.deepEqual(command(sub, () => null), { text: "macOS's own sandbox (Seatbelt) passed its trial: Bots need no other sandbox tools on a Mac", code: undefined });
-      const failed = command(sub, () => "sandbox_apply: Operation not permitted");
-      assert.equal(failed.code, 1);
-      assert.match(failed.text, /^macOS's own sandbox fails its trial: sandbox-exec \(fails the sandbox trial: sandbox_apply: Operation not permitted\)/);
-      assert.doesNotMatch(failed.text, /bubblewrap|apt|Linux/);
-    }
-  });
+  for (const [label, uid] of [["this user's uid", undefined], ["a 4-digit uid", 1234], ["an 8-digit uid", 12345678], ["a 10-digit uid", 4294967295]]) {
+    it(`says no tools are needed when Seatbelt passes, and why not with exit 1 when it fails, for every subcommand (${label})`, () => {
+      const layout = macLayout(uid);
+      assert.match(layout.botTmpDir, /^\/private\/tmp\/o[0-9a-f]{10}$/);
+      for (const sub of ["status", "install", "record"]) {
+        assert.deepEqual(command(layout, sub, () => null), { text: "macOS's own sandbox (Seatbelt) passed its trial: Bots need no other sandbox tools on a Mac", code: undefined });
+        const failed = command(layout, sub, () => "sandbox_apply: Operation not permitted");
+        assert.equal(failed.code, 1);
+        assert.match(failed.text, /^macOS's own sandbox fails its trial: sandbox-exec \(fails the sandbox trial: sandbox_apply: Operation not permitted\)/);
+        assert.doesNotMatch(failed.text, /bubblewrap|apt|Linux/);
+      }
+    });
+  }
 });
 
 describe("openbots tools status and record run the trials (a bwrap that sandboxes, a socat that relays)", () => {

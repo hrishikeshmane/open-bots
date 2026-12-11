@@ -414,7 +414,7 @@ browser connect to. `openbots setup` is the same as on Linux, with less to do:
   keychain file: the sandbox denies both.
 - **Temp folder.** Claude keeps a sandboxed command's temp files in `<folder>/claude-<uid>` only
   while that path is 44 bytes or less. When `~/.openbots/bot-tmp` is longer (a long user name),
-  OpenBots uses `/private/tmp/o<uid>-<id>` instead, owner-only, and refuses one it doesn't own. It removes one whose state dir is gone.
+  OpenBots uses `/private/tmp/o<id>` instead (short enough for any user id), owner-only, and refuses one it doesn't own. It removes one whose state dir is gone.
 - **Ports.** Before it hands a credential to a port, OpenBots checks with `netstat` and `ps` that its
   own server holds it, as it does with `/proc` on Linux.
 - **Always on.** A login item (launchd), [Always on](#always-on).
