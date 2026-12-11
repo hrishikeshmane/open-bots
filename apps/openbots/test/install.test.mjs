@@ -28,10 +28,10 @@ import {
   writeInstall,
   writeShim,
 } from "../src/install.mjs";
-import { botTmpRoot, ensureBotTmp, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
+import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -593,6 +593,46 @@ describe("setup.mjs helpers", () => {
     assert.equal(probeSettled(bots("unknown"), "2026-10-20T10:00:01.000Z", asked), true);
     assert.equal(probeSettled(bots("unauthenticated"), null, asked), false);
     assert.equal(probeSettled({ configured: false, authenticated: false, authStatus: null }, "2026-10-20T10:00:01.000Z", asked), false);
+  });
+});
+
+describe("setup.mjs: what stops setup is one sentence with its status word, before anything is downloaded", () => {
+  const run = async (over) => {
+    const lines = [];
+    const calls = { installServer: 0, askYes: 0, startServer: 0 };
+    const layout = resolveLayout({ dev: false, env: { ...process.env, OPEN_BOTS_HOME: path.join(scratch, `setup-${(counter += 1)}`), OPEN_BOTS_DEV: "0" } });
+    const result = await runSetup({
+      layout,
+      version: "9.9.9",
+      values: {},
+      interactive: true,
+      askYes: async () => ((calls.askYes += 1), true),
+      ports: { t3: 4001, web: 4002, control: 4003 },
+      portsProblem: async () => null,
+      installServer: async () => ((calls.installServer += 1), { installed: true, version: "1.0.0", dir: path.join(layout.root, "runtime") }),
+      startServer: async () => void (calls.startServer += 1),
+      out: (line = "") => lines.push(line),
+      ...over,
+    });
+    return { result, lines, calls };
+  };
+
+  it("a taken port stops it first: nothing downloaded, nothing asked, one sentence and PORT_BUSY", async () => {
+    const { result, lines, calls } = await run({ portsProblem: async () => "Port 4001 (the server; pid 7, python3) is in use by another program. Pick free ports with --port, --web-port and --control-port." });
+    assert.deepEqual(result.failure, { message: "Port 4001 (the server; pid 7, python3) is in use by another program.", word: "PORT_BUSY" });
+    assert.equal(result.ok, false);
+    assert.deepEqual(calls, { installServer: 0, askYes: 0, startServer: 0 });
+    assert.deepEqual(lines, ["OpenBots 9.9.9"], "a person at a terminal reads the header, then the failure's two lines from the CLI");
+  });
+
+  it("a server that can't be installed is one sentence (its first line) with the error's own word, and nothing starts", async () => {
+    const { result, calls } = await run({
+      installServer: async () => {
+        throw Object.assign(new Error("the archive is 12 bytes, the pinned one is 99: a truncated download or another file\n    at somewhere (file.mjs:1:1)"), { word: "HASH_MISMATCH" });
+      },
+    });
+    assert.deepEqual(result.failure, { message: "The server couldn't be installed: the archive is 12 bytes, the pinned one is 99: a truncated download or another file", word: "HASH_MISMATCH" });
+    assert.deepEqual([calls.askYes, calls.startServer], [0, 0]);
   });
 });
 
