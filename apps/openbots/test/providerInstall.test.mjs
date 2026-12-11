@@ -234,6 +234,23 @@ describe("installing Claude Code into OpenBots' own folder", () => {
     }
   });
 
+  // A vector from an independent implementation, GnuPG 2.0.22: `gpg2 --batch --gen-key` (RSA 2048,
+  // sign only) in a throwaway home, then `gpg2 --armor --digest-algo SHA256 --detach-sign` over a
+  // small manifest. fixtures/gpg-vector.key.asc is a TEST KEY made for this and thrown away (its
+  // private half was deleted); it signs nothing real and is never trusted for an install.
+  it("checks a signature GnuPG made with a throwaway test key, and refuses the same file one byte changed", () => {
+    const fixture = (name) => fs.readFileSync(path.join(import.meta.dirname, "fixtures", name));
+    const key = readSigningKey(fixture("gpg-vector.key.asc").toString("utf8"), { fingerprint: "59366DD24B817F54735AD2C31EA804D258D9B70D" });
+    const manifest = fixture("gpg-vector.manifest.json");
+    const signature = fixture("gpg-vector.manifest.json.sig").toString("utf8");
+    assert.doesNotThrow(() => verifyReleaseSignature(manifest, signature, key));
+    const changed = Buffer.from(manifest);
+    changed[changed.indexOf("9.9.9")] = "8".charCodeAt(0);
+    assert.throws(() => verifyReleaseSignature(changed, signature, key), (error) => error instanceof InstallError && error.reason === "signature");
+    // Nor does Claude Code's pinned key accept it.
+    assert.throws(() => verifyReleaseSignature(manifest, signature, releaseKey()), (error) => error instanceof InstallError && error.reason === "signature");
+  });
+
   it("the pinned key checks Claude Code's own signature: 2.1.332's manifest as published, and refuses it one byte changed", () => {
     const key = releaseKey({ base: CLAUDE_RELEASES });
     verifyReleaseSignature(REAL_MANIFEST, REAL_SIGNATURE, key);
