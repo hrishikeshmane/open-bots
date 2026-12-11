@@ -61,6 +61,16 @@ login store (`CLAUDE_SECURESTORAGE_CONFIG_DIR`, [provider instances](provider-in
 Claude Code itself may refresh that one login there, as any `claude` the owner runs does. Nothing
 else of `~/.claude` is read or written for Bots, and OpenBots never touches the store.
 
+Bring in from Claude Code and Codex (docs/design/import.md) is the one read of those homes, and
+it is the owner's own action: on a tap, `POST /v1/import/scan` (`admin`, the computer only) reads
+exactly the places the design lists (agents, `CLAUDE.md` and `rules/`, auto memory topic files,
+`SKILL.md` files, the `mcpServers` of `~/.claude.json` and `~/.mcp.json`, Codex's `AGENTS.md`,
+`config.toml`, role layers, prompts and skills), each by its real path inside the home, a regular
+file under its cap; never `.credentials.json`, `auth.json`, sessions, transcripts or history, never
+a secret place. It writes nothing there, copies text only after bot-kit `redactSecrets`, and Bots
+never read the homes. A dev launcher reads `OPEN_BOTS_TEST_IMPORT_HOME` instead; tests and QA always
+set it to a fixture (`scripts/lib/importFixtures.mjs`).
+
 ## OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`
 
 **OpenBots' T3 runs with a dedicated `HOME`: `<state>/home`** (dev `~/opne-bots-dev/home`, prod
