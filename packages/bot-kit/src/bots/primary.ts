@@ -14,7 +14,7 @@
 import type { BotFirstRun, BotOfferMark, BotState } from "../domain/index.ts";
 import { MAX_OFFER_MARKS } from "../domain/index.ts";
 import type { RoutineProposal } from "../routines/proposal.ts";
-import { firstRunWaiting } from "./firstRun.ts";
+import { firstRunPhase } from "./firstRun.ts";
 
 /** The look-ahead offer's id in the ledger (BotState.offers). */
 export const LOOK_AHEAD_OFFER = "look-ahead";
@@ -145,7 +145,7 @@ export function showsLookAheadOffer(input: {
 }): boolean {
   const { state } = input;
   if (!state.primary || input.routine === "on") return false;
-  if (state.firstRun !== undefined && (firstRunWaiting(state.firstRun) !== null || state.firstRun.step !== "done")) return false;
+  if (state.firstRun !== undefined && firstRunPhase(state.firstRun) !== "done") return false;
   return offerMark(state, LOOK_AHEAD_OFFER) === null;
 }
 
