@@ -5,6 +5,7 @@ import {
   draftFromTemplate,
   findTemplate,
   introCutOff,
+  introHello,
   isIntroMessage,
   joinBotRecords,
   newBotState,
@@ -597,35 +598,104 @@ describe("the creation intro", () => {
     const lifecycle = () => makeLifecycle(fakeDeps({}, t3.sendMessage).deps);
     return { ...store, t3, lifecycle, first: lifecycle() };
   };
-  const open = (lifecycle: ReturnType<typeof makeLifecycle>, control: ControlClient, record: BotRecord) => lifecycle.sendIntro({ environmentId: env, control, record, driver: "claudeAgent" });
+  /** A Bot from before the hello: its intro turn went out (BotState.intro "sent", first attempt's ids). */
+  const sentBefore = async (control: ControlClient) => {
+    const current = await control.botState(plan.slug);
+    if (!current.ok) throw new Error(current.error);
+    const state = { ...(current.value as Record<string, unknown>), intro: { status: "sent", at: "2026-10-14T08:00:00.000Z", messageId: "openbots-intro:t1" } };
+    const put = await control.putBotState(plan.slug, state as never, { ifMatch: current.etag ?? null });
+    if (!put.ok) throw new Error(put.error);
+  };
+  /** A restart of that intro turn, attempt 2, as the chat's offer starts it. */
+  const restartOf = (lifecycle: ReturnType<typeof makeLifecycle>, control: ControlClient, record: BotRecord, attempt = 2) =>
+    lifecycle.restartIntro({ environmentId: env, control, record, driver: "claudeAgent", attempt });
 
-  it("create records it pending; the first open sends it exactly once, and a reload doesn't send it again", async () => {
+  it("create records it pending, and nothing is ever sent for it: the chat opens on OpenBots' own hello (Q-32)", async () => {
     const { control, read, intro, t3, first, lifecycle } = setup();
     expect(await first.createBot({ environmentId: env, control, plan, intro: true })).toMatchObject({ ok: true });
     expect(intro()).toEqual({ status: "pending" });
-
-    expect(await open(first, control, read())).toEqual({ ok: true, value: "sent" });
-    expect(t3.turns).toHaveLength(1);
-    const [turn] = t3.turns;
-    expect(turn).toMatchObject({ threadId: "t1", commandId: "openbots-intro:t1", messageId: "openbots-intro:t1", dispatchMode: "start" });
-    expect(isIntroMessage(turn!.text)).toBe(true);
-    expect(turn!.text).toContain("AskUserQuestion");
-    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1" });
-
-    // A reload: a new page reads the stored state (and T3's row now shows the intro's run).
-    expect(await open(lifecycle(), control, read({ latestUserMessageAt: "2026-10-14T09:00:01.000Z", latestRunStartedAt: "2026-10-14T09:00:01.000Z" }))).toEqual({ ok: true, value: "none" });
-    expect(await open(lifecycle(), control, read())).toEqual({ ok: true, value: "none" });
-    expect(t3.calls()).toBe(1);
+    // A Bot made from scratch (this plan): its name, then how to start.
+    expect(introHello(read().state, read().spec?.name)).toEqual([
+      { id: "hello", text: "Hi, I'm Travel Planner." },
+      { id: "start", text: "Tell me what you'd like me to take on first." },
+    ]);
+    // No first send exists any more, and a pending intro is not one to restart.
+    expect("sendIntro" in lifecycle()).toBe(false);
+    expect(await restartOf(first, control, read())).toEqual({ ok: false, error: "This Bot has no intro to restart." });
+    expect(t3.calls()).toBe(0);
   });
 
-  it("names only apps Connect apps lists here, and none where apps can't run (dogfood: Gmail isn't in the catalog)", async () => {
+  it("Skip intro records it skipped: no hello, and nothing is sent", async () => {
+    const { control, read, intro, t3, first } = setup();
+    await first.createBot({ environmentId: env, control, plan, intro: false });
+    expect(intro()).toEqual({ status: "skipped", at: "2026-10-14T09:00:00.000Z" });
+    expect(introHello(read().state, "Travel Planner")).toEqual([]);
+    expect(await restartOf(first, control, read())).toMatchObject({ ok: false });
+    expect(t3.calls()).toBe(0);
+  });
+
+  it("restarts an older Bot's intro turn that was cut off with the next attempt's ids, once across tabs, and records it (RC-17)", async () => {
+    const { control, read, intro, log, t3, first, lifecycle } = setup({ grants: [] });
+    await first.createBot({ environmentId: env, control, plan, intro: true });
+    await sentBefore(control);
+    expect(introHello(read().state, "Travel Planner")).toEqual([]);
+    // Two tabs at once: the same ids, so T3 replays the second; one turn.
+    expect(await Promise.all([restartOf(lifecycle(), control, read()), restartOf(lifecycle(), control, read())])).toEqual([
+      { ok: true, value: undefined },
+      { ok: true, value: undefined },
+    ]);
+    expect(t3.turns).toHaveLength(1);
+    const again = t3.turns[0]!;
+    expect(again).toMatchObject({ threadId: "t1", commandId: "openbots-intro:t1:2", messageId: "openbots-intro:t1:2", dispatchMode: "start" });
+    expect(isIntroMessage(again.text)).toBe(true);
+    expect(again.text).toContain("your first intro was cut off before it finished");
+    expect(again.text).toContain("Ask no questions");
+    expect(again.text).not.toContain("AskUserQuestion");
+    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1:2" });
+    expect(log.filter((line) => line === "put sent").length).toBeGreaterThanOrEqual(2);
+    // Never the first attempt's ids again, and never on a disallowed instance.
+    expect(await restartOf(first, control, read(), 1)).toMatchObject({ ok: false });
+    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "codex", attempt: 3, providerProblem: "not allowed" })).toEqual({ ok: false, error: "not allowed" });
+    // …nor on a model this host lacks (QA-2 B3 review).
+    const restricted = { restricted: true, available: ["claude-haiku-5-5"], source: "modelOverrides" };
+    const stuck = botModelProblem({ instanceId: "claude-bots", model: "claude-opus-4-1" }, restricted);
+    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 3, providerProblem: stuck })).toEqual({ ok: false, error: stuck });
+    expect(t3.turns).toHaveLength(1);
+    // A model that works here, an unrestricted host, another instance: nothing in the way.
+    expect(botModelProblem({ instanceId: "claude-bots", model: "claude-haiku-5-5" }, restricted)).toBeNull();
+    expect(botModelProblem({ instanceId: "claude-bots", model: "claude-nope-9" }, { restricted: false, available: [], source: null })).toBeNull();
+    expect(botModelProblem({ instanceId: "fake", model: "default" }, restricted)).toBeNull();
+    expect(botModelProblem(null, restricted)).toBeNull();
+  });
+
+  it("a Restart T3 refused is recorded, and the next Restart takes the next attempt instead of being refused forever (review follow-up 4)", async () => {
+    let refusing = true;
+    const { control, read, intro, t3, first } = setup({ grants: [] }, false, (id) => refusing && id === "openbots-intro:t1:2");
+    await first.createBot({ environmentId: env, control, plan, intro: true });
+    await sentBefore(control);
+    const refused = await restartOf(first, control, read());
+    expect(refused).toEqual({ ok: false, error: "Couldn't restart Travel Planner's intro: Thread t1 already has an active run" });
+    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T08:00:00.000Z", messageId: "openbots-intro:t1", attempt: 2 });
+    // The chat's offer now names attempt 3: past the cut-off run's attempt (1) and the stored one (2).
+    const runs = [{ ordinal: 1, status: "interrupted", userMessageId: "openbots-intro:t1" }];
+    const next = introCutOff({ threadId: "t1", runs, busy: false, storedAttempt: read().state?.intro?.attempt })!.attempt;
+    expect(next).toBe(3);
+    refusing = false;
+    expect(await restartOf(first, control, read(), next)).toEqual({ ok: true, value: undefined });
+    expect(t3.turns.map((turn) => turn.commandId)).toEqual(["openbots-intro:t1:3"]);
+    // The attempt stays recorded (never lowered); the message id is the one that went out.
+    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1:3", attempt: 2 });
+  });
+
+  it("a restart names only apps Connect apps lists here, and none where apps can't run (dogfood: Gmail isn't in the catalog)", async () => {
     // The Travel Planner template: Gmail and Google Calendar would help.
     const travel = findTemplate("travel-planner")!;
     const fromTemplate = planNewBot({ draft: draftFromTemplate(travel, { model, avatar: { shape: "pill", color: "#4b9cf5" } }), template: travel, context: { root: "/r", taken: [], now: "2026-10-14T00:00:00.000Z", createdWith: "t" } });
     const sent = async (apps: AppsRead | undefined) => {
       const { control, read, t3, first } = setup({ grants: [], plan: fromTemplate, ...(apps ? { apps } : {}) });
       await first.createBot({ environmentId: env, control, plan: fromTemplate, intro: true });
-      expect(await open(first, control, read())).toEqual({ ok: true, value: "sent" });
+      await sentBefore(control);
+      expect(await restartOf(first, control, read())).toEqual({ ok: true, value: undefined });
       return t3.turns[0]!.text;
     };
     // This computer can't run apps: Connect apps lists only the one-tap apps, and none can be connected.
@@ -646,167 +716,24 @@ describe("the creation intro", () => {
     expect(await sent(undefined)).toContain("name the ones that would help most (Gmail and Google Calendar)");
   });
 
-  it("two tabs opening it at once start one turn (T3 replays the second) and record it once", async () => {
-    const { control, read, intro, log, t3, first, lifecycle } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    const [a, b] = [read(), read()];
-    const results = await Promise.all([open(lifecycle(), control, a), open(lifecycle(), control, b)]);
-    expect(results).toEqual([
-      { ok: true, value: "sent" },
-      { ok: true, value: "sent" },
-    ]);
-    expect(t3.calls()).toBe(2);
-    expect(t3.turns).toHaveLength(1);
-    expect(log.filter((line) => line === "put sent")).toHaveLength(1);
-    expect(intro()).toMatchObject({ status: "sent" });
+  it("a restart tells the Bot what the launcher granted, or to go by its own tools when that's unknown", async () => {
+    const turn = async (grants: Grants | "unreadable" | undefined) => {
+      const { control, read, t3, first } = setup(grants === undefined ? {} : { grants });
+      await first.createBot({ environmentId: env, control, plan, intro: true });
+      await sentBefore(control);
+      await restartOf(first, control, read());
+      return t3.turns[0]!.text;
+    };
+    expect(await turn([{ slug: "gmail", classes: ["read", "write"] }])).toContain("OpenBots gave you Gmail (read, write)");
+    expect(await turn("unreadable")).toContain("only ones whose tools you actually have (connected apps are tools of the `connectors` server)");
+    expect(await turn(undefined)).toContain("you have none. Say so in a few words.");
   });
 
-  it("restarts an intro that was cut off with the next attempt's ids, once across tabs, and records it (RC-17)", async () => {
-    const { control, read, intro, log, t3, first, lifecycle } = setup({ grants: [] });
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    // Not sent yet: nothing to restart (the first send is sendIntro's).
-    const early = await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 2 });
-    expect(early).toEqual({ ok: false, error: "This Bot has no intro to restart." });
-    await open(first, control, read());
-    const restart = (lifecycleInstance: ReturnType<typeof makeLifecycle>) => lifecycleInstance.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 2 });
-    // Two tabs at once: the same ids, so T3 replays the second; one turn.
-    expect(await Promise.all([restart(lifecycle()), restart(lifecycle())])).toEqual([
-      { ok: true, value: undefined },
-      { ok: true, value: undefined },
-    ]);
-    expect(t3.turns).toHaveLength(2);
-    const again = t3.turns[1]!;
-    expect(again).toMatchObject({ threadId: "t1", commandId: "openbots-intro:t1:2", messageId: "openbots-intro:t1:2", dispatchMode: "start" });
-    expect(isIntroMessage(again.text)).toBe(true);
-    expect(again.text).toContain("your first intro was cut off before it finished");
-    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1:2" });
-    expect(log.filter((line) => line === "put sent").length).toBeGreaterThanOrEqual(2);
-    // Never the first attempt's ids again, and never on a disallowed instance.
-    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 1 })).toMatchObject({ ok: false });
-    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "codex", attempt: 3, providerProblem: "not allowed" })).toEqual({ ok: false, error: "not allowed" });
-    // …nor on a model this host lacks (QA-2 B3 review).
-    const stuck = botModelProblem({ instanceId: "claude-bots", model: "claude-opus-4-1" }, { restricted: true, available: ["claude-haiku-5-5"], source: "modelOverrides" });
-    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 3, providerProblem: stuck })).toEqual({ ok: false, error: stuck });
-    expect(t3.turns).toHaveLength(2);
-  });
-
-  it("a Restart T3 refused is recorded, and the next Restart takes the next attempt instead of being refused forever (review follow-up 4)", async () => {
-    let refusing = true;
-    const { control, read, intro, t3, first } = setup({ grants: [] }, false, (id) => refusing && id === "openbots-intro:t1:2");
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    await open(first, control, read());
-    const refused = await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 2 });
-    expect(refused).toEqual({ ok: false, error: "Couldn't restart Travel Planner's intro: Thread t1 already has an active run" });
-    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1", attempt: 2 });
-    // The chat's offer now names attempt 3: past the cut-off run's attempt (1) and the stored one (2).
-    const runs = [{ ordinal: 1, status: "interrupted", userMessageId: "openbots-intro:t1" }];
-    const next = introCutOff({ threadId: "t1", runs, busy: false, storedAttempt: read().state?.intro?.attempt })!.attempt;
-    expect(next).toBe(3);
-    refusing = false;
-    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: next })).toEqual({ ok: true, value: undefined });
-    expect(t3.turns.map((turn) => turn.commandId)).toEqual(["openbots-intro:t1", "openbots-intro:t1:3"]);
-    // The attempt stays recorded (never lowered); the message id is the one that went out.
-    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1:3", attempt: 2 });
-  });
-
-  it("a first send T3 refused takes the next attempt next time; a send that may not have reached T3 keeps its ids", async () => {
-    // A lost reply (no answer from T3): the same ids again, so T3 replays rather than starts twice.
-    const lost = setup({}, true);
-    await lost.first.createBot({ environmentId: env, control: lost.control, plan, intro: true });
-    expect(await open(lost.first, lost.control, lost.read())).toMatchObject({ ok: false });
-    expect(lost.intro()).toEqual({ status: "pending" });
-    expect(await open(lost.first, lost.control, lost.read())).toEqual({ ok: true, value: "sent" });
-    expect(lost.t3.turns.map((turn) => turn.commandId)).toEqual(["openbots-intro:t1"]);
-
-    // Refused: recorded, and the next open sends attempt 2 (T3 would refuse attempt 1 for good).
-    let refusing = true;
-    const { control, read, intro, t3, first } = setup({}, false, (id) => refusing && id === "openbots-intro:t1");
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    expect(await open(first, control, read())).toMatchObject({ ok: false });
-    expect(intro()).toEqual({ status: "pending", attempt: 1 });
-    refusing = false;
-    expect(await open(first, control, read())).toEqual({ ok: true, value: "sent" });
-    expect(t3.turns.map((turn) => turn.commandId)).toEqual(["openbots-intro:t1:2"]);
-    expect(intro()).toEqual({ status: "sent", at: "2026-10-14T09:00:00.000Z", messageId: "openbots-intro:t1:2", attempt: 1 });
-  });
-
-  it("a skipped intro is never restarted", async () => {
-    const { control, read, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: false });
-    expect(await first.restartIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", attempt: 2 })).toMatchObject({ ok: false });
-    expect(t3.calls()).toBe(0);
-  });
-
-  it("re-renders in one tab share one attempt", async () => {
-    const { control, read, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    const record = read();
-    await Promise.all([open(first, control, record), open(first, control, record), open(first, control, record)]);
-    expect(t3.calls()).toBe(1);
-  });
-
-  it("Skip intro records it skipped, and nothing is sent", async () => {
-    const { control, read, intro, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: false });
-    expect(intro()).toEqual({ status: "skipped", at: "2026-10-14T09:00:00.000Z" });
-    expect(await open(first, control, read())).toEqual({ ok: true, value: "none" });
-    expect(t3.calls()).toBe(0);
-  });
-
-  it("a chat that already started gets none, recorded as skipped", async () => {
-    const { control, read, intro, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    expect(await open(first, control, read({ latestUserMessageAt: "2026-10-14T08:59:00.000Z" }))).toEqual({ ok: true, value: "skipped" });
-    expect(t3.calls()).toBe(0);
-    expect(intro()).toMatchObject({ status: "skipped" });
-    const running = setup();
-    await running.first.createBot({ environmentId: env, control: running.control, plan, intro: true });
-    expect(await open(running.first, running.control, running.read({ activeRunId: "run-1" }))).toEqual({ ok: true, value: "skipped" });
-  });
-
-  it("a failed send stays pending, and the next open retries with the same ids", async () => {
-    const { control, read, intro, t3, first } = setup({}, true);
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    expect(await open(first, control, read())).toMatchObject({ ok: false, error: expect.stringContaining("socket closed") });
-    expect(intro()).toEqual({ status: "pending" });
-    expect(await open(first, control, read())).toEqual({ ok: true, value: "sent" });
-    expect(t3.turns.map((turn) => turn.commandId)).toEqual(["openbots-intro:t1"]);
-  });
-
-  it("waits while the Bot is on an instance Bots may not use, and goes out once it's moved", async () => {
-    const { control, read, intro, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    const refused = 'Bots run only on "claude-bots" or "codex-bots", not "codex".';
-    expect(await first.sendIntro({ environmentId: env, control, record: read(), driver: "codex", providerProblem: refused })).toEqual({ ok: true, value: "none" });
-    expect(t3.calls()).toBe(0);
-    expect(intro()).toEqual({ status: "pending" });
-    expect(await first.sendIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", providerProblem: null })).toEqual({ ok: true, value: "sent" });
-    expect(t3.turns).toHaveLength(1);
-  });
-
-  it("waits while the Bot's model isn't available on this host (it would quietly run on Opus), and goes out once it's switched (QA-2 B3 review)", async () => {
-    const { control, read, intro, t3, first } = setup();
-    await first.createBot({ environmentId: env, control, plan, intro: true });
-    const restricted = { restricted: true, available: ["claude-haiku-5-5"], source: "modelOverrides" };
-    const stuck = botModelProblem({ instanceId: "claude-bots", model: "us.anthropic.claude-nope-9-v1:0" }, restricted);
-    expect(stuck).toBe("us.anthropic.claude-nope-9-v1:0 isn't available on this computer: switch to a model that works here first.");
-    expect(await first.sendIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", providerProblem: stuck })).toEqual({ ok: true, value: "none" });
-    expect(t3.calls()).toBe(0);
-    expect(intro()).toEqual({ status: "pending" });
-    // A model that works here, an unrestricted host, another instance: nothing in the way.
-    expect(botModelProblem({ instanceId: "claude-bots", model: "claude-haiku-5-5" }, restricted)).toBeNull();
-    expect(botModelProblem({ instanceId: "claude-bots", model: "claude-nope-9" }, { restricted: false, available: [], source: null })).toBeNull();
-    expect(botModelProblem({ instanceId: "fake", model: "default" }, restricted)).toBeNull();
-    expect(botModelProblem(null, restricted)).toBeNull();
-    expect(await first.sendIntro({ environmentId: env, control, record: read(), driver: "claudeAgent", providerProblem: botModelProblem({ instanceId: "claude-bots", model: "claude-haiku-5-5" }, restricted) })).toEqual({ ok: true, value: "sent" });
-    expect(t3.turns).toHaveLength(1);
-  });
-
-  it("duplicates and imports (no intro option) get none", async () => {
+  it("duplicates and imports (no intro option) get none: no hello", async () => {
     const { control, read, intro, t3, first } = setup();
     await first.createBot({ environmentId: env, control, plan });
     expect(intro()).toBeUndefined();
-    expect(await open(first, control, read())).toEqual({ ok: true, value: "none" });
+    expect(introHello(read().state, "Travel Planner")).toEqual([]);
     expect(t3.calls()).toBe(0);
   });
 
@@ -815,21 +742,6 @@ describe("the creation intro", () => {
     expect(await first.createBot({ environmentId: env, control, plan, intro: true })).toEqual({ ok: true, value: { slug: "travel-planner" } });
     expect(log).toEqual(["put refused", "put no intro"]);
     expect(intro()).toBeUndefined();
-  });
-
-  it("tells the Bot what the launcher granted, or to go by its own tools when that's unknown", async () => {
-    const granted = setup({ grants: [{ slug: "gmail", classes: ["read", "write"] }] });
-    await granted.first.createBot({ environmentId: env, control: granted.control, plan, intro: true });
-    await open(granted.first, granted.control, granted.read());
-    expect(granted.t3.turns[0]!.text).toContain("OpenBots gave you Gmail (read, write)");
-    const unknown = setup({ grants: "unreadable" });
-    await unknown.first.createBot({ environmentId: env, control: unknown.control, plan, intro: true });
-    await open(unknown.first, unknown.control, unknown.read());
-    expect(unknown.t3.turns[0]!.text).toContain("only ones whose tools you actually have (connected apps are tools of the `connectors` server)");
-    const none = setup();
-    await none.first.createBot({ environmentId: env, control: none.control, plan, intro: true });
-    await open(none.first, none.control, none.read());
-    expect(none.t3.turns[0]!.text).toContain("you have none. Say so in a few words.");
   });
 });
 

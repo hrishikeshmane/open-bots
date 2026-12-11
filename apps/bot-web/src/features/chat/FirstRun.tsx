@@ -1,6 +1,7 @@
 /**
- * OpenBot's first run in its chat (bot-kit `bots/firstRun.ts`): OpenBots' own scripted rows before
- * the thread's, never model output and never a model turn. The Bot speaks first: a hello, what it
+ * OpenBot's first run in its chat (bot-kit `bots/firstRun.ts`), and every other new Bot's hello
+ * (bot-kit `bots/intro.ts` introHello: two lines, shown at once, nothing to store): OpenBots' own
+ * scripted rows before the thread's, never model output and never a model turn. The Bot speaks first: a hello, what it
  * sees on this install, then a card of starter jobs, each with the feed's entrance motion
  * (rowMotion.ts), paced by FIRST_RUN_PACE. Picking a job sends its message through the chat's own
  * send, as the owner's first message; the last choice puts the cursor in the composer. A message
@@ -14,6 +15,7 @@ import {
   firstRunBubbles,
   firstRunPhase,
   firstRunSeen,
+  introHello,
   type BotRecord,
   type FirstRunApp,
   type FirstRunBubble,
@@ -158,9 +160,12 @@ export function useFirstRun(input: {
   // The spec's name, else the last one this browser showed (lib/bots/knownNames.ts), never a bare slug mid-load.
   const botName = record === null ? null : knownBotName(record);
   // Playing, the hello may show while the facts are read; shown at once, it all waits for them and lands together.
+  // Any other new Bot: its hello, once its own name is read (never its slug).
+  const helloState = onHome && record.spec !== null ? record.state : null;
   const bubbles = useMemo(
-    () => (phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn })),
-    [phase, current, botName, facts, summary, bringIn],
+    (): ReadonlyArray<FirstRunBubble> =>
+      phase === null ? introHello(helloState, botName) : phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn }),
+    [phase, helloState, current, botName, facts, summary, bringIn],
   );
   // A script at its start plays from the top, one bubble at a time; one whose card has shown (or
   // that is done) shows at once, without motion.
@@ -247,7 +252,7 @@ export function useFirstRun(input: {
   }, [store]);
 
   const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow }), [current, pick, other, sending, error, cameOver, notNow]);
-  return { rows, active: current !== null && bubbles.length > 0, end, context };
+  return { rows, active: bubbles.length > 0, end, context };
 }
 
 /** The reply bubble itself (MessageRows' bubble): the script's words read like the Bot's own. */

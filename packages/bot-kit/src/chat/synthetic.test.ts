@@ -475,7 +475,7 @@ describe("the creation intro (bots/intro.ts)", () => {
   });
 
   it("hides a restarted intro (its own attempt id) the same way (RC-17)", () => {
-    const again = introMessage({ spec: { requiredConnectors: [] }, driver: "claudeAgent", granted: [], restart: true });
+    const again = introMessage({ spec: { requiredConnectors: [] }, driver: "claudeAgent", granted: [] });
     const rows = derive(chat([intro(), user(again, { messageId: introIds("t1", 2).messageId })]), { expandedRunIds: new Set() });
     expect(only(rows, "chip")).toEqual([]);
     expect(only(rows, "user")).toEqual([]);
