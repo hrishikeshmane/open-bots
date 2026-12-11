@@ -89,7 +89,7 @@ jobs:
         # No word list here, so the scan says SKIPPED: see "The private-word scan" above.
         run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
       - name: install.sh and `openbots update` end to end, against a local copy of the release site
-        run: node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/pack/openbots-${{ steps.version.outputs.version }}.tgz" --only installer,update
+        run: node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/pack/openbots-${{ steps.version.outputs.version }}.tgz" --only sums,installer,update
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package

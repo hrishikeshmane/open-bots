@@ -124,6 +124,15 @@ if (only.has("sums")) {
   const manifest = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8"));
   const carriedPin = fs.readFileSync(path.join(pkg, "t3-pin.json"), "utf8");
   check("the server is pinned exactly: the repo's t3-pin.json, in SHA256SUMS, and no npm dependency", carriedPin === fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8") && lines.some((line) => line.endsWith("  t3-pin.json")) && manifest.dependencies === undefined, repoPin.tag);
+  // The launcher's whole source tree, not a list someone keeps: a folder a unit adds (proactive/, say) ships or this fails.
+  const sourceRoot = path.join(repoRoot, "apps", "openbots", "src");
+  const sources = fs.readdirSync(sourceRoot, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).map((entry) => path.relative(sourceRoot, path.join(entry.parentPath, entry.name)).split(path.sep).join("/"));
+  const unshipped = sources.filter((file) => !lines.some((line) => line.endsWith(`  src/${file}`)));
+  check("the package carries every launcher source file (in SHA256SUMS)", sources.length > 100 && unshipped.length === 0, `${sources.length} files, ${new Set(sources.map((file) => file.split("/")[0]).filter((name) => !name.endsWith(".mjs"))).size} folders${unshipped.length ? `, missing: ${unshipped.slice(0, 5).join(", ")}` : ""}`);
+  // … and every kit the launcher imports by name is bundled, and the supervisor's own imports resolve in the package alone.
+  const kitCheck = spawnSync(process.execPath, ["--input-type=module", "-e", "const k = await import('./src/kit.mjs'); const fs = await import('node:fs'); const missing = Object.keys(k.KIT_ENTRIES).filter((name) => !fs.existsSync(k.bundledKitFile(name))); await import('./src/proactive/service.mjs'); const kit = await k.importKit('bot-kit/proactive'); process.stdout.write(JSON.stringify({ packaged: k.PACKAGED, kits: Object.keys(k.KIT_ENTRIES).length, missing, proactive: typeof kit.proactiveStep }));"], { cwd: pkg, encoding: "utf8" });
+  const kitResult = (() => { try { return JSON.parse(kitCheck.stdout); } catch { return null; } })();
+  check("every kit the launcher names is bundled; the brief's worker loads from the package alone", kitCheck.status === 0 && kitResult?.packaged === true && kitResult.missing.length === 0 && kitResult.proactive === "function", kitResult ? `${kitResult.kits} kits${kitResult.missing.length ? `, missing: ${kitResult.missing.join(", ")}` : ""}` : kitCheck.stderr.trim().split("\n").slice(-2).join(" "));
   check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
   // The public release names its licence and the third-party notices its web app carries (T3 Code's copies, Ionic, Inter).
   check("the package carries LICENSE and NOTICES.md (src/notices/, in SHA256SUMS)", ["LICENSE", "NOTICES.md"].every((name) => lines.some((line) => line.endsWith(`  src/notices/${name}`)) && fs.readFileSync(path.join(pkg, "src", "notices", name), "utf8") === fs.readFileSync(path.join(repoRoot, name), "utf8")));
