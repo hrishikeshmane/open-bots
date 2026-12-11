@@ -17,6 +17,7 @@ Self-contained implementation plans from the motion audit (`../AUDIT.md`, `../OP
 | 009 | [Details, routines, memory: jump lands, new routine glows, merge banner, Copy](009-details-routines-memory.md) | MEDIUM | `details/intents.ts`, `details/RoutinesSection.tsx`, `details/MemoryPage.tsx` | 001 | DONE |
 | 010 | [Connect apps: the "Connected" moment survives (bug B3) and lands](010-connect-apps-moment.md) | LOW | `lib/connectors/index.ts`, `connectors/useConnectFlow.ts`, `connectors/ConnectAppsPage.tsx` | 001 | DONE |
 | 011 | [Mobile-native baseline](011-mobile-native-baseline.md) | MEDIUM | `theme.css`, `bots/ImportPage.tsx`, `bots/BotForm.tsx`, `app/shell/CommandPalette.tsx`, `app/shell/PageHeader.tsx`, `app/shell/Sidebar.tsx`, `details/IdentitySection.tsx`, `connection/ConnectPage.tsx` | 001, 002 | DONE |
+| 012 | [Chat feel: paced replies, arrivals, the typing hold, failed replies that name the fix](012-chat-feel.md) | HIGH | new `bot-kit/src/chat/reveal.ts`, `chat/pacedReply.ts`, `chat/typingHold.ts`, `chat/PendingRow.tsx`, `chat/FailureCard.tsx`; `chat/rowMotion.ts`, `chat/MessageRows.tsx`, `chat/Feed.tsx` (3 lines), `bot-ui/src/chat/FeedRows.tsx`, `theme.css` | 001, 003 | DONE (no unread divider) |
 
 Paths are under `apps/bot-web/src/features/` unless they start with `bot-ui/` (= `packages/bot-ui/`), `app/` (= `apps/bot-web/src/app/`) or `lib/` (= `apps/bot-web/src/lib/`).
 

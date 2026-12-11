@@ -370,6 +370,9 @@ describe("plans, slow steps, compaction and endings", () => {
       type: "fail",
       message: "Gmail is down",
     });
+    // An ACP error code of the script's choosing (auth_required: -32000).
+    expect((await run(ops([{ fail: "Authentication required", code: -32000 }]))).outcome).toEqual({ type: "fail", message: "Authentication required", code: -32000 });
+    expect(() => ops([{ fail: "x", code: "auth" }])).toThrow();
     expect((await run(ops([{ end: "max_tokens" }, { say: "never" }]))).outcome).toEqual({
       type: "done",
       stopReason: "max_tokens",

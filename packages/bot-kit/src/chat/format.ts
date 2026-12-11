@@ -104,6 +104,15 @@ export function formatClock(iso: string | null | undefined, locale?: string, tim
   });
 }
 
+/** When a limit resets: "Thu 9:00 AM" within the week ahead, "Oct 30" beyond it; null without a time. */
+export function formatResetTime(iso: string | null | undefined, now: number, locale?: string, timeZone?: string): string | null {
+  const epoch = epochOf(iso);
+  if (epoch === null) return null;
+  return epoch - now < 6 * 86_400_000
+    ? formatter("reset-soon", locale, timeZone, { weekday: "short", hour: "numeric", minute: "2-digit" }).format(epoch)
+    : formatter("reset-later", locale, timeZone, { month: "short", day: "numeric" }).format(epoch);
+}
+
 /** Calendar day key (YYYY-MM-DD) in a time zone, for day captions. */
 export function dayKey(epoch: number, timeZone?: string): string {
   // Time zone offsets are whole minutes: one minute is always one calendar day.
