@@ -141,7 +141,19 @@ const ORDER_NAMES: Readonly<Record<SidebarOrder, string>> = { recent: "Recent", 
 
 /** Light, dark or the system's (bot-ui's `openbots:theme`): SP1's tiles, today's three choices until then (./later). */
 function ThemeRow() {
-  return <Row control={<ThemeTiles />} description="Light, dark, or follow this computer." icon={PaletteIcon} id="theme" title="Theme" />;
+  return (
+    <Row
+      control={<ThemeTiles />}
+      description={
+        <>
+          Light, dark, or follow this computer.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
+        </>
+      }
+      icon={PaletteIcon}
+      id="theme"
+      title="Theme"
+    />
+  );
 }
 
 /** Your messages in the open Bot's color, or gray (bot-kit prefs `accent`). */
