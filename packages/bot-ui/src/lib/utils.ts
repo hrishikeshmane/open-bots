@@ -64,7 +64,16 @@ export function isWindowsPlatform(platform: string): boolean {
 }
 
 export function normalizeSearchText(value: string): string {
-  return value.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
+  return (
+    value
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      // A Greek final sigma matches its medial form, so a prefix ending in σ finds the word (upstream #47415).
+      .replace(/ς/g, "σ")
+      .replace(/\s+/g, " ")
+      .trim()
+  );
 }
 
 export function randomUUID(): string {

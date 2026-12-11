@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/chat/HighlightedCodeLines.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/chat/HighlightedCodeLines.tsx @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { toHtml } from "hast-util-to-html";
 import { toJsxRuntime } from "hast-util-to-jsx-runtime";

@@ -11,7 +11,7 @@ import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
-import { useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { FileTextIcon, SearchIcon } from "lucide-react";
@@ -218,7 +218,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
   const [message, setMessage] = useState<{ readonly tone: "ok" | "error"; readonly text: string } | null>(null);
   // "Copy mine" confirms: "Copied" for 1.5 s (T3's clipboard hook).
   const [copiedOnce, setCopiedOnce] = useState(false);
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: "your edits", onCopy: () => setCopiedOnce(true) });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: namedClipboardTarget("your edits"), onCopy: () => setCopiedOnce(true) });
   // Cancel with unsaved edits asks first, in place (QA-019).
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const entryRefs = useRef(new Map<number, HTMLElement>());

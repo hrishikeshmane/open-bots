@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/lib/readableSyntaxTheme.ts @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/lib/readableSyntaxTheme.ts @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { getResolvedOrResolveTheme, registerCustomTheme, type DiffsTheme } from "@pierre/diffs";
 
@@ -45,7 +45,7 @@ const FURTHER_COLORS = new Set(["#1ca1c7", "#636363", "#1a85d4"]);
 const FURTHER_MIN_CONTRAST = 6;
 
 /** The t3-light color for a pierre-light syntax color. */
-export function readableSyntaxColor(color: string): string {
+function readableSyntaxColor(color: string): string {
   return readableOnLightCode(
     color,
     FURTHER_COLORS.has(color.toLowerCase()) ? FURTHER_MIN_CONTRAST : MIN_CONTRAST,

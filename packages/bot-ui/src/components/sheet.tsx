@@ -1,6 +1,7 @@
-// Copied from T3 Code apps/web/src/components/ui/sheet.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/sheet.tsx @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { Dialog as SheetPrimitive } from "@base-ui/react/dialog";
+import { useGT } from "../lib/gt";
 import { XIcon } from "lucide-react";
 import type { CSSProperties } from "react";
 import { cn } from "../lib/utils";
@@ -73,6 +74,7 @@ function SheetPopup({
   side?: "right" | "left" | "top" | "bottom";
   variant?: "default" | "inset";
 }) {
+  const gt = useGT();
   const transitionStyle =
     transitionDurationMs === undefined
       ? undefined
@@ -115,7 +117,7 @@ function SheetPopup({
           {children}
           {showCloseButton && (
             <SheetPrimitive.Close
-              aria-label="Close"
+              aria-label={gt({ context: "button, closes the panel" })`Close`}
               className="absolute end-2 top-2"
               render={<Button size="icon" variant="ghost" />}
             >

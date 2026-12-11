@@ -39,7 +39,8 @@ export function FoldedMessageHeader(props: {
       <span className="max-w-1/2 shrink-0 truncate text-muted-foreground">{props.label}</span>
       {/* A space for the accessible name ("Another agent sent a message"); flex lays it out as nothing. */}
       {" "}
-      <span className="min-w-0 flex-1 truncate">{props.summary}</span>
+      {/* Mentioned macOS paths can be NFD; compose them (upstream #39610). */}
+      <span className="min-w-0 flex-1 truncate">{props.summary.normalize("NFC")}</span>
       <ChevronDownIcon
         aria-hidden="true"
         className={cn(

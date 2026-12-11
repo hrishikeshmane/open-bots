@@ -132,6 +132,20 @@ describe("sync-ui and entries recorded after the pin (research 29 §2 gaps a and
     }
   });
 
+  it("sends a copy's import of T3's translation library to bot-ui's English stand-in", () => {
+    const ctx = scratch();
+    try {
+      ctx.pin = commit(ctx.repo, { "components/ui/label.tsx": 'import { useGT } from "gt-react";\nexport const useLabel = useGT;\n', "panel.ts": 'import { msg } from "gt-react";\nexport const title = msg("Panel");\n' }, "2026-10-28T01:00:00Z");
+      const added = run(ctx, ["add", "components/ui/label.tsx", "panel.ts"]);
+      assert.equal(added.code, 0, added.out);
+      assert.match(local(ctx, "src/components/label.tsx"), /from "\.\.\/lib\/gt"/);
+      assert.match(local(ctx, "src/lib/panel.ts"), /from "\.\/gt"/);
+      assert.equal(run(ctx, ["check"]).code, 0);
+    } finally {
+      fs.rmSync(ctx.root, { recursive: true, force: true });
+    }
+  });
+
   it("refuses --at an older commit than the pin, or a path that isn't there", () => {
     const ctx = scratch();
     try {

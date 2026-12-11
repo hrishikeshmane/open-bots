@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/qr-code.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/qr-code.tsx @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { memo } from "react";
 import { QrCode } from "@open-bots/t3-adapter/shared/qrCode";
