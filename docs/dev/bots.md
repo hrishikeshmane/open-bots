@@ -161,6 +161,25 @@ landing, pacing, reload, USER.md, rename, Connect, one turn, no replay). Test id
 (`data-bubble`), `first-run-field`, `first-run-answer`, `first-run-app` (`data-app`),
 `first-run-connect`, `home-openbot`, `wizard-openbot`.
 
+## Bring in from Claude Code and Codex
+
+**Bring in** (docs/design/import.md; bot-kit `importer`, launcher `importApi.mjs`, bot-web
+`features/bring-in`): the launcher's scan → bot-kit `planBringIn` → the `/bring-in` preview. Each
+agent becomes a Bot through `createBot` (`trust: imported`, install source `import` with the
+source key as `uri`, the consent digests, section "Claude Code" or "Codex", the normal default
+permission level, no grants); instructions and personal memories become `memory/imported/*.md`
+notes in the keeper (the primary Bot, else the oldest) with one MEMORY.md line each, written by the
+launcher. Every success lands in the ledger (`<state>/control/import.json`) at once: a key whose
+hash matches and whose Bot is still here is "brought in before", and Undo removes exactly a run's
+Bots (while their bot.json is the installed one) and notes (while unedited). The first-run seam is
+`BringInOffer` (`features/bring-in/BringInOffer.tsx`): `<BringInOffer onSummary={(markdown, outcome)
+=> …} onDismiss={() => …} />`, reads nothing before its tap, renders nothing on a phone, and calls
+`onSummary` once with bot-kit `bringInSummary(outcome)` after a bring-in. QA: `node
+scripts/qa/bring-in-e2e.ts [--shots DIR]` (a private stack on fixture homes). Test ids `bring-in`
+(`data-step`), `bring-in-look`, `bring-in-go`, `bring-in-preview`, `bring-in-bots`, `bring-in-note`,
+`bring-in-skills`, `bring-in-tools`, `bring-in-looked`, `bring-in-outcome`, `bring-in-undo`,
+`bring-in-undone`, `bring-in-offer` (`data-step`), `settings-bring-in`.
+
 ## The primary Bot
 
 **The primary Bot** (research 25 §6.4 M1; bot-kit `bots/primary.ts`, bot-web `lib/bots/primary.ts`,
