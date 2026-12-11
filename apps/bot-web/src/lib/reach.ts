@@ -5,7 +5,7 @@
  *
  *   reachState(input)          pure: the state from the browser, the probe and the server's health
  *   useAppReach(when)          probes this origin's /openbots.json?probe while `when` (every 10 s)
- *   useRestarting(live, down)  true for RESTART_GRACE_MS after a live connection dropped: a restart
+ *   launcherRestarting(word)   pure: whether a down server is a restart, by the launcher's own word
  *   readLastOpen()             the notification that just opened the app (sw.ts wrote it): which Bot waits
  *
  * Nothing here makes a card answerable offline or queues anything: an answer sent late may approve
@@ -21,19 +21,15 @@ export const LAST_OPEN_KEY = "/__openbots/last-open";
 export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down";
 
 /**
- * How long after a live connection drops the app says "Restarting…" before it says OpenBots isn't
- * running. `openbots restart`, an update and the supervisor bringing a crashed server back all
- * stop and start it again within this (about 6 s, longer on a loaded computer); someone who
- * stopped it on purpose reads "isn't running" a minute later (qa-fresh Q-05: never "Start it with"
- * while the launcher is starting it).
+ * How long after the launcher said it restarts the app keeps saying so (qa-fresh Q-05). Five
+ * `openbots restart` runs on a loaded computer (load 44 to 49) took 4.3 to 5.4 s to answer again;
+ * this leaves room for the page's own reconnect. Past it the restart failed: OpenBots isn't running.
  */
-export const RESTART_GRACE_MS = 60_000;
-
+export const RESTART_CAP_MS = 30_000;
 /**
  * `online`: navigator.onLine. `appReachable`: this page's own origin answered the probe (null:
  * not probed yet). `serverDown`: the server's connection is down (bot-kit `connectionHealth`
- * "server-down"). `restarting`: a live connection dropped under RESTART_GRACE_MS ago
- * (`useRestarting`). `local`: the page is on this computer's loopback. The phone's own network
+ * "server-down"). `restarting`: the launcher said it restarts (`launcherRestarting`). `local`: the page is on this computer's loopback. The phone's own network
  * first, then the computer, then the server on it. A restart covers a server that stopped
  * answering, and, on this computer only, the app's own address too (the launcher serves both and
  * restarts both; a phone that can't reach the computer can't tell a restart from sleep).
@@ -46,32 +42,38 @@ export function reachState(input: { readonly online: boolean; readonly appReacha
   return "live";
 }
 
-/** Whether a connection that dropped at `droppedAt` still reads as restarting at `now` (null: it was never live here). */
-export function withinRestartGrace(droppedAt: number | null, now: number, graceMs = RESTART_GRACE_MS): boolean {
-  return droppedAt !== null && now - droppedAt < graceMs;
+/** The launcher's health as the page last heard it: `live` (it answers now) and its last word (bot-kit ControlHealth `stopping`). */
+export interface LauncherWord {
+  readonly live: boolean;
+  readonly stopping: { readonly for: "restart" | "stop"; readonly at: string } | null;
 }
 
 /**
- * True while `down` and the connection dropped from `live` under RESTART_GRACE_MS ago in this
- * page; false again by itself when the grace ends. A page that opened on a down server never says it.
+ * Whether the server being down is a restart, by the launcher's own word: it answers and isn't
+ * stopping (its supervisor brings a server that exited back by itself), or it is gone and its last
+ * word was "restart" under RESTART_CAP_MS ago. A stop on purpose, a launcher this page never heard,
+ * or one that went without a word (killed): not a restart.
  */
-export function useRestarting(live: boolean, down: boolean, graceMs = RESTART_GRACE_MS): boolean {
-  // When it last went from live to not: set in render (React's "store the previous value" pattern),
-  // so the render that first shows it down already says restarting.
-  const [wasLive, setWasLive] = useState(live);
-  const [droppedAt, setDroppedAt] = useState<number | null>(null);
-  if (live !== wasLive) {
-    setWasLive(live);
-    if (!live) setDroppedAt(Date.now());
-  }
+export function launcherRestarting(word: LauncherWord | null, now: number, capMs = RESTART_CAP_MS): boolean {
+  if (word === null) return false;
+  const stopping = word.stopping;
+  if (stopping === null) return word.live;
+  if (stopping.for !== "restart") return false;
+  const at = Date.parse(stopping.at);
+  return Number.isFinite(at) && now - at < capMs;
+}
+
+/** `launcherRestarting` that turns false by itself once a restart's cap has passed. */
+export function useLauncherRestarting(word: LauncherWord | null, down: boolean, capMs = RESTART_CAP_MS): boolean {
   const [now, setNow] = useState(() => Date.now());
+  const at = word?.stopping?.for === "restart" ? Date.parse(word.stopping.at) : null;
   useEffect(() => {
-    if (!down || droppedAt === null) return;
+    if (!down || at === null || !Number.isFinite(at)) return;
     setNow(Date.now());
-    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, droppedAt + graceMs - Date.now()) + 50);
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, at + capMs - Date.now()) + 50);
     return () => clearTimeout(timer);
-  }, [down, droppedAt, graceMs]);
-  return down && withinRestartGrace(droppedAt, Math.max(now, droppedAt ?? 0), graceMs);
+  }, [down, at, capMs]);
+  return down && launcherRestarting(word, Math.max(now, Date.now()), capMs);
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */

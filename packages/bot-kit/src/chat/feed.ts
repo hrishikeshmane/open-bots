@@ -66,7 +66,7 @@ import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, retryCanHelp, type FailureAction } from "./providerErrors.ts";
+import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 import { sinceText } from "./waiting.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
@@ -760,9 +760,6 @@ export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean 
   return item.kind === "notice" && item.id.endsWith(":signal:server-recovery");
 }
 
-/** The words of a reply a restart cut (chat-feel owns the card's look; these two are the copy). */
-export const SERVER_CUT_TITLE = "Cut short by a restart";
-export const SERVER_CUT_MESSAGE = "OpenBots restarted before this reply finished.";
 
 /**
  * How soon after a steer a reply that was still being written must end for the steer to have cut
@@ -1957,18 +1954,18 @@ export function createBotFeedDeriver() {
             // A reply a restart cut: its words stay, this card says so, and Try again (on the newest
             // run only, once nothing runs) sends the message again. The server's own sentence is under Details.
             const newest = chat.runs.reduce<(typeof chat.runs)[number] | null>((latest, run) => (latest === null || run.ordinal >= latest.ordinal ? run : latest), null);
+            const canRetry = newest !== null && newest.id === item.runId && TERMINAL_RUN.has(newest.status) && !chat.activity.working && introAttemptOf(chat.threadId, newest.userMessageId) === null;
             bot(item, item.runId, {
               kind: "error",
               key: `error:cut:${item.id}`,
               runId: item.runId,
-              title: SERVER_CUT_TITLE,
-              message: SERVER_CUT_MESSAGE,
+              ...RESTART_CUT_WORDS,
               failureClass: "server_restart",
               resetAt: null,
-              canRetry: newest !== null && newest.id === item.runId && TERMINAL_RUN.has(newest.status) && !chat.activity.working && introAttemptOf(chat.threadId, newest.userMessageId) === null,
+              canRetry,
               details: item.message || null,
-              cause: null,
-              model: null,
+              action: canRetry ? "retry" : null,
+              model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? null,
             });
             break;
           }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import * as worker from "../sw/routes";
-import { LAST_OPEN_KEY, META_CACHE, reachCopy, reachState, RESTART_GRACE_MS, withinRestartGrace } from "./reach";
+import { LAST_OPEN_KEY, launcherRestarting, META_CACHE, reachCopy, reachState, RESTART_CAP_MS } from "./reach";
 
 describe("the worker's names", () => {
   it("are the ones the page reads", () => {
@@ -73,9 +73,21 @@ describe("a restart reads as one (qa-fresh Q-05)", () => {
     expect(reachCopy("restarting", { local: true, waiting: null }).title).toBe("Restarting…");
   });
 
-  it("stops saying it a minute after the drop, and never for a page that opened on a down server", () => {
-    expect(withinRestartGrace(1_000, 1_000 + RESTART_GRACE_MS - 1)).toBe(true);
-    expect(withinRestartGrace(1_000, 1_000 + RESTART_GRACE_MS)).toBe(false);
-    expect(withinRestartGrace(null, 1_000)).toBe(false);
+  it("says it only on the launcher's word: never for a stop on purpose, a launcher gone without a word, or one never heard", () => {
+    const at = "2026-12-11T22:00:00.000Z";
+    const now = Date.parse(at) + 1_000;
+    // Its supervisor answers and isn't stopping: it brings the server back by itself.
+    expect(launcherRestarting({ live: true, stopping: null }, now)).toBe(true);
+    // `openbots restart`: its last word, kept after it went.
+    expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, now)).toBe(true);
+    // Stopped on purpose: not running, at once.
+    expect(launcherRestarting({ live: false, stopping: { for: "stop", at } }, now)).toBe(false);
+    expect(launcherRestarting({ live: true, stopping: { for: "stop", at } }, now)).toBe(false);
+    // Gone without a word (killed), or never heard by this page.
+    expect(launcherRestarting({ live: false, stopping: null }, now)).toBe(false);
+    expect(launcherRestarting(null, now)).toBe(false);
+    // A restart that never came back: not running once the cap has passed.
+    expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, Date.parse(at) + RESTART_CAP_MS - 1)).toBe(true);
+    expect(launcherRestarting({ live: false, stopping: { for: "restart", at } }, Date.parse(at) + RESTART_CAP_MS)).toBe(false);
   });
 });

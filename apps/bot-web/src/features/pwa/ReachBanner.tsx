@@ -14,7 +14,9 @@ import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
 import { CodeText, CommandLine, launcherCli } from "../connection/ui";
-import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, useRestarting, type LastOpen } from "../../lib/reach";
+import { useLauncherTopic } from "../../connection/launcherEvents";
+import { healthTopic } from "../../connection/launcherTopics";
+import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, useLauncherRestarting, type LastOpen, type LauncherWord } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
@@ -99,8 +101,12 @@ export function ReachBanner() {
   const online = useOnline();
   const serverDown = health.state === "server-down" || health.state === "offline";
   const appReachable = useAppReach(onChat && online && serverDown);
-  // A connection that was live a moment ago and dropped: "Restarting…", never a command to run (Q-05).
-  const restarting = useRestarting(health.state === "connected" || health.state === "syncing", serverDown);
+  // "Restarting…" only on the launcher's word (it answers and brings the server back, or its last
+  // word was "restart"), never a command to run then; a stop on purpose says so at once (Q-05).
+  const launcher = useLauncherTopic(healthTopic, true);
+  const word: LauncherWord | null =
+    launcher.status === "ready" ? { live: true, stopping: launcher.value.stopping ?? null } : launcher.status === "error" && launcher.value !== null ? { live: false, stopping: launcher.value.stopping ?? null } : null;
+  const restarting = useLauncherRestarting(word, serverDown);
   const local = isLoopback(window.location.hostname);
   const state = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
   const waiting = useWaitingName(pathname);

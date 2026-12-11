@@ -12,9 +12,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { assessDestination, knownDestinationCheck, rememberDestinations } from "./destination.ts";
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
+import { RESTART_CUT_WORDS } from "./providerErrors.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, SERVER_CUT_MESSAGE, SERVER_CUT_TITLE, steerCutReplies, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, steerCutReplies, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1203,7 +1204,7 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
     expect(rows[reply]).toMatchObject({ text: expect.stringContaining("word1 word2") });
     const [card, ...more] = errors(rows);
     expect(more).toEqual([]);
-    expect(card).toMatchObject({ title: SERVER_CUT_TITLE, message: SERVER_CUT_MESSAGE, canRetry: true, details: "Cancelled because the server shut down before the provider work completed." });
+    expect(card).toMatchObject({ ...RESTART_CUT_WORDS, canRetry: true, action: "retry", details: "Cancelled because the server shut down before the provider work completed." });
     expect(rows.indexOf(card!)).toBeGreaterThan(reply);
     expect(chips(rows).some((row) => /server shut down/.test(row.text))).toBe(false);
   });
@@ -1211,7 +1212,7 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
   it("offers Try again only on the newest run, once nothing runs", () => {
     const chat = recorded("restart-cut");
     const later = { ...chat.runs[0]!, id: "run:later", ordinal: 2, status: "completed" };
-    expect(errors(derive({ ...chat, runs: [...chat.runs, later] }))[0]?.canRetry).toBe(false);
+    expect(errors(derive({ ...chat, runs: [...chat.runs, later] }))[0]).toMatchObject({ canRetry: false, action: null });
     expect(errors(derive({ ...chat, activity: { ...chat.activity, working: true } }))[0]?.canRetry).toBe(false);
   });
 

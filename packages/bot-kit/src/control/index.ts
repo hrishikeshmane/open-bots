@@ -64,6 +64,11 @@ export interface ControlHealth {
   readonly dev: boolean;
   /** When the supervisor last started T3 (ISO); null or absent when not known (older launchers). */
   readonly t3StartedAt?: string | null;
+  /**
+   * The launcher's last word as it stops: "restart" when `openbots restart` will start it again,
+   * "stop" otherwise (ISO `at`); null while it runs, absent from older launchers.
+   */
+  readonly stopping?: { readonly for: "restart" | "stop"; readonly at: string } | null;
 }
 
 /** The server's links to other machines and guest sharing (`GET /v1/bots-provider` `pinnedOff`). */
