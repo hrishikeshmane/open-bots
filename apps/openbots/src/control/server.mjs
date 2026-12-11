@@ -100,7 +100,9 @@
 //   GET|PUT /v1/limits, GET|PUT|DELETE /v1/bots/:botId/limits  the cap on automatic work (../limits/api.mjs)
 //   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
 //                                                     routines' zones and once reminders (../limits/clock.mjs)
-//   GET|PUT /v1/owner                                  the owner's name (ownerApi.mjs)
+//   GET|PUT /v1/owner                                  the owner's name, and whether the first Bot was ever made (ownerApi.mjs)
+//   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
+//                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
 //   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
 //                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
 //   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
@@ -198,6 +200,10 @@ import { draftsRoutes } from "./draftsApi.mjs";
 import { draftEditRoutes } from "./draftEdits.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
+import { providerSetupRoutes } from "./providerSetupApi.mjs";
+import { cliSearchPath, findOnPath, useOwnedStateRoot } from "./sandbox.mjs";
+import { createClaudeSignIn } from "./claudeSignIn.mjs";
+import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
 import { importRoutes } from "./importApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
@@ -464,8 +470,14 @@ export async function startControlServer({
    */
   providerSync = null,
   pickupEveryMs = PICKUP_EVERY_MS,
+  /** Connect Claude's install (../providerInstall.mjs createClaudeInstaller); one into `paths.cliDir` when not given. */
+  claudeInstaller = null,
+  /** Connect Claude's sign-in (claudeSignIn.mjs createClaudeSignIn); one with the Bots' own store when not given. */
+  claudeSignIn = null,
 }) {
   assertManagedRoots(paths);
+  // The supervisor gets `paths` already built (serialized): OpenBots' own Claude Code folder and app sign-in join here (sandbox.mjs).
+  useOwnedStateRoot(paths.root);
   // This API's own port (known once listening): a sidecar or test server is in no endpoints.json.
   let boundPort = null;
   const notifications = notificationsRoutes(paths, {
@@ -675,6 +687,34 @@ export async function startControlServer({
       ? null
       : createProviderPickup({ paths, ensureBots: () => ensure(), ensureCodex: () => ensureCodexBotsConfig(paths), sync: providerSync, everyMs: pickupEveryMs, log });
   pickup?.start();
+  // Connect Claude (providerSetupApi.mjs): the CLI as the Bots' PATH finds it, OpenBots' own folder included.
+  const claudePath = () => findOnPath("claude", cliSearchPath(process.env.PATH ?? "", paths.homes?.[0]));
+  let claudeReleases = null;
+  try {
+    claudeReleases = releaseBase({ dev: paths.dev === true });
+  } catch (error) {
+    onError(error);
+  }
+  const installer =
+    claudeInstaller ??
+    createClaudeInstaller({
+      cliDir: paths.cliDir,
+      ...(claudeReleases === null ? {} : { base: claudeReleases }),
+      platform: claudePlatform(),
+      // Found at once: the Bots' settings name its folder and T3 registers or probes the instance.
+      onReady: () => void pickup?.tick(),
+      log: (line) => log(line),
+    });
+  const signIn =
+    claudeSignIn ??
+    createClaudeSignIn({
+      configDir: paths.claudeBotsDir,
+      home: paths.serverHome ?? paths.homes?.[0],
+      claudePath,
+      // The Bots now read the app's sign-in (sandbox.mjs ownerLoginStore): their instance follows at once.
+      onConnected: () => void pickup?.tick(),
+      log: (line) => log(line),
+    });
   // Set once listening (port 0 picks a free port in tests).
   let allowedHosts = new Set();
   /** The Executor config, read per request (`openbots executor setup` may change it while we run). */
@@ -1041,6 +1081,7 @@ export async function startControlServer({
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
+    ...providerSetupRoutes({ installer, signIn, claudePath, readJson }),
     // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
     ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
@@ -1490,6 +1531,7 @@ export async function startControlServer({
     launcherStream.close();
     if (codexTimer !== null) clearInterval(codexTimer);
     pickup?.stop();
+    signIn.close?.();
     clearInterval(pruneTimer);
   });
   await new Promise((resolve, reject) => {

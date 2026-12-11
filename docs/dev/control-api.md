@@ -47,6 +47,8 @@ a Bot folder (AGENTS.md, `.mcp.json`) makes its temp file outside it, in `contro
 another filesystem, `<projects>/.openbots-tmp/` (both denied to Bots), and reads the file back
 after the rename (FOUNDATION.md §10).
 
+Connect Claude also writes `cli/` (Claude Code it installed, `bin/` and `tmp/`), and Claude Code's own login writes the Bots' sign-in into `claude-bots/`.
+
 ### AGENTS.md refresh on ensure
 
 **AGENTS.md refresh on ensure** (`personaRefresh.mjs`, bot-kit `planAgentsRefresh`): at start
@@ -87,6 +89,38 @@ Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.
 ### `POST /v1/t3-guard`
 
 One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook with the guard's own token (above; `control/t3Guard/api.mjs`, the policy in `t3Guard/index.mjs` and its groups). The launcher finds the calling Bot, chat and run (`t3Guard/context.mjs`) and answers `{ decision, reason, mac }`: `deny` (the call would leave the Bot, or its group refuses it), `ask` (T3's own card goes to the owner) or `none` (T3 runs it), by the Bot's permission level. `mac` signs the verdict over the hook's nonce. Only claude-bots sessions call it; Codex Bots get no guarded tools
+
+### `GET /v1/providers/claude`, `POST …/install` `{}`, `POST …/sign-in` `{}`, `POST …/sign-in/code` `{ code }`, `POST …/sign-in/cancel` `{}`
+
+Connect Claude (`providerSetupApi.mjs`, all `admin`: a phone gets 403 `local_only`; no bearer: 401).
+The GET answers `{ installed, install, signIn }`: `installed` says the launcher finds a `claude`
+(PATH, `CLI_INSTALL_DIRS`, then `<state>/cli/bin`); `install` is `{ phase: idle | downloading |
+checking | ready | failed, receivedBytes, totalBytes, version, failure }` and `signIn` is `{ phase:
+idle | starting | waiting | checking | connected | failed | cancelled, url, needsCode, failure,
+startedAt }`, each `failure` `{ reason, message, next }` (one sentence, one next step). The POSTs
+answer the same object.
+
+- **Install** (`../providerInstall.mjs`, one at a time: a second POST joins the first). It reads
+  `https://downloads.claude.ai/claude-code-releases/stable` (the version),
+  `…/<version>/manifest.json` (`platforms[<platform>].checksum` and `size`, the same host and files
+  Claude Code's own `install.sh` reads) and streams `…/<version>/<platform>/claude` into
+  `<state>/cli/tmp/<random>/` (0700, `O_EXCL|O_NOFOLLOW`), hashing as it arrives. The size and
+  sha256 are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
+  `HOME` with auto-update off and must say that version; only then is it renamed to
+  `<state>/cli/bin/claude`. A failure or an interrupted run leaves `bin/` as it was and removes its
+  temp folder (a crash's is swept after an hour). It never runs `claude install` (that writes
+  `~/.local` and the shell's rc). https only; a redirect may not leave https. A dev launcher alone
+  takes a stand-in host on 127.0.0.1 (`OPEN_BOTS_DEV_CLAUDE_RELEASES`, QA). After a success the
+  provider pickup looks at once.
+- **Sign-in** (`claudeSignIn.mjs`): `claude auth login --claudeai` as the launcher's child, with
+  `CLAUDE_CONFIG_DIR` and `CLAUDE_SECURESTORAGE_CONFIG_DIR` = `<state>/claude-bots`, the dedicated
+  `HOME`, `BROWSER` a no-op (the app opens the page), no provider variables of the owner's. The
+  first https link on Claude's own hosts in its output becomes `url`; "paste code" in it sets
+  `needsCode`. `…/code` writes the code (letters, digits, `-_#.~`, 6-512) to its stdin. When it
+  exits 0, `claude auth status --json` with the same store must say `loggedIn`; then `connected`, a
+  marker beside it (`.openbots-sign-in.json`), and the pickup looks at once so the Bots' instance
+  reads it. A sign-in left waiting 10 minutes is stopped (`cancelled`, reason `timeout`). The link,
+  the code and the CLI's output are never logged; the browser keeps none of them.
 
 ### `GET /v1/codex-bots`
 
@@ -322,7 +356,7 @@ Handoffs between Bots (docs/hld/handoffs-rooms.md "Phase 1 as built"; `handoffsA
 
 ### `GET`/`PUT /v1/owner` `{ name }`
 
-The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/control/owner.json` 0600; bot-web `~/lib/owner`): `{ name: string | null }`, one for the install so the phone and the computer agree; PUT trims, collapses whitespace, makes blank null, refuses over 60 characters or a control character (400 `BAD_REQUEST`). Unset, the app shows the computer's short name. Phone scopes: GET `read`, PUT `admin`
+The owner's name, Settings › General › Your name (`ownerApi.mjs`, `<state>/control/owner.json` 0600; bot-web `~/lib/owner`): `{ name: string | null }` (plus `openBotMade: true` once this install's first Bot was made: a state saved with `firstRun` writes `<state>/control/openbot-made.json`, so a new browser never makes OpenBot by itself again after it is deleted), one for the install so the phone and the computer agree; PUT trims, collapses whitespace, makes blank null, refuses over 60 characters or a control character (400 `BAD_REQUEST`). Unset, the app shows the computer's short name. Phone scopes: GET `read`, PUT `admin`
 
 ### `POST /v1/import/scan` `{}`, `GET /v1/import/ledger`, `POST /v1/import/runs` `{ id, at, made }`, `DELETE /v1/import/runs/:id[/made]` `{ keys }`, `POST /v1/import/notes` `{ slug, path, contents, line }`, `POST /v1/import/notes/remove` `{ slug, path, integrity, line }`
 

@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { MAX_OWNER_NAME, normalizeOwnerName, OWNER_FILE, OWNER_ROUTE_SCOPES, readOwner } from "../src/control/ownerApi.mjs";
+import { markOpenBotMade, MAX_OWNER_NAME, normalizeOwnerName, OPENBOT_MADE_FILE, OWNER_FILE, OWNER_ROUTE_SCOPES, readOwner } from "../src/control/ownerApi.mjs";
 import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
@@ -67,6 +67,19 @@ describe("the owner's name", () => {
     assert.equal(normalizeOwnerName("\u0915\u094D\u200D\u0937"), "\u0915\u094D\u200D\u0937");
     // The limit counts what is kept.
     assert.equal(normalizeOwnerName(`${"x".repeat(MAX_OWNER_NAME)}\u200B\u200B`), "x".repeat(MAX_OWNER_NAME));
+  });
+
+  it("says the first Bot was made, once it was, and keeps when", () => {
+    const state = tempState();
+    try {
+      assert.deepEqual(readOwner(state.paths), { name: null });
+      markOpenBotMade(state.paths, () => "2026-12-11T10:00:00.000Z");
+      assert.deepEqual(readOwner(state.paths), { name: null, openBotMade: true });
+      markOpenBotMade(state.paths, () => "2026-12-12T10:00:00.000Z");
+      assert.deepEqual(JSON.parse(fs.readFileSync(path.join(state.paths.controlDir, OPENBOT_MADE_FILE), "utf8")), { version: 1, at: "2026-12-11T10:00:00.000Z" });
+    } finally {
+      state.cleanup();
+    }
   });
 
   it("reads null without a file, or with one that isn't a name", () => {

@@ -211,7 +211,7 @@ export async function fetchSums(tag, { fetchImpl = fetch } = {}) {
  * temp file beside it, at most its pinned size), checks it whole, then renames it into place.
  * Nothing is left at `dest` unless it is the pinned file.
  */
-export async function downloadArchive(want, dest, { fetchImpl = fetch, log = () => {}, timeoutMs = 30 * 60_000 } = {}) {
+export async function downloadArchive(want, dest, { fetchImpl = fetch, log = () => {}, onProgress = () => {}, timeoutMs = 30 * 60_000 } = {}) {
   const max = want.size ?? MAX_ARCHIVE_BYTES;
   fs.mkdirSync(path.dirname(dest), { recursive: true, mode: 0o700 });
   const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
@@ -222,7 +222,10 @@ export async function downloadArchive(want, dest, { fetchImpl = fetch, log = () 
     if (Number.isFinite(declared) && declared > max) throw new Error(`${want.url} is ${declared} bytes, more than the pinned ${max}`);
     log(`downloading the chat server ${serverVersion(want.tag)} for ${want.key}${want.size ? ` (${Math.round(want.size / 1048576)} MB)` : ""}, pinned by sha256`);
     const out = fs.openSync(tmp, "w", 0o600);
+    // What the bar counts to: the pinned size, else what the host says it sends.
+    const total = want.size ?? (Number.isFinite(declared) && declared > 0 ? declared : null);
     let size = 0;
+    onProgress({ received: 0, total });
     try {
       const reader = response.body.getReader();
       for (;;) {
@@ -234,6 +237,7 @@ export async function downloadArchive(want, dest, { fetchImpl = fetch, log = () 
           throw new Error(`${want.url} is more than the pinned ${max} bytes`);
         }
         fs.writeSync(out, value);
+        onProgress({ received: size, total });
       }
     } finally {
       fs.closeSync(out);
@@ -255,7 +259,7 @@ export const offlineArchive = (given, env = process.env) => (given || env.OPEN_B
  * cache, else downloaded. A cached file that fails its check is removed and downloaded again.
  * Only `openbots setup`, `openbots update`, `npm run setup` and the bump call this.
  */
-export async function ensureServerArchive(want, { offline = null, cache = cacheDir(), fetchImpl = fetch, log = () => {} } = {}) {
+export async function ensureServerArchive(want, { offline = null, cache = cacheDir(), fetchImpl = fetch, log = () => {}, onProgress = () => {} } = {}) {
   privateServerCache(cache);
   const cached = cachedArchive(want, cache);
   if (offline !== null) {
@@ -282,7 +286,7 @@ export async function ensureServerArchive(want, { offline = null, cache = cacheD
       fs.rmSync(cached, { force: true });
     }
   }
-  return downloadArchive(want, cached, { fetchImpl, log });
+  return downloadArchive(want, cached, { fetchImpl, log, onProgress });
 }
 
 /**

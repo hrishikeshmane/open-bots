@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 interface State {
-  owner: { readonly ok: true; readonly value: { readonly name: string | null } } | { readonly ok: false; readonly status: number; readonly error: string };
+  owner: { readonly ok: true; readonly value: { readonly name: string | null; readonly openBotMade?: boolean } } | { readonly ok: false; readonly status: number; readonly error: string };
   made: number;
   navigations: Array<string>;
   prefs: { readonly welcome: { readonly seenAt: string | null; readonly openBotAt: string | null } };
@@ -103,6 +103,14 @@ describe("OpenBot by itself: only on a fresh install", () => {
     expect(state.made).toBe(0);
     expect(state.navigations).toEqual([]);
     // Home stops saying "Setting up OpenBot…" and offers it on a tap instead.
+    expect(home.settingUp).toBe(false);
+  });
+
+  it("an install whose OpenBot was made and deleted, with no name ever given: a new browser makes nothing", async () => {
+    state.owner = { ok: true, value: { name: null, openBotMade: true } };
+    const home = await pairNewBrowser();
+    expect(state.made).toBe(0);
+    expect(state.navigations).toEqual([]);
     expect(home.settingUp).toBe(false);
   });
 

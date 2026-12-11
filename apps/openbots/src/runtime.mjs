@@ -70,9 +70,14 @@ const LOADERS = Object.freeze({ x64: "ld-linux-x86-64.so.2", arm64: "ld-linux-aa
 export const loaderName = () => LOADERS[process.arch] ?? LOADERS.x64;
 
 /** Runs compatFetch.mjs (async downloads; `offline`: the cache only) from this synchronous code; its progress goes to stderr. */
-function runCompatFetch(what, target, offline) {
-  const result = spawnSync(process.execPath, [COMPAT_FETCH, what, target, ...(offline ? ["--offline"] : [])], { stdio: ["ignore", "inherit", "inherit"] });
-  return result.status === 0;
+/**
+ * Runs compatFetch.mjs for `what`. Its own lines (each download's address) go to the terminal, or
+ * with `quiet` (setup's calm output) nowhere: then `why()` is its last line, for the error.
+ */
+function runCompatFetch(what, target, offline, quiet = false) {
+  const result = spawnSync(process.execPath, [COMPAT_FETCH, what, target, ...(offline ? ["--offline"] : [])], quiet ? { stdio: ["ignore", "ignore", "pipe"], encoding: "utf8" } : { stdio: ["ignore", "inherit", "inherit"] });
+  const said = quiet ? String(result.stderr ?? "").trim().split("\n").at(-1).replace(/^\[openbots\] /, "") : "";
+  return { ok: result.status === 0, why: said === "" ? "see above" : said };
 }
 
 /** What a one-time compat step says it does: "installing … from the download cache" when nothing is fetched (QA v0.6). */
@@ -85,7 +90,7 @@ export function compatStep(what, { cached, offline }) {
  * <state>/compat/glibc-bookworm-<arch> (made once by compatFetch.mjs from pinned Debian bookworm
  * packages; fresh-install QA FI-07). Never read from anywhere else, ~/.t3 included.
  */
-function ensureGlibc(layout, log, { offline = false } = {}) {
+function ensureGlibc(layout, log, { offline = false, quiet = false } = {}) {
   const loader = loaderName();
   const given = process.env.OPEN_BOTS_GLIBC_DIR;
   if (given) {
@@ -95,25 +100,27 @@ function ensureGlibc(layout, log, { offline = false } = {}) {
   const target = path.join(layout.compatDir, `glibc-bookworm-${process.arch}`);
   if (fs.existsSync(path.join(target, loader))) return target;
   log(`this host's glibc is older than 2.28: ${compatStep(`glibc 2.36 from Debian bookworm into ${target}`, { cached: glibcInCache(), offline })}`);
-  if (runCompatFetch("glibc", target, offline) && fs.existsSync(path.join(target, loader))) return target;
+  const fetched = runCompatFetch("glibc", target, offline, quiet);
+  if (fetched.ok && fs.existsSync(path.join(target, loader))) return target;
   if (offline) throw new Error(`this host's glibc is older than 2.28 and the Debian bookworm glibc isn't in ${target} or the download cache: ${setupHint()}`);
   throw new Error(
-    `this host's glibc is older than 2.28 and the Debian bookworm glibc could not be fetched into ${target} (see above). ` +
+    `this host's glibc is older than 2.28 and the Debian bookworm glibc could not be fetched into ${target} (${fetched.why}). ` +
       `Offline: put a Debian bookworm (glibc 2.36) lib directory with ${loader}, libc.so.6, libm.so.6, libdl.so.2, ` +
       "libpthread.so.0, libstdc++.so.6, libgcc_s.so.1 and libatomic.so.1 somewhere and set OPEN_BOTS_GLIBC_DIR to it.",
   );
 }
 
 /** patchelf: OPEN_BOTS_PATCHELF, else <state>/tools/patchelf-<v>/bin/patchelf (the static binary from its pinned PyPI wheel). */
-function ensurePatchelf(layout, log, { offline = false } = {}) {
+function ensurePatchelf(layout, log, { offline = false, quiet = false } = {}) {
   if (process.env.OPEN_BOTS_PATCHELF) return process.env.OPEN_BOTS_PATCHELF;
   const dir = path.join(layout.toolsDir, `patchelf-${PATCHELF_VERSION}`);
   const bin = path.join(dir, "bin", "patchelf");
   if (fs.existsSync(bin)) return bin;
   log(compatStep(`patchelf ${PATCHELF_VERSION} (PyPI's wheel) into ${dir}`, { cached: patchelfInCache(), offline }));
-  if (runCompatFetch("patchelf", dir, offline) && fs.existsSync(bin)) return bin;
+  const fetched = runCompatFetch("patchelf", dir, offline, quiet);
+  if (fetched.ok && fs.existsSync(bin)) return bin;
   if (offline) throw new Error(`patchelf isn't in ${dir} or the download cache: ${setupHint()}`);
-  throw new Error("could not fetch patchelf (see above); install it and set OPEN_BOTS_PATCHELF=/path/to/patchelf");
+  throw new Error(`could not fetch patchelf (${fetched.why}); install it and set OPEN_BOTS_PATCHELF=/path/to/patchelf`);
 }
 
 const STAMP_FILE = ".openbots-runtime.json";
@@ -279,16 +286,16 @@ function installFromArchive(layout, file, want, { compat, glibc, patchelf, log }
  * is given; glibc and patchelf fetched on an old glibc), checked by its `--version` trial.
  * `{ dir, binary, version, installed }`; `installed` false when it was there already.
  */
-export async function installServerRuntime(layout, { pin = readPin(), offline = null, cache = cacheDir(), log = () => {}, fetchImpl = fetch } = {}) {
+export async function installServerRuntime(layout, { pin = readPin(), offline = null, cache = cacheDir(), log = () => {}, fetchImpl = fetch, onProgress = () => {}, quiet = false } = {}) {
   const want = requireArchivePin(pin);
   const compat = glibcTooOld();
-  const glibc = compat ? ensureGlibc(layout, log) : null;
+  const glibc = compat ? ensureGlibc(layout, log, { quiet }) : null;
   const version = serverVersion(want.tag);
   const present = installedRuntime({ layout, version, compat, glibc, sha256: want.sha256 });
   if (present !== null && offline === null) return { ...present, version, installed: false };
-  const file = await ensureServerArchive(want, { offline, cache, fetchImpl, log });
+  const file = await ensureServerArchive(want, { offline, cache, fetchImpl, log, onProgress });
   if (present !== null) return { ...present, version, installed: false };
-  return { ...installFromArchive(layout, file, want, { compat, glibc, patchelf: () => ensurePatchelf(layout, log), log }), version, installed: true };
+  return { ...installFromArchive(layout, file, want, { compat, glibc, patchelf: () => ensurePatchelf(layout, log, { quiet }), log }), version, installed: true };
 }
 
 /**
