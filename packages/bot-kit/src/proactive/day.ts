@@ -30,6 +30,8 @@ export interface DayNow {
   readonly startedAt: number;
   /** The next quiet-hours start after `startedAt`, epoch ms: the day ends. */
   readonly endsAt: number;
+  /** The quiet hours' start before `startedAt`, epoch ms: what ran after it ran "overnight". */
+  readonly quietFrom: number;
   /** The next quiet-hours end after now, epoch ms: tomorrow's brief. */
   readonly nextStartAt: number;
 }
@@ -97,6 +99,7 @@ export function dayNow(now: number, window: DayWindow): DayNow {
     date: dateOf(startedAt, window.zone),
     startedAt,
     endsAt,
+    quietFrom: latestAtOrBefore(startedAt, window.start, window.zone),
     nextStartAt: firstAfter(now, window.end, window.zone),
   };
 }

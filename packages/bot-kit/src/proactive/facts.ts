@@ -121,9 +121,6 @@ export interface FactsOptions {
   readonly meetings?: ReadonlyArray<MeetingSoon>;
 }
 
-/** The digest's routine with the last run's time (collectStatus adds `lastRunAt`). */
-type RoutineWithRun = Digest["bots"][number]["routines"][number] & { readonly lastRunAt?: string | null };
-
 /** The facts from the status digest. */
 export function factsFromDigest(digest: Pick<Digest, "bots">, options: FactsOptions): ProactiveFacts {
   const own = new Set(options.own);
@@ -139,7 +136,7 @@ export function factsFromDigest(digest: Pick<Digest, "bots">, options: FactsOpti
     }
     if (bot.waiting.handoffs > 0) handoffs.push({ key: `handoffs:${bot.slug}:${bot.waiting.handoffs}`, bot: bot.name, count: bot.waiting.handoffs });
     if (bot.waiting.heldMessages > 0) held.push({ key: `held:${bot.slug}:${bot.waiting.heldMessages}`, bot: bot.name, count: bot.waiting.heldMessages });
-    for (const routine of bot.routines as ReadonlyArray<RoutineWithRun>) {
+    for (const routine of bot.routines) {
       if (own.has(routine.id)) continue;
       const lastAt = parseAt(routine.lastRunAt);
       if (lastAt !== null && lastAt >= options.since && lastAt <= options.now && (routine.lastRunStatus === "succeeded" || routine.lastRunStatus === "failed")) {

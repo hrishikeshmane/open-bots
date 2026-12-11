@@ -127,7 +127,8 @@ export function parseSwitchesPatch(value: unknown, current: ProactiveSettings): 
 export interface ProactiveView {
   readonly settings: ProactiveSettings;
   readonly window: DayWindow & { readonly quietHoursOn: boolean };
-  readonly primary: { readonly slug: string; readonly name: string } | null;
+  /** The primary Bot (who speaks), or null: nobody, so nothing is sent. */
+  readonly primary: { readonly slug: string } | null;
   readonly routines: { readonly brief: RoutineSummary | null; readonly checkIns: RoutineSummary | null };
   readonly today: {
     readonly date: string;
