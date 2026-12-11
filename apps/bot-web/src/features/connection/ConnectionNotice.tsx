@@ -119,11 +119,11 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
           title: "This browser was signed out",
           body: (
             <>
-              The server no longer accepts this browser. Connect again with a new link.
+              OpenBots on your computer doesn't let this browser in any more. Connect it again with a new link.
               <CommandLine className="mt-2 max-w-md" command={pairCommand} />
             </>
           ),
-          line: "The server no longer accepts this browser. Connect it again.",
+          line: "OpenBots on your computer doesn't let this browser in any more. Connect it again.",
           action:
             props.variant === "page" ? (
               <>
