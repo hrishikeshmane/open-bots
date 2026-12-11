@@ -41,7 +41,7 @@ for (const port of [t3Port, controlPort, webPort]) {
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "roster-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: t3Port, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: t3Port, OPEN_BOTS_T3_PORT: undefined, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
 const run = (script, ...args) => execFileSync(process.execPath, [path.join(repo, script), ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const openbots = (...args) => run("apps/openbots/bin/openbots.mjs", "--dev", ...args);
 const rosterBots = (...args) => run("scripts/qa/roster-bots.ts", "--port", t3Port, "--control-port", controlPort, ...args);
@@ -106,7 +106,10 @@ try {
 
   const steps = [
     { viewport: [1440, 900] },
-    { goto: `${web}/` },
+    // Seeded on a static file of the origin: the app itself, unpaired, would ask this computer to
+    // connect (ConnectBrowser), and that request's "Connect a browser?" dialog would then sit over
+    // the paired page for the whole run, holding the focus and the keys.
+    { goto: `${web}/favicon.svg` },
     { eval: seedExpression(layout, "light") },
     { goto: link },
     { waitFor: "[data-testid=roster-row]" },
@@ -133,21 +136,25 @@ try {
       true,
     ),
     check("the open Bot's row is active", `row("${chief}").dataset.active === "true"`, true),
+    check("no browser is asking to connect (its dialog would take the keys)", `document.querySelector("[data-testid=browser-request-dialog]") === null`, true),
     check("raw T3 projects are off by default", `document.querySelector("[data-testid=threads-section]") === null`, true),
     { eval: "(document.activeElement?.blur(), 'blurred')" },
     press("ArrowDown", "Alt"),
     check("⌥↓ opens the next Bot", `await until(() => path() === "/bots/${slug("inbox-triage")}")`, true),
     press("ArrowUp", "Alt"),
     check("⌥↑ goes back", `await until(() => path() === "/bots/${chief}")`, true),
+    // The address changes a frame before the main pane swaps chats: mark the open one, so the
+    // draft below goes into the new Bot's composer, not the one on its way out.
+    { eval: `(document.querySelector("[data-testid=main-pane] [data-testid=chat-view]").dataset.e2eLeft = "true")` },
     press("3", "Mod"),
     check("⌘3 opens the third pinned Bot", `await until(() => path() === "/bots/${slug("expense-manager")}")`, true),
     // In the composer the keys belong to the field: no navigation, the draft stays.
-    { waitFor: "[data-testid=main-pane] textarea" },
+    { waitFor: "[data-testid=main-pane] [data-testid=chat-view]:not([data-e2e-left]) textarea" },
     { type: ["[data-testid=main-pane] textarea", "a draft"] },
     press("ArrowDown", "Alt"),
     press("1", "Mod"),
     sleep(600),
-    check("⌥↓ and ⌘1 do nothing while typing in the composer", `path() === "/bots/${slug("expense-manager")}" && document.querySelector("[data-testid=main-pane] textarea").value === "a draft"`, true),
+    check("⌥↓ and ⌘1 do nothing while typing in the composer", `[path(), document.querySelector("[data-testid=main-pane] textarea")?.value]`, [`/bots/${slug("expense-manager")}`, "a draft"]),
     { eval: `(() => { const box = document.querySelector("[data-testid=main-pane] textarea"); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set; set.call(box, ""); box.dispatchEvent(new Event("input", { bubbles: true })); return "cleared"; })()` },
     // With a chat open a typed key starts a message ("gh…" never goes Home mid-word:
     // useGlobalShortcuts), so G then H is tried from a page with no composer. Home on a desktop
