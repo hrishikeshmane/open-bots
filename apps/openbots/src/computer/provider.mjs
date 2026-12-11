@@ -2,8 +2,37 @@
 // There is one, `local`: the headless shell in a bwrap box on this computer (box.mjs). `cdp-url`
 // (a self-hosted browser on loopback), containers, microVMs and hosted providers are listed under
 // computer-use.md "Later"; host.mjs only ever calls `open` and `close`.
-import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
+import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, PLAYWRIGHT_VERSION, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
+
+/** How long a readiness answer is kept. */
+export const READINESS_TTL_MS = 30_000;
+
+/**
+ * The first part a Bot's browser lacks on this computer, as the owner reads it (one sentence, then
+ * the next step), or null when every part is there: the tools that keep it apart (bwrap, socat),
+ * the browser (the headless shell), its driver (playwright-core in the server runtime).
+ */
+export function browserReadiness(paths, { playwright = null, finders = { findSandboxTools, findHeadlessShell, loadPlaywright } } = {}) {
+  try {
+    finders.findSandboxTools(paths);
+  } catch {
+    return { code: "no_sandbox_tools", message: "This computer can't keep a Bot's browser apart yet. Run `openbots tools install`, then try again." };
+  }
+  try {
+    finders.findHeadlessShell(paths);
+  } catch {
+    return { code: "no_browser", message: `The browser isn't installed on this computer yet. Run \`npx playwright@${PLAYWRIGHT_VERSION} install chromium-headless-shell\`, then try again.` };
+  }
+  if (playwright === null) {
+    try {
+      finders.loadPlaywright(paths);
+    } catch {
+      return { code: "no_driver", message: "The browser's driver is missing. Run `openbots setup` again, then try again." };
+    }
+  }
+  return null;
+}
 
 /** The viewport every Bot's page has (frames and screenshots are at most this wide). */
 export const VIEWPORT = Object.freeze({ width: 1280, height: 800 });
@@ -14,14 +43,25 @@ export const VIEWPORT = Object.freeze({ width: 1280, height: 800 });
  * browser (cookies flush) and kills the box's process group by its PID. The proxy is the host's:
  * it must listen on `proxy.sock` before `open`.
  */
-export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000 } = {}) {
+export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000, now = () => Date.now() } = {}) {
   let driver = playwright;
+  let ready = { at: -Infinity, value: null };
   /** The seccomp trial passed once this launcher run (it is still checked on every launch). */
   let trialPassed = false;
   /** botId -> what `open` resolved, until `close`. */
   const open = new Map();
   return {
     kind: "local",
+    /**
+     * Whether a browser could start here, without starting one (the parts \`open\` needs, in its
+     * order): null, or \`{ code, message }\` for the first part missing, in words that say the next
+     * step. Read again at most every 30 s (the status asks every 2 s while someone watches).
+     */
+    readiness() {
+      if (now() - ready.at < READINESS_TTL_MS) return ready.value;
+      ready = { at: now(), value: browserReadiness(paths, { playwright: driver }) };
+      return ready.value;
+    },
     get trialPassed() {
       return trialPassed;
     },
