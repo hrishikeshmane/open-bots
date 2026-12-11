@@ -80,7 +80,7 @@ const serverConfig: ServerConfig = {
   settings: DEFAULT_SERVER_SETTINGS,
 };
 
-const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
 /** A cache over `idb` as a page would open it; a second call on the same fake is the next page load. */
 const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}) => {
   const all = { ...CACHE_LIMITS, ...limits };
