@@ -57,10 +57,9 @@ const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x
 const SURFACES = ["canvas", "surface", "sidebar", "row-active", "row-hover", "control", "user-bubble", "bot-bubble", "group", "pill", "popover", "dialog"];
 const TEXT = ["text", "strong", "muted-text", "faint"];
 const STATUS = ["success-foreground", "error-foreground", "warning-foreground", "info-foreground"];
-// theme.contrast.test.ts NEVER_DRAWN, carried to the palette each one sits on, plus one shell pair:
-// light faint on the shell note's --pill is 4.43:1, so nothing faint sits on a pill (the Settings
-// search draws its icon and placeholder in muted; S1 owns --pill and its sidebar search).
-const NEVER = new Set(["light faint on user-bubble", "light warning-foreground on user-bubble", "warm faint on user-bubble", "warm warning-foreground on user-bubble", "light faint on pill", "warm faint on pill"]);
+// theme.contrast.test.ts NEVER_DRAWN, carried to the palette each one sits on, plus Warm's faint on
+// its pill. Light's faint moved to #686872 in S1 (4.84:1 on --pill), so light skips only the warning ink.
+const NEVER = new Set(["light warning-foreground on user-bubble", "warm faint on user-bubble", "warm warning-foreground on user-bubble", "warm faint on pill"]);
 
 let fails = 0;
 const rows = [];

@@ -48,9 +48,9 @@ describe("status blockers", () => {
     fs.writeFileSync(settings, "not json");
     assert.equal(blockers()[0]?.id, "sign-in");
     fs.rmSync(settings);
-    // The Bots sign in with the owner's Claude Code login: a login file of the Bots' own no longer counts.
+    // A sign-in made from the app (the Bots' own store) counts while the owner has none of their own (sandbox.mjs ownerLoginStore).
     fs.writeFileSync(path.join(paths.claudeBotsDir, ".credentials.json"), "{}");
-    assert.equal(blockers()[0]?.id, "sign-in");
+    assert.deepEqual(blockers(), []);
     fs.rmSync(path.join(paths.claudeBotsDir, ".credentials.json"));
     fs.writeFileSync(ownerLogin, "{}");
     assert.deepEqual(blockers(), []);

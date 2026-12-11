@@ -1,4 +1,4 @@
-import { FIRST_RUN_COPY, FIRST_RUN_START, firstRunAppOffer } from "@open-bots/bot-kit/bots";
+import { FIRST_RUN_COPY, FIRST_RUN_START, firstRunNoticed, type FirstRunFacts } from "@open-bots/bot-kit/bots";
 import { toRosterRow } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
@@ -108,25 +108,21 @@ describe("roster records", () => {
       spec: null,
       state: { placement: { section: null, pinned: false, hidden: false }, firstRun },
     });
-    const line = (firstRun: typeof FIRST_RUN_START | undefined, preview: Parameters<typeof toRosterInput>[1]) => toRosterRow(toRosterInput(record(firstRun), preview)).statusLine;
-    expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.askName);
-    // Past the owner's name the script shows through the apps row, which has no words: the line before it, cut like any message when it is long.
-    for (const firstRun of [
-      { script: "openbot", step: "bot-name", ownerName: "Ada" },
-      { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: "2026-10-21T00:00:00.000Z" },
-    ] as const) {
-      const shown = line(firstRun, null);
-      expect(shown === FIRST_RUN_COPY.connect || (shown.endsWith("…") && FIRST_RUN_COPY.connect.startsWith(shown.slice(0, -1)))).toBe(true);
-    }
+    const nothing: FirstRunFacts = { connected: [], connectable: [], appsHere: true, otherBots: 0 };
+    const line = (firstRun: typeof FIRST_RUN_START | undefined, preview: Parameters<typeof toRosterInput>[1], facts: FirstRunFacts | null = nothing) =>
+      toRosterRow(toRosterInput(record(firstRun), preview, null, false, facts)).statusLine;
+    const cut = (shown: string, full: string) => shown === full || (shown.endsWith("…") && full.startsWith(shown.slice(0, -1)));
+    // The card's question is the last thing the chat shows; while the facts are read, the hello.
+    expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.question);
+    expect(cut(line(FIRST_RUN_START, null, null), FIRST_RUN_COPY.hello("OpenBot"))).toBe(true);
+    // An install half-way through the old script previews the new one.
+    expect(line({ script: "openbot", step: "bot-name", ownerName: "Ada" }, null)).toBe(FIRST_RUN_COPY.question);
+    // Done (the card gone): what it saw.
+    expect(cut(line({ script: "openbot", step: "done", at: "2026-10-21T00:00:00.000Z", skipped: true }, null), firstRunNoticed(nothing))).toBe(true);
     // A real message is newer than the script; unknown stays blank; no first run is still empty.
     expect(line(FIRST_RUN_START, { messageId: "m1", role: "assistant", text: "Hello there", fromUser: false } as never)).toBe("Hello there");
     expect(line(FIRST_RUN_START, undefined)).toBe("");
     expect(line(undefined, null)).toBe("No messages yet");
-    // With Notion and Linear offered (no Gmail here), the row says the chat's line, not "Connect your email…".
-    const done = { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: "2026-10-21T00:00:00.000Z" } as const;
-    const offered = toRosterRow(toRosterInput(record(done), null, null, false, firstRunAppOffer(["notion", "linear"]))).statusLine;
-    expect(offered === FIRST_RUN_COPY.connectOther || (offered.endsWith("…") && FIRST_RUN_COPY.connectOther.startsWith(offered.slice(0, -1)))).toBe(true);
-    expect(offered).not.toMatch(/email/i);
   });
 
   it("says a Stop paused handoffs for all Bots, with Turn back on on a computer and where to on a phone (QA v0.2)", () => {

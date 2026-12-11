@@ -57,16 +57,15 @@ const contrast = (a: [number, number, number], b: [number, number, number]) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-const SURFACES = ["canvas", "surface", "sidebar", "row-active", "row-hover", "control", "user-bubble", "bot-bubble"];
+const SURFACES = ["canvas", "surface", "sidebar", "row-active", "row-hover", "control", "user-bubble", "bot-bubble", "group", "pill", "pill-hover", "popover"];
 const TEXT = ["text", "strong", "muted-text", "faint"];
 const STATUS = ["success-foreground", "error-foreground", "warning-foreground", "info-foreground", "diff-addition-foreground", "diff-deletion-foreground"];
 /**
  * Pairs that miss AA and are kept out of the UI instead (no token bump fixes them without merging
- * the tiers or leaving T3's values): light faint on the light bubble is 4.24:1, so nothing faint
- * sits in a bubble (HeldMessages' time is muted); a warning is never written in your bubble.
+ * the tiers or leaving T3's values): a warning is never written in your bubble. (Light faint on the
+ * light bubble passes since faint moved to #686872 for the shell's pill.)
  */
 const NEVER_DRAWN = new Map<string, readonly [string, string]>([
-  ["light faint on user-bubble", ["faint", "user-bubble"]],
   ["light warning-foreground on user-bubble", ["warning-foreground", "user-bubble"]],
 ]);
 

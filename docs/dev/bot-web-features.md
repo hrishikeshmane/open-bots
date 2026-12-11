@@ -84,17 +84,23 @@ route object.
 `footer` (desktop/tablet bottom; on phones they move into the account sheet). The roster never
 swaps out: Settings is a modal with its own nav (below). `order` 0-99 is
 reserved for core; features use 100+. Use `SidebarSectionHeading` (hidden on phones, like the
-mockup); the roster shows its headings only once the user made a section (bot-kit roster
-`showsSectionHeadings`). Groups are split by a 10px gap, no hairline. Footer rows must be
-≥44px on phones (`max-md:min-h-11`). The `top` section is search's: at rest two round buttons
-(Search `sidebar-search-open`, "+" `toolbar-new-bot`); Search opens today's field in place. Rows
-(roster `RowBody`, `rowView.ts`): a 36px face whose one corner badge carries the state (needs you,
-working, failed, the waiting-on-you ring, else the primary's star), a 15px name, the last line;
-the time is in the tooltip only. The owner row (`account.row`, 900): your avatar opens the
+mockup; `app/shell/SidebarSectionHeading.tsx`: 12px medium faint, 22px above, 8px below); the
+roster shows its headings once the sidebar holds more than one group, a section of the user's or
+Rooms below the Bots (bot-kit roster `showsSectionHeadings`), and Rooms gets its own. Groups are
+T3's `SidebarGroup` (bot-ui `components/sidebar`), no hairline. Footer rows must be
+≥44px on phones (`max-md:min-h-11`). The `top` section is search's: at rest three 36px circles on
+`--pill` (This computer `sidebar-computer`, a menu of the saved computers with "Add a computer";
+Search `sidebar-search-open`; "+" `toolbar-new-bot`); Search opens today's field in place. Rows
+(roster `RowBody`, `rowView.ts`; shell design §2): 56px, no gap between them, a 36px face whose one
+corner badge carries the state (needs you, working, failed, the waiting-on-you ring, else the
+primary's star), the name 14/18 medium and ONE preview line 13/18; unread adds the time at the
+name's end and an 8px dot at the line's end. A row whose name hasn't loaded draws a placeholder,
+never its slug, and no preview names a Bot by its slug. Rows skip off-screen layout
+(`content-visibility:auto`, `contain-intrinsic-size` = `ROW_HEIGHT`). The owner row (`account.row`, 900): your face opens the
 account menu (`AccountMenu.tsx` `AccountRows`, bot-ui's menu: Usage › with the plan meter, Finish setting up
 while something keeps Bots from running, the `account` slot's rows (Hidden Bots), Get OpenBots for mobile,
-Support ›, Settings, Disconnect this browser); beside it a wide Connect apps pill until an app is connected, then your name and a round
-apps button (both `connect-apps`). The theme is in Settings and the palette. On phones the
+Support ›, Settings, Disconnect this browser); beside it one Connect apps pill (`connect-apps`) that
+fills the row, with the first three featured apps not yet connected as 16px marks (none once all are). The theme is in Settings and the palette. On phones the
 account sheet (`AccountSheet.tsx`) draws the same rows (`AccountSheetRows`), the other features' account rows
 included. Footer order: 800 `bots.new-rail` (the rail's New Bot, `rail-new-bot`), 900 `account.row`. Hidden
 Bots (`bots.hidden`) is an `account` slot row at 110, shown only once a Bot is hidden.
