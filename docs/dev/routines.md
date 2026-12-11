@@ -153,6 +153,29 @@ Executor's feed: `fake.appendEvent(app, record)` or `POST /fake-admin/events/<ap
 `routine-event-disconnected`, `routine-events-received`, `events-received`, `delivery-row` (`data-outcome`),
 `delivery-detail`, `deliveries-none`; `routine-row` has `data-trigger`.
 
+## The morning brief and check-ins
+
+**The morning brief and check-ins** (docs/design/proactive.md; bot-kit `proactive`, launcher
+`src/proactive/`): two T3 webhook routines on the primary Bot's home chat, "Morning brief" and
+"Check-ins", made by the launcher when the owner turns a switch on (`PUT /v1/proactive`; written
+paused, then on; the star moving deletes them and makes them on the new primary; a deleted one turns
+its switch off; the worker never re-enables one the owner paused). The proactive worker (a lock, one
+per state; the limits worker's guarded session; every 5 minutes, `OPEN_BOTS_DEV_PROACTIVE_INTERVAL_MS`
+in dev) reads the status digest (`collectStatus`, now with each routine's `lastRunAt`), the
+notifications' quiet hours as the day window, the cap, the primary Bot's granted calendar and mail
+apps and presence, then bot-kit `proactiveStep` decides: the brief once per owner-local day when
+quiet hours end (6 hours of catch-up, never within 12 hours of the last, `quiet` with no model turn
+when there is nothing to say), check-ins only for `checkInReasons` (a card waiting an hour, a failed
+run, a cap pause; meeting and urgent-event slots fed by nothing yet), each fact once a day, at most
+3 a day, `checkInHours` apart, none in quiet hours, none while the owner typed in that chat in the
+last 2 minutes. A send is the events path: the facts as `{{body.facts}}`, signed, to T3's
+`/api/hooks/<id>/<token>` on loopback after `serverGuard.check()`; the cap counts it (`webhook`).
+State: `<state>/control/proactive/state.json` (0600; the switches, eight days, the secret). The fake
+agent answers both prompts from their facts (`packages/fake-agent/src/proactive.ts`). QA:
+`node scripts/qa/proactive-e2e.ts` (private stack, fake provider). Test ids: `brief-switch`,
+`check-ins-switch`, `brief-error`, `brief-offer` (`data-step`), `brief-offer-yes`,
+`brief-offer-not-now`, `question-recommended`.
+
 ## Declined while you were away
 
 **Declined while you were away** (research 28 §5 item 3; `control/awayDecline.mjs`, run by the saved-rules

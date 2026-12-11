@@ -21,6 +21,8 @@ import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudg
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
 import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
 import { createEventsService, devEventsIntervalMs, EVENTS_INTERVAL_MS } from "./events/service.mjs";
+import { createProactiveService, createReads, devProactiveIntervalMs, PROACTIVE_INTERVAL_MS } from "./proactive/service.mjs";
+import { connectorsOverview } from "./control/grants.mjs";
 import { createSessionRestarter } from "./control/sessionRestarts.mjs";
 import { cachedSession, mintWithT3Cli, revokeWithT3Cli, t3Connector } from "./limits/t3.mjs";
 import { createNotifier } from "./notify/notifier.mjs";
@@ -65,6 +67,7 @@ let webServer = null;
 let controlServer = null;
 let limits = null;
 let events = null;
+let proactive = null;
 let limitsSession = null;
 let sessionRestarter = null;
 let notifier = null;
@@ -156,6 +159,7 @@ function shutdown(signal, exitCode = 0) {
   controlServer?.close();
   limits?.stop();
   events?.stop();
+  proactive?.stop();
   sessionRestarter?.close();
   // The worker's T3 session ends with the launcher.
   try {
@@ -292,6 +296,20 @@ if (config.control) {
     log: note,
     intervalMs: devEventsIntervalMs({ dev: config.control.paths.dev === true }) ?? EVENTS_INTERVAL_MS,
   });
+  // The morning brief and check-ins (proactive/service.mjs): webhook routines on the primary Bot, posted
+  // like event triggers (same guarded session, same server guard) only when bot-kit's silence rule says so.
+  const proactivePaths = config.control.paths;
+  proactive = createProactiveService({
+    paths: proactivePaths,
+    connect: t3Connector({ url: config.t3Url, session: limitsSession }),
+    t3Url: config.t3Url,
+    guard: () => serverGuard.check().ok,
+    log: note,
+    limits,
+    reads: createReads({ paths: proactivePaths, overview: connectorsOverview, catalog: async () => (await Executor.executorCatalog(proactivePaths, Executor.readExecutorConfig(proactivePaths, { dev: proactivePaths.dev }).config)).apps ?? null }),
+    intervalMs: devProactiveIntervalMs({ dev: proactivePaths.dev === true }) ?? PROACTIVE_INTERVAL_MS,
+    ...(devProactiveIntervalMs({ dev: proactivePaths.dev === true }) === null ? {} : { firstLookMs: devProactiveIntervalMs({ dev: proactivePaths.dev === true }) }),
+  });
   // Chats deleted on the server directly (a phone's session): what they left, swept hourly with the same session.
   chatSweeper = createChatSweeper({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });
   // After an ensure rewrote a Bot's AGENTS.md: its quiet sessions restart, with the same session.
@@ -419,6 +437,7 @@ if (config.control) {
       computerHost,
       limits,
       events,
+      proactive,
       channels,
       notifier,
       sessionRestarter,
@@ -491,6 +510,12 @@ if (config.control) {
     note(`events worker started (event routines, every ${Math.round(events.intervalMs / 1000)} s)`);
   } catch (error) {
     note(`events worker not started: ${error.message}`);
+  }
+  try {
+    proactive.start();
+    note(`proactive worker started (morning brief and check-ins, every ${Math.round(proactive.intervalMs / 1000)} s)`);
+  } catch (error) {
+    note(`proactive worker not started: ${error.message}`);
   }
   chatSweeper.start();
   note("chat sweep started (chats deleted on the server directly)");
