@@ -38,8 +38,8 @@ export function proactiveReply(prompt: string): string | null {
       waiting.length === 0 ? "Morning. Nothing waits on you." : `Morning. ${waiting.length === 1 ? "One thing waits" : `${waiting.length} things wait`} on you:`,
       ...waiting.slice(0, 3).map((line) => `- ${line}`),
       ...ran.slice(0, 2).map((line) => `- Overnight, ${line}.`),
-      ...(later.length === 0 ? [] : [`Later today: ${later.slice(0, 2).join("; ")}.`]),
-      ...(first && noCalendar ? ["Connect a calendar in Connect apps and I'll add meeting prep here."] : []),
+      ...(later.length === 0 ? [] : ["", `Later today: ${later.slice(0, 2).join("; ")}.`]),
+      ...(first && noCalendar ? ["", "Connect a calendar in Connect apps and I'll add meeting prep here."] : []),
     ];
     return lines.join("\n");
   }

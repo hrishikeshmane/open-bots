@@ -8,7 +8,7 @@ describe("the fake agent's brief and check-in", () => {
   it("writes a short brief from the facts, and NO_REPLY on a day with nothing", () => {
     const facts = ["Now: Friday.", "Waiting on you:", '- Scout: approval "run npm publish" in Home, waiting 2 h', "Ran since 10:00 PM:", "- Scout · Sweep: failed at 4:00 AM", "Routines later today: none.", "Apps you can read: no calendar or mail.", "This is the first brief."].join("\n");
     expect(proactiveReply(`Write my morning brief from the facts below.\n\nFacts from OpenBots:\n${frame(facts)}`)).toBe(
-      ['Morning. One thing waits on you:', '- Scout: approval "run npm publish" in Home, waiting 2 h', "- Overnight, Scout · Sweep: failed at 4:00 AM.", "Connect a calendar in Connect apps and I'll add meeting prep here."].join("\n"),
+      ['Morning. One thing waits on you:', '- Scout: approval "run npm publish" in Home, waiting 2 h', "- Overnight, Scout · Sweep: failed at 4:00 AM.", "", "Connect a calendar in Connect apps and I'll add meeting prep here."].join("\n"),
     );
     expect(proactiveReply(`Write my morning brief.\n${frame("Now: x.\nWaiting on you: nothing.\nRan since 10:00 PM: nothing.\nRoutines later today: none.")}`)).toBe("NO_REPLY");
   });

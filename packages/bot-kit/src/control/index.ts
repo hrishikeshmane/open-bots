@@ -1753,7 +1753,7 @@ export function makeControlClient(options: ControlClientOptions) {
     /** The morning brief and check-ins (docs/design/proactive.md): the switches, the day window, who speaks, today, the routines and their cost. */
     proactive: () => call<ProactiveView>("GET", "/v1/proactive"),
     /** Turns the brief and check-ins on or off (409 `no_primary`: no Bot is primary; 403 on a phone turning one on). */
-    putProactive: (body: { readonly brief?: boolean; readonly checkIns?: boolean }) => call<ProactiveView>("PUT", "/v1/proactive", { json: body }),
+    putProactive: (body: { readonly brief?: boolean; readonly checkIns?: boolean; readonly checkInHours?: 1 | 2 | 4 }) => call<ProactiveView>("PUT", "/v1/proactive", { json: body }),
     /** One Bot's caps, today's automatic runs and tokens, today's pause (if the limit paused it) and its events. */
     botLimits: (botId: string) => call<BotLimitsResponse>("GET", `/v1/bots/${segment(botId)}/limits`),
     /**

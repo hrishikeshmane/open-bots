@@ -56,7 +56,7 @@ describe("the proactive worker", () => {
         name: "Chief of Staff",
         health: "ok",
         lastRun: null,
-        waiting: { cards: cards.map((card) => ({ chat: "Home", chatId: "home-scout", requestId: card.id, kind: "approval", label: card.label, since: new Date(card.since).toISOString(), target: null })), handoffs: 0, heldMessages: 0 },
+        waiting: { cards: cards.map((card) => ({ chat: "Home", chatId: card.chatId ?? "home-scout", requestId: card.id, kind: "approval", label: card.label, since: new Date(card.since).toISOString(), target: null })), handoffs: 0, heldMessages: 0 },
         routines: routines.map((row) => ({ id: row.id, title: row.title, enabled: row.enabled, nextRunAt: null, lastRunStatus: "never", lastRunAt: null })),
         runsToday: null,
       },
@@ -163,6 +163,10 @@ describe("the proactive worker", () => {
     service.presence([]);
     assert.equal((await service.cycle()).wait, "cap");
     limitsStatus = { ...limitsStatus, pause: null };
+    // A card waiting in the primary Bot's own home chat: T3 would queue the run behind it, unseen.
+    cards = [{ id: "r1", label: "x", since: SEVEN, chatId: "home-chief" }];
+    assert.equal((await service.cycle()).wait, "busy");
+    cards = [{ id: "r1", label: "x", since: SEVEN }];
     assert.equal((await service.cycle()).sent, "brief");
   });
 

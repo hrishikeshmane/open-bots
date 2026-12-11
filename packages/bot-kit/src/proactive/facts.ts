@@ -132,7 +132,8 @@ export function factsFromDigest(digest: Pick<Digest, "bots">, options: FactsOpti
   const paused: Array<PausedBot> = [];
   for (const bot of digest.bots) {
     for (const card of bot.waiting.cards) {
-      cards.push({ key: `card:${card.chatId}:${card.requestId}`, bot: bot.name, chat: card.chat, kind: card.kind, label: clip(card.label), since: parseAt(card.since) });
+      // The Bot's home chat reads as "its chat", not its own name again.
+      cards.push({ key: `card:${card.chatId}:${card.requestId}`, bot: bot.name, chat: card.chat === bot.name ? "its chat" : card.chat, kind: card.kind, label: clip(card.label), since: parseAt(card.since) });
     }
     if (bot.waiting.handoffs > 0) handoffs.push({ key: `handoffs:${bot.slug}:${bot.waiting.handoffs}`, bot: bot.name, count: bot.waiting.handoffs });
     if (bot.waiting.heldMessages > 0) held.push({ key: `held:${bot.slug}:${bot.waiting.heldMessages}`, bot: bot.name, count: bot.waiting.heldMessages });
@@ -173,10 +174,10 @@ export function factsWorthABrief(facts: ProactiveFacts): boolean {
 
 const KIND_WORDS: Readonly<Record<CardKind, string>> = { approval: "approval", question: "question", "sign-in": "sign-in" };
 
-/** "2 h", "35 min", "just now". */
+/** "2 h", "35 min", "under a minute". */
 export function waitedWords(ms: number): string {
   const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return "just now";
+  if (minutes < 1) return "under a minute";
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
   return hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} days`;

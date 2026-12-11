@@ -50,7 +50,7 @@ export function useProactive(): ProactiveState {
 }
 
 /** Turns the brief and/or check-ins on or off. `{ ok: false, error }` says why in one sentence. */
-export async function saveProactive(patch: { readonly brief?: boolean; readonly checkIns?: boolean }): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+export async function saveProactive(patch: { readonly brief?: boolean; readonly checkIns?: boolean; readonly checkInHours?: 1 | 2 | 4 }): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
   const client = launcherControlClient();
   if (client === null) return { ok: false, error: "Connect this browser again with a new link." };
   const result = await client.putProactive(patch);

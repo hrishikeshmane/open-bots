@@ -252,6 +252,8 @@ describe("facts", () => {
   it("takes what waits, what ran overnight (the Bot's own failure word wins), today's routines and pauses", () => {
     expect(facts.cards).toEqual([{ key: "card:t1:r1", bot: "Scout", chat: "Home", kind: "approval", label: "run npm publish", since: now - 2 * HOUR }]);
     expect(facts.handoffs).toHaveLength(1);
+    const home = factsFromDigest({ bots: [{ ...digest.bots[0]!, waiting: { ...digest.bots[0]!.waiting, cards: [{ ...digest.bots[0]!.waiting.cards[0]!, chat: "Scout" }] } }] }, { now, since: SEVEN - 9 * HOUR, until: SEVEN + 15 * HOUR, own: [], reads: { calendar: false, mail: false } });
+    expect(home.cards[0]?.chat).toBe("its chat");
     expect(facts.ran).toEqual([{ key: `run:sweep:${SEVEN - 3 * HOUR}`, bot: "Scout", title: "Inbox sweep", at: SEVEN - 3 * HOUR, failed: true }]);
     expect(facts.today.map((item) => item.title)).toEqual(["Inbox sweep"]);
     expect(facts.paused).toEqual([{ key: "paused:scout", bot: "Scout", cap: 48 }]);

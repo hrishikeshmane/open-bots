@@ -161,7 +161,9 @@ export function createProactiveService({
         // no count to read: the routine's own run is still counted when it fires
       }
     }
-    const working = digest.bots.find((bot) => bot.slug === primary.botId)?.health === "working";
+    const bot = digest.bots.find((candidate) => candidate.slug === primary.botId);
+    // A run, or a card waiting in the home chat itself: T3 would queue the routine behind it, unseen.
+    const working = bot?.health === "working" || (bot?.waiting.cards ?? []).some((card) => card.chatId === primary.state.homeThreadId);
     const typing = watching.some((entry) => entry.slug === primary.botId && entry.until > now() && typeof entry.attentionAt === "number" && now() - entry.attentionAt < PAUSE_MS);
     return working || typing ? "busy" : null;
   }
