@@ -134,6 +134,52 @@ describe("the card of starter jobs", () => {
   });
 });
 
+describe("a new Bot's hello (any Bot but OpenBot: bot-kit introHello)", () => {
+  const studyBuddy = { slug: "study-buddy", homeThread: { id: "t1" }, spec: { name: "Study Buddy" }, state: { intro: { status: "pending" }, install: { source: { kind: "template", uri: "template:study-buddy" } } } };
+  function Hello(props: { readonly record: unknown }) {
+    const run = useFirstRun({ record: props.record as never, threadId: "t1", send: async () => true, focusComposer: () => undefined });
+    return createElement(
+      "div",
+      { "data-active": String(run.active) },
+      run.rows.map((row: BotFeedRow) => (row.kind === "first-run" ? createElement("div", { "data-row-key": row.key, key: row.key }, createElement(FirstRunRow, { bubble: row.bubble, context: run.context })) : null)),
+    );
+  }
+  async function mount(record: unknown) {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(Hello, { record })));
+    return host;
+  }
+
+  it("opens its chat on two lines in its own words: no card, nothing to answer", async () => {
+    const view = await mount(studyBuddy);
+    const shown = [...view.querySelectorAll<HTMLElement>("[data-testid=first-run]")];
+    expect(shown.map((element) => [element.dataset.bubble, element.textContent])).toEqual([
+      ["hello", "Hi, I'm Study Buddy. I explain things in plain words, quiz you, and keep track of what to go over again."],
+      ["start", "What are you learning right now?"],
+    ]);
+    expect(view.querySelector("[role=group], button, fieldset")).toBeNull();
+    expect(view.firstElementChild?.getAttribute("data-active")).toBe("true");
+  });
+
+  it("shows nothing when the hello was skipped, before the Bot's name is read, or in another chat", async () => {
+    for (const record of [
+      { ...studyBuddy, state: { ...studyBuddy.state, intro: { status: "skipped" } } },
+      { ...studyBuddy, spec: null },
+      { ...studyBuddy, homeThread: { id: "t-other" } },
+    ]) {
+      const view = await mount(record);
+      expect(view.querySelectorAll("[data-testid=first-run]")).toHaveLength(0);
+      expect(view.firstElementChild?.getAttribute("data-active")).toBe("false");
+      act(() => root?.unmount());
+      host?.remove();
+    }
+    root = null;
+    host = null;
+  });
+});
+
 describe("the import seam", () => {
   const record = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "bot-name" } } } as never;
   function Harness() {

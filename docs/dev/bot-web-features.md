@@ -318,7 +318,12 @@ same `ChatView` at `/threads/:environmentId/:threadId`. Three layers, keep them 
   Show and a card link bring a card to the front (`DOCK_FRONT_EVENT`). Never import
   `ComposerBannerStack` in bot-web (`dockImports.test.ts`): use a copy's parts, not its layout. Approvals render
   bot-ui `PendingApproval` and questions `PendingUserInput` (hand ports of T3's composer panels);
-  the other cards render as in the feed without their frame (`DockedCard`). Deny and Allow once
+  the other cards render as in the feed without their frame (`DockedCard`). A question's look is
+  shared with the feed's `QuestionCard` and the first run's card (bot-ui Cards `QuestionHead`,
+  `QUESTION_ROW`, `QUESTION_KEY`, `QUESTION_CARD`; a last "Something else" row, `question-other`,
+  opens its field). With nothing typed it takes the focus as it arrives, so its letters pick; other
+  keys on a card go on to the composer (`forwardTyping`). A half-answered card is kept in this
+  browser by request id (`keptQuestion` / `keepQuestion`) until answered. Deny and Allow once
   stay visible (bot-kit `splitApprovalActions`); the session grant and Always allow (its scope in
   its label, `alwaysAllowLabel`; Enter on it does nothing, `refuseEnter`) go into "⋯". A card that
   just came to the front can't be answered for `DOCK_SETTLE_MS` (400 ms: a double tap never answers

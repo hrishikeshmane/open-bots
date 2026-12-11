@@ -101,6 +101,17 @@ export function computerOffBots(paths) {
   return off;
 }
 
+/** Whether any Bot folder's stored state has its Computer on. */
+export function anyComputerOn(paths) {
+  return botFolderPaths(paths).some((folder) => {
+    try {
+      return storedBotState(paths, path.basename(folder))?.computer?.enabled === true;
+    } catch {
+      return false;
+    }
+  });
+}
+
 /** No Bot has its Computer on: nothing allowed, asked or pinned. */
 export const NO_COMPUTER_RULES = Object.freeze({ bots: [], pins: [], allow: [], ask: [], mismatched: [], off: [] });
 

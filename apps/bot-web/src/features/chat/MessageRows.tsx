@@ -372,7 +372,7 @@ export function ReplyMessage(props: {
       <div
         {...hold}
         {...(tray ? ROW_FOCUS : null)}
-        className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", ROW_RING)}
+        className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", ROW_RING)}
         data-message-target=""
         ref={bubble}
       >

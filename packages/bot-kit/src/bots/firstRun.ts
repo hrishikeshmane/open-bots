@@ -90,6 +90,8 @@ export interface FirstRunImported {
 export type FirstRunBubble =
   | { readonly id: "hello"; readonly text: string }
   | { readonly id: "noticed"; readonly text: string }
+  /** A Bot's hello (intro.ts `introHello`): its second line, one way to start. */
+  | { readonly id: "start"; readonly text: string }
   | { readonly id: "jobs"; readonly question: string; readonly jobs: ReadonlyArray<FirstRunJob>; readonly other: string }
   /** The offer to bring in what the owner had in Claude Code and Codex (bot-web mounts the import unit's card). */
   | { readonly id: "bring-in" }

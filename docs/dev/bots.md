@@ -99,39 +99,38 @@ check it.
 `/bots/hidden`, and flat `/bots/$slug/{edit,duplicate,delete,export}` beside the chat core's
 `/bots/$slug`. Routines from templates and imports are always created paused.
 
-## The creation intro turn
+## A new Bot's hello
 
-**The creation intro turn** (bot-kit `bots/intro.ts`): a Bot made in the create form (template
-or blank; not duplicates or imports) gets ONE first message from OpenBots asking it to restate
-its role and red lines, list the apps it was given (the launcher's allowlist, or its own
-`connectors` tools) and ask 2–3 questions (Claude: through `AskUserQuestion`, i.e. T3's question
-card; other drivers: a numbered list), with per-template topics (`BotTemplate.introTopics`,
-`BLANK_INTRO_TOPICS`) and no owner-written text in it. Its apps ask is honest per install:
-`sendIntro` reads what Connect apps reads (`/v1/executor`, the feed, the apps added; bot-kit
-connectors `appsListedHere`) into `IntroInput.appsHere`, so it names only suggested apps Connect
-apps lists here (`introAppListed`); where apps can't run (`appsHostProblem`) or none is listed it
-promises none and says what the Bot does without them (`BotTemplate.withoutApps`,
-`BLANK_WITHOUT_APPS`) and how apps get added later. The fake agent's `intro` echoes that line
-(`{{intro.apps}}`). `createBot({ …, intro })` records
-`BotState.intro` `pending` (or `skipped`: the form's "Skip intro", default from Settings ›
-General › Intro chat, prefs `newBotIntro`); the bots feature's `IntroSender` overlay sends it with
-`sendIntro` the first time the Bot's home chat itself (`/bots/<slug>`, never `/apps?setup=1`)
-is open, so a template's Connect apps step comes first and the session starts with those
-grants. Once: the T3 command and message ids are `introIds(homeThreadId)` (T3 replays a repeated
-command, no second turn; the adapter's `send` takes a `commandId`), the outcome goes into
-BotState (`sent`), and a chat that already started is `skipped`. Its first line is
-`INTRO_MARKER` (`[open-bots intro]`): the chat feed shows nothing for an unattributed user message
-with it (the Bot's reply says it), and the roster never says "You: …" for it. The persona tells the Bot to record the answers in USER.md and
-MEMORY.md. A launcher that refuses the field (`intro: unknown key`) still gets the Bot, without one.
-An intro a server restart or Stop cut off (bot-kit `introCutOff`: the chat's last run is an intro
-attempt's and ended unfinished, nothing running, waiting or queued) gets "Restart intro" above the
-composer (`~/lib/bots` `restartIntro`): the intro again, saying it is a restart, with the next
-attempt's fixed ids (`introIds(thread, 2…)`); a completed intro is never offered again. T3
-refuses a rejected command id for good, so a send T3 certainly didn't run (adapter
-`sendFailure` "refused" or "not-sent") records its attempt in `BotState.intro.attempt`, and
-the next send takes the attempt past both that and the last intro run's (a send that may not have
-reached T3 keeps its ids); a refused first send isn't resent by itself until the chat is opened
-again (or the toast's Retry), so a refusal never loops.
+**A new Bot's hello** (bot-kit `bots/intro.ts` `introHello`; bot-web `features/chat/FirstRun.tsx`):
+a Bot made in the create form or from a template tile (not duplicates or imports) opens its home
+chat on two of OpenBots' own rows, never model output and never a model turn: `hello` ("Hi, I'm
+<name>." and, from a template, `BotTemplate.hello`: what it does, one first-person sentence) and
+`start` (`BotTemplate.start`, or `BLANK_HELLO.start` for a blank Bot: one way to start). No question
+card and nothing to answer, so a new Bot is never busy, "Has a question" or "waiting on you" before
+the owner asks it anything (qa-fresh Q-32, Q-04): the roster previews the `start` line as
+`scripted` (bot-kit roster `repliesAskYou` never counts it). Nothing is stored or sent:
+`createBot({ …, intro })` records `BotState.intro` `pending` (the hello) or `skipped` (the form's
+"Skip intro", default from Settings › New Bots › Intro chat, prefs `newBotIntro`: the chat opens
+empty), and the hello is a pure function of that state, the install receipt's template and the
+Bot's name, shown at once and kept above the thread's rows. It costs zero turns; the old intro
+turn cost one, held open until its question card was answered. What its questions were for is
+still reachable: USER.md (seeded from `persona.userTemplate`'s blanks) and MEMORY.md are edited
+in the Bot's Memory page (`/bots/<slug>/memory`, "About you"), and the persona tells a Bot to
+record what it learns there.
+
+**Older Bots' intro turn.** Bots made before the hello got an intro TURN instead (status `sent`):
+a message OpenBots wrote as the owner (first line `INTRO_MARKER`, `[open-bots intro]`; ids
+`introIds(homeThreadId)`; the feed shows nothing for it and the roster never says "You: …"). One
+a server restart or Stop cut off (bot-kit `introCutOff`: the chat's last run is an intro attempt's
+and ended unfinished, nothing running, waiting or queued) gets "Restart intro" above the composer
+(`~/lib/bots` `restartIntro`): `introMessage`, which says it is a restart, asks for the role and the
+apps (honest per install: `IntroInput.appsHere` from what Connect apps reads, `introAppListed`,
+`BotTemplate.withoutApps`) and asks no questions, with the next attempt's fixed ids
+(`introIds(thread, 2…)`); a completed intro is never offered again. T3 refuses a rejected command
+id for good, so a send T3 certainly didn't run (adapter `sendFailure` "refused" or "not-sent")
+records its attempt in `BotState.intro.attempt`, and the next restart takes the attempt past both
+that and the last intro run's. The fake agent's `intro` script answers that turn with a short
+hello and its apps line (`{{intro.apps}}`).
 
 ## OpenBot, the first Bot (first-run UX)
 
@@ -162,8 +161,8 @@ row (`bring-in`) under the card: on the computer only, while the script isn't do
 answered in this browser. `features/chat/firstRunImport.ts` keeps that answer per Bot
 (localStorage, a convenience: the launcher's ledger is the record): "Not now", or what came over,
 which shows as the Bot's next bubble (`imported`) and again after a reload. Zero model
-turns: the owner's first message is the first turn. Template Bots keep their intro, under 60 words
-before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`). A Bot's question is the question
+turns: the owner's first message is the first turn. Every other new Bot opens on its hello (above),
+zero turns too. A Bot's question is the question
 card unless it is an ACP form elicitation or its options would remember a permission (t3-adapter
 `isPermissionRequest`: T3 ids an AskUserQuestion field by its question text, so words in it are no
 evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371]
@@ -296,11 +295,13 @@ Scale: `node scripts/qa/bots-scale.ts --count N --extra-threads K --out <scratch
 seeds real Bots without turns (`--cleanup <manifest>` removes them);
 `node scripts/qa/bots-perf.mjs --slug <bot>` times the new-Bot form and a chat (full load and
 in-app) until shown and until the main thread is quiet.
-Intro: `node scripts/qa/bots-intro-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5351] [--shots DIR]`
-runs the creation intro end to end on a private throwaway stack with this checkout's fake agent: the
-intro shows no chip and never the owner's bubble (simplify-v04 change 2: its reply says it), question
-card, reload, answers, Skip intro, a template through Connect apps, T3 replaying the repeated command,
-OpenBot starred at creation, 42 checks, and create → intro → question card at 1440×900 and 390×844 in both themes. It checks the
+Hello: `node scripts/qa/bots-intro-e2e.ts [--t3-port 4951 --control-port 4952 --web-port 5351] [--shots DIR]`
+runs a new Bot's hello end to end on a private throwaway stack with this checkout's fake agent (it
+copies the dev install's sandbox tools in, as `rules-e2e.ts` does): a blank Bot and a template Bot
+open on their two lines with no question card and no waiting badge, `BotState.intro` stays
+`pending`, a reload shows the same, the owner's first message is the first turn (T3 has no message
+in a template Bot's chat), Skip intro opens empty, 41 checks; `--shots` takes three template Bots'
+first screen at 1440×900 dark and 390×844 light. It checks the
 form's provider before every Create (the default may be the real `claude-bots`). Restart intro and the delete cleanup:
 `node scripts/qa/lifecycle-cleanup-e2e.ts [--web-port 5211 --t3-port 4811 --control-port 4812]` on a
 private throwaway stack whose launcher serves the built web app (40 checks; the intro shows no chip

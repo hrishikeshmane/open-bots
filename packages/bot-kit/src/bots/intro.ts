@@ -1,32 +1,35 @@
 /**
- * The creation intro turn (PLAN "v1 scope after research 16" #7, research 16b §9.1): the one
- * first message open-bots sends into a new Bot's home chat, the first time the owner opens it.
- * It asks the Bot to restate its role and what it will and won't do, to list the apps it was
- * given, and to ask the owner 2–3 short questions. The answers are ordinary messages; the
- * persona (OPEN_BOTS_RULES) has the Bot record them in USER.md and MEMORY.md.
+ * A new Bot's first words. `introHello`: OpenBots' own two lines at the top of a new Bot's home
+ * chat (who it is and what it does, then one way to start), from its template, as OpenBot's first
+ * run does (firstRun.ts). No model turn and no question: a new Bot is never busy or waiting on the
+ * owner before they have asked it anything (qa-fresh Q-32, Q-04). BotState.intro "pending" is a
+ * Bot that greets this way; "skipped" opens empty.
  *
- * T3 only takes user-role messages, so the text says plainly that open-bots wrote it, and its
- * first line is INTRO_MARKER: the chat shows it as a centered "Getting to know you" chip, never
- * as the owner's bubble (`isIntroMessage`, used by chat/feed.ts).
+ * Bots made before the hello got an intro TURN instead (status "sent"): a message OpenBots wrote
+ * as the owner, which asked the Bot to introduce itself and ask 2-3 questions. Those chats keep
+ * it. When such a turn was cut off (`introCutOff`), the owner may start it again: `introMessage`
+ * is that restart, and it asks no questions now.
  *
- * Sent once: its T3 command and message ids derive from the home thread (`introIds`), and T3
- * replays an accepted command instead of starting a second turn; BotState.intro records the
- * outcome, so a reload doesn't try again. No persona-diff interview in v1.
+ * T3 only takes user-role messages, so the turn's text says plainly that OpenBots wrote it, and its
+ * first line is INTRO_MARKER: the chat never shows it as the owner's bubble (`isIntroMessage`,
+ * used by chat/feed.ts). Its T3 command and message ids derive from the home thread (`introIds`),
+ * and T3 replays an accepted command instead of starting a second turn.
  *
- * Every word of the message is ours (template topics, app names from validated slugs): no
- * owner- or import-supplied text goes into it.
+ * Every word of the turn is ours (template text, app names from validated slugs): no owner- or
+ * import-supplied text goes into it.
  */
 import type { BotSpec, BotState } from "../domain/index.ts";
 import { appName } from "./apps.ts";
-import { BLANK_INTRO_TOPICS, BLANK_WITHOUT_APPS, findTemplate, type BotTemplate } from "./templates.ts";
+import type { FirstRunBubble } from "./firstRun.ts";
+import { BLANK_WITHOUT_APPS, findTemplate, type BotTemplate } from "./templates.ts";
 
 /**
  * The intro's first line, exactly. An id, not display text: it kept its spelling when the
  * product became OpenBots, so intros already in chats (and the fake agent's match) still count.
  */
 export const INTRO_MARKER = "[open-bots intro]";
-/** The most the intro's reply says before its questions (the owner reads it, then answers the card). */
-export const INTRO_WORDS_BEFORE_QUESTIONS = 60;
+/** The most a restarted intro's reply says. */
+export const INTRO_WORDS = 60;
 
 /** The sentence the intro asks the Bot's hello to end with, exactly (search finds the hello by it). */
 export const INTRO_HELLO_END = "Tell me what you need.";
@@ -112,22 +115,6 @@ export interface IntroCutOff {
   readonly runId: string | null;
 }
 
-/**
- * The attempt the first send of a pending intro uses: 1, or past one T3 refused before (its
- * command id is refused for good after).
- */
-export function introFirstAttempt(intro: { readonly attempt?: number | undefined } | null | undefined): number {
-  return Number.isInteger(intro?.attempt) ? intro!.attempt! + 1 : 1;
-}
-
-/** Drivers whose agent has a native "ask the user" tool that T3 turns into its question card. */
-const QUESTION_TOOLS: Readonly<Record<string, string>> = { claudeAgent: "AskUserQuestion" };
-
-/** The tool the Bot asks its questions with (Claude's AskUserQuestion → T3's question card), or null for plain text. */
-export function introQuestionTool(driver: string | null | undefined): string | null {
-  return driver && Object.hasOwn(QUESTION_TOOLS, driver) ? QUESTION_TOOLS[driver]! : null;
-}
-
 /** The first-party template a Bot was created from (BotState.install.source `template:<id>`), if any. */
 export function introTemplateOf(state: Pick<BotState, "install"> | null | undefined): BotTemplate | undefined {
   const source = state?.install.source;
@@ -156,14 +143,12 @@ export interface IntroInput {
   readonly spec: Pick<BotSpec, "requiredConnectors">;
   /** The template it was created from (`introTemplateOf`); undefined for a blank Bot. */
   readonly template?: BotTemplate | undefined;
-  /** The provider driver it runs on (claudeAgent asks through AskUserQuestion; codex has no apps). */
+  /** The provider driver it runs on (codex has no apps). */
   readonly driver?: string | null;
   /** The apps the launcher granted it now, or null when that isn't known. */
   readonly granted: ReadonlyArray<IntroGrant> | null;
   /** What Connect apps can offer here; null or absent when that isn't known (any suggested app may be named). */
   readonly appsHere?: IntroAppsHere | null | undefined;
-  /** The owner restarted an intro that was cut off (`introCutOff`): it says so and starts over. */
-  readonly restart?: boolean;
 }
 
 const CLASS_WORDS: Readonly<Record<string, string>> = { read: "read", write: "write", outbound: "send", destructive: "delete", financial: "payments" };
@@ -215,35 +200,53 @@ function appsLine(input: IntroInput): string {
   return `OpenBots gave you ${list(named)}. Name them in one line, only ones whose tools you actually have; say if one seems missing.`;
 }
 
-/** The intro message: INTRO_MARKER, who sent it, and the three asks. */
+/**
+ * The turn that starts a cut-off intro again (`introCutOff`; Bots made before `introHello`):
+ * INTRO_MARKER, who sent it, then a short hello and the apps it has. It asks no questions.
+ */
 export function introMessage(input: IntroInput): string {
-  const tool = introQuestionTool(input.driver);
-  const topics = input.template?.introTopics ?? BLANK_INTRO_TOPICS;
   const origin = input.template ? `from the ${input.template.name} template` : "from scratch";
   const apps = input.driver !== "codex";
   return [
     INTRO_MARKER,
-    input.restart
-      ? `This message is from OpenBots, not from your owner. Your owner created you ${origin}, and your first intro was cut off before it finished. Your owner asked OpenBots to start it again: begin from the top, skip any question they already answered above, and finish anything you were saving from their answers.`
-      : `This message is from OpenBots, not from your owner. Your owner just created you ${origin}; OpenBots sends this once, so you can introduce yourself before any real work.`,
+    `This message is from OpenBots, not from your owner. Your owner created you ${origin}, and your first intro was cut off before it finished. Your owner asked OpenBots to start it again.`,
     "",
-    `Reply to your owner in one short message. Everything you write before your questions stays under ${INTRO_WORDS_BEFORE_QUESTIONS} words:`,
+    `Reply to your owner in one short message, under ${INTRO_WORDS} words:`,
     "",
     `1. **Your role**, in 1–2 short sentences: start with "Hi, I'm" and your name, say what you'll do for them, then end with exactly "${INTRO_HELLO_END}" Don't name any files.`,
     // Codex Bots can't use apps yet (connectors CODEX_NO_APPS): no apps to list or suggest (CP-07).
     ...(apps ? [`2. **Your apps**: ${appsLine(input)}`] : []),
-    `${apps ? 3 : 2}. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,
-    tool
-      ? `   Ask them with your ${tool} tool, in one call: a short header and 2–4 options each, so your owner can pick one or type their own answer. Don't also write them out in your reply.`
-      : "   Ask them as a short numbered list at the end of your reply.",
     "",
-    'When your owner answers, record it: facts about them in USER.md, how they want the work done in MEMORY.md. Then say in one line what you noted, in plain words and without file names ("Noted: short updates, weekdays 9–5.").',
-    "",
-    `Keep what comes before your questions under ${INTRO_WORDS_BEFORE_QUESTIONS} words, and don't start any other work yet.`,
+    "Ask no questions: learn what you need as the work comes. If your owner already answered questions of yours above, record those answers as your rules say. Don't start any other work yet.",
   ].join("\n");
 }
 
-/** BotState.intro for a new Bot: pending (sent when the owner first opens the chat) or skipped. */
+/** What a Bot made from scratch says after its name, and how it invites the first message. */
+export const BLANK_HELLO = { hello: "", start: "Tell me what you'd like me to take on first." } as const;
+
+/** The hello's bubbles: the first and only words a new Bot shows before the owner writes. */
+export type IntroHelloBubble = Extract<FirstRunBubble, { readonly id: "hello" | "start" }>;
+
+/**
+ * A new Bot's hello at the top of its home chat (see the top of this file): "Hi, I'm <name>." and
+ * what it does, then one way to start. Empty unless its intro is pending (a Bot made with the hello:
+ * not skipped, and not one whose intro was a turn) and its name is known.
+ */
+export function introHello(
+  state: { readonly intro?: BotState["intro"] | undefined; readonly install: BotState["install"] } | null | undefined,
+  botName: string | null | undefined,
+): ReadonlyArray<IntroHelloBubble> {
+  const name = botName?.trim() ?? "";
+  if (state?.intro?.status !== "pending" || name === "") return [];
+  const template = introTemplateOf(state);
+  const lines = template ?? BLANK_HELLO;
+  return [
+    { id: "hello", text: lines.hello === "" ? `Hi, I'm ${name}.` : `Hi, I'm ${name}. ${lines.hello}` },
+    { id: "start", text: lines.start },
+  ];
+}
+
+/** BotState.intro for a new Bot: pending (its chat opens on `introHello`) or skipped (it opens empty). */
 export function initialIntro(enabled: boolean, now: string): NonNullable<BotState["intro"]> {
   return enabled ? { status: "pending" } : { status: "skipped", at: now };
 }

@@ -111,9 +111,11 @@ answer the same object.
 - **Install** (`../providerInstall.mjs`, one at a time: a second POST joins the first). It reads
   `https://downloads.claude.ai/claude-code-releases/stable` (the version),
   `…/<version>/manifest.json` (`platforms[<platform>].checksum` and `size`, the same host and files
-  Claude Code's own `install.sh` reads) and streams `…/<version>/<platform>/claude` into
+  Claude Code's own `install.sh` reads), checks `…/<version>/manifest.json.sig` (OpenPGP, by the
+  release key pinned in `providerInstall.mjs`, and the manifest must name that version) before it
+  uses the manifest, and streams `…/<version>/<platform>/claude` into
   `<state>/cli/tmp/<random>/` (0700, `O_EXCL|O_NOFOLLOW`), hashing as it arrives. The size and
-  sha256 are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
+  sha256 from the signed manifest are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
   `HOME` with auto-update off and must say that version; only then is it renamed to
   `<state>/cli/bin/claude`. A failure or an interrupted run leaves `bin/` as it was and removes its
   temp folder (a crash's is swept after an hour). It never runs `claude install` (that writes
@@ -422,7 +424,11 @@ This credential: `{ device, scopes, local, remote, renewDueAt }` (the master tok
 
 ### `GET`/`PUT /v1/bots/:bot/computer`, `GET …/computer/frame?after=N`, `POST …/computer/input`, `GET …/computer/shots/:name`, `DELETE …/computer/profile`
 
-A Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50), unready }` (`unready`: while it isn't running, the first part a browser lacks here, `{ code: no_sandbox_tools|no_browser|no_driver, message }` naming the next step, else null) / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text, and the owner's navigate, back, forward, reload, viewTab, closeTab, closeBrowser: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`)
+A Bot's own browser (docs/hld/computer-use.md, `computerApi.mjs` on the supervisor's host; 503 without one): status `{ enabled, running, url, site, title, controller, signedIn, pending (never a token), steps (last 50), unready }` (`unready`: while it isn't running, the first part a browser lacks here, `{ code: no_sandbox_tools|no_browser|no_driver, message }` naming the next step, else null; `no_browser` also carries `install: { phase: idle|downloading|unpacking|ready|failed, receivedBytes, totalBytes, failure: { reason, message, next } | null }`) / On-Off `{ enabled }` through `computer/enable.mjs` (`admin`) / a ≤25 s frame long-poll: 200 `image/jpeg` with `x-frame-seq`, `-width`, `-height`, `x-controller`, 204 nothing newer, 409 off or not open; it ends when the client goes or the API closes / a strict `ComputerStreamInput` (Take over, Give back, pointer, keys, text, and the owner's navigate, back, forward, reload, viewTab, closeTab, closeBrowser: `computer` scope; 409 `not_in_control`) / a chat screenshot `<id>.jpg` (`image/jpeg`, nosniff, CSP sandbox) / Sign out of every site (`computer`)
+
+### `POST /v1/computer/browser/install`
+
+Installs the browser every Bot's computer runs (`computer/browserInstall.mjs`: T3's pinned headless shell, one https GET from storage.googleapis.com, size and sha256 checked before the archive is read, unpacked safely into `<t3Home>/tools/chrome-headless-shell/<platform>/<version>/`), or joins the install under way. Body `{}` (any field is a 400: the address is the pin's, never the caller's). Answers `{ install }` as above; progress then comes with each Bot's computer status, and readiness is read again at once when it is in place. Scope `admin`: 403 `local_only` to a phone. 503 without a computer host.
 
 ### `POST /v1/bots/:bot/computer/downloads/:id/save`, `DELETE /v1/bots/:bot/computer/downloads/:id`
 

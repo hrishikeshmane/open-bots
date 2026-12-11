@@ -38,7 +38,7 @@
  * the window. `fieldGrowth()` on the handle says how many px of the composer's height are the
  * field's own lines beyond the first, so the feed can tell your typing from a card docking.
  */
-import { composerKeyAction, composerPlaceholder, dispatchLabel, REDIRECT_SEND_LABEL, redirectDeniesLine, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { composerKeyAction, composerPlaceholder, dispatchLabel, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MODEL_IMAGE_ACCEPT, modelImageType, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerCommandMenu } from "@open-bots/bot-ui/chat/ComposerCommandMenu";
 import { ComposerImageThumbnail } from "@open-bots/bot-ui/chat/ComposerImageThumbnail";
@@ -351,16 +351,23 @@ function PendingFileTile(props: {
  * the composer's top edge, inset from its corners, in our surface and border.
  */
 /**
- * Grok's composer pill (docs/design/grok-visual-gap.md §4): a 24px radius, so one line reads as a
- * pill and more lines grow into a box; our surface; the composer shadow.
+ * The composer pill (shell design §3; grok-visual-gap.md §4): 52px tall with a 26px radius, so one
+ * line reads as a pill and more lines grow into a box; our surface; the composer shadow.
  */
-const PILL_SHELL = "before:rounded-[24px] [--chat-composer-glass-surface:var(--surface)]";
-/** No hairline in dark, where the surface step is the edge (grok-visual-gap.md §0); kept for prefers-contrast: more. */
-const NO_DARK_EDGE = "dark:not-contrast-more:after:border-transparent";
-const PILL_HOST = `rounded-[24px] ${NO_DARK_EDGE}`;
+const PILL_SHELL = "before:rounded-[26px] [--chat-composer-glass-surface:var(--surface)]";
+/**
+ * No hairline in dark, where the surface step is the edge (grok-visual-gap.md §0); kept for
+ * prefers-contrast: more. While you type, the edge is the focus ring's colour, light and dark.
+ */
+const NO_DARK_EDGE =
+  "dark:not-contrast-more:after:border-transparent has-[textarea:focus-visible]:after:border-ring/50 dark:not-contrast-more:has-[textarea:focus-visible]:after:border-ring/50";
+const PILL_HOST = `rounded-[26px] ${NO_DARK_EDGE}`;
 // What sits above the composer (the dock's card, the / menu, notices) takes its width: one edge (FLOW-WALK A10).
+// `--appearance-contrast-border-boost`: T3's outline mixes in the text colour by it; our theme has no
+// such setting, and unset the mix fails and the edge took the text colour (a dark line in light).
+// 0% is the hairline (shell design §3), a little more under prefers-contrast: more.
 const DOCK_FRAME =
-  "flex flex-col [--chat-composer-drawer-inset:0px] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] dark:not-contrast-more:[--chat-composer-outline:transparent] [--glass-opacity:100%]";
+  "[--appearance-contrast-border-boost:0%] contrast-more:[--appearance-contrast-border-boost:45%] flex flex-col [--chat-composer-drawer-inset:0px] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] dark:not-contrast-more:[--chat-composer-outline:transparent] [--glass-opacity:100%]";
 
 export const Composer = memo(forwardRef<
   ComposerHandle,
@@ -955,7 +962,7 @@ export const Composer = memo(forwardRef<
       ? ""
       : dragging && canAttach
         ? props.onUploadFile || attachFiles ? "Drop files to attach" : "Drop images to attach"
-    : (props.placeholder ?? composerPlaceholder(props.botName, working ? dispatch : "start", props.phone ? 12 : 48).replace(/…{2,}$/u, "…"));
+    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48, props.redirectTargets) : composerPlaceholder(props.botName, working ? dispatch : "start", props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
   const showStop = working;
   const sendLabel = redirecting ? REDIRECT_SEND_LABEL : dispatchLabel(dispatch);
   // ⌘↵ is named only where it does something else (a held turn queues either way).
@@ -1153,7 +1160,7 @@ export const Composer = memo(forwardRef<
       className={cn(
         COARSE_HIT,
         "transition-[scale,background-color,color,box-shadow] duration-(--duration-press) hover:scale-100 active:scale-(--motion-press)",
-        pill && "size-7 bg-primary text-primary-foreground hover:bg-primary/90 sm:size-7 enabled:shadow-none",
+        pill && "size-8 bg-primary text-primary-foreground hover:bg-primary/90 sm:size-8 enabled:shadow-none",
         // On its way: disabled (no second send) but in its own colours, so it doesn't grey out for the few frames before Stop.
         (sending || startingRun) && (pill ? "disabled:bg-primary disabled:text-primary-foreground" : "disabled:bg-message-action disabled:text-message-action-foreground"),
       )}
@@ -1221,10 +1228,11 @@ export const Composer = memo(forwardRef<
   // The slots start afresh each time the composer comes alive (the chat has loaded, or it is back
   // online): what it opens on just appears, and only a change you see happen crossfades (MOTION-REVIEW-2 N11).
   const life = props.disabled ? "waiting" : "live";
-  // Grok's pill: every control 28px (its composer is 46px tall with 28px buttons); T3's box keeps its 32px.
-  const cell = pill ? "size-7 sm:size-7" : "size-8";
+  // Every control a 32px circle, in the pill (shell design §3) as in T3's box.
+  const cell = "size-8 sm:size-8";
+  // The empty field's one circle is the mic on `--control` (shell design §3), Send's place once you type.
   const renderMic = (shown: boolean, variant: "ghost" | "accent") => (
-    <DictateMic className={cell} disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} testId={shown ? undefined : false} variant={variant} />
+    <DictateMic className={cn(cell, pill && variant === "accent" && "bg-control text-muted-foreground hover:bg-pill-hover hover:text-foreground")} disabled={props.disabled} onStart={() => void dictation.start()} phase={dictation.state.phase} testId={shown ? undefined : false} variant={variant} />
   );
   const sendControls = (
     <span className="flex items-center gap-1">
@@ -1309,7 +1317,7 @@ export const Composer = memo(forwardRef<
     // While it listens (not yet leaving) or shows its error, the "+" and the slots step aside for the
     // bar; a ⌘D start or stop is instant (`data-pointer-motion`: keyboard changes never animate).
     const quiet = (node: ReactNode) => (
-      <span className={cn("mb-0.5 flex shrink-0 items-end transition-opacity duration-(--duration-swap) ease-out", barUp && "pointer-events-none opacity-0")} data-pointer-motion="" inert={barUp || undefined}>
+      <span className={cn("flex shrink-0 items-end transition-opacity duration-(--duration-swap) ease-out", barUp && "pointer-events-none opacity-0")} data-pointer-motion="" inert={barUp || undefined}>
         {node}
       </span>
     );
@@ -1321,8 +1329,8 @@ export const Composer = memo(forwardRef<
           {withEdge(
             <ComposerSurface.Shell className={PILL_SHELL}>
               <ComposerSurface.Host className={PILL_HOST}>
-                <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName(`rounded-[24px] ${NO_DARK_EDGE}`)}>
-                  <div className="relative min-h-11 px-1.5 py-[7px]" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" onClick={focusField}>
+                <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName(`rounded-[26px] ${NO_DARK_EDGE}`)}>
+                  <div className="relative min-h-[50px] px-[9px] py-[9px]" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" onClick={focusField}>
                     {redirectHint}
                     {quoteCard !== null || thumbnails !== null ? (
                       <div className="px-2 pt-1 pb-2">
@@ -1336,19 +1344,20 @@ export const Composer = memo(forwardRef<
                     <div className="relative flex items-end gap-1.5" onClick={focusField}>
                       {quiet(
                         canAttach ? (
-                          <IconButton className={cn("size-7 rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
+                          <IconButton className={cn("size-8 rounded-full bg-control text-muted-foreground hover:bg-pill-hover hover:text-foreground", COARSE_HIT)} data-testid="composer-attach" label={attachLabel} onClick={() => files.current?.click()}>
                             <PlusIcon />
                           </IconButton>
                         ) : props.mentions ? (
                           // A room takes no files: its "+" (the 1:1's place) starts an @mention, which opens the member list.
-                          <IconButton className={cn("size-7 rounded-full bg-control text-foreground hover:bg-row-hover", COARSE_HIT)} data-testid="composer-mention" label="Mention a Bot" onClick={startMention}>
+                          <IconButton className={cn("size-8 rounded-full bg-control text-muted-foreground hover:bg-pill-hover hover:text-foreground", COARSE_HIT)} data-testid="composer-mention" label="Mention a Bot" onClick={startMention}>
                             <PlusIcon />
                           </IconButton>
                         ) : (
                           <span aria-hidden="true" className="w-1.5" />
                         ),
                       )}
-                      <div className="min-w-0 flex-1 py-1">{textarea}</div>
+                      {/* The field's line box is the circles' 32px, so one line sits centred between them. */}
+                      <div className={cn("min-w-0 flex-1", props.phone ? "py-0.5" : "py-1")}>{textarea}</div>
                       {quiet(sendControls)}
                       {dictateBar !== null ? <div className="absolute inset-x-0 bottom-0 flex h-8 items-center ps-0.5 *:flex-1 *:rounded-full *:bg-(--chat-composer-glass-surface)">{dictateBar}</div> : null}
                     </div>
@@ -1357,7 +1366,7 @@ export const Composer = memo(forwardRef<
                 </div>
               </ComposerSurface.Host>
             </ComposerSurface.Shell>,
-            "rounded-[24px]",
+            "rounded-[26px]",
           )}
         </div>
         {footerLine}

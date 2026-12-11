@@ -248,7 +248,7 @@ function GeneralPage() {
         <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
         <SwitchRow
           checked={prefs.newBotIntro}
-          description="A new Bot's first chat sums up its role and asks you 2–3 questions."
+          description="A new Bot's chat opens with a short hello: what it does and how to start."
           id="new-bot-intro"
           onCheckedChange={(checked) => writePrefs({ newBotIntro: checked })}
           testId="new-bot-intro"

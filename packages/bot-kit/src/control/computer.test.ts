@@ -43,6 +43,18 @@ describe("the computer's client", () => {
     expect(!off.ok && off.code).toBe("off");
   });
 
+  it("installs the browser at its one route, and reads its progress under unready", async () => {
+    const { calls, fetch } = fakeFetch(() => json(200, { install: { phase: "downloading", receivedBytes: 10, totalBytes: 100, failure: null } }));
+    const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
+    const result = await client.computer.installBrowser();
+    expect(calls.map((call) => [call.init.method, call.url, call.init.body])).toEqual([["POST", "http://127.0.0.1:4779/v1/computer/browser/install", "{}"]]);
+    expect(result.ok && result.value).toEqual({ phase: "downloading", receivedBytes: 10, totalBytes: 100, failure: null });
+    const failed = normalizeComputerInfo({ enabled: true, unready: { code: "no_browser", message: "Not installed.", install: { phase: "failed", receivedBytes: -1, totalBytes: "x", failure: { message: "M.", next: "N." } } } });
+    expect(failed.unready).toEqual({ code: "no_browser", message: "Not installed.", install: { phase: "failed", receivedBytes: 0, totalBytes: null, failure: { message: "M.", next: "N." } } });
+    expect(normalizeComputerInfo({ enabled: true, unready: { code: "no_browser", message: "Not installed." } }).unready?.install).toBeNull();
+    expect(normalizeComputerInfo({ enabled: true, unready: { code: "no_driver", message: "x", install: { phase: "idle" } } }).unready?.install).toBeNull();
+  });
+
   it("an unreachable launcher reads as status 0", async () => {
     const fetch = (async () => {
       throw new TypeError("Failed to fetch");
