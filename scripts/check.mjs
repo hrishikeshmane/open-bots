@@ -8,7 +8,8 @@
 //      every status word is in the troubleshooting table (check-status-words.mjs); nothing a
 //      person reads says `npx openbots` (check-no-npx.mjs)
 //   4. bot-ui copies are not hand-edited; no private word in a tracked file (scan-private.mjs:
-//      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip)
+//      the dev root's config/private-words.txt; CI skips it out loud, OPEN_BOTS_PRIVATE_SCAN=skip); the avatar's
+//      generated animations and the phone's copy of its art are current (check-avatars.mjs)
 //   5. typecheck and unit tests of every @open-bots/* package (incl. connectors-mcp's
 //      `tsc` and `node --test`), the launcher's and the repo scripts' node tests
 //   6. a notice when the installed Codex is not the one verify:codex-bots-offline passed on
@@ -43,6 +44,7 @@ for (const [label, script, ...rest] of [
   ["status words", "check-status-words.mjs"],
   ["no npx openbots", "check-no-npx.mjs"],
   ["bot-ui copies", "sync-ui.mjs", "check"],
+  ["avatar animations and the phone's avatar art", "check-avatars.mjs"],
   ["private-word scan", "scan-private.mjs"],
   ["typecheck", "ws.mjs", "typecheck"],
   ["test", "ws.mjs", "test"],

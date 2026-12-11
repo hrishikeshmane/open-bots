@@ -3,7 +3,7 @@
  * doing (`asked`); the avatar adds the passing beats: a run that ends (working → idle) shows
  * `done` first, and `done` passes back to idle after its hold. `null` is a still avatar.
  */
-import { STATE_MOTION, type AvatarState } from "./motion";
+import { HOLDS, type AvatarState } from "./motion.ts";
 
 export interface AvatarMachine {
   readonly asked: AvatarState | null;
@@ -26,5 +26,5 @@ export function advance(machine: AvatarMachine, event: AvatarEvent): AvatarMachi
 
 /** How long the shown state lasts before it passes on, or null for one that stays. */
 export function holdOf(shown: AvatarState | null): { readonly ms: number; readonly then: AvatarState } | null {
-  return shown === null ? null : (STATE_MOTION[shown].hold ?? null);
+  return shown === null ? null : (HOLDS[shown] ?? null);
 }

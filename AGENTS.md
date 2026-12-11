@@ -207,6 +207,7 @@ to a section of AGENTS.md by name point here.
 | The bots provider instance; the Codex Bots instance | [docs/dev/provider-instances.md](docs/dev/provider-instances.md) |
 | bot-web: adding a feature | [docs/dev/bot-web-features.md](docs/dev/bot-web-features.md) |
 | Bots: folders, state and lifecycle | [docs/dev/bots.md](docs/dev/bots.md) |
+| Avatars: the characters, their Lottie animations, the family switch | [docs/dev/avatars.md](docs/dev/avatars.md) |
 | Honest routines and the cap on automatic work | [docs/dev/routines.md](docs/dev/routines.md) |
 | Connectors (apps through Executor) | [docs/dev/connectors.md](docs/dev/connectors.md) |
 | Testing and QA | [docs/dev/qa.md](docs/dev/qa.md) |

@@ -90,6 +90,10 @@ Move the Executor pin (`executor-pin.json` and `EXECUTOR_VERSION`) to the newest
 
 `scripts/check-lockstep.mjs`: fails unless the `vendor/t3code` commit the superproject records, `t3-pin.json` and the cached server archive for this host agree. `npm run setup` and `npm run check` run it.
 
+### `node scripts/check-avatars.mjs`
+
+`scripts/check-avatars.mjs`: fails when the avatars' generated files are stale: the Lottie animations (`packages/bot-ui/src/avatar/generated`, written by `generate.mjs`) or the phone's copy of the still art (`apps/bot-mobile/src/components/avatarArt.ts`, written by its `sync-avatar-art.mjs`). `npm run check` runs it. See [avatars.md](avatars.md).
+
 ### `npm run codex:check [-- --strict]`
 
 `scripts/check-codex-pin.mjs`: whether the installed Codex is the binary `verify:codex-bots-offline` last passed on. While it isn't, Codex Bots' command cards offer Allow once only. `npm run check` prints it as a notice; `--strict` exits 1 on a mismatch.

@@ -41,7 +41,9 @@ packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our pla
 packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,
                        control (typed client for the launcher control API), bots (lifecycle: templates,
                        persona files, plans, .openbots.json export/import, lint)
-packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
+packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md; the Bot
+                       avatars (src/avatar: characters, their generated Lottie animations; docs/dev/avatars.md)
+                       and the vendored animation player (src/vendor/lottie-light.js, NOTICES.md)
 packages/connectors-mcp/ per-Bot MCP adapter in front of Executor (docs/build/CONNECTORS.md)
 packages/fake-agent/   scripted ACP agent = the dev/test provider (no model calls) + smoke test
 scripts/               setup, overlay, dev, check, check-t3-imports, scan-private, t3-bump, sync-ui, lockstep,

@@ -297,13 +297,29 @@ export const Audience = Schema.Literals(["private", "owner-shared", "room", "pub
 export type Audience = typeof Audience.Type;
 
 /**
- * OpenBots' own character set (packages/bot-ui/src/avatar/shapes.ts draws them). It replaced the
- * mockup's nine shapes, which came from Grok Bot's set; those names stay valid in stored specs and
- * each draws as its successor (`LEGACY_AVATAR_SHAPES`), so no spec on disk needs rewriting.
+ * A Bot's character. There are two families, both drawn in packages/bot-ui/src/avatar/characters.ts:
+ * `pixel`, twenty chunky creatures and objects on a 12×12 grid, and `flat`, the nine flat shapes of
+ * the first design. `AVATAR_FAMILY` is the one switch: it picks the family the product offers and
+ * draws. A stored spec may name a character of either family; the other family's names stay valid
+ * forever and draw as their counterpart (`AVATAR_COUNTERPARTS`), so no spec on disk needs rewriting.
  */
-export const AVATAR_SHAPES = ["bubble", "antenna", "kit", "cub", "sprout", "onigiri", "wisp", "saucer", "acorn", "mushroom", "tofu", "bunny"] as const;
-export type AvatarShapeId = (typeof AVATAR_SHAPES)[number];
-export const LEGACY_AVATAR_SHAPES = {
+export const AVATAR_FAMILIES = {
+  pixel: ["bubble", "antenna", "kit", "cub", "sprout", "onigiri", "wisp", "saucer", "acorn", "mushroom", "tofu", "bunny", "fish", "octo", "crab", "bat", "cactus", "cloud", "mug", "rocket"],
+  flat: ["squircle", "circle", "arch", "pill", "flower", "drop", "hexagon", "triangle", "blob"],
+} as const;
+export type AvatarFamily = keyof typeof AVATAR_FAMILIES;
+export type PixelShapeId = (typeof AVATAR_FAMILIES)["pixel"][number];
+export type FlatShapeId = (typeof AVATAR_FAMILIES)["flat"][number];
+export type AvatarShapeId = PixelShapeId | FlatShapeId;
+
+/** The family OpenBots ships. Change this one word to switch every avatar, the picker included. */
+export const AVATAR_FAMILY: AvatarFamily = "pixel";
+
+/** The characters the product offers: the shipped family's, in the picker's order. */
+export const AVATAR_SHAPES: ReadonlyArray<AvatarShapeId> = AVATAR_FAMILIES[AVATAR_FAMILY];
+
+/** Each character's counterpart in the other family. */
+export const AVATAR_COUNTERPARTS: Readonly<Record<AvatarShapeId, AvatarShapeId>> = {
   squircle: "bubble",
   circle: "cub",
   arch: "wisp",
@@ -313,9 +329,28 @@ export const LEGACY_AVATAR_SHAPES = {
   hexagon: "tofu",
   triangle: "onigiri",
   blob: "mushroom",
-} as const satisfies Readonly<Record<string, AvatarShapeId>>;
-const LEGACY_NAMES = ["squircle", "circle", "arch", "pill", "flower", "drop", "hexagon", "triangle", "blob"] as const satisfies ReadonlyArray<keyof typeof LEGACY_AVATAR_SHAPES>;
-export const AvatarShape = Schema.Literals([...AVATAR_SHAPES, ...LEGACY_NAMES]);
+  bubble: "squircle",
+  cub: "circle",
+  wisp: "arch",
+  antenna: "pill",
+  sprout: "flower",
+  acorn: "drop",
+  tofu: "hexagon",
+  onigiri: "triangle",
+  mushroom: "blob",
+  kit: "squircle",
+  bunny: "arch",
+  saucer: "pill",
+  fish: "circle",
+  octo: "flower",
+  crab: "hexagon",
+  bat: "triangle",
+  cactus: "drop",
+  cloud: "blob",
+  mug: "squircle",
+  rocket: "pill",
+};
+export const AvatarShape = Schema.Literals([...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat]);
 export type AvatarShape = typeof AvatarShape.Type;
 export const BotAvatar = Schema.Struct({
   shape: AvatarShape,
