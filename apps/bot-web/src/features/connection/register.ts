@@ -2,6 +2,7 @@ import { createRoute } from "@tanstack/react-router";
 
 import { defineFeature } from "../../app/registry/types";
 import { BrowserRequests } from "./BrowserRequests";
+import { SignedOutScreen } from "./ConnectionNotice";
 import { ConnectPage } from "./ConnectPage";
 import { DeviceRenewal } from "./DeviceRenewal";
 import { PairPhoneRoute } from "./PairPhoneRoute";
@@ -21,6 +22,8 @@ export default defineFeature({
   overlays: [
     { id: "connection.device-renewal", component: DeviceRenewal },
     { id: "connection.browser-requests", component: BrowserRequests },
+    // Signed out while open: the whole window says so at once (ConnectionNotice.tsx).
+    { id: "connection.signed-out", component: SignedOutScreen },
   ],
   // Phones only: the home's first-run / connection state, before the roster (same order, id first).
   // The server's address and version are Settings' (Servers, About), not a right column on every page.

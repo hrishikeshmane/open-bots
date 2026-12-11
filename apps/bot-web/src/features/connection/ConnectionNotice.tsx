@@ -1,9 +1,10 @@
 import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link } from "@tanstack/react-router";
+import { Link, useRouterState } from "@tanstack/react-router";
 import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, WifiOffIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
@@ -124,7 +125,12 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
           line: "The server no longer accepts this browser. Connect it again.",
           action:
             props.variant === "page" ? (
-              <ConnectBrowser command={pairCommand} />
+              <>
+                <ConnectBrowser command={pairCommand} />
+                <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="ghost">
+                  Use another server
+                </Button>
+              </>
             ) : (
               <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="outline">
                 Connect again
@@ -172,5 +178,31 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
         {notice.action ? <div className="flex flex-wrap items-center gap-2">{notice.action}</div> : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * A browser the server stops accepting while it is open (signed out from another device, Settings ›
+ * Computer › Sign out others) says so at once, over the whole window, as a reload would (qa-fresh
+ * Q-06): the roster, the chat and their buttons go, the way to connect again stays. The app behind
+ * is inert, so nothing in it can be typed into or tapped. Not over /connect, where another server
+ * can be picked; gone by itself once the browser is connected again.
+ */
+export function SignedOutScreen() {
+  const { health } = useActiveServer();
+  const onConnectPage = useRouterState({ select: (state) => state.location.pathname === "/connect" });
+  const shown = health.state === "unauthorized" && !onConnectPage;
+  useEffect(() => {
+    if (!shown) return;
+    const app = document.getElementById("root");
+    app?.setAttribute("inert", "");
+    return () => app?.removeAttribute("inert");
+  }, [shown]);
+  if (!shown) return null;
+  return createPortal(
+    <div className="enter-fade fixed inset-0 z-[70] flex flex-col overflow-y-auto overscroll-contain bg-canvas pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]" data-testid="signed-out">
+      <ConnectionNotice className="flex-1" variant="page" />
+    </div>,
+    document.body,
   );
 }

@@ -11,16 +11,20 @@ import { t3 } from "../../connection/client";
 import { controlFromLink, redeemLinkControl, setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
+import { withdrawOwnRequest } from "./ConnectBrowser";
 import { afterPairing } from "./firstRun";
 import { refreshLauncher } from "./launcher";
-import { launcherCli, PHONE_TAP } from "./ui";
+import { CommandLine, launcherCli, PHONE_TAP } from "./ui";
+
+/** How a refusal names the command, which the page then shows in a block to copy (qa-fresh Q-26). */
+const BELOW = "the command below";
 
 /** A failed step's quiet second try waits this long (a dropped connection, a server still starting). */
 const RETRY_MS = 700;
 const sleep = (ms: number) => new Promise<void>((resolve) => window.setTimeout(resolve, ms));
 
 /** The pairing as the page shows it: under way, or stopped with one sentence and what can be done. */
-type Phase = { readonly kind: "pairing" } | { readonly kind: "failed"; readonly message: string; readonly retry: boolean };
+type Phase = { readonly kind: "pairing" } | { readonly kind: "failed"; readonly message: string; readonly retry: boolean; readonly command: string | null };
 
 /**
  * /pair?host=<server>&control=<launcher control URL>#token=<code>&controlTicket=<ticket>,
@@ -32,7 +36,10 @@ type Phase = { readonly kind: "pairing" } | { readonly kind: "failed"; readonly 
  * A step that fails without an answer (the connection dropped, the server still starting) is tried
  * once more, quietly. If it fails again the page says so in one sentence, with Try again when the
  * same link can still work (the swapped token is kept, so a second try spends nothing twice), else
- * the way to a fresh one.
+ * the way to a fresh one: the command, in a block to copy, and Enter a code instead.
+ *
+ * Signed in, this tab takes back a code request it made before the link (it showed "Connect this
+ * browser" first): nobody is then asked to approve this browser (qa-fresh Q-07).
  */
 export function PairRoute() {
   const navigate = useNavigate();
@@ -58,9 +65,9 @@ export function PairRoute() {
         unanswered = !result.ok && result.status === 0;
         return result;
       };
-      const redeemed = await redeemLinkControl(linked, launcherCli().pairCommand, redeem);
+      const redeemed = await redeemLinkControl(linked, BELOW, redeem);
       if (!redeemed.ok) {
-        setPhase({ kind: "failed", message: unanswered ? "OpenBots didn't answer. Check that it's running, then try again." : redeemed.error, retry: unanswered });
+        setPhase(unanswered ? { kind: "failed", message: "OpenBots didn't answer. Check that it's running, then try again.", retry: true, command: null } : failed(redeemed.error, false));
         return;
       }
       control.current = redeemed.control;
@@ -72,11 +79,12 @@ export function PairRoute() {
       result = await runCommand(t3.servers.pair, { pairingUrl });
     }
     if (!result.ok) {
-      setPhase({ kind: "failed", message: humanizePairingError(result.error, { pairCommand: launcherCli().pairCommand, kind: "link" }), retry: !codeRejected(result.error) });
+      setPhase(failed(humanizePairingError(result.error, { pairCommand: BELOW, kind: "link" }), !codeRejected(result.error)));
       return;
     }
     if (control.current !== null) setLauncherControl(result.value, control.current);
     setActiveEnvironment(result.value);
+    void withdrawOwnRequest();
     void refreshLauncher();
     void navigate({ to: afterPairing(), replace: true });
   }, [navigate]);
@@ -105,15 +113,18 @@ export function PairRoute() {
       {phase.kind === "failed" ? (
         <EmptyState
           action={
-            phase.retry ? (
-              <Button className={`rounded-full px-4 ${PHONE_TAP}`} data-testid="pair-retry" onClick={() => void attempt()} size="sm">
-                Try again
-              </Button>
-            ) : (
-              <Button className={`rounded-full px-4 ${PHONE_TAP}`} data-testid="pair-enter-code" render={<Link to="/connect" />} size="sm">
-                Enter a code instead
-              </Button>
-            )
+            <div className="grid w-full max-w-sm justify-items-center gap-3">
+              {phase.command !== null ? <CommandLine className="w-full text-left" command={phase.command} /> : null}
+              {phase.retry ? (
+                <Button className={`rounded-full px-4 ${PHONE_TAP}`} data-testid="pair-retry" onClick={() => void attempt()} size="sm">
+                  Try again
+                </Button>
+              ) : (
+                <Button className={`rounded-full px-4 ${PHONE_TAP}`} data-testid="pair-enter-code" render={<Link to="/connect" />} size="sm" variant={phase.command !== null ? "ghost" : "default"}>
+                  Enter a code instead
+                </Button>
+              )}
+            </div>
           }
           className="max-w-md flex-none"
           data-testid="pair-failed"
@@ -127,6 +138,11 @@ export function PairRoute() {
       )}
     </div>
   );
+}
+
+/** A refusal as the page shows it: the command it names goes in the block under it. */
+function failed(message: string, retry: boolean): Phase {
+  return { kind: "failed", message, retry, command: message.includes(BELOW) ? launcherCli().pairCommand : null };
 }
 
 /** The code itself was refused (wrong, expired, used): trying the same link again can't help. */
