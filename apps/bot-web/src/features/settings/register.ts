@@ -1,11 +1,10 @@
 import { resolveTheme, readThemePreference, setThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
-import { createRoute } from "@tanstack/react-router";
+import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { createElement } from "react";
 import { Settings2Icon } from "lucide-react";
 
 import { defineFeature, type Command } from "../../app/registry/types";
 import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingsSearch } from "./sections";
-import { SettingsPage } from "./SettingsPage";
 import "./settings.css";
 
 const icon = createElement(Settings2Icon);
@@ -34,9 +33,10 @@ const paletteEntries: ReadonlyArray<Command> = [
 export default defineFeature({
   id: "settings",
   // A modal over the page that opened it (T3 #24847, Grok's Settings). Opened cold (a deep link),
-  // Home is behind it. `?row=` names a row to bring into view (./sections).
+  // Home is behind it. `?row=` names a row to bring into view (./sections). The page is its own
+  // chunk; App warms it while idle, so the first open does not wait for it.
   routes: ({ shell }) => [
-    createRoute({ getParentRoute: () => shell, path: "/settings", component: SettingsPage, validateSearch: settingsSearch, staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
+    createRoute({ getParentRoute: () => shell, path: "/settings", component: lazyRouteComponent(() => import("./SettingsPage"), "SettingsPage"), validateSearch: settingsSearch, staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
   ],
   commands: [
     { id: "settings.open", title: "Open settings", group: "Navigation", shortcut: "mod+,", run: ({ navigate }) => navigate("/settings") },
