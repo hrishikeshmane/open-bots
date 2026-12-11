@@ -76,14 +76,17 @@ export function extractEnvironment(output, names) {
   return env;
 }
 
-/** The shells to try: $SHELL, the account's login shell, then the platform's default. */
-export function loginShellCandidates(platform, shell, userShell = (() => {
+/** The account's login shell, or undefined where the account has no entry (a container's bare uid). */
+function accountShell() {
   try {
-    return os.userInfo().shell;
+    return os.userInfo().shell ?? undefined;
   } catch {
     return undefined;
   }
-})()) {
+}
+
+/** The shells to try: $SHELL, the account's login shell, then the platform's default. `userShell` null: no account lookup. */
+export function loginShellCandidates(platform, shell, userShell = accountShell()) {
   const fallback = platform === "darwin" ? "/bin/zsh" : platform === "linux" ? "/bin/bash" : undefined;
   return [...new Set([shell, userShell, fallback].map((value) => value?.trim()).filter(Boolean))];
 }

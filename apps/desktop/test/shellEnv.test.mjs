@@ -31,7 +31,10 @@ test("the shell's PATH comes first, and the app keeps what it was opened with", 
   assert.equal(environmentPatch({}, { PATH: "/usr/bin" }).LC_CTYPE, "en_US.UTF-8", "a Finder launch has no locale");
   assert.equal(mergePaths("/a:/b", "/b:/c"), "/a:/b:/c");
   assert.deepEqual(loginShellCandidates("darwin", "/bin/bash", "/bin/zsh"), ["/bin/bash", "/bin/zsh"]);
-  assert.deepEqual(loginShellCandidates("darwin", undefined, undefined), ["/bin/zsh"]);
+  // null: no account shell (undefined would look up this machine's, bash on most Linux).
+  assert.deepEqual(loginShellCandidates("darwin", undefined, null), ["/bin/zsh"]);
+  assert.deepEqual(loginShellCandidates("linux", undefined, null), ["/bin/bash"]);
+  assert.deepEqual(loginShellCandidates("linux", "/usr/bin/fish", "/bin/bash"), ["/usr/bin/fish", "/bin/bash"]);
 });
 
 test("an app opened from the Finder finds claude in a version manager's folder through the login shell", async () => {
@@ -45,7 +48,7 @@ test("an app opened from the Finder finds claude in a version manager's folder t
     const shell = path.join(home, "loginsh");
     fs.writeFileSync(shell, `#!/bin/sh\n. "${profile}"\nshift\nexec /bin/sh -c "$1"\n`, { mode: 0o755 });
     const finder = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: shell, HOME: home };
-    const { patch, from } = await captureShellEnvironment({ env: finder, platform: "darwin" });
+    const { patch, from } = await captureShellEnvironment({ env: finder, platform: "darwin", shells: [shell] });
     assert.equal(from, "login-shell");
     assert.equal(patch.PATH.split(":")[0], nvmBin);
     assert.equal(patch.CLAUDE_CODE_USE_BEDROCK, "1");
@@ -61,7 +64,7 @@ test("a shell that never answers costs at most the timeout, and launchd's PATH i
     calls.push(command);
     return command === "/bin/launchctl" ? "/opt/homebrew/bin:/usr/bin\n" : "";
   };
-  const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin", SHELL: "/bin/zsh" }, platform: "darwin", exec });
+  const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin", SHELL: "/bin/zsh" }, platform: "darwin", exec, shells: ["/bin/zsh"] });
   assert.equal(from, "launchctl");
   assert.equal(patch.PATH, "/opt/homebrew/bin:/usr/bin");
   assert.ok(calls.includes("/bin/launchctl"));
