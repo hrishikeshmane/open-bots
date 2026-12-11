@@ -29,7 +29,7 @@ const { values } = parseArgs({
     prefix: { type: "string", default: "scale" },
     out: { type: "string" },
     cleanup: { type: "string" },
-    port: { type: "string", default: "4773" },
+    port: { type: "string", default: process.env.OPEN_BOTS_T3_PORT ?? "4773" },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
     instance: { type: "string", default: "fake" },
   },
