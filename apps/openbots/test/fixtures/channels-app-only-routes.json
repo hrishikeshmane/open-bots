@@ -161,5 +161,8 @@
  "DELETE /v1/import/runs/:id",
  "DELETE /v1/import/runs/:id/made",
  "POST /v1/import/notes",
- "POST /v1/import/notes/remove"
+ "POST /v1/import/notes/remove",
+ "GET /v1/proactive",
+ "PUT /v1/proactive",
+ "POST /v1/proactive/look"
 ]
