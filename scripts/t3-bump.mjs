@@ -14,12 +14,14 @@
 // its own sha256 and every platform's line recorded (a platform missing from it
 // fails the bump), then this host's archive is downloaded into the shared cache
 // and checked against the pin just written. Then: overlay install, lockstep,
-// typecheck, test, build, and the bot-ui copy report.
+// typecheck, test, build, and the bot-ui copy report. apps/bot-mobile's package.json follows the
+// versions T3's mobile app pins at the new commit (scripts/lib/mobileDeps.mjs), before the install.
 // It never commits; it prints the commit command when everything passes.
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { capture, fail, log, readJson, repoRoot, requireSubmodule, run, t3Root } from "./lib/common.mjs";
+import { followMobileVersions } from "./lib/mobileDeps.mjs";
 import { install, restoreVendorLockfile } from "./overlay.mjs";
 
 const args = process.argv.slice(2);
@@ -77,6 +79,17 @@ capture("git", ["checkout", "--detach", commit], { cwd: t3Root });
 // Stage the gitlink: lockstep and setup read the index, so the new pin is the recorded one.
 if (!mainMode) capture("git", ["add", "vendor/t3code"], { cwd: repoRoot });
 log(`vendor/t3code now at ${commit.slice(0, 10)}${tag ? ` (${tag})` : " (main)"}`);
+
+// T3 renames its patched react-native tarballs when it re-patches them, and pnpm resolves every
+// workspace manifest: bot-mobile must name the new commit's files, or no install here succeeds.
+{
+  const manifestPath = path.join(repoRoot, "apps", "bot-mobile", "package.json");
+  const { text, changes } = followMobileVersions(fs.readFileSync(manifestPath, "utf8"), readJson(path.join(t3Root, "apps", "mobile", "package.json")));
+  if (changes.length > 0) {
+    fs.writeFileSync(manifestPath, text);
+    log(`apps/bot-mobile follows T3's mobile versions: ${changes.map(({ name, to }) => `${name} ${to.replace(/^file:.*\//, "")}`).join(", ")}`);
+  }
+}
 
 if (!mainMode) {
   const { cachedArchive, checkArchiveFile, downloadArchive, fetchSums, platformKey, privateServerCache, serverArchivePin, serverBlockFromSums } = await import("../apps/openbots/src/serverFetch.mjs");
@@ -160,6 +173,6 @@ if (mainMode) {
   log("    OPEN_BOTS_WEB_PORT=5241 npm run preview:web &   # then, against it:");
   log("    node scripts/qa/codex-bots-stub-e2e.ts --web-port 5241   # the approval gate");
   log("    node scripts/qa/codex-honesty-e2e.ts --web-port 5241     # tokens in the pane, the model card");
-  log(`  git add vendor/t3code t3-pin.json apps/openbots/package.json packages/bot-ui`);
+  log(`  git add vendor/t3code t3-pin.json apps/openbots/package.json apps/bot-mobile/package.json packages/bot-ui`);
   log(`  git commit -m "chore(t3): bump to ${tag}"`);
 }
