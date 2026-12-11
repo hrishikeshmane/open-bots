@@ -24,8 +24,10 @@ waits for you before it goes back.
    rule and no permission level answering for you. That holds for messages you type there too,
    because the chat holds another Bot's words.
    A Bot takes one handoff at a time. If it's busy, the next one waits ("<Bot> is busy; it's next").
+   A Bot whose chat only waits for your answer (its questions, an approval) isn't busy: the
+   handoff starts in its own chat, and the questions wait for you.
 4. **The answer waits for you.** Under its reply, and on the first Bot's card, you get **Send back
-   to <A>** or **Keep here**. Only Send back delivers it, into a new chat of the first Bot. An
+   to <A>** or **Keep here**. Both Bots' rows in the sidebar say it waits for you. Only Send back delivers it, into a new chat of the first Bot. An
    answer is text: files the second Bot makes stay in its own `out/`.
 
 <p>

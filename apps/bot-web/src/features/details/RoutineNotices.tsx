@@ -78,7 +78,7 @@ export function MissedLine(props: { readonly environmentId: EnvironmentId; reado
     setError(null);
     const result = await runRoutineNowChecked({ environmentId: props.environmentId, id: props.routine.id, model: props.routine.model, slug: props.slug ?? null, models: hostModels });
     setBusy(false);
-    if (result.ok) props.onDone(`Ran ${routineTitle(props.routine.title)}: see the chat`);
+    if (result.ok) props.onDone(`Sent ${routineTitle(props.routine.title)} to the chat`);
     else setError(result.error);
   };
   if (props.quiet) {

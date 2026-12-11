@@ -153,6 +153,8 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
       }
     });
     await pageSend("Page.enable");
+    // See browser.mjs: a window focus event every 2.5 s, only when asked for.
+    if (process.env.OPEN_BOTS_QA_FOCUS_PULSE === "1") await pageSend("Page.addScriptToEvaluateOnNewDocument", { source: `setInterval(() => window.dispatchEvent(new Event("focus")), 2500);` });
     await pageSend("Runtime.enable");
     await pageSend("Log.enable");
     await pageSend("Network.enable");
