@@ -12,6 +12,7 @@ import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 import { latestRunCodexFailure } from "./codexTurnFailure.ts";
 import { isoOrNull } from "./time.ts";
 import type { ModelRef, ThreadPreview } from "./types.ts";
+import { modelRefOf } from "./modelSelection.ts";
 
 /** Run statuses after which a run no longer changes. */
 export const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set(["completed", "failed", "cancelled", "interrupted", "rolled_back"]);
@@ -138,7 +139,7 @@ export function toThreadView(projection: OrchestrationV2ThreadProjection): Threa
     threadId: projection.thread.id,
     helperOf: helperParentOf(projection.thread),
     title: projection.thread.title,
-    model: { instanceId: projection.thread.modelSelection.instanceId, model: projection.thread.modelSelection.model },
+    model: modelRefOf(projection.thread.modelSelection),
     runtimeMode: projection.thread.runtimeMode,
     runStatus,
     running: runStatus !== null && !TERMINAL_RUN_STATUSES.has(runStatus),
