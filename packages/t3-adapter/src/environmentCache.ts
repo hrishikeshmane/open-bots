@@ -47,6 +47,14 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
   // Compact (T3 mobile's format): local rows are stored once, so more of a chat fits the cap.
   const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({ format: "compact", maxJsonLength: limits.threadBytes });
   const threadWriteOrder = makeThreadCacheWriteOrder();
+  // The same for the shell and the server config: a save that began before a clear writes nothing
+  // (a removed server's last flush must not bring its rows back).
+  let ticket = 0;
+  const clearedAt = new Map<string, number>();
+  const beginSave = (environmentId: string) => {
+    const mine = ++ticket;
+    return () => (clearedAt.get(environmentId) ?? 0) < mine;
+  };
 
   const loadDecoded = <A, E, B>(environmentId: EnvironmentId, kind: CacheKind, key: string, decode: (raw: string) => Effect.Effect<A, E>, select: (value: A) => Option.Option<B>) =>
     database.load(environmentId, kind, key).pipe(
@@ -81,6 +89,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
       quietly(
         "save shell",
         Effect.gen(function* () {
+          const current = beginSave(environmentId);
           const payload = yield* encodeStoredShellSnapshot({
             schemaVersion: ORCHESTRATION_CACHE_SCHEMA_VERSION,
             environmentId,
@@ -89,7 +98,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
           });
           // Too large to keep: its older copy must not paint on the next start either.
           if (payload.length > limits.shellBytes) yield* database.remove(environmentId, "shell", "snapshot");
-          else yield* database.save(environmentId, "shell", "snapshot", payload);
+          else yield* database.save(environmentId, "shell", "snapshot", payload, current);
         }),
         undefined,
       ),
@@ -114,7 +123,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
           // Over `threadBytes` encodes to none: drop the older copy so a reopen never paints it.
           yield* Option.match(payload, {
             onNone: () => database.remove(environmentId, "thread", threadId),
-            onSome: (encoded) => database.save(environmentId, "thread", threadId, encoded),
+            onSome: (encoded) => database.save(environmentId, "thread", threadId, encoded, isLatest),
           });
         }),
         undefined,
@@ -136,9 +145,12 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     saveServerConfig: Effect.fn("OpenBotsEnvironmentCache.saveServerConfig")((environmentId, config) =>
       quietly(
         "save server config",
-        encodeStoredServerConfig({ schemaVersion: SERVER_CONFIG_CACHE_SCHEMA_VERSION, environmentId, config }).pipe(
-          Effect.flatMap((payload) => database.save(environmentId, "server-config", "config", payload)),
-        ),
+        Effect.suspend(() => {
+          const current = beginSave(environmentId);
+          return encodeStoredServerConfig({ schemaVersion: SERVER_CONFIG_CACHE_SCHEMA_VERSION, environmentId, config }).pipe(
+            Effect.flatMap((payload) => database.save(environmentId, "server-config", "config", payload, current)),
+          );
+        }),
         undefined,
       ),
     ),
@@ -148,6 +160,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     clearVcsRefs: Effect.fn("OpenBotsEnvironmentCache.clearVcsRefs")(() => Effect.void),
     clear: Effect.fn("OpenBotsEnvironmentCache.clear")((environmentId) => {
       threadWriteOrder.clearEnvironment(environmentId);
+      clearedAt.set(environmentId, ++ticket);
       return quietly("clear", database.clearEnvironment(environmentId), undefined);
     }),
   });

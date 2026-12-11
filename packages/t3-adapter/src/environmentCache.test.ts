@@ -203,13 +203,16 @@ describe("the IndexedDB orchestration cache", () => {
     expect(idb.databases.get(CACHE_DATABASE_NAME)?.stores.get("meta")?.size).toBe(0);
   });
 
-  it("a thread save that finishes after a clear writes nothing", async () => {
+  it("a save that began before a clear writes nothing (a removed server's last flush)", async () => {
     const idb = fakeIndexedDb();
     const store = open(idb);
-    const save = run(store.saveThread(envA, detail(waiting)));
+    const saves = [run(store.saveThread(envA, detail(waiting))), run(store.saveShell(envA, shell)), run(store.saveServerConfig(envA, serverConfig))];
     await run(store.clear(envA));
-    await save;
-    expect(Option.isNone(await run(store.loadThread(envA, waiting.thread.id)))).toBe(true);
+    await Promise.all(saves);
+    expect(committed(idb).size).toBe(0);
+    // A save after the clear (the same server paired again) is kept.
+    await run(store.saveShell(envA, shell));
+    expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
   });
 
   it("reads every failure as no cache and never fails", async () => {

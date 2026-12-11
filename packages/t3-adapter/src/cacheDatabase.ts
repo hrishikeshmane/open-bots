@@ -41,7 +41,8 @@ const isCacheDatabaseError = Schema.is(CacheDatabaseError);
 
 export interface CacheDatabase {
   readonly load: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<Option.Option<string>, CacheDatabaseError>;
-  readonly save: (environmentId: string, kind: CacheKind, key: string, payload: string) => Effect.Effect<void, CacheDatabaseError>;
+  /** `current` is asked as the write's transaction starts: false (a clear or a newer save came first) writes nothing. */
+  readonly save: (environmentId: string, kind: CacheKind, key: string, payload: string, current?: () => boolean) => Effect.Effect<void, CacheDatabaseError>;
   readonly remove: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<void, CacheDatabaseError>;
   readonly clearEnvironment: (environmentId: string) => Effect.Effect<void, CacheDatabaseError>;
 }
@@ -260,9 +261,11 @@ export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLim
           return () => found;
         }),
       ),
-    save: (environmentId, kind, key, payload) =>
+    save: (environmentId, kind, key, payload, current = () => true) =>
       withDatabase((database) =>
         transact(database, "readwrite", "save", (stores) => {
+          // Checked here, as the transaction opens: a clear issued later runs after this write.
+          if (!current()) return () => undefined;
           const id = entryKey(environmentId, kind, key);
           stores.payload.put(payload, id);
           stores.meta.put({ bytes: payload.length, usedAt: usedAt() } satisfies CacheMeta, id);
