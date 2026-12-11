@@ -45,3 +45,44 @@ export function computerStatus(
   const last = ISO(info.lastStepAt ?? info.steps.at(-1)?.ts ?? null);
   return { text: last && Number.isFinite(Date.parse(last)) ? `Idle since ${sinceAt(last, options)}` : "On", live: false, available: true, on: true, waiting: false };
 }
+
+/**
+ * What the Computer tab shows (shell design §4.1), each state that can't show a browser with its
+ * reason in one sentence and one next step:
+ *   loading      the first status read
+ *   unavailable  no launcher token here, no computer for Bots on this install, or the launcher
+ *                can't be reached (`retry`: Try again reads it again)
+ *   off          computer use is off for this Bot (`canTurnOn`: this credential may turn it on)
+ *   unready      on, but a part a browser needs is missing here (the launcher's sentence)
+ *   idle         on, nothing open: Open a browser
+ *   live         its browser is open (or you hold it while it starts)
+ */
+export type ComputerTabState =
+  | { readonly kind: "loading" }
+  | { readonly kind: "unavailable"; readonly text: string; readonly retry: boolean }
+  | { readonly kind: "off"; readonly text: string; readonly canTurnOn: boolean }
+  | { readonly kind: "unready"; readonly text: string }
+  | { readonly kind: "idle" }
+  | { readonly kind: "live" };
+
+export function computerTabState(state: LauncherComputerState, options: { readonly botName: string; readonly phone: boolean; readonly pairCommand: string }): ComputerTabState {
+  const name = options.botName;
+  switch (state.status) {
+    case "loading":
+      return { kind: "loading" };
+    case "no-launcher":
+      return { kind: "unavailable", text: `This browser isn't connected to the computer ${name} runs on. To see its browser, open a new link from \`${options.pairCommand}\`.`, retry: false };
+    case "unavailable":
+      return { kind: "unavailable", text: "A Bot gets a browser of its own only where OpenBots runs on Linux. Run OpenBots on a Linux computer to give it one.", retry: false };
+  }
+  const info = state.info;
+  if (info === null) return { kind: "unavailable", text: `Can't reach ${name}'s computer right now. Check that OpenBots is running there, then try again.`, retry: true };
+  if (!info.enabled) {
+    return options.phone
+      ? { kind: "off", text: `Computer use is off for ${name}. Turn it on from your computer.`, canTurnOn: false }
+      : { kind: "off", text: `Computer use is off for ${name}. Turn it on to give it a browser of its own.`, canTurnOn: true };
+  }
+  if (info.running || info.controller === "you") return { kind: "live" };
+  if (info.unready !== null) return { kind: "unready", text: info.unready.message };
+  return { kind: "idle" };
+}

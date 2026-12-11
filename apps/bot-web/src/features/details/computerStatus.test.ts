@@ -20,6 +20,7 @@ const info = (overrides: Partial<ComputerInfo> = {}): ComputerInfo => ({
   steps: [],
   downloads: [],
   tabs: [],
+  unready: null,
   ...overrides,
 });
 const ready = (overrides: Partial<ComputerInfo> = {}) => ({ status: "ready" as const, info: info(overrides) });
