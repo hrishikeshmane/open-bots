@@ -316,9 +316,12 @@ try {
   }
   check("it ran once, the server then removed it, and the launcher records it done", after === undefined && recorded === "done" && (await ranPrompt()) === 1, { row: after ?? null, state: recorded });
   check("its prompt reached the chat once", (await ranPrompt()) === 1);
+  // A pairing link is good once: a fresh one for this browser.
+  const relink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!relink) throw new Error("no pairing link");
   const ran = await browse("after-ran", [
     { timezone: OWNER_ZONE },
-    { goto: link },
+    { goto: relink },
     { waitFor: "[data-testid=app-shell]" },
     { sleep: 1_200 },
     { viewport: [1440, 900] },

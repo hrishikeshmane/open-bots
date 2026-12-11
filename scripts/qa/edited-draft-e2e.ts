@@ -89,12 +89,12 @@ export function fakeFixture(recorderUrl: string): Record<string, unknown> {
 }
 
 /** A fake-agent turn (an inline `/script`) that asks `tool` through the Bot's real connectors adapter. */
-export function liveScript(tool: string, args: Record<string, unknown>, said: string): string {
+export function liveScript(tool: string, args: Record<string, unknown>, said: string, done = "Done."): string {
   return `/script ${JSON.stringify({
     title: "Edited draft QA",
     steps: [
       { say: said },
-      { mcp: tool, live: true, arguments: args, ask: { description: "Nothing leaves until you approve" }, ms: 200, onAccept: [{ say: "Done." }], onDecline: [{ say: "Discarded. Nothing was sent." }] },
+      { mcp: tool, live: true, arguments: args, ask: { description: "Nothing leaves until you approve" }, ms: 200, onAccept: [{ say: done }], onDecline: [{ say: "Discarded. Nothing was sent." }] },
     ],
   })}`;
 }
@@ -161,11 +161,12 @@ export function editDockedDraft(body: string, after: ReadonlyArray<Record<string
 }
 
 /**
- * The Bot's "Done." replies in the feed (the fake agent says it once a call it asked went through).
- * A card leaves the dock on the press (DecisionDock `useAnsweredOnPress`), before its answer reaches
- * the server: a run waits for the reply, not for the card to go, or the browser closes first.
+ * A reply of the Bot's in the feed says `text` (the fake agent says it once the call it asked went
+ * through; the owner's own `/script` message carries the words too, so only the Bot's rows count).
+ * A card leaves the dock on the press (DecisionDock `useAnsweredOnPress`), before its answer
+ * reaches the server: a run waits for the reply, not for the card to go, or the browser closes first.
  */
-export const DONE_REPLIES = "[...document.querySelectorAll('[data-row=assistant]')].filter((row) => /\\bDone\\./.test(row.textContent)).length";
+export const botSays = (text: string) => `[...document.querySelectorAll('[data-testid=chat-feed] [data-row=assistant]')].some((row) => row.textContent.includes(${JSON.stringify(text)}))`;
 
 /** The recorder got exactly one call at `route`, carrying `body` as its text and `same` unchanged. */
 export function editedOnce(recorder: { readonly calls: ReadonlyArray<Recorded> }, route: string, body: string, same: Record<string, unknown> = {}): { readonly ok: boolean; readonly detail: unknown } {
@@ -350,14 +351,13 @@ const main = async () => {
     // 3. An app write (Gmail drafts.create, the docked approval) at 390: Edit beside View full request, Allow once.
     const NOTE = { userId: "me", to: "ops@example.com", subject: "Offsite", body: "Offsite moves to the 14th. Rooms are booked." };
     const NOTE_EDIT = "Offsite moves to the 21st. Rooms are booked, lunch too.";
-    check("390: an app write waits (an approval card)", (await ask(liveScript("gmail_users_drafts_create", NOTE, "I'll save a draft for ops; it asks first."))) !== null);
+    check("390: an app write waits (an approval card)", (await ask(liveScript("gmail_users_drafts_create", NOTE, "I'll save a draft for ops; it asks first.", "Saved the draft for ops."))) !== null);
     const write = browse("390 edit an app write", [390, 844], [
       until("document.querySelector('[data-testid=decision-dock] [data-testid=approval-card] [data-testid=draft-edit]')"),
-      { eval: `(window.__doneBefore = ${DONE_REPLIES}, 'noop')` },
       ...editDockedDraft(NOTE_EDIT, shot("b-edited-write-390")),
       until("!document.querySelector('[data-testid=decision-dock] [data-testid=approval-card]')", 20_000),
-      // The Allow went through: the Bot says Done. after the write (the card left on the press).
-      until(`${DONE_REPLIES} > window.__doneBefore`, 30_000),
+      // The Allow went through: the Bot says so after the write (the card left on the press).
+      until(botSays("Saved the draft for ops."), 60_000),
     ]);
     check("the write's card keeps Deny and Allow once as its two buttons, the highlight in place", write[0]?.kind === "approval-card" && write[0].added.length > 0 && write[0].send === "Allow once", write[0]);
     await idle();
