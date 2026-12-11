@@ -33,7 +33,8 @@ describe("a Bot's look from its id", () => {
   });
 
   it("gives way to the look the Bot chose", () => {
-    expect(lookFor("bot-1", { shape: "kit", color: "#123456" })).toEqual({ shape: "kit", color: "#123456" });
+    const own = AVATAR_SHAPES[2]!;
+    expect(lookFor("bot-1", { shape: own, color: "#123456" })).toEqual({ shape: own, color: "#123456" });
     expect(lookFor("bot-1", { color: "#123456" })).toEqual({ shape: lookFor("bot-1").shape, color: "#123456" });
     expect(lookFor("bot-1", { shape: "nonsense" }).shape).toBe(lookFor("bot-1").shape);
   });

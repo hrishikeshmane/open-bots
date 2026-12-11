@@ -6,6 +6,7 @@
  */
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -142,8 +143,10 @@ describe("BotAvatar in a page", () => {
   });
 
   it("makes a new player for a new character, and destroys the old one", () => {
-    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
-    render({ seed: "ana", shape: "wisp", size: 36, state: "idle" });
-    expect(made.map((player) => [player.shape, player.destroyed])).toEqual([["kit", true], ["wisp", false]]);
+    // Two characters of the shipped family, whichever it is.
+    const [first, second] = [AVATAR_SHAPES[0]!, AVATAR_SHAPES[1]!];
+    render({ seed: "ana", shape: first, size: 36, state: "idle" });
+    render({ seed: "ana", shape: second, size: 36, state: "idle" });
+    expect(made.map((player) => [player.shape, player.destroyed])).toEqual([[first, true], [second, false]]);
   });
 });
