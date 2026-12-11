@@ -43,6 +43,8 @@ vi.mock("./player", () => ({
   },
 }));
 
+import type { BotAvatarHandle } from "./BotAvatar";
+
 const { BotAvatar } = await import("./BotAvatar");
 
 let root: Root | null = null;
@@ -130,7 +132,7 @@ describe("BotAvatar in a page", () => {
   });
 
   it("does not answer a click below 48px, but plays a reaction asked of it by ref, bringing a player in", () => {
-    const handle: { current: { react: (name: "hop") => void } | null } = { current: null };
+    const handle: { current: BotAvatarHandle | null } = { current: null };
     render({ seed: "ana", shape: "kit", size: 44, ref: handle });
     act(() => host!.querySelector<HTMLElement>("[data-avatar-shape]")!.click());
     expect(made).toHaveLength(0);
