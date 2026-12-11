@@ -37,7 +37,8 @@ export const ROW_LINE = "text-[13px] leading-[18px]";
 
 /**
  * A row whose Bot's bot.json hasn't been read and whose name this browser never saw: the directory
- * fell back to the slug and has no look yet. The row draws a calm placeholder instead of the id.
+ * fell back to the slug and has no look yet. The row draws a calm bar for the name instead of the
+ * id; its badge and line stay (the state is honest while the name loads).
  */
 export const rowLoading = (row: Pick<RosterRow, "avatar" | "name" | "slug">): boolean => row.avatar === null && row.name === row.slug;
 
@@ -49,25 +50,20 @@ export function RowBody(props: { readonly row: RosterRow; readonly time?: string
   const { row } = props;
   const dot = rowDot(row);
   const time = row.unread ? (props.time ?? null) : null;
-  if (rowLoading(row)) {
-    return (
-      <>
-        <RosterAvatar badge="none" row={row} size={36} />
-        <span aria-hidden="true" className="grid min-w-0 gap-2" data-testid="roster-row-loading">
-          <span className="block h-2.5 w-[46%] rounded-full bg-control" />
-          <span className="block h-2 w-[72%] rounded-full bg-control opacity-70" />
-        </span>
-      </>
-    );
-  }
+  const loading = rowLoading(row);
   return (
     <>
       <RosterAvatar badge="list" row={row} size={36} />
       <span className="min-w-0">
         <span className={cn("flex min-w-0 items-center gap-1.5", ROW_NAME)}>
-          <span className="min-w-0 truncate font-medium text-strong" data-testid="roster-name" dir="auto">
-            {row.name}
-          </span>
+          {loading ? (
+            // Its name is on its way (bot.json unread, never seen here): a quiet bar, never the slug.
+            <span aria-hidden="true" className="my-[4px] block h-2.5 w-[46%] rounded-full bg-control" data-testid="roster-row-loading" />
+          ) : (
+            <span className="min-w-0 truncate font-medium text-strong" data-testid="roster-name" dir="auto">
+              {row.name}
+            </span>
+          )}
           <SurfaceMark slug={row.slug} />
           {time ? (
             <time className="ms-auto shrink-0 ps-1 text-[11px] leading-[18px] text-faint tabular-nums" data-testid="roster-time">
