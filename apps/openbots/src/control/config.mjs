@@ -327,6 +327,8 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
      * `claude-<uid>/<cwd key>/` in it): never the user's `/tmp/claude-<uid>` (FOUNDATION §11j).
      */
     botTmpDir: layout.botTmpDir ?? path.join(layout.root, "bot-tmp"),
+    /** The user the layout is for (paths.mjs resolveLayout), whose `claude-<uid>` goes in botTmpDir. */
+    uid: layout.uid,
     /**
      * The user's own Claude temp dirs (every session's task outputs, of every project), which Bot
      * shells must not see: `claude-<uid>` under `/tmp`, macOS's `/private/tmp` and the launcher's

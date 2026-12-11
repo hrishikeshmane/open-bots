@@ -972,7 +972,7 @@ export function botTmpTooLong(dir, { dev = false, platform = process.platform, u
  */
 export function botsSandboxSupport(paths, options = {}) {
   const support = sandboxSupport({ ...(paths?.sandboxTrials ?? {}), ...options, toolsBin: sandboxToolsBin(paths) });
-  const tooLong = botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true, platform: options.platform ?? process.platform });
+  const tooLong = botTmpTooLong(paths?.botTmpDir, { dev: paths?.dev === true, platform: options.platform ?? process.platform, uid: paths?.uid });
   return tooLong === null ? support : { ...support, available: false, missing: [...support.missing, tooLong] };
 }
 
