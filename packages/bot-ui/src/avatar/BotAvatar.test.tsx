@@ -2,57 +2,84 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import { lookFor } from "@open-bots/bot-kit/bots";
+import { AVATAR_COUNTERPARTS, AVATAR_FAMILIES, AVATAR_FAMILY, AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 
 import { BotAvatar } from "./BotAvatar";
+import { artFit, viewBoxAt } from "./still";
+
+const own = AVATAR_SHAPES[2]!;
+const other = AVATAR_FAMILIES[AVATAR_FAMILY === "pixel" ? "flat" : "pixel"][0]!;
 
 describe("BotAvatar", () => {
   it("is still unless a state is given, and draws the chosen character", () => {
-    const html = renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape="kit" size={24} />);
+    const html = renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape={own} size={24} />);
     expect(html).toContain('data-avatar-state="still"');
-    expect(html).toContain('data-avatar-shape="kit"');
+    expect(html).toContain(`data-avatar-shape="${own}"`);
+    expect(html).toContain(`data-avatar-family="${AVATAR_FAMILY}"`);
     expect(html).toContain("--avatar-size:24px");
     expect(html).toContain('aria-hidden="true"');
   });
 
   it("names itself as an image when labelled", () => {
-    const html = renderToStaticMarkup(<BotAvatar label="Ana" shape="kit" />);
+    const html = renderToStaticMarkup(<BotAvatar label="Ana" shape={own} />);
     expect(html).toContain('role="img"');
     expect(html).toContain('aria-label="Ana"');
   });
 
-  it("draws a first-set shape as its successor, and an unknown one as its id's", () => {
-    expect(renderToStaticMarkup(<BotAvatar shape="squircle" />)).toContain('data-avatar-shape="bubble"');
+  it("draws a character of the other family as its counterpart, and an unknown one as its id's", () => {
+    expect(renderToStaticMarkup(<BotAvatar shape={other} />)).toContain(`data-avatar-shape="${AVATAR_COUNTERPARTS[other]}"`);
     expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="pumpkin" />)).toContain(`data-avatar-shape="${lookFor("ana").shape}"`);
     expect(renderToStaticMarkup(<BotAvatar seed="ana" />)).toContain(lookFor("ana").color);
   });
 
-  it("is one still drawing under 20px, wearing the state's face; live from 20px", () => {
-    const tiny = renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={16} state="working" />);
+  it("is one still drawing under 20px, in the state's pose, with no player; live from 20px", () => {
+    const tiny = renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={16} state="asleep" />);
     expect(tiny.startsWith("<svg")).toBe(true);
     expect(tiny.match(/<svg/g)).toHaveLength(1);
     expect(tiny).toContain('data-avatar-state="still"');
-    expect(tiny).not.toBe(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={16} />));
-    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={20} state="working" />)).toContain('data-avatar-state="working"');
+    expect(tiny).not.toContain("data-avatar-stage");
+    expect(tiny).not.toBe(renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={16} />));
+    const live = renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={20} state="working" />);
+    expect(live).toContain('data-avatar-state="working"');
+    expect(live).toContain("data-avatar-stage");
+  });
+
+  it("draws the still frame first: the server and the first paint never wait for the player", () => {
+    const html = renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={72} state="done" />);
+    expect(html.match(/<svg/g)).toHaveLength(1);
+    expect(html).toContain('fill="currentColor"');
   });
 
   it("idles unasked from 48px (panel, onboarding), and stays still below unless asked", () => {
-    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} />)).toContain('data-avatar-state="idle"');
-    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={47} />)).toContain('data-avatar-state="still"');
-    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} state="working" />)).toContain('data-avatar-state="working"');
-    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape="kit" size={72} state={null} />)).toContain('data-avatar-state="still"');
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={72} />)).toContain('data-avatar-state="idle"');
+    const row = renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={47} />);
+    expect(row).toContain('data-avatar-state="still"');
+    expect(row).not.toContain("data-avatar-stage");
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={72} state="working" />)).toContain('data-avatar-state="working"');
+    expect(renderToStaticMarkup(<BotAvatar seed="ana" shape={own} size={72} state={null} />)).toContain('data-avatar-state="still"');
   });
 
-  it("lights each open eye at its top left, on both eyes alike, and leaves shut eyes unlit", () => {
-    const open = renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape="cub" size={16} state="idle" />);
-    const sparks = open.match(/<path d="M-2\.3-1\.6[^"]*"[^>]*>/g) ?? [];
-    expect(sparks).toHaveLength(2);
-    for (const spark of sparks) expect(spark).not.toContain("scale(-1 1)");
-    expect(open).toContain("scale(-1 1)");
-    expect(renderToStaticMarkup(<BotAvatar color="#8a6cf0" shape="cub" size={16} state="asleep" />)).not.toContain("M-2.3-1.6");
+  it("wears the Bot's colour, and the refreshed palette for a first-palette color stored on disk", () => {
+    expect(renderToStaticMarkup(<BotAvatar color="#f2763f" shape={own} />)).toContain("color:#eb7038");
+    expect(renderToStaticMarkup(<BotAvatar color="#123456" shape={own} />)).toContain("color:#123456");
+    expect(renderToStaticMarkup(<BotAvatar shape={own} />)).toContain("color:var(--bot)");
   });
 
-  it("wears the refreshed palette for a first-palette color stored on disk", () => {
-    expect(renderToStaticMarkup(<BotAvatar color="#f2763f" shape="cub" />)).toContain("#eb7038");
-    expect(renderToStaticMarkup(<BotAvatar color="#123456" shape="cub" />)).toContain("#123456");
+  it("draws pixel art at a whole number of device pixels per cell where that costs little, and fills the box otherwise", () => {
+    for (const size of [24, 36, 48, 72, 96, 192]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    for (const [size, drawn] of [[14, 12], [26, 24], [28, 24], [40, 36], [52, 48], [64, 60]] as const) expect(artFit("pixel", size).scale * size).toBeCloseTo(drawn, 9);
+    for (const size of [16, 18, 20, 22, 32, 44, 46]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    // A 2x screen has twice the pixels to land on.
+    expect(artFit("pixel", 18, 2)).toEqual({ scale: 1, crisp: true });
+    expect(artFit("pixel", 20, 2).scale * 40).toBeCloseTo(36, 9);
+    expect(artFit("flat", 28)).toEqual({ scale: 1, crisp: false });
+  });
+
+  it("lands the art on whole pixels exactly, and never smooths pixel art", () => {
+    // No float error in the viewBox (28 px: a 1-unit margin, not 1.0000000000000004).
+    expect(viewBoxAt(12, artFit("pixel", 28).scale)).toBe("-1 -1 14 14");
+    expect(viewBoxAt(12, artFit("pixel", 14).scale)).toBe("-1 -1 14 14");
+    expect(viewBoxAt(12, 1)).toBe("0 0 12 12");
+    for (const size of [16, 36, 72]) expect(renderToStaticMarkup(<BotAvatar shape={own} size={size} />).includes("crispEdges")).toBe(AVATAR_FAMILY === "pixel");
   });
 });

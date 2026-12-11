@@ -6,6 +6,7 @@
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { RosterAvatar } from "./parts";
@@ -112,10 +113,12 @@ describe("RosterAvatar: the face while a load reads bot.json", () => {
 
   it("draws the look it showed last time until bot.json is read again", () => {
     fresh();
-    draw({ ...base, avatar: { shape: "tofu", color: "#123456" }, slug: "zed", status: "idle" });
-    expect(shape()).toBe("tofu");
+    // A character of the shipped family, whichever it is (bot-kit AVATAR_FAMILY).
+    const own = AVATAR_SHAPES.at(-1)!;
+    draw({ ...base, avatar: { shape: own, color: "#123456" }, slug: "zed", status: "idle" });
+    expect(shape()).toBe(own);
     fresh();
     draw({ ...base, avatar: null, slug: "zed", status: "idle" });
-    expect(shape()).toBe("tofu");
+    expect(shape()).toBe(own);
   });
 });
