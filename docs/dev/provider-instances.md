@@ -10,14 +10,25 @@ and `codex` stay off in OpenBots' T3 ([Rules](rules.md); FOUNDATION.md §11g). T
 directory and its settings (see FOUNDATION.md §11); the adapter registers the instance with T3
 (`server.updateSettings`, needs `providers:manage` and `orchestration:operate`). Whether it is
 logged in is T3's call (`t3.bots.providerStatusAtom(env).authenticated`): the owner's own Claude
-Code login, an API key, or inherited Bedrock (as on the AL2 dev host). **There is no second
-sign-in.** The instance keeps its own `CLAUDE_CONFIG_DIR` (settings, rules, transcripts, MCP state)
+Code login, an API key, inherited Bedrock, or, for an owner with none of these, a sign-in made from
+the app (below). The instance keeps its own `CLAUDE_CONFIG_DIR` (settings, rules, transcripts, MCP state)
 and gets `CLAUDE_SECURESTORAGE_CONFIG_DIR` (`OWNER_LOGIN_ENV`, sandbox.mjs `ownerLoginStore`),
 which Claude Code 2.1.319 reads for its sign-in alone: macOS, the empty value (the unsuffixed
 keychain item `Claude Code-credentials` that plain `claude` and T3's own Claude use, reached through
 the dedicated `$HOME`'s linked `Library/Keychains`); elsewhere `<user home>/.claude`, spelled out
 because T3 may run with the dedicated `$HOME`; the owner's `$CLAUDE_CONFIG_DIR` (kept in
-service.env) when set. One store, never a copy: a refresh by either side is the other's too. The
+service.env) when set. One store, never a copy: a refresh by either side is the other's too.
+**The app's sign-in** (Connect Claude, `claudeSignIn.mjs`, control-api.md): an owner with no
+Claude Code sign-in signs in from the app, and Claude Code's own login stores it under
+`<state>/claude-bots` (`.credentials.json` on Linux; on macOS the keychain item
+`Claude Code-credentials-<sha256(dir)[0,8]>`, with `.openbots-sign-in.json` beside the config as the
+marker). `ownerLoginStore` points the Bots at it only while the owner has none: on Linux while
+that file is there and the owner's store has no `.credentials.json`; on macOS while the marker is
+there (the owner's keychain item isn't looked at). Why there: OpenBots never writes `~/.claude`,
+so a sign-in it makes can't go into the owner's store; the Bots' own config dir is already the
+launcher's, is in `credentialFiles` (Read- and sandbox-denied to Bots, so their shells can't read
+it) and goes with an uninstall. An owner who signs in to their own Claude Code later is used from
+then on (Linux), as before. The
 variable isn't in Claude's docs; a release that drops it leaves the Bots on their own empty store,
 and readiness says they aren't signed in. Its `.credentials.json` is Read-denied (`credentialFiles`).
 Never copy or symlink credentials. Bot threads are always Supervised
@@ -230,9 +241,11 @@ deny target as an empty 0444 file on the host (FOUNDATION.md §11i). Approval ca
 
 ## Picked up while running
 
-`control/providerPickup.mjs`: OpenBots never installs Claude Code or Codex. Every 30 seconds the
-control API looks for both the way the Bots' PATH does (the launcher's PATH, then
-`CLI_INSTALL_DIRS`), and compares each binary's path, real path, size and mtime with the last look.
+`control/providerPickup.mjs`: OpenBots installs Claude Code only when the owner asks (Connect
+Claude, into `<state>/cli/bin`, control-api.md) and never installs Codex. Every 30 seconds, and at
+once after such an install or sign-in, the control API looks for both the way the Bots' PATH does
+(the launcher's PATH, then `CLI_INSTALL_DIRS`, then `<state>/cli/bin`: `cliInstallDirs()`, set
+from the state root by `useOwnedStateRoot`), and compares each binary's path, real path, size and mtime with the last look.
 T3 re-probes a provider by itself (every 5 minutes while a client watches, and on
 `server.refreshProviders`), but it runs the CLI from the instance's own `PATH`, which the launcher
 built before the install, so a CLI installed later would stay "not found". On a change the

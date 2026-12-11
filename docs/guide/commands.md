@@ -4,7 +4,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 
 | Command | What it does |
 | --- | --- |
-| `openbots setup` | Install and set up, or check and repair (`--check` only reports, `--yes` takes every default). |
+| `openbots setup` | Install, set up and open OpenBots in your browser, asking nothing; run it again to repair (`--check` only reports, `--verbose` says every step, `--service` keeps it running after a restart, `--url tailscale` turns on your phone URL). |
 | `openbots start` | Start OpenBots and open it in this computer's browser, signed in, or print the link where there is no browser: over SSH, no desktop, or not at a terminal (through the service, when there is one). `--port`, `--web-port` and `--control-port` pick other ports, and later commands remember them. |
 | `openbots stop` | Stop OpenBots (and a managed Executor). With a service it stays stopped until `openbots start` or the next boot. |
 | `openbots restart` | Restart the server, for example after an update or a new tool on your `PATH`. Claude Code and Codex need no restart: OpenBots picks them up within a minute. |
@@ -14,7 +14,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots routines [--bot <slug>]` | Your Bots' routines and when each runs next; `openbots routines run <id>` runs one now. |
 | `openbots receipts --bot <slug>` | What a Bot did through your connected apps, newest first, and whether that record is intact. |
 | `openbots skills install --to <dir>` | The openbots skills for Claude Code or Codex ([the skills](skills.md)); `--dry-run` first, `--force` replaces files you edited after a backup. |
-| `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
+| `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (`openbots setup --service` does the same). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
 | `openbots open` | Open OpenBots in this computer's browser with a new signed-in link. Where there is no browser, or with `--print`, it prints the link and a QR code. |

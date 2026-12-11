@@ -1,0 +1,174 @@
+/**
+ * `/welcome`: setup as ONE calm screen (bot-kit `setupScreen`): only what still keeps Bots from
+ * running, one thing and one action at a time, in plain words. Reaching your computer first, then
+ * the Connect Claude card (install, sign in), then anything else (the commands' safety check). The
+ * moment nothing blocks it opens the first Bot's chat (or Home) by itself; when everything is ready
+ * it never shows. Every check is one tap away in Settings › Advanced › Diagnostics.
+ */
+import { useAtomValue } from "@effect/atom-react";
+import { botsClaudeNeed, setupScreen, wizardTitle, type ReadinessCheck } from "@open-bots/bot-kit/readiness";
+import { Button } from "@open-bots/bot-ui/components/button";
+import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import type { EnvironmentId } from "@open-bots/t3-adapter";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { t3 } from "../../connection/client";
+import { useLauncherControl } from "../../connection/control";
+import { useBotDirectory } from "../../lib/bots";
+import { writePrefs } from "../../lib/prefs";
+import { toast } from "../../lib/toast";
+import { FirstBotOffer } from "../bots/FirstBotOffer";
+import { useOpenBotStart } from "../bots/OpenBotStarter";
+import { takeJustPaired } from "../connection/firstRun";
+import { CommandLine, PHONE_TAP } from "../connection/ui";
+import { useLandingBot } from "../home/useLandingBot";
+import { ConnectClaude } from "./ConnectClaude";
+import { ActionButton } from "./ReadinessChecklist";
+import { useReadiness } from "./useReadiness";
+
+/** How long "Connected" stays before the chat opens: long enough to read, short enough not to wait. */
+const CONNECTED_HOLD_MS = 1200;
+
+/** Plain words for what blocks, by check (no plumbing words); anything else in its own title and summary. */
+const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line: (check: ReadinessCheck) => string }>> = {
+  server: { title: "Can't reach your computer", line: () => "OpenBots on your computer isn't answering. This page reconnects by itself once it is." },
+  control: {
+    title: "Connect this browser",
+    line: (check) => (check.status === "error" && check.action !== "pair-control" ? "OpenBots on your computer isn't answering this page." : "This browser needs to be connected to OpenBots on your computer first."),
+  },
+  sandbox: { title: "Your Bots' commands can't run safely yet", line: () => "A tool your Bots need to run commands safely is missing on this computer. Run this there once, and this page moves on by itself." },
+};
+
+export function SetupScreen() {
+  const navigate = useNavigate();
+  const { report, probe, environment, health } = useReadiness();
+  const directory = useBotDirectory();
+  const environmentId = environment?.environmentId ?? null;
+  const screen = setupScreen(report);
+  const hasToken = useLauncherControl(environmentId) !== null;
+  const status = useAtomValue(t3.bots.providerStatusAtom(environmentId));
+  const need = botsClaudeNeed(status);
+  // Everything has answered once: only then may the screen decide it isn't needed.
+  const answered =
+    health.state === "connected"
+      ? (probe.state === "ok" || probe.state === "unreachable" || probe.state === "unauthorized" || probe.state === "error" || (probe.state === "missing" && !hasToken)) && screen.kind !== "checking" && directory.status !== "loading"
+      : health.state !== "connecting" && health.state !== "syncing";
+  // Shown once something blocked; from then on it stays until done, Not now, or a Bot is made.
+  const [shown, setShown] = useState(false);
+  const landing = useLandingBot();
+  const toBot = landing ? `/bots/${landing}` : null;
+  // No Bots yet: OpenBot is made and opened (OpenBotStarter), so the screen waits for it.
+  const openBot = useOpenBotStart().due;
+  // Opened by a pairing on an install that already has Bots: straight to them, never through setup.
+  const [paired] = useState(takeJustPaired);
+  const hadBots = useRef<boolean | null>(null);
+  if (hadBots.current === null && directory.status === "ready") hadBots.current = directory.records.length > 0;
+  // Claude was connected here: the card says Connected for a moment before the chat opens.
+  const connecting = useRef(false);
+  if (screen.kind === "claude") connecting.current = true;
+  const announced = useRef(false);
+
+  const finish = useCallback(
+    (to?: string) => {
+      writePrefs({ welcome: { seenAt: new Date().toISOString() } });
+      void navigate({ to: to ?? "/", replace: true });
+    },
+    [navigate],
+  );
+
+  const blocked = screen.kind === "claude" || screen.kind === "fix";
+  useEffect(() => {
+    if (!answered) return;
+    if (blocked) {
+      if (paired && !shown && hadBots.current === true) {
+        finish(toBot ?? "/");
+        return;
+      }
+      setShown(true);
+      return;
+    }
+    if (toBot === null && openBot) return;
+    if (shown && toBot === null) return;
+    // The Connect Claude card says Connected itself; anything else fixed here gets the toast.
+    if (shown && !announced.current && !connecting.current) {
+      announced.current = true;
+      toast({ type: "success", title: "You're all set", description: "Your Bots can run now." });
+    }
+    if (shown && connecting.current) {
+      const timer = window.setTimeout(() => finish(toBot ?? "/"), CONNECTED_HOLD_MS);
+      return () => window.clearTimeout(timer);
+    }
+    finish(toBot ?? "/");
+    return undefined;
+  }, [answered, blocked, shown, toBot, finish, openBot, paired]);
+
+  if (!shown) {
+    return (
+      <div className="grid flex-1 place-items-center" data-testid="setup-checking">
+        <span className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <Spinner className="size-4" /> Checking your computer…
+        </span>
+      </div>
+    );
+  }
+
+  const info = probe.state === "ok" ? probe.info : null;
+  // Once Claude is connected the screen only says so: nothing left to skip.
+  const showLinks = blocked || !connecting.current;
+  let body: React.ReactNode;
+  if (screen.kind === "fix") body = <FixOne check={screen.check} environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} />;
+  else if (screen.kind === "claude" || (connecting.current && (toBot !== null || openBot))) {
+    body = <ConnectClaude connectedLine={toBot === null && openBot ? "Getting your first Bot ready…" : "Opening your Bot…"} environmentId={environmentId} loginCommand={info?.loginCommand ?? "claude"} need={screen.kind === "claude" ? need : "ready"} />;
+  } else if (toBot === null && openBot) {
+    body = (
+      <p className="flex items-center gap-2 text-[14px] text-muted-foreground" data-testid="setup-openbot" role="status">
+        <Spinner className="size-4" /> Getting your first Bot ready…
+      </p>
+    );
+  } else body = <FirstBotOffer onCreated={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} />;
+
+  return (
+    <main className="grid flex-1 place-items-center overflow-y-auto px-5 py-10 max-md:px-4" data-step={screen.kind} data-testid="setup-wizard">
+      <div className="grid w-full max-w-[28rem] justify-items-center gap-8 enter-rise-lg">
+        {body}
+        {showLinks ? (
+        <nav aria-label="Setup" className="flex items-center gap-1 text-[13px] text-muted-foreground max-md:text-[14px]">
+          <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
+            Not now
+          </button>
+          <span aria-hidden="true">·</span>
+          <Link className="inline-flex min-h-9 items-center rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-all-checks" hash="diagnostics" onClick={() => writePrefs({ welcome: { seenAt: new Date().toISOString() } })} to="/settings">
+            Details
+          </Link>
+        </nav>
+        ) : null}
+      </div>
+    </main>
+  );
+}
+
+/** One thing other than Claude that blocks, in plain words, with its one action. */
+function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId: EnvironmentId | null; readonly httpBaseUrl: string | null }) {
+  const { check } = props;
+  const words = FIX_WORDS[check.id];
+  const command = check.commands[0] ?? null;
+  return (
+    <section aria-labelledby="setup-fix-title" className="grid justify-items-center gap-4 text-center" data-check={check.id} data-testid="setup-fix">
+      <div className="grid gap-1.5">
+        <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-strong max-md:text-[22px]" id="setup-fix-title">
+          {words?.title ?? wizardTitle(check)}
+        </h1>
+        <p className="max-w-[36ch] text-[14px] text-pretty break-words text-muted-foreground max-md:text-[15px]">{words ? words.line(check) : [check.summary, check.hint].filter(Boolean).join(" ")}</p>
+      </div>
+      {check.action === "pair-control" ? (
+        <Button className={PHONE_TAP} render={<Link to="/connect" />} size="lg">
+          Connect this browser
+        </Button>
+      ) : check.action !== null && check.action !== "refresh-bots" ? (
+        <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={check} />
+      ) : null}
+      {command !== null && check.action !== "pair-control" ? <CommandLine className="w-full max-w-[24rem] text-start" command={command} /> : null}
+    </section>
+  );
+}

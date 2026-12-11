@@ -27,7 +27,7 @@ import { useMemo, useSyncExternalStore } from "react";
 import { useServerInfo, useShellState } from "../../connection/hooks";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { usePrefs } from "../../lib/prefs";
-import { useFirstRunOffer } from "../chat/FirstRun";
+import { useFirstRunFacts } from "../chat/FirstRun";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
 import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
 import { botName, knownName } from "../../lib/bots/knownNames";
@@ -64,9 +64,9 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   // Who each provider signs in with (Amazon Bedrock, Claude…): a signed-out Bot's line names it.
   const providers = useServerInfo(environmentId)?.providers;
   const signInNames = useMemo(() => Object.fromEntries((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
-  // OpenBot's first run, previewed with the connect line its chat shows (the apps that can be connected here).
-  const firstRun = useFirstRunOffer();
-  const firstRunOffer = firstRun.elsewhere ? undefined : firstRun.offer;
+  // OpenBot's first run, previewed with the line its chat shows last (from the same facts).
+  const firstRunSlug = directory.records.find((record) => record.state?.firstRun !== undefined)?.slug ?? null;
+  const firstRunFacts = useFirstRunFacts(firstRunSlug).facts;
   const view = useMemo(() => {
     // The other Bot as its own row names it (no hidden characters, bot-load `botName`), never by
     // its folder's id: a Bot this browser never saw named is "another Bot" in a line.
@@ -80,7 +80,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
         withPreviews && environmentId !== null && record.homeThread ? withChannelPreview(cachedPreview(environmentId, record.homeThread.id), channelPreviews.get(record.slug)) : undefined,
         open.status === "ready" ? rosterHandoffs(open.records, record.slug, nameOf, (threadId) => cardChats.has(threadId)) : null,
         record.slug === primary,
-        firstRunOffer,
+        firstRunFacts,
       ),
       // Its bot.json is being read (or failed) and this browser never saw it named: a placeholder, not the slug.
       nameLoading: directory.unread.has(record.slug) && knownName(record.slug) === null,
@@ -95,7 +95,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunOffer]);
+  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
   const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
   const shown = useMemo(() => {
     void graceTick;

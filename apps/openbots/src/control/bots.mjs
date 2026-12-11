@@ -28,6 +28,7 @@ import { foldName } from "../paths.mjs";
 import { removeBotShellEnv } from "./botFolderSettings.mjs";
 import { BOT_SLUG, MAX_BOT_STATE_BYTES, validateBotState } from "./botState.mjs";
 import { ensureRoot, GuardError, isPlaceholder, readManaged, removeManaged, writeManaged } from "./fsguard.mjs";
+import { markOpenBotMade } from "./ownerApi.mjs";
 import { planBotTranscripts, removeBotTranscripts, storedThreadIds, summarizeTranscripts } from "./transcripts.mjs";
 
 export { MAX_BOT_STATE_BYTES };
@@ -377,6 +378,8 @@ export function putBotState(paths, botId, value, { ifMatch, ifNoneMatch } = {}) 
   }
   const raw = `${JSON.stringify(value)}\n`;
   writeManaged(paths.botsStateDir, [botId, STATE_FILE], raw);
+  // The first Bot exists: remembered for the install, so it is never made by itself a second time.
+  if (value.firstRun !== undefined) markOpenBotMade(paths);
   if (removeManaged(paths.botsStateDir, [botId, CREATION_FILE])) endCreation(paths, botId);
   return new Reply(value, { etag: etag(revisionOf(Buffer.from(raw))) });
 }

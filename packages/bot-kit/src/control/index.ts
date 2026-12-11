@@ -20,6 +20,7 @@ import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
 import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelPairingCode, normalizeChannelSessionResult, normalizeChannelsList, normalizeChannelView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPatch, type ChannelSurface, type ChannelTokens, type SlackManifest, type SlackProfile } from "./channels.ts";
+import { normalizeClaudeSetup, type ClaudeSetupState } from "./claudeSetup.ts";
 import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
 import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
@@ -369,10 +370,10 @@ const record = (value: unknown): Record<string, unknown> =>
 const text = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
 /** `GET`/`PUT /v1/owner`: the owner's name, null when none is set (or the answer has no string). */
-function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null }> {
+function ownerResult(result: ControlResult<unknown>): ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }> {
   if (!result.ok) return result;
-  const name = record(result.value).name;
-  return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null } };
+  const { name, openBotMade } = record(result.value);
+  return { ok: true, value: { name: typeof name === "string" && name.trim() !== "" ? name : null, openBotMade: openBotMade === true } };
 }
 
 /** `GET /v1/handoffs` as a `HandoffList` (a malformed record is dropped; anything but "ok" is broken); its stream topic reads the same. */
@@ -1421,10 +1422,11 @@ export function makeControlClient(options: ControlClientOptions) {
      * The owner's name (Settings › General › Your name): one for the install, kept by the launcher
      * so the phone and the computer agree. null: none set. `set` sends it as typed; the launcher
      * trims it, makes blank null and refuses one over 60 characters or with a control character.
+     * `openBotMade`: the install's first Bot was made once (false from a launcher that doesn't say).
      */
     owner: {
-      get: async (): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
-      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
+      get: async (): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
+      set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null; readonly openBotMade: boolean }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
     },
     /**
      * Bring in from Claude Code and Codex (docs/design/import.md; the computer only). `scan` reads
@@ -1576,6 +1578,15 @@ export function makeControlClient(options: ControlClientOptions) {
       },
     },
     botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),
+    /** Connect Claude (`/v1/providers/claude`): install Claude Code into OpenBots' own folder, sign the Bots in. */
+    claudeSetup: {
+      get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("GET", "/v1/providers/claude"), normalizeClaudeSetup),
+      install: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/install", { json: {} }), normalizeClaudeSetup),
+      signIn: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in", { json: {} }), normalizeClaudeSetup),
+      /** Types the code Claude's sign-in page shows into the sign-in. */
+      code: (code: string): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/code", { json: { code } }), normalizeClaudeSetup),
+      cancel: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("POST", "/v1/providers/claude/sign-in/cancel", { json: {} }), normalizeClaudeSetup),
+    },
     /** Creates the dir if needed and (re)writes its settings.json; idempotent. */
     ensureBotsProvider: () => botsInfo(call<unknown>("POST", "/v1/bots-provider/ensure", { json: {} })),
     /** Replaces the launcher-managed connector ask rules (`mcp__<server>__<tool>`); user rules stay. */
@@ -1932,6 +1943,7 @@ export function uploadSegment(name: string): string {
 }
 
 export * from "./channels.ts";
+export * from "./claudeSetup.ts";
 export * from "./codexBots.ts";
 export * from "./computer.ts";
 export * from "./devices.ts";
