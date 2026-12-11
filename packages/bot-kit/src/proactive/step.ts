@@ -26,8 +26,8 @@ export const BRIEF_CATCH_UP_MS = 6 * 60 * 60_000;
 export const MIN_BRIEF_GAP_MS = 12 * 60 * 60_000;
 /** At most this many check-ins a day. */
 export const MAX_CHECK_INS_PER_DAY = 3;
-/** At least this long between two proactive messages (a brief and a check-in, or two check-ins). */
-export const CHECK_IN_GAP_MS = 90 * 60_000;
+/** At least this long between two proactive messages by default (Settings: every 1, 2 or 4 hours). */
+export const CHECK_IN_GAP_MS = 2 * 60 * 60_000;
 /** A meeting this close, with prep ready, can't wait. */
 export const MEETING_SOON_MS = 30 * 60_000;
 /** Day records kept (a week and a day: the cost line reads a week). */
@@ -36,6 +36,8 @@ export const KEEP_DAYS = 8;
 export interface ProactiveSwitches {
   readonly brief: boolean;
   readonly checkIns: boolean;
+  /** Hours between two proactive messages (absent: CHECK_IN_GAP_MS). */
+  readonly checkInHours?: number;
 }
 
 export type BriefOutcome = "sent" | "quiet" | "missed" | "held";
@@ -185,7 +187,8 @@ export function proactiveStep(input: StepInput): StepOutput {
   if (!input.switches.checkIns) return done(input.switches.brief && day.brief === null && input.brief !== null ? input.brief : "handled");
   if (day.checkIns.length >= MAX_CHECK_INS_PER_DAY) return done("daily-cap");
   const last = lastMessageAt(day);
-  if (last !== null && input.now - last < CHECK_IN_GAP_MS) return done("too-soon");
+  const gap = input.switches.checkInHours === undefined ? CHECK_IN_GAP_MS : input.switches.checkInHours * 3_600_000;
+  if (last !== null && input.now - last < gap) return done("too-soon");
   const reasons = checkInReasons(input.facts, new Set(day.told), input.now);
   if (reasons.length === 0) return done("nothing-meets-the-bar");
   if (input.checkIn !== null) return done(input.checkIn);

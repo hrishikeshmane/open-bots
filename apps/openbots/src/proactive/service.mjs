@@ -247,7 +247,7 @@ export function createProactiveService({
     return enqueue(async () => {
       const store = await load();
       const patch = kit.parseSwitchesPatch(body, store.settings);
-      if (patch === null) throw new GuardError(400, "Send brief and/or checkIns, each true or false.");
+      if (patch === null) throw new GuardError(400, "Send brief or checkIns (true or false), or checkInHours (1, 2 or 4).");
       if (patch.widens && !canWiden) throw new GuardError(403, "Turning these on stays on the computer.", "local_only");
       const at = new Date(now()).toISOString();
       let next = { ...store, settings: { ...patch.next, updatedAt: at } };
@@ -296,7 +296,7 @@ export function createProactiveService({
       window: { ...window, quietHoursOn: quiet?.enabled === true },
       primary: primary === null ? null : { slug: primary.botId },
       routines: { brief: summary(store.routines?.briefId), checkIns: summary(store.routines?.checkInId) },
-      today: { date: at.date, phase: at.phase, brief: today?.brief ?? null, checkIns: today?.checkIns.length ?? 0, maxCheckIns: kit.MAX_CHECK_INS_PER_DAY, nextBriefAt: new Date(at.phase === "day" && (today?.brief ?? null) === null ? at.startedAt : at.nextStartAt).toISOString() },
+      today: { date: at.date, phase: at.phase, brief: today?.brief ?? null, checkIns: today?.checkIns.length ?? 0, maxCheckIns: kit.MAX_CHECK_INS_PER_DAY, nextBriefAt: new Date(at.phase === "day" && (today?.brief ?? null) === null ? at.startedAt : at.nextStartAt).toISOString(), runsAtMost: (store.settings.brief ? 1 : 0) + (store.settings.checkIns ? kit.MAX_CHECK_INS_PER_DAY : 0) },
       last: store.last,
       worker: status,
     };

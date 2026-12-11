@@ -12,10 +12,15 @@ import { KEEP_DAYS, MAX_CHECK_INS_PER_DAY } from "./step.ts";
 export interface ProactiveSettings {
   readonly brief: boolean;
   readonly checkIns: boolean;
+  /** At least this many hours between two proactive messages (Settings' "Every 1, 2 or 4 hours"). */
+  readonly checkInHours: CheckInHours;
   readonly updatedAt: string | null;
 }
 
-export const DEFAULT_SETTINGS: ProactiveSettings = Object.freeze({ brief: false, checkIns: false, updatedAt: null });
+export type CheckInHours = 1 | 2 | 4;
+export const CHECK_IN_HOURS: ReadonlyArray<CheckInHours> = [1, 2, 4];
+
+export const DEFAULT_SETTINGS: ProactiveSettings = Object.freeze({ brief: false, checkIns: false, checkInHours: 2, updatedAt: null });
 
 /** The routines the launcher made for the loop, on the primary Bot. Launcher-only: `secret` never leaves it. */
 export interface ProactiveRoutines {
@@ -56,9 +61,13 @@ const REASONS: ReadonlyArray<ReasonKind> = ["card-waiting", "run-failed", "cap-p
 const WAITS: ReadonlyArray<Wait> = ["off", "quiet-hours", "no-primary", "routine-off", "cap", "busy", "daily-cap", "too-soon", "nothing-meets-the-bar", "handled"];
 const MAX_TOLD = 500;
 
+const isHours = (value: unknown): value is CheckInHours => CHECK_IN_HOURS.includes(value as CheckInHours);
+
 export function parseSettings(value: unknown): ProactiveSettings | null {
   if (!isRecord(value) || typeof value.brief !== "boolean" || typeof value.checkIns !== "boolean" || !isIsoOrNull(value.updatedAt)) return null;
-  return { brief: value.brief, checkIns: value.checkIns, updatedAt: value.updatedAt };
+  const checkInHours = value.checkInHours === undefined ? DEFAULT_SETTINGS.checkInHours : value.checkInHours;
+  if (!isHours(checkInHours)) return null;
+  return { brief: value.brief, checkIns: value.checkIns, checkInHours, updatedAt: value.updatedAt };
 }
 
 function parseBrief(value: unknown): BriefMark | null | undefined {
@@ -111,16 +120,22 @@ export function parseProactiveStore(value: unknown): ProactiveStore | null {
 }
 
 /**
- * A switches patch (PUT /v1/proactive): only `brief` and `checkIns`, booleans, at least one. Null:
- * not one. `widens`: it turns something on (a phone may only turn things off).
+ * A switches patch (PUT /v1/proactive): `brief` and `checkIns` (booleans) and `checkInHours` (1, 2
+ * or 4), at least one. Null: not one. `widens`: it makes OpenBots louder (a switch on, check-ins
+ * more often); a phone may only make it quieter.
  */
-export function parseSwitchesPatch(value: unknown, current: ProactiveSettings): { readonly next: Pick<ProactiveSettings, "brief" | "checkIns">; readonly widens: boolean } | null {
+export function parseSwitchesPatch(value: unknown, current: ProactiveSettings): { readonly next: Omit<ProactiveSettings, "updatedAt">; readonly widens: boolean } | null {
   if (!isRecord(value)) return null;
   const keys = Object.keys(value);
-  if (keys.length === 0 || keys.some((key) => key !== "brief" && key !== "checkIns")) return null;
-  if (keys.some((key) => typeof value[key] !== "boolean")) return null;
-  const next = { brief: (value.brief as boolean | undefined) ?? current.brief, checkIns: (value.checkIns as boolean | undefined) ?? current.checkIns };
-  return { next, widens: (next.brief && !current.brief) || (next.checkIns && !current.checkIns) };
+  if (keys.length === 0 || keys.some((key) => key !== "brief" && key !== "checkIns" && key !== "checkInHours")) return null;
+  if ((value.brief !== undefined && typeof value.brief !== "boolean") || (value.checkIns !== undefined && typeof value.checkIns !== "boolean")) return null;
+  if (value.checkInHours !== undefined && !isHours(value.checkInHours)) return null;
+  const next = {
+    brief: (value.brief as boolean | undefined) ?? current.brief,
+    checkIns: (value.checkIns as boolean | undefined) ?? current.checkIns,
+    checkInHours: (value.checkInHours as CheckInHours | undefined) ?? current.checkInHours,
+  };
+  return { next, widens: (next.brief && !current.brief) || (next.checkIns && !current.checkIns) || next.checkInHours < current.checkInHours };
 }
 
 /** What `GET /v1/proactive` answers: the switches, the window, who speaks, today, the routines and their cost. */
@@ -137,6 +152,8 @@ export interface ProactiveView {
     readonly checkIns: number;
     readonly maxCheckIns: number;
     readonly nextBriefAt: string;
+    /** The most automatic runs these switches can add in a day (most days 0 or 1): against the Bot's cap. */
+    readonly runsAtMost: number;
   };
   readonly last: LastLook | null;
   readonly worker: { readonly state: "off" | "starting" | "running" | "error"; readonly intervalMs: number; readonly error: string | null };

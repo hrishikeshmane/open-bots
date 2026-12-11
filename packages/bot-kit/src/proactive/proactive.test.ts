@@ -204,8 +204,10 @@ describe("check-ins: the silence rule", () => {
     const failed = (n: number, at: number) => ({ ...EMPTY_FACTS, ran: [{ key: `run:x:${n}`, bot: "Scout", title: "Sweep", at, failed: true }] });
     expect(proactiveStep(base({ now: SEVEN + 15 * HOUR + 30 * MIN, day: briefed(SEVEN + MIN), facts: failed(1, SEVEN + 15 * HOUR) })).wait).toBe("quiet-hours");
     expect(proactiveStep(base({ now: SEVEN + 60 * MIN, day: briefed(SEVEN + MIN), facts: failed(1, SEVEN + 30 * MIN) })).wait).toBe("too-soon");
+    // Every hour, the owner's choice: an hour after the brief is late enough.
+    expect(proactiveStep(base({ now: SEVEN + 62 * MIN, switches: { brief: true, checkIns: true, checkInHours: 1 }, day: briefed(SEVEN + MIN), facts: failed(1, SEVEN + 30 * MIN) })).send?.kind).toBe("check-in");
     let day = briefed(SEVEN + MIN);
-    let now = SEVEN + 2 * HOUR;
+    let now = SEVEN + MIN + CHECK_IN_GAP_MS;
     for (let n = 0; n < MAX_CHECK_INS_PER_DAY; n += 1) {
       const out = look(base({ now, day, facts: failed(n, now - MIN) }));
       expect(out.sent).toBe("check-in");
@@ -287,9 +289,14 @@ describe("the store and its routes", () => {
   });
 
   it("a patch says whether it widens (a phone may only turn things off)", () => {
-    const on = { brief: true, checkIns: false, updatedAt: null };
-    expect(parseSwitchesPatch({ brief: false }, on)).toEqual({ next: { brief: false, checkIns: false }, widens: false });
+    const on = { brief: true, checkIns: false, checkInHours: 2 as const, updatedAt: null };
+    expect(parseSwitchesPatch({ brief: false }, on)).toEqual({ next: { brief: false, checkIns: false, checkInHours: 2 }, widens: false });
     expect(parseSwitchesPatch({ checkIns: true }, on)?.widens).toBe(true);
+    expect(parseSwitchesPatch({ checkInHours: 4 }, on)?.widens).toBe(false);
+    expect(parseSwitchesPatch({ checkInHours: 1 }, on)?.widens).toBe(true);
+    expect(parseSwitchesPatch({ checkInHours: 3 }, on)).toBeNull();
+    // A file from before the interval reads as every 2 hours.
+    expect(parseProactiveStore({ ...EMPTY_STORE, settings: { brief: true, checkIns: true, updatedAt: null } })?.settings.checkInHours).toBe(2);
     expect(parseSwitchesPatch({ brief: true, extra: 1 }, on)).toBeNull();
     expect(parseSwitchesPatch({}, on)).toBeNull();
   });
