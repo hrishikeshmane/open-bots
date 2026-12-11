@@ -50,6 +50,8 @@ function runFiles(paths) {
   return { ...dirs, pidFile: path.join(dirs.runDir, "sidecar.pid"), stateFile: path.join(dirs.runDir, "state.json"), configFile: path.join(dirs.runDir, "sidecar.json") };
 }
 
+const EXEC_NAP = new Int32Array(new SharedArrayBuffer(4));
+
 /** The sidecar's pid when it is alive and provably ours (its argv names our sidecar config). */
 function livePid(files) {
   let pid;
@@ -64,10 +66,18 @@ function livePid(files) {
   } catch {
     return null;
   }
-  try {
-    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(files.configFile) ? pid : null;
-  } catch {
-    return pid; // no /proc (macOS): trust the pidfile
+  // A process in the middle of exec has an empty cmdline: a sidecar spawned a moment ago (spawn
+  // returns before its new image has its argv, and a wrapper `node` script execs once more). Look
+  // again for up to 200 ms before calling it someone else's; a zombie or kernel thread stays empty.
+  for (let look = 0; ; look += 1) {
+    let cmdline;
+    try {
+      cmdline = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    } catch {
+      return pid; // no /proc (macOS): trust the pidfile
+    }
+    if (cmdline !== "" || look >= 20) return cmdline.includes(files.configFile) ? pid : null;
+    Atomics.wait(EXEC_NAP, 0, 0, 10);
   }
 }
 
@@ -255,7 +265,11 @@ function startUnlocked(paths, files, given) {
   const child = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), files.configFile], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });
   child.unref();
   fs.closeSync(out);
-  fs.writeFileSync(files.pidFile, `${child.pid}\n`);
+  // Renamed into place, as the sidecar writes it too (sidecar.mjs `writeWhole`): status reads run
+  // outside the lock, and a truncated pid file reads as no sidecar.
+  const tmp = `${files.pidFile}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${child.pid}\n`);
+  fs.renameSync(tmp, files.pidFile);
   return { started: true, declined: null, config };
 }
 

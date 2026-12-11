@@ -33,9 +33,20 @@ function note(message) {
   process.stdout.write(`[${new Date().toISOString()}] ${config.name}: ${message}\n`);
 }
 
+/**
+ * Replaces `file` in one step: a temp file renamed over it. The launcher reads the pid and state
+ * files at any time (executorSidecar.mjs `livePid`); a plain write truncates first, and a read in
+ * between saw no sidecar, so a second start began another one.
+ */
+function writeWhole(file, text) {
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, text, { mode: 0o600 });
+  fs.renameSync(tmp, file);
+}
+
 function writeState(extra = {}) {
   const state = { name: config.name, sidecarPid: process.pid, childPid: child?.pid ?? null, startedAt, restarts, quickFailures, lastExit, updatedAt: new Date().toISOString(), ...extra };
-  fs.writeFileSync(config.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  writeWhole(config.stateFile, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 function secrets() {
@@ -122,5 +133,5 @@ process.on("SIGHUP", () => shutdown("SIGHUP"));
 process.on("exit", () => child?.kill("SIGKILL"));
 process.on("uncaughtException", (error) => note(`uncaught error (ignored): ${error?.stack ?? error}`));
 
-fs.writeFileSync(config.pidFile, `${process.pid}\n`);
+writeWhole(config.pidFile, `${process.pid}\n`);
 launch();
