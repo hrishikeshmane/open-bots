@@ -17,7 +17,7 @@ export const BRIEF_PROMPT = [
   "- At most six short lines, the most urgent first. For each thing that waits on me, name the Bot and what it needs.",
   "- Add today's meetings and mail that needs me only if you can read them now, one line each.",
   "- Use only what is below and what you read. Never guess or fill in.",
-  "- If the facts say this is the first brief and I can read no calendar, end with one line: connecting a calendar in Connect apps would add meeting prep.",
+  "- Don't mention apps you can't read. Only if the facts say this is the first brief and you can read no calendar, end with one line: connecting a calendar in Connect apps would add meeting prep.",
   "- Send and change nothing. If nothing at all needs me, reply with just NO_REPLY.",
   "",
   "Facts from OpenBots:",

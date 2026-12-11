@@ -188,4 +188,9 @@ on a phone; `onTurnedOn` once after the routines exist. Test ids `brief-offer` (
 - Fake agent: `packages/fake-agent/src/proactive.ts` answers both prompts from their facts.
 - End to end: `node scripts/qa/proactive-e2e.ts` (private stack, fake provider, the dev-only clock
   `POST /v1/proactive/look {at}`).
-- One real brief on the cheapest Claude model: see the unit report for tokens and words.
+- One real brief on the cheapest Claude model (`node scripts/qa/proactive-real.ts`, Haiku, a Bot
+  with a waiting card and a routine later today, the first brief, no apps). Measured on 2026-12-11:
+  two runs of the brief, 5 lines and 56 words, then (after "don't mention apps you can't read") 3
+  lines and 42 words; 21,090 and 35,476 weighted tokens per run (the limits worker's
+  `routineCosts`, on a cold session). Neither invented anything. The fake provider reports no
+  tokens (ACP), so the fake e2e measures turns instead: a quiet day is 0 runs, a brief day 1.

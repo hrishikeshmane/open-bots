@@ -73,3 +73,36 @@ export function BriefOffer(props: BriefOfferProps) {
     </div>
   );
 }
+
+const FIRST_RUN_KEY = "openbots:first-run-brief:v1";
+const dismissedHere = () => {
+  try {
+    return window.localStorage.getItem(FIRST_RUN_KEY) === "dismissed";
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The offer as OpenBot's first run shows it (FirstRun.tsx, under the card of jobs): gone for good
+ * in this browser after Not now; after Yes it says so and stays as that one line.
+ */
+export function FirstRunBriefOffer() {
+  const phone = useIsPhoneCredential();
+  const [dismissed, setDismissed] = useState(dismissedHere);
+  if (dismissed || phone) return null;
+  return (
+    <div className="w-full max-w-[min(80%,35rem)] max-md:max-w-full" data-testid="first-run-brief">
+      <BriefOffer
+        onDismiss={() => {
+          try {
+            window.localStorage.setItem(FIRST_RUN_KEY, "dismissed");
+          } catch {
+            // It shows again next time.
+          }
+          setDismissed(true);
+        }}
+      />
+    </div>
+  );
+}
