@@ -37,8 +37,8 @@ export const NEEDS_CONTROLS = "Connect this browser again from your computer to 
 /** Said where OpenBots on the computer is older than a setting. */
 export const NEEDS_UPDATE = "OpenBots on your computer is older than this. Update it, then try again.";
 
-/** Settings' one secondary button: the pill on the control tone (with `variant="ghost"`); disabled, it dims. */
-export const SECONDARY = cn(PILL, "bg-control");
+/** Settings' one secondary button (with `variant="ghost"`): on a group in light the surface with a hairline (settings-plus §4 #7), the control tone in dark; disabled, it dims. */
+export const SECONDARY = cn(PILL, "bg-surface ring-1 ring-border-soft dark:bg-control dark:ring-0");
 /** A row's select (with `variant="ghost"`): Grok's plain "Follow system ⌄", sized to its value; under the text (a narrow row) its value lines up with the title. */
 export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5";
 

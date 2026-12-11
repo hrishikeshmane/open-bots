@@ -544,8 +544,12 @@ try {
   {
     const page = desk;
     // Every live row in sections.ts: its link opens its page and the row is on it.
+    // Rows this stack can't draw, each covered where it can: a channel's folds exist once it is
+    // connected (channels-e2e.ts), and `launcher` is the stand-in while the computer's controls are missing.
+    const ELSEWHERE = new Set(["slack-messages", "slack-pairing", "telegram-messages", "telegram-pairing", "launcher"]);
     const missing: Array<string> = [];
     for (const entry of SETTINGS_ROWS) {
+      if (ELSEWHERE.has(entry.id)) continue;
       await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
       await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
       const found = await until(
@@ -556,7 +560,7 @@ try {
       ).catch(() => false);
       if (!found) missing.push(`${entry.section}#${entry.id}`);
     }
-    check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length} rows)`, missing.length === 0, missing);
+    check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, missing);
 
     // The search: each titled row by its title, Return opens it; Escape clears, then closes.
     await page.goto(`${web}/bots/${SLUG}`);
@@ -625,7 +629,7 @@ try {
     await page.waitFor("[data-testid=account-popover]", { timeout: 10_000 });
     await sleep(400);
     await shots(page, "account-1440");
-    const head = (await page.evaluate(`document.querySelector("[data-testid=account-popover]")?.innerText.split("\\n").slice(0, 2) ?? null`)) as Array<string> | null;
+    const head = (await page.evaluate(`[...document.querySelectorAll("[data-testid=account-popover] p[title]")].slice(0, 2).map((el) => el.textContent)`)) as Array<string> | null;
     check("1440: the account menu's head is you, then OpenBots on the computer", head !== null && /^OpenBots on /.test(head[1] ?? ""), head);
     await page.click("[data-testid=account-pair-phone]");
     const dialog = await page.waitFor("[data-testid=pair-phone-dialog]", { timeout: 10_000 }).then(() => true).catch(() => false);
