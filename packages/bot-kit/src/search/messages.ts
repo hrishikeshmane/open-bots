@@ -12,6 +12,7 @@
  */
 import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
 
+import { INTRO_HELLO_END, introAttemptOf } from "../bots/intro.ts";
 import { HANDOFF_FENCE } from "../chat/fenced.ts";
 import { dayCaption, epochOf, formatClock } from "../chat/format.ts";
 import { stripBudgetSnippet } from "../limits/budgetLine.ts";
@@ -84,6 +85,12 @@ export function messageResults<B extends SearchBot>(
   const seen = new Set<string>();
   for (const match of matches) {
     if (seen.has(match.threadId)) continue;
+    // The creation intro OpenBots sent (bots/intro.ts, by its fixed id) is the model's brief, never
+    // the person's message (Q-09). T3 returns one match per chat and prefers the user's, so the
+    // Bot's hello can't come back on its own: a query in the sentence the hello ends with exactly
+    // is that hello (it opens the chat finding the words); any other match in the brief is no result.
+    const intro = match.source === "user" && introAttemptOf(match.threadId, match.messageId) !== null;
+    if (intro && findOccurrences(INTRO_HELLO_END, options.query?.trim() ?? "").length === 0) continue;
     const bot = byProject.get(match.projectId) ?? null;
     if (bot === null && !options.otherChats) continue;
     // A person's message may end with the budget line OpenBots added for the Bot (limits/budgetLine.ts):
@@ -102,10 +109,10 @@ export function messageResults<B extends SearchBot>(
       bot,
       home: bot !== null && bot.homeThreadId === match.threadId,
       projectTitle: bot === null ? (titles.get(match.projectId) ?? null) : null,
-      source: match.source,
-      snippet,
+      source: intro ? "assistant" : match.source,
+      snippet: intro ? INTRO_HELLO_END : snippet,
       at: match.messageCreatedAt,
-      messageId: match.messageId,
+      messageId: intro ? null : match.messageId,
       quality: match.quality,
     });
   }

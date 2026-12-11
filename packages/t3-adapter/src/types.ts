@@ -269,6 +269,13 @@ export interface AttentionInput {
   readonly latestRunCompletedAt: string | null;
   readonly lastVisitedAt: string | null;
   readonly activityRunStatus: string | null;
+  /**
+   * Background work the agent left running after its run (T3's `pendingBackgroundTasks`: a
+   * subagent, a background command, a monitor), counted. Optional for older fixtures.
+   */
+  readonly backgroundTasks?: number;
+  /** The run waits on another chat it started (T3's `blockedOnThreadWait`). Optional for older fixtures. */
+  readonly blockedOnThreadWait?: boolean;
 }
 
 export interface ThreadSummary extends AttentionInput {
@@ -285,11 +292,6 @@ export interface ThreadSummary extends AttentionInput {
   readonly runtimeMode: string;
   readonly interactionMode: string;
   readonly activeRunId: string | null;
-  /**
-   * Background work the agent left running after its run (T3's `pendingBackgroundTasks`: a
-   * subagent, a background command, a monitor), counted. Optional for older fixtures.
-   */
-  readonly backgroundTasks?: number;
   /** The thread's latest run (finished or not), or null before the first; optional for older fixtures. */
   readonly latestRunId?: string | null;
   readonly lastMessage: { readonly role: string; readonly text: string } | null;

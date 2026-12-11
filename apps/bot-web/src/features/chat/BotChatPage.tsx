@@ -18,7 +18,7 @@ import { CodeText, launcherCli } from "../connection/ui";
 import { UNREADABLE_LINE } from "../details/useDetailsBot";
 import { RetryBotRead } from "../details/useSelectedBot";
 import { ChatView } from "./ChatView";
-import { SIDE_CHAT_GRACE_MS, SIDE_CHAT_RETRY_MS, sideChatLookup, type SideChatLookup } from "./sideChatHold";
+import { SIDE_CHAT_GRACE_MS, SIDE_CHAT_RETRY_MS, SIDE_CHAT_UNSEEN_GRACE_MS, sideChatLookup, type SideChatLookup } from "./sideChatHold";
 import { useBotBySlug, useThreadIdentity } from "./useBot";
 
 /**
@@ -256,12 +256,14 @@ function useSideChatHold(input: { readonly threadId: string; readonly found: Bot
       setNowMs(Date.now());
       if (environmentId !== null) refreshBotChatArchive(environmentId);
     }, SIDE_CHAT_RETRY_MS);
+    const unseen = setTimeout(() => setNowMs(Date.now()), SIDE_CHAT_UNSEEN_GRACE_MS);
     const done = setTimeout(() => {
       clearInterval(retry);
       setNowMs(Date.now());
     }, SIDE_CHAT_GRACE_MS);
     return () => {
       clearInterval(retry);
+      clearTimeout(unseen);
       clearTimeout(done);
     };
   }, [missing, threadId, environmentId]);

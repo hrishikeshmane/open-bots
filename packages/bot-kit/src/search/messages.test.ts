@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
 
+import { introIds } from "../bots/intro.ts";
 import { channelFrame } from "../channels/frame.ts";
 import { handoffEnvelope } from "../handoffs/index.ts";
 import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet, snippetWindow } from "./index.ts";
@@ -41,6 +42,19 @@ describe("message results", () => {
     { id: "p-chief", title: "Chief of Staff" },
     { id: "p-raw", title: "scratch repo" },
   ];
+
+  it("never lists the creation intro as the person's message: a search for the hello's words is the Bot's hello (Q-09)", () => {
+    const intro = introIds("t-chief").messageId;
+    const brief = match("t-chief", "p-chief", { messageId: intro, snippet: '…then end with exactly "Tell me what you need." Don\'t name any files…' });
+    // T3 returns one match per chat, the person's first: the intro stands for the chat's hello.
+    const hello = messageResults([brief], bots, projects, { otherChats: false, query: "tell me what you need" });
+    expect(hello.map((result) => [result.key, result.source, result.snippet, result.messageId])).toEqual([["t-chief", "assistant", "Tell me what you need.", null]]);
+    // A word only in the brief is no result; a restarted intro has its own fixed id.
+    expect(messageResults([brief], bots, projects, { otherChats: false, query: "files" })).toEqual([]);
+    expect(messageResults([match("t-inbox", "p-inbox", { messageId: introIds("t-inbox", 2).messageId })], bots, projects, { otherChats: false, query: "quarterly" })).toEqual([]);
+    // The person typing the same words is their message.
+    expect(messageResults([match("t-chief", "p-chief", { messageId: "m-typed" })], bots, projects, { otherChats: false, query: "quarterly" }).map((result) => [result.source, result.messageId])).toEqual([["user", "m-typed"]]);
+  });
 
   it("names each match's Bot, keeps T3's order, and leaves out other chats unless they are shown", () => {
     const matches = [match("t-inbox", "p-inbox", { source: "assistant" }), match("t-raw", "p-raw"), match("t-chief", "p-chief"), match("t-side", "p-chief")];
