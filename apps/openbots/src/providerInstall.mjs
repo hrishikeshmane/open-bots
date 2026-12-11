@@ -9,7 +9,7 @@
 //   <base>/<version>/manifest.json.sig         an OpenPGP signature over manifest.json's exact bytes
 //   <base>/<version>/<platform>/claude         the binary
 // What is checked, in order, and nothing runs before all of it passes:
-//   1. Every address is https (a redirect may not leave it) on the publisher's host.
+//   1. Every request goes to the publisher's host over https (a redirect may not leave https).
 //   2. manifest.json is signed by Claude Code's release signing key, pinned below (not fetched): a
 //      missing or bad signature, another key, or a manifest naming another version installs nothing.
 //      This is the check Claude Code's docs give for its releases ("Binary integrity and code

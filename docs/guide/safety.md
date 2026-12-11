@@ -131,6 +131,28 @@ and a level that runs a kind of request without a card runs a bad one too.
 | Codex Bots are locked down | `npm run verify:codex-bots-offline` in a checkout ([Codex Bots](codex-bots.md)). |
 | The server is unmodified and pinned | `t3-pin.json`, `npm run lockstep`, `npm run t3:bump`. The open-source server OpenBots runs on ships about 50 commits a day. OpenBots pins one nightly and imports its client code in exactly one package, so an upgrade is one tested bump. |
 
+### The Claude Code Connect Claude installs
+
+When this computer has no Claude Code, **Connect Claude** downloads it from Claude Code's own
+release host, the one its `install.sh` uses. Before anything runs the file, OpenBots checks:
+
+- every request goes to `downloads.claude.ai` over https, and a redirect may not leave https;
+- the release's `manifest.json` carries a valid OpenPGP signature by Claude Code's release signing
+  key, fingerprint `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`. The key is pinned in
+  OpenBots' source (`apps/openbots/src/providerInstall.mjs`), not fetched, and its fingerprint is
+  the one [Claude Code's docs](https://code.claude.com/docs/en/setup) publish. A missing or bad
+  signature, another key, or a signed manifest of another version installs nothing;
+- the download has exactly the size and sha256 that signed manifest lists for this computer.
+
+Then it runs the file once as `claude --version`, which must say the release's version, and only
+then moves it into `~/.openbots/cli/bin/`. A failure at any step leaves that folder as it was.
+
+What isn't checked: which version the host's `stable` file names (it is unsigned, so a release host
+that lies could offer an older release that is still validly signed); whether the key was revoked
+(it stays pinned until OpenBots is updated); and the binary's own code signature on a Mac (the
+manifest's signature is checked instead; Linux binaries carry none). Claude Code's own `install.sh`
+checks only the sha256, against that same-host manifest, before it runs the file.
+
 ## Where your data lives
 
 On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 dirs, 0600 files):
@@ -171,6 +193,7 @@ Once:
 
 - `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
 - the pinned Executor release (checked by sha256) the first time OpenBots starts (unless you turned apps off), then the app catalog and its icons from Executor's feed (catalog.executor.sh);
+- Claude Code from `downloads.claude.ai`, only when **Connect Claude** installs it because this computer has none ([what is checked](#the-claude-code-connect-claude-installs));
 - on an old-glibc host, Debian's glibc packages and patchelf.
 
 When you import a signed Bot file that names a GitHub account: one request to GitHub for that
