@@ -103,5 +103,6 @@ tests) the store keeps nothing and every load resynchronizes from zero.
   their outcome rows. `chatView.test.ts` "open requests the server has not confirmed" pins it.
 
 bot-web's Bot list is its own: the launcher's listing (`GET /v1/bots`) and each bot.json, joined
-in `lib/bots/directory.ts`. Neither is in this cache, so the roster needs the launcher to answer
-before it shows Bots.
+in `lib/bots/directory.ts`. Neither is in this cache: bot-web keeps the last of each itself and
+starts from them (`docs/dev/bots.md`, "The directory an earlier page load kept"), so the roster
+shows its Bots before the launcher answers.

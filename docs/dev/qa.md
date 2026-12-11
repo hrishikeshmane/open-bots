@@ -52,14 +52,23 @@ What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
 - **open**: a tap on a roster row until that chat's last message is in view, the first time and on
   a later switch, for chats of 6, 200 and 2,000 messages, in a roster of 60 Bots.
 - **scroll**: the 2,000-message chat, frame times and long tasks in the first window, paging to the
-  very top, then again with every row in the DOM.
-- **stream**: main-thread time per second of a streamed reply, frame times, React commits, how
-  many feed rows render per commit (one pass with a devtools-hook walk; the timed passes run
-  without it), send to first reply text, and typing in the composer during a stream.
+  very top, then again with every row in the DOM (style and layout time per second too).
+- **stream**: main-thread time per second of a streamed reply, with style recalculation apart
+  from layout, frame times, React commits, how many feed rows render per commit (one pass with a
+  devtools-hook walk; the timed passes run without it), send to first reply text, and typing in
+  the composer during a stream.
 - **ws**: sockets, subscriptions and bytes on a load; a server restart and a network drop (time to
   reconnect, duplicate subscriptions, a reply sent meanwhile shown exactly once).
 - **soak** (`--only soak --soak-ms 600000`): ten minutes of switching, scrolling and streaming, heap
   and DOM nodes sampled each minute.
+
+The numbers a reference app publishes for itself map to these rows: "switch chat" is `switch to
+6-message chat`, "open a 200-message chat" is `open 200-message chat, first time`, "sidebar with 50
+Bots" is `load: usable roster` (60 Bots here), "send to first text frame" is `stream: send to your
+message shown` (your own words) and `send to first reply text` (the reply, which waits for the
+server and the agent), and "scroll a 2,000-message chat to the top" is `page to the top of 2000
+messages: longest task`. `--ab` takes two or more builds; with three or more, compare any two saved
+reports with `--compare`.
 
 The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
 takes several minutes, once), so a before and an after run read the same data. For a before side,
