@@ -10,8 +10,13 @@ import { useEffect, useRef, type KeyboardEvent, type ReactNode, type SyntheticEv
 /** How long an address may name another place while this chat stays on screen before it is this chat's own (a rewritten address). */
 export const ADOPT_ADDRESS_MS = 600;
 
-/** Whether the address now names another place than `ownPath`, the one this chat opened at (a deeper page of it stays its own). */
+/**
+ * Whether the address now names another chat than `ownPath`, the one this chat opened at: a Bot's or
+ * a room's (a deeper page of its own stays its own; a route modal such as /settings over the chat is
+ * not another chat).
+ */
 export function addressLeft(ownPath: string, now: string): boolean {
+  if (!/^\/(bots|rooms)\//u.test(now)) return false;
   return now !== ownPath && !now.startsWith(`${ownPath.replace(/\/$/u, "")}/`);
 }
 

@@ -61,5 +61,7 @@ describe("the composer's keys while the address moves on", () => {
     expect(addressLeft("/bots/chief", "/bots/chief/memory")).toBe(false);
     expect(addressLeft("/bots/chief", "/bots/chiefs")).toBe(true);
     expect(addressLeft("/bots/chief", "/bots/inbox")).toBe(true);
+    // A route modal over the chat (Settings) is not another chat.
+    expect(addressLeft("/bots/chief", "/settings")).toBe(false);
   });
 });

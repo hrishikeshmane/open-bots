@@ -17,6 +17,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "app/shell/AppShell.tsx": "the shell itself: what it shows comes from the router's matches",
   "features/bots/OpenBotStarter.tsx": "a first landing on Home (not /settings) is where OpenBot may navigate; a modal must not be closed by it",
   "features/home/HomePage.tsx": "the one-Bot redirect runs only on / itself, never behind a route modal (it would close Settings)",
+  "features/chat/ChatKeyGuard.tsx": "the address itself is the signal: it moves on to the next chat before the shown chat swaps, and keys typed then must not land here",
   "features/chat/MessageLink.tsx": "rewrites the address bar's own hash; skipped behind a modal (useInBackground)",
   "features/connection/PairPhoneRoute.tsx": "rewrites the address bar",
   "features/settings/rows.tsx": "the modal's own hash (a targeted fold)",
