@@ -135,7 +135,11 @@ export function useFirstRun(input: {
   const summary = imported?.slug === slug ? imported.summary : null;
 
   const botName = record?.spec?.name ?? null;
-  const bubbles = useMemo(() => firstRunBubbles(current, { botName, facts, imported: summary }), [current, botName, facts, summary]);
+  // Playing, the hello may show while the facts are read; shown at once, it all waits for them and lands together.
+  const bubbles = useMemo(
+    () => (phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary })),
+    [phase, current, botName, facts, summary],
+  );
   // A script at its start plays from the top, one bubble at a time; one whose card has shown (or
   // that is done) shows at once, without motion.
   const playing = phase === "fresh";

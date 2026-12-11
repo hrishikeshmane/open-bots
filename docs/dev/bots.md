@@ -149,8 +149,8 @@ before its AskUserQuestion card (`INTRO_WORDS_BEFORE_QUESTIONS`). A Bot's questi
 card unless it is an ACP form elicitation or its options would remember a permission (t3-adapter
 `isPermissionRequest`: T3 ids an AskUserQuestion field by its question text, so words in it are no
 evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 --web-port 5371]
-[--shots DIR]` (two private stacks, fake agent and fake Executor: landing, pacing, the card, reload
-without motion, the job that needs Gmail, the last choice by tap and key, one tap = one message and
+[--shots DIR]` (two private stacks, fake agent and fake Executor: landing, pacing, the card, reopened
+from the sidebar without motion, the job that needs Gmail, the last choice by tap and key, one tap = one message and
 one reply, a typed message first, no replay). Test ids `first-run` (`data-bubble`),
 `first-run-job` (`data-job`), `home-openbot`, `wizard-openbot`.
 
