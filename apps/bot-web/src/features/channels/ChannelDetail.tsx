@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications › Channels › Slack or Telegram (docs/hld/channels.md §5.1, §2.4, §3.4–3.7): one detail,
+ * Settings › Channels › Slack or Telegram (docs/hld/channels.md §5.1, §2.4, §3.4–3.7): one detail,
  * the surface a prop. The bound Bot (or that it was deleted), the Bots the owner can switch to there,
  * Telegram's files switch, the session (Continue from the computer, the held messages listed first)
  * and its limits in words; folded: notifications there and their privacy, the AI-generated line, a

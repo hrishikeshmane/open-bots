@@ -22,7 +22,7 @@ import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/poli
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
 import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelPairingCode, normalizeChannelSessionResult, normalizeChannelsList, normalizeChannelView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPatch, type ChannelSurface, type ChannelTokens, type SlackManifest, type SlackProfile } from "./channels.ts";
 import { normalizeClaudeSetup, type ClaudeSetupState } from "./claudeSetup.ts";
-import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
+import { frameFromHeaders, normalizeBrowserInstall, normalizeComputerInfo, type ComputerBrowserInstall, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
 import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
 export * from "./rooms.ts";
@@ -64,6 +64,11 @@ export interface ControlHealth {
   readonly dev: boolean;
   /** When the supervisor last started T3 (ISO); null or absent when not known (older launchers). */
   readonly t3StartedAt?: string | null;
+  /**
+   * The launcher's last word as it stops: "restart" when `openbots restart` will start it again,
+   * "stop" otherwise (ISO `at`); null while it runs, absent from older launchers.
+   */
+  readonly stopping?: { readonly for: "restart" | "stop"; readonly at: string } | null;
 }
 
 /** The server's links to other machines and guest sharing (`GET /v1/bots-provider` `pinnedOff`). */
@@ -1579,6 +1584,10 @@ export function makeControlClient(options: ControlClientOptions) {
       },
     },
     botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),
+    /** The always-on service (`GET /v1/service`, admin, read-only): installed or not. A launcher from before answers 404. */
+    service: {
+      get: (): Promise<ControlResult<ServiceStatus>> => mapped(call<unknown>("GET", "/v1/service"), normalizeServiceStatus),
+    },
     /** Connect Claude (`/v1/providers/claude`): install Claude Code into OpenBots' own folder, sign the Bots in. */
     claudeSetup: {
       get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("GET", "/v1/providers/claude"), normalizeClaudeSetup),
@@ -1843,6 +1852,8 @@ export function makeControlClient(options: ControlClientOptions) {
       saveDownload: (botId: string, id: string) => call<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
       /** DELETE downloads/:id: forgets a downloaded file. */
       deleteDownload: (botId: string, id: string) => call<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
+      /** POST /v1/computer/browser/install: installs the browser every Bot's computer runs, or joins the install under way (the computer only: 403 `local_only` on a phone). */
+      installBrowser: (): Promise<ControlResult<ComputerBrowserInstall | null>> => mapped(call<unknown>("POST", "/v1/computer/browser/install", { json: {} }), (body) => normalizeBrowserInstall((body as { readonly install?: unknown } | null)?.install)),
     },
     /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
     devices: {
@@ -1949,6 +1960,26 @@ export function uploadSegment(name: string): string {
 
 export * from "./channels.ts";
 export * from "./claudeSetup.ts";
+
+/** Whether OpenBots keeps running after a restart: the always-on service (`openbots service install`). */
+export interface ServiceStatus {
+  readonly installed: boolean;
+  readonly kind: "systemd-user" | "launchd" | "cron" | null;
+  readonly installedAt: string | null;
+  /** The command that installs it (the CLI's: it restarts the process serving the API). */
+  readonly command: string;
+}
+
+export function normalizeServiceStatus(raw: unknown): ServiceStatus {
+  const value = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const kind = value.kind === "systemd-user" || value.kind === "launchd" || value.kind === "cron" ? value.kind : null;
+  return {
+    installed: value.installed === true && kind !== null,
+    kind,
+    installedAt: typeof value.installedAt === "string" ? value.installedAt : null,
+    command: typeof value.command === "string" && value.command !== "" ? value.command : "openbots service install",
+  };
+}
 export * from "./codexBots.ts";
 export * from "./computer.ts";
 export * from "./devices.ts";

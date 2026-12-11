@@ -3,7 +3,9 @@
 A Bot can have its own web browser, where it opens pages, reads them, clicks and types.
 It's off until you turn it on: open the Bot's panel (the button at the top right of its chat), go to its **Computer** tab and press **Turn on** (or **Advanced › Computer**). It works on Linux only.
 
-The Computer tab shows the browser live. **Open a browser** starts it and hands it to you, so you can type an address or sign in first. The panel shows who is using it, with **Take over** and **Give back**. Full screen opens the larger Computer page, and the × closes the browser; the Bot opens it again the next time it needs it. When a Bot can't have a browser here, the panel says why and what to do: for example, the browser itself may need installing once (`npx playwright install chromium-headless-shell`).
+The Computer tab shows the browser live. **Open a browser** starts it and hands it to you, so you can type an address or sign in first. The panel shows who is using it, with **Take over** and **Give back**. Full screen opens the larger Computer page, and the × closes the browser; the Bot opens it again the next time it needs it. When a Bot can't have a browser here, the panel says why and what to do.
+
+The first time, the browser itself needs installing on this computer: press **Install the browser** in the panel's Computer tab (a one-time download of about 132 MB, with its progress), or run `openbots tools install`. OpenBots checks the download's size and SHA-256 against the ones written into it before it unpacks anything, and keeps the browser in its own folder. A phone can watch but not install it: install it from the computer.
 
 - The first time a Bot opens a new site, sends a form or posts something, it asks you. **Allow for this site** lets it open that site from then on without asking. The Computer page lists those sites, each with **Remove**.
 - For sign-ins, codes and payments, press **Take over**, do it yourself, then **Give back**. The Bot waits and sees nothing while you have it. You can also take over before the Bot opens anything, to type an address and sign in first.

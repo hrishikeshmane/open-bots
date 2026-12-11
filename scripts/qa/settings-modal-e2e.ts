@@ -31,7 +31,7 @@ import { botStateJson, draftFromTemplate, newBotState, planNewBot } from "../../
 import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
-import { settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
+import { searchSettings, SETTINGS_ROWS, settingsTarget } from "../../apps/bot-web/src/features/settings/sections.ts";
 // @ts-ignore: plain JS helpers
 import { launchChrome } from "./cdp.mjs";
 
@@ -334,7 +334,7 @@ try {
     await page.waitFor("[data-testid=settings]", { timeout: 30_000 });
     await sleep(1200);
     const cold = await chatState(page);
-    check(`${width}: a cold /settings#channels opens Notifications (Channels) in the modal`, cold.modal && cold.section === "notifications", cold);
+    check(`${width}: a cold /settings#channels opens Channels in the modal`, cold.modal && cold.section === "channels", cold);
     await shots(page, `cold-channels-${width}`);
     await escape(page);
     await sleep(500);
@@ -344,14 +344,14 @@ try {
     check(`${width}: closing a cold deep link lands Home (${home})`, coldClosed.path === home && !coldClosed.modal, coldClosed);
 
     // Every section and the anchors inside them.
-    const ANCHORS = ["general", "computer", "permissions", "notifications", "usage", "updates", "advanced", "providers", "channels", "phone", "safety", "about", "codex", "claude", "devices", "this-device", "handoffs", "diagnostics", "sandbox", "apps", "push-ntfy", "slack", "accent"];
+    const ANCHORS = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced", "providers", "phone", "safety", "about", "codex", "claude", "devices", "this-device", "handoffs", "diagnostics", "sandbox", "apps", "push-ntfy", "slack", "accent", "quiet-hours", "sidebar-order", "dictation-key"];
     const landed: Record<string, string | null> = {};
     for (const anchor of ANCHORS) {
       await page.goto(`${web}/settings#${anchor}`);
       await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
       await sleep(500);
       landed[anchor] = (await chatState(page)).section;
-      if (["general", "computer", "usage", "advanced", "updates"].includes(anchor)) await shots(page, `section-${anchor}-${width}`);
+      if (["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "advanced", "updates"].includes(anchor)) await shots(page, `section-${anchor}-${width}`);
     }
     check(`${width}: every /settings#<section or anchor> deep link opens its section`, ANCHORS.every((anchor) => landed[anchor] === settingsTarget(anchor).section), landed);
     if (width === 390) {
@@ -577,6 +577,105 @@ try {
   check("1440: Settings shows the theme's shortcut and the Keyboard row", deskKeys.shortcut && deskKeys.keyboard, deskKeys);
   const phoneKeys = await keyHints(phone);
   check("390: Settings shows no keyboard shortcut and no Keyboard row", !phoneKeys.shortcut && !phoneKeys.keyboard, phoneKeys);
+
+  // ---- shell-s5: every row reachable, the search, Escape's order, the nav's mark ------------------
+  {
+    const page = desk;
+    // Every live row in sections.ts: its link opens its page and the row is on it.
+    // Rows this stack can't draw, each covered where it can: a channel's folds exist once it is
+    // connected (channels-e2e.ts), and `launcher` is the stand-in while the computer's controls are missing.
+    const ELSEWHERE = new Set(["slack-messages", "slack-pairing", "telegram-messages", "telegram-pairing", "launcher"]);
+    const missing: Array<string> = [];
+    for (const entry of SETTINGS_ROWS) {
+      if (ELSEWHERE.has(entry.id)) continue;
+      await page.goto(`${web}/settings?row=${entry.id}#${entry.section}`);
+      await page.waitFor("[data-testid=settings]", { timeout: 30_000 }).catch(() => undefined);
+      const found = await until(
+        `row ${entry.id}`,
+        () => page.evaluate(`document.querySelector("[data-testid=settings][data-section=${entry.section}]") !== null && document.getElementById(${JSON.stringify(entry.id)}) !== null`) as Promise<boolean>,
+        (value) => value === true,
+        6_000,
+      ).catch(() => false);
+      if (!found) missing.push(`${entry.section}#${entry.id}`);
+    }
+    check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, missing);
+
+    // The search: each titled row by its title, Return opens it; Escape clears, then closes.
+    await page.goto(`${web}/bots/${SLUG}`);
+    await page.waitFor("[data-testid=composer-input]", { timeout: 30_000 });
+    await sleep(800);
+    await openSettings(page);
+    await page.waitFor("[data-testid=settings-search]", { timeout: 10_000 });
+    const notFound: Array<string> = [];
+    for (const entry of SETTINGS_ROWS) {
+      if (entry.title === undefined) continue;
+      await page.evaluate(`(() => { const input = document.querySelector("[data-testid=settings-search]"); input.focus(); input.select(); return true; })()`);
+      await page.send("Input.insertText", { text: entry.title });
+      await sleep(120);
+      const ids = (await page.evaluate(`[...document.querySelectorAll("[data-testid=settings-search-result]")].map((el) => el.getAttribute("data-result"))`)) as Array<string>;
+      if (!ids.includes(entry.id)) notFound.push(entry.title);
+      await page.evaluate(`(() => { const input = document.querySelector("[data-testid=settings-search]"); input.select(); return true; })()`);
+      await key(page, "Backspace", "Backspace", { keyCode: 8 });
+    }
+    check("1440: Settings' search finds every titled row by its title", notFound.length === 0, notFound);
+    const query = "quiet";
+    await page.evaluate(`document.querySelector("[data-testid=settings-search]").focus()`);
+    await page.send("Input.insertText", { text: query });
+    await sleep(300);
+    await shots(page, "search-1440");
+    const firstId = searchSettings(query)[0]?.id ?? null;
+    await key(page, "Enter", "Enter", { keyCode: 13 });
+    await sleep(900);
+    const opened = (await page.evaluate(`({ section: document.querySelector("[data-testid=settings]")?.getAttribute("data-section"), focused: document.activeElement?.id ?? null, query: document.querySelector("[data-testid=settings-search]")?.value ?? null })`)) as { section: string; focused: string | null; query: string | null };
+    check("1440: Return on a result opens its page and brings its row into focus; the field clears", opened.section === "notifications" && opened.focused === firstId && opened.query === "", { opened, firstId });
+    await page.evaluate(`document.querySelector("[data-testid=settings-search]").focus()`);
+    await page.send("Input.insertText", { text: "lunch menu" });
+    await sleep(300);
+    const none = (await page.evaluate(`document.querySelector("[data-testid=settings-search-empty]")?.textContent ?? null`)) as string | null;
+    check("1440: a search with no match says so in one line", none === "No settings found", none);
+    await shots(page, "nosearch-1440");
+    await escape(page);
+    const afterFirst = (await page.evaluate(`({ modal: !!document.querySelector("[data-app-modal]"), query: document.querySelector("[data-testid=settings-search]")?.value ?? null })`)) as { modal: boolean; query: string | null };
+    await escape(page);
+    await sleep(400);
+    const afterSecond = (await chatState(page)).modal;
+    check("1440: Escape clears the search first, then closes Settings", afterFirst.modal && afterFirst.query === "" && !afterSecond, { afterFirst, afterSecond });
+
+    // The nav's mark on Notifications follows this browser's permission, live.
+    await page.goto(`${web}/settings#general`);
+    await page.waitFor("[data-testid=settings-nav]", { timeout: 30_000 });
+    await sleep(800);
+    const mark = () => page.evaluate(`document.querySelector("[data-testid=settings-nav-item][data-section=notifications] [data-testid=settings-nav-status]")?.textContent ?? null`) as Promise<string | null>;
+    const before = await mark();
+    await shots(page, "denied-1440");
+    const browser = chrome as unknown as { send: (method: string, params?: Record<string, unknown>) => Promise<unknown> };
+    await browser.send("Browser.grantPermissions", { origin: web, permissions: ["notifications"] }).catch((error: unknown) => say(`grantPermissions: ${String(error)}`));
+    await sleep(1200);
+    const afterGrant = await mark();
+    // A --dev stack serves no service worker, so this browser can't get pushes at all and earns no
+    // mark (the device row says why); the rule itself is pushAttention.test.ts.
+    const noWorker = before === null && (await page.evaluate(`!navigator.serviceWorker?.controller`)) === true;
+    if (noWorker) say("SKIP 1440: the Notifications mark (no service worker on this stack; no mark, as it should be)");
+    else check("1440: the Notifications mark shows while this browser isn't allowed, and goes once it is (no reload)", (before === "Not allowed here" || before === "Blocked here") && afterGrant === null, { before, afterGrant });
+    await browser.send("Browser.resetPermissions", {}).catch(() => undefined);
+
+    // The account menu: you first, then Pair a phone opens its dialog here.
+    await page.goto(`${web}/bots/${SLUG}`);
+    await page.waitFor("[data-testid=account-button]", { timeout: 30_000 });
+    await sleep(800);
+    await page.click("[data-testid=account-button]");
+    await page.waitFor("[data-testid=account-popover]", { timeout: 10_000 });
+    await sleep(400);
+    await shots(page, "account-1440");
+    const head = (await page.evaluate(`[...document.querySelectorAll("[data-testid=account-popover] p[title]")].slice(0, 2).map((el) => el.textContent)`)) as Array<string> | null;
+    check("1440: the account menu's head is you, then OpenBots on the computer", head !== null && /^OpenBots on /.test(head[1] ?? ""), head);
+    await page.click("[data-testid=account-pair-phone]");
+    const dialog = await page.waitFor("[data-testid=pair-phone-dialog]", { timeout: 10_000 }).then(() => true).catch(() => false);
+    await sleep(600);
+    await shots(page, "pair-phone-1440");
+    check("1440: Pair a phone opens its dialog over the chat, not Settings", dialog && (await chatState(page)).path === `/bots/${SLUG}`, dialog);
+    await escape(page);
+  }
 
   // ---- the server's links (QA alpha.12 P2): an error for every install, here one with no Claude Bots --
   const settingsFile = path.join(state, "t3home", "userdata", "settings.json");

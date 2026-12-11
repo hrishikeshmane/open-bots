@@ -1,25 +1,24 @@
 /**
- * What the Bot panel mounts from three other shell units (docs/design/shell/README.md §9), each
- * behind the name that unit exports. Until a unit lands, its name here holds today's control, so
- * the panel works on its own; when it lands, its line below becomes a re-export:
+ * What the Bot panel mounts from three other shell units (docs/design/shell/README.md §9):
  *
- *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5): mounted
- *   ComputerTab        S6, the Computer tab (§4.1): mounted
+ *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5)
+ *   ComputerTab        S6, ./ComputerTab (the Computer tab, §4.1)
+ *   PanelShare         S2, features/chat/ChatHeader `ChatShareMenu`, in the panel's top bar (§3)
  *
  * No Fallback row until `SHOW_FALLBACK_ROW`: the switch isn't built yet, and a row that does nothing is clutter.
- *   PanelShare         S2, the chat header's Share menu, moved into the panel's top bar (§3)
  */
-import { MenuItem, MenuPopup, Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
-import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useNavigate } from "@tanstack/react-router";
+import { MenuItem } from "@open-bots/bot-ui/components/menu";
 import type { ModelRef } from "@open-bots/t3-adapter";
-import { CopyIcon, Share2Icon, UploadIcon } from "lucide-react";
+import { CopyIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { lastBotRecord, modelOf, switchBotModel, useBotRecord } from "../../lib/bots";
 import { toast } from "../../lib/toast";
+import { useShell } from "../../app/shell/ShellContext";
+import { botChatOfPath } from "../../lib/presence";
 import { BotModelPicker as RealBotModelPicker } from "../bots/BotModelPicker";
+import { ChatShareMenu } from "../chat/ChatHeader";
 import { useBotProviderChoices } from "../bots/providers";
 import { setPanelPlace } from "./panelNav";
 import type { DetailsBot } from "./useDetailsBot";
@@ -50,28 +49,23 @@ export { SHOW_FALLBACK_ROW } from "../bots/BotModelPicker";
 
 export { ComputerTab } from "./ComputerTab";
 
-/** Stand-in for S2's Share menu: what of it the panel can do on its own (Export, Duplicate). */
-function PanelShareStub(props: { readonly slug: string; readonly name: string; readonly className?: string }) {
-  const navigate = useNavigate();
-  return (
-    <Menu>
-      <MenuTrigger
-        render={<button aria-label={`Share ${props.name}`} className={cn("press grid size-9 place-items-center rounded-full bg-pill text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-pill-hover", props.className)} data-testid="panel-share" title="Share" type="button" />}
-      >
-        <Share2Icon aria-hidden="true" className="size-4" />
-      </MenuTrigger>
-      <MenuPopup align="end" className="w-60">
-        <MenuItem data-testid="panel-share-export" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: props.slug } })}>
-          <UploadIcon />
-          Export {props.name}…
-        </MenuItem>
-        <MenuItem data-testid="panel-share-duplicate" onClick={() => setPanelPlace({ slug: props.slug, tab: "advanced", page: null, dialog: "duplicate" })}>
-          <CopyIcon />
-          Duplicate…
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
+/**
+ * Share in the panel's top bar (S2's `ChatShareMenu`: Copy link to this chat, Export chat, Export
+ * {Name}…), with Duplicate after them. The chat is the one on screen: a side chat its path names,
+ * else the Bot's home chat.
+ */
+function PanelShareMenu(props: { readonly slug: string; readonly name: string; readonly className?: string }) {
+  const { record } = useBotRecord(props.slug);
+  const shown = botChatOfPath(useShell().pathname, props.slug);
+  const threadId = shown?.threadId ?? record?.homeThread?.id ?? null;
+  const duplicate = (
+    <MenuItem data-testid="panel-share-duplicate" onClick={() => setPanelPlace({ slug: props.slug, tab: "advanced", page: null, dialog: "duplicate" })}>
+      <CopyIcon />
+      Duplicate…
+    </MenuItem>
   );
+  if (threadId === null) return null;
+  return <ChatShareMenu {...(props.className === undefined ? {} : { className: props.className })} extra={duplicate} name={props.name} slug={props.slug} threadId={threadId} />;
 }
 
-export const PanelShare: ComponentType<{ readonly slug: string; readonly name: string; readonly className?: string }> = PanelShareStub;
+export const PanelShare: ComponentType<{ readonly slug: string; readonly name: string; readonly className?: string }> = PanelShareMenu;

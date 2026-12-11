@@ -204,7 +204,10 @@ and expires after 15 minutes. `openbots open` opens a new one; `openbots open --
 Another browser on the same computer needs no command: it shows **Connect this browser** with a
 short code. Type that code where OpenBots is already signed in on this computer (the OpenBots app,
 or a browser you connected before) and the new browser signs in by itself. A code works once, for
-5 minutes, and only on this computer.
+5 minutes, only on this computer, and only while its page is open: close that page, or sign the
+browser in with a link instead, and the code is gone. A browser signed out from another device
+(Settings › Computer › Sign out others) says **This browser was signed out** straight away, with a
+new code to connect it again.
 
 ### From your laptop
 
@@ -329,9 +332,9 @@ now** hides the offer; the same thing stays in **Settings › General**.
    (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
    from nothing. **Describe the Bot you want** drafts one from a sentence (one model call); you
    check the draft before it's made, and it arrives paused, with no apps.
-3. The Bot's chat opens and it introduces itself: its role, its apps, and a few questions for you.
-   That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
-   Bot in **Settings › General**) turns it off.
+3. The Bot's chat opens with a short hello: what it does and one way to start. It asks you
+   nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
+   **More options**, or for every new Bot in **Settings › New Bots**) opens the chat empty instead.
 
 A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
 your Bots in the sidebar, and a banner only when something needs you.

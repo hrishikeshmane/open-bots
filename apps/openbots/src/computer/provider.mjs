@@ -2,7 +2,8 @@
 // There is one, `local`: the headless shell in a bwrap box on this computer (box.mjs). `cdp-url`
 // (a self-hosted browser on loopback), containers, microVMs and hosted providers are listed under
 // computer-use.md "Later"; host.mjs only ever calls `open` and `close`.
-import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, PLAYWRIGHT_VERSION, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
+import { assertSandboxed, chromeArgs, findBoxPid, findHeadlessShell, findSandboxTools, killBox, loadPlaywright, seccompTrial, writeBox, writeManagedPrefs } from "./box.mjs";
+import { createBrowserInstaller } from "./browserInstall.mjs";
 import { ensureComputerDirs } from "./paths.mjs";
 
 /** How long a readiness answer is kept. */
@@ -22,7 +23,7 @@ export function browserReadiness(paths, { playwright = null, finders = { findSan
   try {
     finders.findHeadlessShell(paths);
   } catch {
-    return { code: "no_browser", message: `The browser isn't installed on this computer yet. Run \`npx playwright@${PLAYWRIGHT_VERSION} install chromium-headless-shell\`, then try again.` };
+    return { code: "no_browser", message: "The browser isn't installed on this computer yet. Run `openbots tools install`, then try again." };
   }
   if (playwright === null) {
     try {
@@ -43,9 +44,11 @@ export const VIEWPORT = Object.freeze({ width: 1280, height: 800 });
  * browser (cookies flush) and kills the box's process group by its PID. The proxy is the host's:
  * it must listen on `proxy.sock` before `open`.
  */
-export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000, now = () => Date.now() } = {}) {
+export function createLocalProvider({ paths, playwright = null, trialWaitMs = 3000, now = () => Date.now(), makeInstaller = createBrowserInstaller, finders = undefined, log = () => {} } = {}) {
   let driver = playwright;
   let ready = { at: -Infinity, value: null };
+  // "Install the browser" (browserInstall.mjs): once it is in place, readiness is read again at once.
+  const installer = makeInstaller({ paths, log, onReady: () => void (ready = { at: -Infinity, value: null }) });
   /** The seccomp trial passed once this launcher run (it is still checked on every launch). */
   let trialPassed = false;
   /** botId -> what `open` resolved, until `close`. */
@@ -55,12 +58,17 @@ export function createLocalProvider({ paths, playwright = null, trialWaitMs = 30
     /**
      * Whether a browser could start here, without starting one (the parts \`open\` needs, in its
      * order): null, or \`{ code, message }\` for the first part missing, in words that say the next
-     * step. Read again at most every 30 s (the status asks every 2 s while someone watches).
+     * step. Read again at most every 30 s (the status asks every 2 s while someone watches), and at
+     * once after an install. \`no_browser\` carries the install's state (\`install\`: phase, bytes, failure).
      */
     readiness() {
-      if (now() - ready.at < READINESS_TTL_MS) return ready.value;
-      ready = { at: now(), value: browserReadiness(paths, { playwright: driver }) };
-      return ready.value;
+      if (now() - ready.at >= READINESS_TTL_MS) ready = { at: now(), value: browserReadiness(paths, { playwright: driver, ...(finders ? { finders } : {}) }) };
+      const value = ready.value;
+      return value?.code === "no_browser" ? { ...value, install: installer.state() } : value;
+    },
+    /** Starts installing the browser (or joins the install running): its state. */
+    installBrowser() {
+      return installer.start();
     },
     get trialPassed() {
       return trialPassed;

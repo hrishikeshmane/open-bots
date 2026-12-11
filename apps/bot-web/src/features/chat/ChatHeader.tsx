@@ -1,8 +1,9 @@
 /**
  * The chat's header (shell design §3; Grok's, docs/design/grok-visual-gap.md §2): 60px, no bar. A
  * Bot's home chat shows its face and name in a pill centred over the chat, which opens its panel
- * (also ⌘\\ and ⌘⇧I), and Share at the end. The chats menu lives in the panel's header (the ⌄ by
- * the Bot's name, `TitleMenu` here). A side chat's header is a breadcrumb, `Sales Outbound › Draft
+ * (also ⌘\\ and ⌘⇧I), and at the end one 36px circle that toggles the panel. Share lives in the
+ * panel's top bar (`ChatShareMenu`, exported for it). The chats menu lives in the panel's header
+ * (the ⌄ by the Bot's name, `TitleMenu` here). A side chat's header is a breadcrumb, `Sales Outbound › Draft
  * for Acme`: the Bot's name leads back to its home chat, the chat's own title opens the chats menu.
  * The menu lists the chats (docs/hld/side-chats.md): Home chat · the five newest side chats (title +
  * time) · Handoffs › (when there are some) · New chat · All chats… (the panel's Library) · Memory,
@@ -187,7 +188,7 @@ function DesktopChatHeader(props: Parameters<typeof ChatHeader>[0]) {
       {/* `contents`: no box of their own, so the controls lay out as before; they take clicks. */}
       <span className="pointer-events-auto contents">
         {props.end}
-        {slug === null ? null : sideChat !== null ? <DetailsToggle /> : <ShareMenu name={bot.name} slug={slug} threadId={props.threadId} />}
+        {slug === null ? null : <DetailsToggle className={PANEL_CIRCLE} />}
       </span>
     </header>
   );
@@ -204,13 +205,13 @@ function PanelPill(props: { readonly bot: ChatHeaderBot; readonly status: ChatSt
       </span>
     </>
   );
-  const pill = "inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-surface ps-2 pe-3.5";
+  const pill = "inline-flex h-10 min-w-0 items-center gap-2 rounded-full bg-pill ps-2 pe-4";
   if (!props.panel) return <span className={pill}>{body}</span>;
   return (
     <button
       aria-label={`${props.bot.name}: ${shell.detailsOpen ? "hide" : "show"} panel`}
       aria-pressed={shell.detailsOpen}
-      className={cn(pill, "press outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring")}
+      className={cn(pill, "press outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring")}
       data-testid="chat-pill-toggle"
       onClick={shell.toggleDetails}
       type="button"
@@ -246,40 +247,57 @@ function CopyLinkItem() {
   );
 }
 
-/** Share at the end (Grok's pill, a round icon while the panel is open): copy the chat's link, or export the chat or the Bot. */
-function ShareMenu(props: { readonly slug: string; readonly name: string; readonly threadId: string }) {
-  const shell = useShell();
-  const navigate = useNavigate();
-  const exportChat = useExportChat(props.threadId, props.name);
+/** The header's round controls (shell design §3): 36px circles on the pill tint. */
+export const PANEL_CIRCLE = "size-9 rounded-full bg-pill text-foreground hover:bg-pill-hover data-pressed:bg-pill-hover [&_svg]:size-4";
+
+/**
+ * Share: copy the chat's link, or export the chat or the Bot, as a 36px circle. The Bot panel's top
+ * bar mounts it (shell design §4: Share moved out of the chat header); `extra` adds the panel's own
+ * items (Duplicate) after these.
+ */
+export function ChatShareMenu(props: { readonly slug: string; readonly name: string; readonly threadId: string; readonly extra?: ReactNode; readonly className?: string }) {
   return (
     <Menu>
       <MenuTrigger
         render={
           <button
-            aria-label={shell.detailsOpen ? "Share" : undefined}
+            aria-label="Share"
             className={cn(
-              "press inline-flex h-9 shrink-0 items-center justify-center rounded-full bg-surface text-[14px] text-foreground outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-control",
-              shell.detailsOpen ? "w-9" : "px-4",
+              "press inline-flex shrink-0 items-center justify-center outline-none transition-colors duration-(--duration-color) focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-pill-hover",
+              PANEL_CIRCLE,
+              props.className,
             )}
             data-testid="chat-share"
             type="button"
           />
         }
       >
-        {shell.detailsOpen ? <Share2Icon aria-hidden="true" className="size-4" /> : "Share"}
+        <Share2Icon aria-hidden="true" />
       </MenuTrigger>
       <MenuPopup align="end" className="w-60">
-        <CopyLinkItem />
-        <MenuItem data-testid="chat-share-export-chat" onClick={exportChat}>
-          <DownloadIcon />
-          Export chat
-        </MenuItem>
-        <MenuItem data-testid="chat-share-export" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: props.slug } })}>
-          <UploadIcon />
-          Export {props.name}…
-        </MenuItem>
+        <ShareItems name={props.name} slug={props.slug} threadId={props.threadId} />
+        {props.extra}
       </MenuPopup>
     </Menu>
+  );
+}
+
+/** Share's items: Copy link to this chat, Export chat, Export {Bot}…. */
+function ShareItems(props: { readonly slug: string; readonly name: string; readonly threadId: string }) {
+  const navigate = useNavigate();
+  const exportChat = useExportChat(props.threadId, props.name);
+  return (
+    <>
+      <CopyLinkItem />
+      <MenuItem data-testid="chat-share-export-chat" onClick={exportChat}>
+        <DownloadIcon />
+        Export chat
+      </MenuItem>
+      <MenuItem data-testid="chat-share-export" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: props.slug } })}>
+        <UploadIcon />
+        Export {props.name}…
+      </MenuItem>
+    </>
   );
 }
 
@@ -354,8 +372,8 @@ function DesktopTitleMenu(props: TitleMenuProps) {
           </MenuItem>
         ))}
         <MenuSeparator />
-        {/* Export chat is Share's (FLOW-WALK A20); a side chat has no Share, so its own menu keeps it. */}
-        {props.threadId === null || props.settings ? null : (
+        {/* Share's items are the panel's top bar (ChatShareMenu); a side chat's own menu keeps Export chat. */}
+        {props.threadId === null ? null : (
           <MenuItem data-testid="title-menu-export" onClick={exportChat}>
             <DownloadIcon /> Export chat
           </MenuItem>
@@ -390,7 +408,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
       <div className="flex items-center gap-2">
         <Button
           aria-label={sideChat !== null && slug ? "Back to the home chat" : "Back"}
-          className="pointer-events-auto size-11! rounded-full bg-surface text-strong shadow-float [--control-icon-color:currentColor] [&_svg]:size-5"
+          className="pointer-events-auto size-11! rounded-full bg-pill text-strong [--control-icon-color:currentColor] [&_svg]:size-5"
           data-testid="chat-back"
           render={sideChat !== null && slug ? <Link params={{ slug }} to="/bots/$slug" /> : <Link to="/" />}
           size="icon-xl"
@@ -400,7 +418,7 @@ function PhoneChatHeader(props: Parameters<typeof ChatHeader>[0]) {
         </Button>
         {/* The Bot's name has priority: a side chat's title goes second, on its own line, cut or dropped when there is no room. */}
         <span className="flex min-w-0 flex-1" data-testid="chat-header-room" ref={fit.refs.room}>
-          <span className="pointer-events-auto inline-flex h-11 max-w-full min-w-0 items-center rounded-full bg-surface shadow-float" ref={fit.refs.pill}>
+          <span className="pointer-events-auto inline-flex h-11 max-w-full min-w-0 items-center rounded-full bg-pill" ref={fit.refs.pill}>
             <button
               aria-haspopup={slug === null ? undefined : "dialog"}
               aria-label={slug === null ? named : `${named}: ${shell.detailsOpen ? "hide" : "show"} panel`}

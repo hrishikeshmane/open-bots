@@ -85,4 +85,13 @@ describe("computerTabState", () => {
     // Taken over before it runs: live (it is starting), even if a part was missing a moment ago.
     expect(computerTabState(ready({ controller: "you", unready: { code: "no_driver", message: "x" } }), options)).toEqual({ kind: "live" });
   });
+  it("no browser: Install the browser where this launcher installs it; a phone is told to install it from the computer", () => {
+    const install = { phase: "idle", receivedBytes: 0, totalBytes: 132_091_593, failure: null } as const;
+    const unready = { code: "no_browser", message: "The browser isn't installed on this computer yet. Run `openbots tools install`, then try again.", install };
+    expect(computerTabState(ready({ unready }), options)).toEqual({ kind: "install", install });
+    expect(computerTabState(ready({ unready }), { ...options, phone: true })).toEqual({ kind: "unready", text: "The browser isn't installed on Scout's computer yet. Install it from that computer." });
+    // An older launcher installs nothing: its sentence, as before.
+    expect(computerTabState(ready({ unready: { ...unready, install: null } }), options)).toEqual({ kind: "unready", text: unready.message });
+    expect(computerTabState(ready({ running: true, unready }), options)).toEqual({ kind: "live" });
+  });
 });

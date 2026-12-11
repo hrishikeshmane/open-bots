@@ -114,12 +114,12 @@ describe("the Bot panel", () => {
     expect(visibleTab()).toEqual(["advanced"]);
   });
 
-  it("shows Works with (the model picker, Apps) and Library, Chats only from two chats", async () => {
+  it("shows Works with (the model picker, Apps) and Library: Chats (New chat with one, the count from two) and Files", async () => {
     await mount();
     expect(q("[data-testid=works-with-model] [data-testid=panel-model]")).not.toBeNull();
     expect(q("[data-testid=works-with-apps]")?.textContent).toContain("None yet");
     expect(q("[data-testid=library-files]")?.textContent).toContain("4");
-    expect(q("[data-testid=library-chats]")).toBeNull();
+    expect(q("[data-testid=library-chats]")?.textContent).toContain("New chat");
     act(() => root?.unmount());
     chatCount = 3;
     await mount();

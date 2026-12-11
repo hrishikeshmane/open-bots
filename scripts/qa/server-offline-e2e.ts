@@ -418,7 +418,7 @@ try {
     { waitFor: "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-usage]" },
     { sleep: 3000 },
   ];
-  // Usage is the plan card under Claude in Settings › Usage & providers (the account menu has none since 2026-10-20).
+  // Usage is the plan card under Claude in Settings › Models and usage (the account menu has none since 2026-10-20).
   const usage = [{ goto: `${web}/settings#providers` }, { waitFor: "[data-testid=plan-card]" }, { sleep: 5000 }];
   const mark = { eval: "Date.now()" };
   const priceSteps = path.join(root, "price-steps.json");

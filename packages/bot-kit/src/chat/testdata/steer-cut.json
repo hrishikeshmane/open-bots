@@ -1,0 +1,173 @@
+{
+ "threadId": "805c1e04-f3d1-4267-a6d2-a0c3cd1b793b",
+ "projectId": "c1ab8ab3-b7fa-4701-855f-abab2ebe22b6",
+ "helperOf": null,
+ "title": "Steer Check",
+ "model": {
+  "instanceId": "fake",
+  "model": "default"
+ },
+ "runtimeMode": "approval-required",
+ "interactionMode": "default",
+ "sync": {
+  "status": "live",
+  "error": null
+ },
+ "history": {
+  "hasMore": false,
+  "loading": false,
+  "error": null
+ },
+ "runs": [
+  {
+   "id": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "ordinal": 1,
+   "status": "completed",
+   "userMessageId": "c837f18f-5751-4fc8-b7e4-bb5c1acbf0ec",
+   "requestedAt": "2026-12-11T22:17:36.798Z",
+   "startedAt": "2026-12-11T22:17:37.486Z",
+   "completedAt": "2026-12-11T22:17:43.455Z",
+   "workStartedAt": "2026-12-11T22:17:37.486Z",
+   "queueHeld": false,
+   "instanceId": "fake",
+   "model": "default",
+   "scheduledTaskId": null
+  }
+ ],
+ "activity": {
+  "working": false,
+  "workStartedAt": null,
+  "runStatus": "completed",
+  "activeRunId": null,
+  "interruptibleRunId": null,
+  "lastError": null,
+  "providerReportedAt": null
+ },
+ "items": [
+  {
+   "id": "turn-item:message:6a3ae259-678f-4887-9c7c-707d3c74edd9",
+   "type": "user_message",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "providerTurnId": null,
+   "nativeId": null,
+   "parentItemId": null,
+   "position": 0,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:17:36.798Z",
+   "completedAt": "2026-12-11T22:17:36.798Z",
+   "updatedAt": "2026-12-11T22:17:36.798Z",
+   "kind": "user",
+   "messageId": "6a3ae259-678f-4887-9c7c-707d3c74edd9",
+   "text": "/slow tell me a story",
+   "attachments": [],
+   "inputIntent": "turn_start",
+   "createdBy": "user",
+   "creationSource": "web",
+   "scheduledTaskId": null,
+   "senderThreadId": null
+  },
+  {
+   "id": "turn-item:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A1%3Aassistant%3Amessage%3Afake-ce086e42-1-msg-1",
+   "type": "assistant_message",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "providerTurnId": "provider-turn:provider:acpRegistry:native-turn:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A1",
+   "nativeId": "fake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca:turn:1:assistant:message:fake-ce086e42-1-msg-1",
+   "parentItemId": null,
+   "position": 1,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:17:37.509Z",
+   "completedAt": "2026-12-11T22:17:42.923Z",
+   "updatedAt": "2026-12-11T22:17:42.923Z",
+   "kind": "assistant",
+   "messageId": "message:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A1%3Aassistant%3Amessage%3Afake-ce086e42-1-msg-1",
+   "text": "**Fake agent** here (no model was called). You said \"tell me a story\".\n\nThis reply streams slowly, one ",
+   "streaming": false,
+   "attachments": []
+  },
+  {
+   "id": "turn-item:message:c837f18f-5751-4fc8-b7e4-bb5c1acbf0ec",
+   "type": "user_message",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "providerTurnId": null,
+   "nativeId": null,
+   "parentItemId": null,
+   "position": 2,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:17:42.831Z",
+   "completedAt": "2026-12-11T22:17:42.831Z",
+   "updatedAt": "2026-12-11T22:17:42.831Z",
+   "kind": "user",
+   "messageId": "c837f18f-5751-4fc8-b7e4-bb5c1acbf0ec",
+   "text": "and another thing",
+   "attachments": [],
+   "inputIntent": "steer",
+   "createdBy": "user",
+   "creationSource": "web",
+   "scheduledTaskId": null,
+   "senderThreadId": null
+  },
+  {
+   "id": "turn-item:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A2%3Aassistant%3Amessage%3Afake-ce086e42-2-msg-1",
+   "type": "assistant_message",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "providerTurnId": "provider-turn:provider:acpRegistry:native-turn:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A2",
+   "nativeId": "fake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca:turn:2:assistant:message:fake-ce086e42-2-msg-1",
+   "parentItemId": null,
+   "position": 3,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:17:43.007Z",
+   "completedAt": "2026-12-11T22:17:43.433Z",
+   "updatedAt": "2026-12-11T22:17:43.433Z",
+   "kind": "assistant",
+   "messageId": "message:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-ce086e42-b1f4-4fd6-ac99-2cce0f5000ca%3Aturn%3A2%3Aassistant%3Amessage%3Afake-ce086e42-2-msg-1",
+   "text": "**Fake agent** here (no model was called). You said \"and another thing\".\n\n",
+   "streaming": false,
+   "attachments": []
+  },
+  {
+   "id": "turn-item:provider:acpRegistry:native-item:checkpoint%3Acheckpoint%3Ascope%3Acheckpoint-scope%253Athread%253A805c1e04-f3d1-4267-a6d2-a0c3cd1b793b%253Aname%253Aroot%3Aname%3A1",
+   "type": "checkpoint",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:ordinal:1",
+   "providerTurnId": null,
+   "nativeId": null,
+   "parentItemId": null,
+   "position": 4,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:17:43.472Z",
+   "completedAt": "2026-12-11T22:17:43.472Z",
+   "updatedAt": "2026-12-11T22:17:43.472Z",
+   "kind": "checkpoint"
+  }
+ ],
+ "context": null,
+ "pending": {
+  "approvals": [],
+  "questions": []
+ },
+ "requests": [],
+ "queue": {
+  "messages": [],
+  "held": false,
+  "canPromoteToSteer": false
+ },
+ "capabilities": {
+  "steer": true,
+  "queue": true
+ },
+ "providerSession": {
+  "id": "provider-session:provider-instance:fake:thread:805c1e04-f3d1-4267-a6d2-a0c3cd1b793b:e017b666-413d-4942-afcd-762dba38c2cc",
+  "instanceId": "fake",
+  "status": "ready",
+  "createdAt": "2026-12-11T22:17:37.480Z"
+ }
+}

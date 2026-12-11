@@ -36,6 +36,7 @@ export const STATUS_WORDS = Object.freeze({
   SERVICE_FAILED: "Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile.",
   NO_SERVICE_MANAGER: "OpenBots runs until a reboot here: start it again with `openbots start` after one.",
   CLAUDE_INSTALL_FAILED: "Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up).",
+  BROWSER_INSTALL_FAILED: "Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`).",
   TOOLS_MISSING: "Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).",
   EXECUTOR_NOT_SET_UP: "Run `openbots executor setup`.",
   EXECUTOR_FAILED: "Read the message, then `openbots executor status`.",
@@ -51,7 +52,7 @@ export const STATUS_WORDS = Object.freeze({
   AMBIGUOUS_CARD: "Name the card by its id (`openbots status --bots --json` lists them).",
   NEEDS_USER_APPROVAL: "Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app).",
   REDIRECT_NOT_DELIVERED: "A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step.",
-  CHANNEL_NOT_PAIRED: "Pair it in the app (Settings › Notifications › Channels), then try again.",
+  CHANNEL_NOT_PAIRED: "Pair it in the app (Settings › Channels), then try again.",
   // The release check (scripts/scan-private.mjs)
   PRIVATE_WORDS_MISSING: "Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line.",
   PRIVATE_WORDS_FOUND: "Generalise or remove each private term the scan names, then run it again.",

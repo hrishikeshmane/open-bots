@@ -328,7 +328,7 @@ function NewBotForm(props: { readonly template: BotTemplate | undefined }) {
           <FormSection testId="bot-intro" title="First chat">
             <FormRow
               control={<Switch aria-label="Skip intro" checked={skipIntro} className={PHONE_HIT} data-testid="skip-intro" onCheckedChange={setSkipIntro} />}
-              description={<span data-testid="skip-intro-note">{skipIntro ? "Its chat opens empty." : "It sums up its role and asks you 2–3 questions."}</span>}
+              description={<span data-testid="skip-intro-note">{skipIntro ? "Its chat opens empty." : "It opens with a short hello: what it does and how to start."}</span>}
               label
               title="Skip intro"
             />

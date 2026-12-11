@@ -1,4 +1,4 @@
-import { FIRST_RUN_COPY, FIRST_RUN_START, firstRunNoticed, type FirstRunFacts } from "@open-bots/bot-kit/bots";
+import { findTemplate, FIRST_RUN_COPY, FIRST_RUN_START, firstRunNoticed, type FirstRunFacts } from "@open-bots/bot-kit/bots";
 import { toRosterRow } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Command } from "../../app/registry/types";
 import { browserReserved, shortcutSheetGroups } from "../../app/shell/shortcutSheet";
 import { rowKey, stopNotice, toRosterInput, unreadRows } from "./model";
+import { avatarBadge } from "./rowView";
 
 const command = (id: string, title: string, shortcut: string | undefined, group = "Navigation"): Command => ({ id, title, group, ...(shortcut ? { shortcut } : {}), run: () => {} });
 
@@ -114,6 +115,12 @@ describe("roster records", () => {
     const cut = (shown: string, full: string) => shown === full || (shown.endsWith("…") && full.startsWith(shown.slice(0, -1)));
     // The card's question is the last thing the chat shows; while the facts are read, the hello.
     expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.question);
+    // A brand-new install's only Bot is calm: its card's question is no "waiting on you" ring.
+    const firstRow = toRosterRow(toRosterInput(record(FIRST_RUN_START), null, null, true, nothing));
+    expect(firstRow.waitingOnYou).toBe(false);
+    expect(avatarBadge(firstRow)).toBe("primary");
+    // Once the person has sent something the chat's own last message counts again, as for any Bot.
+    expect(toRosterRow(toRosterInput(record(FIRST_RUN_START), { messageId: "m1", role: "assistant", text: "Which inbox should I look at first?", fromUser: false } as never, null, true, nothing)).waitingOnYou).toBe(true);
     expect(cut(line(FIRST_RUN_START, null, null), FIRST_RUN_COPY.hello("OpenBot"))).toBe(true);
     // An install half-way through the old script previews the new one.
     expect(line({ script: "openbot", step: "bot-name", ownerName: "Ada" }, null)).toBe(FIRST_RUN_COPY.question);
@@ -123,6 +130,31 @@ describe("roster records", () => {
     expect(line(FIRST_RUN_START, { messageId: "m1", role: "assistant", text: "Hello there", fromUser: false } as never)).toBe("Hello there");
     expect(line(FIRST_RUN_START, undefined)).toBe("");
     expect(line(undefined, null)).toBe("No messages yet");
+  });
+
+  it("previews a new template Bot's hello as its last line, and never as waiting on you: it asked nothing (Q-32)", () => {
+    const triage = findTemplate("inbox-triage")!;
+    const homeThread = { id: "t1", updatedAt: "2026-10-21T00:00:00.000Z", status: "idle", hasPendingApprovals: false, hasPendingUserInput: false } as unknown as ThreadSummary;
+    const install = { specId: "inbox-triage", source: { kind: "template", uri: "template:inbox-triage" }, at: "2026-10-21T00:00:00.000Z" } as never;
+    const record = (intro: { readonly status: "pending" | "sent" | "skipped" } | undefined) => ({
+      slug: "inbox-triage",
+      project: null,
+      homeThread,
+      spec: { name: "Inbox Triage", avatar: { shape: null, color: null } },
+      state: { placement: { section: null, pinned: false, hidden: false }, intro, install },
+    });
+    const row = (intro: Parameters<typeof record>[0]) => toRosterRow(toRosterInput(record(intro), null));
+    const pending = row({ status: "pending" });
+    expect(pending.statusLine).toBe(triage.start);
+    expect(JSON.stringify(pending)).not.toMatch(/Has a question/);
+    // Not even the quiet "waiting on you" ring, though its line may read like a question.
+    expect(pending.waitingOnYou).toBe(false);
+    const asking = toRosterRow(toRosterInput({ ...record({ status: "pending" }), slug: "study-buddy", state: { ...record({ status: "pending" }).state, install: { ...(install as object), source: { kind: "template", uri: "template:study-buddy" } } as never } }, null));
+    expect(asking.statusLine).toBe("What are you learning right now?");
+    expect(asking.waitingOnYou).toBe(false);
+    // Skipped, or an intro turn from before the hello: as any chat with no message.
+    expect(row({ status: "skipped" }).statusLine).toBe("No messages yet");
+    expect(row(undefined).statusLine).toBe("No messages yet");
   });
 
   it("says a Stop paused handoffs for all Bots, with Turn back on on a computer and where to on a phone (QA v0.2)", () => {

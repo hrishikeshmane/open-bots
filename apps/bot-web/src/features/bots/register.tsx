@@ -12,8 +12,7 @@
  *   /bots/$slug/export         Export, a route modal over the Bot's chat
  *
  * `/bots/$slug` itself is the chat core's; these are flat routes beside it (AGENTS.md). A new
- * Bot's creation intro (bot-kit `bots/intro.ts`) is sent by the IntroSender overlay the first time
- * its home chat is open.
+ * Bot's chat opens on its hello (bot-kit `bots/intro.ts` introHello, chat FirstRun.tsx): nothing is sent.
  */
 import { createRoute, lazyRouteComponent, Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
@@ -29,7 +28,6 @@ import { isPhoneCredential, launcherControlClient, useIsPhoneCredential } from "
 import { SessionRestarter, setHiddenBySlug, useBotDirectory } from "../../lib/bots";
 import { validateBotSettingsSearch } from "./botSettings";
 import { hiddenBots, HiddenBotsFooter } from "./HiddenBots";
-import { IntroSender } from "./IntroSender";
 import { OpenBotStarter } from "./OpenBotStarter";
 
 const isBot = ({ selection }: CommandContext) => selection.kind === "bot";
@@ -164,11 +162,9 @@ export default defineFeature({
     { id: "bots.delete", title: "Delete this Bot…", group: "Bots", keywords: ["remove", "trash"], when: botOnComputer, run: (context) => context.navigate(`/bots/${slugOf(context)}/delete`) },
   ],
   paletteSources: [{ id: "bots.unhide", group: "Hidden Bots", useCommands: useUnhideCommands }],
-  // A new Bot's creation intro goes out the first time its home chat is open (IntroSender.tsx).
-  // IntroSender: a new Bot's first message. SessionRestarter: a busy Bot thread's session restarts
-  // once it is quiet, after a persona or memory edit (`~/lib/bots` sessions).
+  // SessionRestarter: a busy Bot thread's session restarts once it is quiet, after a persona or
+  // memory edit (`~/lib/bots` sessions).
   overlays: [
-    { id: "bots.intro", component: IntroSender },
     // OpenBotStarter: an install with no Bots opens into OpenBot's chat (first-run UX).
     { id: "bots.openbot", component: OpenBotStarter },
     { id: "bots.session-restarter", component: SessionRestarter },

@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { testSigningKey } from "../../apps/openbots/test/releaseSigning.mjs";
 import { launchChrome } from "./cdp.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -69,11 +70,18 @@ const VERSION = "2.1.332";
 const body = Buffer.concat([fs.readFileSync(path.join(repo, "scripts/qa/fixtures/claude-stand-in.cjs")), Buffer.from(`\n//${" ".repeat(24 * 1024 * 1024)}\n`)]);
 const goodSha = crypto.createHash("sha256").update(body).digest("hex");
 let badChecksum = true;
+// Its manifest is signed, as Claude Code's is, by a key of this run's own (the launcher reads it from
+// OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY, honoured only for a host on 127.0.0.1).
+const signing = testSigningKey();
+const keyDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "connect-claude-key-")));
+const keyFile = path.join(keyDir, "release-key.asc");
+fs.writeFileSync(keyFile, signing.armored, { mode: 0o600 });
+const manifest = () =>
+  Buffer.from(JSON.stringify({ version: VERSION, platforms: { "linux-x64": { binary: "claude", checksum: badChecksum ? "0".repeat(64) : goodSha, size: body.length }, "linux-arm64": { binary: "claude", checksum: goodSha, size: body.length }, "darwin-arm64": { binary: "claude", checksum: goodSha, size: body.length } } }));
 const release = http.createServer((request, response) => {
   if (request.url === "/stable") return void response.end(`${VERSION}\n`);
-  if (request.url === `/${VERSION}/manifest.json`) {
-    return void response.end(JSON.stringify({ version: VERSION, platforms: { "linux-x64": { binary: "claude", checksum: badChecksum ? "0".repeat(64) : goodSha, size: body.length }, "linux-arm64": { binary: "claude", checksum: goodSha, size: body.length }, "darwin-arm64": { binary: "claude", checksum: goodSha, size: body.length } } }));
-  }
+  if (request.url === `/${VERSION}/manifest.json`) return void response.end(manifest());
+  if (request.url === `/${VERSION}/manifest.json.sig`) return void response.end(signing.sign(manifest()));
   if (/^\/[\d.]+\/[a-z0-9-]+\/claude$/.test(request.url ?? "")) {
     response.writeHead(200, { "content-length": String(body.length) });
     let at = 0;
@@ -102,6 +110,7 @@ Object.assign(env, {
   OPEN_BOTS_CONTROL_PORT: values["control-port"],
   OPEN_BOTS_WEB_PORT: values["web-port"],
   OPEN_BOTS_DEV_CLAUDE_RELEASES: `http://127.0.0.1:${values["host-port"]}`,
+  OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY: keyFile,
   // No launcher here reads anyone's own Claude Code settings.
   OPEN_BOTS_CLAUDE_SETTINGS: path.join(home, "no-claude-settings.json"),
 });
@@ -255,6 +264,7 @@ try {
   }
   release.close();
   fs.rmSync(home, { recursive: true, force: true });
+  fs.rmSync(keyDir, { recursive: true, force: true });
 }
 process.stdout.write(`${failed === 0 ? "PASS" : `FAIL (${failed})`}\n`);
 process.exit(failed === 0 ? 0 : 1);

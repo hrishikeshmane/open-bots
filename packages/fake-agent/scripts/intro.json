@@ -1,45 +1,21 @@
 {
-  "title": "Creation intro: a role summary, then a question card",
-  "description": "What a new Bot answers to open-bots' creation intro (bot-kit bots/intro.ts: bot-web sends it once, the first time the owner opens a new Bot's chat). Plays by itself for any message whose first line is [open-bots intro]; {{intro.apps}} answers the intro's apps line as it was asked (select.ts introAppsReply). The answers go into USER.md through an approval, as a Supervised Bot's would.",
+  "title": "Intro turn: a short hello, no questions",
+  "description": "What a Bot answers to OpenBots' intro turn (bot-kit bots/intro.ts introMessage). New Bots no longer get a turn: their chat opens on OpenBots' own hello (introHello). The turn is only the restart of an intro that was cut off on a Bot made before that. Plays by itself for any message whose first line is [open-bots intro]; {{intro.apps}} answers the turn's apps line as it was asked (select.ts introAppsReply).",
   "chunkMs": 25,
   "steps": [
     {
       "say": "Hi, I'm your new Bot. Tell me what you need.\n\n{{intro.apps}}"
-    },
-    {
-      "question": "A few quick questions so I can do this well.",
-      "fields": [
-        { "id": "updates", "title": "Updates", "description": "How do you like updates?", "options": ["Short bullets", "A short paragraph", "Only when it needs me"] },
-        { "id": "hours", "title": "Hours", "description": "When should I reach you?", "options": ["Weekdays 9–5", "Mornings", "Any time"] },
-        { "id": "never", "title": "Off limits", "description": "Anything I should never do or touch?", "required": false }
-      ],
-      "onDecline": [{ "say": "No problem. Tell me whenever you like and I'll remember it." }, { "end": "end_turn" }]
-    },
-    {
-      "edit": "USER.md",
-      "title": "Edit USER.md",
-      "oldText": "- How I like updates (short or detailed):",
-      "newText": "- How I like updates (short or detailed): {{answers.updates}}\n- Reach me: {{answers.hours}}\n- Off limits: {{answers.never}}",
-      "ask": true,
-      "onAccept": [{ "say": "Noted: updates as {{answers.updates}}, reach you {{answers.hours}}." }],
-      "onDecline": [{ "say": "Okay, I won't save that. I'll keep it in mind for this chat." }]
     }
   ],
   "qa": [
     {
-      "name": "answer",
-      "respond": { "answers": { "updates": "Short bullets", "hours": "Mornings", "never": "My calendar" }, "approvals": ["accept"] },
+      "name": "hello",
       "expect": {
-        "items": ["user_input_request", "file_change", "approval_request", "assistant_message"],
-        "questions": 1,
-        "approvals": 1,
-        "text": ["I'm your new Bot", "Noted: updates as Short bullets, reach you Mornings."]
+        "items": ["assistant_message"],
+        "questions": 0,
+        "approvals": 0,
+        "text": ["I'm your new Bot"]
       }
-    },
-    {
-      "name": "skip",
-      "respond": { "answers": { "updates": "Only when it needs me", "hours": "Any time", "never": "" }, "approvals": ["decline"] },
-      "expect": { "questions": 1, "approvals": 1, "text": ["I won't save that"] }
     }
   ]
 }

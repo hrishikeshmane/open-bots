@@ -2,7 +2,7 @@
 // supervisor, for the writes bot-web cannot do through T3 because they live
 // outside project roots. Typed client: packages/bot-kit/src/control.
 //
-//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt }
+//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt, stopping }
 //   GET    /v1/health/challenge?nonce=N                { proof, api }: HMAC of N under the token, bound to this
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
@@ -103,6 +103,7 @@
 //   GET|PUT /v1/owner                                  the owner's name, and whether the first Bot was ever made (ownerApi.mjs)
 //   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
 //                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
+//   GET    /v1/service                                 whether the always-on service is installed (admin; read-only; serviceApi.mjs)
 //   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
 //                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
 //   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
@@ -121,6 +122,8 @@
 //                                                     expiresAt }; a local request, an allowed Origin, JSON (pairingRequests.mjs)
 //   POST   /v1/pairing/browser-requests/collect {id, secret}  no bearer: 202 waiting, or once approved { state, link } (a /pair link:
 //                                                     a 2-minute server pairing and a ticket); 401 request_unknown, 410 expired, 403 declined
+//   POST   /v1/pairing/browser-requests/withdraw {id, secret}  no bearer: the asker takes its own request back (the same proof
+//                                                     as collect) { withdrawn }; 401 request_unknown
 //   GET|DELETE /v1/pairing/browser-requests            the waiting requests (never a code) / Not now (master token, local only)
 //   POST   /v1/pairing/browser-requests/approve {code} the code the asking browser shows, typed on this computer (master token, local only)
 //   POST   /v1/devices/codes {label?}                  a phone claim code { code, expiresAt, link } (master token, local only)
@@ -201,6 +204,7 @@ import { draftEditRoutes } from "./draftEdits.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
 import { providerSetupRoutes } from "./providerSetupApi.mjs";
+import { serviceRoutes } from "./serviceApi.mjs";
 import { cliSearchPath, findOnPath, useOwnedStateRoot } from "./sandbox.mjs";
 import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
@@ -393,6 +397,12 @@ export async function startControlServer({
   defaultClickOrigin = null,
   notifyLookup,
   t3StartedAt = () => null,
+  /**
+   * Whether the launcher is stopping, and why: `{ for: "restart" | "stop", at }` (ISO), else null.
+   * In /v1/health, so a browser keeps it after the launcher is gone and says "Restarting…" only
+   * when it is (qa-fresh Q-05).
+   */
+  stopping = () => null,
   /** How often codex-bots' config is ensured again while the launcher runs (0: never). */
   codexEnsureEveryMs = CODEX_ENSURE_EVERY_MS,
   limits = null,
@@ -794,7 +804,7 @@ export async function startControlServer({
     ["POST", ["v1", "t3-guard"], async (request) => signVerdict(guardToken, request.headers[NONCE_HEADER], await t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES)))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
-    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null })],
+    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null })],
     ["GET", ["v1", "bots-provider"], async () => {
       // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
       // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
@@ -1082,6 +1092,7 @@ export async function startControlServer({
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
     ...providerSetupRoutes({ installer, signIn, claudePath, readJson }),
+    ...serviceRoutes({ root: paths.root }),
     // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
     ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
@@ -1423,11 +1434,27 @@ export async function startControlServer({
         const body = await readJson(request, 4096);
         const collected = browserRequests.collect({ id: body?.id, secret: body?.secret, origin });
         if (collected.state === "refused") return send(response, COLLECT_STATUS[collected.code], { error: REQUEST_REFUSALS[collected.code], code: collected.code }, cors);
-        if (collected.state === "waiting") return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
+        if (collected.state === "waiting") {
+          // Its page shows the code now: the computer's prompt may ask for it.
+          if (collected.shown) launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+          return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
+        }
         const link = browserLink();
         collected.done();
         launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
         return send(response, 200, { state: "approved", link }, cors);
+      }
+      // The asking browser takes its own request back: signed in another way, or its screen went
+      // away. The same proof as collect (the secret, the Origin it asked from): never another's.
+      if (pathname === `${BROWSER_REQUESTS}/withdraw`) {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks to connect a browser", code: "browser_only" }, cors);
+        const body = await readJson(request, 4096);
+        const withdrawn = browserRequests.withdraw({ id: body?.id, secret: body?.secret, origin });
+        if (!withdrawn.ok) return send(response, COLLECT_STATUS[withdrawn.code], { error: REQUEST_REFUSALS[withdrawn.code], code: withdrawn.code }, cors);
+        if (withdrawn.withdrawn) launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+        return send(response, 200, { withdrawn: withdrawn.withdrawn }, cors);
       }
       // A Page's view link (pages.mjs): no bearer, since a browser tab opens it; the ticket names one page.
       if (pathname.startsWith(PAGE_VIEW_PREFIX)) {
@@ -1518,6 +1545,8 @@ export async function startControlServer({
   pruneTimer.unref();
   // At start: any device-labelled session or pairing no registered phone owns is revoked.
   if (typeof deviceSessions?.reconcile === "function") scheduleSweep(reconcileDevices, 3_000);
+  /** Every stream watching /v1/health reads it again now (the supervisor's last word before it stops). */
+  server.announceHealth = () => launcherStream.invalidate(["v1", "health"]);
   const close = server.close.bind(server);
   server.close = (callback) => {
     closing.abort();

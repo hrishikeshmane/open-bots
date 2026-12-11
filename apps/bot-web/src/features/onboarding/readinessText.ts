@@ -43,7 +43,7 @@ function attentionText(checks: ReadonlyArray<ReadinessCheck>, blocked: ReadonlyA
 /**
  * Diagnostics' line, "4 of 8 ready · 1 needs you": what its list shows, counted as the setup
  * wizard counts (QA MVP: "5 need you" beside one blocker). Optional checks stay out unless they
- * report a problem. The providers' checks are Settings › Usage & providers' (ReadinessChecklist
+ * report a problem. The providers' checks are Settings › Models and usage's (ReadinessChecklist
  * leaves them out), so they are counted there, and the line says so when one wants you.
  */
 export function readinessSummary(report: Pick<ReadinessReport, "checks" | "blocked">): string {
@@ -52,8 +52,11 @@ export function readinessSummary(report: Pick<ReadinessReport, "checks" | "block
   const providers = counted.filter(isProviderCheck);
   const here = attentionText(shown, report.blocked.filter((check) => !isProviderCheck(check)));
   const there = attentionText(providers, report.blocked.filter(isProviderCheck));
-  const tail = [here, there === "" ? "" : `${there} in Usage & providers`].filter((part) => part !== "");
-  return [`${shown.filter((check) => check.status === "ok").length} of ${shown.length} ready`, ...tail].join(" · ");
+  const tail = [here, there === "" ? "" : `${there} in Models and usage`].filter((part) => part !== "");
+  const ok = shown.filter((check) => check.status === "ok").length;
+  // Every check here passes and the one to look at is elsewhere: say so, not "5 of 5 ready · 1 to look at" (QA).
+  const head = ok === shown.length && shown.length > 0 ? (here === "" && tail.length > 0 ? `All ${ok} ready here` : `All ${ok} ready`) : `${ok} of ${shown.length} ready`;
+  return [head, ...tail].join(" · ");
 }
 
 /** "2026-10-14 09:46 UTC · -long-project-dir/eaa9….jsonl" → the time and the last path segment (the full text is the title). */

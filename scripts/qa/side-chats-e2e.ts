@@ -388,8 +388,8 @@ try {
   type DesktopHeader = { header: boolean; name: string | null; label: string | null; nameInTitle: boolean; toggle: string | null; pressed: string | null; pillLabel: string | null; nameInPill: boolean; share: boolean; pill: boolean; shield: boolean; panel: boolean };
   const header = first.get("header-desktop") as DesktopHeader | undefined;
   check(
-    "the desktop home chat's header: the Bot's face and name in a pill that opens its panel (\"Chief of Staff: show panel\", not pressed), Share at the end; no title menu trigger, toggle or shield (the chats menu is the panel's)",
-    header?.header === true && header.name === "Chief of Staff" && header.nameInPill && header.pillLabel === "Chief of Staff: show panel" && header.pressed === "false" && header.share && header.label === null && !header.nameInTitle && header.toggle === null && !header.pill && !header.shield && !header.panel,
+    "the desktop home chat's header: the Bot's face and name in a pill that opens its panel (\"Chief of Staff: show panel\", not pressed), the panel's round toggle at the end; no Share (the panel's, shell design §3), no title menu trigger or shield (the chats menu is the panel's)",
+    header?.header === true && header.name === "Chief of Staff" && header.nameInPill && header.pillLabel === "Chief of Staff: show panel" && header.pressed === "false" && !header.share && header.label === null && !header.nameInTitle && header.toggle === "details-toggle" && !header.pill && !header.shield && !header.panel,
     header,
   );
   type MenuRow = { thread: string | null; home: boolean; current: boolean; text: string };

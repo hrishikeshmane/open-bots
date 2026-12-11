@@ -422,7 +422,7 @@ function WorksWith(props: { readonly bot: DetailsBot }) {
   );
 }
 
-/** What it keeps: Chats (once there are two or more; the header's menu has them before that) and Files. */
+/** What it keeps: Chats (with New chat) and Files. */
 function Library(props: { readonly bot: DetailsBot }) {
   const { bot } = props;
   const chats = useBotChats(bot.slug, { archived: true });
@@ -434,11 +434,10 @@ function Library(props: { readonly bot: DetailsBot }) {
   const filesKnown = out.list.status === "ready";
   return (
     <PanelGroup label="Library" testId="details-library">
-      {chatCount >= 2 ? (
-        <div data-page="chats">
-          <PanelValueRow label="Chats" onClick={() => open(bot.slug, "details", "chats")} testId="library-chats" value={<span className="tabular-nums">{chatCount}</span>} />
-        </div>
-      ) : null}
+      {/* Always there: with one chat it is where a new one starts (the header's chats menu is a side chat's). */}
+      <div data-page="chats">
+        <PanelValueRow label="Chats" onClick={() => open(bot.slug, "details", "chats")} testId="library-chats" value={chatCount >= 2 ? <span className="tabular-nums">{chatCount}</span> : "New chat"} />
+      </div>
       <div data-page="files">
         <PanelValueRow label="Files" onClick={() => open(bot.slug, "details", "files")} testId="library-files" value={filesKnown ? <span className="tabular-nums">{fileCount === 0 ? "None yet" : fileCount}</span> : null} />
       </div>

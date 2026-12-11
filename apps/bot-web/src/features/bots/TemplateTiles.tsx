@@ -372,7 +372,7 @@ function TemplatePreview(props: {
                 {props.intro ? (
                   <li className="flex gap-2.5">
                     <SparklesIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                    <span>It says hello in its chat and asks a few questions.</span>
+                    <span>It says hello in its chat: what it does and how to start.</span>
                   </li>
                 ) : null}
               </ul>

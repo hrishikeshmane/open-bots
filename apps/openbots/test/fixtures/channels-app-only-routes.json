@@ -141,6 +141,7 @@
  "PUT /v1/notifications/webpush/subscriptions",
  "PUT /v1/owner",
  "GET /v1/providers/claude",
+ "GET /v1/service",
  "POST /v1/providers/claude/install",
  "POST /v1/providers/claude/sign-in",
  "POST /v1/providers/claude/sign-in/code",
@@ -169,5 +170,6 @@
  "POST /v1/import/notes/remove",
  "GET /v1/proactive",
  "PUT /v1/proactive",
- "POST /v1/proactive/look"
+ "POST /v1/proactive/look",
+ "POST /v1/computer/browser/install"
 ]

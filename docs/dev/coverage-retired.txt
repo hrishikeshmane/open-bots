@@ -212,7 +212,7 @@ sentence: `savebotgrants`, `revokebotgrants`, `startsignin`/`completesignin`/`su
 sentence: feature `connectors`: `/apps` (connect apps), `/apps/callback` (our sign-in return page, no shell), `/bots/$slug/apps` (`?setup=1` after creating from a template with suggested apps), `/bots/$slug/apps/activity`, details section apps (order 60, after f3's memory).
 sentence: `roomsendneedsownertap` is the rooms hook (todo m3).
 
-# Settings is General, Computer, Permissions, Notifications, Usage & providers, Updates and Advanced
+# Settings was General, Computer, Permissions, Notifications, Usage & providers, Updates and Advanced (now three groups, docs/dev/bot-web-features.md)
 # (sections.ts settingsTarget); rows are rows.tsx Section, Row, SwitchRow and Fold; a New Bot row opens a
 # preview; Home and setup offer OpenBot; Devices' rows and buttons were renamed. Now: docs/dev/qa.md.
 code: settingssectionof

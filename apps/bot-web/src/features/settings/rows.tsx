@@ -1,27 +1,30 @@
 /**
- * Settings' building blocks in Grok's shape (docs/design/grok-visual-gap.md §8): a small muted
- * label over a borderless grouped card (Section), a row with its control at the right (Row), a row
- * whose whole area toggles its switch (SwitchRow), a card that opens (Fold) and a label over
- * several (Folds). The row layout is T3's SettingsRow (bot-ui settingsLayout): the control moves
- * under the text below 32rem, except a switch's.
+ * Settings' building blocks in the calm shell's shape (docs/design/shell/README.md §0, §7): a 12px
+ * muted label over a rounded group of rows on `--group` (Section), a row with an optional 32px icon
+ * tile, its title and one muted line at the left and the control at the right (Row), a row whose
+ * whole area toggles its switch (SwitchRow), a segmented control for two or three choices
+ * (Segmented), a group that opens (Fold) and a label over several (Folds). The row layout is T3's
+ * SettingsRow (bot-ui settingsLayout): the control moves under the text below 32rem, except a switch's.
  * A block with an `id` is a deep-link target (./sections): focusable, and lit up when a link lands.
  */
 import { AlertDialog, AlertDialogClose, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogPopup, AlertDialogTitle } from "@open-bots/bot-ui/components/alert-dialog";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Switch } from "@open-bots/bot-ui/components/switch";
+import { ToggleGroup, ToggleGroupItem } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useLocation } from "@tanstack/react-router";
 import { CheckIcon, ChevronRightIcon } from "lucide-react";
-import { Children, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Children, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 
 import { PHONE_HIT, PHONE_TAP } from "../connection/ui";
 import { settingsSearch, settingsTarget, type SettingsTarget } from "./sections";
 
-/** Grok's grouped card: the surface step, no border in dark (a hairline keeps it off the light canvas). */
-const CARD = "min-w-0 rounded-2xl border border-border-soft bg-surface text-foreground dark:border-transparent";
-const LABEL = "px-4 pb-2 text-[13px] font-normal text-muted-foreground";
-const TITLE = "text-[14px] leading-5 text-foreground [overflow-wrap:anywhere]";
+/** The shell's group (§0 habit 2): `--group` on the dialog, a hairline in dark only, the dialog's tone between rows. */
+const CARD = "min-w-0 divide-y divide-dialog rounded-group border border-group-border bg-group text-foreground";
+/** A section's label (§0 habit 3): 12px medium muted, above the group, never inside it. */
+const LABEL = "px-1 pb-2 text-[12px] font-medium text-muted-foreground";
+const TITLE = "text-[14px] leading-5 font-medium text-strong [overflow-wrap:anywhere]";
 const DESCRIPTION = "max-w-2xl text-balance text-[13px] leading-[1.35] text-muted-foreground [overflow-wrap:anywhere]";
 /**
  * A row's button: Grok's 32px pill ("Add account", "Update"; add `bg-control` to a ghost one). The `sm:` sizes
@@ -34,8 +37,8 @@ export const NEEDS_CONTROLS = "Connect this browser again from your computer to 
 /** Said where OpenBots on the computer is older than a setting. */
 export const NEEDS_UPDATE = "OpenBots on your computer is older than this. Update it, then try again.";
 
-/** Settings' one secondary button: the pill on the control tone (with `variant="ghost"`); disabled, it dims. */
-export const SECONDARY = cn(PILL, "bg-control");
+/** Settings' one secondary button (with `variant="ghost"`): on a group in light the surface with a hairline (settings-plus §4 #7), the control tone in dark; disabled, it dims. */
+export const SECONDARY = cn(PILL, "bg-surface ring-1 ring-border-soft dark:bg-control dark:ring-0");
 /** A row's select (with `variant="ghost"`): Grok's plain "Follow system ⌄", sized to its value; under the text (a narrow row) its value lines up with the title. */
 export const SELECT = "w-auto min-w-0 max-w-72 justify-end text-foreground max-md:min-h-11 @max-[32rem]/settings-row:-ms-2.5";
 
@@ -62,7 +65,10 @@ export function Row(props: {
   readonly testId?: string;
   /** The control stays at the right at any width (a switch); else it goes under the text below 32rem. */
   readonly inline?: boolean;
+  /** A 16px mark in a 32px tile before the title (§7 "an optional 32px icon tile"). */
+  readonly icon?: ComponentType<{ readonly className?: string; readonly strokeWidth?: number }>;
 }) {
+  const Icon = props.icon;
   const below = Children.toArray(props.children).length > 0;
   return (
     <div
@@ -81,14 +87,57 @@ export function Row(props: {
             : "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
         )}
       >
-        <div className="min-w-0 space-y-0.5">
-          <h3 className={TITLE} dir="auto">{props.title}</h3>
-          {props.description ? <p className={DESCRIPTION} dir="auto">{props.description}</p> : null}
+        <div className="flex min-w-0 items-center gap-3">
+          {Icon ? (
+            <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground dark:bg-pill">
+              <Icon className="size-4" strokeWidth={1.75} />
+            </span>
+          ) : null}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <h3 className={TITLE} dir="auto">{props.title}</h3>
+            {props.description ? <p className={DESCRIPTION} dir="auto">{props.description}</p> : null}
+          </div>
         </div>
         {props.control ? <div className="flex min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:justify-end">{props.control}</div> : null}
       </div>
       {below ? <div className="mt-3 min-w-0 pb-1.5">{props.children}</div> : null}
     </div>
+  );
+}
+
+/**
+ * Two or three choices as one segmented control (§7): the chosen one on its own fill, the rest
+ * muted; arrows move between them (bot-ui toggle-group, T3's). Changes apply at once, no motion.
+ */
+export function Segmented<T extends string>(props: {
+  readonly label: string;
+  readonly value: T;
+  readonly options: ReadonlyArray<readonly [T, string]>;
+  readonly onChange: (value: T) => void;
+  readonly testId?: string;
+}) {
+  return (
+    <ToggleGroup
+      aria-label={props.label}
+      className="w-auto gap-0.5 rounded-full bg-dialog p-[3px] max-md:w-full"
+      data-testid={props.testId}
+      onValueChange={(next) => {
+        const picked = next[0];
+        if (typeof picked === "string" && picked !== props.value) props.onChange(picked as T);
+      }}
+      value={[props.value]}
+    >
+      {props.options.map(([value, label]) => (
+        <ToggleGroupItem
+          className="h-7 min-w-14 rounded-full border-0 px-3 text-[13px] text-muted-foreground shadow-none before:hidden hover:bg-transparent hover:text-foreground data-pressed:bg-surface data-pressed:font-medium data-pressed:text-strong data-pressed:shadow-(--shadow-composer) dark:data-pressed:bg-control dark:data-pressed:shadow-none max-md:h-9 max-md:flex-1"
+          data-value={value}
+          key={value}
+          value={value}
+        >
+          {label}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
 }
 
@@ -102,10 +151,11 @@ export function SwitchRow(props: {
   readonly disabled?: boolean;
   readonly size?: "default" | "sm";
   readonly testId?: string;
+  readonly icon?: ComponentType<{ readonly className?: string; readonly strokeWidth?: number }>;
 }) {
   return (
     <label
-      className={cn("block cursor-pointer scroll-mt-4 outline-none first:rounded-t-2xl last:rounded-b-2xl hover:bg-row-hover", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")}
+      className={cn("block cursor-pointer scroll-mt-4 outline-none first:rounded-t-group last:rounded-b-group hover:bg-row-hover", props.disabled && "cursor-not-allowed opacity-56 hover:bg-transparent")}
       data-testid={props.testId ? `${props.testId}-row` : undefined}
       id={props.id}
       tabIndex={props.id ? -1 : undefined}
@@ -123,6 +173,7 @@ export function SwitchRow(props: {
           />
         }
         description={props.description}
+        {...(props.icon === undefined ? {} : { icon: props.icon })}
         inline
         title={props.title}
       />
@@ -152,7 +203,7 @@ export function Fold(props: {
     <section className="min-w-0 scroll-mt-4 outline-none" data-open={open || undefined} data-testid={`fold-${props.id}`} id={props.id} tabIndex={-1}>
       <Collapsible onOpenChange={setOpen} open={open} render={<div className={CARD} data-slot="settings-group" />}>
         <div className="flex items-center gap-4 pe-4">
-          <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-2xl ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
+          <CollapsibleTrigger className="flex min-h-[50px] min-w-0 flex-1 items-center gap-2.5 rounded-group ps-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset">
             <span className={cn("shrink-0", TITLE)}>{props.title}</span>
             <span className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{props.summary}</span>
             <ChevronRightIcon aria-hidden className={cn("size-4 shrink-0 text-muted-foreground transition-transform duration-(--duration-reveal) ease-(--ease-out) motion-reduce:transition-none", open && "rotate-90")} />

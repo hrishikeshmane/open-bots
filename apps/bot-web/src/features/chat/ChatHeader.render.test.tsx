@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 /**
  * The chat header (shell design §3, Grok's): a Bot's home chat centres its face and name in a pill
- * that toggles the Bot panel, with Share at the end and no chats menu beside it (that lives in the
- * panel's header). A side chat reads `Bot › chat`, its title opening the chats menu: Home chat, the
+ * that toggles the Bot panel, with one round panel toggle at the end and no chats menu beside it
+ * (that lives in the panel's header). Share (`ChatShareMenu`) is the panel's, not the header's. A side chat reads `Bot › chat`, its title opening the chats menu: Home chat, the
  * five newest side chats with their time, Handoffs › when there are some, New chat, All chats… (Bot
- * settings › Chats), then Memory, Files and Computer, then Export chat (also under Share).
+ * settings › Chats), then Memory, Files and Computer, then Export chat.
  */
 import type { BotChat } from "@open-bots/bot-kit/bots";
 import { act, createElement } from "react";
@@ -62,7 +62,7 @@ let remote: { status: "ready"; value: { state: "on" | "off"; urls: { web: string
 vi.mock("../../connection/launcherEvents", () => ({ useLauncherTopic: () => remote }));
 vi.mock("../../connection/launcherTopics", () => ({ remoteTopic: {} }));
 
-const { ChatHeader, TitleMenu, titleMenuEntries } = await import("./ChatHeader");
+const { ChatHeader, ChatShareMenu, TitleMenu, titleMenuEntries } = await import("./ChatHeader");
 const { MenuTrigger } = await import("@open-bots/bot-ui/components/menu");
 
 let root: Root | null = null;
@@ -82,6 +82,13 @@ afterEach(() => {
 const settle = async () => {
   for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
 };
+async function mountShare() {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(createElement(ChatShareMenu, { name: "Sales Outbound", slug: "sales", threadId: "t-home" })));
+  await settle();
+}
 async function mount(props: { sideChat?: { title: string } | null; slug?: string | null }) {
   host = document.createElement("div");
   document.body.append(host);
@@ -100,18 +107,18 @@ describe("titleMenuEntries", () => {
 });
 
 describe("the chat header", () => {
-  it("centres the Bot in a pill that toggles its panel, Share at the end; no chats menu beside it, no bar", async () => {
+  it("centres the Bot in a pill that toggles its panel, one round toggle at the end; no Share, no chats menu beside it, no bar", async () => {
     detailsOpen = true;
     await mount({});
     const pill = q("[data-testid=chat-pill-toggle]")!;
     expect(pill.getAttribute("aria-pressed")).toBe("true");
     expect(q("[data-testid=chat-pill-toggle] [data-testid=chat-header-name]")?.textContent).toBe("Sales Outbound");
     expect(q("[data-testid=chat-title]")).toBeNull();
-    const share = q("[data-testid=chat-share]")!;
-    expect(pill.compareDocumentPosition(share) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // While the panel is open, Share is a round icon with its name for screen readers.
-    expect(share.getAttribute("aria-label")).toBe("Share");
-    expect(q('[aria-label="Toggle details"]')).toBeNull();
+    // Share moved to the Bot panel's top bar (shell design §3).
+    expect(q("[data-testid=chat-share]")).toBeNull();
+    const toggle = q('[data-testid=chat-header] [aria-label="Toggle details"]')!;
+    expect(pill.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(toggle.className).toContain("rounded-full");
     expect(q("[data-testid=chat-header]")?.className).not.toContain("border-b");
     expect(q("[data-testid=chat-access]")).toBeNull();
     act(() => pill.click());
@@ -151,7 +158,7 @@ describe("the chat header", () => {
     expect(navigate).toHaveBeenCalledWith({ to: "/bots/$slug/memory", params: { slug: "sales" } });
   });
 
-  it("exports the whole chat from the title menu and from Share, and says why when it can't", async () => {
+  it("exports the whole chat from the title menu and from Share (the panel's), and says why when it can't", async () => {
     await mount({ sideChat: { title: "Draft for Acme" } });
     act(() => q("[data-testid=chat-title]")!.click());
     await settle();
@@ -165,7 +172,8 @@ describe("the chat header", () => {
     host?.remove();
 
     saveChatExport.mockResolvedValueOnce("The server didn't answer.");
-    await mount({});
+    await mountShare();
+    expect(q("[data-testid=chat-share]")?.getAttribute("aria-label")).toBe("Share");
     act(() => q("[data-testid=chat-share]")!.click());
     await settle();
     act(() => q("[data-testid=chat-share-export-chat]")!.click());
@@ -180,7 +188,7 @@ describe("the chat header", () => {
     for (const [state, expected] of [[null, { title: "Link copied", description: "Link works on this computer." }], ["on", { title: "Link copied" }]] as const) {
       remote = state === null ? { status: "loading" } : { status: "ready", value: { state, urls: { web: "https://studio.tailnet.ts.net/" } } };
       toast.mockClear();
-      await mount({});
+      await mountShare();
       act(() => q("[data-testid=chat-share]")!.click());
       await settle();
       act(() => q("[data-testid=chat-share-link]")!.click());
@@ -194,17 +202,16 @@ describe("the chat header", () => {
     remote = { status: "loading" };
   });
 
-  it("keeps Export chat in Share only: the Bot panel's chats menu has none (FLOW-WALK A20)", async () => {
+  it("Share (the Bot panel's top bar) holds Copy link, Export chat and Export {Bot}…, then the panel's own items", async () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const trigger = createElement(MenuTrigger, { "data-testid": "panel-chats" } as never, "⌄");
-    act(() => root!.render(createElement(TitleMenu, { name: "Sales Outbound", settings: true, slug: "sales", threadId: "t-home", trigger })));
+    const extra = createElement("button", { "data-testid": "panel-extra" }, "Duplicate…");
+    act(() => root!.render(createElement(ChatShareMenu, { name: "Sales Outbound", slug: "sales", threadId: "t-home", extra })));
     await settle();
-    act(() => q("[data-testid=panel-chats]")!.click());
+    act(() => q("[data-testid=chat-share]")!.click());
     await settle();
-    expect(q("[data-testid=title-menu] [data-testid=title-menu-new]")).not.toBeNull();
-    expect(q("[data-testid=title-menu] [data-testid=title-menu-export]")).toBeNull();
+    expect(["chat-share-link", "chat-share-export-chat", "chat-share-export", "panel-extra"].map((id) => q(`[data-testid=${id}]`)?.textContent?.trim())).toEqual(["Copy link to this chat", "Export chat", "Export Sales Outbound…", "Duplicate…"]);
   });
 
   it("lists no Computer where Bots have none on this install (or while that isn't known)", async () => {

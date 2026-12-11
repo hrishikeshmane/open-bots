@@ -15,7 +15,7 @@
 //      answers nothing, Enter on "⋯" opens a menu and answers nothing);
 //   I4 Always allow names its exact scope in its label;
 //   I5 the "Asks first" line stays one glance away (in the panel, not the header: its foot,
-//      `details-safety`, or the Permissions row `details-permissions` that replaces it, at Ask
+//      `details-safety`, or the Advanced tab's Permissions row `advanced-permissions`, at Ask
 //      every time; opened beside a waiting decision, which stays in view at 1440);
 //   I6 decisions are never folded or auto-dismissed (out of the feed, in the dock, still there after
 //      the feed scrolls and time passes; gone only once answered);
@@ -170,7 +170,7 @@ function dockState() {
       return first ? first.getAttribute("data-decision") ?? first.getAttribute("data-action") ?? first.getAttribute("data-testid") ?? first.getAttribute("aria-label") : null;
     })(),
     // The panel foot's line (G2): in the viewport (the header-aware inView is for what sits under it).
-    safety: all("[data-testid=details-safety], [data-testid=details-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "details-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    safety: all("[data-testid=details-safety], [data-testid=advanced-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "advanced-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
     // G2: no shield left in a Bot chat's header (raw chats keep theirs).
     headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     worked: all("[data-testid=worked-toggle]").filter(vis).map((element) => ({ text: text(element), expanded: element.getAttribute("aria-expanded") })),
@@ -229,7 +229,7 @@ function batchState() {
     also: text(document.querySelector("[data-testid=decision-dock] [data-testid=dock-also-waiting-text]")) || null,
     feedDecisions: feed ? all("[data-testid=approval-card], [data-testid=draft-card], [data-testid=batch-card]", feed).length : null,
     focusInDock: !!dock && dock.contains(document.activeElement),
-    safety: all("[data-testid=details-safety], [data-testid=details-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "details-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
+    safety: all("[data-testid=details-safety], [data-testid=advanced-permissions]").filter(vis).map((element) => ({ text: text(element), permissions: element.dataset.testid === "advanced-permissions", asksFirst: element.hasAttribute("data-asks-first"), inView: element.getBoundingClientRect().top >= 0 && element.getBoundingClientRect().bottom <= innerHeight })),
     // G2: no shield left in a Bot chat's header (raw chats keep theirs).
     headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     width: { inner: innerWidth, dockRight: dock ? Math.round(dock.getBoundingClientRect().right) : null },
@@ -362,17 +362,21 @@ try {
   const questionStep = (step: number) => `document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')?.dataset.step === '${step}'`;
   const dockOf = (count: number) => `document.querySelector('[data-testid=decision-dock]')?.getAttribute('data-count') === '${count}'`;
   const press = (key: string): Step => ({ eval: `(() => { const target = document.activeElement ?? document.body; for (const type of ['keydown', 'keypress', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key: ${JSON.stringify(key)}, code: ${JSON.stringify(key)}, bubbles: true, cancelable: true })); return 'noop'; })()` });
-  // I5: the safety line is in the panel (`details-safety` or `details-permissions`), not a header
+  // I5: the safety line is in the panel (`details-safety`, or the Advanced tab's `advanced-permissions` row), not a header
   // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
   // state, shoot, and close it again so the rest of the run sees the chat at rest.
   const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
-    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
-    waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
+    // The phone header's pill opens the panel sheet (it has no separate toggle).
+    phone ? { tap: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
+    // The Bot panel names the level on its Advanced tab's Permissions row (shell design §4).
+    waitUntil("document.querySelector('[data-testid=bot-panel-tab-advanced]')?.checkVisibility()", 10_000),
+    phone ? { tap: "[data-testid=bot-panel-tab-advanced]" } : { click: "[data-testid=bot-panel-tab-advanced]" },
+    waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=advanced-permissions]')?.checkVisibility()", 10_000),
     { sleep: 700 },
     read(label),
     ...shots(shot),
     phone ? { tap: "[data-testid=details-drawer] [data-testid=sheet-done]" } : { click: "[data-testid=details-close]" },
-    waitUntil("!document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
+    waitUntil("!document.querySelector('[data-testid=details-safety], [data-testid=advanced-permissions]')?.checkVisibility()", 10_000),
     { sleep: 500 },
   ];
 
@@ -400,7 +404,7 @@ try {
   };
   type State = ReturnType<typeof dockState>;
   // The panel says the Bot asks first: the safety line ("Asks first · …", `data-asks-first`), or the
-  // Permissions row (`details-permissions`) naming this run's level, Ask every time.
+  // Advanced tab's Permissions row (`advanced-permissions`) naming this run's level, Ask every time.
   const asksFirstRow = (row: State["safety"][number]) =>
     row.permissions ? row.text.includes(PERMISSION_LEVEL_COPY.ask.line) : row.text.startsWith("Asks first") && row.asksFirst;
   type Card = State["cards"][number];
@@ -911,7 +915,8 @@ try {
   ]);
   const q = (label: string) => (question.get(label) ?? null) as State | null;
   const asking = q("question-1440");
-  check("a question docks above the composer, out of the feed, the composer still usable", asking?.cards[0]?.kind === "question" && asking.feedDecisions === 0 && asking.composer?.disabled === false && !asking.focusInDock, asking && { cards: asking.cards.map((card) => card.kind), feed: asking.feedDecisions, composer: asking.composer, focus: asking.focusInDock });
+  // With nothing typed it takes the focus, so its letters pick (QA Q-10); a typed key still reaches the composer.
+  check("a question docks above the composer, out of the feed, the composer still usable, and the card has the focus (nothing was typed)", asking?.cards[0]?.kind === "question" && asking.feedDecisions === 0 && asking.composer?.disabled === false && asking.focusInDock, asking && { cards: asking.cards.map((card) => card.kind), feed: asking.feedDecisions, composer: asking.composer, focus: asking.focusInDock });
   say(`question before submit: ${JSON.stringify(question.get("question-before-submit"))}; after: ${JSON.stringify(question.get("question-after-submit"))}`);
   check("SHOULD 6: sent while a card waits, the dock says 'Sent. It reads this after you answer.'", question.get("sent-note") === "Sent. It reads this after you answer.", question.get("sent-note"));
   check("SHOULD 6: …and it queued: the question still waits in the dock (a steer would have closed it unanswered)", q("question-after-send")?.cards[0]?.kind === "question", q("question-after-send")?.cards.map((card) => card.kind));

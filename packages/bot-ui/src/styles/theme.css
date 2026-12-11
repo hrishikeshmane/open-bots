@@ -77,6 +77,8 @@
   --popover: #ffffff;
   --shadow-popover: 0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -12px rgb(0 0 0 / 22%);
   --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 6%), 0 24px 64px -24px rgb(0 0 0 / 30%);
+  /* shell-s5 (Settings): the Settings dialog's own surface (settings-plus.md §2.3; SP1 owns it next). */
+  --dialog: var(--canvas);
   /* A Bot's color is the only accent. Components set --bot per Bot. */
   --bot: #7c6cf2;
   --bot-tint: 11%;
@@ -327,6 +329,8 @@
   --popover: #1c1c1c;
   --shadow-popover: 0 0 0 1px rgb(255 255 255 / 7%), 0 16px 40px -12px rgb(0 0 0 / 70%);
   --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 7%), 0 32px 80px -24px rgb(0 0 0 / 80%);
+  /* shell-s5 (Settings): one step above the canvas, so a --group sits on it (settings-plus.md §2.3). */
+  --dialog: #161616;
   --bot-tint: 22%;
   /* The surface step: T3's bubble, lifted off the #121212 canvas. */
   --user-bubble: var(--surface);
@@ -533,6 +537,8 @@
   --color-group-border: var(--group-border);
   --color-pill: var(--pill);
   --color-pill-hover: var(--pill-hover);
+  /* shell-s5 */
+  --color-dialog: var(--dialog);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);

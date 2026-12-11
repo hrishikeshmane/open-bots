@@ -12,14 +12,16 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
-- The Bot's name sits at the top left of its chat. Its **⌄** is the chat menu: the home chat, the
-  newest side chats, **New chat** and **All chats…**.
-- The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel: everything about this Bot
-  in one place. Tap its face to change its look. **Details** has what's waiting for you, its routines,
-  the model and apps it works with, and its chats and files. **Computer** is its browser. **Advanced**
-  has every setting, one row each: Profile, Instructions, Memory, Skills, Helpers, Pages, Permissions,
-  Saved rules, Computer, Slack, Telegram, Notifications, Read replies aloud, where it sits in the
-  sidebar, and Duplicate, Export, Hide and Delete. A row opens its page; **Back** (or **Esc**) returns.
+- The Bot's face and name sit in a pill at the top of its chat. Press it, or the round panel
+  button at the top right (or **Ctrl+\\**), to open the Bot's panel: everything about this Bot in one
+  place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this
+  chat**, **Export chat**, **Export {Name}…** and **Duplicate…**.
+- A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
+- **Details** has what's waiting for you, its routines, the model and apps it works with, and its
+  chats (with **New chat**) and files. **Computer** is its browser. **Advanced** has every setting,
+  one row each: Profile, Instructions, Memory, Skills, Helpers, Pages, Permissions, Saved rules,
+  Computer, Slack, Telegram, Notifications, Read replies aloud, where it sits in the sidebar, and
+  Duplicate, Export, Hide and Delete. A row opens its page; **Back** (or **Esc**) returns.
 - **Advanced › Permissions** names the Bot's permission level ("Asks for important things" by
   default). Pick another level for this Bot there. The chat's safety line says the same, with
   the saved rules and **Allow edits this session** that also let it act without asking.
@@ -52,6 +54,8 @@ change. Handoff runs, rooms, and Slack or Telegram chats always ask.
 When a Bot needs your yes, a card docks above the composer with exactly what it will
 do (**View full request** shows all of it). It stays there until you answer; with more than one
 waiting it says `1/N`, and the composer still works, so you can tell the Bot to do something else.
+A question card lists its choices as A, B, C…: press a letter or tap a row. **Something else**, the
+last row, opens a field for your own answer.
 **Deny** and **Allow once** are always in view; the session and rule choices are under **⋯**:
 
 | Button | Where | What it does |

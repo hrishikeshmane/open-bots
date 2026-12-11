@@ -11,10 +11,10 @@
 //   planned like New Bot plans them (persona files, paused starter routines), on the fake agent in
 //   approval-required mode; Chief of Staff in a section of the owner's ("Work") with a tag
 //   ("Priority"); Inbox Triage has replies (one markdown); Research Analyst waits on an approval
-//   (`/approve …`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
+//   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
-// Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, handoff,
+// Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, chat-question, handoff,
 // composer-focus, connect-apps, bot-panel, bot-edit, bot-settings, settings, channels, room, new-bot. A shot whose marker
 // never shows is still taken once the app shell is up ("degraded" in the manifest); one that
 // can't be taken is "failed". Nothing aborts the run.
@@ -320,6 +320,11 @@ try {
     await withT3Script(t3(), (client) => client.send(homes[RESEARCH]!, "/approve publish the venue notes to notes/offsite.md"));
     await until("the approval card", () => withT3Script(t3(), (client) => client.threadChat(homes[RESEARCH]!)), (chat) => chat.pending.approvals.some((approval) => approval.live), 60_000);
   });
+  await seed("Expense Manager: a question waiting (one choice that takes your own words: Something else)", async () => {
+    await ownerSend(EXPENSE, "Can you hold a venue for the offsite?");
+    await withT3Script(t3(), (client) => client.send(homes[EXPENSE]!, "/script question-other"));
+    await until("the question", () => withT3Script(t3(), (client) => client.threadChat(homes[EXPENSE]!)), (chat) => chat.pending.questions.length > 0, 60_000);
+  });
   let roomSlug: string | null = null;
   await seed("a room of three with a few messages", async () => {
     const made = await control.rooms.create({ name: "Offsite", purpose: "Plan the November offsite", bots: [CHIEF, INBOX, EXPENSE], lead: CHIEF });
@@ -410,6 +415,7 @@ try {
     { name: "home", path: "/", ready: (width) => (width < 768 ? ["[data-testid=roster-row]", "[data-testid=roster]", "[data-testid=home]"] : ["[data-testid=home-empty]", "[data-testid=home]", "[data-testid=main-pane]"]) },
     { name: "chat", path: homes[INBOX] ? `/bots/${INBOX}` : null, ready: () => CHAT_READY },
     { name: "chat-approval", path: homes[RESEARCH] ? `/bots/${RESEARCH}` : null, ready: () => ["[data-testid=approval-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
+    { name: "chat-question", path: homes[EXPENSE] ? `/bots/${EXPENSE}` : null, ready: () => ["[data-testid=question-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     { name: "handoff", path: homes[CHIEF] ? `/bots/${CHIEF}` : null, ready: () => ["[data-testid=handoff-card]", "[data-testid=decision-dock]", ...CHAT_READY] },
     {
       name: "composer-focus",
