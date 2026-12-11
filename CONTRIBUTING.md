@@ -2,7 +2,7 @@
 
 ## Set up a checkout
 
-You need git and Node 26.13.1 on a Mac or Linux. The repo's `.nvmrc` names that version.
+You need git and Node 26.14.0 on a Mac or Linux. The repo's `.nvmrc` names that version.
 
 ```sh
 git clone https://github.com/hrishikeshmane/open-bots openbots && cd openbots

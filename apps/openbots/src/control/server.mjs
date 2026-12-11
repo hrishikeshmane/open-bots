@@ -103,6 +103,12 @@
 //   GET|PUT /v1/owner                                  the owner's name (ownerApi.mjs)
 //   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
 //                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
+//   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
+//                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
+//   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
+//                                                     what each bring-in run made, for "already" and Undo (importApi.mjs)
+//   POST   /v1/import/notes {slug,path,contents,line}, POST /v1/import/notes/remove {slug,path,integrity,line}
+//                                                     a brought-in memory note written into a Bot's folder / taken back (importApi.mjs)
 //   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room    rooms (roomsApi.mjs)
 //   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
 //   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)
@@ -198,6 +204,7 @@ import { providerSetupRoutes } from "./providerSetupApi.mjs";
 import { cliSearchPath, findOnPath, useOwnedStateRoot } from "./sandbox.mjs";
 import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
+import { importRoutes } from "./importApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -1071,6 +1078,8 @@ export async function startControlServer({
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
     ...providerSetupRoutes({ installer, signIn, claudePath, readJson }),
+    // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
+    ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
     // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
     // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.

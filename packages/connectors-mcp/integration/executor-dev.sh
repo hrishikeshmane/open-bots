@@ -8,6 +8,8 @@
 #
 #   integration/executor-dev.sh            # foreground; Ctrl+C to stop
 #   EXECUTOR_DEV_PORT=4399 integration/executor-dev.sh
+#   EXECUTOR_BIN=<path>/executor integration/executor-dev.sh   # that release binary instead of npx (e.g. one
+#                                                            # the launcher installed, patched for an old glibc)
 set -euo pipefail
 
 DEV_ROOT="${DEV_ROOT:-$HOME/opne-bots-dev/executor}"
@@ -44,4 +46,5 @@ cd "$DEV_ROOT"
 # Executor's npm launcher (beta.37 does; beta.18 ran from node_modules) unpacks its executable in ~/.executor/v2/launcher:
 # a HOME of its own keeps that under $DEV_ROOT too.
 export HOME="$DEV_ROOT/home"
+if [ -n "${EXECUTOR_BIN:-}" ]; then exec nice -n 10 "$EXECUTOR_BIN" serve "$@"; fi
 exec nice -n 10 npx -y "executor@$VERSION" serve "$@"

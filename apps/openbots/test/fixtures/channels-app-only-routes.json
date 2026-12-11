@@ -159,5 +159,12 @@
  "POST /v1/pairing/browser-requests/approve",
  "DELETE /v1/pairing/browser-requests",
  "GET /v1/remote/setup",
- "POST /v1/remote/on"
+ "POST /v1/remote/on",
+ "POST /v1/import/scan",
+ "GET /v1/import/ledger",
+ "POST /v1/import/runs",
+ "DELETE /v1/import/runs/:id",
+ "DELETE /v1/import/runs/:id/made",
+ "POST /v1/import/notes",
+ "POST /v1/import/notes/remove"
 ]
