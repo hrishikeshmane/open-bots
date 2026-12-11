@@ -3,7 +3,7 @@
  * the service worker as the launcher says (`~/lib/pwa`), shows "Update ready · Reload" while a new
  * build waits (a toast that stays, in the app's toast lane: above a chat's composer, clear of the
  * phone's home bar), opens what a notification asks for when the worker focuses this window, keeps the
- * needs-you count on the title, favicon and app badge, and re-registers this browser's Web Push
+ * needs-you count on the title (before the page's name), favicon and app badge, and re-registers this browser's Web Push
  * subscription when the launcher's key or the browser's endpoint changed (`~/lib/webpush`), and
  * tells the launcher which Bot's chat this tab shows (`~/lib/presence`: no push while you watch it).
  */
@@ -12,18 +12,19 @@ import { repliesAskYou } from "@open-bots/bot-kit/roster";
 import type { ThreadSummary } from "@open-bots/t3-adapter";
 import { toastManager } from "@open-bots/bot-ui/components/toast";
 import { useEffect, useMemo } from "react";
-import { useRouter } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 
 import { launcherControlClient } from "../../connection/control";
 import { useShellState } from "../../connection/hooks";
-import { useBotDirectory } from "../../lib/bots";
+import { botName, useBotDirectory } from "../../lib/bots";
 import { useOpenHandoffs } from "../../lib/handoffs";
 import { usePresenceReporter } from "../../lib/presence";
+import { useRooms } from "../../lib/rooms";
 import { applyUpdate, onWorkerOpen, startServiceWorker, useServiceWorkerState, useUpdateReady } from "../../lib/pwa";
 import { syncDevicePush } from "../../lib/webpush";
 import { useChannels } from "../channels/store";
 import { cachedPreview, usePreviewVersion } from "../roster/previews";
-import { applyBadge, botsNeedingYou } from "./badge";
+import { applyBadge, botsNeedingYou, pageTitle } from "./badge";
 import { useWatchedChat } from "./watchedChat";
 
 const NO_THREADS: ReadonlyArray<ThreadSummary> = [];
@@ -73,7 +74,14 @@ export function PwaOverlay() {
     // `previews`: a new preview may change a hand-back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [directory.records, directory.environmentId, shell?.threads, open, channels.list, previews]);
-  useEffect(() => applyBadge(count), [count]);
+  // The page the tab names (QA Q-14), the count before it.
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const rooms = useRooms().rooms;
+  const page = useMemo(
+    () => pageTitle(pathname, { bot: (slug) => botName(directory.records.find((record) => record.slug === slug) ?? null, slug), room: (slug) => rooms.find((room) => room.slug === slug)?.name ?? null }),
+    [pathname, directory.records, rooms],
+  );
+  useEffect(() => applyBadge(count, page), [count, page]);
 
   // Once the worker runs: this browser's subscription, kept in step with the launcher's list.
   useEffect(() => {

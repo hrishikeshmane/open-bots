@@ -8,8 +8,10 @@
  *                                            (needs-you), else an answer it still waits for
  *   botsWaitingOnOwner(records)              every Bot that has such a tap (the needs-you badge)
  *
- * A tap is owed where the push sends the owner (handoffEvents.mjs): a handoff waits in its
- * sender's chat, an answer in the chat of the Bot that wrote it. So one tap counts for one Bot.
+ * A tap is owed in every chat whose card offers it: a handoff waits in its sender's chat; an answer
+ * waits in the chat of the Bot that wrote it (where the push goes, handoffEvents.mjs) and on the
+ * sender's card too (Send back, Keep here), so both rows need you (qa-fresh Q-21: the sender read
+ * "Waiting for <B>'s answer" while its own card held the decision).
  */
 import type { RosterHandoffs } from "../roster/view.ts";
 import type { HandoffRecord, HandoffState } from "./record.ts";
@@ -17,12 +19,26 @@ import type { HandoffRecord, HandoffState } from "./record.ts";
 /** A handoff's answer is still to come back to its sender in these states (one that asked for one). */
 const ANSWER_PENDING: ReadonlySet<HandoffState> = new Set(["queued", "working", "answer-awaiting-owner", "answer-queued"]);
 
-/** The Bot whose chat holds the owner's tap for this record, or null when none is owed. */
-function owedIn(record: HandoffRecord): { readonly botId: string; readonly kind: "handoff" | "answer"; readonly other: string } | null {
-  if (record.state === "awaiting-owner") return { botId: record.source.botId, kind: "handoff", other: record.target.botId };
-  if (record.state === "answer-awaiting-owner") return { botId: record.target.botId, kind: "answer", other: record.source.botId };
-  return null;
+interface Tap {
+  readonly botId: string;
+  /** "handoff": one it wants to send; "answer-for": an answer it wrote; "answer-from": the answer it waits for. */
+  readonly kind: "handoff" | "answer-for" | "answer-from";
+  readonly other: string;
 }
+
+/** The Bots whose chats hold the owner's tap for this record (none when none is owed). */
+function owedIn(record: HandoffRecord): ReadonlyArray<Tap> {
+  if (record.state === "awaiting-owner") return [{ botId: record.source.botId, kind: "handoff", other: record.target.botId }];
+  if (record.state === "answer-awaiting-owner") {
+    return [
+      { botId: record.target.botId, kind: "answer-for", other: record.source.botId },
+      { botId: record.source.botId, kind: "answer-from", other: record.target.botId },
+    ];
+  }
+  return [];
+}
+
+const tapsOf = (record: HandoffRecord, botId: string): ReadonlyArray<Tap> => owedIn(record).filter((tap) => tap.botId === botId);
 
 /** How a roster line that needs you starts. */
 const WAITS_FOR_YOU = "Waits for you";
@@ -48,10 +64,7 @@ export function rosterHandoffs(
   cardIn: (threadId: string) => boolean = () => false,
 ): RosterHandoffs | null {
   const mine = records.filter((record) => record.source.botId === botId || record.target.botId === botId).toSorted(byCreated);
-  const owed = mine.flatMap((record) => {
-    const tap = owedIn(record);
-    return tap !== null && tap.botId === botId ? [tap] : [];
-  });
+  const owed = mine.flatMap((record) => tapsOf(record, botId));
   const cards = mine.flatMap((record): ReadonlyArray<{ readonly kind: "handoff" | "answer"; readonly other: string }> => {
     const delivered = record.delivery?.threadId;
     if (record.target.botId === botId && typeof delivered === "string" && cardIn(delivered)) return [{ kind: "handoff", other: record.source.botId }];
@@ -70,11 +83,14 @@ export function rosterHandoffs(
         : owed[0] !== undefined
           ? owed[0].kind === "handoff"
             ? `${WAITS_FOR_YOU} · Handoff to ${name(owed[0].other)}`
-            : `${WAITS_FOR_YOU} · Answer for ${name(owed[0].other)}`
+            : owed[0].kind === "answer-for"
+              ? `${WAITS_FOR_YOU} · Answer for ${name(owed[0].other)}`
+              : `${WAITS_FOR_YOU} · Answer from ${name(owed[0].other)}`
           : cards[0]!.kind === "handoff"
             ? `${WAITS_FOR_YOU} · From ${name(cards[0]!.other)}`
             : `${WAITS_FOR_YOU} · Answer from ${name(cards[0]!.other)}`;
-  const from = mine.find((record) => record.source.botId === botId && record.target.botId !== botId && record.reply && ANSWER_PENDING.has(record.state));
+  // An answer that arrived waits on the owner, not on the other Bot: the line above says so.
+  const from = mine.find((record) => record.source.botId === botId && record.target.botId !== botId && record.reply && ANSWER_PENDING.has(record.state) && tapsOf(record, botId).length === 0);
   const awaiting = from === undefined ? null : `Waiting for ${name(from.target.botId)}'s answer`;
   return waiting === null && awaiting === null ? null : { waiting, awaiting };
 }
@@ -85,14 +101,11 @@ export function rosterHandoffs(
  * it wrote): what its chat header counts as needing you, with its cards (design review of M1).
  */
 export function handoffTapsOwedIn(records: ReadonlyArray<HandoffRecord>, botId: string): number {
-  return records.filter((record) => owedIn(record)?.botId === botId).length;
+  return records.filter((record) => tapsOf(record, botId).length > 0).length;
 }
 
 export function botsWaitingOnOwner(records: ReadonlyArray<HandoffRecord>): ReadonlySet<string> {
   const out = new Set<string>();
-  for (const record of records) {
-    const tap = owedIn(record);
-    if (tap !== null) out.add(tap.botId);
-  }
+  for (const record of records) for (const tap of owedIn(record)) out.add(tap.botId);
   return out;
 }

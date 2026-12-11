@@ -393,6 +393,16 @@ export interface ChatLink {
 export const cardWaitsIn = (thread: { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"] | null; readonly activeRunId?: string | null }): boolean =>
   thread.pendingRuntimeRequest != null && thread.activeRunId != null;
 
+/**
+ * Whether a chat's run is at work: going, and not only waiting on the owner's answer (`cardWaitsIn`).
+ * The one rule automatic work reads (qa-fresh Q-04): a handoff waits for a Bot at work, never for
+ * one that waits on you (bot-kit handoffs `receiverBusy`), and the proactive worker holds a send for
+ * a Bot at work (`BotDigest.working`). A new run in the chat itself is another matter: T3 queues it
+ * behind any open run there, a card's too.
+ */
+export const chatWorks = (thread: { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"] | null; readonly activeRunId?: string | null }): boolean =>
+  thread.activeRunId != null && !cardWaitsIn(thread);
+
 /** How a chat's latest run ended: "failed", "waiting" (a card waits for the owner), "running" or "done". */
 export function chatRunStatus(thread: Pick<ThreadSummary, "lastError" | "activityRunStatus" | "status"> & { readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"]; readonly activeRunId?: string | null }): ChatLink["status"] {
   if (thread.lastError) return "failed";

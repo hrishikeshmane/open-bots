@@ -82,6 +82,13 @@ describe("buildDigest (openbots status --bots: research 28 §5 item 1)", () => {
     expect(health({ chats: [] })).toBe("new");
   });
 
+  it("says a run is at work apart from the health word, and a run that only waits on your answer isn't (qa-fresh Q-04)", () => {
+    const working = (input: Partial<DigestBotInput>) => buildDigest({ now: NOW, bots: [bot(input)] }).bots[0]!.working;
+    expect(working({ heldMessages: 1, chats: [chat({ status: "running", activeRunId: "run" } as Partial<DigestChat>)] })).toBe(true);
+    expect(working({ chats: [chat({ status: "running", activeRunId: "intro", pendingRuntimeRequest: { id: "q", kind: "user-input" } } as Partial<DigestChat>)] })).toBe(false);
+    expect(working({ chats: [chat({ status: "idle", activeRunId: null } as Partial<DigestChat>)] })).toBe(false);
+  });
+
   it("reads a marker reply as its outcome, and the newest run across the Bot's chats", () => {
     const digest = buildDigest({
       now: NOW,

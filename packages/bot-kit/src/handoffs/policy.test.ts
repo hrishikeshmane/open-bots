@@ -11,6 +11,7 @@ import {
   normalizeHandoffSettings,
   onRunFinished,
   PAIR_LOOP,
+  receiverBusy,
   RULE_DAILY_DELIVERIES,
   TAP_KEEP_MS,
   TAP_STALE_MS,
@@ -241,5 +242,34 @@ describe("ledger records", () => {
     // An answer's delivery the same way.
     const answer = { text: "a", truncated: false, itemId: "i", runId: "r", usedApps: [], at: isoAt(NOW), consent: { by: "tap" as const, at: isoAt(NOW) }, delivery };
     expect(handoffRecordProblem(record({ state: "answer-queued", answer }))).toBe("bad answer delivery");
+  });
+});
+
+describe("receiverBusy", () => {
+  const receiver = { projectId: "p-b", homeThreadId: "home-b" };
+  const quiet = { chats: [], receiver, ownThreadId: undefined, handoffWorking: false, startedThisTick: false };
+  const card = { id: "q1", kind: "user-input", createdAt: null };
+
+  it("waits while a chat of the Bot works", () => {
+    expect(receiverBusy(quiet)).toBe(false);
+    expect(receiverBusy({ ...quiet, chats: [{ id: "home-b", projectId: "p-b", activeRunId: "run-1", pendingRuntimeRequest: null }] })).toBe(true);
+    expect(receiverBusy({ ...quiet, chats: [{ id: "side", projectId: "p-b", activeRunId: "run-2" }] })).toBe(true);
+    // Another Bot's work is not this Bot's.
+    expect(receiverBusy({ ...quiet, chats: [{ id: "home-a", projectId: "p-a", activeRunId: "run-3" }] })).toBe(false);
+  });
+
+  it("does not wait on a run that only waits for the owner's answer (qa-fresh Q-04)", () => {
+    // The template's intro questions: the home chat's run is open, its card waits on the owner.
+    expect(receiverBusy({ ...quiet, chats: [{ id: "home-b", projectId: "p-b", activeRunId: "intro", pendingRuntimeRequest: card }] })).toBe(false);
+    // A request an ended run left behind is no work either.
+    expect(receiverBusy({ ...quiet, chats: [{ id: "home-b", projectId: "p-b", activeRunId: null, pendingRuntimeRequest: card }] })).toBe(false);
+    // But a second chat that works still holds it.
+    expect(receiverBusy({ ...quiet, chats: [{ id: "home-b", projectId: "p-b", activeRunId: "intro", pendingRuntimeRequest: card }, { id: "side", projectId: "p-b", activeRunId: "run-2" }] })).toBe(true);
+  });
+
+  it("waits on a handoff of its own, one started this tick, and any run in the delivery's own chat", () => {
+    expect(receiverBusy({ ...quiet, handoffWorking: true })).toBe(true);
+    expect(receiverBusy({ ...quiet, startedThisTick: true })).toBe(true);
+    expect(receiverBusy({ ...quiet, ownThreadId: "own", chats: [{ id: "own", projectId: "p-b", activeRunId: "run-4", pendingRuntimeRequest: card }] })).toBe(true);
   });
 });

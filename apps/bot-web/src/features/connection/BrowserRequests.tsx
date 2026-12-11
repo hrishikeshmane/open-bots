@@ -5,6 +5,10 @@
  * phone) asks for the code that browser shows. The code is typed, not compared and clicked: a
  * request nobody here made can't be approved by a stray click. Closing the dialog leaves the
  * request waiting; Not now tells the asking browser no.
+ *
+ * Never about this tab's own request (it asked before it was signed in: ConnectBrowser takes it
+ * back), and nothing at all while this browser is signed out: a browser the server no longer
+ * accepts approves nobody (qa-fresh Q-06, Q-07).
  */
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
@@ -14,6 +18,8 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useEffect, useId, useState } from "react";
 
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
+import { ownRequestId, withdrawOwnRequest } from "./ConnectBrowser";
+import { useActiveServer } from "./health";
 import { useLauncherTopic } from "../../connection/launcherEvents";
 import { browserRequestsTopic } from "../../connection/launcherTopics";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "./ui";
@@ -22,9 +28,17 @@ const NONE: ReadonlyArray<never> = [];
 
 export function BrowserRequests() {
   const control = useLauncherControl();
-  const computer = control !== null && !control.device;
+  const { health } = useActiveServer();
+  // Signed in here (not signed out, not still finding out): only then may this browser approve another.
+  const signedIn = health.state === "connected" || health.state === "syncing";
+  const computer = control !== null && !control.device && signedIn;
   const listed = useLauncherTopic(browserRequestsTopic, computer ? true : null, control);
-  const requests = (listed.status === "ready" ? listed.value.requests : null) ?? NONE;
+  const own = computer ? ownRequestId() : null;
+  const requests = (listed.status === "ready" ? listed.value.requests.filter((request) => request.id !== own) : null) ?? NONE;
+  // This tab is signed in now: a request it made before is moot (ConnectBrowser keeps it only while a screen shows it).
+  useEffect(() => {
+    if (computer) void withdrawOwnRequest();
+  }, [computer]);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
