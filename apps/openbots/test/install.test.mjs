@@ -604,13 +604,15 @@ describe("setup.mjs: what stops setup is one sentence with its status word, befo
     const result = await runSetup({
       layout,
       version: "9.9.9",
-      values: {},
+      values: { "bin-dir": path.join(layout.root, "bin") },
       interactive: true,
       askYes: async () => ((calls.askYes += 1), true),
       ports: { t3: 4001, web: 4002, control: 4003 },
       portsProblem: async () => null,
       installServer: async () => ((calls.installServer += 1), { installed: true, version: "1.0.0", dir: path.join(layout.root, "runtime") }),
       startServer: async () => void (calls.startServer += 1),
+      // Run from a package, setup installs itself first: never for real from a test.
+      installSelf: async () => ({ changes: [], active: "9.9.9", shim: { conflict: null, file: path.join(layout.root, "bin", "openbots") } }),
       out: (line = "") => lines.push(line),
       ...over,
     });

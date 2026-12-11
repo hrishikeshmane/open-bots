@@ -1632,8 +1632,8 @@ switch (command) {
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
-    // A person at a terminal reads setup's own few lines; a script or `--verbose` gets every line.
-    const calm = interactive && !values.verbose;
+    // Setup says in its own rows what started; the launcher's start lines (pids, folders) are for `--verbose`.
+    const calm = !values.verbose;
     // npx's (or npm's) copy installs itself, then the installed one runs the rest: what runs from
     // here on (the server, the service) is the install's, never a cache that can go away. An older
     // copy never replaces a newer install by itself (`openbots update` moves versions).

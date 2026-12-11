@@ -217,7 +217,7 @@ export async function runSetup(ctx) {
     // npx's copy installed itself and handed over to the installed one (the launcher's CLI): its changes come along.
     const inherited = ctx.inheritedChanges ?? [];
     changes.push(...inherited);
-    const { changes: installed, active, shim } = await installSelf({ layout, version, binDir, decide: async () => false });
+    const { changes: installed, active, shim } = await (ctx.installSelf ?? installSelf)({ layout, version, binDir, decide: async () => false });
     changes.push(...installed);
     const news = inherited.length + installed.length > 0;
     if (shim.conflict) note("Command", `${short(shim.file)} is ${shim.conflict === "checkout" ? "a checkout's" : "not OpenBots'"} and stays: \`${process.execPath} ${appPaths(layout).launcher}\` runs this install`);
