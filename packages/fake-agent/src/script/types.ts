@@ -144,7 +144,8 @@ export type Op =
   | { readonly op: "compact"; readonly summary: string; readonly ms: number }
   /** ACP `usage_update`: how full the context is (`size` 0: the window is unknown). */
   | { readonly op: "usage"; readonly used: number; readonly size: number }
-  | { readonly op: "fail"; readonly message: string }
+  /** Fails the turn with an ACP error: `code` is its JSON-RPC code (-32603, an internal error, by default). */
+  | { readonly op: "fail"; readonly message: string; readonly code?: number }
   | { readonly op: "end"; readonly stopReason: StopReason };
 
 export type Ops = ReadonlyArray<Op>;

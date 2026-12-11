@@ -62,7 +62,7 @@ export interface RunContext {
 
 export type ScriptOutcome =
   | { readonly type: "done"; readonly stopReason: StopReason }
-  | { readonly type: "fail"; readonly message: string };
+  | { readonly type: "fail"; readonly message: string; readonly code?: number };
 
 /** How often waits re-check for Stop. */
 const CANCEL_POLL_MS = 100;
@@ -487,7 +487,7 @@ export function runScript<E>(ops: Ops, host: ScriptHost<E>, context: RunContext)
       case "usage":
         return host.update({ sessionUpdate: "usage_update", used: op.used, size: op.size } as SessionUpdate).pipe(Effect.as(null));
       case "fail":
-        return Effect.succeed({ type: "fail", message: op.message });
+        return Effect.succeed({ type: "fail", message: op.message, ...(op.code === undefined ? {} : { code: op.code }) });
       case "end":
         return Effect.succeed({ type: "done", stopReason: op.stopReason });
     }

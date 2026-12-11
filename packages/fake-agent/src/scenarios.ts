@@ -8,7 +8,8 @@
  *   /approve <text>  ask for a (fake) tool permission, then report the decision
  *   /slow <text>     stream slowly (about 10s) so Stop and steering can be tested
  *   /think <text>    emit a reasoning chunk before the reply
- *   /fail            fail the turn with an error
+ *   /fail [cause]    fail the turn with an error, as a real provider words that cause
+ *                    (auth, model, usage, network; plain without one: select.ts FAILURES)
  *   /recall          reply with this conversation's earlier messages (what a resumed session carries over)
  *   /persona         reply with the instruction files this session loaded when it started
  *                    (CLAUDE.md and its @imports, or AGENTS.md: instructions.ts)
@@ -20,12 +21,16 @@ export type FakeScenario =
   | { readonly kind: "approve"; readonly text: string }
   | { readonly kind: "slow"; readonly text: string }
   | { readonly kind: "think"; readonly text: string }
-  | { readonly kind: "fail" }
+  | { readonly kind: "fail"; readonly cause: FailCause }
   | { readonly kind: "persona" }
   | { readonly kind: "recall" }
   | { readonly kind: "script"; readonly name: string; readonly input: string }
   | { readonly kind: "inline"; readonly json: string }
   | { readonly kind: "list" };
+
+/** What `/fail <cause>` imitates: a sign-in, a model, a usage limit, the network; plain otherwise. */
+export const FAIL_CAUSES = ["plain", "auth", "model", "usage", "network"] as const;
+export type FailCause = (typeof FAIL_CAUSES)[number];
 
 export function parseScenario(prompt: string): FakeScenario {
   const trimmed = prompt.trim();
@@ -50,8 +55,10 @@ export function parseScenario(prompt: string): FakeScenario {
       if (name === "" || name.toLowerCase() === "list") return { kind: "list" };
       return { kind: "script", name, input: input.join(" ") };
     }
-    default:
-      return { kind: "fail" };
+    default: {
+      const cause = rest.split(/\s+/, 1)[0]!.toLowerCase();
+      return { kind: "fail", cause: FAIL_CAUSES.find((known) => known === cause) ?? "plain" };
+    }
   }
 }
 
