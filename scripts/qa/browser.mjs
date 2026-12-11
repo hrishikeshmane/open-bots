@@ -24,6 +24,8 @@
 //   --fine-pointer: report a mouse ((hover: hover) and (pointer: fine)); headless Chrome otherwise
 //   reports none, so hover-gated styles and motion never apply
 //   {"cpuThrottle": 4} (Emulation.setCPUThrottlingRate; 1 is off)
+//   {"network": {"latencyMs": 400}} | {"network": {"offline": true}} | {"network": "off"} (a slow or
+//   dropped network from here on, WebSockets included; "downKbps"/"upKbps" cap the speed)
 //   {"playbackRate": 0.1} (every CSS transition, animation and Element.animate() at that speed)
 //   {"hover": selector} (the mouse moves to its centre; with --fine-pointer, hover styles apply)
 //   {"drag": selector, "by": [dx, dy], "steps": 20, "stepMs": 8} (a real mouse drag from its centre)
@@ -53,6 +55,12 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
+
+// OPEN_BOTS_QA_FOCUS_PULSE=1 sends every page a window `focus` event every 2.5 s, as a person
+// switching back to the tab does. Headless Chrome never fires one, and bot-web re-reads what a
+// load failed to read only on focus: with it, a run can tell that defect from its own checks.
+// Off by default, so the defect still shows.
+const FOCUS_PULSE = `setInterval(() => window.dispatchEvent(new Event("focus")), 2500);`;
 
 const { values } = parseArgs({
   options: {
@@ -262,6 +270,7 @@ const { targetId } = await send("Target.createTarget", { url: "about:blank" });
 const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
 const page = (method, params) => send(method, params, sessionId);
 await page("Page.enable");
+if (process.env.OPEN_BOTS_QA_FOCUS_PULSE === "1") await page("Page.addScriptToEvaluateOnNewDocument", { source: FOCUS_PULSE });
 await page("Runtime.enable");
 await page("Network.enable");
 await page("Emulation.setDeviceMetricsOverride", {
@@ -320,6 +329,7 @@ async function screenshot(file) {
 
 const PUNCTUATION_CODES = { "`": "Backquote", "~": "Backquote", "-": "Minus", _: "Minus", "=": "Equal", "+": "Equal", "[": "BracketLeft", "{": "BracketLeft", "]": "BracketRight", "}": "BracketRight", "\\": "Backslash", "|": "Backslash", ";": "Semicolon", ":": "Semicolon", "'": "Quote", '"': "Quote", ",": "Comma", "<": "Comma", ".": "Period", ">": "Period", "/": "Slash", "?": "Slash", " ": "Space" };
 const SHIFTED_DIGITS = ")!@#$%^&*(";
+const SHIFTED_KEYS = `${SHIFTED_DIGITS}~_+{}|:"<>?`;
 
 function physicalCode(key) {
   if (key.length !== 1) return null;
@@ -341,7 +351,10 @@ async function step(action) {
     await evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
     await page("Input.insertText", { text });
   } else if (action.press) {
-    const modifiers = (action.modifiers ?? []).reduce((bits, name) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8, Mod: process.platform === "darwin" ? 4 : 2 }[name] ?? 0), 0);
+    // A shifted US-layout character ("?", "!", "{") is typed with Shift held, as a keyboard does: a
+    // shortcut that checks `shiftKey` (the shortcuts sheet's "?") never fired without it.
+    const shifted = action.press.length === 1 && SHIFTED_KEYS.includes(action.press) ? 8 : 0;
+    const modifiers = (action.modifiers ?? []).reduce((bits, name) => bits | ({ Alt: 1, Control: 2, Meta: 4, Shift: 8, Mod: process.platform === "darwin" ? 4 : 2 }[name] ?? 0), shifted);
     const code = physicalCode(action.press);
     for (const type of ["keyDown", "keyUp"]) {
       await page("Input.dispatchKeyEvent", { type, key: action.press, ...(code ? { code } : {}), modifiers, ...(action.press.length === 1 ? { text: type === "keyDown" ? action.press : undefined } : {}) });
@@ -362,6 +375,12 @@ async function step(action) {
     await applyMedia();
   } else if (action.cpuThrottle !== undefined) {
     await page("Emulation.setCPUThrottlingRate", { rate: Number(action.cpuThrottle) });
+  } else if (action.network !== undefined) {
+    // A slow or dropped network for everything after it: {"network": {"latencyMs": 400}},
+    // {"network": {"offline": true}}, {"network": "off"} back to normal. WebSockets included, so
+    // a page that reads over one before it is up shows what a slow link shows.
+    const slow = action.network === "off" ? {} : action.network;
+    await page("Network.emulateNetworkConditions", { offline: slow.offline === true, latency: Number(slow.latencyMs ?? 0), downloadThroughput: Number(slow.downKbps ?? 0) > 0 ? (Number(slow.downKbps) * 1024) / 8 : -1, uploadThroughput: Number(slow.upKbps ?? 0) > 0 ? (Number(slow.upKbps) * 1024) / 8 : -1 });
   } else if (action.initScript !== undefined) {
     await page("Page.addScriptToEvaluateOnNewDocument", { source: String(action.initScript) });
   } else if (action.playbackRate !== undefined) {
@@ -454,7 +473,8 @@ try {
   report.error = error.message;
   exitCode = 1;
 } finally {
-  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
   cleanup();
 }
-process.exit(exitCode);
+// Exit only once the report is written: into a pipe, a large report (long Tab walks, many evals)
+// was cut at the pipe's buffer when the process exited right after the write.
+process.stdout.write(`${JSON.stringify(report, null, 2)}\n`, () => process.exit(exitCode));
