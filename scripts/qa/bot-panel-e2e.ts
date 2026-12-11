@@ -335,7 +335,7 @@ try {
     ["profile", "profile", "advanced"],
     ["rules", "permissions", "advanced"],
     ["apps", "apps", "details"],
-    ["routines", null, "details"],
+    ["routines", "routines", "details"],
     ["helpers", "helpers", "advanced"],
     ["pages", "pages", "advanced"],
     ["skills", "skills", "advanced"],

@@ -28,6 +28,7 @@ export const PANEL_PAGES = [
   "apps",
   "chats",
   "files",
+  "routines",
 ] as const;
 export type PanelPageId = (typeof PANEL_PAGES)[number];
 
@@ -45,18 +46,18 @@ export const homePlace = (slug: string): PanelPlace => ({ slug, tab: "details", 
 
 /** The tab a sub-page belongs to (Back lands there). */
 export function tabOfPage(page: PanelPageId): PanelTab {
-  return page === "apps" || page === "chats" || page === "files" ? "details" : "advanced";
+  return page === "apps" || page === "chats" || page === "files" || page === "routines" ? "details" : "advanced";
 }
 
 /**
  * The place an old "{Name} settings" page id names (`?section=`, after lib/connectors
  * `botSettingsPageOf`): Profile, Permissions (`rules`), Apps, Computer, Routines, Helpers, Pages,
- * Skills, Notifications (`usage`), Memory, Files, Chats; Routines and Model are Details rows. No
+ * Skills, Notifications (`usage`), Memory, Files, Chats, Routines (the whole list: its week, zones and costs); Model is a Details row. No
  * section, or one this version doesn't know: the Advanced tab, where the settings now are.
  */
 export function placeOfSection(slug: string, section: string | undefined): PanelPlace {
   const page = section === undefined ? null : SECTION_PAGE[section];
-  if (page === undefined || page === null) return { slug, tab: section === "routines" || section === "model" ? "details" : "advanced", page: null, dialog: null };
+  if (page === undefined || page === null) return { slug, tab: section === "model" ? "details" : "advanced", page: null, dialog: null };
   return { slug, tab: tabOfPage(page), page, dialog: null };
 }
 
@@ -68,7 +69,7 @@ const SECTION_PAGE: Readonly<Record<string, PanelPageId | null>> = {
   "saved-rules": "rules",
   apps: "apps",
   computer: "computer",
-  routines: null,
+  routines: "routines",
   model: null,
   helpers: "helpers",
   pages: "pages",
@@ -121,6 +122,28 @@ export function resetPanelPlace(slug: string): void {
   if (place === null || place.slug !== slug || opening === slug) return;
   place = null;
   notify();
+}
+
+let resetTimer: ReturnType<typeof setTimeout> | null = null;
+let resetSlug: string | null = null;
+
+/** The panel unmounted: reset its place a moment later, unless it mounts again first. */
+export function schedulePanelReset(slug: string): void {
+  cancelPanelReset(slug);
+  resetSlug = slug;
+  resetTimer = setTimeout(() => {
+    resetTimer = null;
+    resetSlug = null;
+    resetPanelPlace(slug);
+  }, 0);
+}
+
+/** The panel mounted again: keep its place. */
+export function cancelPanelReset(slug: string): void {
+  if (resetTimer === null || resetSlug !== slug) return;
+  clearTimeout(resetTimer);
+  resetTimer = null;
+  resetSlug = null;
 }
 
 /** Where this Bot's panel is. */

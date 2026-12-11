@@ -16,7 +16,7 @@ import { ProfilePartPage, type ProfilePart } from "../bots/EditBotPage";
 import { AppsDetails, formatAuditTime } from "../connectors/AppsDetails";
 import { AppMark } from "../connectors/parts";
 import { FilesSection } from "../files/FilesSection";
-import { BotHelpersPage, BotPagesPage, BotSkillsPage } from "./abilityPages";
+import { BotHelpersPage, BotPagesPage, BotRoutinesPage, BotSkillsPage } from "./abilityPages";
 import { ChatsSection } from "./ChatsSection";
 import { MemorySection } from "./MemorySection";
 import { setPanelPlace, type PanelPageId } from "./panelNav";
@@ -50,6 +50,7 @@ export const PANEL_PAGE_TITLES: Readonly<Record<PanelPageId, string>> = {
   apps: "Apps",
   chats: "Chats",
   files: "Files",
+  routines: "Routines",
 };
 
 const part = (which: ProfilePart): ComponentType<PanelPageProps> =>
@@ -183,6 +184,7 @@ export const PANEL_PAGE_COMPONENTS: Readonly<Record<PanelPageId, ComponentType<P
   apps: AppsPage,
   chats: section(ChatsSection),
   files: section(FilesSection),
+  routines: section(BotRoutinesPage),
 };
 
 /** Opens a sub-page of this Bot's panel. */

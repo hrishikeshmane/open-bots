@@ -12,7 +12,7 @@ describe("the Bot panel's place for an old settings link", () => {
     expect(page("rules")).toBe("advanced/permissions");
     expect(page("apps")).toBe("details/apps");
     expect(page("computer")).toBe("advanced/computer");
-    expect(page("routines")).toBe("details/-");
+    expect(page("routines")).toBe("details/routines");
     expect(page("helpers")).toBe("advanced/helpers");
     expect(page("pages")).toBe("advanced/pages");
     expect(page("skills")).toBe("advanced/skills");
@@ -28,7 +28,7 @@ describe("the Bot panel's place for an old settings link", () => {
   });
 
   it("puts Apps, Chats and Files under Details, the rest under Advanced; Model is Details' own row", () => {
-    expect(["apps", "chats", "files"].map((page) => tabOfPage(page as never))).toEqual(["details", "details", "details"]);
+    expect(["apps", "chats", "files", "routines"].map((page) => tabOfPage(page as never))).toEqual(["details", "details", "details", "details"]);
     expect(placeOfSection("a", "model")).toEqual({ slug: "a", tab: "details", page: null, dialog: null });
     expect(tabOfPage("voice")).toBe("advanced");
   });

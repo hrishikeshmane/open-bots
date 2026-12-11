@@ -52,7 +52,7 @@ vi.mock("./mounts", () => ({
 }));
 vi.mock("./panelPages", () => {
   const page = (id: string) => (props: { back: () => void }) => createElement("button", { "data-testid": `page-${id}`, onClick: props.back }, id);
-  const ids = ["profile", "instructions", "memory", "skills", "helpers", "pages", "permissions", "rules", "folder", "computer", "notifications", "voice", "sidebar", "apps", "chats", "files"];
+  const ids = ["profile", "instructions", "memory", "skills", "helpers", "pages", "permissions", "rules", "folder", "computer", "notifications", "voice", "sidebar", "apps", "chats", "files", "routines"];
   return { PANEL_PAGE_COMPONENTS: Object.fromEntries(ids.map((id) => [id, page(id)])), PANEL_PAGE_TITLES: Object.fromEntries(ids.map((id) => [id, id])) };
 });
 vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => createElement("section", { "data-testid": "details-routines" }) }));
@@ -193,6 +193,7 @@ describe("the Bot panel", () => {
     await settle();
     act(() => root?.unmount());
     root = null;
+    await settle();
     expect(peekPanelPlace()).toBeNull();
     await mount();
     expect(visibleTab()).toEqual(["details"]);

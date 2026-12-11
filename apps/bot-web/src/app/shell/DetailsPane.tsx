@@ -78,12 +78,6 @@ export function DetailsPanelLead() {
         className="press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:size-11"
         data-testid="panel-back"
         onClick={back}
-        // Esc on Back steps back too (the frame would close the panel).
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          back();
-        }}
         type="button"
       >
         <ChevronLeftIcon aria-hidden="true" className="size-4 rtl:-scale-x-100" />

@@ -408,14 +408,14 @@ try {
     { waitFor: "[data-testid=chat-header]" },
     { sleep: 2000 },
     // The visible panel toggle (the home chat's pill; a side chat's or the phone header's toggle may be in
-    // the DOM too, hidden at 1440); the second pass finds the panel open. Its safety line, or the
-    // Permissions row that replaces it, shows once the panel is open.
-    { eval: "(() => { const toggle = [...document.querySelectorAll('[data-testid=chat-pill-toggle], [data-testid=details-toggle]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])')) toggle.click(); return null; })()" },
-    { waitFor: "[data-testid=details-pane] :is([data-testid=details-safety], [data-testid=details-permissions])" },
+    // the DOM too, hidden at 1440); the second pass finds the panel open. Its tabs show once the
+    // panel is open (its safety foot and Permissions row went with the panel's redesign).
+    { eval: "(() => { const toggle = [...document.querySelectorAll('[data-testid=chat-pill-toggle], [data-testid=details-toggle]')].find((element) => element.getClientRects().length > 0); if (toggle && !document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-tabs]')) toggle.click(); return null; })()" },
+    { waitFor: "[data-testid=details-pane] [data-testid=bot-panel-tabs]" },
     { sleep: 3000 },
-    // Its usage is in "{Name} settings" › Notifications (`section=usage`): that page asks for no summary either.
+    // Its usage is the Bot panel's Notifications page (the old `section=usage` link opens it): that page asks for no summary either.
     { goto: `${web}/bots/${slug}/edit?section=usage` },
-    { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]" },
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-usage]" },
     { sleep: 3000 },
   ];
   // Usage is the plan card under Claude in Settings › Usage & providers (the account menu has none since 2026-10-20).

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Bot settings › Permissions changes the level right there, with the Bot panel's own control: the
- * three levels, each with what runs and what asks; a change is saved to the launcher and says so.
- * A phone sees the level and where it changes. And a section titled like its page ("Apps" on Apps)
+ * The panel's Permissions page: the three levels as radio rows, each with what runs and what asks;
+ * a change is saved to the launcher. A phone sees the level, unchangeable. And a section titled like its page ("Apps" on Apps)
  * doesn't say it again, keeping its header action.
  */
 import { act, createElement } from "react";
@@ -31,7 +30,7 @@ vi.mock("../../lib/permissions", () => ({
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => ({ permissions: { setBot } }), useIsPhoneCredential: () => phone }));
 vi.mock("./RulesSection", () => ({ RulesSection: () => null }));
 
-const { BotRulesPage } = await import("./settingsPages");
+const { LevelRadios, useLevelChoice } = await import("./PermissionLevel");
 const { PageTitleContext, PaneSection } = await import("./ui");
 
 let root: Root | null = null;
@@ -55,41 +54,48 @@ afterEach(() => {
   host.remove();
 });
 
-const page = () => createElement(BotRulesPage, { selection: { kind: "bot", slug: "ana" } } as never);
-const trigger = () => host.querySelector<HTMLElement>("[data-testid=bot-settings-level]");
+function Levels() {
+  const choice = useLevelChoice("ana");
+  return choice.level === null ? null : createElement(LevelRadios, { choice: { ...choice, level: choice.level } });
+}
+const page = () => createElement(Levels);
+const radio = (level: string) => host.querySelector<HTMLElement>(`[data-testid=permissions-level-${level}]`);
 
-describe("Bot settings › Permissions", () => {
-  it("has the level's control, and its menu says what each level runs and asks", async () => {
+describe("the panel's Permissions page", () => {
+  it("has the three levels as radio rows, each with what runs and what asks", () => {
     render(page());
-    expect(host.querySelector("[data-testid=bot-settings-asks-first]")?.textContent).toContain("Asks for important things");
-    expect(trigger()?.textContent).toContain("Change");
-    act(() => trigger()!.click());
-    await flush();
-    const items = [...document.querySelectorAll<HTMLElement>("[data-testid=permissions-menu] [data-slot=menu-radio-item]")];
+    const items = [...host.querySelectorAll<HTMLElement>("[data-testid=permissions-levels] [role=radio]")];
     expect(items.map((item) => item.textContent)).toEqual([
       "Asks every timeReads run. Everything else asks first.",
       expect.stringMatching(/^Asks for important thingsReads, searches/),
       expect.stringMatching(/^Acts without askingRuns without asking/),
     ]);
+    expect(radio("important")?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("saves a new level to the launcher and says so in place", async () => {
+  it("saves a new level to the launcher and checks it", async () => {
     render(page());
-    act(() => trigger()!.click());
-    await flush();
-    act(() => document.querySelector<HTMLElement>("[data-testid=permissions-level-ask]")!.click());
+    act(() => radio("ask")!.click());
     await flush();
     expect(setBot).toHaveBeenCalledWith("ana", "ask");
     render(page());
-    expect(host.querySelector("[data-testid=bot-settings-asks-first]")?.textContent).toContain("Asks every time");
-    expect(trigger()?.hasAttribute("data-saved")).toBe(true);
+    expect(radio("ask")?.getAttribute("aria-checked")).toBe("true");
   });
 
-  it("on a phone shows the level and where it changes, with nothing greyed out", () => {
+  it("moves and chooses with the arrow keys", async () => {
+    render(page());
+    act(() => radio("important")!.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true })));
+    await flush();
+    expect(setBot).toHaveBeenCalledWith("ana", "everything");
+  });
+
+  it("on a phone shows the level, unchangeable", () => {
     phone = true;
     render(page());
-    expect(trigger()).toBeNull();
-    expect(host.querySelector("[data-testid=bot-settings-level-phone]")?.textContent).toBe("Change this on your computer.");
+    expect(radio("important")?.getAttribute("aria-checked")).toBe("true");
+    expect(radio("ask")?.getAttribute("aria-disabled")).toBe("true");
+    act(() => radio("ask")!.click());
+    expect(setBot).not.toHaveBeenCalled();
   });
 });
 

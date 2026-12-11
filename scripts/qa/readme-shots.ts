@@ -581,9 +581,11 @@ try {
   const foot = await rectOf(page, "[data-testid=details-safety]", 16);
   if (details) crop(withPanel, path.join(out, "details-routines-1440-dark.png"), { x: details.x, y: details.y, width: details.width, height: Math.min(details.height, foot ? foot.y + foot.height - details.y : details.height) });
   say(`texts: ${JSON.stringify(await page.evaluate("[document.querySelector('[data-testid=account-row]')?.innerText, document.querySelector('[data-testid=composer]')?.innerText, document.querySelector('[data-testid=details-safety]')?.innerText, document.querySelector('[data-testid=details-routines]')?.innerText]"))}`);
-  // Behind the panel's "{Name} settings" row: the modal over the chat, at Profile.
-  await page.click("[data-testid=bot-panel-settings-row]");
-  await page.waitFor("[data-testid=bot-settings][data-section=profile]", { timeout: 30_000 });
+  // The panel's settings: its Advanced tab, then Profile (the edit form's part, a sub-page in the panel).
+  await page.click("[data-testid=bot-panel-tab-advanced]");
+  await page.waitFor("[data-testid=advanced-profile]", { timeout: 30_000 });
+  await page.click("[data-testid=advanced-profile]");
+  await page.waitFor("[data-testid=bot-panel-subpage][data-page=profile] [data-testid=bot-name]", { timeout: 30_000 });
   await sleep(1200);
   await asDefaultInstall(page, devSwaps);
   await sleep(300);

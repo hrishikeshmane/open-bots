@@ -20,7 +20,7 @@ import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { PencilIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import type { ShellSelection } from "../../app/shell/selection";
@@ -43,9 +43,11 @@ import { useRosterSnapshot } from "../roster/useRoster";
 import { useRoutineIntent } from "./intents";
 import { BotModelPicker, ComputerTab, SHOW_FALLBACK_ROW } from "./mounts";
 import {
+  cancelPanelReset,
   clearPanelOpening,
   leavePanel,
-  resetPanelPlace,
+  peekPanelPlace,
+  schedulePanelReset,
   setPanelPlace,
   usePanelOpening,
   usePanelPlace,
@@ -83,7 +85,11 @@ function BotPanel(props: { readonly bot: DetailsBot; readonly selection: ShellSe
   const { bot, selection } = props;
   const place = usePanelPlace(bot.slug);
   // Closed, it opens on Details next time (a deep link may land elsewhere).
-  useEffect(() => () => resetPanelPlace(bot.slug), [bot.slug]);
+  // Deferred: a remount at once (React's StrictMode, a sheet's handoff) keeps the place.
+  useEffect(() => {
+    cancelPanelReset(bot.slug);
+    return () => schedulePanelReset(bot.slug);
+  }, [bot.slug]);
   // The palette's "New routine…" / "Edit …" open their dialog from Details' Routines.
   const intent = useRoutineIntent(bot.slug);
   useEffect(() => {
@@ -99,18 +105,29 @@ function BotPanel(props: { readonly bot: DetailsBot; readonly selection: ShellSe
     if (tab === place.tab) return;
     setPanelPlace({ ...place, tab, page: null });
   };
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    // Esc pops the sub-page; with none open, the panel's frame closes the panel.
-    if (event.key !== "Escape" || event.defaultPrevented || place.page === null) return;
-    event.preventDefault();
-    leavePanel(() => setPanelPlace({ ...place, page: null }));
-  };
+  // Esc pops the sub-page, ahead of the frame's own Esc (the column's closes the panel, a sheet's
+  // dismisses itself at the document): only for a key in the panel, its header's Back or the page
+  // itself, never one a popup or dialog over it owns. With no sub-page open, the frame closes the panel.
+  const page = place.page;
+  useEffect(() => {
+    if (page === null) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const inPanel = target === null || target === document.body || target.closest("[data-testid=bot-panel], [data-testid=panel-back]") !== null;
+      if (!inPanel || document.querySelector("[data-slot=alert-dialog-popup], [data-slot=dialog-popup]") !== null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      leavePanel(() => setPanelPlace({ ...peekPanelPlace()!, page: null }));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [page]);
   const sheet = useShell().mode !== "desktop";
   return (
     <div
       className={cn("flex flex-col [--panel-bg:var(--canvas)]", sheet && "[--panel-bg:var(--surface)]")}
       data-testid="bot-panel"
-      onKeyDown={onKeyDown}
       ref={scroll.root}
       style={bot.color ? ({ "--bot": bot.color } as CSSProperties) : undefined}
     >

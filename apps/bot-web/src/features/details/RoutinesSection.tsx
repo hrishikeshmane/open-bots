@@ -58,7 +58,8 @@ import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
 import { routinesAttention } from "./routinesAttention";
 import { useProactive, type ProactiveState } from "../../lib/proactive";
-import { browserZone, PANEL_ROW, PaneNote, PaneSection, PanelGroup, RowButton, RowList, useMinuteNow } from "./ui";
+import { setPanelPlace } from "./panelNav";
+import { browserZone, PANEL_ROW, PaneNote, PaneSection, PanelGroup, PanelValueRow, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
 
@@ -480,6 +481,10 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
         <PanelGroup action={newRoutine} label="Routines" testId="details-routines">
           <div data-panel="" data-routines-ready={ready || undefined} style={botTint}>
             {body}
+          </div>
+          {/* The whole list one tap on: this week, the zones, what each costs (the sub-page). */}
+          <div data-page="routines">
+            <PanelValueRow label="This week and costs" onClick={() => setPanelPlace({ slug: bot.slug, tab: "details", page: "routines", dialog: null })} testId="routines-all" />
           </div>
         </PanelGroup>
         {dialogs}
