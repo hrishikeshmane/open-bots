@@ -39,6 +39,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/connectors/access": "packages/bot-kit/src/connectors/access.ts",
   // Event triggers (events/): the read allowlist, the matchers, the cursor and the words.
   "bot-kit/events": "packages/bot-kit/src/events/index.ts",
+  // The morning brief and check-ins (proactive/): the owner's day, the facts, the silence rule, the words.
+  "bot-kit/proactive": "packages/bot-kit/src/proactive/index.ts",
   // Channels (channels/): the envelope, the frame, the reply's render, pairing, the session clock, the manifests.
   "bot-kit/channels": "packages/bot-kit/src/channels/index.ts",
   // Every credential pattern (the one list): the token checks and redaction in channels/ and logRedact.mjs.
