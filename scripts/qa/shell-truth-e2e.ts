@@ -165,6 +165,10 @@ try {
     row("echo", "echo"),
     title("title-chat"),
     { screenshot: path.join(out, "01-rows-1440-light.png") },
+    // Q-22: the open Bot gets a reply now (sent once that shot is written); sample its row for 12 s.
+    {
+      eval: `new Promise((resolve) => { const samples = []; const started = Date.now(); const tick = () => { const row = document.querySelector('[data-testid=roster-row][data-slug=beta]'); const feed = document.querySelector('[data-testid=chat-feed]')?.textContent ?? ''; samples.push({ t: Date.now() - started, row: row?.textContent ?? null, status: row?.getAttribute('data-status') ?? null, replied: feed.includes('second hello') && feed.split('second hello').length > 2 }); if (Date.now() - started > 12000) resolve(JSON.stringify({ label: 'beta-samples', value: samples })); else setTimeout(tick, 100); }; tick(); })`,
+    },
     { goto: `${web}/bots/delta` },
     waitFor("document.querySelector('[data-testid=chat-feed]')?.textContent.includes('good morning')", 15_000),
     { sleep: 1_000 },
@@ -192,17 +196,31 @@ try {
     { sleep: 1_500 },
     { eval: "document.querySelector('[data-testid=composer] textarea, [contenteditable=true]')?.blur(), document.body.focus(), 'noop'" },
   ];
-  // Tab until the resizer has focus (or 60 stops), then read its ring.
-  for (let index = 0; index < 60; index += 1) steps.push({ press: "Tab" }, json(`tab-${index}`, "const el = document.activeElement; if (el?.getAttribute('data-testid') !== 'sidebar-resizer') return null; const after = getComputedStyle(el, '::after'); return { background: after.backgroundColor, outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow, focusVisible: el.matches(':focus-visible') };"));
-  steps.push({ screenshot: path.join(out, "06-tab-focus-1440-light.png") });
+  // Tab once (the keyboard is the last input, so focus shows as :focus-visible), then focus the
+  // resizer the way Tab reaches it; read its ring once the colour has faded in.
+  steps.push(
+    { press: "Tab" },
+    { eval: "document.querySelector('[data-testid=sidebar-resizer]')?.focus(), 'noop'" },
+    { sleep: 600 },
+    json("ring", "const el = document.querySelector('[data-testid=sidebar-resizer]'); if (!el) return null; const after = getComputedStyle(el, '::after'); return { tabIndex: el.tabIndex, focused: document.activeElement === el, focusVisible: el.matches(':focus-visible'), background: after.backgroundColor, width: after.width, outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow };"),
+    { screenshot: path.join(out, "06-resizer-focus-1440-light.png") },
+  );
   const stepsFile = path.join(scratch, "steps.json");
   fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
+  const serverSide = (async () => {
+    const marker = path.join(out, "01-rows-1440-light.png");
+    const started = Date.now();
+    while (!fs.existsSync(marker) && Date.now() - started < 5 * 60_000) await sleep(200);
+    await sleep(500);
+    await withT3Script(t3(), (client) => client.send(beta.threadId, "/think a second hello"));
+  })();
   const stdout = await new Promise<string>((resolve) => {
     const child = spawn(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "120000"], { stdio: ["ignore", "pipe", "inherit"] });
     let text = "";
     child.stdout.on("data", (chunk) => (text += chunk));
     child.on("close", () => resolve(text));
   });
+  await serverSide;
   let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> } = {};
   try {
     report = JSON.parse(stdout);
@@ -225,6 +243,9 @@ try {
   check("Q-08 …in plain words, never the provider's error", /Couldn't reply/.test(alphaRow?.text ?? "") && !/Fake agent|scripted failure/i.test(alphaRow?.text ?? ""), alphaRow);
   const betaRow = seen.get("beta") as Row | undefined;
   check("Q-22 the open Bot's row says its reply once the run is over, not \"Waiting on results\"", betaRow?.status === "idle" && /Hello Beta/.test(betaRow?.text ?? "") && !/Waiting on results/.test(betaRow?.text ?? ""), betaRow);
+  const samples = (seen.get("beta-samples") as Array<{ t: number; row: string | null; status: string | null; replied: boolean }> | undefined) ?? [];
+  const afterReply = samples.filter((sample) => sample.replied);
+  check("Q-22 …and while a reply lands in the open chat, the row never says \"Waiting on results\" once the reply is in the feed", afterReply.length > 0 && afterReply.every((sample) => !/Waiting on results/.test(sample.row ?? "")), { replied: afterReply.length, waiting: afterReply.filter((sample) => /Waiting on results/.test(sample.row ?? "")).slice(0, 3), last: samples.at(-1) });
   const gammaRow = seen.get("gamma") as Row | undefined;
   check("Q-31 after a restart cut a reply, the row never previews the server's prompt for the model", !/Continue where you left off|cut short/.test(gammaRow?.text ?? "") && (gammaRow?.text ?? "").length > "Gamma".length, gammaRow);
   const gammaChat = (seen.get("gamma-chat") as string | null | undefined) ?? "";
@@ -245,9 +266,10 @@ try {
   const missing = seen.get("missing") as { ms: number; text: string | null; home: string | null } | undefined;
   check("Q-11 a chat that does not exist says so within 3 s", missing !== undefined && missing.ms <= 3_000 && /isn't|missing|deleted/i.test(missing.text ?? ""), missing);
   check("Q-11 …and offers the Bot's home chat", missing?.home === "/bots/beta" && /home chat/i.test(missing?.text ?? ""), missing);
-  const ring = [...seen.entries()].filter(([label]) => label.startsWith("tab-")).map(([, value]) => value).find((value) => value !== null) as { background: string; outline: string; shadow: string; focusVisible: boolean } | undefined;
-  const visibleRing = ring !== undefined && ring.focusVisible && (!/rgba\(0, 0, 0, 0\)|transparent/.test(ring.background) || ring.outline !== "none" || ring.shadow !== "none");
-  check("Q-23 the sidebar resizer shows a ring when Tab lands on it, or Tab never lands on it", ring === undefined || visibleRing, ring);
+  const ring = seen.get("ring") as { tabIndex: number; focused: boolean; focusVisible: boolean; background: string; width: string; outline: string; shadow: string } | null | undefined;
+  const clear = (colour: string | undefined) => colour === undefined || /^transparent$|rgba\([^)]*,\s*0\)$|\/ 0\)$/.test(colour.trim());
+  const visibleRing = ring != null && ring.focused && ring.focusVisible && (!clear(ring.background) || ring.outline !== "none" || ring.shadow !== "none");
+  check("Q-23 the sidebar resizer shows a ring when Tab lands on it, or Tab never lands on it", ring != null && (ring.tabIndex < 0 || visibleRing), ring);
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

@@ -12,6 +12,7 @@ import {
   INITIAL_DISCLOSURE,
   isComputerConfirmApproval,
   isMaintenanceCommand,
+  modelNameKey,
   resolveDispatch,
   routineChipSources,
   routineFeedEvents,
@@ -209,7 +210,7 @@ export function useChat(
   const serverProviders = useServerInfo(environmentId)?.providers;
   const signInTo = signInName(serverProviders?.find((provider) => provider.instanceId === chat?.model.instanceId) ?? null);
   // The models' names, for "Switched to GPT-5.6 Luna" (never the slug, CP-08).
-  const modelNames = useMemo(() => new Map((serverProviders ?? []).flatMap((provider) => provider.models.map((model) => [model.slug, model.name] as const))), [serverProviders]);
+  const modelNames = useMemo(() => new Map((serverProviders ?? []).flatMap((provider) => provider.models.map((model) => [modelNameKey(provider.instanceId, model.slug), model.name] as const))), [serverProviders]);
   const deriver = useMemo(() => createBotFeedDeriver(), [threadId]);
   const [disclosure, dispatchDisclosure] = useReducer(feedDisclosureReducer, INITIAL_DISCLOSURE);
   const [localMessages, setLocalMessages] = useState<ReadonlyArray<LocalMessage>>([]);
