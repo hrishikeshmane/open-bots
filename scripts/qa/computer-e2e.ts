@@ -578,6 +578,9 @@ try {
   const SCREEN = `${TAB} [data-testid=computer-screen]`;
   const openPanel = async () => {
     if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel]')`))) await page.click("[data-testid=chat-pill-toggle]");
+    // The panel opens on Details: the Computer tab is its own (shell design §4).
+    await waitTrue(page, `!!document.querySelector('[data-testid=bot-panel-tab-computer]')`, 15_000);
+    await page.click("[data-testid=bot-panel-tab-computer]");
     await waitTrue(page, `!!document.querySelector('${TAB}')`, 15_000);
     await page.evaluate(`document.querySelector('${TAB}')?.scrollIntoView({ block: 'center' })`);
   };
