@@ -243,11 +243,11 @@ function pageState() {
     panelSections: (() => {
       const pane = q("[data-testid=details-pane]");
       if (!pane) return null;
-      const ids = ["bot-panel-hero", "bot-panel-tabs", "details-needs-you", "details-suggested", "details-screen", "screen-frame", "details-routines", "details-recent", "details-voice", "details-permissions", "details-safety", "details-more", "details-identity", "details-chats", "details-computer", "details-usage", "details-notifications", "details-memory", "details-rules", "details-what", "details-asks-first", "details-apps", "details-files"];
+      const ids = ["bot-panel-hero", "bot-panel-tabs", "details-needs-you", "details-suggested", "computer-tab-view", "details-routines", "details-recent", "details-voice", "details-permissions", "details-safety", "details-more", "details-identity", "details-chats", "details-computer", "details-usage", "details-notifications", "details-memory", "details-rules", "details-what", "details-asks-first", "details-apps", "details-files"];
       return ids.filter((id) => !!pane.querySelector(`[data-testid=${id}]`));
     })(),
     // The panel's screen (shell design §5 row 3): its state and caption while the launcher has a computer.
-    screen: q("[data-testid=details-pane] [data-testid=screen-frame]") ? { state: q("[data-testid=details-pane] [data-testid=screen-frame]").getAttribute("data-state"), text: text(q("[data-testid=details-pane] [data-testid=details-screen]")) } : null,
+    screen: q("[data-testid=details-pane] [data-testid=computer-tab-view]") ? { state: q("[data-testid=details-pane] [data-testid=computer-tab-view]").getAttribute("data-state"), text: text(q("[data-testid=details-pane] [data-testid=computer-tab-view]")) } : null,
     // The panel's look (review G2): one left edge (the screen's frame, the routine rows' clocks, the
     // foot's shield), its Routines heading a quiet label with "+" on its line, the gear's ring.
     panelLook: (() => {
@@ -677,12 +677,12 @@ try {
   check("S2: Don't send is a visible button beside Send once, never in a menu", action("decline")?.visible === true && action("decline")?.inMenu === false && action("send")?.visible === true, card?.actions);
   check("3/S4: Chief's panel says 'Asks for important things'", footSafety(at("chat-handoff-1440:panel")) && headerOk(handoff, "Chief of Staff"), { safety: at("chat-handoff-1440:panel")?.safety, header: handoff?.header });
   check("S1: a handoff waiting on you badges Chief's header face 'Needs you'", JSON.stringify(handoff?.chatStatus) === '["Needs you"]', handoff?.chatStatus);
-  // shell design §5: the panel is Needs you (only when something does), the screen (only with a launcher computer), Routines and the safety foot.
+  // shell design §5: the panel is Needs you (only when something does), the Computer tab (only with a launcher computer), Routines and the safety foot.
   const MOVED = ["details-more", "details-identity", "details-computer", "details-usage", "details-notifications", "details-rules", "details-what", "details-asks-first", "details-apps", "details-safety"];
   const chiefPanel = at("chat-handoff-1440:panel");
   check(
-    "1: the panel (Grok's agent panel) is the Bot's face and name over Activity (Permissions; the screen only where Bots have a computer, then a flat 'Computer is off' frame; no Routines group before a routine) and Library (Memory, Files, Chats); no Profile, Usage, Rules, Apps or More (they are its settings')",
-    chiefPanel !== null && chiefPanel.panelSections !== null && ["bot-panel-hero", "bot-panel-tabs", "details-permissions", "details-memory", "details-files", "details-chats"].every((id) => chiefPanel.panelSections!.includes(id)) && !chiefPanel.panelSections.some((id) => MOVED.includes(id)) && !chiefPanel.panelSections.includes("details-routines") && (chiefPanel.screen === null || (chiefPanel.screen.state === "off" && /Computer is off/.test(chiefPanel.screen.text))),
+    "1: the panel (Grok's agent panel) is the Bot's face and name over Activity (Permissions; the Computer tab only where Bots have a computer, then 'Computer use is off' with Turn on; no Routines group before a routine) and Library (Memory, Files, Chats); no Profile, Usage, Rules, Apps or More (they are its settings')",
+    chiefPanel !== null && chiefPanel.panelSections !== null && ["bot-panel-hero", "bot-panel-tabs", "details-permissions", "details-memory", "details-files", "details-chats"].every((id) => chiefPanel.panelSections!.includes(id)) && !chiefPanel.panelSections.some((id) => MOVED.includes(id)) && !chiefPanel.panelSections.includes("details-routines") && (chiefPanel.screen === null || (chiefPanel.screen.state === "off" && /Computer use is off/.test(chiefPanel.screen.text))),
     { sections: chiefPanel?.panelSections, screen: chiefPanel?.screen },
   );
   check("1: …nothing needs you in Inbox Triage's panel, so no Needs you row", at("chat-idle-1440:panel")?.panelSections?.includes("details-needs-you") === false, at("chat-idle-1440:panel")?.panelSections);

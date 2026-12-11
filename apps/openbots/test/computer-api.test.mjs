@@ -386,6 +386,9 @@ describe("the computer's scopes and checks", () => {
     assert.deepEqual(checkComputerInput({ type: "text", text: "hello" }), { type: "text", text: "hello" });
     assert.deepEqual(checkComputerInput({ type: "navigate", url: "news.example" }), { type: "navigate", url: "news.example" });
     assert.deepEqual(checkComputerInput({ type: "back" }), { type: "back" });
+    assert.deepEqual(checkComputerInput({ type: "forward" }), { type: "forward" });
+    assert.deepEqual(checkComputerInput({ type: "closeBrowser" }), { type: "closeBrowser" });
+    assert.throws(() => checkComputerInput({ type: "closeBrowser", wipe: true }), /unknown field/);
     assert.deepEqual(checkComputerInput({ type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" }), { type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" });
     assert.deepEqual(checkComputerInput({ type: "closeTab", tabId: "T1" }), { type: "closeTab", tabId: "T1" });
     for (const body of [{ type: "viewTab" }, { type: "viewTab", tabId: "" }, { type: "viewTab", tabId: "../x" }, { type: "closeTab", tabId: 3 }, { type: "closeTab", tabId: "T1", all: true }]) assert.throws(() => checkComputerInput(body), /tabId|unknown field/, JSON.stringify(body));
@@ -426,5 +429,14 @@ describe("where a Bot's browser can run", () => {
     assert.equal(computerRunsHere("linux"), true);
     assert.equal(computerRunsHere("darwin"), false);
     assert.equal(computerRunsHere("win32"), false);
+  });
+});
+
+describe("computerView's readiness", () => {
+  it("passes the first missing part through while the browser isn't running, and nothing else", () => {
+    const unready = { code: "no_browser", message: "The browser isn't installed on this computer yet." };
+    assert.deepEqual(computerView({ enabled: true, unready }, []).unready, unready);
+    assert.equal(computerView({ enabled: true }, []).unready, null);
+    assert.equal(computerView({ enabled: true, unready: { code: 3 } }, []).unready, null);
   });
 });
