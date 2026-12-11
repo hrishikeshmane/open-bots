@@ -1,0 +1,385 @@
+// The browser a Bot's computer runs (box.mjs findHeadlessShell), installed by OpenBots itself on the
+// owner's tap (the Computer tab's "Install the browser") or command (`openbots setup`, `openbots
+// tools install`). It is T3's own pin, unchanged: Chrome for Testing's headless shell at the version,
+// size and sha256 T3's preview browser pins (vendor/t3code apps/server/src/preview/PreviewBrowser.ts,
+// which T3 drives with the same playwright-core the box does). It goes where T3 puts it, in this
+// install's own T3 home: `<t3Home>/tools/chrome-headless-shell/<platform>/<version>/`, which
+// findHeadlessShell looks in first and T3's preview browser finds as installed.
+//
+// The one request: an https GET of the pinned archive from storage.googleapis.com, only on that
+// tap or command. The archive streams into `<installRoot>/.install-<random>/` (0700, exclusive),
+// hashed as it arrives; size and sha256 are checked BEFORE it is unpacked. Unpacking refuses any
+// entry outside the archive's one top folder, a `..`, an absolute name, a link or device, an
+// encrypted entry, or a size or CRC that differs from the archive's directory. It unpacks into the
+// same temp folder and is renamed into place only when whole, so a half download is never found as
+// an install. A failure removes the temp folder and leaves nothing installed.
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { Transform } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import * as zlib from "node:zlib";
+
+/** T3's pin (PreviewBrowser.ts VERSION and ARCHIVES); test/computer-browser-install.test.mjs keeps them equal. */
+export const BROWSER_PIN = Object.freeze({
+  version: "158.0.8127.88",
+  archives: Object.freeze({
+    linux64: Object.freeze({ bytes: 132_091_593, sha256: "63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b" }),
+    "linux-arm64": Object.freeze({ bytes: 129_942_265, sha256: "9f89b7ef6574e4bbf6ddda9f17f1fab5626e93d6f7d852653232d0d3554df975" }),
+    "mac-arm64": Object.freeze({ bytes: 105_060_087, sha256: "69320f6869c4defbbdac8b8fa83aef65dc63975e83bbd06899b75dbea5c464b3" }),
+    "mac-x64": Object.freeze({ bytes: 112_314_759, sha256: "dc1ac31965cb2ec7794aed8c66127aceea304ae15353cd56fc4b8bde44091548" }),
+  }),
+});
+/** The playwright-core this pin was checked with (box.mjs PLAYWRIGHT_VERSION; a test fails when that moves alone). */
+export const BROWSER_PIN_DRIVER = "1.64.1";
+
+const EXECUTABLE = "chrome-headless-shell";
+/** No byte for this long: the download is given up. */
+export const STALL_MS = 60_000;
+/** A temp folder older than this is a crashed run's (T3 sweeps its `.install-*` after an hour too). */
+const STALE_TMP_MS = 60 * 60_000;
+/** The most an unpacked browser may take (the pinned ones are under 400 MB). */
+const MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024;
+
+/** Chrome for Testing's name for this computer, or null when it has no headless shell for it. */
+export function browserPlatform({ platform = process.platform, arch = process.arch } = {}) {
+  if (platform === "linux") return arch === "x64" ? "linux64" : arch === "arm64" ? "linux-arm64" : null;
+  if (platform === "darwin") return arch === "arm64" ? "mac-arm64" : arch === "x64" ? "mac-x64" : null;
+  return null;
+}
+
+/** `{ version, platform, url, bytes, sha256 }` for this computer, or null. */
+export function browserRelease(options = {}) {
+  const chrome = browserPlatform(options);
+  if (chrome === null) return null;
+  const { version, archives } = BROWSER_PIN;
+  return { version, platform: chrome, url: `https://storage.googleapis.com/chrome-for-testing-public/${version}/${chrome}/chrome-headless-shell-${chrome}.zip`, ...archives[chrome] };
+}
+
+/** `<t3Home>/tools/chrome-headless-shell/<platform>`: T3's own install root. */
+export const browserInstallRoot = (paths, chrome) => path.join(paths.t3Home, "tools", "chrome-headless-shell", chrome);
+
+/** Each failure: one sentence, and the one next step. */
+export const BROWSER_FAILURES = Object.freeze({
+  network: { message: "The browser couldn't be downloaded.", next: "Check this computer's internet connection, then try again." },
+  checksum: { message: "The download didn't match the browser OpenBots expects, so nothing was installed.", next: "Try again. If it keeps happening, something on your network is changing downloads." },
+  archive: { message: "The download had something in it that isn't the browser, so nothing was installed.", next: "Try again. If it keeps happening, something on your network is changing downloads." },
+  platform: { message: "There is no browser for Bots for this kind of computer.", next: "Run OpenBots on a Linux computer (x64 or arm64) to give a Bot a browser." },
+  disk: { message: "The browser couldn't be saved on this computer.", next: "Free some disk space, then try again." },
+});
+
+export class BrowserInstallError extends Error {
+  constructor(reason, detail) {
+    super(`${BROWSER_FAILURES[reason].message} (${detail})`);
+    this.name = "BrowserInstallError";
+    this.reason = reason;
+    this.word = "BROWSER_INSTALL_FAILED";
+  }
+}
+
+const executableAt = (file) => {
+  try {
+    return fs.statSync(file).isFile() && (fs.accessSync(file, fs.constants.X_OK), true);
+  } catch {
+    return false;
+  }
+};
+
+/** The pinned browser's executable when it is installed here, else null. */
+export function installedBrowser(paths, release = browserRelease()) {
+  if (release === null || !paths?.t3Home) return null;
+  const file = path.join(browserInstallRoot(paths, release.platform), release.version, EXECUTABLE);
+  return executableAt(file) ? file : null;
+}
+
+function sweepStale(root, now = Date.now()) {
+  for (const name of fs.readdirSync(root)) {
+    if (!name.startsWith(".install-")) continue;
+    const entry = path.join(root, name);
+    try {
+      if (now - fs.lstatSync(entry).mtimeMs > STALE_TMP_MS) fs.rmSync(entry, { recursive: true, force: true });
+    } catch {
+      // gone already
+    }
+  }
+}
+
+/** Streams `url` into `file` (created exclusively), checking size and sha256 against the pin. */
+async function download(release, file, { fetchImpl, signal, stallMs, onProgress }) {
+  if (new URL(release.url).protocol !== "https:") throw new BrowserInstallError("network", "refused a non-https address");
+  const stall = new AbortController();
+  const onAbort = () => stall.abort(signal.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const arm = () => setTimeout(() => stall.abort(new BrowserInstallError("network", "the download stopped")), stallMs);
+  let timer = arm();
+  const hash = crypto.createHash("sha256");
+  let received = 0;
+  let handle;
+  try {
+    let response;
+    try {
+      response = await fetchImpl(release.url, { redirect: "follow", signal: stall.signal });
+    } catch (error) {
+      throw stall.signal.aborted ? stall.signal.reason : new BrowserInstallError("network", error?.cause?.code ?? error?.message ?? "no answer");
+    }
+    if (response.url && new URL(response.url).protocol !== "https:") throw new BrowserInstallError("network", "redirected off https");
+    if (!response.ok) throw new BrowserInstallError("network", `HTTP ${response.status} from ${new URL(release.url).host}`);
+    const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
+    const declared = response.headers.get("content-length");
+    if ((!encoding || encoding === "identity") && declared !== null && Number(declared) !== release.bytes) throw new BrowserInstallError("checksum", `${declared} bytes offered, ${release.bytes} expected`);
+    try {
+      handle = await fs.promises.open(file, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL | (fs.constants.O_NOFOLLOW ?? 0), 0o600);
+    } catch (error) {
+      throw new BrowserInstallError("disk", error.code ?? error.message);
+    }
+    for await (const chunk of response.body) {
+      received += chunk.byteLength;
+      if (received > release.bytes) throw new BrowserInstallError("checksum", "larger than the pinned archive");
+      hash.update(chunk);
+      try {
+        await handle.write(chunk);
+      } catch (error) {
+        throw new BrowserInstallError("disk", error.code ?? error.message);
+      }
+      clearTimeout(timer);
+      timer = arm();
+      onProgress({ phase: "downloading", receivedBytes: received, totalBytes: release.bytes });
+    }
+  } catch (error) {
+    if (error instanceof BrowserInstallError) throw error;
+    if (stall.signal.aborted) throw stall.signal.reason instanceof BrowserInstallError ? stall.signal.reason : new BrowserInstallError("network", "stopped");
+    throw new BrowserInstallError("network", error?.code ?? error?.message ?? "the download broke off");
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+    await handle?.close().catch(() => {});
+  }
+  if (received !== release.bytes) throw new BrowserInstallError("checksum", `${received} of ${release.bytes} bytes`);
+  if (hash.digest("hex") !== release.sha256) throw new BrowserInstallError("checksum", "sha256 differs");
+}
+
+/**
+ * The archive's entries from its central directory: `{ name, method, flags, crc, compressedSize,
+ * size, unixMode, dataStart }`. A zip64 archive, a split one or a broken directory is refused (the
+ * pinned archives are none of those).
+ */
+export function readZipDirectory(file) {
+  const bad = (detail) => new BrowserInstallError("archive", detail);
+  const fd = fs.openSync(file, "r");
+  try {
+    const { size } = fs.fstatSync(fd);
+    const tailSize = Math.min(size, 22 + 0xffff);
+    const tail = Buffer.alloc(tailSize);
+    fs.readSync(fd, tail, 0, tailSize, size - tailSize);
+    let eocd = -1;
+    for (let at = tailSize - 22; at >= 0; at -= 1) {
+      if (tail.readUInt32LE(at) === 0x06054b50) {
+        eocd = at;
+        break;
+      }
+    }
+    if (eocd < 0) throw bad("no zip directory");
+    const disk = tail.readUInt16LE(eocd + 4);
+    const count = tail.readUInt16LE(eocd + 10);
+    const dirSize = tail.readUInt32LE(eocd + 12);
+    const dirOffset = tail.readUInt32LE(eocd + 16);
+    if (disk !== 0 || count === 0xffff || dirOffset === 0xffffffff || dirOffset + dirSize > size) throw bad("an unsupported zip directory");
+    const dir = Buffer.alloc(dirSize);
+    fs.readSync(fd, dir, 0, dirSize, dirOffset);
+    const entries = [];
+    let at = 0;
+    for (let index = 0; index < count; index += 1) {
+      if (at + 46 > dirSize || dir.readUInt32LE(at) !== 0x02014b50) throw bad("a broken zip directory");
+      const nameLength = dir.readUInt16LE(at + 28);
+      const extraLength = dir.readUInt16LE(at + 30);
+      const commentLength = dir.readUInt16LE(at + 32);
+      const entry = {
+        name: dir.toString("utf8", at + 46, at + 46 + nameLength),
+        flags: dir.readUInt16LE(at + 8),
+        method: dir.readUInt16LE(at + 10),
+        crc: dir.readUInt32LE(at + 16),
+        compressedSize: dir.readUInt32LE(at + 20),
+        size: dir.readUInt32LE(at + 24),
+        unixMode: dir.readUInt32LE(at + 38) >>> 16,
+        headerOffset: dir.readUInt32LE(at + 42),
+      };
+      if (entry.compressedSize === 0xffffffff || entry.size === 0xffffffff || entry.headerOffset === 0xffffffff) throw bad("a zip64 entry");
+      const local = Buffer.alloc(30);
+      if (entry.headerOffset + 30 > size) throw bad("an entry outside the archive");
+      fs.readSync(fd, local, 0, 30, entry.headerOffset);
+      if (local.readUInt32LE(0) !== 0x04034b50) throw bad("a broken entry header");
+      entry.dataStart = entry.headerOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
+      if (entry.dataStart + entry.compressedSize > dirOffset) throw bad("an entry outside the archive");
+      entries.push(entry);
+      at += 46 + nameLength + extraLength + commentLength;
+    }
+    return entries;
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Counts and CRCs what passes; fails past `limit` bytes. */
+function meter(limit) {
+  let bytes = 0;
+  let crc = 0;
+  const stream = new Transform({
+    transform(chunk, _encoding, done) {
+      bytes += chunk.byteLength;
+      if (bytes > limit) return done(new BrowserInstallError("archive", "an entry larger than it says"));
+      crc = zlib.crc32(chunk, crc);
+      done(null, chunk);
+    },
+  });
+  return { stream, result: () => ({ bytes, crc: crc >>> 0 }) };
+}
+
+/**
+ * Unpacks `chrome-headless-shell-<platform>/…` from a verified archive into `destination` (made
+ * here; it must not exist). Refuses, before writing anything, any entry that is not a plain file
+ * or folder under that one top folder; then checks each file's size and CRC as it is written.
+ */
+export async function unpackBrowser(archive, destination, chrome) {
+  const bad = (detail) => new BrowserInstallError("archive", detail);
+  const top = `chrome-headless-shell-${chrome}/`;
+  const entries = readZipDirectory(archive);
+  let total = 0;
+  const plan = [];
+  const seen = new Set();
+  for (const entry of entries) {
+    const { name } = entry;
+    if (!name.startsWith(top) || name.includes("\\") || name.includes("\0")) throw bad(`an entry outside ${top}: ${JSON.stringify(name.slice(0, 120))}`);
+    const relative = name.slice(top.length);
+    const isDirectory = name.endsWith("/");
+    const parts = relative.split("/").filter((part, index, all) => !(isDirectory && index === all.length - 1 && part === ""));
+    if (parts.some((part) => part === ".." || part === "." || part === "") && relative !== "") throw bad(`an entry that leaves the folder: ${JSON.stringify(name.slice(0, 120))}`);
+    const target = path.resolve(destination, relative);
+    if (relative !== "" && !target.startsWith(`${destination}${path.sep}`)) throw bad(`an entry that leaves the folder: ${JSON.stringify(name.slice(0, 120))}`);
+    const type = entry.unixMode & 0o170000;
+    if (type !== 0 && type !== (isDirectory ? 0o040000 : 0o100000)) throw bad(`an entry that is a link or device: ${JSON.stringify(name.slice(0, 120))}`);
+    if ((entry.flags & 1) !== 0) throw bad("an encrypted entry");
+    if (![0, 8].includes(entry.method)) throw bad("an entry packed an unknown way");
+    if (isDirectory) {
+      if (entry.size !== 0) throw bad("a folder with content");
+    } else {
+      if (seen.has(target)) throw bad(`a name twice: ${JSON.stringify(name.slice(0, 120))}`);
+      seen.add(target);
+      total += entry.size;
+      if (total > MAX_UNPACKED_BYTES) throw bad("more than a browser's size");
+    }
+    plan.push({ entry, relative, target, isDirectory });
+  }
+  if (!plan.some((item) => !item.isDirectory && item.relative === EXECUTABLE)) throw bad(`no ${EXECUTABLE} in it`);
+  try {
+    fs.mkdirSync(destination, { mode: 0o755 });
+  } catch (error) {
+    throw new BrowserInstallError("disk", error.code ?? error.message);
+  }
+  for (const { entry, target, isDirectory } of plan) {
+    try {
+      if (isDirectory) {
+        fs.mkdirSync(target, { recursive: true, mode: 0o755 });
+        continue;
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true, mode: 0o755 });
+      const counted = meter(entry.size);
+      const source = entry.compressedSize === 0 ? [] : fs.createReadStream(archive, { start: entry.dataStart, end: entry.dataStart + entry.compressedSize - 1 });
+      const stages = entry.method === 8 ? [source, zlib.createInflateRaw(), counted.stream] : [source, counted.stream];
+      // The mode the archive gives, without group or other write; "wx" refuses an existing file or link.
+      await pipeline(...stages, fs.createWriteStream(target, { flags: "wx", mode: (entry.unixMode & 0o777 || 0o644) & 0o755 }));
+      const { bytes, crc } = counted.result();
+      if (bytes !== entry.size || crc !== entry.crc) throw bad(`an entry that doesn't match its checksum: ${JSON.stringify(entry.name.slice(0, 120))}`);
+    } catch (error) {
+      if (error instanceof BrowserInstallError) throw error;
+      if (error?.code === "ENOSPC" || error?.code === "EDQUOT") throw new BrowserInstallError("disk", error.code);
+      if (error?.code === "EEXIST") throw bad(`a name twice: ${JSON.stringify(entry.name.slice(0, 120))}`);
+      if (typeof error?.code === "string" && error.code.startsWith("Z_")) throw bad("an entry that doesn't unpack");
+      throw new BrowserInstallError("disk", error?.code ?? error?.message ?? "unpack failed");
+    }
+  }
+}
+
+/**
+ * Downloads, verifies, unpacks and places the pinned browser. `onProgress({ phase, receivedBytes,
+ * totalBytes })`: `downloading` with bytes, then `unpacking`. Resolves `{ path, version, bytes, ms,
+ * already }`; throws a BrowserInstallError (its `reason` a key of BROWSER_FAILURES).
+ */
+export async function installBrowser({ paths, release = browserRelease(), fetchImpl = globalThis.fetch, onProgress = () => {}, signal, stallMs = STALL_MS, now = Date.now } = {}) {
+  const started = now();
+  if (release === null) throw new BrowserInstallError("platform", `${process.platform}-${process.arch}`);
+  const done = installedBrowser(paths, release);
+  if (done !== null) return { path: done, version: release.version, bytes: 0, ms: 0, already: true };
+  const root = browserInstallRoot(paths, release.platform);
+  let staging;
+  try {
+    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    sweepStale(root);
+    staging = fs.mkdtempSync(path.join(root, ".install-"));
+  } catch (error) {
+    throw new BrowserInstallError("disk", error.code ?? error.message);
+  }
+  try {
+    const archive = path.join(staging, "download.zip");
+    onProgress({ phase: "downloading", receivedBytes: 0, totalBytes: release.bytes });
+    await download(release, archive, { fetchImpl, signal, stallMs, onProgress });
+    // Size and sha256 matched the pin: only now is the archive read.
+    onProgress({ phase: "unpacking", receivedBytes: release.bytes, totalBytes: release.bytes });
+    const unpacked = path.join(staging, "browser");
+    await unpackBrowser(archive, unpacked, release.platform);
+    const destination = path.join(root, release.version);
+    try {
+      fs.rmSync(destination, { recursive: true, force: true });
+      fs.renameSync(unpacked, destination);
+    } catch (error) {
+      throw new BrowserInstallError("disk", error.code ?? error.message);
+    }
+    return { path: path.join(destination, EXECUTABLE), version: release.version, bytes: release.bytes, ms: now() - started, already: false };
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+}
+
+/**
+ * One install at a time, its state for the app (GET /v1/computer/browser): `{ phase: idle |
+ * downloading | unpacking | ready | failed, receivedBytes, totalBytes, failure }`, failure
+ * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success.
+ */
+export function createBrowserInstaller({ paths, release = browserRelease(), fetchImpl = globalThis.fetch, onReady = () => {}, log = () => {}, install = installBrowser }) {
+  let state = { phase: "idle", receivedBytes: 0, totalBytes: release?.bytes ?? null, failure: null };
+  let running = null;
+  const set = (next) => {
+    state = { ...state, ...next };
+  };
+  return {
+    state: () => state,
+    start() {
+      if (running !== null) return state;
+      set({ phase: "downloading", receivedBytes: 0, failure: null });
+      running = install({ paths, release, fetchImpl, onProgress: (progress) => set(progress) })
+        .then(
+          (result) => {
+            set({ phase: "ready", failure: null });
+            log(result.already ? "browser: already installed" : `browser: installed ${result.version} (${result.bytes} bytes in ${Math.round(result.ms / 100) / 10} s)`);
+            try {
+              onReady(result);
+            } catch (error) {
+              log(`browser: ${error?.message ?? error}`);
+            }
+          },
+          (error) => {
+            const reason = error instanceof BrowserInstallError ? error.reason : "disk";
+            set({ phase: "failed", failure: { reason, ...BROWSER_FAILURES[reason] } });
+            log(`browser: not installed: ${error?.message ?? error}`);
+          },
+        )
+        .finally(() => {
+          running = null;
+        });
+      return state;
+    },
+    settled: () => running ?? Promise.resolve(),
+  };
+}
+
+/** `"132 MB"`: the pinned download's size as a person reads it. */
+export const browserDownloadSize = (release = browserRelease()) => (release ? `${Math.round(release.bytes / 1_000_000)} MB` : null);

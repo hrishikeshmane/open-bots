@@ -1,0 +1,305 @@
+// Installing a Bot's browser (computer/browserInstall.mjs): T3's pin, kept equal to T3's own and to
+// the driver; a verified download unpacked into T3's layout, where findHeadlessShell finds it; and
+// every bad download (a wrong hash, a short file, a wrong size, an entry that escapes, a link, a
+// bad CRC) refused with a plain sentence, leaving nothing installed.
+import assert from "node:assert/strict";
+import * as crypto from "node:crypto";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import * as zlib from "node:zlib";
+
+import { findHeadlessShell, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
+import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
+import { REPO_ROOT } from "../src/paths.mjs";
+import { scratchDir } from "./scratch.mjs";
+
+/** A zip of `entries` ({ name, data?, mode?, method?, crc? }), as Chrome for Testing's are laid out. */
+function zip(entries) {
+  const locals = [];
+  const centrals = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = Buffer.from(entry.name);
+    const data = Buffer.from(entry.data ?? "");
+    const method = entry.method ?? (data.length > 0 ? 8 : 0);
+    const packed = method === 8 ? zlib.deflateRawSync(data) : data;
+    const crc = entry.crc ?? zlib.crc32(data);
+    const mode = entry.mode ?? (entry.name.endsWith("/") ? 0o040755 : 0o100644);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(method, 8);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(packed.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(name.length, 26);
+    locals.push(local, name, packed);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(0x0314, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(method, 10);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(packed.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(name.length, 28);
+    central.writeUInt32LE((mode << 16) >>> 0, 38);
+    central.writeUInt32LE(offset, 42);
+    centrals.push(central, name);
+    offset += 30 + name.length + packed.length;
+  }
+  const dir = Buffer.concat(centrals);
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(dir.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, dir, end]);
+}
+
+const TOP = "chrome-headless-shell-linux64/";
+const GOOD = [
+  { name: TOP },
+  { name: `${TOP}chrome-headless-shell`, data: "#!/bin/sh\necho browser\n", mode: 0o100755 },
+  { name: `${TOP}locales/` },
+  { name: `${TOP}locales/en-US.pak`, data: "x".repeat(5000) },
+  { name: `${TOP}libEGL.so`, data: "elf", mode: 0o100775 },
+];
+
+function machine() {
+  const root = fs.realpathSync(scratchDir("openbots-browser-install-"));
+  return { paths: { root, t3Home: path.join(root, "t3home") }, root, cleanup: () => fs.rmSync(root, { recursive: true, force: true }) };
+}
+
+/** A release for `archive` served by `fetchImpl`; `over` changes what the pin says or the server sends. */
+function served(archive, { bytes = archive.length, sha256 = crypto.createHash("sha256").update(archive).digest("hex"), body = archive, headers = { "content-length": String(body.length) }, url = "https://storage.googleapis.com/chrome-for-testing-public/1.0.0.0/linux64/chrome-headless-shell-linux64.zip" } = {}) {
+  const requests = [];
+  const fetchImpl = async (address) => {
+    requests.push(address);
+    return new Response(body, { status: 200, headers });
+  };
+  return { release: { version: "1.0.0.0", platform: "linux64", url, bytes, sha256 }, fetchImpl, requests };
+}
+
+/** Nothing installed: no version folder, no temp folder, nothing next to the install root. */
+function assertNothingInstalled(box) {
+  const root = browserInstallRoot(box.paths, "linux64");
+  const left = fs.existsSync(root) ? fs.readdirSync(root) : [];
+  assert.deepEqual(left, [], `left behind: ${left.join(", ")}`);
+  assert.equal(installedBrowser(box.paths, { version: "1.0.0.0", platform: "linux64" }), null);
+  assert.equal(fs.existsSync(path.join(box.paths.t3Home, "tools", "chrome-headless-shell", "evil")), false);
+  assert.equal(fs.existsSync(path.join(box.root, "evil")), false);
+}
+
+async function refused(box, setup, reason) {
+  const error = await installBrowser({ paths: box.paths, ...setup, stallMs: 5000 }).then(
+    () => null,
+    (caught) => caught,
+  );
+  assert.ok(error instanceof BrowserInstallError, `refused (${error})`);
+  assert.equal(error.reason, reason, error.message);
+  assert.equal(error.word, "BROWSER_INSTALL_FAILED");
+  assert.match(error.message, /^[A-Z][^.]*[^ ]\.|nothing was installed/);
+  assertNothingInstalled(box);
+  return error;
+}
+
+describe("the browser pin", () => {
+  it("is T3's own pin: the version, size and sha256 of each archive in its preview browser", () => {
+    const source = fs.readFileSync(path.join(REPO_ROOT, "vendor", "t3code", "apps", "server", "src", "preview", "PreviewBrowser.ts"), "utf8");
+    assert.equal(/export const VERSION = "([^"]+)"/.exec(source)?.[1], BROWSER_PIN.version, "T3 moved its browser: move BROWSER_PIN with it");
+    for (const [platform, archive] of Object.entries(BROWSER_PIN.archives)) {
+      const block = new RegExp(`"?${platform}"?: \\{\\s*bytes: ([\\d_]+),\\s*sha256: "([a-f0-9]{64})"`).exec(source);
+      assert.ok(block, `T3 pins ${platform}`);
+      assert.equal(Number(block[1].replaceAll("_", "")), archive.bytes, platform);
+      assert.equal(block[2], archive.sha256, platform);
+    }
+  });
+  it("moves with the browser's driver: a new playwright-core needs this pin checked again", () => {
+    assert.equal(BROWSER_PIN_DRIVER, PLAYWRIGHT_VERSION, "playwright-core moved: check T3's browser pin against it, then move BROWSER_PIN_DRIVER");
+  });
+  it("has an archive for the four computers OpenBots runs on, from Chrome for Testing over https", () => {
+    for (const [platform, arch, chrome] of [["linux", "x64", "linux64"], ["linux", "arm64", "linux-arm64"], ["darwin", "arm64", "mac-arm64"], ["darwin", "x64", "mac-x64"]]) {
+      assert.equal(browserPlatform({ platform, arch }), chrome);
+      const release = browserRelease({ platform, arch });
+      assert.equal(release.url, `https://storage.googleapis.com/chrome-for-testing-public/${BROWSER_PIN.version}/${chrome}/chrome-headless-shell-${chrome}.zip`);
+      assert.match(release.sha256, /^[a-f0-9]{64}$/);
+    }
+    assert.equal(browserRelease({ platform: "win32", arch: "x64" }), null);
+    assert.equal(browserRelease({ platform: "linux", arch: "ia32" }), null);
+  });
+});
+
+describe("installBrowser", () => {
+  it("downloads, checks, unpacks into T3's layout, and findHeadlessShell finds it first", async () => {
+    const box = machine();
+    try {
+      const { release, fetchImpl, requests } = served(zip(GOOD));
+      const phases = [];
+      const result = await installBrowser({ paths: box.paths, release, fetchImpl, onProgress: (progress) => phases.push(progress.phase) });
+      assert.deepEqual(requests, [release.url], "one request, the pinned address");
+      assert.equal(result.already, false);
+      const dir = path.join(box.paths.t3Home, "tools", "chrome-headless-shell", "linux64", "1.0.0.0");
+      assert.equal(result.path, path.join(dir, "chrome-headless-shell"));
+      assert.equal(fs.readFileSync(path.join(dir, "locales", "en-US.pak"), "utf8"), "x".repeat(5000));
+      assert.equal(fs.statSync(result.path).mode & 0o777, 0o755);
+      assert.equal(fs.statSync(path.join(dir, "libEGL.so")).mode & 0o777, 0o755, "no group write");
+      assert.equal(phases[0], "downloading");
+      assert.equal(phases.at(-1), "unpacking");
+      assert.deepEqual(fs.readdirSync(path.dirname(dir)), ["1.0.0.0"], "no temp folder left");
+      const empty = path.join(box.root, "empty-cache");
+      fs.mkdirSync(empty);
+      const found = findHeadlessShell(box.paths, { env: { PLAYWRIGHT_BROWSERS_PATH: empty }, home: box.root, platform: "linux", arch: "x64" });
+      assert.equal(found.executable, result.path);
+      // Again: nothing is fetched.
+      const again = await installBrowser({ paths: box.paths, release, fetchImpl });
+      assert.equal(again.already, true);
+      assert.equal(requests.length, 1);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a wrong sha256 is refused before anything is unpacked", async () => {
+    const box = machine();
+    try {
+      const archive = zip(GOOD);
+      const error = await refused(box, served(archive, { sha256: "0".repeat(64) }), "checksum");
+      assert.match(error.message, /^The download didn't match the browser OpenBots expects, so nothing was installed\./);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a short download is refused", async () => {
+    const box = machine();
+    try {
+      const archive = zip(GOOD);
+      await refused(box, served(archive, { body: archive.subarray(0, archive.length - 100), headers: {} }), "checksum");
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a size the server announces that isn't the pin's is refused before the body is read", async () => {
+    const box = machine();
+    try {
+      const archive = zip(GOOD);
+      await refused(box, served(archive, { headers: { "content-length": String(archive.length + 1) } }), "checksum");
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a longer download is refused as soon as it passes the pin's size", async () => {
+    const box = machine();
+    try {
+      const archive = zip(GOOD);
+      await refused(box, served(archive, { body: Buffer.concat([archive, Buffer.alloc(10)]), headers: {} }), "checksum");
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  for (const [what, entries] of [
+    ["an entry that climbs out with ..", [...GOOD, { name: `${TOP}../evil`, data: "x" }]],
+    ["an entry that climbs out of the version folder", [...GOOD, { name: `${TOP}locales/../../evil`, data: "x" }]],
+    ["an entry outside the archive's one folder", [...GOOD, { name: "evil", data: "x" }]],
+    ["an absolute name", [...GOOD, { name: `/${TOP}evil`, data: "x" }]],
+    ["a link", [...GOOD, { name: `${TOP}evil`, data: "/etc/passwd", mode: 0o120777 }]],
+    ["a device", [...GOOD, { name: `${TOP}evil`, mode: 0o020644 }]],
+    ["a backslash path", [...GOOD, { name: `${TOP}..\\evil`, data: "x" }]],
+    ["a name twice", [...GOOD, { name: `${TOP}libEGL.so`, data: "again" }]],
+    ["no browser in it", GOOD.filter((entry) => !entry.name.endsWith("chrome-headless-shell"))],
+    ["a CRC that differs", [...GOOD, { name: `${TOP}other.pak`, data: "abc", crc: 1 }]],
+  ]) {
+    it(`a verified archive with ${what} is refused, and nothing is installed`, async () => {
+      const box = machine();
+      try {
+        const error = await refused(box, served(zip(entries)), "archive");
+        assert.match(error.message, /^The download had something in it that isn't the browser, so nothing was installed\./);
+      } finally {
+        box.cleanup();
+      }
+    });
+  }
+
+  it("only https: another address is refused before any request", async () => {
+    const box = machine();
+    try {
+      const setup = served(zip(GOOD), { url: "http://storage.googleapis.com/x.zip" });
+      await refused(box, setup, "network");
+      assert.deepEqual(setup.requests, []);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a network failure says so; a platform with no build says so", async () => {
+    const box = machine();
+    try {
+      const { release } = served(zip(GOOD));
+      await refused(box, { release, fetchImpl: async () => Promise.reject(new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } })) }, "network");
+      await refused(box, { release: null }, "platform");
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("reads the directory of the pinned archives' shape (deflate and stored, no zip64)", () => {
+    const box = machine();
+    try {
+      const file = path.join(box.root, "a.zip");
+      fs.writeFileSync(file, zip(GOOD));
+      assert.deepEqual(readZipDirectory(file).map((entry) => [entry.name, entry.method]), GOOD.map((entry) => [entry.name, entry.data ? 8 : 0]));
+      fs.writeFileSync(file, "not a zip");
+      assert.throws(() => readZipDirectory(file), BrowserInstallError);
+    } finally {
+      box.cleanup();
+    }
+  });
+});
+
+describe("the browser installer (one at a time, its state for the app)", () => {
+  it("goes downloading → ready, and a start while one runs joins it", async () => {
+    const box = machine();
+    try {
+      const { release, fetchImpl, requests } = served(zip(GOOD));
+      let ready = 0;
+      const installer = createBrowserInstaller({ paths: box.paths, release, fetchImpl, onReady: () => (ready += 1) });
+      assert.equal(installer.state().phase, "idle");
+      assert.equal(installer.state().totalBytes, release.bytes);
+      assert.equal(installer.start().phase, "downloading");
+      installer.start();
+      await installer.settled();
+      assert.equal(installer.state().phase, "ready");
+      assert.equal(ready, 1);
+      assert.equal(requests.length, 1);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a failure is one sentence and one next step, and Try again starts over", async () => {
+    const box = machine();
+    try {
+      const good = served(zip(GOOD));
+      let fetchImpl = served(zip(GOOD), { sha256: "0".repeat(64) }).fetchImpl;
+      const installer = createBrowserInstaller({ paths: box.paths, release: { ...good.release, sha256: good.release.sha256 }, fetchImpl: (...args) => fetchImpl(...args) });
+      fetchImpl = async () => new Response(Buffer.alloc(3), { status: 200 });
+      installer.start();
+      await installer.settled();
+      assert.deepEqual(installer.state().failure, { reason: "checksum", ...BROWSER_FAILURES.checksum });
+      assert.equal(installer.state().phase, "failed");
+      fetchImpl = good.fetchImpl;
+      installer.start();
+      assert.equal(installer.state().failure, null);
+      await installer.settled();
+      assert.equal(installer.state().phase, "ready");
+    } finally {
+      box.cleanup();
+    }
+  });
+});
