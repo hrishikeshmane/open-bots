@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { botTools, callRefusal, DRIVER_TOOLS, desktopManifest, NEVER_TOOLS, refusedApp, type DesktopApp, type DesktopGrant } from "./index.ts";
 
@@ -11,7 +11,7 @@ const manifest = (g: DesktopGrant, platform: "macos" | "linux") => {
   if (!result.ok) throw new Error(result.reason);
   return result.text;
 };
-const allowedTools = (text: string) => [...text.matchAll(/^ {4}- ([a-z_]+)$/gm)].map((match) => match[1]);
+const allowedTools = (text: string): ReadonlyArray<string> => [...text.matchAll(/^ {4}- ([a-z_]+)$/gm)].map((match) => match[1] ?? "");
 
 describe("desktopManifest", () => {
   it("writes a version 3 manifest: one Linux app by its executable, no screen, no clipboard, no files, an expiry", () => {

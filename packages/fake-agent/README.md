@@ -99,6 +99,12 @@ exactly as written (command, arguments, env, in the folder, `CLAUDE_CONFIG_DIR` 
 entry's `CONNECTORS_CLAUDE_SETTINGS`), calls the tool once and reports the server's answer as the
 output (`failed` when it errors or nothing answers). QA uses it to reach the real connectors
 adapter and the fake Executor through a fake turn (`src/bot-mcp.ts`; scripts/qa/edited-draft-e2e.ts).
+`listBotMcpTools` in the same file lists a folder's server tools the same way (`tools/list`).
+
+**A fake desktop driver** (`src/desktop-driver.ts`, run as `node src/desktop-driver.ts mcp`): a stdio
+server that answers five of the desktop driver's tool names with canned results, and starts only the
+way the real driver accepts a bounded start (docs/design/desktop-apps.md §7). The launcher's
+`test/desktop-wiring.test.mjs` points a Bot's driver at it.
 
 **Variables.** `{{input}}`, `{{decision}}` (`accept`, `decline` or `cancel`), `{{answers.<field>}}`, `{{secret.status}}` (`saved`, `declined`, `cancelled`, `timed_out` or `unavailable`), and `{{intro.apps}}` in the `intro` script (the creation intro's apps line answered as it was asked: the apps given, the ones Connect apps lists, or none where apps can't run). They are filled in as each step runs. Any other `{{…}}`, a misspelling such as `{{answer.venue}}` or a field id no question defines, fails when the script loads and names the step. `/script` then replies with the error instead of running.
 

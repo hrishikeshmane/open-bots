@@ -195,6 +195,7 @@ tools, hosted providers; a phone-tuned keyboard.
 - **The chat** labels a gated navigate "Asked to open example.com", then "Went to example.com" once allowed.
 
 ## Later
+- **Apps on this computer** (the owner's real desktop apps, through a pinned desktop driver in bounded mode, beside this browser): designed in `docs/design/desktop-apps.md`, first slice built.
 - **Phase 2 (built, above).** Still later: masking while the Bot watches (today it is blind during Take over); uploads from the Bot folder; routines (acts return proposals, like connectors); phone Take
   over polish; the `cdp-url` provider; stricter asks once a run has read a sensitive site.
 - **Phase 3:** a Podman desktop (Xvfb, xdotool, noVNC, a userns seccomp profile) with pixel tools

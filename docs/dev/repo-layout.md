@@ -15,6 +15,7 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        BotState, Bot folder deletion, Executor (executor.mjs) and per-Bot grants (grants.mjs);
                        the T3 guard (t3Guard/: the hook's route and the routines, helpers, pages and secrets groups)
   src/computer/        a Bot's own browser (docs/hld/computer-use.md): the box, its proxy, the computer MCP server
+  src/desktop/         apps on this computer (docs/design/desktop-apps.md): a Bot's grant and the desktop MCP server in front of the driver
   src/remote/          remote access over Tailscale Serve: the router, the gate, phones' device sessions
   src/skills/          the `openbots` skill pack that `openbots skills install` copies into an agent's skills folder
   src/limits/          the cap on automatic work: its worker (service.mjs), routes (api.mjs), T3
