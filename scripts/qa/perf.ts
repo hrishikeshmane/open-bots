@@ -12,14 +12,17 @@
 //   node scripts/qa/perf.ts --ab before=DIR --ab after=apps/bot-web/dist [--runs 5] …
 //     two builds in ONE run, interleaved (before, after, before, after …) on the same stack and data,
 //     so warm-up, drift and whatever else the machine is doing favour neither; prints the comparison.
+//     --css "label=<rules>" adds a stylesheet to that build's pages: an A/B of a CSS change without
+//     a build (the same DIR under two labels, one with --css).
 //   node scripts/qa/perf.ts --compare before.json --compare after.json   (one row per metric: before → after)
 //
 // Scenarios (--only; `soak` runs only when named):
 //   bundle  what index.html makes a cold load fetch: the entry, its modulepreloads and CSS, raw and
 //           gzip, per chunk, and what the largest chunks hold (from their source maps).
-//   load    a cold load (empty HTTP cache) and a warm one of a Bot's chat: first contentful paint,
-//           a usable roster, the chat's last message in view, interactive (no long task for 1 s
-//           after that), long tasks, requests and bytes.
+//   load    a cold load (no HTTP cache, no IndexedDB: a first visit after pairing) and a warm one
+//           (a reload) of a Bot's chat: first contentful paint, a usable roster, the chat's last
+//           message in view, interactive (no long task for 1 s after that), long tasks, requests,
+//           bytes, sockets and subscriptions.
 //   open    from another chat, a tap on a roster row until that chat's last message is in view:
 //           the first open in this page load and a later switch back, for a 6-message chat, a
 //           200-message chat and a 2,000-message chat; the roster holds 60 Bots.
@@ -73,6 +76,7 @@ const { values } = parseArgs({
     "keep-running": { type: "boolean", default: false },
     compare: { type: "string", multiple: true },
     ab: { type: "string", multiple: true },
+    css: { type: "string", multiple: true },
   },
 });
 
@@ -114,7 +118,9 @@ const variants = (values.ab ?? [`${values.label}=${values["web-root"]}`]).map((e
   const at = entry.indexOf("=");
   if (at < 1) throw new Error("--ab takes label=DIR");
   const port = Number(values["web-port"]) + index;
-  return { label: entry.slice(0, at), root: path.resolve(entry.slice(at + 1)), port, web: `http://127.0.0.1:${port}` };
+  const label = entry.slice(0, at);
+  const css = (values.css ?? []).find((rule) => rule.startsWith(`${label}=`))?.slice(label.length + 1) ?? null;
+  return { label, root: path.resolve(entry.slice(at + 1)), port, web: `http://127.0.0.1:${port}`, css };
 });
 for (const variant of variants) {
   if (!fs.existsSync(path.join(variant.root, "index.html"))) throw new Error(`no built web app at ${variant.root}: run \`node scripts/ws.mjs build @open-bots/bot-web\` first`);
@@ -426,7 +432,11 @@ async function loadScenario(page: Page, seeded: Seed): Promise<Flat> {
     const seen = await loadBot(page, bot.slug, { roster: ROSTER_SHOWN, chat: lastMessageShown(bot.marker) }, {
       before: async () => {
         net?.stop();
-        if (kind === "cold") await page.send("Network.clearBrowserCache");
+        // Cold: nothing kept from an earlier visit but the pairing (no HTTP cache, no IndexedDB).
+        if (kind === "cold") {
+          await page.send("Network.clearBrowserCache");
+          await page.send("Storage.clearDataForOrigin", { origin: web, storageTypes: "indexeddb" }).catch(() => undefined);
+        }
         net = new Net(page);
       },
     });
@@ -443,12 +453,9 @@ async function loadScenario(page: Page, seeded: Seed): Promise<Flat> {
     const counted = net! as Net;
     out[`${name}: requests (count)`] = counted.requests;
     out[`${name}: bytes over HTTP (kB)`] = counted.httpBytes / 1024;
-    if (kind === "cold") {
-      out["ws on load: sockets opened (count)"] = counted.sockets;
-      out["ws on load: subscriptions sent (count)"] = traffic.subscriptions;
-      out["ws on load: bytes received (kB)"] = counted.wsBytesIn / 1024;
-      out["ws on load: frames received (count)"] = counted.wsFramesIn;
-    }
+    out[`${name}: sockets opened (count)`] = counted.sockets;
+    out[`${name}: subscriptions sent (count)`] = traffic.subscriptions;
+    out[`${name}: bytes received over the socket (kB)`] = counted.wsBytesIn / 1024;
     did("loads");
   }
   return out;
@@ -768,6 +775,7 @@ if (needsStack) {
           browsers.push({ variant, chrome, page, collected });
           await page.send("Performance.enable");
           await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `(${pageProbe.toString()})()` });
+          if (variant.css !== null) await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `document.addEventListener("DOMContentLoaded", () => { const style = document.createElement("style"); style.textContent = ${JSON.stringify(variant.css)}; document.head.append(style); });` });
           const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", String(variant.port)))?.[0];
           if (!link) throw new Error("no pairing link");
           await page.goto(link);
