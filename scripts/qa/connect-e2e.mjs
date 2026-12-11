@@ -167,7 +167,9 @@ try {
   await replay.goto(link);
   await replay.waitFor("[data-testid=pair-route] [role=alert]", { timeout: 30_000 });
   const replayed = String(await replay.evaluate(`document.querySelector("[data-testid=pair-route] [role=alert]").textContent`));
-  check("the same link a second time is refused: its ticket was used", /already used/.test(replayed) && /open/.test(replayed), replayed);
+  // The way to a new link is the command in the block under the sentence (qa-fresh Q-26), with Copy.
+  const replayCommand = String(await replay.evaluate(`document.querySelector("[data-testid=pair-route] [data-testid=command-line] code")?.textContent ?? ""`));
+  check("the same link a second time is refused: its ticket was used", /already used/.test(replayed) && /command below/.test(replayed) && /openbots/.test(replayCommand) && / pair\b/.test(replayCommand), JSON.stringify({ replayed, replayCommand }));
   await replay.close?.();
   const calls = sshCalls();
   const execs = calls.filter((args) => !args.includes("-N"));

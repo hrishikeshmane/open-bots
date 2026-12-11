@@ -19,7 +19,7 @@ import { REPO_ROOT } from "../paths.mjs";
 import { bundledToolsDir, PREBUILT_SANDBOX_TOOLS } from "../prebuiltTools.mjs";
 
 /** The playwright-core the host drives the browser with: T3's (its release archive and lockfile pin it). */
-export const PLAYWRIGHT_VERSION = "1.60.0";
+export const PLAYWRIGHT_VERSION = "1.64.1";
 /** What a box that can't keep the browser apart says (the seccomp trial, a missing sandbox tool). */
 export const CANT_ISOLATE = "This computer can't keep the Bot's browser apart";
 /** The box's proxy port (socat in the box's own network namespace; nothing else listens there). */
@@ -115,7 +115,7 @@ export function findHeadlessShell(paths, { env = process.env, home = os.homedir(
 }
 
 /**
- * playwright-core 1.60 (`require`d, CommonJS): from the installed server runtime's node_modules
+ * playwright-core PLAYWRIGHT_VERSION (`require`d, CommonJS): from the installed server runtime's node_modules
  * (`<state>/runtime/*`, T3's release ships it), else the checkout's T3 workspace. Throws when
  * neither has that version.
  */

@@ -93,7 +93,25 @@ mtime only, no model call).
 supervisor refuses a config without every one), and `t3Settings.mjs` writes
 `enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
 your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
-(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump.
+(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. The browser a Bot's
+computer runs (`computer/browserInstall.mjs`) is one https GET of a pinned archive, made only on the
+owner's tap (`POST /v1/computer/browser/install`) or command (`openbots tools install`, or `openbots
+setup` while a Bot's computer is on); the launcher never fetches it by itself.
+
+## A restart starts no turn by itself
+
+**A restart starts no turn by itself.** `t3Settings.mjs` writes `continueThreadsAfterServerUpdate:
+false` (and off in every project override): with it on, T3 answers a reply a restart cut with a new
+run on its own "Continue where you left off" prompt, a paid turn nobody sent, on a model that can't
+know which words of the cut reply reached the screen (qa-fresh Q-05). The cut reply keeps its words
+and a "Cut short by a restart" card with Try again (bot-kit `chat/feed.ts`, from T3's
+`server-recovery` note, so it survives a reload). Open chats and the connection notice say
+"Restarting…" only on the launcher's word (`apps/openbots/src/restartIntent.mjs`): `openbots restart`
+leaves an intent in the run dir, the supervisor's shutdown says `stopping: { for: "restart" | "stop" }`
+in `/v1/health` before it closes, and the page keeps that last word (`lib/reach.ts`
+`launcherRestarting`: also while the launcher answers and brings a crashed server back; at most
+`RESTART_CAP_MS`, 30 s, for a restart that never came back). A stop on purpose says not running at once. `node scripts/qa/restart-mid-reply-e2e.ts --root
+<state>/projects` checks it on the fake agent (`--real`: one Haiku turn); rerun it after a T3 bump.
 
 ## Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`
 
@@ -201,7 +219,8 @@ ready · Reload" toast. `--no-service-worker` makes the launcher serve a self-re
 computer, the server on it; the `reach-banner` on chat screens, `connection-notice` elsewhere);
 nothing is answerable or queued offline. A push's `?card=<request id>` opens the chat at that card
 (features/chat/CardLink.tsx: ringed, or "Answered already…" when it closed). The needs-you count
-sits on the tab title, the favicon and the app badge (features/pwa/badge.ts).
+sits on the tab title, the favicon and the app badge (features/pwa/badge.ts); the title names the
+page after the count ("(2) Chief of Staff · OpenBots", "Settings · OpenBots": `pageTitle`).
 
 ## Server data comes from the adapter's atoms
 

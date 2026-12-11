@@ -9,15 +9,14 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import type { T3Runtime } from "./runtime.ts";
+import { modelRefOf } from "./modelSelection.ts";
 import { helperParentOf } from "./threadView.ts";
 import { isoOrNull } from "./time.ts";
 import type { ArchivedShellView, AttentionInput, ModelRef, OlderChatsView, ProjectSummary, ShellItemView, ShellView, ThreadSummary } from "./types.ts";
 
 export { isoOrNull } from "./time.ts";
 
-function modelRef(selection: { readonly instanceId: string; readonly model: string }): ModelRef {
-  return { instanceId: selection.instanceId, model: selection.model };
-}
+const modelRef = modelRefOf;
 
 const ENDED_THREAD_STATUS: ReadonlySet<string> = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
 
@@ -81,6 +80,8 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
     latestRunCompletedAt: isoOrNull(thread.latestRunCompletedAt),
     lastVisitedAt: isoOrNull(thread.lastVisitedAt),
     activityRunStatus: thread.activityRunStatus ?? null,
+    backgroundTasks: thread.pendingBackgroundTasks?.length ?? 0,
+    blockedOnThreadWait: thread.blockedOnThreadWait === true,
   };
 }
 
@@ -96,7 +97,6 @@ export function toThreadSummary(thread: OrchestrationV2ThreadShell): ThreadSumma
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     activeRunId: thread.activeRunId,
-    backgroundTasks: thread.pendingBackgroundTasks?.length ?? 0,
     latestRunId: thread.latestRunId ?? null,
     lastMessage: thread.latestVisibleMessage
       ? { role: thread.latestVisibleMessage.role, text: thread.latestVisibleMessage.text }

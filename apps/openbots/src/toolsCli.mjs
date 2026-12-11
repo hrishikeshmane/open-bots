@@ -9,7 +9,8 @@
 // 0.12.0 doesn't work (sandbox.mjs BWRAP_MIN_VERSION), so `install` replaces it.
 // `ensureSandboxTools` is that decision as a function: `tools install` and `openbots setup` call it.
 // Their source is the copy this package carries (prebuiltTools.mjs bundledToolsDir) unless
-// `--from` names another, so neither needs a download.
+// `--from` names another, so neither needs a download. From the CLI, `install` then installs the
+// browser a Bot's computer runs (computer/browserInstall.mjs), the one thing it downloads.
 import { spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -254,7 +255,7 @@ const NO_SOURCE =
 export const UNSUPPORTED = (arch = process.arch, platform = process.platform) =>
   `OpenBots' prebuilt sandbox tools are for Linux x64 only, and this computer is ${platform} ${arch}: build bubblewrap and socat once (docs/guide/sandbox-without-root.md), then \`openbots tools record --bwrap <file> --socat <file>\``;
 
-async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform }) {
+async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform, browser }) {
   let result;
   try {
     result = await ensureSandboxTools(layout, { from: values.from ?? null, force: values.force === true, keepOwn: false, ...(trials ? { trials } : {}), ...(versionOf ? { versionOf } : {}), ...(tmpdir ? { tmpdir } : {}), ...(fetchImpl ? { fetchImpl } : {}), ...(pins ? { pins } : {}), ...(bundled !== undefined ? { bundled } : {}), ...(platform ? { platform } : {}), log: say });
@@ -268,9 +269,12 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   } else if (action === "own-prebuilt") {
     say(`OpenBots' prebuilt tools are installed already (${report.bin}) and pass their trials`);
   } else if (action === "unsupported") {
+    // The browser doesn't need these tools to download: get it before saying what's missing.
+    if (browser) await browser(controlPaths(layout), { say });
     die(UNSUPPORTED(), "TOOLS_MISSING");
     return;
   } else if (action === "needs-source") {
+    if (browser) await browser(controlPaths(layout), { say });
     die(NO_SOURCE, "TOOLS_MISSING");
     return;
   } else if (action === "trial-failed") {
@@ -282,10 +286,12 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   }
   sayReport(report, say);
   if (action === "installed") sayRecorded(report, say, "this computer can't run them (see the trial above); build them by hand instead (docs/guide/sandbox-without-root.md)");
+  // The browser a Bot's computer runs (computer/browserInstall.mjs), when the caller asks for it (the CLI does).
+  if (browser) await browser(controlPaths(layout), { say });
 }
 
 /** `openbots tools <sub>`; `install` returns a promise (it may download), the others finish synchronously. */
-export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial } = {}) {
+export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform = process.platform, macTrial, browser = null } = {}) {
   if (platform === "darwin") {
     // Nothing to install or record on a Mac: Claude Code runs Bots' commands in Seatbelt (sandbox.mjs seatbeltTrial).
     const support = botsSandboxSupport(controlPaths(layout), { platform, ...(macTrial ? { macTrial } : {}) });
@@ -293,7 +299,7 @@ export function toolsCommand(sub, values, layout, { say, die, trials, fetchImpl,
     if (!support.available) process.exitCode = 1;
     return undefined;
   }
-  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform });
+  if (sub === "install") return toolsInstall(values, layout, { say, die, trials, fetchImpl, pins, versionOf, tmpdir, bundled, platform, browser });
   const paths = controlPaths(layout);
   if (sub === "record") {
     const sources = Object.fromEntries(SANDBOX_BINARIES.filter((name) => typeof values[name] === "string").map((name) => [name, path.resolve(values[name])]));

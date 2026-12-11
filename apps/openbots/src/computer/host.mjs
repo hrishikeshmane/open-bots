@@ -96,7 +96,7 @@ function pointerTarget(args) {
  * browser-site rules; the supervisor wires it): opening that site then needs no card.
  */
 export function createComputerHost({ paths, log = noop, isEnabled = () => false, botIds = () => [], siteAllowed = () => false, downloadCaps = { file: MAX_DOWNLOAD_BYTES, total: MAX_QUARANTINE_BYTES }, provider = null, idleMs = IDLE_STOP_MS, launchTimeoutMs = LAUNCH_TIMEOUT_MS, viewerIdleMs = VIEWER_IDLE_MS, testAllow = [], env = process.env, gates = createGates(), settleMs = SETTLE_MS, verifyPeers = true, tabCloseGraceMs = TAB_CLOSE_GRACE_MS } = {}) {
-  const browsers = provider ?? createLocalProvider({ paths });
+  const browsers = provider ?? createLocalProvider({ paths, log });
   /** botId -> entry */
   const bots = new Map();
   let closed = false;
@@ -1068,6 +1068,9 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       case "back":
         await ownerGo(() => viewed.page.goBack({ waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
         return;
+      case "forward":
+        await ownerGo(() => viewed.page.goForward({ waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
+        return;
       case "reload":
         await ownerGo(() => viewed.page.reload({ waitUntil: "commit", timeout: DEFAULT_TIMEOUT_MS }));
         return;
@@ -1102,6 +1105,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
       lastStepAt: entry.lastStepAt ?? readAudit(entry.cp.audit, { limit: 1 })[0]?.ts ?? null,
       pending: gates.pending(botId),
       downloads: downloadsOf(entry).list(50),
+      // Not running: whether it could start at all (the provider's readiness; a stub has none).
+      unready: browser ? null : (browsers.readiness?.() ?? null),
       tabs: browser ? [...browser.tabs.values()].map((tab) => ({ id: tab.id, url: tab.page.url(), site: siteOf(tab.page.url()) || null, title: (tab.bot ? entry.title : tab.title) || null, bot: tab.bot, viewing: tab.id === browser.viewing })) : [],
       ...(entry.dialog ? { dialog: { type: entry.dialog.type(), message: entry.dialog.message().slice(0, 500), defaultValue: entry.dialog.defaultValue?.() ?? "" } } : {}),
     };
@@ -1121,6 +1126,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   // -------------------------------------------------------------- the API
 
   return {
+    /** "Install the browser" (provider.mjs installBrowser): the install's state, or null when this provider installs nothing. */
+    installBrowser: () => browsers.installBrowser?.() ?? null,
     /** Opens the socket of every enabled Bot (`botIds()`); the browsers stay off until used. */
     async start() {
       let ids = [];
@@ -1228,6 +1235,17 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
           }
           audit(entry, { tool: "give_back", site: entry.browser ? pageSite(entry.browser) : "", decision: "free", by: "owner", text: "You gave it back." });
         }
+        return { controller: statusOf(botId).controller };
+      }
+      if (input.type === "closeBrowser") {
+        // The owner closes it (the panel's ×), holding it or not: as the idle stop does; the Bot's next
+        // call opens it again. What they typed into a secret field goes with the page.
+        await serial(entry, async () => {
+          if (!entry.browser) return;
+          await stopBrowser(entry, "closed by the owner");
+          audit(entry, { tool: "close_browser", site: "", decision: "free", by: "owner", text: "You closed the browser." });
+        });
+        entry.controller = "agent";
         return { controller: statusOf(botId).controller };
       }
       if (input.type === "viewTab") {

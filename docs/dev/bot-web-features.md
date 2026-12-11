@@ -108,10 +108,13 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
 Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, Grok's agent panel): the face
 and name, then two tabs. Activity is what it does now and next: Needs you (`details-needs-you`, from
-the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer's
-screen (`details-screen`, `screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only
-while seen, on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page;
-phones never stream), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
+the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer
+(the Computer tab, `features/details/ComputerTab.tsx`, shell design §4.1, here until the panel's own
+Computer tab mounts it: `computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live;
+the live page on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page,
+only while seen; Take over / Give back, back, forward, reload and the address, Full screen (the
+Computer page), Close; its tabs, sites, sign-ins and downloads a tap away; `computerLive.ts` is what
+the tab and the page share), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
 and Chats. A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
@@ -137,6 +140,19 @@ Files and Chats are the panel's Library: an old `?section=memory` or `files` lin
 (lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
 `bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
+
+**The model picker** (shell design §5, unit S4): `features/bots/BotModelPicker.tsx` on bot-ui
+`chat/ModelPicker.tsx`. It offers `useBotProviderChoices` as `pickerGroups` (providers.ts): only models that
+resolve here, a Sign in row for a provider found but signed out and a Set up row for one that isn't ready, both
+today's flows (`signInTarget`: Claude's is setup's Connect Claude card, also when nothing is connected; Codex's
+is Terminal or Settings' Codex row). Search ranks every provider's models together (T3's `rankModelPickerSearch`
+through the adapter). The effort menu shows a model's reasoning levels (adapter `ProviderModelView.effort`, from
+T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
+project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
+the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
+than one would move. Until the Bot panel mounts it, Profile's Runs on shows it (`BotModelRows`); its Fallback row stays
+hidden (`SHOW_FALLBACK_ROW`) until the fallback switch exists (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+`model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands
 
@@ -386,6 +402,10 @@ projects, folders and BotState); `node scripts/qa/roster-e2e.mjs [--t3-port 4881
 4882 --web-port 5281]` (build bot-web first) makes them on a private stack (scratch state, the
 built web app; `roster-bots.ts --placed` stores their placement as BotState) and runs the
 keyboard and row-action checks;
+`node scripts/qa/shell-truth-e2e.ts [--t3-port 5305 --control-port 5306 --web-port 5316] [--out
+DIR] [--keep]` (build bot-web first) checks that the shell says what is true on a private stack:
+a failed reply's row in plain words, no server prompt in a row or a chat, no "Waiting on results"
+once a reply is in, search's intro hit, the tab title, a missing chat within 3 s, the resizer's ring;
 `scripts/qa/roster-screens.mjs --manifest … --out <dir>` shoots 3 layouts × 2 themes beside the
 mockup; `scripts/qa/roster-measure.mjs --manifest …` counts the wire cost (WebSocket bytes and
 thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsStats": …}` step).

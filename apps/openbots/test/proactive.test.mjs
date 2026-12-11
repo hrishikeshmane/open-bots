@@ -27,6 +27,7 @@ describe("the proactive worker", () => {
   let posts;
   let calls;
   let cards;
+  let working;
   let primary;
   let watching;
   let limitsStatus;
@@ -54,7 +55,9 @@ describe("the proactive worker", () => {
       {
         slug: "chief",
         name: "Chief of Staff",
-        health: "ok",
+        // What the digest puts first can hide a run at work (an answer waiting for you): `working` says it.
+        health: working ? "waiting" : "ok",
+        working,
         lastRun: null,
         waiting: { cards: cards.map((card) => ({ chat: "Home", chatId: card.chatId ?? "home-scout", requestId: card.id, kind: "approval", label: card.label, since: new Date(card.since).toISOString(), target: null })), handoffs: 0, heldMessages: 0 },
         routines: routines.map((row) => ({ id: row.id, title: row.title, enabled: row.enabled, nextRunAt: null, lastRunStatus: "never", lastRunAt: null })),
@@ -89,6 +92,7 @@ describe("the proactive worker", () => {
     posts = [];
     calls = [];
     cards = [];
+    working = false;
     primary = "chief";
     watching = [];
     limitsStatus = { pause: null, today: { automaticRuns: 0 }, limits: { runsPerDay: 48 }, routineCosts: {} };
@@ -167,6 +171,10 @@ describe("the proactive worker", () => {
     cards = [{ id: "r1", label: "x", since: SEVEN, chatId: "home-chief" }];
     assert.equal((await service.cycle()).wait, "busy");
     cards = [{ id: "r1", label: "x", since: SEVEN }];
+    // A run at work in one of its chats holds it too, though its health word says "waiting" (qa-fresh Q-04's rule).
+    working = true;
+    assert.equal((await service.cycle()).wait, "busy");
+    working = false;
     assert.equal((await service.cycle()).sent, "brief");
   });
 

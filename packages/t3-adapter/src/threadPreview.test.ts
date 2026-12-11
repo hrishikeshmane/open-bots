@@ -52,6 +52,18 @@ describe("toThreadPreview", () => {
     expect(toThreadPreview(started as never)).toMatchObject({ role: "user", text: "queued A: summarize", fromUser: true });
   });
 
+  it("never previews a prompt the server wrote for the model: its restart prompt or its own /compact (Q-31)", () => {
+    const cut = message({ id: "m1", role: "assistant", text: "Here is the first half of the essay" });
+    const restart = message({ id: "m2", role: "user", createdBy: "agent", creationSource: "server", text: "Continue where you left off. Your last turn was cut short, so a command…" });
+    expect(toThreadPreview({ messages: [cut, restart] } as never)).toMatchObject({ messageId: "m1", text: "Here is the first half of the essay" });
+    const reply = message({ id: "m3", role: "assistant", text: "And the second half." });
+    expect(toThreadPreview({ messages: [cut, restart, reply] } as never)).toMatchObject({ messageId: "m3" });
+    expect(toThreadPreview({ messages: [cut, message({ id: "m4", role: "user", createdBy: "agent", creationSource: "server", text: "/compact" })] } as never)).toMatchObject({ messageId: "m1" });
+    // Another chat's message, a channel's or a handoff's the server delivers is someone's words.
+    expect(toThreadPreview({ messages: [cut, message({ id: "m5", role: "user", createdBy: "agent", creationSource: "server", senderThreadId: "t-2", text: "From the other Bot" })] } as never)).toMatchObject({ messageId: "m5" });
+    expect(toThreadPreview({ messages: [cut, message({ id: "m6", role: "user", createdBy: "user", creationSource: "server", text: "From Slack" })] } as never)).toMatchObject({ messageId: "m6" });
+  });
+
   it("is null without messages and cuts long texts", () => {
     expect(toThreadPreview({ messages: [] } as never)).toBeNull();
     expect(toThreadPreview({ messages: [message({ text: "x".repeat(5_000) })] } as never)?.text).toHaveLength(2_000);

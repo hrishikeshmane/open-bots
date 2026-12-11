@@ -20,9 +20,12 @@ the Bot's answer, in every run. The persona's working rules (`OPEN_BOTS_RULES`) 
 
 **Routine rows** (`routineMarker` with `routineRunOutcomes`, `missedRun`, `overdueRun`): Missed (a
 slot T3 skipped, with Run now; the server also stamps the skip as a failed run, "Missed a
-scheduled run because the server was not running at that time.", so Missed must win over that
-Failed), Overdue (a next run 15 minutes past, or a run past its window),
-Failed, Plan limit, Limit (paused by the cap), on top of T3's own states.
+scheduled run because the server was not running at that time.", so a skipped slot newer than
+the last run reads Missed, not Failed), Overdue (a next run 15 minutes past, or a run past its window),
+Failed, Plan limit, Limit (paused by the cap), on top of T3's own states. A fire T3 queued
+behind another run is never "Running": `RoutineRunOutcome.waitsOn` says what holds it, "you" (a
+card in the chat: Needs you) or "work" (a reply working: Queued). T3's `runCount` counts fires it
+sent to the chat, so `lastRunLine` takes the unfinished ones off ("Ran" means finished; qa-fresh Q-04).
 
 ## The cap
 

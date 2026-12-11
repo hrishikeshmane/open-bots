@@ -280,8 +280,12 @@ export function draftFromBot(spec: BotSpec, state: BotState | null, fallbackMode
     tag: state?.placement.label ?? "",
     section: overlongSection(state)?.shortened ?? state?.placement.section ?? "",
     pinned: state?.placement.pinned ?? false,
+    // The fallback is the model as it runs (bot-web `modelOf`): when it is the stored one, it
+    // carries the options T3 keeps with it (the effort), which BotState doesn't store.
     model:
-      state?.providerInstanceId && state.model ? { instanceId: state.providerInstanceId, model: state.model } : fallbackModel,
+      state?.providerInstanceId && state.model && !(fallbackModel.instanceId === state.providerInstanceId && fallbackModel.model === state.model)
+        ? { instanceId: state.providerInstanceId, model: state.model }
+        : fallbackModel,
   };
 }
 
@@ -455,12 +459,23 @@ export interface EditPlan {
   readonly placement: RosterPlacement;
 }
 
+const optionsKey = (ref: ModelRef): string =>
+  JSON.stringify([...(ref.options ?? [])].map((option) => [option.id, option.value]).toSorted(([a], [b]) => String(a).localeCompare(String(b))));
+
+/** The same model with the same options (its effort): what decides whether an edit moves the model. */
+export const sameModelChoice = (a: ModelRef, b: ModelRef): boolean => a.instanceId === b.instanceId && a.model === b.model && optionsKey(a) === optionsKey(b);
+
 /** Saving the edit form. Throws PlanError. */
 export function planEdit(input: {
   readonly spec: BotSpec;
   readonly state: BotState | null;
   readonly draft: BotDraft;
   readonly driver?: string | null;
+  /**
+   * The model as it runs now, with its options (bot-web `modelOf`: BotState names the model, T3
+   * keeps its effort). Given, an effort-only change is a model change too.
+   */
+  readonly current?: ModelRef | null;
 }): EditPlan {
   const { spec, state, draft } = input;
   const { persona, ...rest } = spec;
@@ -469,12 +484,13 @@ export function planEdit(input: {
   if (Result.isFailure(built)) throw new PlanError({ issues: built.failure });
   const next = built.success;
   const files = { "bot.json": renderBotJson(next), ...renderPersonaFiles(next, { driver: input.driver ?? null }) };
-  const previousModel = state?.providerInstanceId && state.model ? { instanceId: state.providerInstanceId, model: state.model } : null;
+  const stored = state?.providerInstanceId && state.model ? { instanceId: state.providerInstanceId, model: state.model } : null;
+  const previousModel: ModelRef | null = input.current && stored && input.current.instanceId === stored.instanceId && input.current.model === stored.model ? input.current : stored;
   return {
     spec: next,
     files,
     title: next.name !== spec.name ? next.name : null,
-    model: previousModel === null || previousModel.instanceId !== draft.model.instanceId || previousModel.model !== draft.model.model ? draft.model : null,
+    model: previousModel === null || !sameModelChoice(previousModel, draft.model) ? draft.model : null,
     placement: placementOf(draft, state?.placement.hidden ?? false),
   };
 }

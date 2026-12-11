@@ -41,6 +41,9 @@ import { offlineArchive } from "./serverFetch.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
 import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
+import { findHeadlessShell, computerRunsHere } from "./computer/box.mjs";
+import { BROWSER_FAILURES, browserDownloadSize, browserRelease, installBrowser } from "./computer/browserInstall.mjs";
+import { anyComputerOn } from "./computer/enable.mjs";
 import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
@@ -285,6 +288,15 @@ export async function runSetup(ctx) {
     }
   }
 
+  // The browser a Bot's computer runs: fetched only when a Bot's computer is on (setupBrowser).
+  if (tooLong === null) {
+    const row = await setupBrowser(paths, { check, live, ...pick(ctx, ["runsHere", "hasBrowser", "computerOn", "installBrowser", "release"]) });
+    if (row?.changed) changes.push("browser");
+    if (row?.mark === "✓") ok("Browser", row.text);
+    else if (row?.mark === "!") warn("Browser", `${row.text}${full && row.detail ? ` (${row.detail})` : ""}`);
+    else if (row) note("Browser", row.text, false);
+  }
+
   // Credential-looking folders Bots may still read: a hint (`openbots status` lists each one).
   const credentialDirs = credentialLookingDirs({ home, skip: [layout.root] });
   if (full) for (const found of credentialDirs) note("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
@@ -490,6 +502,37 @@ const APPS_LATER = "apps will start the next time OpenBots starts, or now with `
  * /v1/executor's `turnOn`) once and says on, or the failure and APPS_LATER. A slow download never
  * holds setup up. Rows: `{ mark: ok | warn | skip | note, text }`.
  */
+const pick = (object, keys) => Object.fromEntries(keys.filter((key) => object[key] !== undefined).map((key) => [key, object[key]]));
+const foundBrowser = (paths) => {
+  try {
+    return Boolean(findHeadlessShell(paths));
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Setup's browser row (computer/browserInstall.mjs): null where there is nothing to say (no
+ * computer on this OS, or a browser already here). Fetched only when a Bot already has its computer
+ * on: computer use is off until the owner turns it on, and the Computer tab then installs it on one
+ * tap, so a fresh setup stays as short as it was. Otherwise a note (`-`) for the full report.
+ * `{ mark: "✓" | "!" | "-", text, detail?, changed? }`.
+ */
+export async function setupBrowser(paths, { check = false, live = () => {}, runsHere = computerRunsHere(), hasBrowser = foundBrowser, computerOn = anyComputerOn, installBrowser: install = installBrowser, release = browserRelease() } = {}) {
+  if (!runsHere || hasBrowser(paths)) return null;
+  if (release === null) return { mark: "-", text: "there is no browser for Bots for this kind of computer" };
+  const size = browserDownloadSize(release);
+  if (check || !computerOn(paths)) return { mark: "-", text: `not on this computer yet: the Computer tab installs it when a Bot needs one (a ${size} download)` };
+  live("Browser", `downloading ${size}`);
+  try {
+    await install({ paths, release, onProgress: (progress) => live("Browser", progress.phase === "downloading" ? `downloading ${Math.round(progress.receivedBytes / 1_000_000)} of ${size}` : "getting it ready") });
+    return { mark: "✓", text: `downloaded (${size}) for the Bots' computers`, changed: true };
+  } catch (error) {
+    const failure = BROWSER_FAILURES[error?.reason] ?? BROWSER_FAILURES.disk;
+    return { mark: "!", text: `${failure.message} ${failure.next}`, detail: String(error?.message ?? error) };
+  }
+}
+
 export async function appsStep(paths, { dev = false, check = false, noApps = false, hostProblem = executorHostProblem(), compat = hostProblem ? null : executorCompat(), kick, read }) {
   const rows = [];
   const nexts = [];

@@ -127,6 +127,10 @@ function fakeHost() {
       calls.push(["deleteDownload", botId, id]);
       return { ok: true };
     },
+    installBrowser: () => {
+      calls.push(["installBrowser"]);
+      return { phase: "downloading", receivedBytes: 5, totalBytes: 100, failure: null, path: "/secret/path" };
+    },
   };
   return host;
 }
@@ -306,6 +310,25 @@ describe("computer routes", () => {
     const put = await request(port, { method: "PUT", url: "/v1/bots/scout/computer", headers: phone, body: { enabled: true } });
     assert.equal(put.status, 403);
     assert.equal(put.json.code, "local_only");
+    const install = await request(port, { method: "POST", url: "/v1/computer/browser/install", headers: phone, body: {} });
+    assert.equal(install.status, 403, "a phone can't install the browser");
+    assert.equal(install.json.code, "local_only");
+  });
+
+  it("POST /v1/computer/browser/install: starts the install and answers its state, nothing else", async () => {
+    const before = host.calls.filter((entry) => entry[0] === "installBrowser").length;
+    const answer = await request(port, { method: "POST", url: "/v1/computer/browser/install", headers: auth(), body: {} });
+    assert.equal(answer.status, 200);
+    assert.deepEqual(answer.json, { install: { phase: "downloading", receivedBytes: 5, totalBytes: 100, failure: null } });
+    assert.equal(host.calls.filter((entry) => entry[0] === "installBrowser").length, before + 1);
+    assert.equal((await request(port, { method: "POST", url: "/v1/computer/browser/install", headers: auth(), body: { url: "https://elsewhere.example/x.zip" } })).status, 400, "no address from the caller");
+    assert.equal((await request(port, { method: "POST", url: "/v1/computer/browser/install", body: {} })).status, 401);
+  });
+
+  it("the status carries the install's state while the browser is missing", () => {
+    const view = computerView({ enabled: true, running: false, unready: { code: "no_browser", message: "The browser isn't installed on this computer yet.", install: { phase: "failed", receivedBytes: 10, totalBytes: 20, failure: { reason: "checksum", message: "M.", next: "N.", detail: "x" } } } }, []);
+    assert.deepEqual(view.unready, { code: "no_browser", message: "The browser isn't installed on this computer yet.", install: { phase: "failed", receivedBytes: 10, totalBytes: 20, failure: { reason: "checksum", message: "M.", next: "N." } } });
+    assert.deepEqual(computerView({ enabled: true, unready: { code: "no_driver", message: "x" } }, []).unready, { code: "no_driver", message: "x" });
   });
 
   it("server close ends an open long-poll at once (204)", async () => {
@@ -386,6 +409,9 @@ describe("the computer's scopes and checks", () => {
     assert.deepEqual(checkComputerInput({ type: "text", text: "hello" }), { type: "text", text: "hello" });
     assert.deepEqual(checkComputerInput({ type: "navigate", url: "news.example" }), { type: "navigate", url: "news.example" });
     assert.deepEqual(checkComputerInput({ type: "back" }), { type: "back" });
+    assert.deepEqual(checkComputerInput({ type: "forward" }), { type: "forward" });
+    assert.deepEqual(checkComputerInput({ type: "closeBrowser" }), { type: "closeBrowser" });
+    assert.throws(() => checkComputerInput({ type: "closeBrowser", wipe: true }), /unknown field/);
     assert.deepEqual(checkComputerInput({ type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" }), { type: "viewTab", tabId: "4B17F88253B3BB928B026FFED9733088" });
     assert.deepEqual(checkComputerInput({ type: "closeTab", tabId: "T1" }), { type: "closeTab", tabId: "T1" });
     for (const body of [{ type: "viewTab" }, { type: "viewTab", tabId: "" }, { type: "viewTab", tabId: "../x" }, { type: "closeTab", tabId: 3 }, { type: "closeTab", tabId: "T1", all: true }]) assert.throws(() => checkComputerInput(body), /tabId|unknown field/, JSON.stringify(body));
@@ -426,5 +452,14 @@ describe("where a Bot's browser can run", () => {
     assert.equal(computerRunsHere("linux"), true);
     assert.equal(computerRunsHere("darwin"), false);
     assert.equal(computerRunsHere("win32"), false);
+  });
+});
+
+describe("computerView's readiness", () => {
+  it("passes the first missing part through while the browser isn't running, and nothing else", () => {
+    const unready = { code: "no_browser", message: "The browser isn't installed on this computer yet." };
+    assert.deepEqual(computerView({ enabled: true, unready }, []).unready, unready);
+    assert.equal(computerView({ enabled: true }, []).unready, null);
+    assert.equal(computerView({ enabled: true, unready: { code: 3 } }, []).unready, null);
   });
 });

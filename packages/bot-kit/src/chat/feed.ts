@@ -53,7 +53,7 @@ import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
 import type { CodexCallResult } from "../control/codexBots.ts";
 import { draftEditable, type DraftEditable } from "./draftEdit.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
-import { baseName, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
+import { baseName, dayKey, epochOf, formatClock, formatDuration, formatResetTime } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
 import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply, withoutClosingQuietStart, withoutClosingToken } from "../routines/outcome.ts";
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
@@ -66,12 +66,17 @@ import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, liveSignInRetry, modelUnavailable, providerErrorReply, retryCanHelp, signedOutMessage, signInProblem } from "./providerErrors.ts";
+import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 import { sinceText } from "./waiting.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
 
 /** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
+/** The key of `FeedOptions.modelNames`: a model is its provider instance's slug. */
+export function modelNameKey(instanceId: string | null | undefined, slug: string): string {
+  return `${instanceId ?? ""}\u0000${slug}`;
+}
+
 export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
 
 /** A quiet spell this long between messages gets its own time caption (Grok's "3:42 PM"). */
@@ -466,8 +471,12 @@ export type BotFeedRow =
        * reply, or T3's message when the card says it plainly), or null (fresh-install QA FI-12).
        */
       readonly details: string | null;
-      /** "model-unavailable": the model isn't offered to this account here (`modelUnavailable`, FI-02). */
-      readonly cause: "model-unavailable" | null;
+      /**
+       * The one thing the card asks for (providerErrors `failureAction`): sign in, switch model (the
+       * model isn't offered to this account here, FI-02), see usage, check the connection, try
+       * again; null when nothing helps (the card only says why).
+       */
+      readonly action: FailureAction | null;
       /** The model the run ran on (its slug), when known. */
       readonly model: string | null;
     } & BotRowLayout)
@@ -650,7 +659,10 @@ export interface FeedOptions {
    * about ended (codexCalls.ts).
    */
   readonly codexCalls?: ReadonlyMap<string, CodexCallResult> | null;
-  /** Model slug → its name as the server lists it ("openai.gpt-5.6-luna" → "GPT-5.6 Luna"), for the switch chip. */
+  /**
+   * A provider's model (`modelNameKey`) → its name as the server lists it ("GPT-5.6 Luna"), for the
+   * switch chip. By instance too: two providers can share a slug ("default"), Q-31.
+   */
   readonly modelNames?: ReadonlyMap<string, string>;
   readonly approvalGate?: {
     readonly verdicts: ReadonlyMap<string, string | null>;
@@ -745,6 +757,48 @@ export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin)
 
 /** How long before the server's start a session close still counts as that restart's. */
 const RESTART_WINDOW_MS = 60_000;
+
+/**
+ * The note T3 leaves in a run a shutdown or a restart cut (ProviderRuntimeRecoveryService: a
+ * `system_notice` with the run's `server-recovery` signal id, "Cancelled because the server shut
+ * down before the provider work completed."). It survives a reload (it is in the thread's record),
+ * so the cut reply's mark does too (qa-fresh Q-05).
+ */
+export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean {
+  return item.kind === "notice" && item.id.endsWith(":signal:server-recovery");
+}
+
+
+/**
+ * How soon after a steer a reply that was still being written must end for the steer to have cut
+ * it (the fake agent: ~0.1 s). Longer, and the reply ran to its own end with the steer waiting.
+ */
+const STEER_CUT_MS = 2_000;
+
+/**
+ * The replies a message sent while they were still being written cut short (qa-fresh Q-03): the
+ * assistant message just before a steer in its run, written before the steer and ended within
+ * `STEER_CUT_MS` after it. Assistant item id → the steer's item id.
+ */
+export function steerCutReplies(items: ReadonlyArray<ChatItem>): ReadonlyMap<string, string> {
+  const cut = new Map<string, string>();
+  for (let index = 0; index < items.length; index += 1) {
+    const steer = items[index]!;
+    if (steer.kind !== "user" || (steer.inputIntent !== "steer" && steer.inputIntent !== "promoted_queued_to_steer")) continue;
+    const at = epochOf(steer.startedAt ?? steer.updatedAt);
+    if (at === null) continue;
+    for (let back = index - 1; back >= 0; back -= 1) {
+      const reply = items[back]!;
+      if (reply.kind === "user") break;
+      if (reply.kind !== "assistant" || reply.runId !== steer.runId) continue;
+      const started = epochOf(reply.startedAt);
+      const ended = epochOf(reply.completedAt);
+      if (reply.text.trim() !== "" && started !== null && ended !== null && started < at && ended >= at && ended - at <= STEER_CUT_MS) cut.set(reply.id, steer.id);
+      break;
+    }
+  }
+  return cut;
+}
 
 /** A centered chip from outside the thread's items (see `FeedOptions.events`). */
 export interface FeedEvent {
@@ -955,6 +1009,8 @@ export function createBotFeedDeriver() {
       else itemsByRun.set(item.runId, [item]);
     }
     const requestById = new Map(chat.requests.map((request) => [request.id, request]));
+    // Steer item id → the reply it cut (`steerCutReplies` is keyed the other way round).
+    const steerCuts = new Set(steerCutReplies(items).values());
     const editKeys = new Set<string>();
     for (const item of items) {
       const key = item.kind === "user" ? draftEditKeyOfMessageId(item.messageId) : null;
@@ -1363,6 +1419,8 @@ export function createBotFeedDeriver() {
       switch (item.kind) {
         case "user": {
           if (item.messageId.startsWith("async-answer:") || item.id.startsWith("async-answer:")) break;
+          // The reply this message cut while it was being written: the mark a Stop leaves, under its words.
+          if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "stopped", text: "Stopped", strong: null, detail: null, tone: "default", more: null });
           // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
           // never started, a quiet chip). Only the ledger decides: text that looks like an envelope stays the owner's.
           const delivered = options.handoffs?.delivered.get(item.messageId);
@@ -1560,7 +1618,7 @@ export function createBotFeedDeriver() {
               resetAt: null,
               canRetry: false,
               details: null,
-              cause: null,
+              action: null,
               model: null,
             });
             break;
@@ -1851,57 +1909,77 @@ export function createBotFeedDeriver() {
             options.runBlocker ?? null,
             options.botsInstanceId ?? "",
           );
-          // The raw error Claude recorded as the reply, and whether it (or T3's message) says the
-          // model isn't offered here: then the card says so plainly and the UI offers a switch.
+          // The raw error Claude recorded as the reply: the provider's own words, read with T3's
+          // message for the one thing the card asks for (providerErrors `failureAction`).
           const raw = item.runId !== null ? (errorReplies.get(item.runId)?.text.trim() ?? null) : null;
-          // A 404 from the API is the model (Claude's own sentence for it blames the model too).
-          const unavailable = cause === null && (modelUnavailable(raw, item.message) || apiFailure(item.code)?.status === 404);
+          // A readiness blocker keeps its own words; one that is the Bots' login asks for a sign-in.
+          const classified = cause !== null ? (cause.checkId === "bots-login" ? "sign-in" : null) : failureAction({ ...item, words: raw });
+          const unavailable = classified === "switch-model";
           // The intro's own turn: Restart intro (the chat's banner) starts it again with the intro's
           // ids; Try again would send its text as a plain message (FI-12).
           const introRun = item.runId !== null && introAttemptOf(chat.threadId, runsById.get(item.runId)?.userMessageId) !== null;
-          // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another one.
-          const canRetry = !signingIn && !introRun && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another
+          // one; never against a usage limit, which the same message meets again.
+          const canRetry = !signingIn && !introRun && classified !== "see-usage" && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          // A retry that can't be offered here (the intro's turn) leaves the card with nothing to press.
+          const action = classified === "retry" && !canRetry ? null : (classified ?? (cause !== null && canRetry ? "retry" : null));
           // An API refusal the same message meets again (a 4xx): said plainly, the provider's words folded.
-          const refused = cause === null && !unavailable && apiFailure(item.code) !== null && !retryCanHelp(item);
-          // A 401 or 403: the sign-in expired (an expired Bedrock token is a 403); Try again works once renewed.
-          const signIn = cause === null && !unavailable && (signInProblem(item.code) || signedOutMessage(item.message));
-          const details = raw ?? ((unavailable || refused || signIn) && item.message ? item.message : null);
+          const refused = action === null && cause === null && apiFailure(item.code) !== null && !retryCanHelp(item);
+          const says =
+            cause !== null || action === null
+              ? null
+              : failureWords(action, {
+                  provider: options.signInTo ?? "your provider",
+                  resetsAt: formatResetTime(item.resetAt, options.now, options.locale, options.timeZone),
+                  retries,
+                  stillRetrying: signingIn,
+                });
+          // The card's sentence is ours; what the provider said folds under Details.
+          const details = raw ?? ((says !== null || refused) && item.message ? item.message : null);
           bot(item, item.runId, {
             kind: "error",
             key: `error:${item.id}`,
             runId: item.runId,
             title: cause
               ? cause.title
-              : unavailable
-                ? "This model isn't available on your account"
-                : signIn
-                  ? "Sign in again"
-                  : refused
-                    ? "The provider refused this message"
-                    : `${item.failureClass === "usage_limit" ? "Usage limit reached" : item.failureClass === "permission_error" ? "Not allowed" : "Something went wrong"}${retries}`,
-            message: cause
-              ? cause.message
-              : unavailable
-                ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
-                : signIn
-                  ? signingIn
-                    ? `Sign in to ${options.signInTo ?? "your provider"} again. It keeps retrying until you do or press Stop.`
-                    : `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
-                  : refused
-                    ? `Trying it again won't help.${details ? " What it said is under Details." : ""}`
-                    : item.message,
+              : says
+                ? says.title
+                : refused
+                  ? "The provider refused this message"
+                  : `${item.failureClass === "permission_error" ? "Not allowed" : "Something went wrong"}${retries}`,
+            message: cause ? cause.message : says ? says.message : refused ? `Trying it again won't help.${details ? " What it said is under Details." : ""}` : item.message,
             failureClass: item.failureClass,
             resetAt: item.resetAt,
             canRetry,
             details,
-            cause: unavailable ? "model-unavailable" : null,
+            action,
             model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? chat.model.model ?? null,
           });
           break;
         }
-        case "notice":
+        case "notice": {
+          if (isServerCutNotice(item)) {
+            // A reply a restart cut: its words stay, this card says so, and Try again (on the newest
+            // run only, once nothing runs) sends the message again. The server's own sentence is under Details.
+            const newest = chat.runs.reduce<(typeof chat.runs)[number] | null>((latest, run) => (latest === null || run.ordinal >= latest.ordinal ? run : latest), null);
+            const canRetry = newest !== null && newest.id === item.runId && TERMINAL_RUN.has(newest.status) && !chat.activity.working && introAttemptOf(chat.threadId, newest.userMessageId) === null;
+            bot(item, item.runId, {
+              kind: "error",
+              key: `error:cut:${item.id}`,
+              runId: item.runId,
+              ...RESTART_CUT_WORDS,
+              failureClass: "server_restart",
+              resetAt: null,
+              canRetry,
+              details: item.message || null,
+              action: canRetry ? "retry" : null,
+              model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? null,
+            });
+            break;
+          }
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "notice", text: item.message, strong: null, detail: null, tone: "warn", more: null });
           break;
+        }
         case "interrupt_result":
           center(item, {
             kind: "chip",
@@ -1919,7 +1997,7 @@ export function createBotFeedDeriver() {
           if (!isLiveItem(item)) pushStep(item);
           break;
         case "handoff":
-          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(item.toModel) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(modelNameKey(item.toProviderInstanceId, item.toModel)) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
           break;
         case "fork":
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "thread", text: "Forked into a new chat", strong: null, detail: null, tone: "default", more: null });
@@ -1950,25 +2028,22 @@ export function createBotFeedDeriver() {
     if (latestRun !== null && latestRun.status === "failed" && lastError !== "" && !chat.activity.working && !failedCards.has(latestRun.id) && !foldedQuiet.has(latestRun.id) && !errorReplies.has(latestRun.id)) {
       const instanceId = latestRun.instanceId ?? chat.model.instanceId;
       const cause = explainRunFailure({ instanceId, failureClass: null, message: lastError, at: latestRun.completedAt }, options.runBlocker ?? null, options.botsInstanceId ?? "");
-      const unavailable = cause === null && modelUnavailable(lastError);
-      const signIn = cause === null && !unavailable && signedOutMessage(lastError);
+      const classified = cause !== null ? (cause.checkId === "bots-login" ? "sign-in" : null) : failureAction({ failureClass: "unknown", code: null, message: lastError, retryable: null });
+      const canRetry = (classified === "retry" || classified === "check-connection") && introAttemptOf(chat.threadId, latestRun.userMessageId) === null;
+      const action = classified === "retry" && !canRetry ? null : classified;
+      const says = cause !== null || action === null ? null : failureWords(action, { provider: options.signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
       const row: DistributiveOmit<BotRowOf, "header" | "continues"> = {
         kind: "error",
         key: `error:run:${latestRun.id}`,
         runId: latestRun.id,
-        title: cause ? cause.title : unavailable ? "This model isn't available on your account" : signIn ? "Sign in again" : "Something went wrong",
-        message: cause
-          ? cause.message
-          : unavailable
-            ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
-            : signIn
-              ? `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
-              : "The Bot stopped before it finished.",
+        title: cause ? cause.title : (says?.title ?? "Something went wrong"),
+        message: cause ? cause.message : (says?.message ?? "The Bot stopped before it finished."),
         failureClass: "unknown",
         resetAt: null,
-        canRetry: !unavailable && !signIn && cause === null && introAttemptOf(chat.threadId, latestRun.userMessageId) === null,
+        canRetry,
+        // The server's own text is never shown as it is (it may name a login the Bots don't use).
         details: null,
-        cause: unavailable ? "model-unavailable" : null,
+        action,
         model: latestRun.model ?? chat.model.model ?? null,
       };
       const last = pre.findLastIndex((entry) => entry.runId === latestRun.id);
