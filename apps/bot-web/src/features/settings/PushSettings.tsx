@@ -28,9 +28,11 @@ import { RefreshCwIcon, SendIcon } from "lucide-react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { useBotDirectory } from "../../lib/bots";
+import { botName } from "../../lib/bots/knownNames";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
 import { PHONE_HIT, PHONE_INPUT } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
+import { DayLine } from "./later";
 import { Fold, NEEDS_CONTROLS, NEEDS_UPDATE, PILL, Row, SECONDARY, SELECT, Section, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
@@ -295,7 +297,7 @@ function BotToggles(props: { readonly info: NotificationsInfo; readonly save: (p
   if (directory.status !== "ready" && bots.length === 0) return <Row description="Loading your Bots…" title="Bots" />;
   if (bots.length === 0) return <Row description="Your Bots appear here once you have some." title="Bots" />;
   const names = new Map<string, number>();
-  for (const record of bots) names.set(record.spec?.name ?? record.slug, (names.get(record.spec?.name ?? record.slug) ?? 0) + 1);
+  for (const record of bots) names.set(botName(record), (names.get(botName(record)) ?? 0) + 1);
   const muted = bots.filter((record) => !botPushOn(props.info.config, record.slug)).length;
   return (
     <div className="grid gap-1 px-3 py-3 sm:px-4" data-testid="push-bots">
@@ -305,7 +307,7 @@ function BotToggles(props: { readonly info: NotificationsInfo; readonly save: (p
       </div>
       <div className="grid gap-x-6 sm:grid-cols-2">
         {bots.map((record) => {
-          const name = record.spec?.name ?? record.slug;
+          const name = botName(record);
           const on = botPushOn(props.info.config, record.slug);
           // Two Bots with one name: the folder slug tells them apart.
           const twin = (names.get(name) ?? 0) > 1;
@@ -358,6 +360,7 @@ function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save:
           ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
           : "Hold pushes overnight, then send one."
       }
+      id="quiet-hours"
       inline
       testId="push-quiet-row"
       title="Quiet hours"
@@ -408,7 +411,12 @@ export function PushSettings() {
   const muted = info.config.mutedBots?.length ?? 0;
   return (
     <>
-      {/* This browser first: the push most people want (Notifications = push and This device, merged). */}
+      {/* When pushes may come first (settings-plus §1): the day line (SP2), then today's fields. */}
+      <Section id="quiet" title="Quiet hours">
+        <DayLine />
+        <QuietHoursRow info={info} save={save} />
+      </Section>
+      {/* This browser: the push most people want (Notifications = push and This device, merged). */}
       <Section id="this-device" title="This device">
         <DevicePushRows info={info} save={save} />
       </Section>
@@ -432,7 +440,6 @@ export function PushSettings() {
           testId="push-title-only"
           title="Title only"
         />
-        <QuietHoursRow info={info} save={save} />
       </Section>
       <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5">
       <Fold id="push-events" summary={`${events.filter(Boolean).length} of ${events.length} on`} title="What gets pushed">

@@ -62,7 +62,7 @@ export function OwnerNameSection() {
       `On ${environment?.label ?? "this computer"}`
     );
   return (
-    <Section id="account" title="Account">
+    <Section id="account" title="You">
       <div className="flex items-center gap-3.5 px-4 py-4 max-sm:flex-wrap" data-testid="account-card">
         <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-control text-[15px] text-muted-foreground">
           {ownerInitials(owner.name) ?? hostInitials(environment?.label)}

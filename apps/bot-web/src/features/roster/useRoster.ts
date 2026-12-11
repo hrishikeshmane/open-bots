@@ -92,10 +92,11 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
       runBlocker: { blocker: runBlocker, botsInstanceId: BOTS_PROVIDER_INSTANCE_ID },
       codexRunBlocker: { blocker: codexRunBlocker, botsInstanceId: CODEX_BOTS_INSTANCE_ID },
       signInNames,
+      sidebarOrder: roster.sidebarOrder,
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunOffer]);
+  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, roster.sidebarOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunOffer]);
   const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
   const shown = useMemo(() => {
     void graceTick;

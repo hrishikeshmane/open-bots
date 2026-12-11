@@ -4,13 +4,15 @@ import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { ACCENTS, type Accent } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
-import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
+import { Kbd } from "@open-bots/bot-ui/components/kbd";
+import { resolveTheme, useTheme } from "@open-bots/bot-ui/hooks/useTheme";
+import { SIDEBAR_ORDERS, type SidebarOrder } from "@open-bots/bot-kit/roster";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { ShieldAlertIcon } from "lucide-react";
-import { memo, useDeferredValue, useState, type ComponentType } from "react";
+import { ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MicIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, AudioLinesIcon } from "lucide-react";
+import { memo, useDeferredValue, useState, type ComponentType, type ReactNode } from "react";
 
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
@@ -18,7 +20,9 @@ import { t3 } from "../../connection/client";
 import { runtimeConfig } from "../../connection/runtimeConfig";
 import { applyUpdate, readyRegistration, useUpdateReady } from "../../lib/pwa";
 import { usePrefs, writePrefs, type Prefs } from "../../lib/prefs";
-import { useProvenModels } from "../account/usePlan";
+import { formatPercent } from "../account/format";
+import { usePlan, useProvenModels } from "../account/usePlan";
+import { usePush } from "../../lib/push";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { useActiveServer } from "../connection/health";
 import { launcherInfo, useLauncher } from "../connection/launcher";
@@ -31,15 +35,17 @@ import { useReadiness } from "../onboarding/useReadiness";
 import { useIsPhoneCredential } from "../../connection/control";
 import { ChannelsSettings } from "../channels/ChannelsSettings";
 import { DevicesSettings } from "./DevicesSettings";
-import { PlanUsageSection, ProvidersSettings } from "./ProvidersSettings";
+import { ProvidersSettings } from "./ProvidersSettings";
 import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
 import { OwnerNameSection } from "./OwnerName";
-import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, SELECT, Section, SwitchRow, useSettingsTarget } from "./rows";
-import { settingsLink, type SettingsSectionId } from "./sections";
+import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, SELECT, Section, Segmented, SwitchRow, useSettingsTarget } from "./rows";
+import { SECTION_SUBTITLES, settingsLink, type SettingsSectionId } from "./sections";
+import { ThemeTiles, UsageSummary } from "./later";
+import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
 import { useRevealRow } from "./reveal";
@@ -83,7 +89,7 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
           }}
           value={value}
         >
-          <SelectTrigger aria-label="Default model for new Bots" className={SELECT} data-testid="default-model" size="sm" variant="ghost">
+          <SelectTrigger aria-label="Starting model for new Bots" className={SELECT} data-testid="default-model" size="sm" variant="ghost">
             <SelectValue>
               {(current: string) =>
                 current === "default" ? `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}` : label(resolved.model)
@@ -122,65 +128,44 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
         ) : null
       }
       id="default-model"
-      title="Default model"
+      title="Starting model"
     />
   );
 }
 
-const THEMES: ReadonlyArray<readonly [ThemePreference, string]> = [
-  ["system", "Follow system"],
-  ["light", "Light"],
-  ["dark", "Dark"],
+const ACCENT_NAMES: ReadonlyArray<readonly [Accent, string]> = [
+  ["bot", "Bot color"],
+  ["neutral", "Gray"],
 ];
-const ACCENT_NAMES: Readonly<Record<Accent, string>> = { bot: "Bot color", neutral: "Neutral" };
+const ORDER_NAMES: Readonly<Record<SidebarOrder, string>> = { recent: "Recent", yours: "Yours" };
 
-/** Light, dark or the system's (bot-ui's `openbots:theme`), as Grok's plain select. */
+/** Light, dark or the system's (bot-ui's `openbots:theme`): SP1's tiles, today's three choices until then (./later). */
 function ThemeRow() {
-  const theme = useTheme();
-  return (
-    <Row
-      control={
-        <Select onValueChange={(next) => typeof next === "string" && theme.setPreference(next as ThemePreference)} value={theme.preference}>
-          <SelectTrigger aria-label="Theme" className={SELECT} data-testid="theme-select" size="sm" variant="ghost">
-            <SelectValue>{(value: string) => THEMES.find(([key]) => key === value)?.[1] ?? value}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {THEMES.map(([value, label]) => (
-              <SelectItem key={value} value={value}>
-                {label}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      }
-      id="theme"
-      inline
-      title="Theme"
-    />
-  );
+  return <Row control={<ThemeTiles />} description="Light, dark, or follow this computer." icon={PaletteIcon} id="theme" title="Theme" />;
 }
 
-/** Grok's Accent: your messages in the open Bot's color, or neutral (bot-kit prefs `accent`). */
+/** Your messages in the open Bot's color, or gray (bot-kit prefs `accent`). */
 function AccentRow(props: { readonly accent: Accent }) {
   return (
     <Row
-      control={
-        <Select onValueChange={(next) => typeof next === "string" && writePrefs({ accent: next as Accent })} value={props.accent}>
-          <SelectTrigger aria-label="Accent" className={SELECT} data-testid="accent-select" size="sm" variant="ghost">
-            <SelectValue>{(value: string) => ACCENT_NAMES[value as Accent] ?? value}</SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            {ACCENTS.map((value) => (
-              <SelectItem key={value} value={value}>
-                {ACCENT_NAMES[value]}
-              </SelectItem>
-            ))}
-          </SelectPopup>
-        </Select>
-      }
+      control={<Segmented label="Your messages" onChange={(next) => writePrefs({ accent: next })} options={ACCENT_NAMES} testId="accent-select" value={props.accent} />}
+      description="In the Bot's color, or plain gray."
+      icon={MessageSquareIcon}
       id="accent"
-      inline
-      title="Accent"
+      title="Your messages"
+    />
+  );
+}
+
+/** How unpinned Bots sort in the sidebar on this device (bot-kit roster `sidebarOrder`). */
+function SidebarOrderRow(props: { readonly order: SidebarOrder }) {
+  return (
+    <Row
+      control={<Segmented label="Sidebar order" onChange={(next) => writePrefs({ roster: { sidebarOrder: next } })} options={SIDEBAR_ORDERS.map((order) => [order, ORDER_NAMES[order]] as const)} testId="sidebar-order" value={props.order} />}
+      description={props.order === "recent" ? "Most recent first, with pins on top." : "By name, with pins on top. News doesn't move a Bot."}
+      icon={ArrowDownUpIcon}
+      id="sidebar-order"
+      title="Sidebar order"
     />
   );
 }
@@ -228,9 +213,9 @@ function GeneralPage() {
   const proven = useProvenModels(environment?.environmentId ?? null);
   return (
     <>
-      <OwnerNameSection />
+      {/* Bring in stays the first card (D20): the page is the computer's, so a phone has none. */}
       {phone ? null : (
-        <Section id="bring-your-work" title="Bring your work">
+        <Section id="bring-your-work" title="Bring in">
           <Row
             control={
               <Button className={SECONDARY} data-testid="settings-bring-in" render={<Link to="/bring-in" />} variant="ghost">
@@ -238,11 +223,27 @@ function GeneralPage() {
               </Button>
             }
             description="Your agents become Bots; your instructions and memories go to your first Bot. Nothing there changes."
+            icon={FolderInputIcon}
             id="bring-in"
             title="Bring in from Claude Code and Codex"
           />
         </Section>
       )}
+      <OwnerNameSection />
+      <Section id="appearance" title="Appearance">
+        <ThemeRow />
+        <AccentRow accent={prefs.accent} />
+        <SidebarOrderRow order={prefs.roster.sidebarOrder} />
+        <SwitchRow
+          checked={prefs.spellcheck}
+          description="As you type a message."
+          icon={SpellCheckIcon}
+          id="spellcheck"
+          onCheckedChange={(checked) => writePrefs({ spellcheck: checked })}
+          testId="spellcheck"
+          title="Check spelling"
+        />
+      </Section>
       <Section id="new-bots" title="New Bots">
         <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
         <SwitchRow
@@ -255,17 +256,6 @@ function GeneralPage() {
         />
       </Section>
       <RoutineZoneSection />
-      <Section id="appearance" title="Appearance">
-        <ThemeRow />
-        <AccentRow accent={prefs.accent} />
-        <SwitchRow
-          checked={prefs.spellcheck}
-          id="spellcheck"
-          onCheckedChange={(checked) => writePrefs({ spellcheck: checked })}
-          testId="spellcheck"
-          title="Check spelling as you type"
-        />
-      </Section>
     </>
   );
 }
@@ -344,8 +334,52 @@ function PermissionsPage() {
 function NotificationsPage() {
   return (
     <>
+      <PushBanner />
       <PushSettings />
-      <ChannelsSettings />
+    </>
+  );
+}
+
+function ChannelsPage() {
+  return <ChannelsSettings />;
+}
+
+/**
+ * Voice (settings-plus §1.8): what this browser does with your voice and a Bot's. The device-wide
+ * voice, speed, language, microphone and send-on-release wait for SP3 (sections.ts); today a Bot's
+ * voice is its own, and dictation is ⌘D.
+ */
+function VoicePage() {
+  return (
+    <>
+      <Section id="reading-aloud" title="Reading aloud">
+        <Row
+          description="Each Bot reads its replies in its own voice, chosen in its panel. Voices are this browser's own, so another device may sound different."
+          icon={AudioLinesIcon}
+          id="bot-voices"
+          title="Each Bot's voice"
+        />
+      </Section>
+      <Section id="dictation" title="Dictation">
+        <Row
+          className={KEY_HINT_CLASS}
+          control={
+            <span className="flex gap-1" data-testid="dictation-key">
+              {formatChord("mod+d")
+                .split(/(?<=⌘|⌃|⌥|⇧)|\+/)
+                .filter(Boolean)
+                .map((key) => (
+                  <Kbd key={key}>{key}</Kbd>
+                ))}
+            </span>
+          }
+          description="Tap to start and stop. Hold to talk, and let go to stop. It writes your message; you send it."
+          icon={MicIcon}
+          id="dictation-key"
+          inline
+          title="Dictation key"
+        />
+      </Section>
     </>
   );
 }
@@ -354,7 +388,7 @@ function UsagePage() {
   // The Bots' providers are the computer's (a phone's token can't set them up).
   return (
     <>
-      <PlanUsageSection />
+      <UsageSummary />
       {useIsPhoneCredential() ? (
         <Section id="providers" title="Providers">
           <Row description="Providers are set up on your computer." title="On your computer" />
@@ -445,13 +479,45 @@ function AdvancedPage() {
 
 const PAGES: Readonly<Record<SettingsSectionId, ComponentType>> = {
   general: GeneralPage,
-  computer: ComputerPage,
-  permissions: PermissionsPage,
   notifications: NotificationsPage,
+  voice: VoicePage,
   usage: UsagePage,
+  permissions: PermissionsPage,
+  channels: ChannelsPage,
+  computer: ComputerPage,
   updates: UpdatesPage,
   advanced: AdvancedPage,
 };
+
+/**
+ * Each page's one line under its title (settings-plus #13): its state where there is one to read
+ * (the theme showing, the quiet hours, the plan), else what the page is for (./sections).
+ */
+function usePageSubtitle(section: SettingsSectionId): ReactNode {
+  const theme = useTheme();
+  const push = usePush();
+  const { environment } = useActiveServer();
+  const { meter } = usePlan(environment?.environmentId ?? null);
+  switch (section) {
+    case "general": {
+      const name = (value: "light" | "dark") => (value === "dark" ? "Dark" : "Light");
+      return theme.preference === "system" ? `Light or Dark, as this computer is set. Now ${name(resolveTheme("system"))}.` : `${name(theme.preference)}, always.`;
+    }
+    case "notifications": {
+      const quiet = "value" in push ? push.value?.config.quietHours : undefined;
+      if (quiet === undefined) return SECTION_SUBTITLES.notifications;
+      return quiet.enabled ? `Quiet from ${quiet.start} to ${quiet.end}.` : "Quiet hours are off. Pushes arrive any time.";
+    }
+    case "usage": {
+      const used = meter?.window?.usedPercent;
+      return used === undefined ? SECTION_SUBTITLES.usage : `${formatPercent(used)} of your plan used.`;
+    }
+    case "updates":
+      return `${APP_NAME} ${APP_VERSION}.`;
+    default:
+      return SECTION_SUBTITLES[section];
+  }
+}
 
 /** One page's content. Memo: while the next page renders in the background, this one isn't drawn again. */
 const SettingsBody = memo(function SettingsBody(props: { readonly section: SettingsSectionId }) {
@@ -465,7 +531,7 @@ const SettingsBody = memo(function SettingsBody(props: { readonly section: Setti
 });
 
 /**
- * `/settings`: Grok's Settings modal over the page that opened it (./SettingsNav `SettingsFrame`).
+ * `/settings`: Settings as one dialog over the page that opened it (./SettingsNav `SettingsFrame`).
  * The page on screen (`shown`) trails the address: a click on another page lights its nav row at
  * once and renders the page in the background, in slices, so the old page stays until the new one
  * is ready and the main thread never stalls on it.
@@ -478,8 +544,9 @@ export function SettingsPage() {
   const [first] = useState<SettingsSectionId | null>(() => (lastInputWasPointer() ? null : section));
   const shown = useDeferredValue<SettingsSectionId | null>(section, first);
   useRevealRow(target.row);
+  const subtitle = usePageSubtitle(shown ?? section);
   return (
-    <SettingsFrame section={section} shown={shown ?? section}>
+    <SettingsFrame section={section} shown={shown ?? section} subtitle={subtitle}>
       {shown === null ? null : <SettingsBody section={shown} />}
     </SettingsFrame>
   );

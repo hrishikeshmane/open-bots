@@ -397,6 +397,13 @@
       "note": "SettingsSection, SettingsRow, SettingsUnavailableGroup as upstream; the settings-search targets and the project/environment scope (inheritance, reset, inert permission control) dropped; `disabled` sets aria-disabled"
     },
     {
+      "upstream": "components/settings/SettingsSidebarNav.tsx",
+      "local": "src/components/SettingsSidebarNav.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the search field over the groups, the results listbox (arrows, Return, Escape clears the field first, \"No settings found\") and each group's heading kept outside its group, as upstream; the index, routes, prefetch, compact rail and sign-in footer are props or dropped (OpenBots' own pages and rows, shell-s5); an item's status (an amber dot and one line under its label) added"
+    },
+    {
       "upstream": "components/ui/shared-tooltip.tsx",
       "local": "src/components/shared-tooltip.tsx",
       "mode": "copy",
