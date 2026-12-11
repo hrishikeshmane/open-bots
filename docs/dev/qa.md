@@ -295,6 +295,19 @@ Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
 
+## The cold-start cache
+
+`node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent, the built bot-web) and one headless Chrome
+profile. Two Bots: `keeper` with three echo turns, `gate` with an open `/approve` card. It measures
+reloads with the server up (navigation to the roster row and to the last message, with the cache and
+with the database deleted first), then stops the stack and serves the page itself on the same
+origin: keeper's last message must paint from the cache and gate must show no card to tap. It starts
+the stack again, sends keeper a turn while the page is still cut off (`Network.setBlockedURLs`), lets
+it reconnect and checks the first shell and thread subscribe frames carry a non-zero
+`afterSequence`, the turn appears once and gate's card comes back. Last, Disconnect this browser
+must leave the cache database empty. Check lines, `observed.json` and shots go to `--out`.
+
 ## Phone loop QA (the installable app and Web Push)
 
 Build bot-web, then

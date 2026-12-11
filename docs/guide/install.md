@@ -464,6 +464,9 @@ it was last seen, and its session id. `openbots sessions --revoke <id>` signs on
 The web app's **Forget** (Settings › Advanced › Servers) only drops the server from that browser. Its session
 stays valid for up to 30 days unless you revoke it.
 
+Each browser keeps a copy of your recent chats, text included, in its own storage, so they reopen
+fast. Forget, Disconnect this browser and signing a phone out delete that copy.
+
 ## Another state dir
 
 `OPEN_BOTS_HOME=/path/to/state openbots …` keeps everything there instead of `~/.openbots`. Read
