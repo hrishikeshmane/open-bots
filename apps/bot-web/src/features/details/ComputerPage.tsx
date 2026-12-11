@@ -33,7 +33,8 @@ import { ComputerTabs } from "./ComputerTabs";
 import { useComputerCanOperate } from "./canOperate";
 import { screenHub } from "./screen";
 import { useJumpToCard } from "./RoutinesSection";
-import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { unshownBotLine, useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { RetryBotRead } from "./useSelectedBot";
 import { browserZone, useMinuteNow } from "./ui";
 
 import { COMPUTER_HELP } from "./computerStatus";
@@ -441,7 +442,10 @@ export function ComputerPage() {
   if (state.status !== "ready") {
     return (
       <section className="fixed inset-0 z-60 grid place-items-center bg-computer-bg text-[13.5px] text-computer-muted" data-testid="computer-view">
-        {state.status === "loading" ? "Loading…" : state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Connect this browser again first." : `There is no Bot called “${slug}” on this server.`}
+        <div className="grid justify-items-center gap-2">
+          <p>{state.status === "no-server" ? "Connect a server first." : state.status === "unpaired" ? "Connect this browser again first." : unshownBotLine(state, slug, "computer")}</p>
+          {state.status === "unreadable" ? <RetryBotRead /> : null}
+        </div>
       </section>
     );
   }
