@@ -5,7 +5,7 @@
 import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts";
 import { ProviderInstanceId, ScheduledTaskId, scheduledTaskThreadMode } from "@t3tools/contracts";
 
-import type { RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
+import type { ModelRef, RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
 import { modelRefOf, toModelSelection } from "./modelSelection.ts";
 
 /** Bot routines run Supervised, as Bot threads do (bots.ts BOT_RUNTIME_MODE). */
@@ -86,7 +86,7 @@ export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
  * A stored task re-saved with another model: same id, trigger, prompt, thread and pause state,
  * still Supervised. Used when a Bot changes model (T3 runs each task with its own model).
  */
-export function withModel(task: ScheduledTask, model: { readonly instanceId: string; readonly model: string }): ScheduledTaskUpsertInput {
+export function withModel(task: ScheduledTask, model: ModelRef): ScheduledTaskUpsertInput {
   return {
     id: task.id,
     requireExisting: true,

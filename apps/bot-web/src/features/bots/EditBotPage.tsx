@@ -84,6 +84,7 @@ import {
 import { useServerInfo } from "../../connection/hooks";
 import { SettingsFrameFooter } from "../settings/SettingsNav";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, Notice, sameNameHint } from "./parts";
+import { BotModelRows } from "./BotModelPicker";
 import { useBotProviderChoices } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
 
@@ -482,6 +483,18 @@ function EditForm(props: {
           setDraft((current) => ({ ...current, ...patch }));
         }}
         comingLater={providers.comingLater}
+        modelPicker={
+          <BotModelRows
+            botName={draft.name.trim() || spec.name}
+            environmentId={directory.environmentId}
+            onChange={(model) => {
+              setSaved(false);
+              setDraft((current) => ({ ...current, model }));
+            }}
+            slug={record.slug}
+            value={draft.model}
+          />
+        }
         modelNote={providers.unavailableNote(draft.model)}
         provenModels={providers.proven}
         providers={providers.choices}

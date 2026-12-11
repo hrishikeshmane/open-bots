@@ -11,8 +11,9 @@
  * `defaultNote` says so when they differ.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { canRunBots, pickNewBotModel, restrictBotsModels, unavailableModelNote } from "@open-bots/bot-kit/prefs";
-import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
+import { canRunBots, modelCostHints, pickNewBotModel, restrictBotsModels, unavailableModelNote } from "@open-bots/bot-kit/prefs";
+import type { ModelPickerGroup, ModelPickerScope } from "@open-bots/bot-ui/chat/ModelPicker";
+import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelEffortView, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
 
 import { t3 } from "../../connection/client";
@@ -29,7 +30,7 @@ export interface ProviderChoice {
   /** Logged in and not erroring: a Bot can run here now. */
   readonly ready: boolean;
   readonly note: string | null;
-  readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string; readonly isDefault: boolean }>;
+  readonly models: ReadonlyArray<{ readonly slug: string; readonly name: string; readonly isDefault: boolean; readonly effort?: ModelEffortView | null }>;
 }
 
 export const FAKE_INSTANCE_ID = "fake";
@@ -45,11 +46,13 @@ export const CODEX_LATER = "Not for Bots: only Bots (Codex), with its own locked
 /** Why Bots (Codex) can't be picked yet: Codex isn't installed, so OpenBots hasn't set it up by itself (launcher providerPickup.mjs). */
 export const CODEX_SET_UP = "Install Codex on the computer your Bots live on: OpenBots sets up Bots (Codex) by itself";
 
+const NOT_LOGGED_IN = "Not logged in yet.";
+
 function choiceOf(provider: ProviderView): ProviderChoice {
   const models = provider.models.length > 0 ? provider.models : [{ slug: "default", name: "Default", isDefault: true }];
   let note: string | null = null;
   if (!provider.enabled) note = "Disabled on this server.";
-  else if (provider.authStatus !== "authenticated" && provider.instanceId !== FAKE_INSTANCE_ID) note = "Not logged in yet.";
+  else if (provider.authStatus !== "authenticated" && provider.instanceId !== FAKE_INSTANCE_ID) note = NOT_LOGGED_IN;
   else if (provider.status === "error") note = provider.message ?? "Reports an error.";
   return {
     instanceId: provider.instanceId,
@@ -132,4 +135,103 @@ export function useBotProviderChoices(environmentId: EnvironmentId | null): BotP
       loaded: info !== null,
     };
   }, [info, status, prefs, hostModels, proven]);
+}
+
+// ---------------------------------------------------------------- the model picker (shell §5)
+
+/** A picker group's provider name: "Claude", "Codex", the server's own name for anything else. */
+export function providerName(driver: string, label: string): string {
+  if (driver === "claudeAgent") return "Claude";
+  if (driver === "codex") return "Codex";
+  return label;
+}
+
+/**
+ * What the model picker lists (bot-ui `ModelPickerGroup`), from the same choices the form's selects
+ * used: a provider that can run Bots now with its models (only those that resolve here) and their
+ * cost hints; one found here but not signed in as a Sign in row; one that is off, erroring or not
+ * set up (Bots (Codex) before Codex is installed) as a Set up row. The owner's own Codex instances
+ * stay out: they never run Bots. Ready groups keep `choices`' order (Claude, Codex, then dev's fake).
+ */
+export function pickerGroups(providers: Pick<BotProviderChoices, "choices" | "comingLater" | "proven">): ReadonlyArray<ModelPickerGroup> {
+  const groups: Array<ModelPickerGroup> = [];
+  const setUp: Array<ModelPickerGroup> = [];
+  for (const choice of providers.choices) {
+    const label = providerName(choice.driver, choice.label);
+    if (choice.ready) {
+      const hints = modelCostHints(choice.models, { proven: providers.proven });
+      groups.push({
+        kind: "ready",
+        key: choice.instanceId,
+        instanceId: choice.instanceId,
+        driver: choice.driver,
+        label,
+        state: choice.instanceId === FAKE_INSTANCE_ID ? "for testing" : "signed in",
+        models: choice.models.map((model) => ({ slug: model.slug, name: model.name, hint: hints.get(model.slug) ?? null })),
+      });
+    } else if (choice.note === NOT_LOGGED_IN) {
+      groups.push({ kind: "sign-in", key: choice.instanceId, driver: choice.driver, label, state: "found on this computer", line: "Sign in to use its models", detail: `Opens ${label}'s own sign-in` });
+    } else {
+      setUp.push({ kind: "set-up", key: choice.instanceId, driver: choice.driver, label, detail: choice.note ?? "Not ready on this computer" });
+    }
+  }
+  for (const later of providers.comingLater) {
+    if (later.instanceId !== CODEX_BOTS_INSTANCE_ID) continue;
+    setUp.push({ kind: "set-up", key: later.instanceId, driver: later.driver, label: providerName(later.driver, later.label), detail: "Not on this computer" });
+  }
+  return [...groups, ...setUp];
+}
+
+/** What a pick writes. */
+export interface ModelChoicePlan {
+  /** This Bot's new model (both scopes). */
+  readonly bot: ModelRef;
+  /** Every Bot: the starting model for new Bots (Settings › Starting model), else null. */
+  readonly startingModel: ModelRef | null;
+  /** Every Bot: the other Bots on the old starting model, which move with it. */
+  readonly followers: ReadonlyArray<string>;
+}
+
+const sameIdentity = (a: ModelRef | null, b: ModelRef | null): boolean => a !== null && b !== null && a.instanceId === b.instanceId && a.model === b.model;
+
+/**
+ * This Bot writes this Bot's model. Every Bot also makes it the starting model and moves every
+ * other Bot that follows the starting model now (its model is the current starting model), so a
+ * Bot the owner set on purpose keeps its own. The effort stays per Bot: a pick starts on Default.
+ */
+export function planModelChoice(input: {
+  readonly scope: ModelPickerScope;
+  readonly choice: ModelRef;
+  readonly slug: string | null;
+  /** The starting model in effect now (`defaultModel`). */
+  readonly startingModel: ModelRef | null;
+  readonly bots: ReadonlyArray<{ readonly slug: string; readonly model: ModelRef | null }>;
+}): ModelChoicePlan {
+  const bot = { instanceId: input.choice.instanceId, model: input.choice.model };
+  if (input.scope === "bot") return { bot, startingModel: null, followers: [] };
+  const followers = sameIdentity(input.startingModel, bot)
+    ? []
+    : input.bots.filter((entry) => entry.slug !== input.slug && sameIdentity(entry.model, input.startingModel)).map((entry) => entry.slug);
+  return { bot, startingModel: bot, followers };
+}
+
+/** More than this many other Bots moving asks first (§5: confirm before changing many Bots). */
+export const CONFIRM_FOLLOWERS = 1;
+
+/**
+ * Every Bot's writes after the owner said yes: the starting model, then each follower in turn
+ * (one at a time: each is a bot.json, BotState, project and routines save). Returns the Bots that
+ * didn't move, with why.
+ */
+export async function applyEveryBot(
+  plan: ModelChoicePlan,
+  deps: { readonly writeStartingModel: (model: ModelRef) => void; readonly moveBot: (slug: string, model: ModelRef) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> },
+): Promise<ReadonlyArray<{ readonly slug: string; readonly error: string }>> {
+  if (plan.startingModel !== null) deps.writeStartingModel(plan.startingModel);
+  const failed: Array<{ slug: string; error: string }> = [];
+  for (const slug of plan.followers) {
+    const moved = await deps.moveBot(slug, plan.bot);
+    if (!moved.ok) failed.push({ slug, error: moved.error });
+  }
+  return failed;
 }

@@ -107,6 +107,8 @@ export function BotForm(props: {
   readonly fold?: boolean;
   /** Extra blocks at the end of "More options" (the create page's First chat). */
   readonly moreOptions?: ReactNode;
+  /** Edit: the model picker (BotModelPicker) and the fallback row in place of the provider and model selects. */
+  readonly modelPicker?: ReactNode;
 }) {
   const { draft, onChange, issues } = props;
   const provider = props.providers.find((choice) => choice.instanceId === draft.model.instanceId);
@@ -409,10 +411,12 @@ export function BotForm(props: {
 
       <FormSection title="Runs on">
         <FormBlock>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {providerField}
-            {modelField}
-          </div>
+          {props.modelPicker ?? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              {providerField}
+              {modelField}
+            </div>
+          )}
           {modelNotes}
         </FormBlock>
       </FormSection>

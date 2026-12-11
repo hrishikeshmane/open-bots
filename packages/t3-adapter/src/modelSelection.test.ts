@@ -53,7 +53,7 @@ describe("the model a command sends", () => {
     const wire = Schema.encodeUnknownSync(ModelSelection)(selection);
     expect(wire).toEqual({ instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] });
     // And comes back as the same choice (a Bot's project default, its thread).
-    expect(modelRefOf(Schema.decodeUnknownSync(ModelSelection)(wire))).toEqual({ instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] });
+    expect(modelRefOf(Schema.decodeSync(ModelSelection)(wire))).toEqual({ instanceId: "claude-bots", model: "claude-sonnet-5-5", options: [{ id: "effort", value: "high" }] });
   });
 
   it("sends no options for Default", () => {
