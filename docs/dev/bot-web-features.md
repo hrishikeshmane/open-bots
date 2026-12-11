@@ -97,9 +97,11 @@ primary's star), the name 14/18 medium and ONE preview line 13/18; unread adds t
 name's end and an 8px dot at the line's end. A row whose name hasn't loaded draws a placeholder,
 never its slug, and no preview names a Bot by its slug. Rows skip off-screen layout
 (`content-visibility:auto`, `contain-intrinsic-size` = `ROW_HEIGHT`). The owner row (`account.row`, 900): your face opens the
-account menu (`AccountMenu.tsx` `AccountRows`, bot-ui's menu: Usage › with the plan meter, Finish setting up
-while something keeps Bots from running, the `account` slot's rows (Hidden Bots), Get OpenBots for mobile,
-Support ›, Settings, Disconnect this browser); beside it one Connect apps pill (`connect-apps`) that
+account menu (`AccountMenu.tsx` `AccountRows`, bot-ui's menu on the popover surface: a head with you and
+"OpenBots on {computer}", then Usage › with the plan meter, Finish setting up while something keeps Bots
+from running, the `account` slot's rows (Hidden Bots), Pair a phone (`PairPhoneDialog.tsx`: Settings ›
+Computer's QR and code in a dialog right there, renewed a minute before it runs out), Help › (Keyboard
+shortcuts, About), Settings, Disconnect this browser); beside it one Connect apps pill (`connect-apps`) that
 fills the row, with the first three featured apps not yet connected as 16px marks (none once all are). The theme is in Settings and the palette. On phones the
 account sheet (`AccountSheet.tsx`) draws the same rows (`AccountSheetRows`), the other features' account rows
 included. Footer order: 800 `bots.new-rail` (the rail's New Bot, `rail-new-bot`), 900 `account.row`. Hidden
@@ -247,16 +249,24 @@ an allowlist, so a new command stays off the page behind it by default.
 
 ## Settings
 
-**Settings** (`features/settings`, Grok's Settings; docs/design/grok-visual-gap.md §8) is an
-820×600 route modal (`SettingsFrame` in `SettingsNav.tsx`; full screen on phones, chips for the
-sections): General (Account, New Bots, Routines, Appearance: Theme, Accent, Check spelling),
-Computer (Your computer: Execution, Remote access; Manage devices; Bot's computer: Sandbox, MCP),
-Permissions, Notifications (push, then Channels), Usage & providers, Updates, Advanced. Its blocks
-are `rows.tsx`: `Section` (a muted label over a borderless card), `Row`, `SwitchRow`, `Fold`, and
-the ghost select class `SELECT`; `settings.css` makes buttons pills and switches blue inside it.
+**Settings** (`features/settings`; docs/design/shell/README.md §7, settings-plus.md §1) is one route
+dialog, 920×640 at most on `--dialog` (`SettingsFrame` in `SettingsNav.tsx`; full screen on phones,
+the search then chips for the pages). Its side list is bot-ui's `SettingsSidebarNav` (T3's, adapted):
+a search field over every titled row (`searchSettings`, bot-kit `fuzzyScore`; Escape clears it before
+it closes the dialog), then three groups: You (General, Notifications, Voice where this browser can
+speak or record, `shown.ts`), Your Bots (Models and usage, Permissions, Channels, Computer), This app
+(Updates, Advanced). A page item may carry a status (`pushAttention.ts`: Notifications while this
+browser isn't allowed to push, read live). Each page has a one-line subtitle (`usePageSubtitle`).
+Rows another unit still builds (chat width, motion, open at login, Quick ask,
+the device voice rows, plan rings) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group); their pieces mount through stand-ins named as settings-plus §5 names them
+(`later.tsx`, `PushBanner.tsx`). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
+`Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
+`SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
+prefs `roster.sidebarOrder` ("recent" | "yours", this device), passed to `buildRosterView` by `useRoster`.
 **Addresses** (`sections.ts`): `/settings#<section>`, `/settings?row=<row>#<section>`, and the older
 `/settings#<row>` (#handoffs, #devices, #phone…) all resolve through `settingsTarget`; `settingsLink(id)`
-writes one. Every row a link can name is in `SETTINGS_ROWS` with its section (and a palette title:
+writes one. Every row a link can name is in `SETTINGS_ROWS` with its page (and a palette title:
 the palette lists "Settings › <section>" and, once you type, "Settings › <row>", from `register.ts`).
 A row's DOM `id` is its row id; the page scrolls to it, focuses it and rings it once (`reveal.ts`).
 Never give an element inside Settings a section's id (the browser would scroll to it on open).

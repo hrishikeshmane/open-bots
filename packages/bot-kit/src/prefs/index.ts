@@ -22,6 +22,7 @@
  * write stored it, so a `false` there was the old default as often as a choice, and it is not read.
  */
 import type { KeyValueStorage, ModelRef, ProviderView } from "@open-bots/t3-adapter/types";
+import { SIDEBAR_ORDERS, type SidebarOrder } from "../roster/view.ts";
 
 export const PREFS_KEY = "openbots.prefs.v1";
 export const PREFS_VERSION = 1 as const;
@@ -34,6 +35,8 @@ export interface RosterPrefs {
   readonly sectionOrder: ReadonlyArray<string>;
   /** Pinned Bots' slugs in pin order (phone home avatars, ⌘1…9); BotState says which are pinned. */
   readonly pinOrder: ReadonlyArray<string>;
+  /** Settings › General › Sidebar order (this device): unpinned Bots by news ("recent") or by name ("yours"). */
+  readonly sidebarOrder: SidebarOrder;
 }
 
 /** Settings › Appearance › Accent (Grok's): your messages take the open Bot's color, or the neutral one. */
@@ -77,7 +80,7 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   defaultModel: null,
   newBotIntro: true,
   welcome: Object.freeze({ seenAt: null, openBotAt: null }),
-  roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]) }),
+  roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]), sidebarOrder: "recent" as SidebarOrder }),
   accent: "bot",
   spellcheck: true,
 });
@@ -113,6 +116,7 @@ function decodeRoster(value: unknown): RosterPrefs {
     showRawT3Projects: typeof raw.showRawT3Projects === "boolean" ? raw.showRawT3Projects : DEFAULT_PREFS.roster.showRawT3Projects,
     sectionOrder: decodeNames(raw.sectionOrder),
     pinOrder: decodeNames(raw.pinOrder),
+    sidebarOrder: SIDEBAR_ORDERS.find((order) => order === raw.sidebarOrder) ?? DEFAULT_PREFS.roster.sidebarOrder,
   };
 }
 

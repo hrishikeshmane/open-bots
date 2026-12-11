@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Settings › Usage & providers, the account menu and Connect apps (2026-10-20 tour), at 1440 and 390, dark
+// Settings › Models and usage, the account menu and Connect apps (2026-10-20 tour), at 1440 and 390, dark
 // and light, with checks: Providers between General and Notifications with Claude and Codex rows,
 // the account menu without the plan card, Connect apps without diagnostics, and the Google sign-in
 // key card (apps v2) saying how to make the key in the app itself, never through a link to a guide.

@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications › Channels › Slack: the shared channel detail (ChannelDetail.tsx) for Slack's view.
+ * Settings › Channels › Slack: the shared channel detail (ChannelDetail.tsx) for Slack's view.
  * Its pieces stay importable from here (the connect sheets use them).
  */
 import type { ChannelDisconnected, SlackView } from "@open-bots/bot-kit/control";

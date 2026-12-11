@@ -52,7 +52,7 @@ export const STATUS_WORDS = Object.freeze({
   AMBIGUOUS_CARD: "Name the card by its id (`openbots status --bots --json` lists them).",
   NEEDS_USER_APPROVAL: "Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app).",
   REDIRECT_NOT_DELIVERED: "A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step.",
-  CHANNEL_NOT_PAIRED: "Pair it in the app (Settings › Notifications › Channels), then try again.",
+  CHANNEL_NOT_PAIRED: "Pair it in the app (Settings › Channels), then try again.",
   // The release check (scripts/scan-private.mjs)
   PRIVATE_WORDS_MISSING: "Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line.",
   PRIVATE_WORDS_FOUND: "Generalise or remove each private term the scan names, then run it again.",
