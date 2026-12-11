@@ -44,6 +44,7 @@ import { parseArgs } from "node:util";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient, type RoomLine, type RoomView } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { PERMISSION_LEVEL_COPY } from "../../packages/bot-kit/src/permissions/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import * as Bots from "../../apps/openbots/src/control/bots.mjs";
 import { controlPaths } from "../../apps/openbots/src/control/config.mjs";
@@ -401,8 +402,8 @@ try {
   check("10: a room is one feed with one composer, the panel toggle and no model chip", empty?.feeds === 1 && empty.composer === 1 && empty.detailsToggle === true && empty.modelChip === false, empty);
   const roomPanel = rest.get("room-panel") as { pressed: string | null; members: Array<string>; safety: string | null; botParts: Array<string>; gear: string | null; headerShield: boolean; composer: number } | undefined;
   check(
-    "10: the room's panel lists its three members (the lead marked) and the safety foot, none of a Bot's parts, no shield in the header",
-    roomPanel?.pressed === "true" && roomPanel.members.length === 3 && roomPanel.members.filter((row) => /Lead$/.test(row)).length === 1 && /Asks first/.test(roomPanel.safety ?? "") && roomPanel.botParts.length === 0 && / settings$/.test(roomPanel.gear ?? "") && !roomPanel.headerShield && roomPanel.composer === 1,
+    "10: the room's panel lists its three members (the lead marked) and the safety foot at the ask level, none of a Bot's parts, no shield in the header",
+    roomPanel?.pressed === "true" && roomPanel.members.length === 3 && roomPanel.members.filter((row) => /Lead$/.test(row)).length === 1 && (roomPanel.safety ?? "").includes(PERMISSION_LEVEL_COPY.ask.line) && roomPanel.botParts.length === 0 && / settings$/.test(roomPanel.gear ?? "") && !roomPanel.headerShield && roomPanel.composer === 1,
     roomPanel,
   );
   const roomSettings = rest.get("room-settings") as { path: string; modal: boolean; members: number; budget: string | null; feedBehind: number } | undefined;

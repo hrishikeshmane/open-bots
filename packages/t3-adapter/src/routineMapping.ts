@@ -5,7 +5,8 @@
 import type { ScheduledTask, ScheduledTaskSchedule, ScheduledTaskUpsertInput, ScheduledTaskWebhookDelivery, ScheduledTaskWebhookDeliverySummary } from "@t3tools/contracts";
 import { ProviderInstanceId, ScheduledTaskId, scheduledTaskThreadMode } from "@t3tools/contracts";
 
-import type { RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
+import type { ModelRef, RoutineInput, RoutineSchedule, RoutineView, RoutineWebhookView, WebhookDeliverySummaryView, WebhookDeliveryView, WebhookRoutineInput } from "./types.ts";
+import { modelRefOf, toModelSelection } from "./modelSelection.ts";
 
 /** Bot routines run Supervised, as Bot threads do (bots.ts BOT_RUNTIME_MODE). */
 export const ROUTINE_RUNTIME_MODE = "approval-required" as const;
@@ -38,7 +39,7 @@ export function toRoutineView(task: ScheduledTask): RoutineView {
     projectId: task.projectId,
     threadId: task.threadId,
     threadMode: scheduledTaskThreadMode(task),
-    model: { instanceId: task.modelSelection.instanceId, model: task.modelSelection.model },
+    model: modelRefOf(task.modelSelection),
     runtimeMode: task.runtimeMode,
     nextRunAt: task.nextRunAt,
     lastRunAt: task.lastRunAt,
@@ -75,7 +76,7 @@ export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
     threadId: input.threadId,
     threadMode: input.threadId === null ? "new_thread" : input.freshSession === true ? "fresh_session" : "continue",
     workspaceStrategy: { type: "root" },
-    modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+    modelSelection: toModelSelection(input.model),
     runtimeMode: ROUTINE_RUNTIME_MODE,
     interactionMode: "default",
   };
@@ -85,7 +86,7 @@ export function toUpsertInput(input: RoutineInput): ScheduledTaskUpsertInput {
  * A stored task re-saved with another model: same id, trigger, prompt, thread and pause state,
  * still Supervised. Used when a Bot changes model (T3 runs each task with its own model).
  */
-export function withModel(task: ScheduledTask, model: { readonly instanceId: string; readonly model: string }): ScheduledTaskUpsertInput {
+export function withModel(task: ScheduledTask, model: ModelRef): ScheduledTaskUpsertInput {
   return {
     id: task.id,
     requireExisting: true,
@@ -98,7 +99,7 @@ export function withModel(task: ScheduledTask, model: { readonly instanceId: str
     threadId: task.threadId,
     ...(task.threadMode === undefined ? {} : { threadMode: task.threadMode }),
     workspaceStrategy: task.workspaceStrategy,
-    modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model },
+    modelSelection: toModelSelection(model),
     runtimeMode: ROUTINE_RUNTIME_MODE,
     interactionMode: task.interactionMode,
   };
@@ -122,7 +123,7 @@ export function toWebhookUpsertInput(input: WebhookRoutineInput): ScheduledTaskU
     projectId: input.projectId,
     threadId: input.threadId,
     workspaceStrategy: { type: "root" },
-    modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+    modelSelection: toModelSelection(input.model),
     runtimeMode: ROUTINE_RUNTIME_MODE,
     interactionMode: "default",
   };
