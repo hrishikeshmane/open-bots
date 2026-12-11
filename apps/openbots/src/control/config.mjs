@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { APP_DIR, canonicalPath, coversHomeOrRoot, envPairs, envPathList, liveInstallDirs, liveT3Entries, nativeVersionsDir, REPO_ROOT, wrappedNativeBinary } from "../paths.mjs";
 import { claudeInstallerDir, claudeNativeResolution } from "../nativeHints.mjs";
 import { codexNativeResolution } from "./codexVerify.mjs";
-import { cliSearchPath, findOnPath, ownerLoginStore } from "./sandbox.mjs";
+import { cliSearchPath, findOnPath, ownerLoginStore, useOwnedStateRoot } from "./sandbox.mjs";
 
 export const DEFAULT_CONTROL_PORT = 4779;
 /** The T3 provider instance Bots run on (adapter: BOTS_PROVIDER_INSTANCE_ID). */
@@ -305,6 +305,8 @@ function nativeBinaryFiles(env, home, userHome) {
 
 /** Every path the control API writes to, or names in the bots' deny rules. */
 export function controlPaths(layout, { home = os.homedir(), env = process.env } = {}) {
+  // OpenBots' own Claude Code folder and app sign-in join the CLI search and the login store (sandbox.mjs).
+  useOwnedStateRoot(layout.root);
   const codexHome = codexHomeSecretDir(env, { home, root: layout.root, projectsDir: layout.projectsDir });
   // T3's $HOME when the layout gives it one of its own (paths.mjs resolveLayout), else the user's.
   const serverHome = layout.dedicatedHome === true && typeof layout.serverHome === "string" ? path.resolve(layout.serverHome) : home;
@@ -318,6 +320,8 @@ export function controlPaths(layout, { home = os.homedir(), env = process.env } 
      * shell environment each Bot's commands start with (botFolderSettings.mjs, FOUNDATION §11j).
      */
     controlDir: path.join(layout.root, "control"),
+    /** Claude Code as the app's "Connect Claude" installs it: `bin/claude`, and `tmp/` for a download being checked (providerInstall.mjs). */
+    cliDir: path.join(layout.root, "cli"),
     /** Executor's own files (managed sidecar keys, data, npm cache; the fake Executor's fixture). */
     executorDir: path.join(layout.root, "executor"),
     /** CLAUDE_CONFIG_DIR of the bots provider instance. */
@@ -476,7 +480,7 @@ export function assertManagedRoots(paths, { homes, repoRoot = REPO_ROOT } = {}) 
   const root = canonicalPath(paths.root);
   const forbidden = [...liveInstallDirs(homes ? { homes } : {}), canonicalPath(repoRoot)];
   if (paths.projectsDir) forbidden.push(canonicalPath(paths.projectsDir));
-  for (const dir of [paths.controlDir, paths.roomsDir, paths.draftsDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir, paths.channelsDir].filter((dir) => dir !== undefined)) {
+  for (const dir of [paths.controlDir, paths.cliDir, paths.roomsDir, paths.draftsDir, paths.claudeBotsDir, paths.codexBotsDir, paths.codexZdotdir, paths.botsZdotdir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.executorDir, paths.notificationsDir, paths.channelsDir].filter((dir) => dir !== undefined)) {
     const real = canonicalPath(dir);
     if (!isInside(real, root) || real === root) throw new Error(`control root ${dir} is not inside ${paths.root}`);
     for (const other of forbidden) {
