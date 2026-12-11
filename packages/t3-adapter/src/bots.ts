@@ -86,6 +86,7 @@ import { SESSION_RESTART_REASON, sessionRestartPlan } from "./sessionRestart.ts"
 import type { T3Runtime } from "./runtime.ts";
 import type { Servers } from "./servers.ts";
 import type { BotWorkspace, ChatReplyText, CommandResult, CreateBotWorkspaceInput, InstanceEnvironmentEntry, ModelRef, ProviderInstanceInput, SessionRestartResult, ThreadSummary, UpdateBotInput } from "./types.ts";
+import { toModelSelection } from "./modelSelection.ts";
 
 export {
   BOT_RUNTIME_MODE,
@@ -217,7 +218,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
         if (refused !== null) return yield* new BotWorkspaceError({ message: refused });
         const projectId = ProjectId.make(newId());
         const homeThreadId = ThreadId.make(newId());
-        const modelSelection = { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model };
+        const modelSelection = toModelSelection(input.model);
         const runtimeMode = toT3RuntimeMode(BOT_RUNTIME_MODE);
         yield* createProject({
           commandId: CommandId.make(newId()),
@@ -361,7 +362,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
           threadId,
           projectId: ProjectId.make(input.projectId),
           title: input.title,
-          modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+          modelSelection: toModelSelection(input.model),
           runtimeMode: toT3RuntimeMode(BOT_RUNTIME_MODE),
           interactionMode: "default",
           branch: null,
@@ -440,7 +441,7 @@ export function makeBots(rt: T3Runtime, servers: Servers, options: BotsOptions =
         for (const [relativePath, contents] of Object.entries(input.files ?? {})) {
           yield* request(WS_METHODS.projectsWriteFile, { cwd: input.workspaceRoot, relativePath, contents });
         }
-        const modelSelection = input.model ? { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model } : undefined;
+        const modelSelection = input.model ? toModelSelection(input.model) : undefined;
         if (input.title !== undefined || modelSelection !== undefined) {
           yield* updateProject({
             commandId: CommandId.make(newId()),
