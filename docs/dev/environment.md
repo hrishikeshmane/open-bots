@@ -73,7 +73,8 @@ The launcher:
 
 - `OPEN_BOTS_DEV=1`: the same as `--dev` (`bin/openbots.mjs`). The desktop app's dev build sets it.
 - `OPEN_BOTS_DEDICATED_HOME=0`: T3 and every Bot session run with the user's own `$HOME` instead of `<state>/home` (paths.mjs `dedicatedHomeEnabled`; [Rules](rules.md)).
-- `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`).
+- `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`). `install.sh` reads it and `OPEN_BOTS_HOME` too, and refuses either outside `$HOME`.
+- `OPEN_BOTS_RELEASE_TEST_BASE_URL`: tests only. A copy of the GitHub release site on this computer, exactly `http://127.0.0.1:<port>` (anything else is refused: `install.sh` exits 1, `openbots update` says `BAD_SETTING`), with GitHub's URL shapes: `<base>/releases/latest`, `<base>/api/releases?per_page=30`, `<base>/releases/download/v<version>/<asset>`, and `<base>/node/<tarball>` for install.sh's pinned Node (still checked against the sha256 it pins). Unset, both use https to GitHub (update.mjs `releaseSource`; `scripts/qa/release-server.mjs` serves one).
 - `OPEN_BOTS_CACHE_DIR`: the download cache for the server archive, Executor and the glibc compat (else `$XDG_CACHE_HOME/openbots`, else `~/.cache/openbots`; compatFetch.mjs `cacheDir`).
 - `OPEN_BOTS_SERVER_ARCHIVE`: the chat server's release archive from a file, as `--server-archive`, checked against `t3-pin.json` (serverFetch.mjs).
 - `OPEN_BOTS_EXECUTOR_ARCHIVE`: Executor's release archive from a file, checked against `executor-pin.json` (executorFetch.mjs).

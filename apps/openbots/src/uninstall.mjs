@@ -4,7 +4,7 @@
 // copied as a pattern: T3's removes T3's own launcher and versions under ~/.t3.
 //
 // Removes: the service (and lingering only if setup turned it on), the command setup wrote, the
-// installed versions (<root>/app). Keeps the state dir (Bots, chats, the Bots' sign-ins, logs)
+// installed versions (<root>/app) and the private Node install.sh put in <root>/node-runtime. Keeps the state dir (Bots, chats, the Bots' sign-ins, logs)
 // unless --purge, which also removes it and the download cache. Never touches ~/.claude, ~/.codex
 // or ~/.t3.
 import * as fs from "node:fs";
@@ -17,8 +17,11 @@ import { canonicalPath, hasStateMarker, liveInstallDirs, ownShortBotTmp } from "
 /** OpenBots' own download cache: exactly `<XDG_CACHE_HOME or ~/.cache>/openbots` (never OPEN_BOTS_CACHE_DIR as given). */
 export const defaultCacheDir = (env = process.env, home = os.homedir()) => path.join(env.XDG_CACHE_HOME ? path.resolve(env.XDG_CACHE_HOME) : path.join(home, ".cache"), "openbots");
 
+/** The private Node install.sh downloads when the computer has none new enough: `<root>/node-runtime/v<version>/`. */
+export const nodeRuntimeDir = (layout) => path.join(layout.root, "node-runtime");
+
 /**
- * What uninstall would remove: `{ service, command, app, purge: [dirs], kept: [{ dir, why }] }`.
+ * What uninstall would remove: `{ service, command, app, node, purge: [dirs], kept: [{ dir, why }] }`.
  * --purge takes only what OpenBots made: the state dir when it carries the state marker, and the
  * exact default cache dir. A cache moved with OPEN_BOTS_CACHE_DIR is the user's to delete.
  */
@@ -46,7 +49,15 @@ export function uninstallPlan(layout, { purge = false, binFile = null, env = pro
       kept.push({ dir: path.resolve(env.OPEN_BOTS_CACHE_DIR), why: "it is your OPEN_BOTS_CACHE_DIR, which OpenBots didn't make; delete it yourself if you mean to" });
     }
   }
-  return { service: record?.service?.kind ? record.service : null, command, app: fs.existsSync(appRoot) ? appRoot : null, purge: targets, kept };
+  const node = nodeRuntimeDir(layout);
+  const nodeOk = (() => {
+    try {
+      return fs.lstatSync(node).isDirectory();
+    } catch {
+      return false;
+    }
+  })();
+  return { service: record?.service?.kind ? record.service : null, command, app: fs.existsSync(appRoot) ? appRoot : null, node: nodeOk ? node : null, purge: targets, kept };
 }
 
 /**
@@ -82,7 +93,7 @@ export function purgeRefusal(dir, { home = os.homedir(), env = process.env } = {
  * and with --purge the state dir and cache. `say` prints. Returns true when it removed anything.
  */
 export async function runUninstall({ layout, plan, say, confirm, stop, removeService }) {
-  if (!plan.service && !plan.command && !plan.app && plan.purge.length === 0) {
+  if (!plan.service && !plan.command && !plan.app && !plan.node && plan.purge.length === 0) {
     say(`nothing to remove: OpenBots isn't installed for ${layout.root} (a checkout is removed by deleting it; \`npm run install-cli -- --uninstall\` removes its command)`);
     return false;
   }
@@ -90,6 +101,7 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   if (plan.service) say(`  the ${plan.service.kind} service ${plan.service.name} (stopping OpenBots first)`);
   if (plan.command) say(`  the command ${plan.command}`);
   if (plan.app) say(`  every installed version under ${plan.app}`);
+  if (plan.node) say(`  the Node OpenBots installed for itself, ${plan.node}`);
   for (const dir of plan.purge) say(`  ${dir}${dir === layout.root ? ": your Bots, chats, the Bots' sign-ins, logs and settings" : dir === layout.botTmpDir ? ": the Bots' temp files" : ""}`);
   for (const { dir, why } of plan.kept ?? []) say(`It keeps ${dir}: ${why}.`);
   if (plan.purge.length === 0 && (plan.kept ?? []).length === 0) say(`Your Bots, chats, the Bots' sign-ins and settings under ${layout.root} are kept. \`openbots uninstall --purge\` removes them too.`);
@@ -103,6 +115,10 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   if (plan.app) {
     removeTree(plan.app);
     say(`removed ${plan.app}`);
+  }
+  if (plan.node) {
+    removeTree(plan.node);
+    say(`removed ${plan.node}`);
   }
   // Nothing installed any more: the next `npx openbots` offers setup again (the data stays).
   if (fs.existsSync(appPaths(layout).configDir)) writeInstall(layout, { version: null, previous: null, binFile: null, service: null, uninstalledAt: new Date().toISOString() });

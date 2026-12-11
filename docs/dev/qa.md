@@ -294,6 +294,30 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## The installer and `openbots update`
+
+`node scripts/qa/package-e2e.mjs --only installer,update [--release-port 4963] [--node-cache DIR]`
+runs `install.sh` and `openbots update` for real against a copy of the GitHub release site:
+`scripts/qa/release-server.mjs` serves the packed tarball as release `v<version>` with its
+`SHA256SUMS`, GitHub's release list (newest first, a draft on top that must never be picked) and
+`releases/latest` (empty: no stable release yet) on 127.0.0.1, read from disk on every request and
+logged to `requests.log`, so the stage changes what is published by writing files and checks what
+was downloaded. `OPEN_BOTS_RELEASE_TEST_BASE_URL` points both at it. Each run gets a throwaway
+`HOME` (the default `~/.openbots` and `~/.local/bin` inside it), the run's private ports and the
+blocked network of the other stages; everything after `--` reaches `openbots setup`
+(`--no-service --url none --no-apps --server-archive F`). It checks: a non-loopback override is
+refused; `--dry-run` writes nothing; a tarball that fails `SHA256SUMS` installs nothing and leaves
+no staging; the first run ends set up and running and the installed server answers a fake-agent
+turn (this checkout's agent, registered like `smoke-fake.mjs --worktree-agent` with
+`OPEN_BOTS_DEV_DIR=<state>`, `OPEN_BOTS_SERVER_HOME=<state>/t3`); a second run downloads no
+package and changes nothing; `openbots update` with nothing newer says so in one line, refuses a
+bad `SHA256SUMS` (`HASH_MISMATCH`), moves to `<v>-qa.1` and `openbots update <v>` goes back, each
+naming both versions; then with no `node` on `PATH` the installer refuses a tampered Node, installs
+the pinned one from the mirror under `<state>/node-runtime/`, sets up and runs on it, and
+`openbots uninstall` removes it. The Node tarball comes from `--node-cache` (default `<download
+cache>/node-runtime`), downloaded once and checked against the sha256 `install.sh` pins when it
+is missing. The desktop-app mode (`--app`) is not covered here.
+
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
 Build bot-web, then

@@ -3,6 +3,7 @@
 // never the dev stack's 4773/4779/5174, never ~/.openbots):
 //
 //   node scripts/qa/package-e2e.mjs [--tarball T] [--server-archive F] [--scratch DIR] [--ports 4961,5361,4962] [--only a,b] [--keep]
+//                                   [--release-port 4963] [--node-cache DIR]
 //
 // Stages (all by default; `--only` picks some):
 //   sums      the tarball's files match its SHA256SUMS, and its kits their manifest; the one-file
@@ -26,6 +27,19 @@
 //             refuses it and changes nothing; then installed beside, switched to, restarted on, the
 //             previous one kept
 //   uninstall removes the command and the versions, keeps the state dir
+//   installer install.sh against a copy of the GitHub release site on 127.0.0.1:--release-port
+//             (scripts/qa/release-server.mjs: this tarball under its version, SHA256SUMS, the
+//             release list; GitHub's shapes), into a throwaway HOME: a non-loopback override is
+//             refused, --dry-run writes nothing, a tarball that fails SHA256SUMS installs nothing,
+//             the first run ends installed and running and answers a fake-agent turn (this
+//             checkout's agent, registered on the installed server as `smoke-fake.mjs
+//             --worktree-agent` does), a second run downloads nothing and changes nothing, plain
+//             `openbots update` finds nothing newer, refuses a bad SHA256SUMS, moves to a newer
+//             release (<v>-qa.1) and `openbots update <v>` goes back; then with no `node` on PATH
+//             it installs the pinned Node from the mirror (refusing a tampered one), sets up and
+//             runs on it, and `openbots uninstall` removes it. The Node tarball comes from
+//             --node-cache (default <download cache>/node-runtime), downloaded once from nodejs.org
+//             and checked against the sha256 install.sh pins when it isn't there.
 // A stand-in `claude` is first on PATH: no real provider is ever run.
 // Without --tarball it packs first (`node scripts/pack.mjs`). The scratch dir is removed at the
 // end unless --keep (or a failure, which keeps it and says where).
@@ -36,6 +50,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
+import { newerVersion as newerVersionOf } from "../../apps/openbots/src/install.mjs";
 import { SERVER_ENV } from "../../apps/openbots/src/runtime.mjs";
 import { repoRoot } from "../lib/common.mjs";
 
@@ -47,16 +62,19 @@ const { values } = parseArgs({
     ports: { type: "string", default: "4961,5361,4962" },
     only: { type: "string" },
     keep: { type: "boolean", default: false },
+    "release-port": { type: "string", default: "4963" },
+    "node-cache": { type: "string" },
   },
 });
-const STAGES = ["sums", "suite", "server", "lifecycle", "setup", "run", "cron", "update", "uninstall"];
+const STAGES = ["sums", "suite", "server", "lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"];
 const only = values.only ? new Set(values.only.split(",")) : new Set(STAGES);
 for (const stage of only) if (!STAGES.includes(stage)) throw new Error(`unknown stage ${stage}; one of ${STAGES.join(", ")}`);
 // The pinned server (docs/hld/t3-runtime-fetch.md): every stage that runs the install needs its runtime.
 const repoPin = JSON.parse(fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8"));
-if (["lifecycle", "setup", "run", "cron", "update", "uninstall"].some((stage) => only.has(stage))) only.add("server");
+if (["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"].some((stage) => only.has(stage))) only.add("server");
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
-for (const port of [serverPort, webPort, controlPort]) {
+const releasePort = Number(values["release-port"]);
+for (const port of [serverPort, webPort, controlPort, releasePort]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
 }
 
@@ -71,6 +89,7 @@ const check = (name, ok, detail = "") => {
   say(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
 };
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+const sha256Bytes = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // The tarball.
@@ -168,14 +187,19 @@ const env = {
   OPEN_BOTS_DEV: "0",
 };
 for (const name of Object.keys(env)) {
-  if (/^(OPEN_BOTS_DEV_DIR|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|OPEN_BOTS_SERVER_ARCHIVE|CLAUDE_|ANTHROPIC_|AWS_|CLOUD_ML_)/.test(name)) delete env[name];
+  // OPEN_BOTS_T3_PORT is OPEN_BOTS_SERVER_PORT's older name: a shell's value would disagree with the run's port.
+  if (/^(OPEN_BOTS_DEV_DIR|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|OPEN_BOTS_T3_PORT$|OPEN_BOTS_SERVER_ARCHIVE|OPEN_BOTS_RELEASE_TEST_BASE_URL|CLAUDE_|ANTHROPIC_|AWS_|CLOUD_ML_)/.test(name)) delete env[name];
 }
 /** Every download refused (Node's fetch through a proxy that isn't there), loopback still direct. */
 const NO_NETWORK = { NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:9", HTTP_PROXY: "http://127.0.0.1:9", NO_PROXY: "127.0.0.1,localhost,::1" };
 const openbotsFrom = (launcher) => (args, options = {}) =>
   spawnSync(process.execPath, [launcher, ...args], { encoding: "utf8", env: { ...env, ...options.env }, timeout: options.timeout ?? 240_000, input: options.input ?? "" });
+// setup's flags for a quiet offline run (no service, no phone URL, no apps); --no-first-bot only
+// where the packed launcher knows it.
+const packedHelp = spawnSync(process.execPath, [path.join(pkg, "bin", "openbots.mjs"), "--help"], { encoding: "utf8", env: { ...env, OPEN_BOTS_HOME: path.join(scratch, "help-home") } }).stdout ?? "";
+const SETUP_FLAGS = ["--yes", "--no-service", "--url", "none", "--no-apps", ...(packedHelp.includes("--no-first-bot") ? ["--no-first-bot"] : [])];
 let openbots = null;
-if (["lifecycle", "setup", "run", "cron", "update", "uninstall"].some((stage) => only.has(stage))) {
+if (["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"].some((stage) => only.has(stage))) {
   fs.mkdirSync(install, { recursive: true });
   const npm = spawnSync("npm", ["install", "--prefix", install, "--no-audit", "--no-fund", "--prefer-offline", "--loglevel=warn", tarball], { encoding: "utf8" });
   check("npm installs the tarball", npm.status === 0, npm.status === 0 ? "" : npm.stderr.slice(-400));
@@ -229,9 +253,9 @@ if (only.has("server") && openbots) {
     fs.writeFileSync(damagedArchive, fs.readFileSync(serverArchive).subarray(0, 1_000_000));
     const early = openbots(["start"], { env: NO_NETWORK });
     check("start before setup refuses and names setup (it never downloads)", early.status !== 0 && /isn't installed for this OpenBots yet: run `openbots setup`/.test(early.stderr) && runtimes().length === 0 && cachedServer().length === 0, `${early.stderr}`.trim().split("\n").at(-1));
-    const flags = ["setup", "--yes", "--no-service", "--url", "none", "--no-apps", "--no-first-bot"];
+    const flags = ["setup", ...SETUP_FLAGS];
     const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
-    check("setup with a truncated archive installs no server", damaged.status !== 0 && /Chat server\s+not installed: .*a truncated download/.test(damaged.stdout) && runtimes().length === 0 && cachedServer().length === 0, damaged.stdout.split("\n").find((line) => /Chat server/.test(line))?.trim() ?? `${damaged.stdout}${damaged.stderr}`.slice(-300));
+    check("setup with a truncated archive installs no server", damaged.status !== 0 && /Chat server\s+not installed: .*(a truncated download|has sha256 \S+, not the pinned)/.test(damaged.stdout) && runtimes().length === 0 && cachedServer().length === 0, damaged.stdout.split("\n").find((line) => /Chat server/.test(line))?.trim() ?? `${damaged.stdout}${damaged.stderr}`.slice(-300));
     const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
     fs.writeFileSync(path.join(scratch, "server-setup.log"), `${installed.stdout}\n${installed.stderr}`);
     const stamp = (() => {
@@ -247,7 +271,7 @@ if (only.has("server") && openbots) {
     check("setup --check sees the chat server", /✓ Chat server/.test(checkOnly.stdout));
     openbots(["stop"]);
   }
-  if (!sourceOk || runtimes().length === 0) for (const stage of ["lifecycle", "setup", "run", "cron", "update", "uninstall"]) only.delete(stage);
+  if (!sourceOk || runtimes().length === 0) for (const stage of ["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"]) only.delete(stage);
 }
 
 if (only.has("lifecycle") && openbots) {
@@ -314,7 +338,7 @@ if (only.has("lifecycle") && openbots && process.platform === "linux" && process
 }
 
 if (only.has("setup") && openbots) {
-  const flags = ["setup", "--yes", "--no-service", "--url", "none", "--no-apps", "--no-first-bot"];
+  const flags = ["setup", ...SETUP_FLAGS];
   const first = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-1.log"), `${first.stdout}\n${first.stderr}`);
   check("setup --yes (first run)", first.status === 0, first.status === 0 ? "" : `${first.stdout}${first.stderr}`.slice(-800));
@@ -323,12 +347,8 @@ if (only.has("setup") && openbots) {
   // A host without a working sandbox (no root, no package) gets the carried prebuilt tools from the "[Y/n]".
   check("setup ends with a sandbox that passed its check", /✓ Sandbox\s+bubblewrap and socat passed/.test(first.stdout), first.stdout.split("\n").filter((line) => /Sandbox|sandbox/.test(line)).join(" | ").slice(0, 300));
   check("setup's Next names no sandbox step", !/^\s+- the sandbox/m.test(first.stdout));
-  // Executor's workerd needs glibc 2.35: on an older host the apps step says so and turns nothing on.
-  const glibc = process.report?.getReport?.().header?.glibcVersionRuntime ?? null;
-  const [major, minor] = String(glibc ?? "9.99").split(".").map(Number);
-  if (major === 2 && minor < 35) {
-    check("on an older glibc setup says apps need a newer system and skips them", new RegExp(`- Apps\\s+Connected apps need a newer system \\(glibc 2\\.35\\+\\); this machine has glibc ${glibc.replaceAll(".", "\\.")}; skipped`).test(first.stdout) && !fs.existsSync(path.join(home, "control", "executor.json")));
-  }
+  // --no-apps: the apps step says they are off and turns nothing on (on an older glibc they run on OpenBots' own, so no host is skipped).
+  check("with --no-apps setup leaves apps off and turns nothing on", /- Apps\s+off \(--no-apps\)/.test(first.stdout) && !fs.existsSync(path.join(home, "control", "executor.json")), first.stdout.split("\n").find((line) => /Apps/.test(line))?.trim() ?? "");
   const second = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-2.log"), `${second.stdout}\n${second.stderr}`);
   check("setup --yes (second run)", second.status === 0, second.status === 0 ? "" : `${second.stdout}${second.stderr}`.slice(-800));
@@ -439,13 +459,14 @@ if (only.has("update") && openbots) {
   if (packed.status === 0) {
     const next = path.join(scratch, "pack-next", `openbots-${to}.tgz`);
     if (cli(["status"]).status !== 0) cli(["start", "--quiet"]);
-    const fromNpm = cli(["update", "--yes"]);
-    check("update with no release refuses npm until the package is published", fromNpm.status !== 0 && /Updates from npm will be enabled once the package is published/.test(fromNpm.stderr));
+    // No argument and no network: GitHub's release list can't be reached, said in one line, nothing changes.
+    const offline = cli(["update", "--yes"], { env: NO_NETWORK });
+    check("update with no release and no network says it can't reach GitHub and changes nothing", offline.status !== 0 && /couldn't reach api\.github\.com for the release list/.test(offline.stderr) && fs.readlinkSync(path.join(home, "app", "current")).endsWith(from), offline.stderr.trim().split("\n")[0]);
     const wrongSum = cli(["update", next, "--sha256", "0".repeat(64), "--yes"]);
     check("update refuses a release whose sha256 isn't the one given", wrongSum.status !== 0 && /not the --sha256 given/.test(wrongSum.stderr));
     if (damagedArchive !== null) {
       const badServer = cli(["update", next, "--sha256", sha256(next), "--server-archive", damagedArchive, "--yes"], { env: NO_NETWORK });
-      check("update refuses a release whose server archive fails its checksum, and nothing changes", badServer.status !== 0 && /a truncated download/.test(badServer.stderr) && fs.readlinkSync(path.join(home, "app", "current")).endsWith(from) && !fs.existsSync(path.join(home, "app", "versions", to)) && cli(["status"]).status === 0, badServer.stderr.trim().split("\n").at(-1));
+      check("update refuses a release whose server archive fails its checksum, and nothing changes", badServer.status !== 0 && /a truncated download|has sha256 \S+, not the pinned/.test(badServer.stderr) && fs.readlinkSync(path.join(home, "app", "current")).endsWith(from) && !fs.existsSync(path.join(home, "app", "versions", to)) && cli(["status"]).status === 0, badServer.stderr.trim().split("\n").at(-1));
     }
     const updated = cli(["update", next, "--sha256", sha256(next), "--yes"], { timeout: 600_000 });
     fs.writeFileSync(path.join(scratch, "update.log"), `${updated.stdout}\n${updated.stderr}`);
@@ -470,6 +491,237 @@ if (only.has("uninstall") && openbots) {
   check("afterwards setup sees nothing installed (a bare npx openbots offers setup)", /not yet \(`openbots setup` installs this copy\)/.test(reinstall.stdout));
   const pid = supervisorPid();
   check("nothing runs after uninstall", pid === null || !alive(pid));
+}
+
+if (only.has("installer") && openbots && serverArchive !== null) {
+  // Nothing else of this run may hold the ports: the stages before stop theirs, this makes sure.
+  openbotsFrom(launcherNow())(["stop"]);
+  const installSh = path.join(repoRoot, "install.sh");
+  const from = JSON.parse(fs.readFileSync(path.join(pkg, "package.json"), "utf8")).version;
+  const [major, minor, patch] = from.split(/[.-]/).map(Number);
+  const to = `${major}.${minor}.${patch + 1}-qa.1`;
+  // The release site: this tarball as release v<from>, a draft that must never be picked, no stable release yet.
+  const site = path.join(scratch, "release-site");
+  const publish = (version, bytes, { sum = sha256Bytes(bytes) } = {}) => {
+    const dir = path.join(site, "download", `v${version}`);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, `openbots-${version}.tgz`), bytes);
+    fs.writeFileSync(path.join(dir, "SHA256SUMS"), `${"0".repeat(64)}  OpenBots-${version}-x86_64.AppImage\n${sum}  openbots-${version}.tgz\n`);
+  };
+  const ghRelease = (version, id, { draft = false } = {}) => ({ url: `https://api.github.com/repos/hrishikeshmane/open-bots/releases/${id}`, html_url: `https://github.com/hrishikeshmane/open-bots/releases/tag/v${version}`, id, author: { login: "someone", url: "https://api.github.com/users/someone" }, tag_name: `v${version}`, target_commitish: "main", name: `OpenBots ${version}, with a comma`, draft, prerelease: version.includes("-"), assets: [{ url: `https://api.github.com/repos/hrishikeshmane/open-bots/releases/assets/${id}0`, name: `openbots-${version}.tgz` }] });
+  const list = (versions) => fs.writeFileSync(path.join(site, "releases.json"), `${JSON.stringify([ghRelease("9.9.9", 9, { draft: true }), ...versions.map((version, index) => ghRelease(version, 100 - index))], null, 2)}\n`);
+  fs.mkdirSync(site, { recursive: true });
+  const good = fs.readFileSync(tarball);
+  publish(from, good);
+  list([from]);
+  fs.writeFileSync(path.join(site, "latest.json"), "{}\n"); // GitHub's answer with no stable release
+  // The pinned Node for this computer, as install.sh picks it, mirrored from a checked download.
+  const pins = Object.fromEntries([...fs.readFileSync(installSh, "utf8").matchAll(/^NODE_SHA256_(\w+)="([0-9a-f]{64})"$/gm)].map((match) => [match[1], match[2]]));
+  const nodeVersion = /^NODE_VERSION="([^"]+)"$/m.exec(fs.readFileSync(installSh, "utf8"))[1];
+  const glibc = process.report?.getReport?.().header?.glibcVersionRuntime ?? null;
+  const oldGlibc = glibc !== null && newerVersionOf("2.28", glibc);
+  const nodeKey = `${process.platform}_${process.arch}${process.platform === "linux" && process.arch === "x64" && oldGlibc ? "_glibc_217" : ""}`;
+  const nodeFile = `node-v${nodeVersion}-${nodeKey.replace(/^(\w+?)_(\w+?)(_glibc_217)?$/, (_, os, arch, old) => `${os}-${arch}${old ? "-glibc-217" : ""}`)}.tar.gz`;
+  const nodeCache = path.resolve(values["node-cache"] ?? path.join(checkoutCache, "node-runtime"));
+  const cachedNode = path.join(nodeCache, nodeFile);
+  if (pins[nodeKey] && !(fs.existsSync(cachedNode) && sha256(cachedNode) === pins[nodeKey])) {
+    const url = nodeKey.endsWith("_glibc_217") ? `https://unofficial-builds.nodejs.org/download/release/v${nodeVersion}/${nodeFile}` : `https://nodejs.org/dist/v${nodeVersion}/${nodeFile}`;
+    say(`downloading ${url} once into ${nodeCache} (checked against install.sh's pin)`);
+    const bytes = await fetch(url).then((response) => (response.ok ? response.arrayBuffer() : null)).catch(() => null);
+    if (bytes !== null && sha256Bytes(Buffer.from(bytes)) === pins[nodeKey]) {
+      fs.mkdirSync(nodeCache, { recursive: true });
+      fs.writeFileSync(cachedNode, Buffer.from(bytes));
+    }
+  }
+  const nodeMirrored = Boolean(pins[nodeKey]) && fs.existsSync(cachedNode) && sha256(cachedNode) === pins[nodeKey];
+  check(`the pinned ${nodeFile} for the Node mirror`, nodeMirrored, nodeMirrored ? `sha256 ${pins[nodeKey].slice(0, 12)}…` : `not in ${nodeCache} and not downloadable here`);
+  if (nodeMirrored) {
+    fs.mkdirSync(path.join(site, "node"), { recursive: true });
+    fs.copyFileSync(cachedNode, path.join(site, "node", nodeFile));
+  }
+  // The site, in its own process (this one blocks in spawnSync while the installer runs).
+  const requestsLog = path.join(site, "requests.log");
+  const served = spawn(process.execPath, [path.join(repoRoot, "scripts", "qa", "release-server.mjs"), "--dir", site, "--port", String(releasePort)], { stdio: ["ignore", "pipe", "inherit"] });
+  const up = await new Promise((resolve) => {
+    served.stdout.on("data", (chunk) => String(chunk).includes("listening") && resolve(true));
+    served.once("exit", () => resolve(false));
+    setTimeout(() => resolve(false), 10_000);
+  });
+  const base = `http://127.0.0.1:${releasePort}`;
+  check(`the release site copy is up on ${base}`, up);
+  const requests = () => (fs.existsSync(requestsLog) ? fs.readFileSync(requestsLog, "utf8").trim().split("\n").filter(Boolean) : []);
+  /** A throwaway HOME for the installer: its default state dir and command folder, nothing of this shell's. */
+  const homeEnv = (dir, extra = {}) => {
+    const next = { ...env, ...NO_NETWORK, HOME: dir, OPEN_BOTS_RELEASE_TEST_BASE_URL: base, ...extra };
+    for (const name of ["OPEN_BOTS_HOME", "OPEN_BOTS_BIN_DIR", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME", "ZDOTDIR"]) delete next[name];
+    return next;
+  };
+  const ihome = path.join(scratch, "ihome");
+  fs.mkdirSync(ihome, { recursive: true });
+  const istate = path.join(ihome, ".openbots");
+  const ibin = path.join(ihome, ".local", "bin");
+  const ienv = homeEnv(ihome);
+  const installer = (args, { env: extra = {}, home: dir = ihome, timeout = 600_000 } = {}) => spawnSync("sh", [installSh, ...args], { encoding: "utf8", env: { ...homeEnv(dir), ...extra }, timeout, input: "" });
+  const flagsAfter = ["--", ...SETUP_FLAGS.filter((flag) => flag !== "--yes"), "--server-archive", serverArchive];
+  const filesUnder = (dir) => {
+    const out = [];
+    const walk = (at) => {
+      for (const entry of fs.readdirSync(at, { withFileTypes: true })) {
+        out.push(path.relative(dir, path.join(at, entry.name)));
+        if (entry.isDirectory()) walk(path.join(at, entry.name));
+      }
+    };
+    if (fs.existsSync(dir)) walk(dir);
+    return out;
+  };
+  const installed = (cliEnv = ienv, bin = ibin) => (args, options = {}) => spawnSync(path.join(bin, "openbots"), args, { encoding: "utf8", env: cliEnv, timeout: options.timeout ?? 600_000, input: "" });
+  const icli = installed();
+  const supervisorOf = (state) => {
+    try {
+      const pid = Number(fs.readFileSync(path.join(state, "run", "supervisor.pid"), "utf8").trim());
+      return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const currentOf = (state) => {
+    try {
+      return path.basename(fs.readlinkSync(path.join(state, "app", "current")));
+    } catch {
+      return null;
+    }
+  };
+  /** The launcher's lines without its `[openbots] ` prefix. */
+  const linesOf = (text) => text.trim().split("\n").map((line) => line.replace(/^\[openbots\] /, ""));
+  const logRun = (name, result) => {
+    fs.writeFileSync(path.join(scratch, `installer-${name}.log`), `$ status ${result.status}\n--- stdout\n${result.stdout}\n--- stderr\n${result.stderr}`);
+    return result;
+  };
+  if (up) {
+    try {
+      // 1. A test override that isn't loopback is refused before anything is asked or written.
+      for (const bad of ["http://example.com:80", `https://127.0.0.1:${releasePort}`, `${base}/x`]) {
+        const refused = installer(["--dry-run"], { env: { OPEN_BOTS_RELEASE_TEST_BASE_URL: bad } });
+        check(`install.sh refuses the override ${bad}`, refused.status === 1 && /^openbots install: OPEN_BOTS_RELEASE_TEST_BASE_URL must be http:\/\/127\.0\.0\.1:<port>/.test(refused.stderr) && refused.stderr.trim().split("\n").length === 1 && filesUnder(ihome).length === 0, refused.stderr.trim());
+      }
+      // 2. --dry-run: the plan, nothing written, nothing downloaded but the release list.
+      const before = requests().length;
+      const dry = logRun("dry-run", installer(["--dry-run"]));
+      const asked = requests().slice(before);
+      check("install.sh --dry-run prints the plan and writes nothing", dry.status === 0 && dry.stdout.includes(`OpenBots ${from} for `) && dry.stdout.includes(`${base}/releases/download/v${from}/openbots-${from}.tgz`) && /nothing is written/.test(dry.stdout) && filesUnder(ihome).length === 0, dry.stdout.trim().split("\n")[0]);
+      check("… having asked only for the newest release (none stable: the list, the draft skipped)", asked.join(" | ") === "GET /releases/latest | GET /api/releases?per_page=30" && dry.stdout.includes("the newest prerelease"), asked.join(" | "));
+      // 3. A tarball that doesn't match SHA256SUMS: refused before anything is unpacked or run.
+      const tampered = Buffer.from(good);
+      tampered[Math.floor(tampered.length / 2)] ^= 0xff;
+      publish(from, tampered, { sum: sha256Bytes(good) });
+      const bad = logRun("tampered", installer(["--yes", ...flagsAfter]));
+      check("install.sh refuses a tarball that fails SHA256SUMS and leaves nothing behind", bad.status === 1 && /doesn't match the release's SHA256SUMS .*nothing was installed/.test(bad.stderr) && filesUnder(ihome).length === 0, `${bad.stderr.trim().split("\n").at(-1)} | left: ${filesUnder(ihome).join(", ")}`);
+      publish(from, good);
+      // 4. The first run: installed, set up, running.
+      const first = logRun("first", installer(["--yes", ...flagsAfter]));
+      check("install.sh (first run) installs and sets up", first.status === 0 && first.stdout.includes(`Installing OpenBots ${from}`) && first.stdout.includes(`checked openbots-${from}.tgz against the release's SHA256SUMS`), first.status === 0 ? first.stdout.split("\n").slice(0, 2).join(" | ") : `${first.stdout}${first.stderr}`.slice(-800));
+      const record = (() => {
+        try {
+          return JSON.parse(fs.readFileSync(path.join(istate, "config", "install.json"), "utf8"));
+        } catch {
+          return null;
+        }
+      })();
+      check("… into the default state dir and command folder, on the node on PATH", currentOf(istate) === from && fs.existsSync(path.join(ibin, "openbots")) && record !== null && fs.realpathSync(record.nodePath) === fs.realpathSync(process.execPath) && !fs.existsSync(path.join(istate, "node-runtime")), `${currentOf(istate)}, node ${record?.nodePath}`);
+      check("… with no staging left", !filesUnder(istate).some((file) => /^\.install-/.test(file)));
+      const status = icli(["status", "--json"]);
+      const running = (() => {
+        try {
+          return JSON.parse(status.stdout).running === true;
+        } catch {
+          return false;
+        }
+      })();
+      check("… and OpenBots is running", running, status.stdout.slice(0, 200));
+      // 5. One fake-agent turn through the installed server: this checkout's agent, registered as
+      // smoke-fake.mjs --worktree-agent does, with bearers from the installed server's own CLI.
+      const turnEnv = { ...process.env, HOME: ihome, OPEN_BOTS_DEV_DIR: istate, OPEN_BOTS_SERVER_HOME: path.join(istate, "t3"), OPEN_BOTS_T3_PORT: String(serverPort), OPEN_BOTS_CACHE_DIR: cache };
+      for (const name of ["OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_T3_HOME"]) delete turnEnv[name];
+      const turn = logRun("fake-turn", spawnSync(process.execPath, [path.join(repoRoot, "scripts", "smoke-fake.mjs"), "--worktree-agent", "--port", String(serverPort)], { cwd: repoRoot, encoding: "utf8", env: turnEnv, timeout: 300_000 }));
+      check("the installed server answers a fake-agent turn", turn.status === 0 && /"ok": true/.test(turn.stdout), turn.status === 0 ? "" : `${turn.stdout}${turn.stderr}`.slice(-600));
+      // 6. `openbots update` with nothing newer: one line, exit 0, nothing downloaded.
+      const mark = requests().length;
+      const none = logRun("update-none", icli(["update", "--yes"]));
+      check("openbots update with nothing newer says so in one line", none.status === 0 && linesOf(none.stdout).join("\n") === `OpenBots ${from} is the newest release: nothing to update` && requests().slice(mark).join(" | ") === "GET /api/releases?per_page=30", `${none.stdout.trim()} ${none.stderr.trim()}`);
+      const refusedUpdate = spawnSync(path.join(ibin, "openbots"), ["update", "--yes"], { encoding: "utf8", env: { ...ienv, OPEN_BOTS_RELEASE_TEST_BASE_URL: "http://example.com:80" }, input: "" });
+      check("openbots update refuses a test override that isn't loopback (BAD_SETTING)", refusedUpdate.status !== 0 && /must be http:\/\/127\.0\.0\.1:<port>/.test(refusedUpdate.stderr) && /BAD_SETTING/.test(refusedUpdate.stderr), refusedUpdate.stderr.trim().split("\n")[0]);
+      // 7. The second run: nothing downloaded, nothing changed, still running the same version.
+      const mark2 = requests().length;
+      const second = logRun("second", installer(["--yes", ...flagsAfter]));
+      const fetched = requests().slice(mark2);
+      check("install.sh (second run) checks and changes nothing", second.status === 0 && second.stdout.includes(`OpenBots ${from} is installed in ~/.openbots: checking it`) && /nothing changed/i.test(second.stdout), second.stdout.split("\n").filter((line) => /changed|checking/i.test(line)).join(" | ").slice(0, 300));
+      check("… and downloads no package (only the release list)", fetched.length > 0 && !fetched.some((line) => line.includes("/releases/download/")), fetched.join(" | "));
+      check("… still running the same version", currentOf(istate) === from && icli(["status"]).status === 0 && supervisorOf(istate).includes(`${path.sep}versions${path.sep}${from}${path.sep}`));
+      // 8. A newer release (the same build packed as <to>): a bad SHA256SUMS is refused, then plain update moves to it.
+      let next = path.join(scratch, "pack-next", `openbots-${to}.tgz`);
+      if (!fs.existsSync(next)) {
+        const packed = spawnSync(process.execPath, [path.join(repoRoot, "scripts", "pack.mjs"), "--out", path.join(scratch, "pack-next"), "--version", to], { encoding: "utf8" });
+        if (packed.status !== 0) next = null;
+      }
+      check(`a second release (${to}) to update to`, next !== null);
+      if (next !== null) {
+        const nextBytes = fs.readFileSync(next);
+        publish(to, nextBytes, { sum: "e".repeat(64) });
+        list([to, from]);
+        const badSum = logRun("update-bad-sum", icli(["update", "--yes"]));
+        check("openbots update refuses a tarball that fails the release's SHA256SUMS (HASH_MISMATCH), and nothing changes", badSum.status !== 0 && /HASH_MISMATCH/.test(badSum.stderr) && /not the one the release's SHA256SUMS lists; nothing was installed/.test(badSum.stderr) && currentOf(istate) === from && !fs.existsSync(path.join(istate, "app", "versions", to)), badSum.stderr.trim().split("\n")[0]);
+        publish(to, nextBytes);
+        const upd = logRun("update-up", icli(["update", "--yes"]));
+        const lines = linesOf(upd.stdout);
+        check(`openbots update moves ${from} -> ${to} and says both`, upd.status === 0 && lines.includes(`updating OpenBots ${from} -> ${to}`) && lines.at(-1) === `OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)` && currentOf(istate) === to && supervisorOf(istate).includes(`${path.sep}versions${path.sep}${to}${path.sep}`), upd.status === 0 ? lines.at(-1) : `${upd.stdout}${upd.stderr}`.slice(-600));
+        const back = logRun("update-back", icli(["update", from, "--yes"]));
+        const backLines = linesOf(back.stdout);
+        check(`openbots update ${from} goes back and says both`, back.status === 0 && backLines.includes(`updating OpenBots ${to} -> ${from}`) && backLines.at(-1) === `OpenBots ${to} -> ${from}: ${from} is up (${to} is kept for a rollback)` && currentOf(istate) === from && supervisorOf(istate).includes(`${path.sep}versions${path.sep}${from}${path.sep}`), back.status === 0 ? backLines.at(-1) : `${back.stdout}${back.stderr}`.slice(-600));
+      }
+      icli(["stop"]);
+      // 9. No usable node on PATH: the pinned Node from the mirror, checked first, under the state dir.
+      if (nodeMirrored) {
+        const nhome = path.join(scratch, "nhome");
+        fs.mkdirSync(nhome, { recursive: true });
+        const noNodePath = [stubBin, "/usr/bin", "/bin"].join(":");
+        const hasNode = spawnSync("sh", ["-c", "command -v node"], { env: { PATH: noNodePath } }).status === 0;
+        check("the PATH for the private-Node runs has no node", !hasNode);
+        const newest = next !== null ? to : from;
+        const mirrored = path.join(site, "node", nodeFile);
+        fs.writeFileSync(mirrored, Buffer.concat([fs.readFileSync(cachedNode).subarray(0, 4096), Buffer.from("not node")]));
+        const badNode = logRun("node-tampered", installer(["--yes", "--no-setup"], { home: nhome, env: { PATH: noNodePath } }));
+        check("install.sh refuses a Node download that fails its pinned sha256, and installs nothing", badNode.status === 1 && /the Node download doesn't match its pinned sha256/.test(badNode.stderr) && filesUnder(nhome).length === 0, `${badNode.stderr.trim()} | left: ${filesUnder(nhome).join(", ")}`);
+        fs.copyFileSync(cachedNode, mirrored);
+        const nstate = path.join(nhome, ".openbots");
+        const nodeBin = path.join(nstate, "node-runtime", `v${nodeVersion}`, "bin", "node");
+        const viaMirror = logRun("node-private", installer(["--yes", "--no-setup"], { home: nhome, env: { PATH: noNodePath } }));
+        const shimText = fs.existsSync(path.join(nhome, ".local", "bin", "openbots")) ? fs.readFileSync(path.join(nhome, ".local", "bin", "openbots"), "utf8") : "";
+        check("with no node on PATH install.sh installs the pinned Node under the state dir", viaMirror.status === 0 && fs.existsSync(nodeBin) && viaMirror.stdout.includes(`Node ${nodeVersion} for OpenBots: checked and put in ~/.openbots/node-runtime/v${nodeVersion}`) && requests().includes(`GET /node/${nodeFile}`), `${viaMirror.stdout}${viaMirror.stderr}`.trim().split("\n").slice(-2).join(" | "));
+        check("… and the command it writes runs on it", shimText.includes(`node='${nodeBin}'`) && spawnSync(path.join(nhome, ".local", "bin", "openbots"), ["--version"], { encoding: "utf8", env: homeEnv(nhome, { PATH: noNodePath }) }).stdout.trim() === `openbots ${newest}`, shimText.split("\n").find((line) => line.startsWith("node=")));
+        // Set up and running on it (the second run finds the install and its Node): the Bots' sandbox may read that Node.
+        const ncli = installed(homeEnv(nhome, { PATH: noNodePath }), path.join(nhome, ".local", "bin"));
+        const nsetup = logRun("node-setup", installer(["--yes", ...flagsAfter], { home: nhome, env: { PATH: noNodePath } }));
+        check("… and OpenBots sets up and runs on it", nsetup.status === 0 && supervisorOf(nstate).startsWith(`${nodeBin}\0`) && ncli(["status"]).status === 0, nsetup.status === 0 ? supervisorOf(nstate).split("\0")[0] : `${nsetup.stdout}${nsetup.stderr}`.slice(-600));
+        const botsSettings = (() => {
+          try {
+            return JSON.parse(fs.readFileSync(path.join(nstate, "claude-bots", "settings.json"), "utf8"));
+          } catch {
+            return null;
+          }
+        })();
+        const allowRead = botsSettings?.sandbox?.filesystem?.allowRead ?? null;
+        if (allowRead !== null) check("… and the Bots' sandbox may read that Node (its prefix is read-allowed)", allowRead.some((entry) => entry === path.dirname(path.dirname(nodeBin)) || entry === fs.realpathSync(path.dirname(path.dirname(nodeBin)))), JSON.stringify(allowRead).slice(0, 300));
+        const removed = logRun("node-uninstall", ncli(["uninstall", "--yes"]));
+        check("openbots uninstall removes the private Node with the app", removed.status === 0 && !fs.existsSync(path.join(nstate, "node-runtime")) && !fs.existsSync(path.join(nstate, "app")), removed.stdout.trim().split("\n").filter((line) => /node-runtime|removed/.test(line)).join(" | "));
+        ncli(["stop"]);
+      }
+    } finally {
+      if (fs.existsSync(path.join(ibin, "openbots"))) icli(["stop"]);
+      served.kill("SIGTERM");
+    }
+  } else {
+    served.kill("SIGTERM");
+  }
 }
 
 // Whatever is still running from this scratch home goes (by the pid it recorded).
