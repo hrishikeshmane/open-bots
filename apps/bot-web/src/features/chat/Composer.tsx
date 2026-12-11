@@ -355,12 +355,19 @@ function PendingFileTile(props: {
  * line reads as a pill and more lines grow into a box; our surface; the composer shadow.
  */
 const PILL_SHELL = "before:rounded-[26px] [--chat-composer-glass-surface:var(--surface)]";
-/** No hairline in dark, where the surface step is the edge (grok-visual-gap.md §0); kept for prefers-contrast: more. */
-const NO_DARK_EDGE = "dark:not-contrast-more:after:border-transparent";
+/**
+ * No hairline in dark, where the surface step is the edge (grok-visual-gap.md §0); kept for
+ * prefers-contrast: more. While you type, the edge is the focus ring's colour, light and dark.
+ */
+const NO_DARK_EDGE =
+  "dark:not-contrast-more:after:border-transparent has-[textarea:focus-visible]:after:border-ring/50 dark:not-contrast-more:has-[textarea:focus-visible]:after:border-ring/50";
 const PILL_HOST = `rounded-[26px] ${NO_DARK_EDGE}`;
 // What sits above the composer (the dock's card, the / menu, notices) takes its width: one edge (FLOW-WALK A10).
+// `--appearance-contrast-border-boost`: T3's outline mixes in the text colour by it; our theme has no
+// such setting, and unset the mix fails and the edge took the text colour (a dark line in light).
+// 0% is the hairline (shell design §3), a little more under prefers-contrast: more.
 const DOCK_FRAME =
-  "flex flex-col [--chat-composer-drawer-inset:0px] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] dark:not-contrast-more:[--chat-composer-outline:transparent] [--glass-opacity:100%]";
+  "[--appearance-contrast-border-boost:0%] contrast-more:[--appearance-contrast-border-boost:45%] flex flex-col [--chat-composer-drawer-inset:0px] [--chat-composer-glass-surface:var(--surface)] [--chat-composer-outline:var(--border)] dark:not-contrast-more:[--chat-composer-outline:transparent] [--glass-opacity:100%]";
 
 export const Composer = memo(forwardRef<
   ComposerHandle,

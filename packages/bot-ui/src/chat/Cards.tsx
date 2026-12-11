@@ -714,11 +714,35 @@ export function keptQuestion(requestId: string): KeptQuestion | null {
   }
 }
 
+/**
+ * How many half-answered cards this browser keeps. A card closed elsewhere (answered on a phone,
+ * expired, its chat deleted) is never told to this one, so the oldest beyond this go.
+ */
+export const KEPT_QUESTIONS_MAX = 20;
+
 /** Keeps (or, with null, forgets) a question card's answers; storage that refuses is ignored. */
 export function keepQuestion(requestId: string, value: KeptQuestion | null): void {
   try {
-    if (value === null) globalThis.localStorage?.removeItem(KEPT_PREFIX + requestId);
-    else globalThis.localStorage?.setItem(KEPT_PREFIX + requestId, JSON.stringify(value));
+    const storage = globalThis.localStorage;
+    if (!storage) return;
+    if (value === null) return storage.removeItem(KEPT_PREFIX + requestId);
+    storage.setItem(KEPT_PREFIX + requestId, JSON.stringify({ ...value, at: Date.now() }));
+    const kept: Array<{ readonly key: string; readonly at: number }> = [];
+    for (let index = 0; index < storage.length; index += 1) {
+      const key = storage.key(index);
+      if (key === null || !key.startsWith(KEPT_PREFIX)) continue;
+      const at = (() => {
+        try {
+          const stamp = (JSON.parse(storage.getItem(key) ?? "{}") as { at?: unknown }).at;
+          return typeof stamp === "number" ? stamp : 0;
+        } catch {
+          return 0;
+        }
+      })();
+      kept.push({ key, at });
+    }
+    kept.sort((a, b) => b.at - a.at);
+    for (const old of kept.slice(KEPT_QUESTIONS_MAX)) storage.removeItem(old.key);
   } catch {
     // Private mode or a full quota: the card still works, it just starts over on a reload.
   }

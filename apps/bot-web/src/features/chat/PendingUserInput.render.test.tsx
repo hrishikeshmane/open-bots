@@ -5,7 +5,7 @@
  * last step sends them all; one question with one choice answers on a tap; free text answers.
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
-import { QuestionCard } from "@open-bots/bot-ui/chat/Cards";
+import { keepQuestion, keptQuestion, KEPT_QUESTIONS_MAX, QuestionCard } from "@open-bots/bot-ui/chat/Cards";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -277,6 +277,21 @@ describe("a half-answered question across a reload (QA Q-33)", () => {
     expect(again.onAnswer).toHaveBeenCalledWith({ Venue: "Porto", Notes: "", Dates: "Nov" });
     await act(async () => vi.advanceTimersByTime(10));
     expect(Object.keys(localStorage).filter((key) => key.includes("q1"))).toEqual([]);
+  });
+});
+
+describe("kept answers stay few", () => {
+  afterEach(() => localStorage.clear());
+  it("keeps the newest cards only, so cards closed elsewhere never pile up", () => {
+    vi.useFakeTimers();
+    for (let index = 0; index < KEPT_QUESTIONS_MAX + 5; index += 1) {
+      vi.setSystemTime(1_000 + index);
+      keepQuestion(`r${index}`, { drafts: {}, step: index });
+    }
+    vi.useRealTimers();
+    expect(Object.keys(localStorage).filter((key) => key.startsWith("openbots.question-draft.v1:"))).toHaveLength(KEPT_QUESTIONS_MAX);
+    expect(keptQuestion("r0")).toBeNull();
+    expect(keptQuestion(`r${KEPT_QUESTIONS_MAX + 4}`)?.step).toBe(KEPT_QUESTIONS_MAX + 4);
   });
 });
 

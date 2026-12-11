@@ -11,7 +11,7 @@
 //   planned like New Bot plans them (persona files, paused starter routines), on the fake agent in
 //   approval-required mode; Chief of Staff in a section of the owner's ("Work") with a tag
 //   ("Priority"); Inbox Triage has replies (one markdown); Research Analyst waits on an approval
-//   (`/approve …`); Expense Manager asks a question (`/script question`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
+//   (`/approve …`); Expense Manager asks a question (`/script question-other`); Chief of Staff's handoff to Inbox Triage waits for the owner; Expense Manager
 //   ran a routine by hand; a little memory; a room of three with a few messages; Connect apps on the
 //   fake Executor (Gmail and Calendar signed in, Slack not).
 // Shots, each at 1440x900 and 390x844, dark and light: home, chat, chat-approval, chat-question, handoff,
@@ -320,9 +320,9 @@ try {
     await withT3Script(t3(), (client) => client.send(homes[RESEARCH]!, "/approve publish the venue notes to notes/offsite.md"));
     await until("the approval card", () => withT3Script(t3(), (client) => client.threadChat(homes[RESEARCH]!)), (chat) => chat.pending.approvals.some((approval) => approval.live), 60_000);
   });
-  await seed("Expense Manager: a question waiting (two steps, with Something else)", async () => {
+  await seed("Expense Manager: a question waiting (one choice that takes your own words: Something else)", async () => {
     await ownerSend(EXPENSE, "Can you hold a venue for the offsite?");
-    await withT3Script(t3(), (client) => client.send(homes[EXPENSE]!, "/script question"));
+    await withT3Script(t3(), (client) => client.send(homes[EXPENSE]!, "/script question-other"));
     await until("the question", () => withT3Script(t3(), (client) => client.threadChat(homes[EXPENSE]!)), (chat) => chat.pending.questions.length > 0, 60_000);
   });
   let roomSlug: string | null = null;
