@@ -137,6 +137,8 @@ export function signInFailure(error) {
   if (tag === "AccountConnectionTargetChanged") return refuse(409, "the app changed; start again", "expired", raw);
   if (tag === "AccountConnectionRefused") return refuse(403, "this account can't be connected here", "refused", raw);
   if (tag === "AccountFieldsInvalid") return refuse(422, "these fields don't match the app's", "fields_invalid", raw);
+  // beta.87: the app's own check of the account refused it while saving (submit, or an OAuth completion).
+  if (tag === "AccountCheckRefused") return refuse(422, "the service didn't accept this key", "key_rejected", fields.appMessage ?? raw);
   if (/redirect/i.test(raw)) return refuse(409, "the return address was refused", "return_refused", raw);
   return refuse(error.status >= 500 ? 502 : 409, "the sign-in didn't work", "failed", raw);
 }

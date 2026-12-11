@@ -2,6 +2,7 @@
 // (HtmlRenderDocument only; see ../../SYNC.md). The theme is a prop instead of
 // the app's useHtmlRenderTheme hook.
 import {
+  HTML_RENDER_CONTAIN_SCROLL_FRAGMENT,
   htmlRenderResult,
   type HtmlRenderTheme,
   htmlRenderThemeFragment,
@@ -27,12 +28,17 @@ export function HtmlRenderDocument(props: {
   /** The app theme for the page, from `htmlRenderTheme()` (`@open-bots/t3-adapter/shared/htmlRender`). */
   readonly theme: HtmlRenderTheme;
   readonly className?: string;
+  /** Keeps the page's scrollIntoView calls from scrolling the host, for frames inline in the chat (upstream #38832). */
+  readonly containScroll?: boolean | undefined;
   /** Receives the page's content height whenever it changes, so an inline frame can fit it. */
   readonly onContentHeight?: (height: number) => void;
 }) {
   const { theme } = props;
   const frameRef = useRef<HTMLIFrameElement>(null);
-  const [src] = useState(() => `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}`);
+  const [src] = useState(
+    () =>
+      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
+  );
   const [loaded, setLoaded] = useState(false);
   const postTheme = () => {
     frameRef.current?.contentWindow?.postMessage(htmlRenderThemeMessage(theme), "*");

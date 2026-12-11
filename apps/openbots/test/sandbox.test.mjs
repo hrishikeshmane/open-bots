@@ -652,7 +652,7 @@ describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () =>
 
   it("on macOS, fits Claude's 44 bytes for <temp>/claude-<uid>, else says what to do", () => {
     const mac = { platform: "darwin", uid: 501 };
-    assert.equal(botTmpTooLong("/private/tmp/o501-0123ab", mac), null);
+    assert.equal(botTmpTooLong("/private/tmp/o0123456789", mac), null);
     assert.equal(botTmpTooLong(`/private/tmp/${"x".repeat(44 - "/private/tmp//claude-501".length)}`, mac), null);
     const problem = botTmpTooLong("/Users/hrishikeshmane/.openbots/bot-tmp", mac);
     assert.match(problem, /too long for Claude's sandbox \(50 bytes with claude-501, at most 44\): give OpenBots a shorter folder \(OPEN_BOTS_HOME\)$/);
@@ -669,6 +669,10 @@ describe("the Bots temp root fits the sandbox's sockets (QA v0.5 bug 12)", () =>
     assert.equal(mac.available, false, "macOS: Claude's own limit");
     assert.match(mac.missing.at(-1), /too long for Claude's sandbox/);
     assert.equal(botsSandboxSupport({ ...paths, botTmpDir: "/private/tmp/o1", sandboxTrials: { macTrial: () => null } }, { platform: "darwin" }).available, true);
+    // The layout's own uid is the one measured (paths.mjs resolveLayout): 29 bytes fit a 4-digit uid's claude-<uid>, not a 10-digit one's.
+    const tight = { ...paths, botTmpDir: `/private/tmp/${"x".repeat(16)}`, sandboxTrials: { macTrial: () => null } };
+    assert.equal(botsSandboxSupport({ ...tight, uid: 1234 }, { platform: "darwin" }).available, true);
+    assert.match(botsSandboxSupport({ ...tight, uid: 4294967295 }, { platform: "darwin" }).missing.at(-1), /\(47 bytes with claude-4294967295, at most 44\)/);
     fs.rmSync(tools, { recursive: true, force: true });
   });
 });

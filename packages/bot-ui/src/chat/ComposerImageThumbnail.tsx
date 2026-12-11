@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/chat/ComposerImageThumbnail.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/chat/ComposerImageThumbnail.tsx @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { memo, useLayoutEffect, useState, type ReactNode } from "react";
 
@@ -37,7 +37,6 @@ export const ComposerImageThumbnail = memo(function ComposerImageThumbnail({
     const cached = readComposerImageThumbnail(file);
     if (file.size <= MAX_COMPRESSIBLE_SOURCE_BYTES && !isHeicImageFile(file) && !cached) {
       localUrl = URL.createObjectURL(file);
-      // oxlint-disable-next-line react/set-state-in-effect -- the blob URL is created and revoked by this effect
       setPreview({ file, src: localUrl });
     }
     if (cached === undefined) {

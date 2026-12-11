@@ -6,6 +6,8 @@ We never import from T3's `apps/web`. The UI primitives we reuse are copied here
 their `~/…` imports rewritten to relative paths, and `@t3tools/shared/<x>` and
 `@t3tools/client-runtime/<x>` rewritten to `@open-bots/t3-adapter/shared/<x>` and
 `@open-bots/t3-adapter/client-runtime/<x>` (the adapter is the only importer of T3 packages).
+`gt-react`, T3's translation library, is rewritten to `src/lib/gt.ts`: OpenBots is English only,
+and that file returns the English text each copy already carries.
 
 - **copy**: verbatim copy plus the import rewrite. Never edit these files. To change
   behavior, wrap the component in a new file next to it.
@@ -22,128 +24,133 @@ bump reaches that commit.
 
 | Local file | Upstream (T3 Code) | Mode | T3 commit | Note
 | --- | --- | --- | --- | ---
-| `src/chat/ComposerBanner.tsx` | `apps/web/src/components/chat/ComposerBanner.tsx` | copy | `295a0a7332` |
-| `src/chat/ComposerBannerStack.tsx` | `apps/web/src/components/chat/ComposerBannerStack.tsx` | copy | `295a0a7332` | kept as a copy for NoticeText (upstream ThreadNow builds on it); bot-web never imports it (dockImports.test.ts)
+| `src/chat/ComposerBanner.tsx` | `apps/web/src/components/chat/ComposerBanner.tsx` | copy | `4a68c84103` |
+| `src/chat/ComposerBannerStack.tsx` | `apps/web/src/components/chat/ComposerBannerStack.tsx` | copy | `4a68c84103` | kept as a copy for NoticeText (upstream ThreadNow builds on it); bot-web never imports it (dockImports.test.ts)
 | `src/chat/ComposerCommandMenu.tsx` | `apps/web/src/components/chat/ComposerCommandMenu.tsx` | adapted | `295a0a7332` | the drawer on the composer's top edge (ComposerBanner Attachment and Surface), rows, scroll-into-view, press that keeps the field's focus and the empty line as upstream; a plain listbox the textarea drives instead of Base UI's Command; OpenBots' items (bot-ui composer/composerSlashCommandSearch); files, pull requests, threads, machines and skill badges dropped; a one-time rise from the composer's edge
-| `src/chat/ComposerControl.tsx` | `apps/web/src/components/chat/ComposerControl.tsx` | copy | `295a0a7332` |
-| `src/chat/ComposerImageThumbnail.tsx` | `apps/web/src/components/chat/ComposerImageThumbnail.tsx` | copy | `295a0a7332` |
+| `src/chat/ComposerControl.tsx` | `apps/web/src/components/chat/ComposerControl.tsx` | copy | `4a68c84103` |
+| `src/chat/ComposerImageThumbnail.tsx` | `apps/web/src/components/chat/ComposerImageThumbnail.tsx` | copy | `4a68c84103` |
 | `src/chat/ComposerPrimaryActions.tsx` | `apps/web/src/components/chat/ComposerPrimaryActions.tsx` | adapted | `295a0a7332` | the send and stop buttons as upstream (markup, classes, SVGs); the pending-action menu, stage backdrop art, compact-history toggle and dispatch logic dropped
-| `src/chat/ComposerSurface.tsx` | `apps/web/src/components/chat/ComposerSurface.tsx` | copy | `295a0a7332` |
+| `src/chat/ComposerSurface.tsx` | `apps/web/src/components/chat/ComposerSurface.tsx` | copy | `4a68c84103` |
 | `src/chat/ContextWindowMeter.tsx` | `apps/web/src/components/chat/ContextWindowMeter.tsx` | adapted | `295a0a7332` | the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, "Chat context" and "Tidy up" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh…), test ids; composerFloatingLayerProps dropped
 | `src/chat/ContextWindowMeter.tsx` | `apps/web/src/lib/contextWindow.ts` | adapted | `295a0a7332` | formatContextWindowTokens merged into ContextWindowMeter.tsx (the snapshot math is the adapter's contextWindow.ts)
 | `src/chat/DockAlsoWaiting.tsx` | `apps/web/src/components/chat/ThreadNow.tsx` | adapted | `295a0a7332` | line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's "Also waiting: … · Show" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover
 | `src/chat/FoldedMessageHeader.tsx` | `apps/web/src/components/chat/TimelineUserMessageRow.tsx` | adapted | `295a0a7332` | FoldedMessageHeader only (#23135, post-pin): the button, icon, label, summary and chevron as upstream; aria-controls, an sr-only prefix, a space in the name, a test id and a 44px phone target added; data-scroll-anchor-ignore dropped. UserBubble folded mode (FeedRows.tsx) uses it for another agent's unledgered message
 | `src/chat/HtmlRenderDocument.tsx` | `apps/web/src/components/files/BrowserDocumentFrame.tsx` | adapted | `295a0a7332` | HtmlRenderDocument only; theme is a prop instead of useHtmlRenderTheme
 | `src/chat/HtmlRenderFrame.tsx` | `apps/web/src/components/chat/HtmlRenderFrame.tsx` | adapted | `295a0a7332` | props only: src/failed/theme/onOpen replace the asset-URL hooks and ChatFileAttachment
-| `src/chat/MathTypeset.logic.ts` | `apps/web/src/components/chat/MathTypeset.logic.ts` | copy | `295a0a7332` |
+| `src/chat/MathTypeset.logic.ts` | `apps/web/src/components/chat/MathTypeset.logic.ts` | copy | `295a0a7332` | removed upstream in T3 v0.1.15 (the markdown renderer rewrite, #27866); kept as copied at 295a0a7332 for MathTypeset.tsx
 | `src/chat/PendingApproval.tsx` | `apps/web/src/components/chat/TimelinePendingApprovalRow.tsx` | adapted | `9e09926d97` | docked presentation kept (research 29 arena A): upstream deleted ComposerPendingApprovalPanel.tsx (#26255) and shows approvals on timeline rows; its whole, selectable command block (max-h-40, scrolls, never cut) taken, credentials masked in what is shown; with ComposerPendingApprovalActions.tsx, our approval rows and labels (bot-kit), Deny and Allow once visible, Always allow in the menu with its scope
 | `src/chat/PendingApproval.tsx` | `apps/web/src/components/chat/ComposerPendingApprovalActions.tsx` | adapted | `9e09926d97` | merged into PendingApproval.tsx (see the TimelinePendingApprovalRow.tsx entry: ComposerPendingApprovalPanel.tsx is gone upstream); the More menu is MenuPopup width="content" (#22566), our max width kept for long scoped labels on a phone
 | `src/chat/PendingUserInput.tsx` | `apps/web/src/components/chat/ComposerPendingUserInputPanel.tsx` | adapted | `295a0a7332` | our question rows (Cards.tsx QuestionFields): #23255's radio (OptionRadio, ported) or CheckboxMark first and the key in Kbd last, unpicked rows dimmed, the folded header's separator; lettered keys (digits are the composer's), free text in the card (the composer stays the chat's), Answer for what a tap can't finish
-| `src/chat/WorkLog.tsx` | `apps/web/src/components/chat/WorkLog.tsx` | copy | `295a0a7332` |
-| `src/components/alert-dialog.tsx` | `apps/web/src/components/ui/alert-dialog.tsx` | copy | `295a0a7332` |
-| `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `295a0a7332` |
-| `src/components/anchoredCopyToast.ts` | `apps/web/src/components/ui/anchoredCopyToast.ts` | copy | `295a0a7332` |
-| `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `295a0a7332` |
+| `src/chat/WorkLog.tsx` | `apps/web/src/components/chat/WorkLog.tsx` | copy | `4a68c84103` |
+| `src/components/alert-dialog.tsx` | `apps/web/src/components/ui/alert-dialog.tsx` | copy | `4a68c84103` |
+| `src/components/alert.tsx` | `apps/web/src/components/ui/alert.tsx` | copy | `4a68c84103` |
+| `src/components/anchoredCopyToast.ts` | `apps/web/src/components/ui/anchoredCopyToast.ts` | copy | `4a68c84103` |
+| `src/components/AnimatedHeight.tsx` | `apps/web/src/components/AnimatedHeight.tsx` | copy | `4a68c84103` |
 | `src/components/AppRouteModal.tsx` | `apps/web/src/components/AppRouteModal.tsx` | adapted | `295a0a7332` | onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px), closing gives the focus back to what had it when it opened (not a menu's item); the native titlebar inset and the phone's drag strip left out (bot-web never runs in T3's Electron shell, so both measure 0)
-| `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `295a0a7332` |
+| `src/components/autocomplete.tsx` | `apps/web/src/components/ui/autocomplete.tsx` | copy | `4a68c84103` |
 | `src/components/badge.tsx` | `apps/web/src/components/ui/badge.tsx` | adapted | `9e09926d97` | as upstream; the caller's className is cn's last argument instead of folded into badgeVariants, so a caller's size wins at every width (lib/utils.ts cn)
 | `src/components/button.tsx` | `apps/web/src/components/ui/button.tsx` | adapted | `295a0a7332` | as upstream; the caller's className is cn's last argument instead of folded into buttonVariants, so a caller's size wins at every width (lib/utils.ts cn); press and focus-ring timing come from theme.css "Primitives"
-| `src/components/checkbox.tsx` | `apps/web/src/components/ui/checkbox.tsx` | copy | `295a0a7332` |
-| `src/components/closing-positioner.tsx` | `apps/web/src/components/ui/closing-positioner.tsx` | copy | `295a0a7332` |
-| `src/components/collapsible-section-header.tsx` | `apps/web/src/components/ui/collapsible-section-header.tsx` | copy | `295a0a7332` |
-| `src/components/collapsible.tsx` | `apps/web/src/components/ui/collapsible.tsx` | copy | `295a0a7332` |
-| `src/components/combobox.tsx` | `apps/web/src/components/ui/combobox.tsx` | copy | `295a0a7332` |
+| `src/components/checkbox.tsx` | `apps/web/src/components/ui/checkbox.tsx` | copy | `4a68c84103` |
+| `src/components/closing-positioner.tsx` | `apps/web/src/components/ui/closing-positioner.tsx` | copy | `4a68c84103` |
+| `src/components/collapsible-section-header.tsx` | `apps/web/src/components/ui/collapsible-section-header.tsx` | copy | `4a68c84103` |
+| `src/components/collapsible.tsx` | `apps/web/src/components/ui/collapsible.tsx` | copy | `4a68c84103` |
+| `src/components/combobox.tsx` | `apps/web/src/components/ui/combobox.tsx` | copy | `4a68c84103` |
 | `src/components/command.tsx` | `apps/web/src/components/ui/command.tsx` | adapted | `295a0a7332` | as upstream; CommandGroupLabel sits 12px over its first row in regular weight (Grok's palette, GROK-PARITY §9), as cn's first argument so a caller's className still wins
-| `src/components/dialog-styles.ts` | `apps/web/src/components/ui/dialog-styles.ts` | copy | `295a0a7332` |
+| `src/components/dialog-styles.ts` | `apps/web/src/components/ui/dialog-styles.ts` | copy | `4a68c84103` |
 | `src/components/dialog.tsx` | `apps/web/src/components/ui/dialog.tsx` | adapted | `295a0a7332` | as upstream; the popup's close is OpenBots' one close button (CLOSE_BUTTON_CLASS, exported: 36px, round, bg-control) at end-3 top-3 instead of a ghost icon at end-2 top-2 (FLOW-WALK Polish 1)
-| `src/components/DiffPanelShell.tsx` | `apps/web/src/components/DiffPanelShell.tsx` | copy | `295a0a7332` |
-| `src/components/draft-input.tsx` | `apps/web/src/components/ui/draft-input.tsx` | copy | `295a0a7332` |
-| `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `295a0a7332` |
+| `src/components/DiffPanelShell.tsx` | `apps/web/src/components/DiffPanelShell.tsx` | copy | `4a68c84103` |
+| `src/components/draft-input.tsx` | `apps/web/src/components/ui/draft-input.tsx` | copy | `4a68c84103` |
+| `src/components/empty.tsx` | `apps/web/src/components/ui/empty.tsx` | copy | `4a68c84103` |
 | `src/components/FoldedSettingsSection.tsx` | `apps/web/src/components/settings/FoldedSettingsSection.tsx` | adapted | `295a0a7332` | opens on a targeted #hash instead of the settings-search context; the outside-header variant dropped
-| `src/components/group.tsx` | `apps/web/src/components/ui/group.tsx` | copy | `295a0a7332` |
-| `src/components/Icons.tsx` | `apps/web/src/components/Icons.tsx` | copy | `295a0a7332` |
-| `src/components/input-group.tsx` | `apps/web/src/components/ui/input-group.tsx` | copy | `295a0a7332` |
-| `src/components/input.tsx` | `apps/web/src/components/ui/input.tsx` | copy | `295a0a7332` |
-| `src/components/kbd.tsx` | `apps/web/src/components/ui/kbd.tsx` | copy | `295a0a7332` |
-| `src/components/label.tsx` | `apps/web/src/components/ui/label.tsx` | copy | `295a0a7332` |
-| `src/components/menu.tsx` | `apps/web/src/components/ui/menu.tsx` | copy | `295a0a7332` |
-| `src/components/middle-truncate.tsx` | `apps/web/src/components/ui/middle-truncate.tsx` | copy | `295a0a7332` |
+| `src/components/group.tsx` | `apps/web/src/components/ui/group.tsx` | copy | `4a68c84103` |
+| `src/components/Icons.tsx` | `apps/web/src/components/Icons.tsx` | copy | `4a68c84103` |
+| `src/components/input-group.tsx` | `apps/web/src/components/ui/input-group.tsx` | copy | `4a68c84103` |
+| `src/components/input.tsx` | `apps/web/src/components/ui/input.tsx` | copy | `4a68c84103` |
+| `src/components/kbd.tsx` | `apps/web/src/components/ui/kbd.tsx` | copy | `4a68c84103` |
+| `src/components/label.tsx` | `apps/web/src/components/ui/label.tsx` | copy | `4a68c84103` |
+| `src/components/menu.tsx` | `apps/web/src/components/ui/menu.tsx` | copy | `4a68c84103` |
+| `src/components/middle-truncate.tsx` | `apps/web/src/components/ui/middle-truncate.tsx` | copy | `4a68c84103` |
 | `src/components/MorphIcon.tsx` | `apps/web/src/components/MorphIcon.tsx` | adapted | `a9e709f15f` | the same props (icon: a lucide IconNode, className); the morph between icons is a keyed swap with the enter-pop entrance (OpenBots motion tokens; a fade under reduced motion) instead of morphicons, which pulls react-native into the install
-| `src/components/number-field.tsx` | `apps/web/src/components/ui/number-field.tsx` | copy | `295a0a7332` |
-| `src/components/popover.tsx` | `apps/web/src/components/ui/popover.tsx` | copy | `295a0a7332` |
-| `src/components/preview-card.tsx` | `apps/web/src/components/ui/preview-card.tsx` | copy | `295a0a7332` |
+| `src/components/number-field.tsx` | `apps/web/src/components/ui/number-field.tsx` | copy | `4a68c84103` |
+| `src/components/open-popups.tsx` | `apps/web/src/components/ui/open-popups.tsx` | copy | `4a68c84103` |
+| `src/components/popover.tsx` | `apps/web/src/components/ui/popover.tsx` | copy | `4a68c84103` |
+| `src/components/preview-card.tsx` | `apps/web/src/components/ui/preview-card.tsx` | copy | `4a68c84103` |
 | `src/components/ProviderRow.tsx` | `apps/web/src/components/settings/ProviderInstanceCard.tsx` | adapted | `295a0a7332` | the list row only (mode "list": the provider icon, name, status dot and "headline · detail" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place
 | `src/components/ProviderRow.tsx` | `apps/web/src/components/settings/providerStatus.ts` | adapted | `295a0a7332` | merged into ProviderRow.tsx: PROVIDER_STATUS_STYLES as upstream; getProviderSummary is bot-kit readiness providerRows (our checks, plain words)
-| `src/components/qr-code.tsx` | `apps/web/src/components/ui/qr-code.tsx` | copy | `295a0a7332` |
-| `src/components/radio-group.tsx` | `apps/web/src/components/ui/radio-group.tsx` | copy | `295a0a7332` |
-| `src/components/RenderErrorBoundary.tsx` | `apps/web/src/components/RenderErrorBoundary.tsx` | copy | `295a0a7332` |
-| `src/components/RightPanelSheet.tsx` | `apps/web/src/components/RightPanelSheet.tsx` | copy | `295a0a7332` |
-| `src/components/scroll-area.tsx` | `apps/web/src/components/ui/scroll-area.tsx` | copy | `295a0a7332` |
-| `src/components/select.tsx` | `apps/web/src/components/ui/select.tsx` | copy | `295a0a7332` |
-| `src/components/separator.tsx` | `apps/web/src/components/ui/separator.tsx` | copy | `295a0a7332` |
-| `src/components/SettingsGroup.tsx` | `apps/web/src/components/settings/SettingsGroup.tsx` | copy | `295a0a7332` |
+| `src/components/qr-code.tsx` | `apps/web/src/components/ui/qr-code.tsx` | copy | `4a68c84103` |
+| `src/components/radio-group.tsx` | `apps/web/src/components/ui/radio-group.tsx` | copy | `4a68c84103` |
+| `src/components/RenderErrorBoundary.tsx` | `apps/web/src/components/RenderErrorBoundary.tsx` | copy | `4a68c84103` |
+| `src/components/RightPanelSheet.tsx` | `apps/web/src/components/RightPanelSheet.tsx` | copy | `4a68c84103` |
+| `src/components/scroll-area.tsx` | `apps/web/src/components/ui/scroll-area.tsx` | copy | `4a68c84103` |
+| `src/components/select.tsx` | `apps/web/src/components/ui/select.tsx` | copy | `4a68c84103` |
+| `src/components/separator.tsx` | `apps/web/src/components/ui/separator.tsx` | copy | `4a68c84103` |
+| `src/components/SettingsGroup.tsx` | `apps/web/src/components/settings/SettingsGroup.tsx` | copy | `4a68c84103` |
 | `src/components/settingsLayout.tsx` | `apps/web/src/components/settings/settingsLayout.tsx` | adapted | `295a0a7332` | SettingsSection, SettingsRow, SettingsUnavailableGroup as upstream; the settings-search targets and the project/environment scope (inheritance, reset, inert permission control) dropped; `disabled` sets aria-disabled
-| `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `295a0a7332` |
+| `src/components/shared-tooltip.tsx` | `apps/web/src/components/ui/shared-tooltip.tsx` | copy | `4a68c84103` |
+| `src/components/sheet.tsx` | `apps/web/src/components/ui/sheet.tsx` | copy | `4a68c84103` |
 | `src/components/sidebar.tsx` | `apps/web/src/components/ui/sidebar.tsx` | adapted | `295a0a7332` | SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)
 | `src/components/SidebarSearchHeader.tsx` | `apps/web/src/components/sidebar/SidebarThreadHeader.tsx` | adapted | `295a0a7332` | the search field and "+" as upstream, in OpenBots' words (Search Bots and messages, Clear search, New Bot) with a PlusIcon; no projects; result ids take a prefix; the "+" takes a test id and is left out without onNew (G1, shell design §1)
 | `src/components/skeleton.tsx` | `apps/web/src/components/ui/skeleton.tsx` | adapted | `9e09926d97` | as upstream (variants, the stepped breath, data-slot); the breath pauses off screen and in a hidden tab through lib/visibleAnimation.ts, as T3's Spinner does (theme.css visible-animate-skeleton); no ref prop (the observer takes it)
-| `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `295a0a7332` |
-| `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `295a0a7332` |
-| `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `295a0a7332` |
-| `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `295a0a7332` |
+| `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `4a68c84103` |
+| `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `4a68c84103` |
+| `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `4a68c84103` |
+| `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `4a68c84103` |
 | `src/components/toast.logic.ts` | `apps/web/src/components/ui/toast.logic.ts` | adapted | `9e09926d97` | shouldRenderThreadScopedToast dropped (it took T3 contracts' thread refs); the rest as upstream
 | `src/components/toast.tsx` | `apps/web/src/components/ui/toast.tsx` | adapted | `295a0a7332` | as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons
-| `src/components/toastHelpers.ts` | `apps/web/src/components/ui/toastHelpers.ts` | copy | `295a0a7332` |
-| `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `295a0a7332` |
+| `src/components/toastHelpers.ts` | `apps/web/src/components/ui/toastHelpers.ts` | copy | `4a68c84103` |
+| `src/components/toggle-group.tsx` | `apps/web/src/components/ui/toggle-group.tsx` | copy | `4a68c84103` |
 | `src/components/toggle.tsx` | `apps/web/src/components/ui/toggle.tsx` | adapted | `9e09926d97` | as upstream; the caller's className is cn's last argument instead of folded into toggleVariants, so a caller's size wins at every width (lib/utils.ts cn)
-| `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `295a0a7332` |
+| `src/components/tooltip.tsx` | `apps/web/src/components/ui/tooltip.tsx` | copy | `4a68c84103` |
 | `src/components/WebhookDeliveriesDialog.tsx` | `apps/web/src/components/settings/ScheduledTasksSettings.tsx` | adapted | `295a0a7332` | WebhookDeliveriesDialog, DeliveryBlock, DELIVERY_OUTCOME_LABELS and deliveryOutcomeVariant only, markup and classes as upstream; the environment queries and every word are props (T3's words the defaults); the rest of the file (the task list and editor) not taken
-| `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `295a0a7332` |
-| `src/components/WorkspaceBreadcrumb.tsx` | `apps/web/src/components/WorkspaceBreadcrumb.tsx` | copy | `295a0a7332` |
-| `src/components/WorkspacePageContainer.tsx` | `apps/web/src/components/WorkspacePageContainer.tsx` | copy | `295a0a7332` |
+| `src/components/wizard.tsx` | `apps/web/src/components/ui/wizard.tsx` | copy | `4a68c84103` |
+| `src/components/WorkspaceBreadcrumb.tsx` | `apps/web/src/components/WorkspaceBreadcrumb.tsx` | copy | `4a68c84103` |
+| `src/components/WorkspacePageContainer.tsx` | `apps/web/src/components/WorkspacePageContainer.tsx` | copy | `4a68c84103` |
 | `src/composer/composerListContinuation.ts` | `apps/web/src/composer-list-continuation.ts` | adapted | `a9e709f15f` | as upstream, for a plain textarea: no inline chips, so inlineTokenRanges is empty
-| `src/composer/composerMenuHighlight.ts` | `apps/web/src/components/chat/composerMenuHighlight.ts` | copy | `295a0a7332` |
+| `src/composer/composerMenuHighlight.ts` | `apps/web/src/components/chat/composerMenuHighlight.ts` | copy | `4a68c84103` |
 | `src/composer/composerPromptHistory.ts` | `apps/web/src/components/chat/composerPromptHistory.ts` | adapted | `295a0a7332` | stepComposerPromptHistory as upstream; entries from the chat's sent texts with a host recall rule (a quote's lines) instead of T3's context-reference and plan stripping
 | `src/composer/composerSlashCommandSearch.ts` | `apps/web/src/components/chat/composerSlashCommandSearch.ts` | adapted | `a9e709f15f` | upstream's ranking (bases, tie-breaks) over OpenBots' items: actions (the chat's own), prompts (provider commands and skills, written as /name) and a room's mentions; the textarea's trigger detection and pick replacement added
-| `src/hooks/useCommitOnBlur.ts` | `apps/web/src/hooks/useCommitOnBlur.ts` | copy | `295a0a7332` |
-| `src/hooks/useCopyToClipboard.ts` | `apps/web/src/hooks/useCopyToClipboard.ts` | copy | `295a0a7332` |
-| `src/hooks/useLiveRegion.ts` | `apps/web/src/hooks/useLiveRegion.ts` | copy | `295a0a7332` |
-| `src/hooks/useNowMinute.ts` | `apps/web/src/hooks/useNowMinute.ts` | copy | `295a0a7332` |
-| `src/hooks/useResizeDrag.ts` | `apps/web/src/hooks/useResizeDrag.ts` | copy | `295a0a7332` |
-| `src/hooks/useSoftwareKeyboardOpen.ts` | `apps/web/src/hooks/useSoftwareKeyboardOpen.ts` | copy | `295a0a7332` | post-pin (#21763): placed by hand with the transform header; sync-ui add takes only pinned files
-| `src/hooks/useStableCallback.ts` | `apps/web/src/hooks/useStableCallback.ts` | copy | `295a0a7332` |
+| `src/hooks/useCommitOnBlur.ts` | `apps/web/src/hooks/useCommitOnBlur.ts` | copy | `4a68c84103` |
+| `src/hooks/useCopyToClipboard.ts` | `apps/web/src/hooks/useCopyToClipboard.ts` | copy | `4a68c84103` |
+| `src/hooks/useLiveRegion.ts` | `apps/web/src/hooks/useLiveRegion.ts` | copy | `4a68c84103` |
+| `src/hooks/useNowMinute.ts` | `apps/web/src/hooks/useNowMinute.ts` | copy | `4a68c84103` |
+| `src/hooks/useResizeDrag.ts` | `apps/web/src/hooks/useResizeDrag.ts` | copy | `4a68c84103` |
+| `src/hooks/useSoftwareKeyboardOpen.ts` | `apps/web/src/hooks/useSoftwareKeyboardOpen.ts` | copy | `4a68c84103` | post-pin (#21763): placed by hand with the transform header; sync-ui add takes only pinned files
+| `src/hooks/useStableCallback.ts` | `apps/web/src/hooks/useStableCallback.ts` | copy | `4a68c84103` |
+| `src/lib/announce.ts` | `apps/web/src/lib/announce.ts` | copy | `4a68c84103` |
 | `src/lib/env.ts` | `apps/web/src/env.ts` | adapted | `295a0a7332` | isElectron is always false in bot-web
-| `src/lib/imageCompression.ts` | `apps/web/src/lib/imageCompression.ts` | copy | `295a0a7332` |
-| `src/lib/lruCache.ts` | `apps/web/src/lib/lruCache.ts` | copy | `295a0a7332` |
-| `src/lib/markdown-clipboard.ts` | `apps/web/src/markdown-clipboard.ts` | copy | `295a0a7332` |
-| `src/lib/observeResize.ts` | `apps/web/src/lib/observeResize.ts` | copy | `295a0a7332` |
-| `src/lib/readableSyntaxTheme.ts` | `apps/web/src/lib/readableSyntaxTheme.ts` | copy | `295a0a7332` |
-| `src/lib/rightPanelLayout.ts` | `apps/web/src/rightPanelLayout.ts` | copy | `295a0a7332` |
-| `src/lib/Sidebar.motion.ts` | `apps/web/src/components/Sidebar.motion.ts` | copy | `295a0a7332` |
+| `src/lib/imageCompression.ts` | `apps/web/src/lib/imageCompression.ts` | copy | `295a0a7332` | kept at 295a0a7332: from v0.1.15 it decodes HEIC through heic-to in a worker (lib/heicDecoder.ts, imageCanvas.ts, imageCompression.worker.ts), a dependency bot-ui does not have
+| `src/lib/lruCache.ts` | `apps/web/src/lib/lruCache.ts` | copy | `4a68c84103` |
+| `src/lib/markdown-clipboard.ts` | `apps/web/src/markdown-clipboard.ts` | copy | `4a68c84103` |
+| `src/lib/messages.ts` | `apps/web/src/i18n/messages.ts` | adapted | `4a68c84103` | m() only, as T3's English resolver (resolveMarkedText, through the adapter's client-runtime/errors): OpenBots is English only, so no locale, catalog or provider; the copies' gt-react imports go to lib/gt.ts (scripts/sync-ui.mjs PACKAGE_STAND_INS)
+| `src/lib/observeResize.ts` | `apps/web/src/lib/observeResize.ts` | copy | `4a68c84103` |
+| `src/lib/readableSyntaxTheme.ts` | `apps/web/src/lib/readableSyntaxTheme.ts` | copy | `4a68c84103` |
+| `src/lib/rightPanelLayout.ts` | `apps/web/src/rightPanelLayout.ts` | copy | `4a68c84103` |
+| `src/lib/safePolygon.ts` | `apps/web/src/lib/safePolygon.ts` | copy | `4a68c84103` |
+| `src/lib/Sidebar.motion.ts` | `apps/web/src/components/Sidebar.motion.ts` | copy | `4a68c84103` |
 | `src/lib/sidebarTree.ts` | `apps/web/src/lib/sidebarTree.ts` | adapted | `9e09926d97` | the tree's aria-label is "Roster", not "Threads"; the rest verbatim (G1's rail and roster, DESIGN §4)
-| `src/lib/softwareKeyboard.ts` | `apps/web/src/lib/softwareKeyboard.ts` | copy | `295a0a7332` | post-pin (#21763), placed by hand; includes Ionic keyboard assist, MIT, Copyright (c) 2015-present Drifty Co. (notice kept in the file)
-| `src/lib/textDirection.ts` | `apps/web/src/textDirection.ts` | copy | `295a0a7332` | post-pin (#22777), placed by hand: the composer, user bubbles and markdown blocks read right to left by majority
+| `src/lib/softwareKeyboard.ts` | `apps/web/src/lib/softwareKeyboard.ts` | copy | `4a68c84103` | post-pin (#21763), placed by hand; includes Ionic keyboard assist, MIT, Copyright (c) 2015-present Drifty Co. (notice kept in the file)
+| `src/lib/textDirection.ts` | `apps/web/src/textDirection.ts` | copy | `4a68c84103` | post-pin (#22777), placed by hand: the composer, user bubbles and markdown blocks read right to left by majority
 | `src/lib/utils.ts` | `apps/web/src/lib/utils.ts` | adapted | `295a0a7332` | cn() and platform helpers; id helpers dropped (they import app stores)
-| `src/lib/visibleAnimation.ts` | `apps/web/src/lib/visibleAnimation.ts` | copy | `295a0a7332` |
-| `src/lib/windowControlsOverlay.ts` | `apps/web/src/lib/windowControlsOverlay.ts` | copy | `295a0a7332` |
+| `src/lib/visibleAnimation.ts` | `apps/web/src/lib/visibleAnimation.ts` | copy | `4a68c84103` |
+| `src/lib/windowControlsOverlay.ts` | `apps/web/src/lib/windowControlsOverlay.ts` | copy | `4a68c84103` |
 | `src/markdown/highlight.ts` | `apps/web/src/lib/syntaxHighlighting.ts` | adapted | `295a0a7332` | with lib/incrementalHighlighting.ts; lazy @pierre/diffs and readableSyntaxTheme imports (renderTokenLines kept from it), DIFF_THEME_NAMES and resolveDiffThemeName inlined, loaded-highlighter map for a remount's first frame, highlight cache from ChatMarkdown.tsx; upstream's file-name aliases (luau, xsl, xslt, assembly) left out: a chat code block names its language by its fence
 | `src/markdown/highlight.ts` | `apps/web/src/lib/incrementalHighlighting.ts` | adapted | `295a0a7332` | merged into highlight.ts (see lib/syntaxHighlighting.ts)
-| `src/markdown/HighlightedCodeLines.tsx` | `apps/web/src/components/chat/HighlightedCodeLines.tsx` | copy | `295a0a7332` |
-| `src/markdown/incremental.ts` | `apps/web/src/markdown-incremental.ts` | copy | `295a0a7332` |
-| `src/markdown/markdownActionFailure.ts` | `apps/web/src/components/chat/markdownActionFailure.ts` | copy | `295a0a7332` |
+| `src/markdown/HighlightedCodeLines.tsx` | `apps/web/src/components/chat/HighlightedCodeLines.tsx` | copy | `4a68c84103` |
+| `src/markdown/incremental.ts` | `apps/web/src/markdown-incremental.ts` | copy | `295a0a7332` | removed upstream in T3 v0.1.15 (#27866: components/chat/markdownStreamBlocks.ts and markdownRenderer.ts took its place); kept as copied at 295a0a7332: BotMarkdown's streaming is built on it
+| `src/markdown/markdownActionFailure.ts` | `apps/web/src/components/chat/markdownActionFailure.ts` | copy | `4a68c84103` |
 | `src/markdown/MarkdownCodeBlock.logic.ts` | `apps/web/src/components/chat/MarkdownCodeBlock.logic.ts` | adapted | `295a0a7332` | extractFenceTitle, extractPreCodeMeta and isClosedCodeFence verbatim; the cache key, plain-text and React-children helpers dropped (highlight.ts keys the cache, our pre reads the hast)
 | `src/markdown/MarkdownCodeBlock.tsx` | `apps/web/src/components/chat/MarkdownCodeBlock.tsx` | adapted | `295a0a7332` | MarkdownCodeBlockFrame and MarkdownCodeBlock as upstream (header, wrap toggle on by default as T3 wordWrap, copy, view toggle, diagram mode); the fence title or language as text (no Pierre file icons), no Run in terminal; the body is CodeBlock.tsx HighlightedCode (plain until the highlighter loads, same geometry) instead of the Suspense SuspenseShikiCodeBlock; replaces our CodeBlock frame
-| `src/markdown/MarkdownDetails.tsx` | `apps/web/src/components/chat/MarkdownDetails.tsx` | copy | `295a0a7332` |
-| `src/markdown/markdownFindContext.ts` | `apps/web/src/components/chat/markdownFindContext.ts` | copy | `295a0a7332` |
-| `src/markdown/MarkdownMath.tsx` | `apps/web/src/components/chat/MarkdownMath.tsx` | copy | `295a0a7332` |
-| `src/markdown/MarkdownMermaidCodeBlock.tsx` | `apps/web/src/components/chat/MarkdownMermaidCodeBlock.tsx` | copy | `295a0a7332` |
-| `src/markdown/MarkdownTable.tsx` | `apps/web/src/components/chat/MarkdownTable.tsx` | copy | `295a0a7332` |
-| `src/markdown/markdownTextDirection.ts` | `apps/web/src/components/chat/markdownTextDirection.ts` | copy | `295a0a7332` | post-pin (#22777), placed by hand: the rehype plugin in BotMarkdown
-| `src/markdown/MathTypeset.tsx` | `apps/web/src/components/chat/MathTypeset.tsx` | copy | `295a0a7332` |
-| `src/markdown/MermaidDiagram.tsx` | `apps/web/src/components/chat/MermaidDiagram.tsx` | copy | `295a0a7332` |
+| `src/markdown/MarkdownDetails.tsx` | `apps/web/src/components/chat/MarkdownDetails.tsx` | copy | `4a68c84103` |
+| `src/markdown/markdownFindContext.ts` | `apps/web/src/components/chat/markdownFindContext.ts` | copy | `4a68c84103` |
+| `src/markdown/MarkdownMath.tsx` | `apps/web/src/components/chat/MarkdownMath.tsx` | copy | `295a0a7332` | removed upstream in T3 v0.1.15 (#27866); kept as copied at 295a0a7332: BotMarkdown's math
+| `src/markdown/MarkdownMermaidCodeBlock.tsx` | `apps/web/src/components/chat/MarkdownMermaidCodeBlock.tsx` | copy | `4a68c84103` |
+| `src/markdown/MarkdownTable.tsx` | `apps/web/src/components/chat/MarkdownTable.tsx` | copy | `295a0a7332` | kept at 295a0a7332: from v0.1.15 its copy menu adds Copy as PNG (components/chat/tablePng.ts), which needs the newer lib/imageCompression.ts
+| `src/markdown/markdownTextDirection.ts` | `apps/web/src/components/chat/markdownTextDirection.ts` | copy | `4a68c84103` | post-pin (#22777), placed by hand: the rehype plugin in BotMarkdown
+| `src/markdown/MathTypeset.tsx` | `apps/web/src/components/chat/MathTypeset.tsx` | copy | `295a0a7332` | removed upstream in T3 v0.1.15 (#27866); kept as copied at 295a0a7332: BotMarkdown's math
+| `src/markdown/MermaidDiagram.tsx` | `apps/web/src/components/chat/MermaidDiagram.tsx` | copy | `4a68c84103` |
 | `src/media/ExpandedImageDialog.tsx` | `apps/web/src/components/chat/ExpandedImageDialog.tsx` | adapted | `295a0a7332` | the lightbox: dialog, close, previous/next with arrow keys, name (i/n) caption, failure state and focus return as upstream, with props (images, index, origin, onClose) for T3's preview atom; video, MediaActions, SnapShot details, MorphIcon, context-menu checks, composerFloatingLayerProps and the thread overlay registry dropped; added the grow-from-thumbnail morph and touch swipe-to-dismiss (lightboxMotion.ts)
 | `src/media/ZoomableImage.tsx` | `apps/web/src/components/chat/ZoomableImage.tsx` | adapted | `295a0a7332` | zoom, wheel, drag pan and keys as upstream; a plain <img> for AttachmentImage (no HEIC/TIFF decode); added isZoomed on the handle, onSized, and touch-action none while fitted for the lightbox's swipe
 | `src/voice/browserPcmCapture.ts` | `apps/web/src/speech/browserPcmCapture.ts` | adapted | `295a0a7332` | the voice-input types imported from @open-bots/t3-adapter/voice; getUserMedia asked directly, not through upstream's requestMicrophone (its fallback from a missing chosen device and its Linux desktop audio retry don't arise: bot-web always asks for the default microphone and has no desktop bridge); otherwise as upstream
-| `src/voice/pcmResampler.ts` | `apps/web/src/speech/pcmResampler.ts` | copy | `295a0a7332` |
-| `src/voice/pcmWorklet.test.ts` | `apps/web/src/speech/pcmWorklet.test.ts` | copy | `295a0a7332` |
-| `src/voice/pcmWorklet.ts` | `apps/web/src/speech/pcmWorklet.ts` | copy | `295a0a7332` |
+| `src/voice/pcmResampler.ts` | `apps/web/src/speech/pcmResampler.ts` | copy | `4a68c84103` |
+| `src/voice/pcmWorklet.test.ts` | `apps/web/src/speech/pcmWorklet.test.ts` | copy | `4a68c84103` |
+| `src/voice/pcmWorklet.ts` | `apps/web/src/speech/pcmWorklet.ts` | copy | `4a68c84103` |

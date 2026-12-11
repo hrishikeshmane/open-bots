@@ -31,7 +31,7 @@ import {
 
 import { cn } from "../lib/utils";
 import { Button, buttonVariants } from "./button";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import {
   buildVisibleToastLayout,
   hasVisibleToastAction,
@@ -45,6 +45,8 @@ export type ThreadToastData = {
   onClose?: (() => void) | undefined;
   dismissAfterVisibleMs?: number;
   hideCopyButton?: boolean;
+  /** The description is written for the user and must be read whole, so long errors keep it unclamped (upstream #49652). */
+  fullDescription?: boolean;
   additionalActions?: ReadonlyArray<{
     id: string;
     props: ComponentPropsWithoutRef<"button">;
@@ -118,8 +120,12 @@ const TOAST_ICONS = {
 } as const;
 
 const ERROR_DESCRIPTION_CLAMP_MIN_CHARS = 180;
-function errorDescriptionClampClass(type: unknown, description: unknown): string | undefined {
-  if (type !== "error" || typeof description !== "string") {
+function errorDescriptionClampClass(
+  type: unknown,
+  description: unknown,
+  fullDescription: boolean | undefined,
+): string | undefined {
+  if (fullDescription || type !== "error" || typeof description !== "string") {
     return undefined;
   }
   if (description.length < ERROR_DESCRIPTION_CLAMP_MIN_CHARS) {
@@ -145,7 +151,7 @@ function handleToastDismissClick(
 }
 
 function CopyErrorButton({ text }: { text: string }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "error-message" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: namedClipboardTarget("error-message") });
   const label = isCopied ? "Copied error" : "Copy error";
 
   return (
@@ -220,7 +226,7 @@ function ToastDescriptionAndExpandable({
   const descriptionTrigger = toastData?.expandableDescriptionTrigger ?? false;
   const descriptionClassName = cn(
     "min-w-0 select-text wrap-break-word text-muted-foreground",
-    errorDescriptionClampClass(toastType, toastDescription),
+    errorDescriptionClampClass(toastType, toastDescription, toastData?.fullDescription),
   );
   const [open, setOpen] = useState(false);
 
@@ -272,7 +278,7 @@ function ToastDescriptionAndExpandable({
             <Toast.Description
               className={cn(
                 "min-w-0 select-none wrap-break-word text-muted-foreground",
-                errorDescriptionClampClass(toastType, toastDescription),
+                errorDescriptionClampClass(toastType, toastDescription, toastData?.fullDescription),
                 "underline-offset-2 decoration-muted-foreground/60 group-hover:underline",
               )}
               data-slot="toast-description"
@@ -413,7 +419,7 @@ function ToastBodyContent({
         <div
           className={cn(
             "flex items-center gap-1.5",
-            stackedActionLayout ? "w-full justify-end" : "shrink-0",
+            stackedActionLayout ? "w-full flex-wrap justify-end" : "shrink-0",
           )}
         >
           {copyErrorText !== null ? <CopyErrorButton text={copyErrorText} /> : null}
@@ -550,6 +556,15 @@ function ToastProvider({ children, position = "top-right", ...props }: ToastProv
   );
 }
 
+// Esc on a focused toast dismisses it and stops there, never reaching a layer below (upstream #46810).
+const consumeToastEscape: NonNullable<Toast.Root.Props["onKeyDown"]> = (event) => {
+  if (event.key !== "Escape" || !event.currentTarget.contains(document.activeElement)) return;
+  if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229)
+    return event.preventBaseUIHandler();
+  event.preventDefault();
+  event.nativeEvent.stopPropagation();
+};
+
 function Toasts({ position }: { position: ToastPosition }) {
   const { toasts } = Toast.useToastManager<ThreadToastData>();
   const isTop = position.startsWith("top");
@@ -568,6 +583,7 @@ function Toasts({ position }: { position: ToastPosition }) {
   return (
     <Toast.Portal data-slot="toast-portal">
       <Toast.Viewport
+        aria-label="Notifications"
         className={cn(
           "fixed z-100 mx-auto flex w-[calc(100%-var(--toast-inset)*2)] max-w-90 [--toast-header-offset:var(--workspace-topbar-height)] [--toast-inset:--spacing(4)] sm:[--toast-inset:--spacing(8)]",
           "data-[position*=top]:top-[calc(var(--toast-inset)+var(--toast-header-offset))]",
@@ -635,6 +651,7 @@ function Toasts({ position }: { position: ToastPosition }) {
               )}
               data-position={position}
               key={toast.id}
+              onKeyDown={toast.transitionStatus === "ending" ? undefined : consumeToastEscape}
               style={
                 {
                   "--toast-index": visibleIndex,
@@ -709,7 +726,8 @@ function AnchoredToasts() {
 
   return (
     <Toast.Portal data-slot="toast-portal-anchored">
-      <Toast.Viewport className="outline-none" data-slot="toast-viewport-anchored">
+      {/* One Notifications landmark for screen readers, not two (upstream #31724). */}
+      <Toast.Viewport aria-label={undefined} className="outline-none" data-slot="toast-viewport-anchored" role={undefined}>
         {toasts.map((toast) => {
             const tooltipStyle = toast.data?.tooltipStyle ?? false;
             const positionerProps = toast.positionerProps;
@@ -734,6 +752,7 @@ function AnchoredToasts() {
                     tooltipStyle ? "rounded-md" : "rounded-lg",
                   )}
                   data-slot="toast-popup"
+                  onKeyDown={toast.transitionStatus === "ending" ? undefined : consumeToastEscape}
                   toast={toast}
                 >
                   {tooltipStyle ? (

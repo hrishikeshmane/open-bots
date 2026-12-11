@@ -1,4 +1,4 @@
-import { shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/markdownPipeline";
+import { shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/assistantInsights";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vite-plus/test";
 

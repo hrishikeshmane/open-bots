@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/hooks/useResizeDrag.ts @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/hooks/useResizeDrag.ts @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { type PointerEvent, useState } from "react";
 
@@ -10,9 +10,10 @@ export interface ResizeBounds {
 interface ResizeSession {
   width: number;
   edge: "left" | "right";
-  /** Pointer widths are clamped to these before `resize` sees them. */
+  /** The first `resize` argument is clamped; the second retains pointer intent. */
   bounds: ResizeBounds;
-  resize: (width: number) => number;
+  resize: (width: number, rawWidth: number) => number;
+  cancelOnInterrupt?: boolean;
   finish: (width: number, moved: boolean) => void;
   cleanup?: (committed: boolean) => void;
 }
@@ -41,9 +42,8 @@ function createResizeDrag<T extends HTMLElement>() {
     if (!active) return;
     const delta = (active.pendingX - active.startX) * (active.session.edge === "left" ? -1 : 1);
     if (Math.abs(delta) > 2) active.moved = true;
-    active.width = active.session.resize(
-      clampToBounds(active.session.width + delta, active.session.bounds),
-    );
+    const rawWidth = active.session.width + delta;
+    active.width = active.session.resize(clampToBounds(rawWidth, active.session.bounds), rawWidth);
   };
 
   const finish = (commit: boolean) => {
@@ -70,7 +70,7 @@ function createResizeDrag<T extends HTMLElement>() {
     if (!active || active.pointerId !== event.pointerId) return;
     event.preventDefault();
     if (usePosition) active.pendingX = event.clientX;
-    finish(true);
+    finish(usePosition || !active.session.cancelOnInterrupt);
   };
 
   return {
@@ -93,8 +93,7 @@ function createResizeDrag<T extends HTMLElement>() {
       }
       event.preventDefault();
       event.stopPropagation();
-      // Leaving the window mid-drag commits where the pointer was.
-      const onBlur = () => finish(true);
+      const onBlur = () => finish(!session.cancelOnInterrupt);
       window.addEventListener("blur", onBlur);
       drag = {
         session,

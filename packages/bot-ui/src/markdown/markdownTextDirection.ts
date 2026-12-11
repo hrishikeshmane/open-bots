@@ -1,6 +1,6 @@
-// Copied from T3 Code apps/web/src/components/chat/markdownTextDirection.ts @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/chat/markdownTextDirection.ts @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
-import { textDirection } from "../lib/textDirection";
+import { LETTER, RTL_LETTER, textDirection } from "../lib/textDirection";
 
 type HastNode = {
   type?: string;
@@ -59,11 +59,34 @@ function isolateInlineCode(node: HastNode): void {
  */
 export function rehypeTextDirection() {
   return (tree: HastNode) => {
-    for (const block of tree.children ?? []) {
-      if (block.type !== "element" || block.tagName === "pre") continue;
-      const dir = textDirection(proseText(block));
-      if (dir) block.properties = { ...block.properties, dir };
-    }
+    blockTextDirections(tree);
     isolateInlineCode(tree);
   };
+}
+
+/** Each top-level block's direction: an authored ltr or rtl dir, else what its prose says. */
+function blockTextDirections(tree: HastNode) {
+  for (const block of tree.children ?? []) {
+    if (block.type !== "element" || block.tagName === "pre") continue;
+    const authored = block.properties?.dir;
+    if (typeof authored === "string" && /^(?:ltr|rtl)$/i.test(authored)) continue;
+    const dir = scriptOf(block) === "rtl" ? textDirection(proseText(block)) : scriptOf(block);
+    if (dir) block.properties = { ...block.properties, dir };
+  }
+}
+
+/** "rtl" when any prose letter is right-to-left; otherwise what textDirection would say. */
+function scriptOf(node: HastNode): "rtl" | "ltr" | undefined {
+  let found: "ltr" | undefined;
+  const visit = (current: HastNode): boolean => {
+    if (current.type === "text") {
+      const value = current.value ?? "";
+      if (RTL_LETTER.test(value)) return true;
+      if (!found && LETTER.test(value)) found = "ltr";
+      return false;
+    }
+    if (current.tagName === "code") return false;
+    return (current.children ?? []).some(visit);
+  };
+  return visit(node) ? "rtl" : found;
 }
