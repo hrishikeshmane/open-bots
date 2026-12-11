@@ -280,6 +280,26 @@ try {
     const sorted = times.toSorted((a, b) => a - b);
     process.stdout.write(`plain loads: chat shown after median ${sorted[Math.floor(sorted.length / 2)] ?? "?"} ms, worst ${sorted.at(-1) ?? "?"} ms\n`);
   }
+  // Only a confirmed absence says a Bot is gone: a slug with no Bot, once the server answered.
+  {
+    await page.goto(`${web}/bots/no-such-bot`, { wait: false });
+    const gone = await page.waitFor("[data-testid=chat-missing]", { timeout: 20_000 }).then(() => true, () => false);
+    check("a slug with no Bot still says there's no Bot called it", gone);
+  }
+  // A bot.json that can't be read (no permission) says so with Retry, never "no Bot called"; Retry opens it once it reads.
+  {
+    const file = path.join(workspaceRoot, "bot.json");
+    fs.chmodSync(file, 0o000);
+    await page.goto(chat, { wait: false });
+    const shown = await page.waitFor("[data-testid=chat-unreadable] [data-testid=bot-read-retry]", { timeout: 20_000 }).then(() => true, () => false);
+    const seen = (await page.evaluate(READ)) as Seen;
+    await page.screenshot(path.join(out, "unreadable-1440-light.png"));
+    check("an unreadable bot.json says so in one line with Retry, not that the Bot is gone", shown && seen.missing === null, seen);
+    fs.chmodSync(file, 0o600);
+    await page.click("[data-testid=chat-unreadable] [data-testid=bot-read-retry]").catch(() => undefined);
+    const opened = await page.waitFor("[data-testid=main-pane] [data-testid=composer-input]", { timeout: 10_000 }).then(() => true, () => false);
+    check("Retry opens the chat once bot.json reads", opened);
+  }
   await page.screenshot(path.join(out, "settled-1440-light.png"));
 } catch (error) {
   check("the run finished", false, String(error));

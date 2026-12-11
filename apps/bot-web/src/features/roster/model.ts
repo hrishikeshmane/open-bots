@@ -1,11 +1,11 @@
-/** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, knownNames.ts). */
+/** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, ~/lib/bots knownNames.ts). */
 import { firstRunLastLine, type FirstRunOffer } from "@open-bots/bot-kit/bots";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { withCodexRunFailure, type ProjectSummary, type ThreadPreview, type ThreadSummary } from "@open-bots/t3-adapter";
 
-import { knownName, rememberName } from "./knownNames";
+import { knownName, rememberName } from "../../lib/bots/knownNames";
 
 /** The parts of a Bot directory record (`~/lib/bots` `BotRecord`) the roster reads. */
 export interface RosterRecord {

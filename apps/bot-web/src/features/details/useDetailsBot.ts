@@ -33,6 +33,8 @@ export interface DetailsBot {
 
 export type DetailsBotState =
   | { readonly status: "no-server" | "loading" | "missing" | "unpaired" }
+  /** It is there, but its bot.json keeps failing to read (retried by itself; `retryBotJsons` now). */
+  | { readonly status: "unreadable"; readonly error: string }
   /** bot.json doesn't decode (B12): `problem` names the field. */
   | { readonly status: "invalid"; readonly problem: string; readonly slug: string }
   | { readonly status: "ready"; readonly bot: DetailsBot };
@@ -43,13 +45,14 @@ export function useDetailsBot(slug: string): DetailsBotState {
   const ready = resolution.status === "ready" ? resolution.bot : null;
   // useBotBySlug builds a new object each render; its parts (project, thread, identity) are stable.
   const status = resolution.status;
-  const problem = resolution.status === "invalid" ? resolution.problem : null;
+  const problem = resolution.status === "invalid" ? resolution.problem : resolution.status === "unreadable" ? resolution.error : null;
   const environmentId = ready?.environmentId ?? null;
   const project = ready?.project ?? null;
   const homeThread = ready?.homeThread ?? null;
   const identity = ready?.identity ?? null;
   const next = useMemo((): DetailsBotState => {
     if (status === "invalid") return { status, problem: problem ?? "", slug };
+    if (status === "unreadable") return { status, error: problem ?? "" };
     if (status !== "ready" || environmentId === null || project === null || identity === null) return { status: status === "ready" ? "loading" : status };
     const spec = record?.project?.id === project.id ? record.spec : null;
     const role = spec?.label?.trim() || (record?.state?.primary ? "Primary Bot" : null);
@@ -78,7 +81,14 @@ export function useDetailsBot(slug: string): DetailsBotState {
 }
 
 function sameState(a: DetailsBotState, b: DetailsBotState): boolean {
-  if (a.status !== "ready" || b.status !== "ready") return a.status === b.status && a.status !== "ready" && (a.status !== "invalid" || (b.status === "invalid" && a.problem === b.problem && a.slug === b.slug));
+  if (a.status !== "ready" || b.status !== "ready") {
+    return (
+      a.status === b.status &&
+      a.status !== "ready" &&
+      (a.status !== "invalid" || (b.status === "invalid" && a.problem === b.problem && a.slug === b.slug)) &&
+      (a.status !== "unreadable" || (b.status === "unreadable" && a.error === b.error))
+    );
+  }
   const [x, y] = [a.bot, b.bot];
   return (
     x.slug === y.slug &&
@@ -95,6 +105,32 @@ function sameState(a: DetailsBotState, b: DetailsBotState): boolean {
     x.model?.model === y.model?.model
   );
 }
+
+/**
+ * What a page about one Bot says while it can't show it, past loading (`what`: "files",
+ * "memory"…). One plain sentence; only `missing`, which the server confirmed, says there is no
+ * such Bot (qa-fresh L-01).
+ */
+export function unshownBotLine(state: DetailsBotState, slug: string, what: string): string {
+  switch (state.status) {
+    case "loading":
+    case "ready":
+      return "Loading…";
+    case "no-server":
+      return `Connect a server to see this Bot's ${what}.`;
+    case "unpaired":
+      return `Connect this browser again to open this Bot's ${what}.`;
+    case "invalid":
+      return "This Bot's settings file has a mistake. Repair it in Edit.";
+    case "unreadable":
+      return UNREADABLE_LINE;
+    case "missing":
+      return `There is no Bot called “${slug}” on this server.`;
+  }
+}
+
+/** A Bot whose bot.json keeps failing to read (it is retried by itself; Retry tries now). */
+export const UNREADABLE_LINE = "Can't read this Bot's settings from your computer right now.";
 
 /** "Claude Opus 5.5": the model's name as its provider lists it, else the slug. */
 export function modelLabel(info: ServerInfo | null, model: ModelRef | null): string | null {
