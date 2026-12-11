@@ -217,8 +217,8 @@ bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/mot
 (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,
 `slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` leaves a card pending
 on a finished run, as real Claude does after a Stop; `quiet`, `routine-failure`, `plan-limit` the
-reply markers; `intro` plays by itself for bot-web's creation intro, a message whose first line is
-`[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
+reply markers; `intro` plays by itself for an older Bot's restarted intro turn (new Bots open on
+OpenBots' own hello and send none), a message whose first line is `[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
 or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
 `/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,
