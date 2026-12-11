@@ -519,7 +519,11 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
   out["2000-message chat fully loaded: rows in the DOM (count)"] = paged.rows;
   out["2000-message chat fully loaded: DOM nodes (count)"] = ((await page.send("Memory.getDOMCounters")) as { nodes: number }).nodes;
   did("rows paged in", paged.rows);
+  const beforeWheel = await taskMs(page);
   const loaded = await frames(page, () => wheel(page, 2000));
+  const afterWheel = await taskMs(page);
+  out["scroll with every row loaded: style recalculation time per second (ms)"] = (afterWheel.style - beforeWheel.style) / (loaded.ms / 1000);
+  out["scroll with every row loaded: layout time per second (ms)"] = (afterWheel.layout - beforeWheel.layout) / (loaded.ms / 1000);
   out["scroll with every row loaded: frame p95 (ms)"] = loaded.p95;
   out["scroll with every row loaded: frames over 25 ms (count)"] = loaded.dropped;
   out["scroll with every row loaded: longest task (ms)"] = loaded.longestTask;
@@ -586,6 +590,7 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
     out[`stream, ${label}: main-thread time per second of streaming (ms)`] = (after.task - before.task) / ((seen.marks.done ?? 1) / 1000);
     out[`stream, ${label}: script time per second of streaming (ms)`] = (after.script - before.script) / ((seen.marks.done ?? 1) / 1000);
     out[`stream, ${label}: layout and style time per second (ms)`] = (after.layout - before.layout + after.style - before.style) / ((seen.marks.done ?? 1) / 1000);
+    out[`stream, ${label}: style recalculation time per second (ms)`] = (after.style - before.style) / ((seen.marks.done ?? 1) / 1000);
     out[`stream, ${label}: frame p95 (ms)`] = frame.p95;
     out[`stream, ${label}: frames over 25 ms (count)`] = frame.dropped;
     out[`stream, ${label}: longest task (ms)`] = frame.longestTask;
