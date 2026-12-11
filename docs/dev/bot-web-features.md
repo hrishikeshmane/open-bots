@@ -386,6 +386,10 @@ projects, folders and BotState); `node scripts/qa/roster-e2e.mjs [--t3-port 4881
 4882 --web-port 5281]` (build bot-web first) makes them on a private stack (scratch state, the
 built web app; `roster-bots.ts --placed` stores their placement as BotState) and runs the
 keyboard and row-action checks;
+`node scripts/qa/shell-truth-e2e.ts [--t3-port 5305 --control-port 5306 --web-port 5316] [--out
+DIR] [--keep]` (build bot-web first) checks that the shell says what is true on a private stack:
+a failed reply's row in plain words, no server prompt in a row or a chat, no "Waiting on results"
+once a reply is in, search's intro hit, the tab title, a missing chat within 3 s, the resizer's ring;
 `scripts/qa/roster-screens.mjs --manifest … --out <dir>` shoots 3 layouts × 2 themes beside the
 mockup; `scripts/qa/roster-measure.mjs --manifest …` counts the wire cost (WebSocket bytes and
 thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsStats": …}` step).
