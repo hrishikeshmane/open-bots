@@ -78,6 +78,9 @@ server is back. A once reminder that missed its time says so and waits for a new
 
 - A slot the server skipped shows as **Missed**, with **Run now**.
 - A late run shows as **Overdue**.
+- A run can't start while the chat waits for your answer (a question or an approval card): it
+  shows as **Needs you**, and above the composer it "waits for your answer, then runs". Behind a
+  reply that's still working it shows as **Queued**. "Ran" only counts runs that finished.
 - A Bot that found nothing worth your time replies `NO_REPLY`, and the run folds into one quiet
   line with no push.
 - A reply that starts with `[ROUTINE_FAILURE]` marks the run failed, with that line's reason.
