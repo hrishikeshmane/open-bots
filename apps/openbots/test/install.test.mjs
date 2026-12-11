@@ -31,7 +31,7 @@ import {
 import { botTmpRoot, ensureBotTmp, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
-import { findProviderCli, handOffArgs, installNext, newerVersion, osRelease, probeSettled, sandboxPackagesCommand, setupSummary, SIGN_IN_NEXT } from "../src/setup.mjs";
+import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -521,7 +521,7 @@ function install2(layout) {
 }
 
 describe("setup.mjs helpers", () => {
-  it("finds Claude Code and Codex where their installers put them, offers no installer, and points the sign-in at the owner's own Claude Code", () => {
+  it("finds Claude Code and Codex where their installers put them, and in OpenBots' own folder where the app installs Claude Code", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-setup-cli-"));
     try {
       assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), null);
@@ -529,15 +529,33 @@ describe("setup.mjs helpers", () => {
       fs.mkdirSync(path.dirname(codex), { recursive: true });
       fs.writeFileSync(codex, "#!/bin/sh\n", { mode: 0o755 });
       assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), codex, "an install after this shell read its PATH is still found");
+      const root = path.join(home, "state");
+      const claude = path.join(root, "cli", "bin", "claude");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), null);
+      fs.mkdirSync(path.dirname(claude), { recursive: true });
+      fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), claude, "the copy Connect Claude installed");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home }), null, "only with the state dir named");
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
-    for (const command of ["claude", "codex"]) {
-      assert.match(installNext(command), /install it, then OpenBots picks it up by itself/);
-      assert.doesNotMatch(installNext(command), /curl|install\.sh|npm install/);
-    }
-    assert.match(SIGN_IN_NEXT, /`claude`.*\/login/);
-    assert.doesNotMatch(SIGN_IN_NEXT, /CLAUDE_CONFIG_DIR|auth login/);
+  });
+
+  it("says in one line which of Claude Code and Codex it found, and never sends a newcomer to a terminal for the one it didn't", () => {
+    assert.deepEqual(providerLine({ claude: true, claudeVersion: "2.1.335", codex: true, signedIn: true }), { mark: "✓", text: "2.1.335 found, and Codex, signed in" });
+    assert.deepEqual(providerLine({ claude: true, claudeVersion: "2.1.335", signedIn: null }), { mark: "✓", text: "2.1.335 found" });
+    assert.deepEqual(providerLine({ claude: true, signedIn: false }), { mark: "-", text: "found, not signed in yet: the first screen signs you in" });
+    const none = providerLine({ claude: false });
+    assert.deepEqual(none, { mark: "-", text: "not on this computer yet: the first screen installs it for you" });
+    assert.match(providerLine({ claude: false, codex: true }).text, /\(Codex is\)/);
+    for (const line of [none, providerLine({ claude: true, signedIn: false })]) assert.doesNotMatch(line.text, /curl|install\.sh|npm install|\/login|CLAUDE_CONFIG_DIR/);
+  });
+
+  it("the download line counts megabytes, and a busy port is one sentence", () => {
+    assert.equal(downloadWords({ received: 96_468_992, total: 182_979_396 }), "92 of 175 MB");
+    assert.equal(downloadWords({ received: 5_000_000, total: null }), "5 MB");
+    assert.equal(downloadWords({ received: 10, total: 1000 }), "1 of 1 MB");
+    assert.equal(busyPortSentence("Port 4773 (the server; pid 12, python3) is in use by another program. Pick free ports with --port, --web-port and --control-port (or OPEN_BOTS_SERVER_PORT)."), "Port 4773 (the server; pid 12, python3) is in use by another program.");
   });
 
   it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {
@@ -548,13 +566,14 @@ describe("setup.mjs helpers", () => {
     assert.equal(sandboxPackagesCommand({ ID: "plan9" }, has([])), null);
   });
 
-  it("says it was all set up only when nothing is left under Next", () => {
-    assert.equal(setupSummary({ seconds: 9, check: false, changes: [], nexts: [] }), "Done in 9 s. Nothing changed: it was all set up already.");
-    const red = setupSummary({ seconds: 9, check: false, changes: [], nexts: ["the sandbox: …", "sign the Bots in: …"] });
-    assert.equal(red, "Done in 9 s. Nothing changed. 2 things still need you (Next, below).");
-    assert.doesNotMatch(red, /all set up/);
-    assert.equal(setupSummary({ seconds: 75, check: false, changes: ["the command"], nexts: ["x"] }), "Done in 1 min 15 s. Changed: the command. One thing still needs you (Next, below).");
-    assert.equal(setupSummary({ seconds: 3, check: true, changes: [], nexts: [] }), "Done in 3 s. Checked only: nothing changed.");
+  it("a second run that changed nothing says so in one line, and never that it is all set while something needs the owner", () => {
+    assert.equal(setupSummary({ check: false, changes: [], problems: 0 }), "Already set up and running: nothing changed.");
+    const red = setupSummary({ check: false, changes: [], problems: 2 });
+    assert.equal(red, "Nothing changed. 2 things still need you (above).");
+    assert.doesNotMatch(red, /set up/);
+    assert.equal(setupSummary({ check: false, changes: ["the command"], problems: 1 }), null, "a run that changed something says each change on its own row");
+    assert.equal(setupSummary({ check: true, changes: [], problems: 0 }), "Checked only: nothing changed.");
+    assert.equal(setupSummary({ check: true, changes: [], problems: 1 }), "Checked only: nothing changed. One thing needs you (above).");
   });
 
   it("compares versions and reads os-release", () => {
