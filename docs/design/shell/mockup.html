@@ -655,7 +655,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
           <div class="grow"><span>Model</span>
             <button class="selpill press" data-act="picker" id="modelBtn"><span class="prov claude">C</span><span class="lbl" data-f="model">Claude Sonnet 5</span><svg class="i chev"><use href="#i-down"/></svg></button>
           </div>
-          <div class="grow"><span>Backup</span>
+          <div class="grow"><span>Fallback</span>
             <button class="selpill press"><span class="lbl">Automatic</span><svg class="i chev"><use href="#i-down"/></svg></button>
           </div>
           <button class="grow press"><span>Apps</span><span class="val"><span class="app-row-icons"><span class="app-dot" style="background:var(--app-gmail)">G</span><span class="app-dot" style="background:var(--app-calendar)">C</span></span><svg class="i"><use href="#i-chev"/></svg></span></button>
@@ -670,11 +670,11 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
       <!-- Computer -->
       <div class="tabpage" id="tab-computer" hidden>
         <div id="browserOff">
-          <button class="startb press" data-act="browser-on"><svg class="i"><use href="#i-globe"/></svg>Start its browser</button>
+          <button class="startb press" data-act="browser-on"><svg class="i"><use href="#i-globe"/></svg>Open a browser</button>
           <p class="note" style="text-align:left;margin:12px 4px 0;padding:0">Watch what Chief of Staff does on the web, and take over when it asks.</p>
         </div>
         <div id="browserOn" hidden>
-          <div class="live-head"><span class="live-dot"></span>Working in its browser<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="btn press" style="height:28px;font-size:12px;margin-right:4px">Take over</button><button class="round press" style="width:30px;height:30px;background:none" title="Full screen"><svg class="i"><use href="#i-expand"/></svg></button><button class="round press" style="width:30px;height:30px;background:none" data-act="browser-off" title="Close the browser"><svg class="i"><use href="#i-x"/></svg></button></span></div>
+          <div class="live-head"><span class="live-dot"></span>Browsing<span style="margin-left:auto;display:flex;gap:4px;align-items:center"><button class="btn press" style="height:28px;font-size:12px;margin-right:4px">Take over</button><button class="round press" style="width:30px;height:30px;background:none" title="Full screen"><svg class="i"><use href="#i-expand"/></svg></button><button class="round press" style="width:30px;height:30px;background:none" data-act="browser-off" title="Close the browser"><svg class="i"><use href="#i-x"/></svg></button></span></div>
           <div class="browser">
             <div class="bar">
               <span class="nav"><svg class="i"><use href="#i-left"/></svg></span>
@@ -690,16 +690,16 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
           <button class="grow press"><span>Sites it signed in to</span><span class="val">2<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Downloads</span><span class="val">1<svg class="i"><use href="#i-chev"/></svg></span></button>
         </div>
-        <div class="keep"><b>Keep it working while you sleep</b>Chief of Staff works while this computer is awake. Put OpenBots on a computer that stays on, and reach it from your phone.</div>
+        <div class="keep"><b>It works while this computer is awake</b>Run OpenBots on a computer that stays on, and Chief of Staff keeps going while your laptop sleeps. Your phone reaches it there.</div>
       </div>
 
       <!-- Advanced -->
       <div class="tabpage" id="tab-advanced" hidden>
         <div class="glabel">This Bot</div>
         <div class="group">
-          <button class="grow press" data-act="sub" data-sub="name"><span>Name and role</span><span class="val"><svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press" data-act="sub" data-sub="name"><span>Profile</span><span class="val"><svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Instructions</span><span class="val">Edited<svg class="i"><use href="#i-chev"/></svg></span></button>
-          <button class="grow press"><span>What it remembers</span><span class="val">8 notes<svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press"><span>Memory</span><span class="val">8 notes<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Skills</span><span class="val">4 on<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Helpers</span><span class="val"><span data-f="helpers">Inbox Triage</span><svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Pages</span><span class="val">1<svg class="i"><use href="#i-chev"/></svg></span></button>
@@ -708,8 +708,8 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
         <div class="group">
           <button class="grow press" data-act="sub" data-sub="perm"><span>Permissions</span><span class="val">Asks for important things<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Saved rules</span><span class="val">3<svg class="i"><use href="#i-chev"/></svg></span></button>
-          <button class="grow press"><span>Working folder</span><span class="val">Its own folder<svg class="i"><use href="#i-chev"/></svg></span></button>
-          <button class="grow press"><span>Backup models</span><span class="val">Automatic<svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press"><span>Its folder</span><span class="val">Its own folder<svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press"><span>Fallback models</span><span class="val">Automatic<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Computer</span><span class="val">On<svg class="i"><use href="#i-chev"/></svg></span></button>
         </div>
         <div class="glabel">Reach it from</div>
@@ -751,7 +751,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
       </div>
     </div>
     <div class="sub" id="sub-name" hidden>
-      <div class="sbar"><button class="round press" data-act="sub-back" title="Back"><svg class="i"><use href="#i-left"/></svg></button><h3>Name and role</h3></div>
+      <div class="sbar"><button class="round press" data-act="sub-back" title="Back"><svg class="i"><use href="#i-left"/></svg></button><h3>Profile</h3></div>
       <div class="scroll" style="padding:8px 20px 28px">
         <div class="group"><div class="grow"><span class="muted">Name</span><span class="val" style="color:var(--strong)">Chief of Staff</span></div><div class="grow"><span class="muted">Role</span><span class="val" style="color:var(--strong)">Keeps your day in order</span></div></div>
       </div>
@@ -767,14 +767,14 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
       <button class="m press">Claude Opus 5.5</button>
       <button class="m press">Claude Sonnet 5<svg class="i ck" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
       <button class="m press"><span class="lbl" data-f="longmodel">Claude Haiku 5.5</span></button>
-      <button class="m more press">Show all 7 models<svg class="i"><use href="#i-down"/></svg></button>
+      <button class="m more press">7 more models<svg class="i"><use href="#i-down"/></svg></button>
       <div class="ph"><span class="prov codex">O</span>Codex <small>· found on this computer</small></div>
       <div class="nc" style="padding-left:34px"><span class="t">Sign in to use its models<small>Opens Codex's own sign-in</small></span><button class="btn press">Sign in</button></div>
       <hr>
       <div class="ph">Not set up</div>
       <div class="nc"><span class="prov gem">A</span><span class="t">Antigravity<small>Not on this computer</small></span><button class="btn press">Set up</button></div>
     </div>
-    <div class="foot"><div class="lab">Use this model for</div><div class="seg"><button aria-pressed="true">This Bot</button><button aria-pressed="false">All Bots</button></div></div>
+    <div class="foot"><div class="lab">Apply to</div><div class="seg"><button aria-pressed="true">This Bot</button><button aria-pressed="false">Every Bot</button></div></div>
   </div>
 
   <!-- ACCOUNT MENU -->
@@ -782,7 +782,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
     <div class="hd"><span class="me" style="width:32px;height:32px;font-size:13px">M</span><span><b data-f="me">Maya</b><small data-f="host">OpenBots on my-laptop</small></span></div>
     <hr>
     <button class="mi press" role="menuitem"><svg class="i"><use href="#i-gauge"/></svg>Usage<span class="faint" style="margin-left:auto;font-size:13px">34% used</span><svg class="i chev" style="margin-left:6px"><use href="#i-chev"/></svg></button>
-    <button class="mi press" role="menuitem"><svg class="i"><use href="#i-phone"/></svg>Connect your phone</button>
+    <button class="mi press" role="menuitem"><svg class="i"><use href="#i-phone"/></svg>Pair a phone</button>
     <button class="mi press" role="menuitem"><svg class="i"><use href="#i-book"/></svg>Help<svg class="i chev"><use href="#i-chev"/></svg></button>
     <button class="mi press" role="menuitem" data-act="settings"><svg class="i"><use href="#i-gear"/></svg>Settings<kbd>⌘,</kbd></button>
     <hr>
@@ -807,19 +807,19 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
       </nav>
       <div class="sbody">
         <h2>General</h2>
-        <div class="glabel">Bring your stuff</div>
+        <div class="glabel">Import</div>
         <div class="group">
-          <div class="srow"><span class="ic"><svg class="i"><use href="#i-folder"/></svg></span><span class="t"><b>Bring in from Claude Code</b><span>Its agents, memory and skills, as Bots you can talk to.</span></span><button class="btn press">Start</button></div>
+          <div class="srow"><span class="ic"><svg class="i"><use href="#i-folder"/></svg></span><span class="t"><b>Import from Claude Code</b><span>Its agents, memory and skills, as Bots you can talk to.</span></span><button class="btn press">Start</button></div>
         </div>
         <div class="glabel">You</div>
         <div class="group">
           <div class="srow"><span class="me" style="width:32px;height:32px;font-size:13px">M</span><span class="t"><b>Maya</b><span>What your Bots call you</span></span><button class="btn press">Edit</button></div>
         </div>
-        <div class="glabel">How it looks</div>
+        <div class="glabel">Appearance</div>
         <div class="group">
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-sun"/></svg></span><span class="t"><b>Theme</b><span>Light, dark, or follow this computer.</span></span><div class="seg"><button aria-pressed="false">Light</button><button aria-pressed="false">Dark</button><button aria-pressed="true">System</button></div></div>
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-chat"/></svg></span><span class="t"><b>Your messages</b><span>In the Bot's colour, or plain gray.</span></span><div class="seg"><button aria-pressed="true">Bot colour</button><button aria-pressed="false">Gray</button></div></div>
-          <div class="srow"><span class="ic"><svg class="i"><use href="#i-home"/></svg></span><span class="t"><b>Bot order</b><span>Recent activity moves a Bot up. Pinned Bots stay first.</span></span><div class="seg"><button aria-pressed="true">Recent</button><button aria-pressed="false">Yours</button></div></div>
+          <div class="srow"><span class="ic"><svg class="i"><use href="#i-home"/></svg></span><span class="t"><b>Sidebar order</b><span>Most recent first, with pins on top.</span></span><div class="seg"><button aria-pressed="true">Recent</button><button aria-pressed="false">Yours</button></div></div>
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-pencil"/></svg></span><span class="t"><b>Check spelling</b><span>As you type a message.</span></span><button class="switch" role="switch" aria-checked="true" data-act="toggle"></button></div>
         </div>
         <div class="glabel">New Bots</div>

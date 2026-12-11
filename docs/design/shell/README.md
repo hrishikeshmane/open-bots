@@ -6,7 +6,8 @@ in dark and light, desktop and phone). Screenshots of the mockup: `sh docs/desig
 **Goal.** The owner asked for an app that feels tasteful and delightful, and sent a reference
 desktop app as the bar. This note turns that bar into one shell for OpenBots, built from T3 Code's
 components, that a builder can execute without seeing the reference. It reuses the reference's
-ideas and layout only: no code, asset, icon or wording from it.
+ideas and layout only: no code, asset, icon or wording from it. Every label here is our own; where a first draft matched
+the reference's words it was rewritten, so builders should use these labels as written.
 
 Earlier notes still hold where this one is silent: [calm-ui.md](../calm-ui.md) (the restraint
 rules) and [grok-visual-gap.md](../grok-visual-gap.md). Chat motion (paced streaming, arrival,
@@ -113,14 +114,14 @@ Every setting a Bot has today, and its new home:
 | Needs you (Activity) | Details, first: one amber row "Waiting for you · {what}", only when true; taps to the card |
 | Routines (Activity; settings › Routines) | Details › Routines group; empty: one muted sentence |
 | Provider + Model selects (Profile) | Details › Works with › **Model** row opening the model picker (§5) |
-| (new) backup model | Details › Works with › **Backup** (this chat; "Same as {Bot}" or "Automatic"), and Advanced › Access › Backup models (the Bot's ordered list). New behaviour, §5.1 |
-| (new) working folder value | Advanced › Access › Working folder, "Its own folder" (read-only today; a folder picker is a follow-up) |
+| (new) fallback model | Details › Works with › **Fallback** (this chat; "Same as {Bot}" or "Automatic"), and Advanced › Access › Fallback models (the Bot's ordered list). New behaviour, §5.1 |
+| (new) working folder value | Advanced › Access › Its folder, "Its own folder" (read-only today; a folder picker is a follow-up) |
 | Apps (settings › Apps; Activity receipts) | Details › Works with › Apps (connected icons); receipts move into its sub-page |
 | Library tab: Chats, Files | Details › Library: Chats (hidden under two chats), Files |
 | Computer thumbnail; settings › Computer; `/bots/$slug/computer` | **Computer tab** (§4.1) |
-| Name, Role, What it does (Profile) | Advanced › This Bot › Name and role |
+| Name, Role, What it does (Profile) | Advanced › This Bot › Profile |
 | Rules, Personality (Profile › Instructions) | Advanced › This Bot › Instructions |
-| Memory (Library) | Advanced › This Bot › What it remembers |
+| Memory (Library) | Advanced › This Bot › Memory |
 | Skills, Helpers, Pages (settings) | Advanced › This Bot › Skills, Helpers, Pages |
 | Permissions level; saved rules (settings › Permissions) | Advanced › Access › Permissions (the three levels as radio rows, words unchanged), Saved rules |
 | Computer on/off | Advanced › Access › Computer |
@@ -138,15 +139,15 @@ duplicate Memory / Files / Computer entries, the ⌄ beside the name.
 
 ### 4.1 Computer tab · `ScreenPreview`, `ComputerPage` pieces (`ComputerAddress`, `ComputerTabs`, `ComputerSites`, `ComputerDownloads`)
 
-- Off: one 40px pill "Start its browser" with a globe, and a muted sentence under it. Pressed, the
+- Off: one 40px pill "Open a browser" with a globe, and a muted sentence under it. Pressed, the
   pill grows into the frame (`--duration-enter`, `--ease-out`; a fade under reduced motion), and the
   last frame shows at once when the tab is reopened.
-- On: a status line (a green 8px dot, "Working in its browser", a "Take over" pill, Full screen,
+- On: a status line (a green 8px dot, "Browsing", a "Take over" pill, Full screen,
   Close), then the live view in a `--group` card with `--radius-card`: back, forward, reload and the
   address in a 30px pill with a lock, then the 16:10 view at 12px radius. Full screen widens the panel over the chat (Escape undoes);
   today's `/bots/$slug/computer` stays the deep page.
 - Under it: Its browser › Sites it signed in to, Downloads (today's sections, as rows).
-- Last, a muted card: "Keep it working while you sleep" with one line on running OpenBots on an
+- Last, a muted card: "It works while this computer is awake" with one line on running OpenBots on an
   always-on computer and reaching it from a phone (`docs/guide/remote-access.md`). No upsell.
 - Where `useComputerAvailable` is false, the tab says so in one sentence with the reason.
 
@@ -162,16 +163,16 @@ Anchored under the Model row's value pill, 340px, `--popover`, `--radius-popover
    only for models with reasoning levels. New behaviour, §5.1.
 3. **Providers found on this computer**, one group each: a 12px muted header with the mark and a
    state ("· signed in", "· found on this computer"), the three most-used models as 34px rows
-   (check on the chosen one), then "Show all N models ⌄". A provider found but not signed in shows
+   (check on the chosen one), then ""N more models ⌄"". A provider found but not signed in shows
    one row "Sign in to use its models" with a Sign in pill (today's sign-in flow).
 4. **Not set up**: the providers the server has drivers for but this computer lacks, one 44px row
    each with a state line and one "Set up" pill.
-5. **Footer**, sticky: "Use this model for" and a segmented This Bot / All Bots. All Bots sets
+5. **Footer**, sticky: "Apply to" and a segmented This Bot / Every Bot. Every Bot sets
    Settings › General › Starting model and moves every Bot that follows the default.
 
 Only providers `useBotProviderChoices` returns are pickable (Claude and Codex today, plus the fake
 in dev). A provider found on this computer but never chosen is listed and never auto-picked or used
-as a backup. The scope resets to This Bot each time the picker opens. Precedence: this chat's own
+as a fallback. The scope resets to This Bot each time the picker opens. Precedence: this chat's own
 pick, then the Bot's, then the starting model; a saved choice whose provider is gone sends the
 owner to set it up, never a silent switch.
 Motion: opens from `--motion-popup-from` at the trigger's corner over `--duration-popover`,
@@ -182,8 +183,8 @@ Motion: opens from `--motion-popup-from` at the trigger's corner over `--duratio
 | Behaviour | Size | Where | Note |
 |---|---|---|---|
 | Effort per Bot | M | bot-kit Bot record + the adapter's turn start; T3's `ComposerModelEffort.tsx` / `TraitsPicker.tsx` for the levels | "Default" sends none |
-| Backup models | L | the Bot record (Automatic / None / an ordered list of up to five), a per-chat override, the switch in the launcher or adapter where a turn fails | switches only on a usage limit, a sign-out, or a provider failure before the turn did anything; never to a second sign-in of the same plan; one chat line when it switches and one when it comes back. Start from T3's fallback setting (`packages/contracts/src/settings.ts`) |
-| This Bot / All Bots | S | bot-kit prefs (`starting model`) and every Bot that follows it | |
+| Fallback models | L | the Bot record (Automatic / None / an ordered list of up to five), a per-chat override, the switch in the launcher or adapter where a turn fails | switches only on a usage limit, a sign-out, or a provider failure before the turn did anything; never to a second sign-in of the same plan; one chat line when it switches and one when it comes back. Start from T3's fallback setting (`packages/contracts/src/settings.ts`) |
+| This Bot / Every Bot | S | bot-kit prefs (`starting model`) and every Bot that follows it | |
 | Connect from the picker | M | today's sign-in flow (`/welcome`, `ProvidersSettings.tsx`); the `install-ux` unit owns installing a provider | the picker only starts it |
 
 ## 6. Account menu · bot-ui `menu`
@@ -195,7 +196,7 @@ Opens above your face, 260px, `--popover`; on a phone a bottom sheet with a scri
 - Usage › with "{n}% used" (today's submenu, unchanged)
 - Finish setting up / Check permissions (only when needed, today's rule)
 - Hidden Bots (only when there are some)
-- Connect your phone: opens the pairing QR and code **in a dialog right here** (today it routes to
+- Pair a phone: opens the pairing QR and code **in a dialog right here** (today it routes to
   Settings › Devices), renewing the code a minute before it expires
 - Help › Keyboard shortcuts (?), About OpenBots and the version
 - Settings ⌘,
@@ -213,7 +214,7 @@ Phone: full screen, the nav becomes chips. Opens from `--motion-dialog-from` ove
 
 | Group | Page | Holds (today's rows, `settings/sections.ts`) |
 |---|---|---|
-| You | General | Bring in from Claude Code (the `import` unit's entry; first while the install is new, near the end after), your name, Theme (Light/Dark/System segmented), Your messages (Bot colour / Gray, today's Accent), **Bot order** (Recent / Yours; new behaviour, S: `packages/bot-kit/src/roster/view.ts` sorts by it, pinned first, per device), Check spelling, Starting model (today's Default model), Intro chat, Time zone |
+| You | General | Import from Claude Code (the `import` unit's entry; first while the install is new, near the end after), your name, Theme (Light/Dark/System segmented), Your messages (Bot colour / Gray, today's Accent), **Sidebar order** (Recent / Yours; new behaviour, S: `packages/bot-kit/src/roster/view.ts` sorts by it, pinned first, per device), Check spelling, Starting model (today's Default model), Intro chat, Time zone |
 | | Notifications | push on this device, what gets pushed, per Bot, your own ntfy server, limits |
 | Your Bots | Models and usage | providers (Claude, Codex, built-in), plan usage |
 | | Permissions | default level, each Bot's level, Allow without asking, handoffs and their limits |
@@ -257,7 +258,7 @@ Six units, each owning files no other owns. Units already running (`avatars`, `i
 dark, 390 and 1440, `npm run check` green, screenshots beside the matching mockup screenshot
 (`sh docs/design/shell/shots.sh`), and the §8 list unchanged.
 
-**S1 · tokens and sidebar** (first; the rest build on its tokens). Owns `packages/bot-ui/src/styles/theme.css`, `packages/bot-kit/src/roster/view.ts` (Bot order),
+**S1 · tokens and sidebar** (first; the rest build on its tokens). Owns `packages/bot-ui/src/styles/theme.css`, `packages/bot-kit/src/roster/view.ts` (Sidebar order),
 `apps/bot-web/src/app/shell/Sidebar.tsx`, `features/search/SidebarSearch.tsx`,
 `features/roster/{RowBody,RosterSection,parts}.tsx`, `features/rooms/RoomsSection.tsx`,
 `features/account/AccountEntry.tsx`. Reuse: T3 `ui/sidebar.tsx` (Header, Group, Footer; copy with
@@ -282,11 +283,11 @@ through their exports (stub until they land). Accept: `details-*`, `advanced-*`,
 `avatar-*` at 1440 and 390; every row in §4's table reachable in two taps; `/bots/$slug/edit?section=x`
 lands on the same editor in the panel; no setting lost (diff the old page list against the new rows).
 
-**S4 · model picker, effort and backup** (parallel; M for the picker and effort, L with backup, which may be split off as its own unit). Owns new `packages/bot-ui/src/chat/ModelPicker.tsx`, the copies of
+**S4 · model picker, effort and fallback** (parallel; M for the picker and effort, L with the fallback, which may be split off as its own unit). Owns new `packages/bot-ui/src/chat/ModelPicker.tsx`, the copies of
 T3 `chat/ModelListRow.tsx` and `chat/ProviderInstanceIcon.tsx` (via `sync-ui`), a search-ranking
 re-export in `packages/t3-adapter`, `features/bots/providers.ts`, new `features/bots/BotModelPicker.tsx`.
-Do: §5 and §5.1 (the backup switch also owns its code in `packages/t3-adapter` or the launcher, whichever starts turns). Accept: `picker-*.png`; typing filters across providers; a signed-out provider's Sign in
-starts today's flow; This Bot / All Bots each write the right setting (test it).
+Do: §5 and §5.1 (the fallback switch also owns its code in `packages/t3-adapter` or the launcher, whichever starts turns). Accept: `picker-*.png`; typing filters across providers; a signed-out provider's Sign in
+starts today's flow; This Bot / Every Bot each write the right setting (test it).
 
 **S5 · account menu and Settings** (parallel). Owns `features/account/AccountMenu.tsx`, the pairing dialog it opens (reusing `features/settings/DevicesSettings.tsx`'s QR),
 `features/settings/*` (`sections.ts`, `SettingsNav.tsx`, `SettingsPage.tsx`, the pages), and the T3
