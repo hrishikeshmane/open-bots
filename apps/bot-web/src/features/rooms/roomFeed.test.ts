@@ -25,11 +25,12 @@ describe("a group chat's feed in the DM's rhythm", () => {
     expect([...layout.continued]).toEqual([2]);
   });
 
-  it("puts a caption after a half-hour gap, which starts a new run", () => {
-    const layout = roomFeedLayout([owner(0), owner(45)], now, utc);
+  it("puts a caption after more than an hour, which starts a new run (the chat's rule, shell design §3)", () => {
+    expect([...roomFeedLayout([owner(0), owner(45)], now, utc).captions]).toEqual([[0, "Today at 3:00 PM"]]);
+    const layout = roomFeedLayout([owner(0), owner(65)], now, utc);
     expect([...layout.captions]).toEqual([
       [0, "Today at 3:00 PM"],
-      [1, "Today at 3:45 PM"],
+      [1, "Today at 4:05 PM"],
     ]);
     expect(layout.spacing[1]).toBe("mt-5 max-md:mt-4");
   });

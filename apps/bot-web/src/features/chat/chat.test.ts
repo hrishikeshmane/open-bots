@@ -55,12 +55,16 @@ describe("Bot resolution without the launcher (the fallback)", () => {
 
 describe("feed spacing", () => {
   const row = (kind: string, continues?: boolean) => ({ kind, key: kind, ...(continues === undefined ? {} : { continues, header: null }) }) as never;
-  it("follows the mockup's rhythm", () => {
+  it("follows the shell design's rhythm (§3): 16px between turns, 4px between a turn's bubbles", () => {
     expect(rowSpacing(row("user"), null)).toBe("");
-    expect(rowSpacing(row("user"), row("assistant", false))).toBe("mt-5 max-md:mt-4");
+    expect(rowSpacing(row("user"), row("assistant", false))).toBe("mt-4");
+    expect(rowSpacing(row("assistant", true), row("assistant", false))).toBe("mt-1");
     expect(rowSpacing(row("assistant", true), row("worked", false))).toBe("mt-0 max-md:mt-1");
-    expect(rowSpacing(row("draft", true), row("assistant", true))).toBe("mt-3");
-    expect(rowSpacing(row("assistant", false), row("chip"))).toBe("mt-5 max-md:mt-4");
+    expect(rowSpacing(row("draft", true), row("assistant", true))).toBe("mt-2");
+    expect(rowSpacing(row("assistant", false), row("chip"))).toBe("mt-4");
+    // A run's stamp: 12px under what came before, 16px over the turn under it.
+    expect(rowSpacing(row("caption"), row("assistant", false))).toBe("mt-3");
+    expect(rowSpacing(row("user"), row("caption"))).toBe("mt-4");
     // Your messages in a row stack like a turn's replies.
     expect(rowSpacing(row("user"), row("user"))).toBe("mt-1");
   });

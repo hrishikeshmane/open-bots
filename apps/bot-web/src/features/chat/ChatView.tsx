@@ -38,6 +38,7 @@ import { ChatAnnouncer } from "./ChatAnnouncer";
 import { chatStatus } from "./chatStatus";
 import { ChatHeader } from "./ChatHeader";
 import { Composer, type ComposerHandle, type ModelChoice } from "./Composer";
+import { ChatKeyGuard } from "./ChatKeyGuard";
 import { draftKey, requestComposerFocus } from "./composerDraft";
 import { startFreshChat } from "./startFresh";
 import { CardLinkNotice, useCardLink } from "./CardLink";
@@ -976,7 +977,7 @@ export function ChatView(props: {
           phone ? "bg-gradient-to-b from-transparent to-canvas to-30% px-3 pt-4 pb-[calc(var(--safe-bottom)+10px)]" : "bg-gradient-to-b from-transparent to-canvas to-40% px-6 pt-7 pb-3.5",
         )}
       >
-        <div className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox}>
+        <ChatKeyGuard className="pointer-events-auto mx-auto max-w-(--chat-max-width)" ref={composerBox} threadId={threadId}>
           <Composer
             above={above}
             beforeSend={ring}
@@ -1016,7 +1017,7 @@ export function ChatView(props: {
             runtimeMode={runtimeMode}
             userTexts={controller.userTexts}
           />
-        </div>
+        </ChatKeyGuard>
       </div>
     </div>
   );

@@ -103,6 +103,15 @@ export function composerPlaceholder(botName: string, dispatch: ComposerDispatch,
  * field. ⌘↵ still queues.
  */
 export const REDIRECT_SEND_LABEL = "Deny and send";
+/**
+ * The empty field's words while a send would deny the waiting cards (QA Q-02): said before you type,
+ * as the guide and the README shot promise, "Deny and redirect Chief of Staff…".
+ */
+export function redirectPlaceholder(botName: string, maxName = 48, targets?: RedirectTargets): string {
+  // Some cards stay (a handoff in front): it says how many of the waiting ones the send denies.
+  const which = targets !== undefined && targets.leaves > 0 && targets.denies.length > 0 ? `Deny ${targets.denies.length} of ${targets.denies.length + targets.leaves}` : "Deny";
+  return `${which} and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
+}
 /** The phone's visible cue while a send would deny (it has no keyboard hint and no ⌘↵). */
 export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";
 

@@ -274,7 +274,7 @@ bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/mot
 
 `packages/fake-agent` is registered on the isolated server as instance
 `fake` (driver `acpRegistry`, local command). `/script <name>` plays a step script
-(`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `secret`, `plan`, `tools`,
+(`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `question-other` (a choice that takes your own words), `secret`, `plan`, `tools`,
 `slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` leaves a card pending
 on a finished run, as real Claude does after a Stop; `quiet`, `routine-failure`, `plan-limit` the
 reply markers; `intro` plays by itself for bot-web's creation intro, a message whose first line is

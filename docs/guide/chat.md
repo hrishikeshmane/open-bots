@@ -12,9 +12,12 @@
 - Point at one of your messages (or long-press it on a phone) to quote, copy, react or **Send
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
-- The Bot's name sits at the top left of its chat. Its **⌄** is the chat menu: the home chat, the
-  newest side chats, **New chat** and **All chats…**.
-- The panel button at the top right (or **Ctrl+\\**) opens the Bot's panel. **Activity** has what
+- The Bot's face and name sit in a pill at the top of its chat. Press it, or the round panel
+  button at the top right (or **Ctrl+\\**), to open the Bot's panel. The **⌄** by its name in the
+  panel is the chat menu: the home chat, the newest side chats, **New chat** and **All chats…**.
+  The same menu holds **Copy link to this chat**, **Export chat** and **Export {Name}…**.
+- A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
+- In the panel, **Activity** has what
   needs you, the Bot's screen ("Computer is off" until you turn it on), its routines and its
   permission level; **Library** has its memory, files, Pages and chats. Its last row, **{Name} settings**,
   opens Profile, Permissions, Apps, Computer, Routines and Notifications.
@@ -50,6 +53,8 @@ change. Handoff runs, rooms, and Slack or Telegram chats always ask.
 When a Bot needs your yes, a card docks above the composer with exactly what it will
 do (**View full request** shows all of it). It stays there until you answer; with more than one
 waiting it says `1/N`, and the composer still works, so you can tell the Bot to do something else.
+A question card lists its choices as A, B, C…: press a letter or tap a row. **Something else**, the
+last row, opens a field for your own answer.
 **Deny** and **Allow once** are always in view; the session and rule choices are under **⋯**:
 
 | Button | Where | What it does |

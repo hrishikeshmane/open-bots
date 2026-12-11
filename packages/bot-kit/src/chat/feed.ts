@@ -68,7 +68,7 @@ import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
 import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
-import { sinceText } from "./waiting.ts";
+import { dayCaption, isoAt } from "./format.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
 
 /** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
@@ -79,17 +79,15 @@ export function modelNameKey(instanceId: string | null | undefined, slug: string
 
 export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
 
-/** A quiet spell this long between messages gets its own time caption (Grok's "3:42 PM"). */
-export const TIME_GAP_MS = 30 * 60_000;
+/** Messages more than this far apart start a new run under its own time stamp (shell design §3). */
+export const TIME_GAP_MS = 60 * 60_000;
 
 /**
- * The caption over a new day or after a gap: a card's "Waiting since" words, capitalised (one
- * formatter, FLOW-WALK A12): "3:42 PM" today, as Grok's; "Yesterday, 9:10 PM"; "Mon, 9:10 PM";
- * "Oct 12, 8:05 AM".
+ * The stamp over a run of messages (shell design §3), the day and the time always: "Today 3:38 PM",
+ * "Yesterday 9:10 PM", "Monday 9:10 PM", "Oct 12 8:05 AM", "Oct 12, 2025 8:05 AM".
  */
-function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
-  const text = sinceText(epoch, options.now, { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) });
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
+  return `${dayCaption(epoch, options.now, options.locale, options.timeZone)} ${formatClock(isoAt(epoch), options.locale, options.timeZone) ?? ""}`.trim();
 }
 
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
