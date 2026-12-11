@@ -610,7 +610,11 @@ try {
     await browser.send("Browser.grantPermissions", { origin: web, permissions: ["notifications"] }).catch((error: unknown) => say(`grantPermissions: ${String(error)}`));
     await sleep(1200);
     const afterGrant = await mark();
-    check("1440: the Notifications mark shows while this browser isn't allowed, and goes once it is (no reload)", (before === "Not allowed here" || before === "Blocked here") && afterGrant === null, { before, afterGrant });
+    // A --dev stack serves no service worker, so this browser can't get pushes at all and earns no
+    // mark (the device row says why); the rule itself is pushAttention.test.ts.
+    const noWorker = before === null && /service worker/.test(String(await page.evaluate(`document.getElementById("this-device")?.innerText ?? ""`).catch(() => "")));
+    if (noWorker) say("SKIP 1440: the Notifications mark (no service worker on this stack; no mark, as it should be)");
+    else check("1440: the Notifications mark shows while this browser isn't allowed, and goes once it is (no reload)", (before === "Not allowed here" || before === "Blocked here") && afterGrant === null, { before, afterGrant });
     await browser.send("Browser.resetPermissions", {}).catch(() => undefined);
 
     // The account menu: you first, then Pair a phone opens its dialog here.
