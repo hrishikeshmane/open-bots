@@ -301,6 +301,29 @@ Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
 
+## Every e2e script in one run, and exploratory walks
+
+`node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …]
+[--only a,b] [--skip a,b] [--timeout-min 15] [--focus-pulse] [--list]` runs the `*-e2e` scripts one
+after another on private port lanes (one script per lane at a time; a lane is a state dir with the
+sandbox tools installed, `openbots tools install`, and the ports it may use) and writes
+`DIR/results.md` and `results.json`: pass, fail with its FAIL lines, skip (exit 2: the host lacks
+something), timeout, or not run with the reason. A script that runs past its timeout is stopped with its own children, one PID at a time, never as a process group. A stack a script leaves up is stopped with `openbots stop` on the state dirs its own log names, and only one recorded on that lane's ports; a lane whose ports stay busy is retired, never freed by stopping what listens there. Each script's output is `DIR/<script>.log`, its
+screenshots `DIR/<script>/`. A line added to `DIR/lanes.txt` joins a run as one more lane. Its
+`SPECIAL` table holds what a script takes beyond `--t3-port --control-port --web-port`: add a new
+script there when it needs an out dir, more ports or a bot-web started first.
+
+`--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
+window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
+load failed to read only on focus: a script that fails without the pulse and passes with it failed
+on that, not on its own checks. Off by default, so the defect still shows.
+
+`node scripts/qa/walk.mjs steps.json [browser.mjs flags]` runs a browser.mjs steps file on the stack
+the environment names, after pairing: `{"goto": "$PAIR"}` becomes a fresh one-time link (never
+printed) and `"$WEB/path"` this stack's web address. browser.mjs steps added for it:
+`{"network": {"latencyMs": 400}}`, `{"network": {"offline": true}}`, `{"network": "off"}`; a shifted
+character (`{"press": "?"}`) is typed with Shift held, as a keyboard does.
+
 ## Phone loop QA (the installable app and Web Push)
 
 Build bot-web, then
