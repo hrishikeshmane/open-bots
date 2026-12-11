@@ -18,7 +18,7 @@
  */
 import type { ThreadSummary } from "@open-bots/t3-adapter/types";
 
-import { cardWaitsIn } from "../bots/chats.ts";
+import { chatWorks } from "../bots/chats.ts";
 import { dayKey, epochOf, isoAt } from "../chat/format.ts";
 import { modelUnavailable } from "../chat/providerErrors.ts";
 import { quietReply } from "../routines/outcome.ts";
@@ -259,7 +259,7 @@ export function receiverBusy(input: {
     if (chat.activeRunId == null) continue;
     if (chat.id === ownThreadId) return true;
     const theirs = receiver !== undefined && (chat.projectId === receiver.projectId || chat.id === receiver.homeThreadId);
-    if (theirs && !cardWaitsIn(chat)) return true;
+    if (theirs && chatWorks(chat)) return true;
   }
   return false;
 }
