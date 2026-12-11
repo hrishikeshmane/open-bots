@@ -1283,3 +1283,4 @@ export { CODEX_VERIFY_COMMAND, codexBotBlocker, codexReadinessChecks, codexReadi
 export { builtinProviderChecks, claudeLoginLabel, codexLoginLabel, isProviderCheck, providerRows, providersLine, USAGE_NOT_REPORTED, type ProviderDot, type ProviderRow, type ProviderRowAction, type ProviderRowId } from "./providers.ts";
 export { botsClaudeNeed, openBotStartBlock, OPENBOT_START_LINES, type BotsClaudeNeed, type OpenBotStartBlock, type OpenBotStartInput } from "./openBotStart.ts";
 export { setupWizard, wizardTitle, SETUP_STEP_LINES, SETUP_STEP_TITLES, type SetupStep, type SetupStepId, type SetupStepState, type SetupWizard } from "./wizard.ts";
+export { connectClaudeStep, downloadLine, setupScreen, type ConnectClaudeStep, type SetupScreen } from "./setupScreen.ts";
