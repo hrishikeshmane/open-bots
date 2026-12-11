@@ -19,6 +19,7 @@ import { useNavigate, useParams } from "@tanstack/react-router";
 import { HandIcon, KeyboardIcon, XIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { CodeText } from "../connection/ui";
 import { ComputerAddress } from "./ComputerAddress";
 import { ComputerDownloads } from "./ComputerDownloads";
 import { ComputerSites, SignOutConfirm } from "./ComputerSites";
@@ -152,7 +153,7 @@ function Computer(props: { readonly bot: DetailsBot }) {
                       : starting || youHaveControl
                         ? "Starting the browser…"
                         : info.unready !== null
-                          ? info.unready.message
+                          ? <CodeText text={info.unready.message} />
                           : live.startError !== null
                             ? `The browser didn't start: ${live.startError}`
                         : `Nothing on screen. When ${bot.name} needs a website, it opens it here. To open one yourself, take over.`}

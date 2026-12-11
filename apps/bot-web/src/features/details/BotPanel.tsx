@@ -323,9 +323,7 @@ function Activity(props: { readonly bot: DetailsBot; readonly selection: ShellSe
       {computer !== false ? (
         <section aria-label="Computer" className="grid gap-1.5" data-testid="panel-computer">
           <h3 className="truncate ps-3 text-[13.5px] text-muted-foreground">Computer</h3>
-          <div className="px-1">
-            <ComputerTab selection={selection} variant="panel" />
-          </div>
+          <ComputerTab selection={selection} variant="panel" />
         </section>
       ) : null}
       <RoutinesSection selection={selection} variant="panel" />

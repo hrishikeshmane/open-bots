@@ -18,16 +18,16 @@
  * every site), its downloads (Save to the Bot's folder). Last, a muted card on keeping it working.
  * The page view is the page's own pixels on the always-dark computer colour; the rest takes the theme.
  */
-import { siteOf } from "@open-bots/bot-kit/chat";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, GlobeIcon, HandIcon, KeyboardIcon, Maximize2Icon, RotateCwIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, GlobeIcon, HandIcon, KeyboardIcon, Maximize2Icon, PowerIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { launcherCli } from "../../connection/launcherCli";
 import { readCssDuration } from "../../lib/cssTime";
+import { CodeText } from "../connection/ui";
 import { AddressMark, ComputerAddress, shownAddress } from "./ComputerAddress";
 import { ComputerDownloads } from "./ComputerDownloads";
 import { TEXT_KEYS, useComputerLive, type ComputerLive } from "./computerLive";
@@ -40,9 +40,11 @@ import { useSeen } from "./ScreenPreview";
 import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 
-/** A 30px round control in the browser's bar and the status line (44px on a phone). */
+/** A 30px round control in the browser's bar (44px on a phone). */
 const ROUND =
   "press grid size-[30px] shrink-0 place-items-center rounded-full text-muted-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-faint disabled:opacity-60 max-md:size-11 [&_svg]:size-4";
+/** The status line's round controls: 28px (44px on a phone), so the words keep their room in a narrow panel. */
+const ROUND_SMALL = cn(ROUND, "size-7");
 /** The group label above a group (shell design §0: 12px medium muted, above the group). */
 const GROUP_LABEL = "m-0 mx-1 mb-2 text-[12px] leading-4 font-medium text-faint";
 /** A sentence under a control: 13px muted. */
@@ -70,7 +72,7 @@ function BotComputer(props: { readonly bot: DetailsBot }) {
     void live.takeOver();
   };
   return (
-    <section aria-label={`${bot.name}'s computer`} className="grid" data-state={state.kind} data-testid="computer-tab" ref={setRoot}>
+    <section aria-label={`${bot.name}'s computer`} className="grid min-w-0 grid-cols-[minmax(0,1fr)]" data-state={state.kind} data-testid="computer-tab-view" ref={setRoot}>
       <Head bot={bot} live={live} onStart={start} state={state} />
       {state.kind === "live" ? <LiveView bot={bot} focusAddress={focusAddress} growFrom={growFrom} live={live} onAddressFocused={() => setFocusAddress(false)} /> : null}
       {live.info?.enabled ? <ItsBrowser bot={bot} live={live} /> : null}
@@ -94,7 +96,9 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
     case "unavailable":
       return (
         <div className="grid justify-items-start gap-3" data-testid="computer-unavailable">
-          <p className={NOTE}>{state.text}</p>
+          <p className={NOTE}>
+            <CodeText text={state.text} />
+          </p>
           {state.retry ? (
             <button className={PANEL_PILL} data-testid="computer-retry" onClick={() => live.computer.refresh()} type="button">
               Try again
@@ -106,9 +110,11 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
       return (
         <div className="grid justify-items-start gap-3" data-testid="computer-off">
           {state.canTurnOn ? (
-            <StartPill busy={live.switching} data-testid="computer-turn-on" icon={<GlobeIcon />} label={live.switching ? "Turning on…" : "Turn on"} onClick={() => void live.setEnabled(true)} />
+            <StartPill busy={live.switching} data-testid="computer-turn-on" icon={<PowerIcon />} label={live.switching ? "Turning on…" : "Turn on"} onClick={() => void live.setEnabled(true)} />
           ) : null}
-          <p className={NOTE}>{state.text}</p>
+          <p className={NOTE}>
+            <CodeText text={state.text} />
+          </p>
         </div>
       );
     case "unready":
@@ -121,7 +127,7 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
             ? "This phone can watch but not take over. Pair it again from your computer to take over."
             : live.startError !== null
               ? `The browser didn't start: ${live.startError}`
-              : `Watch what ${bot.name} does on the web, and take over when it asks. Opening one hands it to you first.`;
+              : `Watch what ${bot.name} does on the web, and take over when it asks.`;
       return (
         <div className="grid justify-items-start gap-3" data-testid="computer-idle">
           <StartPill
@@ -134,7 +140,7 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
             onClick={(event) => props.onStart(event.currentTarget)}
           />
           <p className={NOTE} data-testid="computer-idle-note" role={state.kind === "unready" || live.startError !== null ? "status" : undefined}>
-            {why}
+            <CodeText text={why} />
           </p>
         </div>
       );
@@ -159,14 +165,13 @@ function StartPill(props: { readonly icon: ReactNode; readonly label: string; re
   );
 }
 
-/** Who has the browser, in one line: the dot, the words, and their tone. */
-function statusOf(live: ComputerLive, botName: string): { readonly text: string; readonly tone: "live" | "you" | "needs" | "idle" } {
-  const site = live.info?.site ?? siteOf(live.info?.url ?? null);
+/** Who has the browser, in a word or two (the address bar says where): the dot, the words, their tone. */
+function statusOf(live: ComputerLive): { readonly text: string; readonly tone: "live" | "you" | "needs" | "idle" } {
   if (live.youHaveControl) return { text: "You have control", tone: "you" };
   if (live.waiting) return { text: "Paused · needs you", tone: "needs" };
   if (!live.stream.connected) return { text: "Connecting…", tone: "idle" };
-  if (live.chat?.activity.working) return { text: `${botName} is browsing`, tone: "live" };
-  return { text: site ? `Open on ${site}` : "Open", tone: "idle" };
+  if (live.chat?.activity.working) return { text: "Browsing", tone: "live" };
+  return { text: "Open", tone: "idle" };
 }
 
 const DOT: Readonly<Record<"live" | "you" | "needs" | "idle", string>> = { live: "bg-success motion-safe:animate-status-pulse", you: "bg-warning", needs: "bg-warning", idle: "bg-faint" };
@@ -179,7 +184,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
   const keyboard = useRef<HTMLTextAreaElement>(null);
   const address = useRef<HTMLInputElement | null>(null);
   const [confirmClose, setConfirmClose] = useState(false);
-  const status = statusOf(live, bot.name);
+  const status = statusOf(live);
   const holding = live.youHaveControl && live.canOperate;
   const url = live.info?.tabs.find((tab) => tab.viewing)?.url ?? live.info?.url ?? null;
   const busy = live.chat?.activity.working === true && !live.youHaveControl;
@@ -219,8 +224,8 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
   const offNav = holding ? undefined : live.canOperate ? "Take over to use these" : "This phone can watch but not take over";
 
   return (
-    <div className="grid gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
-      <div className="mx-1 flex min-h-8 items-center gap-2 text-[13px] text-muted-foreground max-md:min-h-11">
+    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-2.5" data-controller={live.youHaveControl ? "you" : "agent"} data-testid="computer-live">
+      <div className="mx-1 flex min-h-8 items-center gap-1 text-[13px] text-muted-foreground max-md:min-h-11">
         {confirmClose ? (
           <>
             <span className="min-w-0 flex-1 truncate text-foreground" data-testid="computer-close-ask">
@@ -235,22 +240,22 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
           </>
         ) : (
           <>
-            <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full", DOT[status.tone])} />
+            <span aria-hidden="true" className={cn("me-1 size-2 shrink-0 rounded-full", DOT[status.tone])} />
             <span className={cn("min-w-0 flex-1 truncate", status.tone === "needs" && "text-warning-foreground")} data-testid="computer-status" title={status.text}>
               {status.text}
             </span>
             {live.youHaveControl ? (
               <>
-                <button aria-label="Keyboard" className={cn(ROUND, "md:hidden")} onClick={() => keyboard.current?.focus()} type="button">
+                <button aria-label="Keyboard" className={cn(ROUND_SMALL, "md:hidden")} onClick={() => keyboard.current?.focus()} type="button">
                   <KeyboardIcon />
                 </button>
-                <button className={cn(PANEL_PILL, "h-7 bg-foreground px-3 text-[12.5px] font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
+                <button className={cn(PANEL_PILL, "ms-1 h-7 bg-foreground px-2.5 text-[12.5px] font-medium text-background hover:bg-foreground/90")} data-testid="computer-release" onClick={live.giveBack} type="button">
                   Give back
                 </button>
               </>
             ) : (
               <button
-                className={cn(PANEL_PILL, "h-7 px-3 text-[12.5px] font-medium")}
+                className={cn(PANEL_PILL, "ms-1 h-7 px-2.5 text-[12.5px] font-medium")}
                 data-state={live.taking ? "taking" : "idle"}
                 data-testid="computer-take"
                 disabled={live.taking || !live.canOperate || !live.stream.connected}
@@ -262,10 +267,10 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
                 {live.taking ? "Taking over…" : "Take over"}
               </button>
             )}
-            <button aria-label="Full screen" className={ROUND} data-testid="computer-expand" onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })} title="Full screen" type="button">
+            <button aria-label="Full screen" className={ROUND_SMALL} data-testid="computer-expand" onClick={() => void navigate({ to: "/bots/$slug/computer", params: { slug: bot.slug } })} title="Full screen" type="button">
               <Maximize2Icon />
             </button>
-            <button aria-label="Close the browser" className={ROUND} data-testid="computer-close" disabled={!live.canOperate} onClick={onClose} title="Close the browser" type="button">
+            <button aria-label="Close the browser" className={ROUND_SMALL} data-testid="computer-close" disabled={!live.canOperate} onClick={onClose} title="Close the browser" type="button">
               <XIcon />
             </button>
           </>
@@ -307,7 +312,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
             )}
           </span>
         </div>
-        <div className="relative mt-2 overflow-hidden rounded-[12px] bg-computer-bg" style={{ aspectRatio: live.stream.viewport ? `${live.stream.viewport.width} / ${live.stream.viewport.height}` : "16 / 10" }}>
+        <div className={cn("relative mt-2 overflow-hidden rounded-[12px]", !live.stream.painted && "bg-computer-bg")} style={{ aspectRatio: live.stream.viewport ? `${live.stream.viewport.width} / ${live.stream.viewport.height}` : "16 / 10" }}>
           <canvas
             aria-label={live.info?.site ? `${bot.name}'s browser on ${live.info.site}` : `${bot.name}'s browser`}
             className={cn("block size-full object-contain outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", !live.stream.painted && "opacity-0")}
