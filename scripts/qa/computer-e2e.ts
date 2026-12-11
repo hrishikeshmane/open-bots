@@ -570,23 +570,33 @@ try {
   const frame = await control.computer.frame(slug, 0);
   check("page: GET …/computer/frame answers a JPEG", frame.ok && frame.value !== null, frame.ok ? (frame.value === null ? "204" : "frame") : frame.error);
 
-  // ---- panel: the Bot panel's Screen (shell design §5) ---------------------------------------------
-  // The browser is open: the panel paints it live at ≤2 frames a second, only while the frame and the
-  // tab can be seen (a frame counter, `data-frames`), on the stream it shares with the Computer page.
+  // ---- panel: the Bot panel's Computer tab (shell design §4.1) -----------------------------------
+  // The browser is open: the tab paints it live, only while the tab can be seen (`data-frames` on its
+  // canvas counts the frames painted, `data-streaming` says it streams), on the stream it shares with
+  // the Computer page. Take over and Give back from the tab as on the page.
+  const TAB = "[data-testid=computer-tab-view]";
+  const SCREEN = `${TAB} [data-testid=computer-screen]`;
+  const openPanel = async () => {
+    if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel]')`))) await page.click("[data-testid=chat-pill-toggle]");
+    await waitTrue(page, `!!document.querySelector('${TAB}')`, 15_000);
+    await page.evaluate(`document.querySelector('${TAB}')?.scrollIntoView({ block: 'center' })`);
+  };
   await page.goto(`${web}/bots/${slug}`);
   await page.waitFor("[data-testid=composer]", { timeout: 30_000 });
-  if (!(await page.evaluate(`document.querySelector('[aria-label="Toggle details"]')?.getAttribute('aria-pressed') === 'true'`))) await page.click('[aria-label="Toggle details"]');
-  const screenLive = await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.dataset.state === 'live'`, 20_000);
-  check("panel: the Screen shows the open browser live (a green dot)", screenLive && (await page.evaluate(`!!document.querySelector('[data-testid=screen-live]')`)) === true, await page.evaluate(`document.querySelector('[data-testid=details-screen]')?.innerText ?? null`));
-  const framesNow = () => page.evaluate(`Number(document.querySelector('[data-testid=screen-frame]')?.dataset.frames ?? -1)`) as Promise<number>;
-  check("panel: it paints a frame of it", await waitTrue(page, `Number(document.querySelector('[data-testid=screen-frame]')?.dataset.frames ?? 0) > 0`, 20_000), await framesNow());
-  check("panel: the caption names the screen and its state", /'s screen · /.test(String(await page.evaluate(`document.querySelector('[data-testid=screen-caption]')?.innerText ?? ''`))), await page.evaluate(`document.querySelector('[data-testid=screen-caption]')?.innerText ?? null`));
-  // Frames flow (review G2 R1): the owner takes the browser and moves it between the fixture's pages
-  // (a new picture each time), so the counts below measure real frames. The page's own frame polls are
-  // counted from its resource timings (`…/computer/frame?after=N`): one loop asks each `after` once.
+  await openPanel();
+  const tabLive = await waitTrue(page, `document.querySelector('${TAB}')?.dataset.state === 'live'`, 20_000);
+  check("panel: the Computer tab shows the open browser live", tabLive, await page.evaluate(`document.querySelector('${TAB}')?.innerText ?? null`));
+  const framesNow = () => page.evaluate(`Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0)`) as Promise<number>;
+  check("panel: it paints a frame of it", await waitTrue(page, `Number(document.querySelector('${SCREEN}')?.dataset.frames ?? 0) > 0`, 20_000), await framesNow());
+  check("panel: it says who has it, with Take over", (await page.evaluate(`document.querySelector('${TAB} [data-testid=computer-status]')?.textContent`)) !== null && (await page.evaluate(`!!document.querySelector('${TAB} [data-testid=computer-take]')`)) === true);
+  // Frames flow (review G2 R1): the owner takes the browser from the tab and moves it between the
+  // fixture's pages (a new picture each time), so the counts below measure real frames. The page's own
+  // frame polls are counted from its resource timings (`…/computer/frame?after=N`): one loop asks each `after` once.
   await page.evaluate("performance.setResourceTimingBufferSize(10000)");
-  const took = await control.computer.input(slug, { type: "takeControl" } as never);
-  check("panel: the owner takes the browser to move it (frames to measure)", took.ok, took.ok ? took.value : took.error);
+  await page.click(`${TAB} [data-testid=computer-take]`);
+  const tookInTab = await waitTrue(page, `document.querySelector('${TAB} [data-testid=computer-live]')?.dataset.controller === 'you'`, 15_000);
+  const tookStatus = await control.computer.status(slug);
+  check("panel: Take over in the tab hands the browser to the owner", tookInTab && tookStatus.ok && tookStatus.value.controller === "you", tookStatus.ok ? tookStatus.value.controller : tookStatus.error);
   let flip = 0;
   const moves: Array<string> = [];
   const move = async (times: number) => {
@@ -599,12 +609,9 @@ try {
   };
   const framePolls = () => page.evaluate(`performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes("/computer/frame"))`) as Promise<Array<string>>;
   const panelBefore = await framesNow();
-  const started = Date.now();
   await move(10);
   const panelAfter = await framesNow();
-  const seconds = (Date.now() - started) / 1000;
-  check("panel: while visible its frame count rises as the screen changes", panelAfter - panelBefore >= 2, { panelBefore, panelAfter, seconds });
-  check("panel: at most 2 frames a second while it streams", panelAfter - panelBefore <= Math.ceil(seconds * 2) + 1, { panelBefore, panelAfter, seconds });
+  check("panel: while visible its frame count rises as the screen changes", panelAfter - panelBefore >= 2, { panelBefore, panelAfter });
   // A hidden tab: the counter stands still while the screen keeps changing, and the stream lets go.
   await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); })()`);
   await sleep(600);
@@ -612,9 +619,9 @@ try {
   const pollsHidden = (await framePolls()).length;
   await move(6);
   const hiddenPolls = (await framePolls()).length - pollsHidden;
-  check("panel: a hidden tab paints nothing (the counter stands still while the screen changes, no stream)", (await framesNow()) === hiddenAt && (await page.evaluate(`!document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming')`)) === true && hiddenPolls <= 1, { hiddenAt, now: await framesNow(), hiddenPolls });
+  check("panel: a hidden tab paints nothing (the counter stands still while the screen changes, no stream)", (await framesNow()) === hiddenAt && (await page.evaluate(`!document.querySelector('${SCREEN}')?.hasAttribute('data-streaming')`)) === true && hiddenPolls <= 1, { hiddenAt, now: await framesNow(), hiddenPolls });
   await page.evaluate(`(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' }); document.dispatchEvent(new Event('visibilitychange')); })()`);
-  check("panel: back in view, it streams again", await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming') === true`, 10_000));
+  check("panel: back in view, it streams again", await waitTrue(page, `document.querySelector('${SCREEN}')?.hasAttribute('data-streaming') === true`, 10_000));
   const resumedAt = await framesNow();
   await move(5);
   check("panel: …and its count rises again", (await framesNow()) - resumedAt >= 1, { resumedAt, now: await framesNow() });
@@ -624,22 +631,30 @@ try {
   const pollsClosed = (await framePolls()).length;
   await move(6);
   const closedPolls = (await framePolls()).length - pollsClosed;
-  check("panel: closing the panel ends the stream (no frame polls while the screen changes)", closedPolls <= 1 && (await page.evaluate(`!document.querySelector('[data-testid=screen-frame]')`)) === true, { closedPolls });
-  // The Computer page over the open panel: one stream for both (each `after` asked once), both painting.
-  await page.click('[aria-label="Toggle details"]');
-  await waitTrue(page, `document.querySelector('[data-testid=screen-frame]')?.hasAttribute('data-streaming') === true`, 10_000);
-  await page.click("[data-testid=screen-frame]");
-  check("panel: a click on the screen opens the Computer page", await waitTrue(page, `location.pathname.endsWith('/computer') && !!document.querySelector('[data-testid=computer-view]')`, 15_000), await page.evaluate("location.pathname"));
+  check("panel: closing the panel ends the stream (no frame polls while the screen changes)", closedPolls <= 1 && (await page.evaluate(`!document.querySelector('${TAB}')`)) === true, { closedPolls });
+  // Full screen opens the Computer page over the open panel: one stream for both (each `after` asked once).
+  await openPanel();
+  await waitTrue(page, `document.querySelector('${SCREEN}')?.hasAttribute('data-streaming') === true`, 10_000);
+  await page.click(`${TAB} [data-testid=computer-expand]`);
+  check("panel: Full screen opens the Computer page", await waitTrue(page, `location.pathname.endsWith('/computer') && !!document.querySelector('[data-testid=computer-view]')`, 15_000), await page.evaluate("location.pathname"));
   await waitTrue(page, painted, 20_000);
   const pollsBoth = (await framePolls()).length;
-  const panelBoth = await framesNow();
   await move(8);
   const bothPolls = (await framePolls()).slice(pollsBoth).map((name) => new URL(name).searchParams.get("after"));
   const repeated = bothPolls.filter((after, index) => bothPolls.indexOf(after) !== index);
   check("panel: the Computer page and the panel share one stream (each frame asked for once)", bothPolls.length >= 2 && repeated.length === 0, { polls: bothPolls, repeated, moves: moves.slice(-8) });
-  check("panel: …and the panel under it still gets its share (≤2 a second)", (await framesNow()) - panelBoth >= 1, { panelBoth, now: await framesNow() });
-  const gaveBack = await control.computer.input(slug, { type: "releaseControl" } as never);
-  check("panel: the owner gives the browser back", gaveBack.ok, gaveBack.ok ? gaveBack.value : gaveBack.error);
+  // Back to the chat: Give back from the tab.
+  await page.goto(`${web}/bots/${slug}`);
+  await page.waitFor("[data-testid=composer]", { timeout: 30_000 });
+  await openPanel();
+  await waitTrue(page, `!!document.querySelector('${TAB} [data-testid=computer-release]')`, 15_000);
+  await page.click(`${TAB} [data-testid=computer-release]`);
+  const gaveBackInTab = await waitTrue(page, `document.querySelector('${TAB} [data-testid=computer-live]')?.dataset.controller === 'agent'`, 15_000);
+  const gaveStatus = await control.computer.status(slug);
+  check("panel: Give back in the tab hands it back to the Bot", gaveBackInTab && gaveStatus.ok && gaveStatus.value.controller === "agent", gaveStatus.ok ? gaveStatus.value.controller : gaveStatus.error);
+  // The sections below drive the Computer page.
+  await page.goto(computerUrl);
+  await waitTrue(page, painted, 20_000);
   if (shotsDir) {
     for (const dark of [true, false]) {
       const themed = await chrome.newPage({ width: 1440, height: 900, dark });

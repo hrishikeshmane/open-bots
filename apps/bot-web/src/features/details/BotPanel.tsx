@@ -48,7 +48,7 @@ import { useRosterSnapshot } from "../roster/useRoster";
 import { NeedsYouSection } from "./panelParts";
 import { LevelGlyph, LevelMenu, levelFailedText, useLevelChoice } from "./PermissionLevel";
 import { RoutinesSection } from "./RoutinesSection";
-import { ScreenSection } from "./ScreenPreview";
+import { ComputerTab } from "./ComputerTab";
 import { suggestedSteps, type Readiness, type SuggestionId } from "./suggested";
 import { hideSuggestions, useSuggestionsHidden } from "./suggestedHidden";
 import { PANEL_ROW, PanelGroup, PanelRow, PanelRowText, PanelTypeContext } from "./ui";
@@ -318,11 +318,13 @@ function Activity(props: { readonly bot: DetailsBot; readonly selection: ShellSe
     <>
       <NeedsYouSection selection={selection} />
       <Suggested bot={bot} />
-      {/* Only where this install has a computer for Bots (not macOS today): no "Computer is off" tile. */}
-      {computer === true ? (
-        <PanelGroup label="Computer">
-          <ScreenSection selection={selection} variant="panel" />
-        </PanelGroup>
+      {/* S6's Computer tab, here until S3's panel mounts it as its own tab. Hidden only where this
+          install has no computer for Bots (not macOS today); unknown or off, the tab says why. */}
+      {computer !== false ? (
+        <section aria-label="Computer" className="grid gap-1.5" data-testid="panel-computer">
+          <h3 className="truncate ps-3 text-[13.5px] text-muted-foreground">Computer</h3>
+          <ComputerTab selection={selection} variant="panel" />
+        </section>
       ) : null}
       <RoutinesSection selection={selection} variant="panel" />
       <Recent slug={bot.slug} />

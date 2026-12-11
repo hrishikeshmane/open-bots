@@ -12,7 +12,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, it } from "node:test";
 
-import { boxProcesses, findHeadlessShell, findSandboxTools, loadPlaywright } from "../src/computer/box.mjs";
+import { boxProcesses, findHeadlessShell, findSandboxTools, loadPlaywright, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
+import { REPO_ROOT } from "../src/paths.mjs";
 import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot } from "../src/computer/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
@@ -121,6 +122,18 @@ async function connect(sock, botId) {
   };
 }
 
+// A T3 bump that moves playwright-core must move the pin with it: a stale pin finds no driver, every
+// Bot's browser fails to start, and the box suite below skips instead of failing.
+describe("the browser driver pin", () => {
+  it("is the playwright-core T3's lockfile has", (t) => {
+    const lock = path.join(REPO_ROOT, "vendor", "t3code", "pnpm-lock.yaml");
+    if (!fs.existsSync(lock)) return t.skip("no T3 checkout");
+    const versions = [...fs.readFileSync(lock, "utf8").matchAll(/^ {2}playwright-core@([\d.]+):/gm)].map((match) => match[1]);
+    assert.ok(versions.length > 0, "the lockfile lists playwright-core");
+    assert.ok(versions.includes(PLAYWRIGHT_VERSION), `PLAYWRIGHT_VERSION ${PLAYWRIGHT_VERSION} is not in T3's lockfile (${[...new Set(versions)].join(", ")})`);
+  });
+});
+
 describe("the browser box", { skip, timeout: 60_000 }, () => {
   let one;
   let two;
@@ -222,7 +235,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       const snap = await bot.call("preview_snapshot", { includeImage: true }, { threadId: "thread-1", sessionId: "session-1", callId: "toolu_snap1" });
       assert.equal(snap.ok, true, JSON.stringify(snap));
       assert.match(snap.result.text, /^url: http:\/\/one\.test\//);
-      const ref = /button "Press me" \[ref=(e\d+)\]/.exec(snap.result.text)?.[1];
+      const ref = /button "Press me" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
       assert.ok(ref, snap.result.text);
       assert.equal(snap.result.shot, "toolu_snap1.jpg");
       assert.equal(snap.result.image.mimeType, "image/jpeg");
@@ -236,14 +249,14 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.match(after1.result.text, /clicked 1/);
 
       // A password field is the owner's.
-      const pwRef = /textbox "Password" \[ref=(e\d+)\]/.exec(after1.result.text)?.[1];
+      const pwRef = /textbox "Password" \[ref=((?:f\d+)?e\d+)\]/.exec(after1.result.text)?.[1];
       assert.ok(pwRef, after1.result.text);
       const typed = await bot.call("preview_type", { locator: `aria-ref=${pwRef}`, text: "hunter2" });
       assert.equal(typed.error?.code, "refused");
       assert.match(typed.error.message, /Ask the owner to take over/);
 
       // A link to another site: the browser's own request is gated, then replayed after Allow.
-      const linkRef = /link "Go to two" \[ref=(e\d+)\]/.exec(after1.result.text)?.[1];
+      const linkRef = /link "Go to two" \[ref=((?:f\d+)?e\d+)\]/.exec(after1.result.text)?.[1];
       const gated = await bot.call("preview_click", { locator: `aria-ref=${linkRef}` });
       assert.equal(gated.ok, true, JSON.stringify(gated));
       assert.equal(gated.result.needs_approval?.summary, "Open two.test? http://two.test/next", JSON.stringify(gated));
@@ -258,8 +271,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(home.ok, true, JSON.stringify(home));
       assert.equal(home.result.needs_approval, undefined, "one.test is granted for this session");
       const form = await bot.call("preview_snapshot", {});
-      const queryRef = /textbox "Query" \[ref=(e\d+)\]/.exec(form.result.text)?.[1];
-      const sendRef = /button "Send it" \[ref=(e\d+)\]/.exec(form.result.text)?.[1];
+      const queryRef = /textbox "Query" \[ref=((?:f\d+)?e\d+)\]/.exec(form.result.text)?.[1];
+      const sendRef = /button "Send it" \[ref=((?:f\d+)?e\d+)\]/.exec(form.result.text)?.[1];
       assert.equal((await bot.call("preview_type", { locator: `aria-ref=${queryRef}`, text: "hello" })).ok, true);
       const send = await bot.call("preview_click", { locator: `aria-ref=${sendRef}` });
       assert.equal(send.result?.needs_approval?.summary, "Send a form (POST) from one.test to two.test? http://two.test/post (fields: q)", JSON.stringify(send));
@@ -370,7 +383,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(opened.ok, true, JSON.stringify(opened));
       assert.equal(opened.result.needs_approval, undefined, JSON.stringify(opened));
       const form = await bot.call("preview_snapshot", {}, ctx);
-      const sendRef = /button "Send it" \[ref=(e\d+)\]/.exec(form.result.text)?.[1];
+      const sendRef = /button "Send it" \[ref=((?:f\d+)?e\d+)\]/.exec(form.result.text)?.[1];
       const sent = await bot.call("preview_click", { locator: `aria-ref=${sendRef}` }, ctx);
       assert.equal(sent.result?.needs_approval, undefined, JSON.stringify(sent));
       for (let i = 0; i < 100 && host.status("bot-2").url !== "http://two.test/post"; i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
@@ -393,7 +406,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
     try {
       assert.equal((await bot.call("preview_navigate", { url: "http://one.test/dl" })).ok, true);
       const snap = await bot.call("preview_snapshot", {});
-      const ref = /link "Get the report" \[ref=(e\d+)\]/.exec(snap.result.text)?.[1];
+      const ref = /link "Get the report" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
       const clicked = await bot.call("preview_click", { locator: `aria-ref=${ref}` });
       assert.equal(clicked.ok, true, JSON.stringify(clicked));
       // Chrome itself turns "../.report.sh" into "_.report.sh"; ours keeps that (no leading dot either way).
@@ -447,8 +460,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.equal(host.status("bot-4").tabs.length, 1);
       const snap = await bot.call("preview_snapshot", {});
       assert.equal(snap.ok, true, JSON.stringify(snap));
-      const same = /link "Same site tab" \[ref=(e\d+)\]/.exec(snap.result.text)?.[1];
-      const other = /link "Other site tab" \[ref=(e\d+)\]/.exec(snap.result.text)?.[1];
+      const same = /link "Same site tab" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
+      const other = /link "Other site tab" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
       const opened = await bot.call("preview_click", { locator: `aria-ref=${same}` });
       assert.equal(opened.ok, true, JSON.stringify(opened));
       assert.match(opened.result.text, /The page opened a new tab \(http:\/\/one\.test\/same\); the owner can see it\. You keep this tab\./);
