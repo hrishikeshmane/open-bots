@@ -25,7 +25,7 @@ const DEV_ROOT = process.env.DEV_ROOT ?? join(homedir(), "opne-bots-dev", "execu
 const EXECUTOR_URL = process.env.EXECUTOR_URL ?? "http://127.0.0.1:4399";
 const KEY_FILE = process.env.EXECUTOR_KEY_FILE ?? join(DEV_ROOT, "secrets", "api.key");
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
-const APPS_VERSION = process.env.APPS_VERSION ?? "0.0.1-beta.138";
+const APPS_VERSION = process.env.APPS_VERSION ?? "0.0.1-beta.151";
 
 const results: { check: string; ok: boolean; detail?: string }[] = [];
 const check = (name: string, ok: boolean, detail?: string) => {

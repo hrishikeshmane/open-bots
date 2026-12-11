@@ -39,6 +39,12 @@ describe("what / lists", () => {
     expect(labels(searchComposerMenuItems(items, "zzz"))).toEqual([]);
   });
 
+  it("matches accented names and descriptions however they are composed (T3 #48611)", () => {
+    const accented = [prompt("résumé", "Résume la conversation"), prompt("plan", "Prépare un plan".normalize("NFD"))];
+    expect(labels(searchComposerMenuItems(accented, "résumé".normalize("NFD")))).toEqual(["/résumé"]);
+    expect(labels(searchComposerMenuItems(accented, "prépare"))).toEqual(["/plan"]);
+  });
+
   it("finds an action by its keywords and a prompt by its description", () => {
     expect(labels(searchComposerMenuItems(items, "clear"))).toContain("Start fresh…");
     expect(labels(searchComposerMenuItems(items, "schedule"))).toEqual(["New routine…"]);

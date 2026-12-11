@@ -527,11 +527,12 @@ are disabled in dev (Codex would also run thread-title generation).
     `allowedTools: ["mcp__t3-code__*"]`, so every `t3-code` tool not denied or asked ran with no card:
     `t3_thread_read` of any thread in the environment (every other Bot's chat), `t3_thread_search`,
     the project and pending-request reads, `task_cancel`, the pull-request writes. Every tool the
-    pinned T3 defines (75 at `v0.1.10-nightly.20261115.4749`, in
+    pinned T3 defines (99 at `v0.1.15`, in
     `apps/server/src/mcp/toolkits/*/tools.ts`) is in exactly one list (`botsSettings.mjs`):
-    `T3_DENIED_TOOLS` (65: decision 3's messaging and launching, `run_scheduled_task_now`,
+    `T3_DENIED_TOOLS` (89: decision 3's messaging and launching, `run_scheduled_task_now`,
     reads of other threads, projects, queues, worktrees and pending requests, every project, thread
-    and queue mutator, pull requests, attachments, devices, `t3_thread_configure`, T3's theme tools,
+    and queue mutator, pull requests with their checks and a project's issues, workflow runs, the
+    server's MCP servers, `t3_feedback`, the thread handoff pair, attachments, devices, `t3_thread_configure`, T3's theme tools,
     `send_to_user` (bot-web's feed doesn't show it), `tool_search`, `request_secret`,
     `preview_act`, whose host paths T3's SERVER reads, below, and since §11e every browser tool),
     `T3_ASK_TOOLS` (none since §11e), `T3_ALLOWED_TOOLS` (1: `t3_environment_read`, read-only, the
@@ -559,7 +560,11 @@ are disabled in dev (Codex would also run thread-title generation).
     inside the thread's workspace would let them back on ask. Since §11m both open through the T3
     guard, which pins every image path to the Bot's own folder. From T3 .4749 both also take a
     `path`, an `.html` file T3's server reads for a full-access thread; the guard denies any call
-    that names one (`t3Guard/pages.mjs`), so a Page is always the html the Bot passed. The remaining browser tools take no
+    that names one (`t3Guard/pages.mjs`), so a Page is always the html the Bot passed. From T3 `v0.1.15`
+    the server refuses a local image path for any thread that is not full-access (a Bot's is
+    Supervised) and says to embed the image as a data: URI; it also reads a path with its HTML
+    entities decoded and, when that is no file, percent-decoded, so the guard denies a path with
+    `&` or `%` in it. The remaining browser tools take no
     host path (navigation is http(s) only, `packages/shared/src/preview.ts` `normalizePreviewUrl`;
     `preview_snapshot` `save` and `preview_recording_stop` write into T3's `browser-artifacts` under
     names T3 picks);
@@ -1568,6 +1573,18 @@ are disabled in dev (Codex would also run thread-title generation).
   symlink): the typed spelling fails both. The per-Bot temp denies name only real directories there:
   never Claude's `cwd-<id>` files, never a link (a deny through it lands on its target, which could be
   a Bot's own dir).
+- **macOS: 44 bytes** (`paths.mjs` `CLAUDE_UID_TMP_MAX_BYTES`, `botTmpRoot`). Claude Code uses
+  `<CLAUDE_CODE_TMPDIR>/claude-<uid>` for a sandboxed command's temp only while it is 44 bytes or
+  less (read in 2.1.335's bundle: `Buffer.byteLength(dir) <= 44`, else `os.tmpdir()/claude-<uid>`),
+  and Seatbelt does not let the command write there: every Bash command then ends "operation not
+  permitted: /tmp/claude-<uid>/cwd-<id>" after it ran. So when `<state>/bot-tmp` is too long, the
+  temp root is `/private/tmp/o<id>`, `<id>` 10 hex of sha256 of the uid and the state root: one per
+  user and state root, 32 bytes plus the uid's digits with `claude-<uid>`, 42 for a 32-bit uid's
+  10. The first version, `o<uid>-<6 hex>`, was 29 bytes plus twice the uid's digits, too long from
+  8 digits (a Mac bound to a directory service); the sweep still removes those. In the shared
+  `/private/tmp` another user may make the name first: `ensureBotTmp` refuses a folder it does not
+  own, makes it 0700 and writes a marker naming the state root; the sweep removes only this user's
+  marked ones whose state root is gone. `botTmpTooLong` is the backstop at setup and in `status`.
 - **The user's temp dirs** (`managedRules` via `hostClaudeTempRules`, `config.mjs` `hostClaudeTemps`):
   `claude-<uid>` under `/tmp`, `/private/tmp` and the launcher's `$TMPDIR` are sandbox denyRead and
   denyWrite (literal paths: the Linux sandbox skips globs) and `Read/Edit/Write(/<dir>/**)` denies;

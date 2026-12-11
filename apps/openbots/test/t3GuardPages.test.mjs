@@ -69,7 +69,12 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     const source = fs.readFileSync(HTML_RENDER_TS, "utf8");
     assert.match(source, /const span = match\.indices\?\.\[2\] \?\? match\.indices\?\.\[3\];/, "findLocalImages takes group 2, else group 3");
     assert.match(source, /\/\^\[a-z\]:\/i\.test\(reference\) \? reference\.replaceAll\("\\\\\\\\", "\\\\"\) : reference/, "filePathFor changes Windows paths only: a POSIX path is read as written");
-    assert.match(source, /inlineLocalImages\(injectHtmlRenderBootstrap\(html\)\)/, "T3 scans the page after its bootstrap goes in");
+    assert.match(source, /inlineLocalImages\(injectHtmlRenderBootstrap\(html\), localImages\)/, "T3 scans the page after its bootstrap goes in");
+    // v0.1.15: the two decodings the guard answers by denying "&" and "%" (pages.mjs), and T3's own refusal for a thread that is not full-access.
+    assert.match(source, /\? decodeHtmlAttribute\(rawPath, true\)\s*: rawPath;/, "T3 decodes HTML entities of a path in a tag, and nothing else");
+    assert.match(source, /const decoded = safeDecodeURIComponent\(literal\);/, "T3 percent-decodes a path that is no file as written");
+    assert.match(source, /if \(!localImages && references\.length > 0\) \{\s*return yield\* new HtmlRenderLocalImagesDeniedError/, "T3 refuses local images unless the caller may read files without asking");
+    assert.match(fs.readFileSync(path.join(T3, "apps", "server", "src", "mcp", "toolkits", "html", "handlers.ts"), "utf8"), /const localImages = limits\.runtimeMode === "full-access";/, "only a full-access thread has local images read for it");
   });
 
   it("drift: T3's bootstrap adds no image path, so every path T3 reads is one the guard checked", async () => {
@@ -83,6 +88,8 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
       `'/Users/a<head>b.png'`,
       `"/Users/a<head>.svg" \`/x/y.gif\` url( /a/b.webp )`,
       `<script>const p = "${m.beta}/secret.png";</script><head>`,
+      // T3 v0.1.15: an SVG's fragment (a sprite's symbol) rides after the path; the path is what T3 reads.
+      `<use href="${m.outside}/sprite.svg#icon"></use><div style="mask:url(${m.beta}/sprite.svg#a)"></div>`,
     ];
     // Every path T3 reads is one the guard checked (the bootstrap may split a match, never make one).
     for (const html of corpus) {
@@ -108,6 +115,8 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     for (const html of [
       `<img src="${m.alpha}/charts/a.png">`,
       `<img src='${m.alpha}/logo.svg'>`,
+      `<svg><use href="${m.alpha}/logo.svg#mark"></use></svg>`,
+      `<div style="mask: url(${m.alpha}/logo.svg#mark)"></div>`,
       `<script>const src = \`${m.alpha}/charts/a.png\`;</script>`,
       `<div style="background: url( ${m.alpha}/charts/a.png )"></div>`,
       `<img src="${m.alpha}/link-in.png">`,
@@ -125,6 +134,8 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
       `<img src='${m.outside}/me.jpg'>`,
       `<script>new Image().src = \`${m.outside}/me.jpg\`;</script>`,
       `<div style="background:url(${m.outside}/me.jpg)"></div>`,
+      `<svg><use href="${m.outside}/sprite.svg#icon"></use></svg>`,
+      `<div style="mask:url(${m.outside}/sprite.svg#icon)"></div>`,
       `<img src="/etc/does-not-matter.png">`,
     ]) {
       assert.ok(denied(render(html)), html);
@@ -136,6 +147,19 @@ describe("T3 guard: Pages (html_render, html_preview)", () => {
     assert.ok(denied(render(`<img src="${m.beta}/secret.png">`)));
     assert.match(render(`<img src="${m.alpha}/../beta/secret.png">`).deny, /“\.\.”/);
     assert.ok(denied(preview(`<img src="${m.alpha}/../beta/secret.png">`)));
+  });
+
+  it("denies a path T3 would decode into another one: an HTML entity or a percent escape (T3 v0.1.15)", () => {
+    // A folder the Bot can make in its own folder, named so that T3's entity decoding turns it into "..".
+    const trap = path.join(m.alpha, "&period;&period;", "beta");
+    fs.mkdirSync(trap, { recursive: true });
+    fs.copyFileSync(path.join(m.alpha, "charts", "a.png"), path.join(trap, "secret.png"));
+    assert.match(render(`<img src="${m.alpha}/&period;&period;/beta/secret.png">`).deny, /“&” or “%”/);
+    assert.match(render(`<img src="${m.alpha}/charts&sol;a.png">`).deny, /“&” or “%”/);
+    // An escaped dot before the extension is no image path to T3's pattern either: nothing is read.
+    assert.deepEqual(render(`<img src="${m.alpha}/charts/a&#46;png">`), { action: "page" });
+    assert.match(render(`<img src="${m.alpha}/%2e%2e/beta/secret.png">`).deny, /“&” or “%”/);
+    assert.ok(denied(preview(`<div style="background:url(${m.alpha}/charts%2Fa.png)"></div>`)));
   });
 
   it("denies .. even when it resolves back inside the folder", () => {

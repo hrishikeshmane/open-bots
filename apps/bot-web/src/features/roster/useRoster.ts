@@ -30,6 +30,7 @@ import { usePrefs } from "../../lib/prefs";
 import { useFirstRunOffer } from "../chat/FirstRun";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
 import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
+import { botName } from "../../lib/bots/knownNames";
 import { toRosterInput } from "./model";
 import { useChannelPreviews, withChannelPreview } from "./channelPreviews";
 import { cachedPreview, usePreviewVersion } from "./previews";
@@ -68,7 +69,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   const firstRunOffer = firstRun.elsewhere ? undefined : firstRun.offer;
   const view = useMemo(() => {
     // The other Bot as its own row names it (no hidden characters).
-    const names = new Map(directory.records.map((record) => [record.slug, displayName(record.spec?.name ?? "") || record.slug] as const));
+    const names = new Map(directory.records.map((record) => [record.slug, displayName(botName(record)) || record.slug] as const));
     const nameOf = (slug: string) => names.get(slug) ?? slug;
     // One star even if two states say so (a move stopped half way): bot-kit primaryBotSlug.
     const primary = primarySlugOf(directory.records);

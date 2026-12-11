@@ -24,12 +24,14 @@ import {
   type ConnectionCatalogDocument as ConnectionCatalogDocumentType,
   EMPTY_CONNECTION_CATALOG_DOCUMENT,
   Persistence,
+  forgetRemovedConnectionsInCatalog,
   putRemoteDpopTokenInCatalog,
   registerConnectionInCatalog,
   removeCatalogValue,
   removeConnectionFromCatalog,
   replaceCatalogValue,
   setConnectionEnabledInCatalog,
+  setConnectionPinnedInCatalog,
   setRoutesInCatalog,
 } from "@t3tools/client-runtime/platform";
 import * as Context from "effect/Context";
@@ -106,10 +108,12 @@ function targetError(
   operation:
     | "list-targets"
     | "list-disabled-targets"
+    | "list-pinned-targets"
     | "register-connection"
     | "set-connection-routes"
     | "remove-connection"
-    | "set-connection-enabled",
+    | "set-connection-enabled"
+    | "set-connection-pinned",
   error: ConnectionTransientError,
 ) {
   return new Persistence.ConnectionPersistenceError({ operation, message: error.message });
@@ -148,6 +152,14 @@ export const layerWithStorage = (storage: KeyValueStorage) =>
           Effect.map((document) => document.disabledEnvironmentIds),
           Effect.mapError((error) => targetError("list-disabled-targets", error)),
         ),
+        listRemoved: catalog.read.pipe(
+          Effect.map((document) => document.removedEnvironmentIds ?? []),
+          Effect.mapError((error) => targetError("list-targets", error)),
+        ),
+        listPinned: catalog.read.pipe(
+          Effect.map((document) => document.pinnedEnvironmentIds),
+          Effect.mapError((error) => targetError("list-pinned-targets", error)),
+        ),
       });
       const registrationStore = Persistence.ConnectionRegistrationStore.of({
         register: Effect.fn("Persistence.ConnectionRegistrationStore.register")((registration, routes) =>
@@ -160,15 +172,21 @@ export const layerWithStorage = (storage: KeyValueStorage) =>
             .update((document) => setRoutesInCatalog(document, environmentId, routes))
             .pipe(Effect.mapError((error) => targetError("set-connection-routes", error))),
         ),
-        remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")((environmentId) =>
+        remove: Effect.fn("Persistence.ConnectionRegistrationStore.remove")((environmentId, options) =>
           catalog
-            .update((document) => removeConnectionFromCatalog(document, environmentId))
+            .update((document) => removeConnectionFromCatalog(document, environmentId, options))
             .pipe(Effect.mapError((error) => targetError("remove-connection", error))),
         ),
         setEnabled: Effect.fn("Persistence.ConnectionRegistrationStore.setEnabled")((environmentId, enabled) =>
           catalog
             .update((document) => setConnectionEnabledInCatalog(document, environmentId, enabled))
             .pipe(Effect.mapError((error) => targetError("set-connection-enabled", error))),
+        ),
+        forgetRemoved: catalog.update(forgetRemovedConnectionsInCatalog).pipe(Effect.mapError((error) => targetError("remove-connection", error))),
+        setPinned: Effect.fn("Persistence.ConnectionRegistrationStore.setPinned")((environmentId, pinned) =>
+          catalog
+            .update((document) => setConnectionPinnedInCatalog(document, environmentId, pinned))
+            .pipe(Effect.mapError((error) => targetError("set-connection-pinned", error))),
         ),
       });
       const profileStore = ProfileStore.make({

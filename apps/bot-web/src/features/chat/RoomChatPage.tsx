@@ -29,7 +29,7 @@ import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useActiveEnvironment } from "../../connection/hooks";
-import { useBotDirectory } from "../../lib/bots";
+import { botName, useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { scrollToMessage } from "../../lib/cards";
 import { postToRoom, resumeRoom, roomMessageId, shortTokens, stopRoom, useRoom, useRooms, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
@@ -406,7 +406,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const owners = page.lines.filter((line) => line.kind === "owner").map((line) => line.text);
   const queuedTexts = [...page.lines.filter((line) => line.kind === "owner" && queuedIds.has(line.id)), ...pendingOut.filter((entry) => entry.queued).map((entry) => entry.line)].map((line) => line.text);
   const queue = queuedTexts.length > 0 ? <RoomQueue room={room} texts={queuedTexts} /> : null;
-  const nameOf = (member: string) => directory.records.find((record) => record.slug === member)?.spec?.name ?? member;
+  const nameOf = (member: string) => botName(directory.records.find((record) => record.slug === member) ?? null, member);
   const lead = faces.get(room.members.find((member) => member.role === "lead")?.slug ?? "")?.name || "The lead";
   // The composer floats over the feed (ChatView's inset: its height plus breathing room).
   const bottomInset = composerHeight + (phone ? 40 : 62);

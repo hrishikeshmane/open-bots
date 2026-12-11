@@ -1,7 +1,8 @@
 // The managed Executor on a Linux whose glibc is older than it needs (2.35; Amazon Linux 2 has
 // 2.26), with no container: the same pinned release, checked by sha256 and unpacked as usual
 // (executorFetch.mjs), then every executable in it that has an ELF interpreter (`executor`, the
-// `workerd` app runtime it spawns, the bundled git) gets its interpreter and RPATH pointed at the
+// `workerd` app runtime it spawns, the bundled git, and its local telemetry collector `executor-collector`,
+// without which `executor serve` stops at startup) gets its interpreter and RPATH pointed at the
 // pinned Debian bookworm glibc 2.36 the server's own compat already uses (compatFetch.mjs; the same
 // <state>/compat tree and patchelf as runtime.mjs, `patchElf`), in the staging dir, before its trial.
 //

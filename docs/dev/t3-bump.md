@@ -14,6 +14,18 @@ a daily compile canary against T3 main (`.github/workflows/t3-canary.yml`). The 
 `vendor/t3code` gitlink (lockstep and setup read the index) and runs the launcher's suite too
 (`t3Tools.test.mjs`).
 
+Before it installs, the bump moves `apps/bot-mobile/package.json` to the versions T3's mobile app
+pins at the new commit (`scripts/lib/mobileDeps.mjs`). Two of them are T3's own patched tarballs,
+named by file, and pnpm resolves every workspace manifest: a name T3 changed fails every install,
+whether or not bot-mobile is installed. The daily canary failed on exactly that from 2026-11-24
+until this was added. `scripts/test/toolchain.test.mjs` checks the committed file against the pin.
+
+**Copies that import T3's translations.** T3's web app wraps its words in `gt-react` (from
+v0.1.15). `sync-ui` sends a copy's `gt-react` import to `packages/bot-ui/src/lib/gt.ts`, which
+returns the English text, and `i18n/messages.ts` is ported as `src/lib/messages.ts`. A copy whose
+upstream was deleted stays as it is, recorded at its last commit with a note in `sync-manifest.json`;
+`sync-ui` lists it as REMOVED on every run until bot-ui stops using it.
+
 **The server is T3's release archive, pinned in `t3-pin.json`** (from `.3203` npm `t3` ships no
 platform package; docs/hld/t3-runtime-fetch.md). The bump downloads the release's SHA256SUMS once,
 records its sha256 and the linux-x64, linux-arm64 and darwin-arm64 archive lines in a `server`

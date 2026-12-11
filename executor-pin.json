@@ -1,23 +1,23 @@
 {
-  "version": "2.0.0-beta.54",
-  "pinnedAt": "2026-11-16",
-  "sumsSha256": "301d6b0cb8cfdbd8bb5dc20d12efb458878cfef3990bca6ff9434db07f5595f7",
+  "version": "2.0.0-beta.87",
+  "pinnedAt": "2026-12-11",
+  "sumsSha256": "8170cf7442e070e0635cfee2c26918f3ce11462171e05c56a89bdf07a761496d",
   "archives": {
     "linux-x64": {
-      "sha256": "6722216d877879c0ae9aff3424f35ef1947f3b475a8ab2befbf27e89987f93ff",
-      "size": 137132679
+      "sha256": "55b706ffd4d7cc5cc0fe3686b0582cee72b272b6efeb47e099e7bec1e7c1b29c",
+      "size": 170335094
     },
     "linux-arm64": {
-      "sha256": "ae32269873b556dc02c29e59eb1873588a696b8733c0164cc7f033f6792fe2bc",
-      "size": 137779845
+      "sha256": "d6a50ab204e7d1ff65d9e3fef8a604c83cc2d318ce062cd5e1fec95e83a9509b",
+      "size": 171112980
     },
     "darwin-arm64": {
-      "sha256": "94b21fce39c5b6d0674fe1a00ba4897b39e4c020072b1282447b201886fe3ac0",
-      "size": 121274696
+      "sha256": "0a42e606a30dd0de6c558d10292302273b4c912dd97e48b9e4451c590ed6747e",
+      "size": 153565677
     },
     "darwin-x64": {
-      "sha256": "b0434d36d2befd8beb77818e18ac8cb5cf02ebd512e206bfe003ff5117e25bfb",
-      "size": 128255226
+      "sha256": "9e289e89a5aa3cbebec2541a41121d969d64a7df52d977eb848a317bc2cb7682",
+      "size": 161032965
     }
   }
 }
