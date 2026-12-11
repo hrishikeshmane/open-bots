@@ -136,6 +136,7 @@ export const ALL_SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("channels", "telegram-pairing"),
   row("computer", "this-computer"),
   row("computer", "remote-access", "Remote access", ["tailscale", "tailnet", "url", "away"]),
+  row("computer", "always-on", "Keeps running after a restart", ["always on", "service", "reboot", "startup", "launchd", "systemd"]),
   row("computer", "devices", "Manage devices", ["phone", "pair", "qr", "mobile", "sign out", "browsers"]),
   row("computer", "bots-runtime"),
   row("computer", "sandbox", "Sandbox", ["safety", "isolation", "bot's computer", "execution", "run", "tasks"]),

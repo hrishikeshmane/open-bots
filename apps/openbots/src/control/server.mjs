@@ -103,6 +103,7 @@
 //   GET|PUT /v1/owner                                  the owner's name, and whether the first Bot was ever made (ownerApi.mjs)
 //   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
 //                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
+//   GET    /v1/service                                 whether the always-on service is installed (admin; read-only; serviceApi.mjs)
 //   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
 //                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
 //   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
@@ -201,6 +202,7 @@ import { draftEditRoutes } from "./draftEdits.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
 import { providerSetupRoutes } from "./providerSetupApi.mjs";
+import { serviceRoutes } from "./serviceApi.mjs";
 import { cliSearchPath, findOnPath, useOwnedStateRoot } from "./sandbox.mjs";
 import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
@@ -1078,6 +1080,7 @@ export async function startControlServer({
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
     ...providerSetupRoutes({ installer, signIn, claudePath, readJson }),
+    ...serviceRoutes({ root: paths.root }),
     // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
     ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),

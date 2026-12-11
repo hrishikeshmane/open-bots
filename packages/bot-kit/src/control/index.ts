@@ -1578,6 +1578,10 @@ export function makeControlClient(options: ControlClientOptions) {
       },
     },
     botsProvider: () => botsInfo(call<unknown>("GET", "/v1/bots-provider")),
+    /** The always-on service (`GET /v1/service`, admin, read-only): installed or not. A launcher from before answers 404. */
+    service: {
+      get: (): Promise<ControlResult<ServiceStatus>> => mapped(call<unknown>("GET", "/v1/service"), normalizeServiceStatus),
+    },
     /** Connect Claude (`/v1/providers/claude`): install Claude Code into OpenBots' own folder, sign the Bots in. */
     claudeSetup: {
       get: (): Promise<ControlResult<ClaudeSetupState>> => mapped(call<unknown>("GET", "/v1/providers/claude"), normalizeClaudeSetup),
@@ -1944,6 +1948,26 @@ export function uploadSegment(name: string): string {
 
 export * from "./channels.ts";
 export * from "./claudeSetup.ts";
+
+/** Whether OpenBots keeps running after a restart: the always-on service (`openbots service install`). */
+export interface ServiceStatus {
+  readonly installed: boolean;
+  readonly kind: "systemd-user" | "launchd" | "cron" | null;
+  readonly installedAt: string | null;
+  /** The command that installs it (the CLI's: it restarts the process serving the API). */
+  readonly command: string;
+}
+
+export function normalizeServiceStatus(raw: unknown): ServiceStatus {
+  const value = raw !== null && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const kind = value.kind === "systemd-user" || value.kind === "launchd" || value.kind === "cron" ? value.kind : null;
+  return {
+    installed: value.installed === true && kind !== null,
+    kind,
+    installedAt: typeof value.installedAt === "string" ? value.installedAt : null,
+    command: typeof value.command === "string" && value.command !== "" ? value.command : "openbots service install",
+  };
+}
 export * from "./codexBots.ts";
 export * from "./computer.ts";
 export * from "./devices.ts";

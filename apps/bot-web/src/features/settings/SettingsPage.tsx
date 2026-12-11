@@ -34,6 +34,7 @@ import { readinessSummary } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { useIsPhoneCredential } from "../../connection/control";
 import { ChannelsSettings } from "../channels/ChannelsSettings";
+import { AlwaysOnSection } from "./AlwaysOnRow";
 import { DevicesSettings } from "./DevicesSettings";
 import { ProvidersSettings } from "./ProvidersSettings";
 import { PushSettings } from "./PushSettings";
@@ -293,6 +294,7 @@ function ComputerPage() {
   return (
     <>
       <DevicesSettings />
+      {phone ? null : <AlwaysOnSection />}
       {phone ? null : probe.state === "ok" && bots !== null ? (
         // Grok's "Bot's computer": where the Bots run here, the sandbox and their MCP servers.
         <Folds id="bots-runtime" testId="settings-bots-runtime" title="Sandbox and tools">
