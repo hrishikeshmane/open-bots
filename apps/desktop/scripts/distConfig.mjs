@@ -7,15 +7,16 @@ export const targetKey = (platform, arch) => `${platform}-${arch}`;
 /**
  * `base` (electron-builder.json) for one build.
  * - `serverBundled`: the chat server archive in release/server rides in the app's resources.
- * - macOS without a certificate (`signed` false): an ad hoc signature, so the bundle is sealed and
- *   opens on Apple silicon (an unsigned or half-signed one is "damaged"), with no hardened runtime
- *   (it is for notarized builds, and an ad hoc build has no team for library validation) and no
- *   notarization. With a certificate electron-builder finds it itself (CSC_LINK) and notarizes
- *   when the App Store Connect key is in the environment.
+ * - macOS without a certificate (`signed` false): electron-builder signs nothing (`identity: null`)
+ *   and scripts/afterPack.cjs signs the app ad hoc, so the bundle is sealed and opens on Apple
+ *   silicon (an unsigned or half-signed one is "damaged"). electron-builder's own ad hoc path
+ *   (`identity: "-"`) is skipped on a pull request's build, which is why the hook does it. No
+ *   notarization. With a certificate electron-builder finds it itself (CSC_LINK), turns on the
+ *   hardened runtime and notarizes when the App Store Connect key is in the environment.
  */
 export function builderConfig(base, { platform, signed, serverBundled }) {
   const config = structuredClone(base);
   if (serverBundled) config.extraResources = [...(config.extraResources ?? []), { from: "release/server", to: "server" }];
-  if (platform === "darwin" && !signed) config.mac = { ...config.mac, identity: "-", hardenedRuntime: false, notarize: false };
+  if (platform === "darwin" && !signed) config.mac = { ...config.mac, identity: null, notarize: false };
   return config;
 }

@@ -151,9 +151,11 @@ it runs on. Its header lists the options; a release build is
   `<data home>/openbots/runtime/<version>/` and runs the launcher from there (`src/appImage.mjs`).
   It writes its own applications-menu entry, and removes an older version's copy once no process
   runs from it.
-- **macOS.** A `.dmg` and a `.zip`. Without a certificate `dist.mjs` signs ad hoc
-  (`scripts/distConfig.mjs`): the bundle is sealed, so it opens on Apple silicon, and macOS asks
-  once before opening a downloaded copy.
+- **macOS.** A `.dmg` and a `.zip`. Without a certificate the app is signed ad hoc by
+  `scripts/afterPack.cjs` (`scripts/distConfig.mjs` sets `identity: null`, so electron-builder
+  signs nothing; its own ad hoc path is skipped on a pull request's build, which leaves a bundle
+  Apple silicon refuses as damaged). The bundle is sealed, so it opens, and macOS asks once
+  before opening a downloaded copy.
 - **Launch check.** `node scripts/launchCheck.mjs --executable <the app>` opens a packaged app on
   a throwaway state dir and private ports, waits for its window to connect to the server, checks
   that setup ran from the bundled archive and that nothing downloaded it, quits the app and checks

@@ -19,8 +19,8 @@
 // Signing on macOS. With CSC_LINK (a Developer ID Application certificate as base64 .p12) and
 // CSC_KEY_PASSWORD in the environment, electron-builder signs with it, and notarizes when
 // APPLE_API_KEY (the path of an App Store Connect .p8 key), APPLE_API_KEY_ID and APPLE_API_ISSUER
-// are set too. Without them the app is signed ad hoc: it runs, and macOS asks once before it opens
-// a downloaded copy (docs/guide/install.md "The desktop app").
+// are set too. Without them the app is signed ad hoc (scripts/afterPack.cjs): it runs, and macOS
+// asks once before it opens a downloaded copy (docs/guide/install.md "The desktop app").
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";

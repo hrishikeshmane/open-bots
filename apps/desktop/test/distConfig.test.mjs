@@ -4,7 +4,11 @@ import * as path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { createRequire } from "node:module";
+
 import { builderConfig, targetKey } from "../scripts/distConfig.mjs";
+
+const { signsAdHoc, signAdHoc } = createRequire(import.meta.url)("../scripts/afterPack.cjs");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const base = JSON.parse(fs.readFileSync(path.join(here, "..", "electron-builder.json"), "utf8"));
@@ -20,17 +24,29 @@ test("every platform builds the files a release names", () => {
   assert.equal(base.mac.identity, undefined, "the config names no identity: dist.mjs decides ad hoc or the certificate");
 });
 
-test("a Mac build without a certificate is signed ad hoc, never notarized", () => {
+test("a Mac build without a certificate is signed ad hoc by the afterPack hook, never notarized", () => {
   const config = builderConfig(base, { platform: "darwin", signed: false, serverBundled: false });
-  assert.deepEqual({ identity: config.mac.identity, hardenedRuntime: config.mac.hardenedRuntime, notarize: config.mac.notarize }, { identity: "-", hardenedRuntime: false, notarize: false });
+  // identity null: electron-builder signs nothing (it skips ad hoc signing on a pull request's build anyway).
+  assert.deepEqual({ identity: config.mac.identity, notarize: config.mac.notarize }, { identity: null, notarize: false });
   assert.equal(base.mac.identity, undefined, "the base config is not changed");
+  assert.equal(base.afterPack, "scripts/afterPack.cjs");
+  const context = (platform, identity) => ({ electronPlatformName: platform, packager: { platformSpecificBuildOptions: { identity } } });
+  assert.equal(signsAdHoc(context("darwin", config.mac.identity)), true);
+  assert.equal(signsAdHoc(context("darwin", undefined)), false, "a build with a certificate is electron-builder's to sign");
+  assert.equal(signsAdHoc(context("linux", null)), false);
+  const calls = [];
+  signAdHoc("/out/OpenBots.app", (command, args) => calls.push([command, ...args]));
+  assert.deepEqual(calls, [
+    ["codesign", "--force", "--deep", "--sign", "-", "/out/OpenBots.app"],
+    ["codesign", "--verify", "--deep", "--strict", "/out/OpenBots.app"],
+  ]);
 });
 
 test("a Mac build with a certificate leaves signing and notarization to electron-builder", () => {
   const config = builderConfig(base, { platform: "darwin", signed: true, serverBundled: false });
   assert.equal(config.mac.identity, undefined);
   assert.equal(config.mac.notarize, undefined);
-  assert.equal(config.mac.hardenedRuntime, undefined);
+  assert.equal(config.mac.hardenedRuntime, undefined, "electron-builder's default: on");
 });
 
 test("the chat server rides in the app's resources only when one was staged", () => {
