@@ -9,7 +9,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1 };
+const state = { phone: false, form: "open" as "open" | "rail", signedOut: true, apps: 1, featuredConnected: false };
 const ready = <A,>(value: A) => ({ status: "ready" as const, value, at: 0 });
 const gmail = () => ({ id: "app_g", slug: "gmail", name: "Gmail", state: "connected", status: state.signedOut ? "signed_out" : "connected", requirements: [], accounts: [], tools: [], filtered: [], classes: {} });
 
@@ -20,7 +20,7 @@ vi.mock("../../lib/connectors", () => ({
 }));
 const opened: Array<unknown> = [];
 vi.mock("../connectors/dialogStore", () => ({ openConnectApps: (view: unknown) => opened.push(view) }));
-const card = (id: string) => ({ key: `entry:${id}`, name: id, tile: id, icons: [], state: "connect", rank: 1, entry: { id }, app: null, preset: null });
+const card = (id: string) => ({ key: `entry:${id}`, name: id, tile: id, icons: [], state: state.featuredConnected ? "connected" : "connect", rank: 1, entry: { id }, app: null, preset: null });
 vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: ["gmail", "google-calendar", "notion", "linear"].map(card), error: null, apps: [] }) }));
 vi.mock("../connectors/parts", () => ({ AppMark: (props: { readonly slug: string }) => createElement("span", { "data-app": props.slug }) }));
 vi.mock("./usePlan", () => ({ usePlan: () => ({ meter: { account: { plan: "Max" }, window: { id: "w", usedPercent: 38, resetsAt: new Date(Date.now() + 3 * 86_400_000).toISOString(), kind: "weekly", label: "Weekly" }, windows: [] }, fallback: null }) }));
@@ -52,7 +52,7 @@ afterEach(async () => {
   root = null;
   host = null;
   opened.length = 0;
-  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1 });
+  Object.assign(state, { phone: false, form: "open", signedOut: true, apps: 1, featuredConnected: false });
   document.body.innerHTML = "";
 });
 async function render(element: ReactElement = createElement(AccountFooterRow)) {
@@ -115,12 +115,22 @@ describe("the footer before and after an app is connected", () => {
     expect(opened).toEqual([{ kind: "grid" }]);
   });
 
-  it("shows your full name and a round apps button once one is", async () => {
+  it("stays your face and the one pill once one is (shell design §2), the face naming you", async () => {
     state.signedOut = false;
     const view = await render();
-    expect(view.querySelector("[data-testid=account-row]")?.getAttribute("data-state")).toBe("apps");
-    expect(view.querySelector("[data-testid=account-row-name]")?.textContent).toBe("Ada Lovelace");
-    expect(view.querySelector("[data-testid=connect-apps]")?.textContent).toBe("");
+    expect(view.querySelector("[data-testid=account-row]")?.getAttribute("data-state")).toBe("connect-apps");
+    expect(view.querySelector("[data-testid=account-button]")?.getAttribute("aria-label")).toBe("Account: Ada Lovelace");
+    expect(view.querySelector("[data-testid=account-row-name]")).toBeNull();
+    expect(view.querySelector("[data-testid=connect-apps]")?.textContent).toBe("Connect apps");
+  });
+
+  it("drops the marks once every featured app is connected, and stays a pill", async () => {
+    state.signedOut = false;
+    state.featuredConnected = true;
+    const view = await render();
+    const pill = view.querySelector("[data-testid=connect-apps]")!;
+    expect(pill.textContent).toBe("Connect apps");
+    expect(view.querySelector("[data-testid=connect-apps-icons]")).toBeNull();
   });
 });
 

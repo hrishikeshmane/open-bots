@@ -1,9 +1,8 @@
 /**
- * The sidebar's Search field and its results (shell design §1, T3's SidebarThreadHeader): the field
- * with the "+" (New Bot) on its right sits above the roster on desktop and tablet; while a query is
- * typed, the roster gives way to a listbox: Bots (their roster rows), Messages (up to 5 hits), See
- * all results (/bots/search?q=). At rest the field is a round Search button beside "+" (Grok); a
- * click opens it in place. Rows never move as late hits arrive: they join below the ones on
+ * The sidebar's top row and its search (shell design §2, T3's SidebarThreadHeader): at rest three
+ * round controls on the right, This computer, Search and New Bot; Search opens the field in their
+ * place, with the "+" (New Bot) on its right. While a query is typed, the roster gives way to a
+ * listbox: Bots (their roster rows), Messages (up to 5 hits), See all results (/bots/search?q=). Rows never move as late hits arrive: they join below the ones on
  * screen (useSearchOverview), and "Searching…" sits in the list's footer (T3 #24343). ↑/↓ move the
  * highlight (aria-activedescendant), ↵ opens it, Esc clears, a second Esc leaves the field. ⌘K
  * stays the command palette.
@@ -18,6 +17,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent a
 import { formatChord } from "../../app/shell/shortcuts";
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
+import { ComputerMenu } from "../connection/ComputerMenu";
 import { botPath } from "../roster/model";
 import { ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME, RowBody } from "../roster/RowBody";
 import { useRowMotion } from "../roster/RosterSection";
@@ -27,9 +27,9 @@ import { activeIndexOf, SIDEBAR_RESULTS_ID, searchFieldKey, sidebarOptions, side
 import { useSearchOverview } from "./useSearchOverview";
 
 /**
- * The sidebar's top row (desktop and tablet; the phone home has its own): at rest Grok's two round
- * buttons on the right, Search and "+" (New Bot), the row's empty start the window's drag area in
- * the desktop app. Search opens the field in their place, the caret in it; it folds back to the
+ * The sidebar's top row (desktop and tablet; the phone home has its own): at rest three 36px circles
+ * on the right, 8px apart, This computer, Search and "+" (New Bot), the row's empty start the
+ * window's drag area in the desktop app. Search opens the field in their place, the caret in it; it folds back to the
  * buttons when it loses focus with nothing typed, or on Esc with nothing typed (focus back on
  * Search). While a query is typed it stays.
  */
@@ -57,8 +57,9 @@ export function SidebarSearchField() {
   const onNew = phoneCredential ? undefined : () => void navigate({ to: "/bots/new" });
   if (!shown) {
     return (
-      <div className="flex shrink-0 items-center justify-end gap-2 pe-1" data-state="closed" data-testid="sidebar-search">
-        <RoundButton label="Search Bots and messages" onClick={() => setOpen(true)} ref={openRef} testId="sidebar-search-open" title="Search">
+      <div className="flex h-10 shrink-0 items-center justify-end gap-2 pe-0.5" data-state="closed" data-testid="sidebar-search">
+        <ComputerMenu className={ROUND} />
+        <RoundButton label="Search Bots and messages" onClick={() => setOpen(true)} ref={openRef} testId="sidebar-search-open" title="Search Bots and messages">
           <SearchIcon />
         </RoundButton>
         {onNew ? (
@@ -117,7 +118,11 @@ export function SidebarSearchField() {
   );
 }
 
-/** Grok's 36px round header button (a 20px glyph), on the surface grey; it dips on press. */
+/** A 36px round top control (an 18px glyph) on `--pill`; it dips on press. */
+const ROUND =
+  "press grid size-9 shrink-0 place-items-center rounded-full bg-pill text-muted-foreground outline-none hover:bg-pill-hover hover:text-strong focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-[18px]";
+
+/** A round top control that is a button (Search, New Bot). */
 function RoundButton(props: {
   readonly label: string;
   readonly title: string;
@@ -129,7 +134,7 @@ function RoundButton(props: {
   return (
     <button
       aria-label={props.label}
-      className="press grid size-9 shrink-0 place-items-center rounded-full bg-surface text-muted-foreground outline-none hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&_svg]:size-5"
+      className={ROUND}
       data-testid={props.testId}
       onClick={props.onClick}
       ref={props.ref}
@@ -244,7 +249,7 @@ function Results() {
           </Group>
         ) : null}
         {seeAll !== -1 && !nothing ? (
-          <div {...optionProps(options[seeAll]!, seeAll)} className={cn("flex h-9 items-center gap-2 rounded-xl px-2 text-[13px] text-muted-foreground", optionClass(seeAll))}>
+          <div {...optionProps(options[seeAll]!, seeAll)} className={cn("flex h-9 items-center gap-2 rounded-row px-3 text-[13px] text-muted-foreground", optionClass(seeAll))}>
             <span className="min-w-0 flex-1 truncate">See all results</span>
             <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
           </div>
@@ -268,7 +273,7 @@ function Group(props: { readonly label: string; readonly children: ReactNode }) 
   const id = `${SIDEBAR_RESULTS_ID}-${props.label.toLowerCase()}`;
   return (
     <div aria-labelledby={id} role="group">
-      <div className="px-2 pb-1 text-[11.5px] font-medium text-faint" id={id} role="presentation">
+      <div className="px-3 pt-2 pb-2 text-[12px] leading-4 font-medium text-faint" id={id} role="presentation">
         {props.label}
       </div>
       {props.children}

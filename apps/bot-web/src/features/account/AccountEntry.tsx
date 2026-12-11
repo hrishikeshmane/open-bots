@@ -1,10 +1,8 @@
 import { recommendedCards } from "@open-bots/bot-kit/connectors";
 import { Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
-import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { ChevronRightIcon } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { useIsPhoneCredential } from "../../connection/control";
@@ -21,13 +19,11 @@ import { HostAvatar, openConnectAppsFor, useConnectApps } from "./parts";
 
 
 /**
- * The sidebar's owner row (desktop/tablet; Grok's footer, grok-visual-gap §1.4): your 36px avatar
- * opening the account menu above it (AccountMenu.tsx), then
- *   no app connected yet   a wide "Connect apps" pill with three recommended apps' icons
- *   apps connected         your full name and a round apps button
- * both opening Connect apps. Only while an app a Bot uses needs you, one quiet amber line sits
- * above it ("Gmail is signed out"), opening the dialog on that app. The avatar's dot shows only
- * while the connection isn't healthy. Phones show the sheet from the home bar instead.
+ * The sidebar's owner row (desktop/tablet; shell design §2): your 36px face opening the account
+ * menu above it (AccountMenu.tsx), then one "Connect apps" pill that fills the row, with the first
+ * three featured apps not yet connected, opening Connect apps. Only while an app a Bot uses needs
+ * you, one quiet amber line sits above it ("Gmail is signed out"), opening the dialog on that app.
+ * The face's dot shows only while the connection isn't healthy. Phones show the sheet from the home bar instead.
  */
 export function AccountFooterRow() {
   const { environment, health } = useActiveServer();
@@ -36,7 +32,6 @@ export function AccountFooterRow() {
   const [forget, setForget] = useState(false);
   const registry = useRegistry();
   const apps = useConnectApps();
-  const connected = useKnownConnected(apps.connected);
   const phoneCredential = useIsPhoneCredential();
   const rail = useShell().sidebarForm === "rail";
   if (environment === null && rail) {
@@ -117,14 +112,12 @@ export function AccountFooterRow() {
       </>
     );
   }
-  // The pill until something is connected (Grok's first-run footer); a phone's token can't connect apps.
-  const pill = !phoneCredential && connected === 0;
   return (
     <div className="grid min-w-0 gap-1">
       {appsLine !== null ? (
         // Not an alert (no live region): the announcer speaks for Bots, this waits to be seen.
         <button
-          className="press flex min-h-9 min-w-0 items-center gap-2 rounded-[10px] bg-[color-mix(in_srgb,var(--warning)_9%,transparent)] px-2.5 text-start text-[12.5px] font-medium text-warning-foreground hover:bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+          className="press flex min-h-9 min-w-0 items-center gap-2 rounded-row bg-[color-mix(in_srgb,var(--warning)_9%,transparent)] px-2.5 text-start text-[12.5px] font-medium text-warning-foreground hover:bg-[color-mix(in_srgb,var(--warning)_14%,transparent)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           data-testid="apps-attention"
           onClick={() => openConnectAppsFor(apps.needsYou)}
           type="button"
@@ -134,115 +127,56 @@ export function AccountFooterRow() {
           <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
         </button>
       ) : null}
-      {/* Grok's footer: 36px controls 16px in from the sidebar's edges, the avatar 10px from the pill. */}
-      <div className="flex min-h-9 min-w-0 items-center gap-2.5 px-1" data-state={pill ? "connect-apps" : "apps"} data-testid="account-row">
+      {/* Your face (the account menu) and one Connect apps pill that fills the row (shell design §2). */}
+      <div className="flex min-h-9 min-w-0 items-center gap-2 px-0.5" data-state="connect-apps" data-testid="account-row">
         <Menu onOpenChange={setOpen} open={open}>
           <MenuTrigger
             aria-label={`Account: ${name}`}
-            className={cn(
-              "press flex min-w-0 items-center gap-2.5 rounded-full text-start outline-none hover:bg-row-hover focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover",
-              pill ? "shrink-0" : "flex-1 pe-2",
-            )}
+            className="press shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring data-popup-open:ring-2 data-popup-open:ring-border"
             data-testid="account-button"
-            title={environment.label}
+            title={name}
           >
-            <HostAvatar className="size-9! border-0! bg-surface! text-[14px]! font-normal!" dot="problems" size="row" />
-            {pill ? null : (
-              <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-strong" data-testid="account-row-name" dir="auto">
-                {name}
-              </span>
-            )}
+            <HostAvatar className="size-9! border-0! bg-pill! text-[13px]! font-semibold! text-strong!" dot="problems" size="row" />
             <span className="sr-only" data-state={health.state} data-testid="connection-status">
               {health.label}
             </span>
           </MenuTrigger>
           {menu}
         </Menu>
-        {phoneCredential ? null : pill ? (
-          <ConnectAppsPill onOpen={() => openConnectAppsFor(apps.needsYou)} />
-        ) : (
-          // Grok's apps button (the connectors feature's one dialog, loaded on first open).
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <button
-                  aria-label={appsLine === null ? "Connect apps" : `Connect apps, ${appsLine}`}
-                  className="press grid size-9 shrink-0 place-items-center rounded-full bg-surface text-muted-foreground outline-none hover:bg-control hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                  data-attention={appsLine !== null || undefined}
-                  data-testid="connect-apps"
-                  onClick={() => openConnectAppsFor(apps.needsYou)}
-                  type="button"
-                />
-              }
-            >
-              <AppsGlyph />
-            </TooltipTrigger>
-            <TooltipPopup side="top">Connect apps</TooltipPopup>
-          </Tooltip>
-        )}
+        {/* A phone's token can't connect apps: the face alone. */}
+        {phoneCredential ? null : <ConnectAppsPill attention={appsLine} onOpen={() => openConnectAppsFor(apps.needsYou)} />}
       </div>
       {forgetDialog}
     </div>
   );
 }
 
-const CONNECTED_KEY = "openbots:apps-connected";
-
 /**
- * How many apps are connected: the live count, else the last one this browser saw, so the footer
- * renders its pill or your name once at load (and on ⌘B) instead of swapping when the catalog lands.
+ * "Connect apps" with the first three featured apps not yet connected (bot-kit `recommendedCards`),
+ * 16px marks 5px apart; with every featured app connected, the words alone. Always the pill.
  */
-function useKnownConnected(live: number | null): number | null {
-  const [cached] = useState(() => {
-    try {
-      const raw = window.localStorage.getItem(CONNECTED_KEY);
-      return raw === null ? null : Number(raw);
-    } catch {
-      return null;
-    }
-  });
-  useEffect(() => {
-    if (live === null) return;
-    try {
-      window.localStorage.setItem(CONNECTED_KEY, String(live));
-    } catch {
-      // Storage off: the footer still follows the live count.
-    }
-  }, [live]);
-  return live ?? cached;
-}
-
-/** A 2×2 grid with a plus in its last cell (Grok's apps glyph), drawn so the plus reads at 16px. */
-function AppsGlyph() {
-  return (
-    <svg aria-hidden="true" className="size-[18px]" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.8" viewBox="0 0 24 24">
-      <rect height="7" rx="1.5" width="7" x="3" y="3" />
-      <rect height="7" rx="1.5" width="7" x="14" y="3" />
-      <rect height="7" rx="1.5" width="7" x="3" y="14" />
-      <path d="M17.5 14v7M14 17.5h7" />
-    </svg>
-  );
-}
-
-/** "Connect apps" with the first three recommended apps' icons overlapping (bot-kit `recommendedCards`). */
-function ConnectAppsPill(props: { readonly onOpen: () => void }) {
+function ConnectAppsPill(props: { readonly onOpen: () => void; readonly attention: string | null }) {
   const executor = useExecutor();
   const { cards } = useAppCards("value" in executor ? executor.value : null);
   const shown = recommendedCards(cards ?? [], { limit: 3 });
   return (
     <button
-      // Grok's pill: the words and the icons as one centred group.
-      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2 rounded-full bg-surface px-4 text-[14px] font-medium text-strong outline-none hover:bg-control focus-visible:ring-2 focus-visible:ring-ring"
+      aria-label={props.attention === null ? "Connect apps" : `Connect apps, ${props.attention}`}
+      className="press flex h-9 min-w-0 flex-1 items-center justify-center gap-2.5 rounded-full bg-pill px-4 text-[14px] font-medium text-strong outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring"
+      data-attention={props.attention !== null || undefined}
       data-testid="connect-apps"
       onClick={props.onOpen}
+      title="Connect apps"
       type="button"
     >
       <span className="min-w-0 truncate">Connect apps</span>
-      <span aria-hidden="true" className="flex shrink-0 -space-x-1" data-testid="connect-apps-icons">
-        {shown.map((card) => (
-          <AppMark className="rounded-[4px] shadow-[0_0_0_1.5px_var(--surface)]" icons={card.icons} key={card.key} size={16} slug={card.app?.slug ?? card.tile} />
-        ))}
-      </span>
+      {shown.length > 0 ? (
+        <span aria-hidden="true" className="flex shrink-0 gap-[5px]" data-testid="connect-apps-icons">
+          {shown.map((card) => (
+            <AppMark className="rounded-[5px]" icons={card.icons} key={card.key} size={16} slug={card.app?.slug ?? card.tile} />
+          ))}
+        </span>
+      ) : null}
     </button>
   );
 }

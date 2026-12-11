@@ -93,7 +93,7 @@ describe("a room's sidebar row", () => {
     state.mode = "desktop";
     const view = await render();
     const line = view.querySelector("[data-testid=room-row-status]")!;
-    expect(line.textContent).toBe("chief is working");
+    expect(line.textContent).toBe("Chief of Staff is working");
     expect(line.className).toContain("text-muted-foreground");
     expect(view.querySelector("[data-badge]")?.getAttribute("data-badge")).toBe("working");
   });
@@ -118,7 +118,7 @@ describe("a room's sidebar row", () => {
     state.mode = "desktop";
     state.form = "rail";
     const view = await render();
-    expect(view.querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, chief is working");
+    expect(view.querySelector("[data-testid=room-row]")?.getAttribute("aria-label")).toBe("Launch crew, Chief of Staff is working");
     state.needsYou = true;
     await act(async () => root?.unmount());
     host?.remove();
