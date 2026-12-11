@@ -195,6 +195,37 @@ async function settled(lane, ms = 20_000) {
   return busyPorts(lane);
 }
 
+/**
+ * Stops a child this run started and everything that child started, one PID at a time, children
+ * first. Never a process group: a group can hold more than this run started.
+ */
+function stopTree(pid) {
+  let table = "";
+  try {
+    table = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
+  } catch {
+    // no listing: stop the child alone
+  }
+  const children = new Map();
+  for (const line of table.split("\n")) {
+    const [child, parent] = line.trim().split(/\s+/).map(Number);
+    if (Number.isInteger(child) && Number.isInteger(parent)) children.set(parent, [...(children.get(parent) ?? []), child]);
+  }
+  const order = [];
+  const walk = (id) => {
+    for (const child of children.get(id) ?? []) walk(child);
+    order.push(id);
+  };
+  walk(pid);
+  for (const id of order) {
+    try {
+      process.kill(id, "SIGTERM");
+    } catch {
+      // gone already
+    }
+  }
+}
+
 const results = [];
 function writeResults() {
   fs.writeFileSync(path.join(out, "results.json"), JSON.stringify(results, null, 2));
@@ -208,7 +239,7 @@ function run(command, args, options, logFile, minutes) {
     const child = spawn(command, args, { ...options, stdio: ["ignore", log, log], detached: true });
     const timer = setTimeout(() => {
       try {
-        process.kill(-child.pid, "SIGTERM");
+        stopTree(child.pid);
       } catch {
         // gone already
       }
@@ -244,7 +275,7 @@ async function runOne(script, lane) {
   const { code, timedOut } = await run(process.execPath, [path.join(here, script), ...argsFor(script, lane, shots)], { cwd: repo, env }, logFile, special.minutes ?? Number(values["timeout-min"]));
   if (server) {
     try {
-      process.kill(-server.pid, "SIGTERM");
+      stopTree(server.pid);
     } catch {
       // gone already
     }
