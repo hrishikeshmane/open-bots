@@ -78,6 +78,8 @@ export function releaseNotes(version, rows) {
     "",
     `This build isn't signed with an Apple developer certificate yet. The first time you open a copy your browser downloaded, macOS stops it: open **System Settings**, **Privacy & Security**, scroll to "OpenBots was blocked", and choose **Open Anyway**. A copy installed with \`install.sh --app\` opens without that step.`,
     "",
+    `A Bot's own browser works on Linux only today. On a Mac everything else works: chats, connected apps, routines, rooms.`,
+    "",
     `Guide: https://github.com/${REPO}/blob/v${version}/docs/guide/install.md`,
     "",
   ].join("\n");

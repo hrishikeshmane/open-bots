@@ -50,6 +50,9 @@ describe("a release's files", () => {
     const notes = releaseNotes("1.2.3", expectedAssets("1.2.3").map((asset) => ({ ...asset, size: 2 * 1048576 })));
     assert.match(notes, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/hrishikeshmane\/open-bots\/main\/install\.sh \| sh/);
     assert.match(notes, /Open Anyway/);
+    // A Mac person is told what is missing there, rather than left to look for it.
+    assert.match(notes, /A Bot's own browser works on Linux only today/);
+    assert.doesNotMatch(notes, /playwright|headless/i);
     assert.match(notes, /\| \[OpenBots-1\.2\.3-amd64\.deb\]\(https:\/\/github\.com\/hrishikeshmane\/open-bots\/releases\/download\/v1\.2\.3\/OpenBots-1\.2\.3-amd64\.deb\) \| 2\.0 MB \|/);
     assert.doesNotMatch(notes, /\bT3\b/);
   });

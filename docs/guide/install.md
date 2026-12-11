@@ -61,6 +61,9 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 
 It puts `OpenBots.app` in `~/Applications` and opens it.
 
+One thing a Mac doesn't have yet: [a Bot's own browser](computer.md) works on Linux only today.
+Chats, connected apps, routines and rooms all work on a Mac.
+
 ### Open it on Linux
 
 - **Debian and Ubuntu:** `sudo apt install ./OpenBots-<version>-amd64.deb` (or `-arm64.deb`).

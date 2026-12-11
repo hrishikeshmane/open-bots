@@ -41,7 +41,7 @@ OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guid
 
 - Chat with your Bots on your computer or phone. [Chats](docs/guide/chat.md)
 - Connect about 1,800 apps, like Gmail, Notion and Linear. [Connected apps](docs/guide/connectors.md)
-- Give a Bot its own browser. [A Bot's own browser](docs/guide/computer.md)
+- Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - Put several Bots in one chat. [Rooms](docs/guide/rooms.md)
 - Use OpenBots from your phone or laptop. [Your phone](docs/guide/remote-access.md)
