@@ -37,7 +37,7 @@ vi.mock("../files/FilesSection", () => ({ FilesSection: () => createElement("p",
 vi.mock("./ChatsSection", () => ({ ChatsSection: () => null }));
 vi.mock("./MemorySection", () => ({ MemorySection: () => null }));
 vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => null }));
-vi.mock("./ScreenPreview", () => ({ ScreenSection: () => null }));
+vi.mock("./ComputerTab", () => ({ ComputerTab: () => null }));
 vi.mock("./panelParts", () => ({ NeedsYouSection: () => null }));
 vi.mock("./intents", async (importOriginal) => ({ ...(await importOriginal<typeof import("./intents")>()), requestRoutineDialog: vi.fn(), useRoutineIntent: () => null }));
 vi.mock("./useSelectedBot", () => ({
