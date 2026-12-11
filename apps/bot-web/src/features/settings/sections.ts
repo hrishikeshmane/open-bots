@@ -16,7 +16,7 @@ import { fuzzyScore } from "@open-bots/bot-kit/search";
 
 export const SETTINGS_SECTIONS = [
   { id: "general", title: "General", group: "you", keywords: ["account", "your name", "starting model", "default model", "new bots", "time zone", "appearance", "theme", "accent", "spelling", "import", "bring in"] },
-  { id: "notifications", title: "Notifications", group: "you", keywords: ["alerts", "push", "this device", "ntfy", "quiet hours"] },
+  { id: "notifications", title: "Notifications", group: "you", keywords: ["alerts", "push", "this device", "ntfy", "quiet hours", "morning brief", "check-ins"] },
   { id: "voice", title: "Voice", group: "you", keywords: ["read aloud", "speech", "dictation", "microphone", "voices"] },
   { id: "usage", title: "Models and usage", group: "bots", keywords: ["plan", "usage", "quota", "limits", "claude", "codex", "sign in", "login", "providers", "models"] },
   { id: "permissions", title: "Permissions", group: "bots", keywords: ["safety", "rules", "approvals", "handoffs", "always allow", "ask first"] },
@@ -59,7 +59,7 @@ export const LANDED: Readonly<Record<PendingUnit, boolean>> = {
   voice: false,
   usage: false,
   desktop: false,
-  proactive: false,
+  proactive: true,
 };
 
 export interface SettingsRowEntry {
@@ -99,8 +99,8 @@ export const ALL_SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("general", "open-at-login", "Open at login", ["desktop app", "startup", "login item", "autostart"], "desktop"),
   row("general", "quick-ask", "Quick ask", ["desktop app", "shortcut", "global", "hotkey"], "desktop"),
   row("notifications", "quiet-hours", "Quiet hours", ["night", "do not disturb", "hold", "overnight"]),
-  row("notifications", "morning-brief", "Morning brief", ["brief", "morning", "primary bot", "quiet hours end"], "proactive"),
-  row("notifications", "check-ins", "Check-ins", ["daytime", "urgent", "primary bot", "every hour"], "proactive"),
+  row("notifications", "morning-brief", "Morning brief", ["brief", "morning", "primary bot", "quiet hours end", "proactive"], "proactive"),
+  row("notifications", "check-ins", "Check-ins", ["daytime", "urgent", "primary bot", "every hour", "proactive"], "proactive"),
   row("notifications", "this-device", "Push to this device", ["web push", "browser", "allow notifications"]),
   row("notifications", "push"),
   row("notifications", "push-events", "What gets pushed", ["events", "approvals", "replies"]),
@@ -172,6 +172,8 @@ const OLD_NAMES: Readonly<Record<string, string>> = {
   apps: "apps-runtime",
   "settings-file": "claude",
   execution: "sandbox",
+  // proactive's first rows were one "Morning brief" group (#brief).
+  brief: "morning-brief",
 };
 
 const ROWS = new Map(SETTINGS_ROWS.map((entry) => [entry.id, entry]));

@@ -37,6 +37,8 @@ describe("Settings addresses", () => {
       ["#accent", "general", "accent"],
       ["#default-model", "general", "default-model"],
       ["#bot-permissions", "permissions", "bot-permissions"],
+      ["#brief", "notifications", "morning-brief"],
+      ["#check-ins", "notifications", "check-ins"],
       ["#providers", "usage", "providers"],
       ["#codex", "usage", "codex"],
       ["#settings-file", "usage", "claude"],
@@ -104,9 +106,9 @@ describe("Settings addresses", () => {
   });
 
   it("hides a row whose unit hasn't landed: no search, no link, its page instead", () => {
-    expect(Object.values(LANDED).every((landed) => !landed)).toBe(true);
+    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["proactive"]);
     expect(PENDING_ROWS.map((entry) => entry.id).toSorted()).toEqual(
-      ["chat-width", "check-ins", "desktop-app", "dictation-language", "microphone", "morning-brief", "motion", "open-at-login", "plan-limits", "quick-ask", "release-send", "voice-all", "voice-default", "voice-speed"].toSorted(),
+      ["chat-width", "desktop-app", "dictation-language", "microphone", "motion", "open-at-login", "plan-limits", "quick-ask", "release-send", "voice-all", "voice-default", "voice-speed"].toSorted(),
     );
     for (const entry of PENDING_ROWS) {
       expect(SETTINGS_ROWS.some((live) => live.id === entry.id)).toBe(false);

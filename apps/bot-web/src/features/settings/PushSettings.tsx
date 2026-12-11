@@ -33,6 +33,7 @@ import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push
 import { PHONE_HIT, PHONE_INPUT } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
 import { DayLine } from "./later";
+import { ProactiveRows } from "./ProactiveSettings";
 import { Fold, NEEDS_CONTROLS, NEEDS_UPDATE, PILL, Row, SECONDARY, SELECT, Section, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 import { LocalOnlyNote } from "../connection/LocalOnly";
@@ -415,6 +416,7 @@ export function PushSettings() {
       <Section id="quiet" title="Quiet hours">
         <DayLine />
         <QuietHoursRow info={info} save={save} />
+        <ProactiveRows />
       </Section>
       {/* This browser: the push most people want (Notifications = push and This device, merged). */}
       <Section id="this-device" title="This device">

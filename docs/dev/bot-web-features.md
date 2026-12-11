@@ -229,9 +229,9 @@ it closes the dialog), then three groups: You (General, Notifications, Voice whe
 speak or record, `shown.ts`), Your Bots (Models and usage, Permissions, Channels, Computer), This app
 (Updates, Advanced). A page item may carry a status (`pushAttention.ts`: Notifications while this
 browser isn't allowed to push, read live). Each page has a one-line subtitle (`usePageSubtitle`).
-Rows another unit still builds (chat width, motion, open at login, Quick ask, the morning brief and
-check-ins, the device voice rows, plan rings) are in `sections.ts` with `until`, hidden until their
-unit flips `LANDED`; their pieces mount through stand-ins named as settings-plus §5 names them
+Rows another unit still builds (chat width, motion, open at login, Quick ask,
+the device voice rows, plan rings) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`, `PushBanner.tsx`). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
 `SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit

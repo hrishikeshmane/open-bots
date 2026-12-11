@@ -26,6 +26,7 @@ import { SERVICE_ROUTE_SCOPES } from "./serviceApi.mjs";
 import { IMPORT_ROUTE_SCOPES } from "./importApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
+import { PROACTIVE_ROUTE_SCOPES } from "../proactive/api.mjs";
 import { CHANNEL_ROUTE_SCOPES } from "../channels/api.mjs";
 import { GUARD_ROUTE_SCOPES, GUARD_SCOPE } from "./t3Guard/api.mjs";
 
@@ -188,6 +189,9 @@ export const ROUTE_SCOPES = Object.freeze({
   // Event triggers (../events/api.mjs): reading is `read`; making, changing or removing one binds
   // automatic work to a Bot, which stays on the computer.
   ...EVENT_ROUTE_SCOPES,
+  // The morning brief and check-ins (../proactive/api.mjs): reading is `read`; a phone may turn them
+  // off (`limits`, the handler refuses turning one on without `admin`); a look now is the computer's.
+  ...PROACTIVE_ROUTE_SCOPES,
   // Channels (../channels/api.mjs): a phone reads them and re-arms a channel's session with the
   // link it posted; connecting, pairing, changing and disconnecting stay on the computer.
   ...CHANNEL_ROUTE_SCOPES,

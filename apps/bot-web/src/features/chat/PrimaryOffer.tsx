@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { t3 } from "../../connection/client";
 import { lookAheadRoutineId, markOffer, primarySlugOf, useBotDirectory } from "../../lib/bots";
 import { useRoutineClock } from "../../lib/routineClock";
+import { useProactive } from "../../lib/proactive";
 import { toast } from "~/lib/toast";
 import { ProposalRow, type ProposalContext } from "./ProposalRow";
 import { leaveRow } from "./StarterOffer";
@@ -50,12 +51,15 @@ export function usePrimaryOffer(input: { readonly record: BotRecord | null; read
   // Said here, until the stored state catches up (or the write fails).
   const [answered, setAnswered] = useState(false);
   const info = "value" in clock ? clock.value : null;
-  const known = clock.status === "ready" && routines.status === "ready";
+  // The morning brief does Look ahead's job (docs/design/proactive.md): while it is on, no Look ahead offer.
+  const proactive = useProactive();
+  const briefOn = proactive.status === "ready" && proactive.view.settings.brief;
+  const known = clock.status === "ready" && routines.status === "ready" && proactive.status !== "loading";
   const routineId = slug === null ? null : lookAheadRoutineId(info, slug);
   const existing = routineId === null ? null : (routines.routines.find((routine) => routine.id === routineId) ?? null);
   const routine: LookAheadRoutine = existing === null ? "none" : existing.enabled ? "on" : "off";
   const hasRoutine = routine === "on";
-  const eligible = primary && record?.state != null && !answered && showsLookAheadOffer({ state: record.state, routine: "none" });
+  const eligible = primary && !briefOn && record?.state != null && !answered && showsLookAheadOffer({ state: record.state, routine: "none" });
   const fresh = eligible && known && routine !== "on";
   // Once shown, it stays while this chat is open: Create routine turns it into "Created", not gone.
   const [shown, setShown] = useState(false);
