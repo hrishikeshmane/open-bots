@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import * as worker from "../sw/routes";
-import { LAST_OPEN_KEY, META_CACHE, reachCopy, reachState } from "./reach";
+import { LAST_OPEN_KEY, META_CACHE, reachCopy, reachState, RESTART_GRACE_MS, withinRestartGrace } from "./reach";
 
 describe("the worker's names", () => {
   it("are the ones the page reads", () => {
@@ -48,5 +48,34 @@ describe("reachCopy", () => {
         }
       }
     }
+  });
+});
+
+describe("a restart reads as one (qa-fresh Q-05)", () => {
+  it("says Restarting while a connection that was live is down, on this computer even when the page's own address is down too", () => {
+    expect(reachState({ online: true, appReachable: true, serverDown: true, restarting: true })).toBe("restarting");
+    expect(reachState({ online: true, appReachable: null, serverDown: true, restarting: true })).toBe("restarting");
+    expect(reachState({ online: true, appReachable: false, serverDown: true, restarting: true, local: true })).toBe("restarting");
+    // A phone that can't reach the computer can't tell a restart from sleep.
+    expect(reachState({ online: true, appReachable: false, serverDown: true, restarting: true, local: false })).toBe("computer-unreachable");
+    expect(reachState({ online: false, appReachable: false, serverDown: true, restarting: true, local: true })).toBe("phone-offline");
+    expect(reachState({ online: true, appReachable: true, serverDown: false, restarting: true })).toBe("live");
+  });
+
+  it("asks nobody to run a command while it restarts", () => {
+    for (const waiting of [null, "Chief of Staff"]) {
+      for (const local of [true, false]) {
+        const copy = reachCopy("restarting", { local, waiting, cli: "openbots" });
+        expect(copy.command).toBeUndefined();
+        expect(`${copy.title} ${copy.body}`).not.toMatch(/start it|run this|openbots start/i);
+      }
+    }
+    expect(reachCopy("restarting", { local: true, waiting: null }).title).toBe("Restarting…");
+  });
+
+  it("stops saying it a minute after the drop, and never for a page that opened on a down server", () => {
+    expect(withinRestartGrace(1_000, 1_000 + RESTART_GRACE_MS - 1)).toBe(true);
+    expect(withinRestartGrace(1_000, 1_000 + RESTART_GRACE_MS)).toBe(false);
+    expect(withinRestartGrace(null, 1_000)).toBe(false);
   });
 });

@@ -5,6 +5,7 @@
  *
  *   reachState(input)          pure: the state from the browser, the probe and the server's health
  *   useAppReach(when)          probes this origin's /openbots.json?probe while `when` (every 10 s)
+ *   useRestarting(live, down)  true for RESTART_GRACE_MS after a live connection dropped: a restart
  *   readLastOpen()             the notification that just opened the app (sw.ts wrote it): which Bot waits
  *
  * Nothing here makes a card answerable offline or queues anything: an answer sent late may approve
@@ -17,18 +18,60 @@ import { useEffect, useState } from "react";
 export const META_CACHE = "openbots-meta";
 export const LAST_OPEN_KEY = "/__openbots/last-open";
 
-export type ReachState = "live" | "phone-offline" | "computer-unreachable" | "server-down";
+export type ReachState = "live" | "phone-offline" | "restarting" | "computer-unreachable" | "server-down";
+
+/**
+ * How long after a live connection drops the app says "Restarting…" before it says OpenBots isn't
+ * running. `openbots restart`, an update and the supervisor bringing a crashed server back all
+ * stop and start it again within this (about 6 s, longer on a loaded computer); someone who
+ * stopped it on purpose reads "isn't running" a minute later (qa-fresh Q-05: never "Start it with"
+ * while the launcher is starting it).
+ */
+export const RESTART_GRACE_MS = 60_000;
 
 /**
  * `online`: navigator.onLine. `appReachable`: this page's own origin answered the probe (null:
  * not probed yet). `serverDown`: the server's connection is down (bot-kit `connectionHealth`
- * "server-down"). The phone's own network first, then the computer, then the server on it.
+ * "server-down"). `restarting`: a live connection dropped under RESTART_GRACE_MS ago
+ * (`useRestarting`). `local`: the page is on this computer's loopback. The phone's own network
+ * first, then the computer, then the server on it. A restart covers a server that stopped
+ * answering, and, on this computer only, the app's own address too (the launcher serves both and
+ * restarts both; a phone that can't reach the computer can't tell a restart from sleep).
  */
-export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean }): ReachState {
+export function reachState(input: { readonly online: boolean; readonly appReachable: boolean | null; readonly serverDown: boolean; readonly restarting?: boolean; readonly local?: boolean }): ReachState {
   if (!input.online) return "phone-offline";
+  if (input.restarting === true && (input.appReachable === false ? input.local === true : input.serverDown)) return "restarting";
   if (input.appReachable === false) return "computer-unreachable";
   if (input.serverDown) return "server-down";
   return "live";
+}
+
+/** Whether a connection that dropped at `droppedAt` still reads as restarting at `now` (null: it was never live here). */
+export function withinRestartGrace(droppedAt: number | null, now: number, graceMs = RESTART_GRACE_MS): boolean {
+  return droppedAt !== null && now - droppedAt < graceMs;
+}
+
+/**
+ * True while `down` and the connection dropped from `live` under RESTART_GRACE_MS ago in this
+ * page; false again by itself when the grace ends. A page that opened on a down server never says it.
+ */
+export function useRestarting(live: boolean, down: boolean, graceMs = RESTART_GRACE_MS): boolean {
+  // When it last went from live to not: set in render (React's "store the previous value" pattern),
+  // so the render that first shows it down already says restarting.
+  const [wasLive, setWasLive] = useState(live);
+  const [droppedAt, setDroppedAt] = useState<number | null>(null);
+  if (live !== wasLive) {
+    setWasLive(live);
+    if (!live) setDroppedAt(Date.now());
+  }
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!down || droppedAt === null) return;
+    setNow(Date.now());
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, droppedAt + graceMs - Date.now()) + 50);
+    return () => clearTimeout(timer);
+  }, [down, droppedAt, graceMs]);
+  return down && withinRestartGrace(droppedAt, Math.max(now, droppedAt ?? 0), graceMs);
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */
@@ -106,6 +149,11 @@ export function reachCopy(
   const startCommand = `${options.cli ?? "openbots"} start`;
   const start = `\`${startCommand}\``;
   switch (state) {
+    case "restarting":
+      // Nothing to run and nothing to answer: it comes back by itself.
+      return waiting
+        ? { title: `${waiting} is waiting on your computer`, body: "OpenBots is restarting there. Answer once it's back: this page reconnects by itself." }
+        : { title: "Restarting…", body: "OpenBots is starting again. This page reconnects by itself." };
     case "phone-offline":
       return waiting
         ? { title: `${waiting} is waiting on your computer`, body: "This device is offline. Connect to answer: nothing is sent from here until then." }
