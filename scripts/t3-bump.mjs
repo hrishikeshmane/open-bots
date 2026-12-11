@@ -164,7 +164,7 @@ log("bot-ui copies vs upstream (review these):");
 await run(process.execPath, [path.join(repoRoot, "scripts", "sync-ui.mjs"), "check"]);
 
 if (mainMode) {
-  log("T3 main compiles with our code. This is a canary only; `npm run setup` restores the pin.");
+  log("T3 main compiles with our code. This is a canary only; `git restore apps/bot-mobile/package.json && npm run setup` restores the pin.");
 } else {
   log(`all checks passed for ${tag}. Next:`);
   log("  npm run sync-ui -- update        # refresh bot-ui copies if any changed, then re-run checks");
