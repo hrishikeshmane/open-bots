@@ -68,6 +68,8 @@ export function createProactiveService({
   guard = () => true,
   now = () => Date.now(),
   intervalMs = PROACTIVE_INTERVAL_MS,
+  /** The first look after start (QA with a dev interval waits a whole one, so its own looks come first). */
+  firstLookMs = FIRST_LOOK_MS,
   log = () => {},
   limits = null,
   reads = async () => ({ calendar: false, mail: false }),
@@ -315,7 +317,7 @@ export function createProactiveService({
       releaseLock = takeProactiveLock(paths);
       status = { ...status, state: "starting" };
       timer = 0;
-      schedule(FIRST_LOOK_MS);
+      schedule(firstLookMs);
     },
     stop() {
       if (timer) clearTimeout(timer);

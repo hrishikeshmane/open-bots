@@ -6,6 +6,8 @@
  */
 const BRIEF_START = "Write my morning brief";
 const CHECK_IN_START = "Something can't wait.";
+/** The server's note before a scheduled task's prompt ("[… scheduled task "…" sent this prompt …]"). */
+const SCHEDULED_NOTE = /^\[[^\]\n]*scheduled task[^\n]*\]\s*\n+/;
 const FRAME = /<webhook-data-[A-Za-z0-9-]+>([\s\S]*?)<\/webhook-data-[A-Za-z0-9-]+>/;
 
 const factsOf = (prompt: string): string => (FRAME.exec(prompt)?.[1] ?? "").replaceAll("⁠", "");
@@ -25,7 +27,7 @@ function section(facts: string, heading: string): ReadonlyArray<string> {
 
 /** The scripted reply for a brief or check-in prompt, or null for any other prompt. */
 export function proactiveReply(prompt: string): string | null {
-  const text = prompt.trimStart();
+  const text = prompt.trimStart().replace(SCHEDULED_NOTE, "");
   if (text.startsWith(BRIEF_START)) {
     const facts = factsOf(text);
     const waiting = section(facts, "Waiting on you");

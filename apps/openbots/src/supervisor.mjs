@@ -308,6 +308,7 @@ if (config.control) {
     limits,
     reads: createReads({ paths: proactivePaths, overview: connectorsOverview, catalog: async () => (await Executor.executorCatalog(proactivePaths, Executor.readExecutorConfig(proactivePaths, { dev: proactivePaths.dev }).config)).apps ?? null }),
     intervalMs: devProactiveIntervalMs({ dev: proactivePaths.dev === true }) ?? PROACTIVE_INTERVAL_MS,
+    ...(devProactiveIntervalMs({ dev: proactivePaths.dev === true }) === null ? {} : { firstLookMs: devProactiveIntervalMs({ dev: proactivePaths.dev === true }) }),
   });
   // Chats deleted on the server directly (a phone's session): what they left, swept hourly with the same session.
   chatSweeper = createChatSweeper({ paths: config.control.paths, connect: t3Connector({ url: config.t3Url, session: limitsSession }), log: note });

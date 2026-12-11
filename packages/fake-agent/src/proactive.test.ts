@@ -16,5 +16,7 @@ describe("the fake agent's brief and check-in", () => {
   it("a check-in is its reasons, and any other prompt is not its business", () => {
     expect(proactiveReply(`Something can't wait. Tell me.\n\nWhat can't wait:\n${frame("- Scout waits on your approval (70 min)")}`)).toBe("Scout waits on your approval (70 min)");
     expect(proactiveReply("hello")).toBeNull();
+    // The server's note before a scheduled task's prompt is skipped.
+    expect(proactiveReply(`[Server: scheduled task "scheduled-task:1" sent this prompt, not the user typing in this chat.]\n\nSomething can't wait.\n${frame("- A")}`)).toBe("A");
   });
 });
