@@ -105,7 +105,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     ),
     loadThread: Effect.fn("OpenBotsEnvironmentCache.loadThread")((environmentId, threadId) =>
       quietly(
-        "load thread",
+        "load chat",
         loadDecoded(environmentId, "thread", threadId, decodeStoredThreadSnapshot, (stored) =>
           stored.environmentId === environmentId && stored.threadId === threadId ? Option.some(stored.snapshot) : Option.none(),
         ),
@@ -114,7 +114,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     ),
     saveThread: Effect.fn("OpenBotsEnvironmentCache.saveThread")((environmentId, snapshot) =>
       quietly(
-        "save thread",
+        "save chat",
         Effect.gen(function* () {
           const threadId = snapshot.projection.thread.id;
           const isLatest = threadWriteOrder.beginSave(environmentId, threadId);
@@ -131,7 +131,7 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     ),
     removeThread: Effect.fn("OpenBotsEnvironmentCache.removeThread")((environmentId, threadId) => {
       threadWriteOrder.removeThread(environmentId, threadId);
-      return quietly("remove thread", database.remove(environmentId, "thread", threadId), undefined);
+      return quietly("remove chat", database.remove(environmentId, "thread", threadId), undefined);
     }),
     loadServerConfig: Effect.fn("OpenBotsEnvironmentCache.loadServerConfig")((environmentId) =>
       quietly(
