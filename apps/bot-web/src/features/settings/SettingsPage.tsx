@@ -1,9 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { modelCostHints, modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
+import { modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { ACCENTS, type Accent } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Select, SelectGroup, SelectGroupLabel, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "@open-bots/bot-ui/components/select";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { resolveTheme, useTheme } from "@open-bots/bot-ui/hooks/useTheme";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "@open-bots/bot-kit/roster";
@@ -11,7 +10,7 @@ import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MicIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, AudioLinesIcon } from "lucide-react";
+import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MicIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, AudioLinesIcon } from "lucide-react";
 import { memo, useDeferredValue, useState, type ComponentType, type ReactNode } from "react";
 
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
@@ -22,6 +21,7 @@ import { applyUpdate, readyRegistration, useUpdateReady } from "../../lib/pwa";
 import { usePrefs, writePrefs, type Prefs } from "../../lib/prefs";
 import { formatPercent } from "../account/format";
 import { usePlan, useProvenModels } from "../account/usePlan";
+import { BotModelPicker } from "../bots/BotModelPicker";
 import { usePush } from "../../lib/push";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { useActiveServer } from "../connection/health";
@@ -43,7 +43,7 @@ import { PermissionsSettings } from "./PermissionsSettings";
 import { RulesSettings } from "./RulesSettings";
 import { HandoffSettings } from "./HandoffSettings";
 import { OwnerNameSection } from "./OwnerName";
-import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, SELECT, Section, Segmented, SwitchRow, useSettingsTarget } from "./rows";
+import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, Section, Segmented, SwitchRow, useSettingsTarget } from "./rows";
 import { SECTION_SUBTITLES, settingsLink, type SettingsSectionId } from "./sections";
 import { ThemeTiles, UsageSummary } from "./later";
 import { PushBanner } from "./PushBanner";
@@ -53,14 +53,15 @@ import { useRevealRow } from "./reveal";
 import { SettingsFrame } from "./SettingsNav";
 
 
-const modelKey = (ref: ModelRef) => `${ref.instanceId}\u0000${ref.model}`;
+/** Starting model's pill: the picker's value pill, sized to its row. */
+const STARTING_PILL =
+  "inline-flex h-8 min-w-0 max-w-72 items-center gap-1.5 rounded-full bg-pill px-3 text-[13px] text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11";
 
 /** Default provider/model for new Bots (bot-kit prefs; F2's create flow reads it). */
 function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView> | null; readonly prefs: Prefs; readonly botsVerified: boolean; readonly proven: ReadonlySet<string> | null }) {
   const anyProvider = import.meta.env.DEV || runtimeConfig().allowAnyBotProvider === true;
   // v1: Bots run only on the bots instance (and the fake agent in dev builds): nothing else is offered.
   const allowed = (props.providers ?? []).filter((provider) => botProviderRefusal(provider.instanceId, { dev: anyProvider }) === null);
-  const providers = allowed.filter((provider) => provider.enabled && provider.models.length > 0);
   const resolved = resolveDefaultBotModel(props.prefs, allowed, { botsInstanceId: BOTS_PROVIDER_INSTANCE_ID, allowAnyProvider: anyProvider });
   // What the create form will really start with (the same pick): say so when it isn't this one.
   const offered = allowed.filter((provider) => provider.installed !== false);
@@ -75,48 +76,34 @@ function DefaultModelRow(props: { readonly providers: ReadonlyArray<ProviderView
     const model = provider?.models.find((candidate) => candidate.slug === ref.model);
     return `${model?.name ?? ref.model} · ${provider?.displayName ?? ref.instanceId}`;
   };
-  const value = props.prefs.defaultModel && !resolved.stale ? modelKey(props.prefs.defaultModel) : "default";
+  const environmentId = useActiveServer().environment?.environmentId ?? null;
   return (
     <Row
       control={
-        <Select
-          onValueChange={(next) => {
-            if (typeof next !== "string") return;
-            if (next === "default") writePrefs({ defaultModel: null });
-            else {
-              const [instanceId, model] = next.split("\u0000") as [string, string];
-              writePrefs({ defaultModel: { instanceId, model } });
-            }
-          }}
-          value={value}
-        >
-          <SelectTrigger aria-label="Starting model for new Bots" className={SELECT} data-testid="default-model" size="sm" variant="ghost">
-            <SelectValue>
-              {(current: string) =>
-                current === "default" ? `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}` : label(resolved.model)
-              }
-            </SelectValue>
-          </SelectTrigger>
-          <SelectPopup align="end" alignItemWithTrigger={false}>
-            <SelectItem value="default">{resolved.source === "recommended" ? "Recommended (Claude Sonnet 5.5)" : "Claude's default"}</SelectItem>
-            {providers.map((provider) => (
-              <SelectGroup key={provider.instanceId}>
-                <SelectGroupLabel>{provider.displayName ?? provider.instanceId}</SelectGroupLabel>
-                {provider.models.map((model, _index, models) => {
-                  const hint = modelCostHints(models, { proven: props.proven }).get(model.slug) ?? null;
-                  return (
-                    <SelectItem key={model.slug} value={modelKey({ instanceId: provider.instanceId, model: model.slug })}>
-                      <span className="flex min-w-0 items-baseline gap-2">
-                        {model.name}
-                        {hint ? <span className="truncate text-xs text-muted-foreground">{hint}</span> : null}
-                      </span>
-                    </SelectItem>
-                  );
-                })}
-              </SelectGroup>
-            ))}
-          </SelectPopup>
-        </Select>
+        <>
+        {props.prefs.defaultModel !== null ? (
+          <Button className={SECONDARY} data-testid="default-model-reset" onClick={() => writePrefs({ defaultModel: null })} size="xs" variant="ghost">
+            Use the default
+          </Button>
+        ) : null}
+        {/* The model picker every Bot uses (S4's BotModelPicker, bot-ui ModelPicker): no scopes, no effort. */}
+        <BotModelPicker
+          botName={null}
+          effort={false}
+          environmentId={environmentId}
+          onChange={(next) => writePrefs({ defaultModel: { instanceId: next.instanceId, model: next.model } })}
+          scopes={false}
+          trigger={
+            <button aria-label="Starting model for new Bots" className={STARTING_PILL} data-testid="default-model" type="button">
+              <span className="min-w-0 truncate" title={label(resolved.model)}>
+                {props.prefs.defaultModel && !resolved.stale ? label(resolved.model) : `${resolved.source === "recommended" ? "Recommended" : "Claude's default"}${resolved.model ? ` (${label(resolved.model)})` : ""}`}
+              </span>
+              <ChevronDownIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+            </button>
+          }
+          value={resolved.model}
+        />
+        </>
       }
       description={
         // Grok's rows carry a line only when it says something: here, why the pick isn't the one you'd expect.

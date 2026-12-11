@@ -53,7 +53,10 @@ export function readinessSummary(report: Pick<ReadinessReport, "checks" | "block
   const here = attentionText(shown, report.blocked.filter((check) => !isProviderCheck(check)));
   const there = attentionText(providers, report.blocked.filter(isProviderCheck));
   const tail = [here, there === "" ? "" : `${there} in Models and usage`].filter((part) => part !== "");
-  return [`${shown.filter((check) => check.status === "ok").length} of ${shown.length} ready`, ...tail].join(" · ");
+  const ok = shown.filter((check) => check.status === "ok").length;
+  // Every check here passes and the one to look at is elsewhere: say so, not "5 of 5 ready · 1 to look at" (QA).
+  const head = ok === shown.length && shown.length > 0 ? (here === "" && tail.length > 0 ? `All ${ok} ready here` : `All ${ok} ready`) : `${ok} of ${shown.length} ready`;
+  return [head, ...tail].join(" · ");
 }
 
 /** "2026-10-14 09:46 UTC · -long-project-dir/eaa9….jsonl" → the time and the last path segment (the full text is the title). */

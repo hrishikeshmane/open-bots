@@ -56,7 +56,8 @@ function Field(props: { readonly label: string; readonly hint?: ReactNode; reado
   const id = useId();
   return (
     <div className="grid min-w-0 content-start gap-1.5">
-      <div className="flex items-baseline gap-2">
+      {/* One label height for every field, so a label with a button beside it (Topic's Generate) lines up with the rest. */}
+      <div className="flex h-5 items-center gap-2">
         <label className="text-xs font-medium text-foreground" htmlFor={id}>
           {props.label}
         </label>
@@ -64,7 +65,7 @@ function Field(props: { readonly label: string; readonly hint?: ReactNode; reado
       </div>
       {props.children(id)}
       {props.error ? (
-        <p className="text-xs text-destructive-foreground" data-code={props.error.code} data-reason={props.error.reason} data-testid="push-field-error" role="alert">
+        <p className="text-xs text-error-foreground" data-code={props.error.code} data-reason={props.error.reason} data-testid="push-field-error" role="alert">
           {props.error.text}
         </p>
       ) : props.hint ? (
@@ -185,7 +186,7 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
           hint={warning ? <span className="text-warning-foreground">{warning}</span> : "Subscribe to it in the ntfy app on your phone."}
           label="Topic"
           trailing={
-            <button className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
+            <button className="inline-flex h-5 items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground max-md:-my-3 max-md:min-h-11" data-testid="push-generate-topic" onClick={generate} type="button">
               <RefreshCwIcon className="size-3" />
               Generate
             </button>
@@ -198,7 +199,6 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
               autoCorrect="off"
               className={PHONE_INPUT}
               data-testid="push-topic"
-              font="mono"
               id={id}
               maxLength={64}
               onChange={(event) => {
@@ -246,7 +246,6 @@ function ConnectionForm(props: { readonly info: NotificationsInfo; readonly onRe
             autoComplete="off"
             className={PHONE_INPUT}
             data-testid="push-token"
-            font="mono"
             id={id}
             onChange={(event) => {
               setToken(event.currentTarget.value);
@@ -424,7 +423,7 @@ export function PushSettings() {
       </Section>
       <Section id="push" title={phone ? "Pushes" : "What pushes say"}>
         {message ? (
-          <p className={cn("px-3 py-2.5 text-xs sm:px-4", message.tone === "ok" ? "text-success-foreground" : "text-destructive-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
+          <p className={cn("px-3 py-2.5 text-xs sm:px-4", message.tone === "ok" ? "text-success-foreground" : "text-error-foreground")} data-code={message.code} data-reason={message.reason} data-testid={message.tone === "ok" ? "push-message" : "push-error"} role={message.tone === "ok" ? "status" : "alert"}>
             {message.text}
           </p>
         ) : null}

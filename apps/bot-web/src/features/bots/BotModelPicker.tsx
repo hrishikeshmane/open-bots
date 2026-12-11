@@ -45,6 +45,8 @@ export interface BotModelPickerProps {
   readonly scopes?: boolean;
   /** Replaces the value pill (the panel's row may render its own). */
   readonly trigger?: ReactElement;
+  /** false: no effort pill (Settings › Starting model stores no effort). */
+  readonly effort?: false;
   readonly disabled?: boolean;
   readonly className?: string;
 }
@@ -176,7 +178,7 @@ export function BotModelPicker(props: BotModelPickerProps) {
           : null
       }
       effort={
-        value && effort
+        value && effort && props.effort !== false
           ? { levels: effort.levels, value: effortValue(value, effort), onChange: (level) => props.onChange(withEffort(value, effort, level)) }
           : null
       }

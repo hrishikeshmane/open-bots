@@ -290,7 +290,9 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
         <p className="flex min-w-0 items-start gap-1.5 text-[13px] leading-[18px] text-muted-foreground">
           <span aria-hidden className={cn("mt-1.5 size-1.5 shrink-0 rounded-full", online ? "bg-success" : "bg-faint")} />
           <span className="min-w-0">
-            {KIND_NAMES[item.kind]} · {seen}
+            {/* The icon already says what it is; when it signed in tells two "Chrome on Linux" apart (QA). */}
+            {seen}
+            {item.signedInAt && ago(item.signedInAt, props.now) ? ` · signed in ${ago(item.signedInAt, props.now)}` : ` · ${KIND_NAMES[item.kind]}`}
             {signIns}
           </span>
         </p>
@@ -512,6 +514,8 @@ function ComputerDevices() {
           />
         )}
         {access.status === "error" ? <Row description={access.error ?? "Couldn't list them."} title="Signed in" /> : null}
+        {/* The list's room while it loads, so it doesn't push the page down when it arrives (QA: CLS at 390). */}
+        {access.status === "loading" && items.length === 0 ? <div aria-hidden className="min-h-[100px]" data-testid="devices-loading" /> : null}
         {shown.map((item) => (
           <DeviceRow item={item} key={item.key} now={now} onSignOut={askDevice} />
         ))}

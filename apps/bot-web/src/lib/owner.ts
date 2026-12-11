@@ -5,7 +5,7 @@
  *
  *   useOwnerName()               { name, status }: read once per launcher, shared by every component
  *   saveOwnerName(name)          PUT it; every subscriber re-renders with the saved value
- *   ownerDisplayName(name, env)  the name, else the short environment label
+ *   ownerDisplayName(name, env)  the name, else "You" (the computer is only ever the subtitle)
  *   ownerInitials(name)          up to two letters from the name's words (null: none)
  *
  * The last name the launcher gave is kept per server in this browser, so the app shows the same
@@ -131,11 +131,10 @@ export async function saveOwnerName(name: string | null): Promise<{ readonly ok:
 }
 
 /** What the app calls the owner: the name, else the computer's short label ("my-laptop"), else "You". */
-export function ownerDisplayName(name: string | null, environmentLabel: string | null | undefined): string {
+export function ownerDisplayName(name: string | null, _environmentLabel?: string | null): string {
+  // You are the person, the computer only the subtitle (shell design §6): no name given reads "You", never the host.
   const trimmed = name?.trim() ?? "";
-  if (trimmed !== "") return trimmed;
-  const label = shortHostLabel(environmentLabel?.trim() ?? "");
-  return label !== "" ? label : "You";
+  return trimmed !== "" ? trimmed : "You";
 }
 
 /**
