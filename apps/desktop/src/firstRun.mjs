@@ -22,6 +22,24 @@ export const REPAIR_WORDS = Object.freeze(new Set(["SERVER_MISSING", "WEB_APP_MI
 export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--no-service", "--url", "none", "--quiet"]);
 
 /**
+ * The chat server archive this app carries (`<resources>/server/<name>`, put there by
+ * scripts/dist.mjs), or null: a build without one downloads it. `name` is the archive the bundled
+ * launcher pins for this computer (serverFetch.mjs archiveName); the launcher checks the file
+ * against that pin's sha256 before anything unpacks it, so a wrong file here installs nothing.
+ */
+export function bundledServerArchive({ resourcesPath, name, exists }) {
+  if (!resourcesPath || !name) return null;
+  const file = `${resourcesPath}/server/${name}`;
+  return exists(file) ? file : null;
+}
+
+/** SETUP_ARGS, with the bundled chat server (`--server-archive`) when the app carries one: a first run then downloads nothing. */
+export const setupArgs = ({ serverArchive = null } = {}) => [...SETUP_ARGS, ...(serverArchive ? ["--server-archive", serverArchive] : [])];
+
+/** SETUP_STEPS as the progress screen shows them: the server step says what really happens. */
+export const setupSteps = ({ serverBundled = false } = {}) => SETUP_STEPS.map((step) => (step.id === "server" && serverBundled ? { ...step, title: "Unpacking the chat server" } : step));
+
+/**
  * The steps the progress screen shows, each with the labels of setup's own lines (setup.mjs
  * `ok`/`warn`/`skip`: two spaces, a mark, the label padded to 15) that belong to it. The last
  * label ends the step.
@@ -42,7 +60,7 @@ const LINE = /^ {2}([✓!-]) (.{15}) ?(.*)$/u;
  * first one that isn't is active (`finished`, a setup that succeeded: none is). A `!` line, or
  * "Signed in: not yet", makes its step warn with that line as the detail.
  */
-export function setupProgress(lines, { finished = false } = {}) {
+export function setupProgress(lines, { finished = false, serverBundled = false } = {}) {
   const seen = new Set();
   const ended = new Set();
   const warnings = new Map();
@@ -60,7 +78,7 @@ export function setupProgress(lines, { finished = false } = {}) {
   }
   const over = (index) => finished || ended.has(index) || [...seen].some((later) => later > index);
   const active = SETUP_STEPS.findIndex((_, index) => !over(index));
-  return SETUP_STEPS.map((step, index) => ({
+  return setupSteps({ serverBundled }).map((step, index) => ({
     id: step.id,
     title: step.title,
     state: warnings.has(index) ? "warn" : over(index) ? "done" : index === active ? "active" : "pending",

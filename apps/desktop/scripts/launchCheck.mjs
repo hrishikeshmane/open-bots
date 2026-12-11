@@ -1,0 +1,195 @@
+// Opens a packaged desktop app the way a person's first open does, on a throwaway state dir, and
+// checks it gets all the way: its own setup runs from the chat server it carries (nothing is
+// downloaded for it), the launcher starts, and the window's web app connects to the server.
+// A release job runs it on every app it built, so a build that packages fine but can't open fails
+// before it is attached. After T3 Code's scripts/smoke-desktop-app.ts (the app's DevTools port,
+// since a packaged app has no Node inspector), without its browser driver.
+//
+//   node scripts/launchCheck.mjs --executable <OpenBots.AppImage | /opt/OpenBots/openbots | OpenBots.app/Contents/MacOS/OpenBots>
+//        [--artifacts-dir DIR] [--ports 4983,5383,4989] [--timeout-s 600] [--keep]
+//
+// Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
+// APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTimers from "node:timers/promises";
+import * as NodeUtil from "node:util";
+
+const { values } = NodeUtil.parseArgs({
+  options: {
+    executable: { type: "string" },
+    "artifacts-dir": { type: "string", default: "launch-check" },
+    ports: { type: "string", default: "4983,5383,4989" },
+    "timeout-s": { type: "string", default: "600" },
+    keep: { type: "boolean", default: false },
+  },
+});
+if (!values.executable) throw new Error("Usage: launchCheck.mjs --executable <the app> [--artifacts-dir DIR] [--ports S,W,C] [--timeout-s N] [--keep]");
+const executable = NodePath.resolve(values.executable);
+const artifacts = NodePath.resolve(values["artifacts-dir"]);
+const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
+for (const port of [serverPort, webPort, controlPort]) {
+  if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
+}
+const deadline = Date.now() + Number(values["timeout-s"]) * 1000;
+
+// A short path: the sandbox's sockets live under the state dir, and macOS's own temp folder is long.
+const scratch = NodeFS.mkdtempSync(NodePath.join(process.platform === "win32" ? NodeOS.tmpdir() : "/tmp", "openbots-launch-"));
+const state = NodePath.join(scratch, "state");
+const bin = NodePath.join(scratch, "bin");
+NodeFS.mkdirSync(NodePath.join(scratch, "cache"), { mode: 0o700 });
+const env = {
+  ...process.env,
+  OPEN_BOTS_HOME: state,
+  OPEN_BOTS_BIN_DIR: bin,
+  OPEN_BOTS_CACHE_DIR: NodePath.join(scratch, "cache"),
+  OPEN_BOTS_DESKTOP_USER_DATA: NodePath.join(scratch, "user-data"),
+  OPEN_BOTS_SERVER_PORT: String(serverPort),
+  OPEN_BOTS_WEB_PORT: String(webPort),
+  OPEN_BOTS_CONTROL_PORT: String(controlPort),
+  XDG_DATA_HOME: NodePath.join(scratch, "share"),
+  XDG_CONFIG_HOME: NodePath.join(scratch, "config"),
+  ...(executable.endsWith(".AppImage") ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
+};
+for (const name of Object.keys(env)) if (/^(OPEN_BOTS_DEV|OPEN_BOTS_DEV_DIR|OPEN_BOTS_T3_PORT|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|ELECTRON_RUN_AS_NODE)$/.test(name)) delete env[name];
+
+const say = (message) => console.log(`[launch-check] ${message}`);
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push(ok);
+  say(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+};
+
+let output = "";
+// Linux CI runners and containers don't allow the Chromium sandbox's user namespaces.
+const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), "--remote-debugging-port=0"];
+say(`${executable} ${args.join(" ")} (state ${state})`);
+// Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
+const child = NodeChildProcess.spawn(executable, args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
+const signalApp = (signal) => {
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // gone already
+  }
+};
+let exited = null;
+child.on("exit", (code, signal) => (exited = { code, signal }));
+child.on("error", (error) => (exited = { code: null, signal: null, error: error.message }));
+for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
+
+/** Waits until `test()` is truthy, the app exits, or the time is up. */
+async function until(test, what) {
+  while (Date.now() < deadline) {
+    const value = await test();
+    if (value) return value;
+    if (exited !== null) throw new Error(`the app exited (${JSON.stringify(exited)}) while ${what}`);
+    await NodeTimers.setTimeout(500);
+  }
+  throw new Error(`timed out ${what}`);
+}
+
+/** One DevTools call on a page target. */
+async function cdp(target, method, params = {}) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error("the page's DevTools socket didn't open"));
+  });
+  try {
+    socket.send(JSON.stringify({ id: 1, method, params }));
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${method} didn't answer`)), 30_000);
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== 1) return;
+        clearTimeout(timer);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result);
+      };
+    });
+  } finally {
+    socket.close();
+  }
+}
+
+let step = "waiting for the app's DevTools port";
+let failure = null;
+try {
+  const endpoint = await until(() => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(output)?.[1], step);
+  const pages = async () => (await (await fetch(`http://127.0.0.1:${endpoint}/json/list`)).json()).filter((target) => target.type === "page");
+  check("the app started", true, `DevTools on 127.0.0.1:${endpoint}`);
+
+  step = "waiting for the window's web app to connect to the server";
+  // main.mjs logs the web app's report: "ready" is a window paired with this install's server.
+  await until(() => /\[desktop\] web app: ready\b/.test(output), step);
+  const origin = `http://127.0.0.1:${webPort}`;
+  const page = await until(async () => (await pages()).find((target) => target.url.startsWith(origin)), "finding the main window");
+  check("the window shows the web app, connected to the server", true, page.url);
+
+  step = "reading the page";
+  const read = await cdp(page, "Runtime.evaluate", { expression: "JSON.stringify({ path: location.pathname, title: document.title, text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })", returnByValue: true });
+  const shown = JSON.parse(read.result.value);
+  check("the page rendered", shown.text.length > 0 && shown.path !== "/pair", JSON.stringify(shown));
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  const shot = await cdp(page, "Page.captureScreenshot", { format: "png" });
+  NodeFS.writeFileSync(NodePath.join(artifacts, "window.png"), Buffer.from(shot.data, "base64"));
+
+  // The first open's setup, as main.mjs logged it.
+  const setupLine = /\[desktop\] setup \(install\): (.*)/.exec(output)?.[1] ?? "";
+  check("setup ran from the chat server the app carries", setupLine.includes("--server-archive"), setupLine || "no setup line");
+  check("nothing downloaded the chat server", !/downloading the chat server/.test(output));
+  check("the chat server was installed", /\[desktop\] setup:\s+✓ Chat server/.test(output), /\[desktop\] setup:\s+. Chat server.*/.exec(output)?.[0] ?? "");
+  check("the install's command was written", NodeFS.existsSync(NodePath.join(bin, "openbots")));
+  if (process.platform === "linux" && executable.endsWith(".AppImage")) {
+    const entry = NodePath.join(env.XDG_DATA_HOME, "applications", "openbots.desktop");
+    const text = NodeFS.existsSync(entry) ? NodeFS.readFileSync(entry, "utf8") : "";
+    check("the AppImage put itself in the applications menu", text.includes(`Exec="${executable}" %U`) || text.includes(`Exec=${executable} %U`), entry);
+    const runtime = NodePath.join(env.XDG_DATA_HOME, "openbots", "runtime");
+    const versions = NodeFS.existsSync(runtime) ? NodeFS.readdirSync(runtime) : [];
+    check("the launcher runs from a copy that outlives the app", versions.length === 1 && NodeFS.existsSync(NodePath.join(runtime, versions[0], ".openbots-runtime-complete")), versions.join(", "));
+  }
+
+  // "Quit, Keep Bots Running": the app goes, the launcher stays up and still answers.
+  step = "quitting the app";
+  signalApp("SIGTERM");
+  const quitBy = Date.now() + 30_000;
+  while (exited === null && Date.now() < quitBy) await NodeTimers.setTimeout(250);
+  signalApp("SIGKILL");
+  const status = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["status", "--json"], { env, encoding: "utf8", timeout: 60_000 });
+  let running = null;
+  try {
+    running = JSON.parse(status.stdout).running;
+  } catch {
+    // not JSON: the check below says what it printed
+  }
+  check("OpenBots keeps running after the app quits, and its command answers", status.status === 0 && running === true, `${status.stdout}${status.stderr}`.trim().slice(0, 200));
+} catch (error) {
+  failure = `${error.message} (while ${step})`;
+  check("the app opened and connected", false, failure);
+} finally {
+  signalApp("SIGKILL");
+  if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
+    const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env, encoding: "utf8", timeout: 120_000 });
+    say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
+  }
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(artifacts, "app-output.log"), output);
+  const logs = NodePath.join(state, "logs");
+  if (NodeFS.existsSync(logs)) NodeFS.cpSync(logs, NodePath.join(artifacts, "logs"), { recursive: true });
+}
+
+const failed = results.some((ok) => !ok);
+if (failed) {
+  say("the app's last output:");
+  console.log(output.trim().split("\n").slice(-60).join("\n"));
+}
+say(`${results.filter(Boolean).length}/${results.length} checks passed; output in ${artifacts}`);
+if (failed || values.keep) say(`scratch kept: ${scratch}`);
+else {
+  NodeChildProcess.spawnSync("chmod", ["-R", "u+w", scratch]);
+  NodeFS.rmSync(scratch, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

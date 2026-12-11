@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { newerVersion } from "../../openbots/src/install.mjs";
-import { REPAIR_WORDS, SETUP_ARGS, setupPlan, setupProgress } from "../src/firstRun.mjs";
+import { REPAIR_WORDS, SETUP_ARGS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "../src/firstRun.mjs";
 import { progressPage, statusPage } from "../src/pages.mjs";
 
 const plan = (installed, bundled = "0.7.0") => setupPlan({ packaged: true, installed, bundled, newer: newerVersion });
@@ -19,6 +19,24 @@ test("a packaged app sets up on its first open, upgrades an older install, and o
 
 test("setup runs with no questions, no service, no phone URL and no printed link", () => {
   assert.deepEqual([...SETUP_ARGS], ["setup", "--yes", "--no-service", "--url", "none", "--quiet"]);
+});
+
+test("an app that carries the chat server sets up from it, so a first run downloads nothing", () => {
+  const name = "t3-0.1.10-linux-x64.tar.gz";
+  const file = bundledServerArchive({ resourcesPath: "/opt/OpenBots/resources", name, exists: (candidate) => candidate === `/opt/OpenBots/resources/server/${name}` });
+  assert.equal(file, `/opt/OpenBots/resources/server/${name}`);
+  assert.deepEqual(setupArgs({ serverArchive: file }), [...SETUP_ARGS, "--server-archive", file]);
+  // A build without one (--no-server), or for another platform: setup downloads it as before.
+  assert.equal(bundledServerArchive({ resourcesPath: "/opt/OpenBots/resources", name, exists: () => false }), null);
+  assert.equal(bundledServerArchive({ resourcesPath: "/opt/OpenBots/resources", name: null, exists: () => true }), null);
+  assert.deepEqual(setupArgs(), [...SETUP_ARGS]);
+  assert.deepEqual(setupArgs({ serverArchive: null }), [...SETUP_ARGS]);
+});
+
+test("the server step says what happens: unpacking when the app carries it, downloading when it doesn't", () => {
+  const title = (options) => setupProgress([], options).find((step) => step.id === "server").title;
+  assert.equal(title({}), "Downloading the chat server");
+  assert.equal(title({ serverBundled: true }), "Unpacking the chat server");
 });
 
 // Setup's own lines (apps/openbots/src/setup.mjs: two spaces, a mark, the label padded to 15).

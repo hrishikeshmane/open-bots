@@ -16,7 +16,8 @@ test("a real shell prints what the capture command asks for, between markers", (
 test("a profile's DEBUG trap that echoes every command doesn't print the markers into the capture", () => {
   const names = ["PATH", "AWS_REGION"];
   const echoing = `trap 'echo "$BASH_COMMAND"' DEBUG; ${captureCommand(names, "/bin/bash")}`;
-  const output = execFileSync("/bin/bash", ["-c", echoing], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
+  // No startup files: bash reads ~/.bashrc by itself when its stdin is a network socket (an agent's shell, ssh).
+  const output = execFileSync("/bin/bash", ["--norc", "--noprofile", "-c", echoing], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
   assert.deepEqual(extractEnvironment(output, names), { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" });
 });
 
@@ -73,7 +74,8 @@ test("a login shell that ignores SIGTERM and waits on input never holds the app 
     // Ignores TERM, then a child of its own runs on while it waits: only killing the group ends both.
     fs.writeFileSync(shell, '#!/bin/sh\ntrap "" TERM\nsleep 30 &\nread line\nwait\n', { mode: 0o755 });
     const began = Date.now();
-    const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin:/bin", SHELL: shell }, platform: "linux", timeoutMs: 400 });
+    // Only this shell: the account's own login shell would answer after it.
+    const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin:/bin", SHELL: shell }, platform: "linux", timeoutMs: 400, shells: [shell] });
     assert.ok(Date.now() - began < 3000, `gave up in ${Date.now() - began} ms`);
     assert.equal(from, null);
     assert.equal(patch.PATH, undefined);
