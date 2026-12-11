@@ -36,8 +36,8 @@ vi.mock("./health", async () => {
 vi.mock("@tanstack/react-router", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   Link: ({ to: _to, ...props }: Record<string, unknown>) => createElement("a", props),
-  useRouterState: ({ select }: { readonly select: (value: { location: { pathname: string } }) => unknown }) => select({ location: { pathname: state.pathname } }),
 }));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", pathname: state.pathname }) }));
 vi.mock("./ConnectBrowser", () => ({
   ConnectBrowser: () => createElement("div", { "data-testid": "connect-browser" }),
   ownRequestId: () => null,

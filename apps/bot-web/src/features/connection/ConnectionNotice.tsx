@@ -1,11 +1,12 @@
 import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link } from "@tanstack/react-router";
 import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
+import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
 import { appSavedHere, reachCopy, useAppReach } from "../../lib/reach";
@@ -190,7 +191,7 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
  */
 export function SignedOutScreen() {
   const { health } = useActiveServer();
-  const onConnectPage = useRouterState({ select: (state) => state.location.pathname === "/connect" });
+  const onConnectPage = useShell().pathname === "/connect";
   const shown = health.state === "unauthorized" && !onConnectPage;
   useEffect(() => {
     if (!shown) return;
