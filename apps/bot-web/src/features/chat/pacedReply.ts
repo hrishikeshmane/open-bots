@@ -121,6 +121,12 @@ const veilable = (parent: Element) => {
   return yes;
 };
 
+/**
+ * Whether new words fade in at all. The pacing, the hold and the arrivals never depend on it: off,
+ * a reply gets no veil layer and its words show as each step lands.
+ */
+export const WORD_FADE = true;
+
 let timing: { readonly fadeMs: number; readonly easing: string } | null = null;
 
 /**

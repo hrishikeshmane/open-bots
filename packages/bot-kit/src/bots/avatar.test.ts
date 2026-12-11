@@ -1,8 +1,8 @@
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { AVATAR_SHAPES, BotAvatar, LEGACY_AVATAR_SHAPES } from "../domain/index.ts";
-import { BOT_COLORS, botColor, currentColor, currentShape, lookFor } from "./avatar.ts";
+import { AVATAR_COUNTERPARTS, AVATAR_FAMILIES, AVATAR_FAMILY, AVATAR_SHAPES, BotAvatar } from "../domain/index.ts";
+import { BOT_COLORS, botColor, currentColor, currentShape, lookFor, SHAPE_NAMES } from "./avatar.ts";
 
 const luminance = (hex: string) => {
   const channel = (value: number) => {
@@ -33,25 +33,35 @@ describe("a Bot's look from its id", () => {
   });
 
   it("gives way to the look the Bot chose", () => {
-    expect(lookFor("bot-1", { shape: "kit", color: "#123456" })).toEqual({ shape: "kit", color: "#123456" });
+    const own = AVATAR_SHAPES[2]!;
+    expect(lookFor("bot-1", { shape: own, color: "#123456" })).toEqual({ shape: own, color: "#123456" });
     expect(lookFor("bot-1", { color: "#123456" })).toEqual({ shape: lookFor("bot-1").shape, color: "#123456" });
     expect(lookFor("bot-1", { shape: "nonsense" }).shape).toBe(lookFor("bot-1").shape);
   });
 
-  it("draws a first-set shape as its successor", () => {
-    expect(lookFor("bot-1", { shape: "squircle" }).shape).toBe("bubble");
-    for (const [legacy, successor] of Object.entries(LEGACY_AVATAR_SHAPES)) {
-      expect(currentShape(legacy)).toBe(successor);
-      expect(AVATAR_SHAPES).toContain(successor);
+  it("offers the shipped family, and draws the other family's character as its counterpart", () => {
+    expect(AVATAR_SHAPES).toEqual(AVATAR_FAMILIES[AVATAR_FAMILY]);
+    const other = AVATAR_FAMILY === "pixel" ? "flat" : "pixel";
+    for (const shape of AVATAR_FAMILIES[other]) {
+      expect(AVATAR_SHAPES).toContain(currentShape(shape));
+      expect(lookFor("bot-1", { shape }).shape).toBe(AVATAR_COUNTERPARTS[shape]);
     }
+    for (const shape of AVATAR_SHAPES) expect(currentShape(shape)).toBe(shape);
     expect(currentShape("hasOwnProperty")).toBe(null);
+  });
+
+  it("gives every character of each family a counterpart in the other", () => {
+    for (const [family, other] of [["pixel", "flat"], ["flat", "pixel"]] as const) {
+      for (const shape of AVATAR_FAMILIES[family]) expect(AVATAR_FAMILIES[other] as ReadonlyArray<string>, shape).toContain(AVATAR_COUNTERPARTS[shape]);
+    }
+    expect(Object.keys(SHAPE_NAMES).toSorted()).toEqual([...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat].toSorted());
   });
 });
 
 describe("the stored look", () => {
   const decode = Schema.decodeUnknownSync(BotAvatar);
-  it("accepts every current and first-set shape, and nothing else", () => {
-    for (const shape of [...AVATAR_SHAPES, ...Object.keys(LEGACY_AVATAR_SHAPES)]) expect(decode({ shape, color: "#8a6cf0" }).shape).toBe(shape);
+  it("accepts every character of both families, and nothing else", () => {
+    for (const shape of [...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat]) expect(decode({ shape, color: "#8a6cf0" }).shape).toBe(shape);
     expect(() => decode({ shape: "pumpkin", color: "#8a6cf0" })).toThrow();
   });
 });
