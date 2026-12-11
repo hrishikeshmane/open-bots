@@ -45,7 +45,7 @@ const ago = (iso: string | null | undefined, now: number): string | null => {
 };
 
 /** A QR code as one SVG path (the server's own encoder, through the adapter). */
-const QrSvg = memo(function QrSvg(props: { readonly value: string; readonly size: number }) {
+export const QrSvg = memo(function QrSvg(props: { readonly value: string; readonly size: number }) {
   const code = QrCode.encodeText(props.value, QrCode.Ecc.MEDIUM);
   const margin = 2;
   const box = code.size + margin * 2;
@@ -79,7 +79,7 @@ function useNow(everyMs: number): number {
 }
 
 /** The open claim code: a QR code of its link, the code itself, and how long it has left. */
-function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () => void }) {
+export function AddPhonePanel(props: { readonly code: DeviceCode; readonly onDone: () => void }) {
   const now = useNow(1000);
   const left = Math.max(0, Date.parse(props.code.expiresAt) - now);
   const minutes = Math.floor(left / 60_000);
