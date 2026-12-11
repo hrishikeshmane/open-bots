@@ -308,6 +308,11 @@ works the same way. OpenBot asks no names: rename it, or tell it yours, in its s
 **Settings › General**. These first messages are OpenBots' own: no model call until you pick or
 type. OpenBot is made once per browser.
 
+Under the card, on the computer, OpenBot offers once to bring in what you had in Claude Code and
+Codex ([Bring in](import.md)). It reads nothing until you tap **See what's there**, shows what it
+would bring as counts, and after **Bring it in** says what came over as its next message. **Not
+now** hides the offer; the same thing stays in **Settings › General**.
+
 <img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: a hello, a line about what it sees on this install, and a card asking what to take on first with three starter jobs and I'll type my own, the message box ready underneath">
 
 ### More Bots
