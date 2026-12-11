@@ -754,9 +754,9 @@ const MAX_MCP_JSON_BYTES = 1024 * 1024;
  * only) and the Bot's browser (`computer`, computer/enable.mjs). Never part of an export or an
  * import (`.mcp.json` is a harness file, bot-kit domain/files.ts), and written only here.
  */
-export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended", "computer"];
+export const MANAGED_MCP_KEYS = ["connectors", "connectors-unattended", "computer", "desktop"];
 /** Which managed keys one writer owns: a connectors write never touches `computer`, and back. */
-const MCP_KEY_GROUPS = { connectors: ["connectors", "connectors-unattended"], computer: ["computer"] };
+const MCP_KEY_GROUPS = { connectors: ["connectors", "connectors-unattended"], computer: ["computer"], desktop: ["desktop"] };
 
 /** `<projects>/<botId>` when it is a Bot folder (plain directory, regular bot.json); throws otherwise. */
 /** A Bot's display name: its bot.json `name` (read through fsguard), else `fallback`, else the slug (handoffs, rooms, channels). */

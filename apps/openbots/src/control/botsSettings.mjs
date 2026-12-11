@@ -50,6 +50,7 @@ import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnviron
 import { agentBrowserStatus, builtInInstanceHomes, builtInInstancesStatus, pinnedOffHistory, pinnedSettingsStatus, readT3Settings, textGenerationStatus } from "../t3Settings.mjs";
 import { claudeComputerRules, computerRoot, ensureComputerRoot, NO_COMPUTER_RULES } from "../computer/enable.mjs";
 import { claudeToolRule, COMPUTER_SERVER, CONFIRM } from "../computer/tools.mjs";
+import { claudeDesktopRules, DESKTOP_RULE, DESKTOP_SERVER, desktopRoot, ensureDesktopRoot, NO_DESKTOP_RULES } from "../desktop/enable.mjs";
 import { guardAllowRead, T3_GUARDED_TOOLS as GUARDED_TOOL_NAMES } from "./t3Guard/index.mjs";
 import { folderHooksProblem, HOOK_SCRIPT, isGuardHookEntry, t3GuardInstall } from "./t3Guard/api.mjs";
 
@@ -520,7 +521,7 @@ export const ALWAYS_ALLOWED_MCP_SERVERS = ["t3-code", "connectors"];
  * Bots' browser, `computer` (computer/enable.mjs), joins the allowlist only while some Bot has its
  * Computer on, and is then pinned by its exact command line like `connectors`.
  */
-export const RESERVED_MCP_SERVERS = Object.freeze([...ALWAYS_ALLOWED_MCP_SERVERS, COMPUTER_SERVER]);
+export const RESERVED_MCP_SERVERS = Object.freeze([...ALWAYS_ALLOWED_MCP_SERVERS, COMPUTER_SERVER, DESKTOP_SERVER]);
 const MCP_SERVER_NAME = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const MAX_UNEXPECTED_EVENTS = 50;
 /**
@@ -678,6 +679,8 @@ const CONNECTOR_ALLOW = /^mcp__connectors(?:-unattended)?(?:__|$)/;
 export const CONNECTOR_ALLOW_RULE = /^mcp__connectors__[a-z0-9][a-z0-9_]{0,127}$/;
 /** A `computer` permission rule: ours alone (a hand-added allow of preview_confirm would skip the owner). */
 const COMPUTER_ALLOW = /^mcp__computer(?:__|$)/;
+/** A `desktop` permission rule (desktop/enable.mjs): ours alone, like the computer's. */
+const DESKTOP_ALLOW = /^mcp__desktop(?:__|$)/;
 /** A computer tool by exact name (never a wildcard). */
 export const COMPUTER_ALLOW_RULE = /^mcp__computer__preview_[a-z_]{1,40}$/;
 
@@ -701,6 +704,7 @@ export function managedRules(
     sandbox = { available: true },
     connectorRules = NO_CONNECTOR_RULES,
     computerRules = NO_COMPUTER_RULES,
+    desktopRules = NO_DESKTOP_RULES,
     optInCommands = [],
     optInUrls = [],
     t3Mcp = null,
@@ -740,9 +744,12 @@ export function managedRules(
   // The Bots' browsers (computer/): profiles with sign-ins, the host's sockets, shots and audits.
   // Every Bot, always, whether or not any Computer is on.
   const computerDir = typeof paths.root === "string" && paths.root !== "" ? computerRoot(paths) : null;
+  // Apps on this computer (desktop/): the grants, the driver's manifests, the driver itself.
+  const desktopDir = typeof paths.root === "string" && paths.root !== "" ? desktopRoot(paths) : null;
   const writeDenied = unique(
     [
       computerDir,
+      desktopDir,
       paths.claudeBotsDir,
       paths.connectorsDir,
       paths.connectorsArchiveDir,
@@ -785,7 +792,7 @@ export function managedRules(
   );
   const hostSecretDirs = (paths.hostSecretDirs ?? []).filter(Boolean).flatMap(homeSpellings);
   const readDenied = unique([
-    ...[computerDir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.handoffsDir, paths.controlDir, projectsTempDir(paths), paths.notificationsDir, paths.channelsDir, paths.codexTmpDir, paths.appDir, ...executorDirs, ...paths.secretDirs].filter(Boolean).flatMap(spellings),
+    ...[computerDir, desktopDir, paths.connectorsDir, paths.connectorsArchiveDir, paths.botsStateDir, paths.rulesDir, paths.handoffsDir, paths.controlDir, projectsTempDir(paths), paths.notificationsDir, paths.channelsDir, paths.codexTmpDir, paths.appDir, ...executorDirs, ...paths.secretDirs].filter(Boolean).flatMap(spellings),
     ...hostSecretDirs,
   ]);
   const executorFiles = unique((executorPaths.files ?? []).filter(Boolean).flatMap(spellings));
@@ -806,7 +813,10 @@ export function managedRules(
   // A Bot turned off keeps the read and act tools allowed (claudeComputerRules `off`): its running
   // session's next call answers "off" instead of asking; no server starts for a new one.
   const computerAllowed = computerOn || (computerRules.off ?? []).length > 0;
-  const allowedMcp = new Set([...allowedMcpServerNames(options), ...(computerOn ? [COMPUTER_SERVER] : [])]);
+  // Apps on this computer: pinned and allowed only while some Bot has a grant (desktop/enable.mjs).
+  const desktopPins = uniqueCommands(desktopRules.pins ?? []);
+  const desktopOn = desktopPins.length > 0;
+  const allowedMcp = new Set([...allowedMcpServerNames(options), ...(computerOn ? [COMPUTER_SERVER] : []), ...(desktopOn ? [DESKTOP_SERVER] : [])]);
   // Servers the host is known to slip into Bot sessions (controlPaths `injectedMcpServers`: a
   // wrapper seeding a user-scope server into every new config dir, a server in ~/.mcp.json, which
   // Claude reads as a project server for every folder under $HOME), and every name seen since.
@@ -820,6 +830,8 @@ export function managedRules(
     ...SELF_DRIVING_TOOLS,
     ...CWD_MOVING_TOOLS,
     ...deniedMcp.filter(ruleSafe).map((name) => `mcp__${name}`),
+    // The driver's tools no Bot gets (scripts, the owner's browser, settings, installs), by name.
+    ...(desktopOn ? (desktopRules.deny ?? []).filter((rule) => DESKTOP_RULE.test(rule)) : []),
     // The host's own agent definitions (hostContext.mjs): not launchable, their text never reaches the model.
     ...hostAgents.filter((name) => typeof name === "string" && AGENT_RULE_NAME.test(name)).map((name) => `Agent(${name})`),
     // Fail closed: when names cannot cover the host's agents (a name that cannot be a rule, a
@@ -914,8 +926,8 @@ export function managedRules(
   // Pinned while any Bot has connectors installed, even when every pin was dropped (a tampered
   // or paused Bot): name matching would let that Bot's entry start again. A Computer that is on
   // pins too: its server starts only as `node <launcher>/src/computer/mcp.mjs --socket <its sock>`.
-  const pinMode = (connectorRules.pinMode ?? pins.length > 0) || computerOn;
-  const commandPins = uniqueCommands([...pins, ...computerPins, ...optInCommands]);
+  const pinMode = (connectorRules.pinMode ?? pins.length > 0) || computerOn || desktopOn;
+  const commandPins = uniqueCommands([...pins, ...computerPins, ...desktopPins, ...optInCommands]);
   const urlPins = unique([...(t3Mcp ? [t3Mcp] : []), ...optInUrls].filter((url) => typeof url === "string" && url.length > 0));
 
   return {
@@ -935,6 +947,8 @@ export function managedRules(
     allow: unique([
       ...(connectorRules.allow ?? []).filter((rule) => CONNECTOR_ALLOW_RULE.test(rule)),
       ...(computerAllowed ? (computerRules.allow ?? []).filter((rule) => COMPUTER_ALLOW_RULE.test(rule) && !CONFIRM_RULES.includes(rule) && !(computerRules.ask ?? []).includes(rule)) : []),
+      // The desktop tools a Bot's grant gives it, by exact name (the wrapper and the driver's manifest gate each call).
+      ...(desktopOn ? (desktopRules.allow ?? []).filter((rule) => DESKTOP_RULE.test(rule) && !(desktopRules.deny ?? []).includes(rule)) : []),
     ]),
     /**
      * `serverCommand` allowlist entries (pin mode only): each installed Bot's connectors command
@@ -957,7 +971,9 @@ export function managedRules(
     deniedDomains: [...LOCAL_HOSTS],
     /** ZDOTDIR, BASH_ENV and ENV for every Bot shell (shellStartupEnv). */
     shellEnv: shellStartupEnv(paths),
-    enabledMcpjsonServers: ["connectors", ...(computerOn ? [COMPUTER_SERVER] : [])],
+    enabledMcpjsonServers: ["connectors", ...(computerOn ? [COMPUTER_SERVER] : []), ...(desktopOn ? [DESKTOP_SERVER] : [])],
+    /** The Bots that may use apps on this computer, pinned (desktop/enable.mjs claudeDesktopRules). */
+    desktopBots: desktopOn ? unique(desktopRules.bots ?? []) : [],
     /** The Bots whose Computer is on and pinned (computer/enable.mjs claudeComputerRules). */
     computerBots: computerOn ? unique(computerRules.bots ?? []) : [],
     failIfUnavailable: options.sandbox === "required",
@@ -1078,7 +1094,7 @@ export function buildBotsSettings(existing, previous, rules) {
   // The same for the computer's tools: only ours (never preview_confirm, never a wildcard).
   const ownAllow = new Set(rules.allow ?? []);
   const allow = mergeList(
-    (Array.isArray(permissions.allow) ? permissions.allow : []).filter((entry) => typeof entry !== "string" || !(CONNECTOR_ALLOW.test(entry) || COMPUTER_ALLOW.test(entry)) || ownAllow.has(entry)),
+    (Array.isArray(permissions.allow) ? permissions.allow : []).filter((entry) => typeof entry !== "string" || !(CONNECTOR_ALLOW.test(entry) || COMPUTER_ALLOW.test(entry) || DESKTOP_ALLOW.test(entry)) || ownAllow.has(entry)),
     prev.allow,
     rules.allow ?? [],
   );
@@ -1224,6 +1240,7 @@ export function validateOptions(patch, current) {
     for (const name of patch.userMcpServers) {
       if (typeof name !== "string" || !MCP_POLICY_NAME.test(name)) throw new GuardError(400, `invalid MCP server name ${String(name).slice(0, 64)}`);
       if (name === COMPUTER_SERVER) throw new GuardError(400, `"${COMPUTER_SERVER}" is the Bots' own browser; turn it on per Bot instead`);
+      if (name === DESKTOP_SERVER) throw new GuardError(400, `"${DESKTOP_SERVER}" is apps on this computer; it is given per Bot instead`);
     }
     next.userMcpServers = unique(patch.userMcpServers);
   }
@@ -1351,7 +1368,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     askRules === undefined ? (Array.isArray(state.askRules) ? state.askRules.filter((rule) => ASK_RULE.test(rule)) : []) : validateAskRules(askRules);
   // `computer` counts as allowed here (the Bot folders' own entries are the launcher's); the
   // settings allowlist names it only while a Computer is on (managedRules).
-  const allowed = new Set([...allowedMcpServerNames(options), COMPUTER_SERVER]);
+  const allowed = new Set([...allowedMcpServerNames(options), COMPUTER_SERVER, DESKTOP_SERVER]);
   let scrubbed = { found: [], removed: [] };
   try {
     scrubbed = scrubUserMcpServers(paths.claudeBotsDir, new Set(options.userMcpServers));
@@ -1423,7 +1440,12 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
   if (computerProblem !== null) problems.push(`computer state dir: ${computerProblem}`);
   const computer = claudeComputerRules(paths);
   if (computer.mismatched.length > 0) problems.push(`computer: the .mcp.json entry is missing or changed for ${computer.mismatched.join(", ")}; their browser does not start until it is turned off and on again`);
-  const optIns = !installed.pinMode && computer.pins.length === 0
+  // The Bots that may use apps on this computer, their entry exactly ours: pinned.
+  const desktopProblem = ensureDesktopRoot(paths);
+  if (desktopProblem !== null) problems.push(`desktop state dir: ${desktopProblem}`);
+  const desktop = claudeDesktopRules(paths);
+  if (desktop.mismatched.length > 0) problems.push(`desktop: the .mcp.json entry is missing or changed for ${desktop.mismatched.join(", ")}; their apps stay closed to them until it is turned off and on again`);
+  const optIns = !installed.pinMode && computer.pins.length === 0 && desktop.pins.length === 0
     ? { commands: [], urls: [], unpinned: [] }
     : configuredOptInServers({ configDir: paths.claudeBotsDir, projectsDirs: [paths.projectsDir, paths.roomsDir].filter(Boolean).flatMap(spellings), names: options.userMcpServers });
   if (optIns.unpinned.length > 0) problems.push(`opted-in MCP servers found in no config the launcher reads, so nothing is pinned for them (they cannot start while connectors are pinned): ${optIns.unpinned.join(", ")}`);
@@ -1484,6 +1506,7 @@ export function ensureBotsSettings(paths, { askRules, options: optionsPatch, env
     sandbox,
     connectorRules: installed,
     computerRules: computer,
+    desktopRules: desktop,
     optInCommands: optIns.commands,
     optInUrls: optIns.urls,
     t3Mcp: t3McpUrl(endpoints),
