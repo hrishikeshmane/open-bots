@@ -1954,7 +1954,8 @@ export function createBotFeedDeriver() {
       const cause = explainRunFailure({ instanceId, failureClass: null, message: lastError, at: latestRun.completedAt }, options.runBlocker ?? null, options.botsInstanceId ?? "");
       const classified = cause !== null ? (cause.checkId === "bots-login" ? "sign-in" : null) : failureAction({ failureClass: "unknown", code: null, message: lastError, retryable: null });
       const canRetry = (classified === "retry" || classified === "check-connection") && introAttemptOf(chat.threadId, latestRun.userMessageId) === null;
-      const says = cause !== null || classified === null ? null : failureWords(classified, { provider: options.signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
+      const action = classified === "retry" && !canRetry ? null : classified;
+      const says = cause !== null || action === null ? null : failureWords(action, { provider: options.signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
       const row: DistributiveOmit<BotRowOf, "header" | "continues"> = {
         kind: "error",
         key: `error:run:${latestRun.id}`,
@@ -1966,7 +1967,7 @@ export function createBotFeedDeriver() {
         canRetry,
         // The server's own text is never shown as it is (it may name a login the Bots don't use).
         details: null,
-        action: classified === "retry" && !canRetry ? null : classified,
+        action,
         model: latestRun.model ?? chat.model.model ?? null,
       };
       const last = pre.findLastIndex((entry) => entry.runId === latestRun.id);
