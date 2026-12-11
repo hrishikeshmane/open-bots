@@ -8,6 +8,8 @@
  *   unavailable  why, in one sentence, and the next step (Try again where reading again can help)
  *   off          computer use is off for this Bot: Turn on (on a phone: turn it on from your computer)
  *   unready      a part a browser needs is missing here: the launcher's sentence, Open a browser disabled
+ *   install      the browser isn't installed here: Install the browser (a one-time download, its size),
+ *                then its progress bar, then idle; a failure says why with Try again (never on a phone)
  *   idle         "Open a browser": it starts the browser and hands it to you (today's Take over first),
  *                the pill growing into the frame
  *   live         who is in control with Take over / Give back, then the page in a card: back, forward,
@@ -18,10 +20,12 @@
  * every site), its downloads (Save to the Bot's folder). Last, a muted card on keeping it working.
  * The page view is the page's own pixels on the always-dark computer colour; the rest takes the theme.
  */
+import type { ComputerBrowserInstall } from "@open-bots/bot-kit/control";
+import { downloadLine } from "@open-bots/bot-kit/readiness";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, GlobeIcon, HandIcon, KeyboardIcon, Maximize2Icon, PowerIcon, RotateCwIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, DownloadIcon, GlobeIcon, HandIcon, KeyboardIcon, Maximize2Icon, PowerIcon, RotateCwIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -120,6 +124,8 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
           </p>
         </div>
       );
+    case "install":
+      return <InstallBrowser install={state.install} live={live} />;
     case "unready":
     case "idle": {
       const blocked = state.kind === "unready" || !live.canOperate;
@@ -149,6 +155,48 @@ function Head(props: { readonly bot: DetailsBot; readonly live: ComputerLive; re
       );
     }
   }
+}
+
+/**
+ * The browser isn't installed: one button installs it (the launcher downloads the pinned build and
+ * checks it), the bar follows the bytes, and the tab turns idle by itself once it is in place.
+ */
+function InstallBrowser(props: { readonly install: ComputerBrowserInstall; readonly live: ComputerLive }) {
+  const { install, live } = props;
+  const failed = install.phase === "failed" && !live.installAsked;
+  const working = !failed && (live.installAsked || install.phase !== "idle");
+  const downloading = working && install.phase === "downloading" && !live.installAsked;
+  const fraction = downloading && install.totalBytes ? Math.min(1, install.receivedBytes / install.totalBytes) : 0;
+  const size = install.totalBytes === null ? null : `${Math.round(install.totalBytes / 1_000_000)} MB`;
+  return (
+    <div className="grid justify-items-start gap-3" data-phase={failed ? "failed" : working ? install.phase : "idle"} data-testid="computer-install">
+      {working ? null : (
+        <StartPill busy={false} data-testid="computer-install-browser" icon={failed ? <RotateCwIcon /> : <DownloadIcon />} label={failed ? "Try again" : "Install the browser"} onClick={() => void live.installBrowser()} />
+      )}
+      {downloading ? (
+        <div className="grid w-full gap-2" data-testid="computer-install-progress">
+          <div aria-label="Installing the browser" aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.round(fraction * 100)} className="h-1.5 w-full overflow-hidden rounded-full bg-control" role="progressbar">
+            {/* Constant motion: linear, and short, so it follows the bytes. */}
+            <div className="h-full origin-left rounded-full bg-strong transition-transform duration-(--duration-color) ease-linear motion-reduce:transition-none" style={{ transform: `scaleX(${fraction})` }} />
+          </div>
+          <p className="m-0 mx-1 flex justify-between gap-3 text-[13px] leading-[19px] text-muted-foreground tabular-nums">
+            <span>Installing the browser…</span>
+            <span>{downloadLine(install.receivedBytes, install.totalBytes)}</span>
+          </p>
+        </div>
+      ) : (
+        <p className={NOTE} data-testid="computer-install-note" role={working || failed ? "status" : undefined}>
+          {failed
+            ? [install.failure?.message ?? "The browser couldn't be installed.", install.failure?.next].filter(Boolean).join(" ")
+            : working
+              ? live.installAsked && install.phase !== "unpacking" && install.phase !== "ready"
+                ? "Starting the download…"
+                : "Getting the browser ready…"
+              : `Bots need their own browser on this computer. It's a one-time download${size === null ? "" : ` of ${size}`}.`}
+        </p>
+      )}
+    </div>
+  );
 }
 
 /** The 40px start pill with its mark (shell design §4.1). */
