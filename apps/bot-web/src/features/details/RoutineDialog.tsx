@@ -296,10 +296,8 @@ export function RoutineDialog(props: {
     if (!check.ok || target === null || busy) return;
     if (clockInfo !== null) {
       // On the routine's own clock: the launcher keeps its zone and the server's wall time.
-      if (!zoneValid) {
-        setError("Use a time zone like Europe/Berlin.");
-        return;
-      }
+      // The zone field says what is wrong under itself: not again in the dialog's error line.
+      if (!zoneValid) return;
       const fresh = checkDraft(draft, { ...keep, timeZone: routineZone, nowMs: Date.now() });
       if (!fresh.ok) return;
       setBusy("save");
@@ -408,6 +406,13 @@ export function RoutineDialog(props: {
         <DialogPopup
           className="max-w-md"
           data-testid="routine-dialog"
+          // Back on its row in the panel (or the panel's +), never lost on the page: opened from the
+          // palette there is no trigger to return to.
+          finalFocus={() =>
+            (props.routine ? document.querySelector<HTMLElement>(`[data-testid=bot-panel] [data-routine-id="${CSS.escape(props.routine.id)}"]`) : null) ??
+            document.querySelector<HTMLElement>("[data-testid=bot-panel] [data-testid=routine-new]") ??
+            true
+          }
           onKeyDown={(event) => {
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && editable && !shift) {
               event.preventDefault();
@@ -589,7 +594,7 @@ export function RoutineDialog(props: {
                         variant="default"
                       >
                         {WEEK.map(([value, letter, name]) => (
-                          <Toggle aria-label={name} className="size-8 rounded-full p-0 max-md:size-11" key={value} title={name} value={String(value)}>
+                          <Toggle aria-label={name} className="size-8 rounded-full p-0 data-pressed:bg-primary data-pressed:text-primary-foreground hover:data-pressed:bg-primary/90 max-md:size-11" key={value} title={name} value={String(value)}>
                             {letter}
                           </Toggle>
                         ))}

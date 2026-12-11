@@ -128,7 +128,7 @@ export function BotForm(props: {
   ];
 
   const nameField = (
-    <Field error={issues.name} hint={props.nameHint} label="Name">
+    <Field error={issues.name} hint={draft.name.length >= 80 ? "Names stop at 80 characters." : props.nameHint} label="Name">
       {(id) => (
         <Input
           aria-invalid={issues.name ? true : undefined}
@@ -138,7 +138,7 @@ export function BotForm(props: {
           id={id}
           maxLength={80}
           onChange={(event) => onChange({ name: event.currentTarget.value })}
-          placeholder="Travel Planner"
+          placeholder="Give it a name"
           value={draft.name}
         />
       )}
@@ -154,7 +154,7 @@ export function BotForm(props: {
           id={id}
           maxLength={24}
           onChange={(event) => onChange({ role: event.currentTarget.value })}
-          placeholder="Trip planning"
+          placeholder="Its job, in a few words"
           value={draft.role}
         />
       )}
@@ -169,7 +169,7 @@ export function BotForm(props: {
           id={id}
           maxLength={400}
           onChange={(event) => onChange({ description: event.currentTarget.value })}
-          placeholder="Plans trips end to end and keeps the itinerary current."
+          placeholder="What should it do for you?"
           rows={2}
           size="sm"
           value={draft.description}
@@ -284,7 +284,7 @@ export function BotForm(props: {
             data-testid="bot-soul"
             id={id}
             onChange={(event) => onChange({ soul: event.currentTarget.value })}
-            placeholder="Calm, brief, candid."
+            placeholder="How it should sound"
             rows={3}
             value={draft.soul}
           />
@@ -307,7 +307,7 @@ export function BotForm(props: {
                 list={sectionsId}
                 maxLength={SECTION_MAX}
                 onChange={(event) => onChange({ section: event.currentTarget.value })}
-                placeholder="Daily"
+                placeholder="Optional"
                 value={draft.section}
               />
               <datalist id={sectionsId}>
@@ -327,7 +327,7 @@ export function BotForm(props: {
               id={id}
               maxLength={TAG_MAX}
               onChange={(event) => onChange({ tag: event.currentTarget.value })}
-              placeholder="Kyoto, Nov"
+              placeholder="Optional"
               value={draft.tag}
             />
           )}
