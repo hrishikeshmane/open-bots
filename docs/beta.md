@@ -59,9 +59,10 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
 ## Install
 
 You need Linux x64 or an Apple-silicon Mac, Node 24.13.1 or newer
-([how to get Node](guide/install.md#get-node)) and [Claude Code](https://code.claude.com/), signed
-in once, with a plan that includes it (or an Anthropic API key, or Amazon Bedrock). OpenBots
-doesn't install Claude Code, and picks it up within a minute whenever you install it.
+([how to get Node](guide/install.md#get-node)) and a Claude plan that includes
+[Claude Code](https://code.claude.com/) (or an Anthropic API key, or Amazon Bedrock). If you
+already use Claude Code, OpenBots finds it and uses its sign-in. If you don't, the first screen
+installs it and signs you in (**Connect Claude**).
 
 You'll get a release file, `openbots-<version>.tgz`, and its sha256. In the folder you saved it to:
 
@@ -70,7 +71,7 @@ sha256sum openbots-<version>.tgz                   # must match the sha256 you w
 npx --yes --package=./openbots-<version>.tgz openbots
 ```
 
-Setup asks a few questions, each with a safe default, and takes about a minute. It ends by opening
+Setup asks nothing and takes about a minute. It ends by opening
 OpenBots in your browser, signed in (over SSH it prints a link instead: open it from your laptop
 with `openbots connect`, [From your laptop](guide/install.md#from-your-laptop)). The first Bot,
 OpenBot, says hi. Details and every option: [Install in detail](guide/install.md).

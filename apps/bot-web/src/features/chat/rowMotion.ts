@@ -166,6 +166,8 @@ function openedFromKeyboard(node: HTMLElement, runId: string | null): boolean {
 /** One row's entrance (see the table in PLANS/003). `node` is the row's `data-row-key` wrapper. */
 export function animateRowEntrance(node: HTMLElement, row: BotFeedRow, motion: RowMotion): void {
   if (typeof node.animate !== "function") return; // jsdom (tests) has no WAAPI
+  // The first run's rows move only while it plays; shown at once (a reload), they just are.
+  if (row.kind === "first-run" && !row.entrance) return;
   // A reply that arrives streaming fades in as a whole (opacity only): BotMarkdown fades the
   // blocks that come after its first commit, never the ones it mounted with.
   const streaming = row.kind === "assistant" && row.streaming;
@@ -184,7 +186,7 @@ export function animateRowEntrance(node: HTMLElement, row: BotFeedRow, motion: R
     node.animate([{ opacity: 0 }, { opacity: 1 }], timing);
     return;
   }
-  const card = CARDS.has(row.kind);
+  const card = CARDS.has(row.kind) || (row.kind === "first-run" && row.bubble.id === "jobs");
   const rise = row.kind === "user" || card ? motion.riseLg : motion.rise;
   // Cards grow from their top-start corner (the avatar side); only they scale.
   if (card) node.style.transformOrigin = motion.rtl ? "top right" : "top left";

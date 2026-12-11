@@ -662,12 +662,15 @@ export function ChatView(props: {
   const chatScope = `${environmentId}|${threadId}`;
   const botFolder = props.isBot ? (botRecord?.workspaceRoot ?? null) : null;
   // OpenBot's scripted first run (FirstRun.tsx): its bubbles lead the home chat's rows.
-  const firstRun = useFirstRun({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId, driver: provider?.driver ?? null });
+  // A picked job goes out as the owner's own first message, through the composer's send.
+  const sendFirstRunJob = useCallback((text: string) => onSend(text, { alternate: false, images: [] }), [onSend]);
+  const focusComposer = useCallback(() => composer.current?.focus(), []);
+  const firstRun = useFirstRun({ record: props.isBot && sideChat === null ? botRecord : null, threadId, send: sendFirstRunJob, focusComposer });
   const firstRunContext = firstRun.context;
-  const firstRunSkip = firstRun.skip;
+  const firstRunEnd = firstRun.end;
   useLayoutEffect(() => {
-    endFirstRun.current = firstRunSkip;
-  }, [firstRunSkip]);
+    endFirstRun.current = firstRunEnd;
+  }, [firstRunEnd]);
   // The primary Bot's Look ahead offer (PrimaryOffer.tsx): once in the home chat's flow, zero model turns.
   const primaryOffer = usePrimaryOffer({ record: props.isBot && sideChat === null ? botRecord : null, threadId, environmentId });
   const primaryOfferContext = primaryOffer.context;
@@ -966,7 +969,6 @@ export function ChatView(props: {
           }
         />
       )}
-      {firstRun.dialog}
       <div
         className={cn(
           "pointer-events-none absolute inset-x-0 bottom-0 z-10",

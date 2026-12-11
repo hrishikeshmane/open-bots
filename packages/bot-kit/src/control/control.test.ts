@@ -377,16 +377,17 @@ describe("drafts.write (Describe a Bot)", () => {
   });
 
   it("owner: reads and sets the owner's name, null when none (or the answer is off), and passes the launcher's refusal through", async () => {
-    const answers = [json(200, { name: null }), json(200, { name: "Ada Lovelace" }), json(200, { name: 42 }), json(400, { error: "name: at most 60 characters", word: "BAD_REQUEST" }), json(200, { name: null })];
+    const answers = [json(200, { name: null }), json(200, { name: "Ada Lovelace", openBotMade: true }), json(200, { name: 42, openBotMade: "yes" }), json(400, { error: "name: at most 60 characters", word: "BAD_REQUEST" }), json(200, { name: null })];
     const { calls, fetch } = fakeFetch(() => answers.shift()!);
     const client = makeControlClient({ url: "http://127.0.0.1:4779", token: "tok", fetch });
-    expect(await client.owner.get()).toEqual({ ok: true, value: { name: null } });
-    expect(await client.owner.set("Ada Lovelace")).toEqual({ ok: true, value: { name: "Ada Lovelace" } });
-    expect(await client.owner.get()).toEqual({ ok: true, value: { name: null } });
+    expect(await client.owner.get()).toEqual({ ok: true, value: { name: null, openBotMade: false } });
+    // Whether the first Bot was ever made: only a plain true counts.
+    expect(await client.owner.set("Ada Lovelace")).toEqual({ ok: true, value: { name: "Ada Lovelace", openBotMade: true } });
+    expect(await client.owner.get()).toEqual({ ok: true, value: { name: null, openBotMade: false } });
     const refused = await client.owner.set("x".repeat(61));
     expect(refused.ok).toBe(false);
     expect(!refused.ok && refused.status).toBe(400);
-    expect(await client.owner.set(null)).toEqual({ ok: true, value: { name: null } });
+    expect(await client.owner.set(null)).toEqual({ ok: true, value: { name: null, openBotMade: false } });
     expect(calls.map((call) => `${call.init.method} ${call.url.replace("http://127.0.0.1:4779", "")}`)).toEqual(["GET /v1/owner", "PUT /v1/owner", "GET /v1/owner", "PUT /v1/owner", "PUT /v1/owner"]);
     expect(calls[1]?.init.body).toBe(JSON.stringify({ name: "Ada Lovelace" }));
     expect(calls[4]?.init.body).toBe(JSON.stringify({ name: null }));

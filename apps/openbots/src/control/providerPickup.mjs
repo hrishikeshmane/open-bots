@@ -18,7 +18,7 @@ import { loadScriptClient } from "../limits/kit.mjs";
 import { mintWithT3Cli, revokeWithT3Cli } from "../limits/t3.mjs";
 import { readT3Settings } from "../t3Settings.mjs";
 import { codexProviderEnvironment } from "./codexBotsConfig.mjs";
-import { botsLauncherPlan, CLI_INSTALL_DIRS, cliSearchPath, findOnPath, isProviderEnvName, readOwnerProviderNames, sandboxToolsBin, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandbox.mjs";
+import { botsLauncherPlan, cliInstallDirs, cliSearchPath, findOnPath, isProviderEnvName, readOwnerProviderNames, sandboxToolsBin, withoutStaleProviderEnvironment, writeOwnerProviderNames } from "./sandbox.mjs";
 
 export const PICKUP_EVERY_MS = 30_000;
 /** The short session a pickup writes T3's settings with (setup.mjs SETUP_SCOPES). */
@@ -31,7 +31,7 @@ export const PICKUP_CLIS = Object.freeze([
 ]);
 
 /** A CLI as found (path, the file it resolves to, its size and mtime), or null: its change is an install, update or move. */
-export function cliSignature(command, { pathValue = process.env.PATH ?? "", home, installDirs = CLI_INSTALL_DIRS } = {}) {
+export function cliSignature(command, { pathValue = process.env.PATH ?? "", home, installDirs = cliInstallDirs() } = {}) {
   const file = findOnPath(command, cliSearchPath(pathValue, home, installDirs));
   if (file === null) return null;
   try {
@@ -103,7 +103,7 @@ function asStored(current, wanted, sent) {
  * denies first); `sync({ upserts, refresh })`: T3's RPC (createProviderSync). A failed sync is
  * tried again on the next look.
  */
-export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs = CLI_INSTALL_DIRS }) {
+export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env = process.env, everyMs = PICKUP_EVERY_MS, log = () => {}, kits = null, installDirs: fixedDirs = null }) {
   const home = paths.homes?.[0];
   let last = null;
   const sent = new Map();
@@ -111,6 +111,8 @@ export function createProviderPickup({ paths, ensureBots, ensureCodex, sync, env
   let timer = null;
   const loadKits = async () => kits ?? { bots: await importKit("t3-adapter/botsInstance"), codex: await importKit("t3-adapter/codexBots") };
   const look = async () => {
+    // Read per look: OpenBots' own Claude Code folder joins once the state root is known.
+    const installDirs = fixedDirs ?? cliInstallDirs();
     const now = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, cliSignature(command, { pathValue: env.PATH, home, installDirs })]));
     const changed = Object.fromEntries(PICKUP_CLIS.map(({ command }) => [command, last === null || now[command] !== last[command]]));
     const found = { claude: now.claude !== null, codex: now.codex !== null };
