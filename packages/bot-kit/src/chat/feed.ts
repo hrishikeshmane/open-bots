@@ -152,6 +152,8 @@ export type BotFeedRow =
       readonly kind: "first-run";
       readonly key: string;
       readonly bubble: FirstRunBubble;
+      /** It arrives as the script plays (the feed's entrance motion); false when it shows at once (a reload). */
+      readonly entrance: boolean;
     } & BotRowLayout)
   | ({
       /**
