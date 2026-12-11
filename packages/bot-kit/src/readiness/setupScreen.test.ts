@@ -15,12 +15,14 @@ describe("the one setup screen", () => {
     expect(setupScreen(withCheck(check("server", "pending")))).toEqual({ kind: "checking" });
   });
 
-  it("reaching the computer first, then Claude, then anything else, one at a time", () => {
+  it("reaching the computer first, then the commands' safety check, then Claude, one at a time", () => {
     const sandbox = check("sandbox", "error");
     const login = check("bots-login", "error");
     const server = check("server", "error");
     expect(setupScreen(withCheck(server, login, sandbox))).toEqual({ kind: "fix", check: server });
-    expect(setupScreen(withCheck(login, sandbox))).toEqual({ kind: "claude" });
+    expect(setupScreen(withCheck(login, sandbox))).toEqual({ kind: "fix", check: sandbox });
+    expect(setupScreen(withCheck(login, check("sandbox", "pending")))).toEqual({ kind: "claude" });
+    expect(setupScreen(withCheck(login))).toEqual({ kind: "claude" });
     expect(setupScreen(withCheck(check("bots-instance", "todo")))).toEqual({ kind: "claude" });
     expect(setupScreen(withCheck(sandbox))).toEqual({ kind: "fix", check: sandbox });
   });

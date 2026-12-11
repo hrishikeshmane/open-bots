@@ -1,8 +1,9 @@
 /**
  * The one setup screen (bot-web `/welcome`): only what still keeps Bots from running, one thing at
- * a time, from the readiness report. Reaching your computer comes first, then Claude (the "Connect
- * Claude" card: install, sign in), then anything else that blocks (the commands' safety check). When
- * nothing blocks there is no screen: the first Bot's chat opens.
+ * a time, from the readiness report, most basic first: reaching your computer, then the commands'
+ * safety check (without it no Bot starts, and a sign-in can't be seen to work), then Claude (the
+ * "Connect Claude" card: install, sign in), then anything else that blocks. When nothing blocks
+ * there is no screen: the first Bot's chat opens.
  */
 import type { ClaudeSetupState } from "../control/claudeSetup.ts";
 import type { ReadinessCheck, ReadinessReport } from "./index.ts";
@@ -29,6 +30,9 @@ export function setupScreen(report: Pick<ReadinessReport, "checks">): SetupScree
   const holding = report.checks.filter((check) => counts(check) && holds(check));
   const reach = holding.find((check) => REACH.has(check.id));
   if (reach !== undefined) return pending(reach) ? { kind: "checking" } : { kind: "fix", check: reach };
+  // A safety check that failed comes before Claude (a pending one never holds the Claude card back).
+  const safety = holding.find((check) => check.id === "sandbox" && !pending(check));
+  if (safety !== undefined) return { kind: "fix", check: safety };
   const claude = holding.filter((check) => CLAUDE.has(check.id));
   if (claude.length > 0) {
     if (claude.every(pending)) return { kind: "checking" };
