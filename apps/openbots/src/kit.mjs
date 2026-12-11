@@ -30,6 +30,8 @@ export const KIT_ENTRIES = Object.freeze({
   "bot-kit/notify": "packages/bot-kit/src/notify/index.ts",
   // Per-Bot permission levels (control/permissions.mjs, the answerer's level path): the table.
   "bot-kit/permissions": "packages/bot-kit/src/permissions/index.ts",
+  // Apps on this computer (desktop/): the grant, the driver's tools and its bounded manifest.
+  "bot-kit/desktop": "packages/bot-kit/src/desktop/index.ts",
   // `openbots status --bots` (control/statusDigest.mjs): the digest and its words.
   "bot-kit/status": "packages/bot-kit/src/status/index.ts",
   "bot-kit/chat/waiting": "packages/bot-kit/src/chat/waiting.ts",
