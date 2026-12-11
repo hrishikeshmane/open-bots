@@ -190,7 +190,9 @@ or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/s
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
 `/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,
 `/fail network` fail it the way a real provider words that cause, for each failure card's one action:
-Sign in, Switch to, See usage, Try again after a dropped connection; plain `/fail` is Try again), `/persona` replies with the instruction
+Sign in, Switch to, See usage, Try again after a dropped connection; plain `/fail` is Try again;
+`node scripts/qa/failure-cards-e2e.ts --web-port N --t3-port N --control-port N --out DIR` checks
+each card on a private stack and shoots it), `/persona` replies with the instruction
 files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a
 session never reads them again). Format, mappings and limits:
 `packages/fake-agent/README.md`. Launch threads with
