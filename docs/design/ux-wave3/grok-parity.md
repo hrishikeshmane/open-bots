@@ -217,7 +217,7 @@ the reply bubble (15/22, r18, 4px apart in a run). Answered name questions are f
 
 1. The Bot-coloured voice chat circle in the composer (waveform glyph), beside the mic.
 2. Real app logos on first-run and catalog cards (we draw letter tiles for Atlassian, Linear, Notion).
-3. Account chips on a connected card ("ihrishi98@gmail.com ✓", "+ Add another account").
+3. Account chips on a connected card ("you@gmail.com ✓", "+ Add another account").
 4. Bubble runs: 4px stacking with 6px joined corners.
 5. The Bot panel's Computer card with a live thumbnail, and a Voice chat card (Voice, Speed, Language).
 6. Inline question cards in the transcript.

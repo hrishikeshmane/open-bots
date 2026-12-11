@@ -138,7 +138,7 @@ describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => 
   });
 
   it("on macOS keeps the Bots temp root in the state root while Claude's 44 bytes allow, else a short one per root in /private/tmp", () => {
-    assert.equal(botTmpRoot("/Users/ihrishi/.openbots", { platform: "darwin", uid: 501 }), "/Users/ihrishi/.openbots/bot-tmp");
+    assert.equal(botTmpRoot("/Users/someone/.openbots", { platform: "darwin", uid: 501 }), "/Users/someone/.openbots/bot-tmp");
     const long = botTmpRoot("/Users/hrishikeshmane/.openbots", { platform: "darwin", uid: 501, parent: "/private/tmp" });
     assert.match(long, /^\/private\/tmp\/o501-[0-9a-f]{6}$/);
     assert.ok(Buffer.byteLength(`${long}/claude-501`) <= 44);
