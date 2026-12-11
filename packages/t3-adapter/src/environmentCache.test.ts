@@ -1,0 +1,256 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { applyOrchestrationV2ProjectionEvent } from "@t3tools/client-runtime/state/orchestration-v2-projection";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  EnvironmentId,
+  OrchestrationV2ThreadStreamItem,
+  ThreadId,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2ThreadDetailSnapshot,
+  type OrchestrationV2ThreadProjection,
+  type ServerConfig,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import { describe, expect, it } from "vite-plus/test";
+
+import { CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION, CACHE_LIMITS, makeIndexedDbCacheDatabase, planEviction, type CacheLimits } from "./cacheDatabase.ts";
+import { toThreadChatView } from "./chatView.ts";
+import { makeEnvironmentCache } from "./environmentCache.ts";
+import { fakeIndexedDb, type FakeIndexedDb } from "./indexedDbFake.ts";
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const recording = JSON.parse(fs.readFileSync(path.join(here, "testdata", "fake-approvals.json"), "utf8")) as { stream: ReadonlyArray<unknown> };
+const decodeItem = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+
+/** The recording replayed to its first open approval card (a real projection, runtime requests and all). */
+function waitingProjection(): OrchestrationV2ThreadProjection {
+  let projection: OrchestrationV2ThreadProjection | null = null;
+  for (const raw of recording.stream) {
+    const item = decodeItem(raw);
+    if (item.kind === "snapshot") projection = item.projection;
+    else if (item.kind === "event") projection = applyOrchestrationV2ProjectionEvent(projection, item.event);
+    if (projection !== null && toThreadChatView(projection).pending.approvals.length > 0) return projection;
+  }
+  throw new Error("no open card in the recording");
+}
+
+const waiting = waitingProjection();
+const envA = EnvironmentId.make("env-a");
+const envB = EnvironmentId.make("env-b");
+const detail = (projection: OrchestrationV2ThreadProjection, sequence = 42): OrchestrationV2ThreadDetailSnapshot => ({
+  snapshotSequence: sequence,
+  projection,
+  historyCursor: null,
+  hasMoreHistory: false,
+});
+/** A thread with no items, under its own id (the compact format checks every item's thread). */
+const emptyThread = (id: string, title = id) =>
+  detail({
+    ...waiting,
+    thread: { ...waiting.thread, id: ThreadId.make(id), title, lineage: { ...waiting.thread.lineage, rootThreadId: ThreadId.make(id) } },
+    turnItems: [],
+    visibleTurnItems: [],
+    messages: [],
+    runtimeRequests: [],
+  });
+
+const shell: OrchestrationV2ShellSnapshot = {
+  schemaVersion: 1,
+  snapshotSequence: 9,
+  projects: [],
+  threads: [],
+  archivedThreads: [],
+};
+const origin = { serverVersion: "0.0.0-test", databaseMigration: 3, omitIdleSubagents: true, omitOlderSettled: true, snapshotAt: 1_700_000_000_000 };
+const serverConfig: ServerConfig = {
+  environment: { environmentId: envA, label: "Test", platform: { os: "linux", arch: "x64" }, serverVersion: "0.0.0-test", capabilities: { repositoryIdentity: true, connectionProbe: true } },
+  auth: { policy: "loopback-browser", bootstrapMethods: ["one-time-token"], sessionMethods: ["bearer-access-token"], sessionCookieName: "t3_session" },
+  cwd: "/tmp/workspace",
+  keybindingsConfigPath: "/tmp/workspace/keybindings.json",
+  keybindings: [],
+  issues: [],
+  providers: [],
+  availableEditors: [],
+  observability: { logsDirectoryPath: "/tmp/logs", localTracingEnabled: false, otlpTracesEnabled: false, otlpMetricsEnabled: false, otlpLogsEnabled: false },
+  settings: DEFAULT_SERVER_SETTINGS,
+};
+
+const run = <A>(effect: Effect.Effect<A>) => Effect.runPromise(effect);
+/** A cache over `idb` as a page would open it; a second call on the same fake is the next page load. */
+const open = (idb: FakeIndexedDb, limits: Partial<CacheLimits> = {}) => {
+  const all = { ...CACHE_LIMITS, ...limits };
+  return makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, all), all);
+};
+const committed = (idb: FakeIndexedDb) => idb.databases.get(CACHE_DATABASE_NAME)?.stores.get("payload") ?? new Map<string, unknown>();
+const threadIds = async (store: ReturnType<typeof open>, env: EnvironmentId, ids: ReadonlyArray<string>) => {
+  const found: Array<string> = [];
+  for (const id of ids) if (Option.isSome(await run(store.loadThread(env, ThreadId.make(id))))) found.push(id);
+  return found;
+};
+
+describe("the IndexedDB orchestration cache", () => {
+  it("brings back the shell, a thread and the server config on the next load", async () => {
+    const idb = fakeIndexedDb();
+    const first = open(idb);
+    const thread = detail(waiting);
+    await run(first.saveShell(envA, shell, origin));
+    await run(first.saveThread(envA, thread));
+    await run(first.saveServerConfig(envA, serverConfig));
+
+    const next = open(idb);
+    expect(Option.getOrNull(await run(next.loadShell(envA)))).toEqual({ ...shell, origin });
+    const restored = Option.getOrNull(await run(next.loadThread(envA, waiting.thread.id)));
+    // The cursor a reconnect resumes from, and the chat as it was.
+    expect(restored?.snapshotSequence).toBe(42);
+    expect(restored?.projection).toEqual(waiting);
+    expect(Option.getOrNull(await run(next.loadServerConfig(envA)))).toEqual(serverConfig);
+    // Another environment's ids find nothing.
+    expect(Option.isNone(await run(next.loadShell(envB)))).toBe(true);
+    expect(Option.isNone(await run(next.loadThread(envB, waiting.thread.id)))).toBe(true);
+  });
+
+  it("drops a corrupt record and reads it as no cache", async () => {
+    const idb = fakeIndexedDb();
+    const store = open(idb);
+    await run(store.saveThread(envA, detail(waiting)));
+    await run(store.saveShell(envA, shell));
+    const payload = committed(idb);
+    for (const key of payload.keys()) payload.set(key, "{ not json");
+    expect(Option.isNone(await run(store.loadThread(envA, waiting.thread.id)))).toBe(true);
+    expect(Option.isNone(await run(store.loadShell(envA)))).toBe(true);
+    expect(committed(idb).size).toBe(0);
+  });
+
+  it("keeps no thread over the per-thread cap, and drops its older copy", async () => {
+    const idb = fakeIndexedDb();
+    const small = emptyThread("t-small");
+    const scratch = fakeIndexedDb();
+    await run(open(scratch).saveThread(envA, small));
+    const smallSize = String([...committed(scratch).values()][0]).length;
+    const store = open(idb, { threadBytes: smallSize + 1_000 });
+    await run(store.saveThread(envA, small));
+    expect(await threadIds(store, envA, ["t-small"])).toEqual(["t-small"]);
+    // The same thread grown past the cap: not saved, and the stale copy is gone.
+    const big = detail({ ...small.projection, thread: { ...small.projection.thread, title: "x".repeat(2_000) } });
+    await run(store.saveThread(envA, big));
+    expect(await threadIds(store, envA, ["t-small"])).toEqual([]);
+  });
+
+  it("evicts the least recently used threads past the thread count", async () => {
+    const idb = fakeIndexedDb();
+    const store = open(idb, { threads: 2 });
+    await run(store.saveThread(envA, emptyThread("t1")));
+    await run(store.saveThread(envA, emptyThread("t2")));
+    // Opening t1 counts as using it, so t2 is now the oldest.
+    expect(Option.isSome(await run(store.loadThread(envA, ThreadId.make("t1"))))).toBe(true);
+    await run(store.saveThread(envA, emptyThread("t3")));
+    expect(await threadIds(store, envA, ["t1", "t2", "t3"])).toEqual(["t1", "t3"]);
+    // The shell is not a thread: it never counts toward, or goes by, the thread cap.
+    await run(store.saveShell(envA, shell));
+    await run(store.saveThread(envA, emptyThread("t4")));
+    expect(await threadIds(store, envA, ["t1", "t3", "t4"])).toEqual(["t3", "t4"]);
+    expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+  });
+
+  it("evicts threads until everything fits the total size", async () => {
+    const idb = fakeIndexedDb();
+    const scratch = fakeIndexedDb();
+    await run(open(scratch).saveThread(envA, emptyThread("t1")));
+    const one = String([...committed(scratch).values()][0]).length;
+    // Room for about two and a half threads.
+    const store = open(idb, { totalBytes: Math.floor(one * 2.5) });
+    for (const id of ["t1", "t2", "t3", "t4"]) await run(store.saveThread(envA, emptyThread(id)));
+    expect(await threadIds(store, envA, ["t1", "t2", "t3", "t4"])).toEqual(["t3", "t4"]);
+  });
+
+  it("plans eviction oldest first and never drops the entry just saved", () => {
+    const thread = (id: string) => JSON.stringify(["env", "thread", id]);
+    const shellKey = JSON.stringify(["env", "shell", "snapshot"]);
+    const entries = [
+      [thread("a"), { bytes: 10, usedAt: 1 }],
+      [thread("b"), { bytes: 10, usedAt: 3 }],
+      [thread("c"), { bytes: 10, usedAt: 2 }],
+      [shellKey, { bytes: 50, usedAt: 0 }],
+    ] as const;
+    expect(planEviction(entries, thread("a"), { threads: 2, totalBytes: 1_000 })).toEqual([thread("c")]);
+    expect(planEviction(entries, thread("b"), { threads: 10, totalBytes: 70 })).toEqual([thread("a")]);
+    expect(planEviction(entries, thread("b"), { threads: 10, totalBytes: 1 })).toEqual([thread("a"), thread("c")]);
+  });
+
+  it("clears one environment and leaves the others", async () => {
+    const idb = fakeIndexedDb();
+    const store = open(idb);
+    for (const env of [envA, envB]) {
+      await run(store.saveShell(env, shell));
+      await run(store.saveThread(env, emptyThread("t1")));
+      await run(store.saveServerConfig(env, serverConfig));
+    }
+    await run(store.clear(envA));
+    expect(Option.isNone(await run(store.loadShell(envA)))).toBe(true);
+    expect(Option.isNone(await run(store.loadThread(envA, ThreadId.make("t1"))))).toBe(true);
+    expect(Option.isNone(await run(store.loadServerConfig(envA)))).toBe(true);
+    expect(Option.isSome(await run(store.loadShell(envB)))).toBe(true);
+    const left = [...committed(idb).keys()].map((key) => (JSON.parse(key) as [string])[0]);
+    expect(left).toHaveLength(3);
+    expect(new Set(left)).toEqual(new Set(["env-b"]));
+    await run(store.clear(envB));
+    expect(committed(idb).size).toBe(0);
+    expect(idb.databases.get(CACHE_DATABASE_NAME)?.stores.get("meta")?.size).toBe(0);
+  });
+
+  it("a thread save that finishes after a clear writes nothing", async () => {
+    const idb = fakeIndexedDb();
+    const store = open(idb);
+    const save = run(store.saveThread(envA, detail(waiting)));
+    await run(store.clear(envA));
+    await save;
+    expect(Option.isNone(await run(store.loadThread(envA, waiting.thread.id)))).toBe(true);
+  });
+
+  it("reads every failure as no cache and never fails", async () => {
+    // Private mode, a denied origin: the database does not open.
+    const denied = fakeIndexedDb();
+    denied.fail.open = "SecurityError";
+    const off = open(denied);
+    await run(off.saveShell(envA, shell));
+    expect(Option.isNone(await run(off.loadShell(envA)))).toBe(true);
+    expect(Option.isNone(await run(off.loadThread(envA, waiting.thread.id)))).toBe(true);
+    await run(off.clear(envA));
+
+    // A database that never answers (an upgrade blocked in another tab): no cache after the timeout.
+    const stuck = fakeIndexedDb();
+    stuck.fail.hang = true;
+    expect(Option.isNone(await run(open(stuck, { operationMs: 30 }).loadShell(envA)))).toBe(true);
+
+    // The disk is full: the save is dropped and what was there stays.
+    const full = fakeIndexedDb();
+    const store = open(full);
+    await run(store.saveThread(envA, emptyThread("t1", "kept")));
+    full.fail.put = "QuotaExceededError";
+    await run(store.saveThread(envA, emptyThread("t1", "lost")));
+    full.fail.put = null;
+    expect(Option.getOrNull(await run(store.loadThread(envA, ThreadId.make("t1"))))?.projection.thread.title).toBe("kept");
+  });
+
+  it("discards a database from another layout version", async () => {
+    // A newer build's database (higher version): deleted, then opened fresh.
+    const newer = fakeIndexedDb();
+    newer.databases.set(CACHE_DATABASE_NAME, { version: CACHE_DATABASE_VERSION + 1, stores: new Map([["payload", new Map([["x", "y"]])]]) });
+    const store = open(newer);
+    await run(store.saveShell(envA, shell));
+    expect(Option.isSome(await run(store.loadShell(envA)))).toBe(true);
+    expect(newer.databases.get(CACHE_DATABASE_NAME)?.version).toBe(CACHE_DATABASE_VERSION);
+    expect(committed(newer).has("x")).toBe(false);
+
+    // An older layout: its stores are dropped by the upgrade.
+    const older = fakeIndexedDb();
+    older.databases.set(CACHE_DATABASE_NAME, { version: 0, stores: new Map([["old-store", new Map([["k", "v"]])]]) });
+    await run(open(older).saveShell(envA, shell));
+    expect([...(older.databases.get(CACHE_DATABASE_NAME)?.stores.keys() ?? [])].toSorted()).toEqual(["meta", "payload"]);
+  });
+});

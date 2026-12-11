@@ -6,10 +6,10 @@
  * bearer-only client). The connection catalog holds saved servers and their
  * bearer credentials.
  *
- * The orchestration cache (shell/thread snapshots for instant cold start)
- * keeps nothing: the client resynchronizes on every load. T3 web's IndexedDB
- * cache (apps/web/src/connection/storage.ts) would fit behind the same
- * EnvironmentCacheStore service.
+ * The orchestration cache (shell/thread snapshots for an instant cold start)
+ * lives in IndexedDB when the host has it (`environmentCache.ts`); without one
+ * (Node scripts, tests) it keeps nothing and the client resynchronizes on every
+ * load.
  */
 import { TokenStore } from "@t3tools/client-runtime/authorization";
 import {
@@ -40,6 +40,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 
+import { makeIndexedDbCacheDatabase } from "./cacheDatabase.ts";
+import { makeEnvironmentCache } from "./environmentCache.ts";
 import type { KeyValueStorage } from "./types.ts";
 
 export const CONNECTION_CATALOG_KEY = "openbots:connection-catalog:v1";
@@ -115,7 +117,7 @@ function targetError(
   return new Persistence.ConnectionPersistenceError({ operation, message: error.message });
 }
 
-/** The orchestration cache that keeps nothing (see the module comment). */
+/** The orchestration cache that keeps nothing, for hosts without IndexedDB (see the module comment). */
 const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
   loadShell: Effect.fn("Persistence.EnvironmentCacheStore.loadShell")(() => Effect.succeedNone),
   saveShell: Effect.fn("Persistence.EnvironmentCacheStore.saveShell")(() => Effect.void),
@@ -131,7 +133,7 @@ const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
   clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(() => Effect.void),
 });
 
-export const layerWithStorage = (storage: KeyValueStorage) =>
+export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactory) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const catalog = yield* makeCatalogStore(storage);
@@ -227,7 +229,10 @@ export const layerWithStorage = (storage: KeyValueStorage) =>
         Context.add(ProfileStore.ConnectionProfileStore, profileStore),
         Context.add(CredentialStore.ConnectionCredentialStore, credentialStore),
         Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
-        Context.add(Persistence.EnvironmentCacheStore, memoryEnvironmentCache),
+        Context.add(
+          Persistence.EnvironmentCacheStore,
+          indexedDb === undefined ? memoryEnvironmentCache : makeEnvironmentCache(makeIndexedDbCacheDatabase(indexedDb)),
+        ),
       );
     }),
   );

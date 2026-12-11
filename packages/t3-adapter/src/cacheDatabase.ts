@@ -1,0 +1,295 @@
+/**
+ * The browser's cache of orchestration snapshots, in IndexedDB: one payload per environment's
+ * shell and server config, and per thread, so a reload paints from disk before the socket opens.
+ *
+ * T3 web keeps its own in apps/web/src/connection/storage.ts; this is the same idea under our
+ * own database name, bounded (`CACHE_LIMITS`) with least-recently-used eviction of threads.
+ * Every operation succeeds or fails with `CacheDatabaseError`; `environmentCache.ts` reads any
+ * failure as "no cache". A database that will not open (private mode, blocked, too slow) stays
+ * off for the page's life.
+ */
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+export const CACHE_DATABASE_NAME = "openbots:orchestration-cache";
+/** Bump when the layout changes: the upgrade drops every store an older layout wrote. */
+export const CACHE_DATABASE_VERSION = 1;
+
+/**
+ * The cache's bounds. A thread snapshot over `threadBytes` is not kept, and its older copy goes
+ * too, so a reopen never paints a stale one; a shell over `shellBytes` likewise. After each save
+ * the least recently used threads (saved or opened) go until at most `threads` remain and all
+ * entries together fit in `totalBytes`. Sizes count JSON characters (a byte each for ASCII).
+ */
+export const CACHE_LIMITS = {
+  threads: 200,
+  totalBytes: 32 * 1024 * 1024,
+  threadBytes: 512 * 1024,
+  shellBytes: 4 * 1024 * 1024,
+  /** A call that hangs this long (a stuck upgrade in another tab, a slow disk) reads as no cache. */
+  operationMs: 3_000,
+} as const;
+
+export type CacheLimits = { readonly [K in keyof typeof CACHE_LIMITS]: number };
+
+export type CacheKind = "shell" | "server-config" | "thread";
+
+export class CacheDatabaseError extends Schema.TaggedError<CacheDatabaseError>()("CacheDatabaseError", { detail: Schema.String }) {}
+const isCacheDatabaseError = Schema.is(CacheDatabaseError);
+
+export interface CacheDatabase {
+  readonly load: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<Option.Option<string>, CacheDatabaseError>;
+  readonly save: (environmentId: string, kind: CacheKind, key: string, payload: string) => Effect.Effect<void, CacheDatabaseError>;
+  readonly remove: (environmentId: string, kind: CacheKind, key: string) => Effect.Effect<void, CacheDatabaseError>;
+  readonly clearEnvironment: (environmentId: string) => Effect.Effect<void, CacheDatabaseError>;
+}
+
+const PAYLOAD_STORE = "payload";
+const META_STORE = "meta";
+
+/** What eviction reads, kept apart from the payload so a prune never loads a chat. */
+export interface CacheMeta {
+  readonly bytes: number;
+  readonly usedAt: number;
+}
+
+const entryKey = (environmentId: string, kind: CacheKind, key: string) => JSON.stringify([environmentId, kind, key]);
+
+function parseKey(raw: IDBValidKey): readonly [environmentId: string, kind: string, key: string] | null {
+  if (typeof raw !== "string") return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length === 3 && parsed.every((part) => typeof part === "string") ? (parsed as [string, string, string]) : null;
+  } catch {
+    return null;
+  }
+}
+
+const isMeta = (value: unknown): value is CacheMeta =>
+  typeof value === "object" && value !== null && typeof (value as CacheMeta).bytes === "number" && typeof (value as CacheMeta).usedAt === "number";
+
+/**
+ * The threads to drop after a save (pure): least recently used first, until the thread count and
+ * the total size fit. `keep` (the entry just saved) never goes.
+ */
+export function planEviction(entries: ReadonlyArray<readonly [key: string, meta: CacheMeta]>, keep: string, limits: Pick<CacheLimits, "threads" | "totalBytes"> = CACHE_LIMITS): ReadonlyArray<string> {
+  let total = 0;
+  let threads = 0;
+  const candidates: Array<readonly [string, CacheMeta]> = [];
+  for (const entry of entries) {
+    total += entry[1].bytes;
+    if (parseKey(entry[0])?.[1] !== "thread") continue;
+    threads += 1;
+    if (entry[0] !== keep) candidates.push(entry);
+  }
+  candidates.sort((a, b) => a[1].usedAt - b[1].usedAt);
+  const evicted: Array<string> = [];
+  for (const [key, meta] of candidates) {
+    if (threads <= limits.threads && total <= limits.totalBytes) break;
+    evicted.push(key);
+    threads -= 1;
+    total -= meta.bytes;
+  }
+  return evicted;
+}
+
+const failure = (operation: string, cause: unknown) =>
+  new CacheDatabaseError({ detail: `${operation}: ${cause instanceof Error || (typeof DOMException !== "undefined" && cause instanceof DOMException) ? `${cause.name}: ${cause.message}` : String(cause)}` });
+
+interface Stores {
+  readonly payload: IDBObjectStore;
+  readonly meta: IDBObjectStore;
+}
+
+/** One transaction over both stores; `body` issues its requests and returns the result to read once it commits. */
+function transact<A>(database: IDBDatabase, mode: IDBTransactionMode, operation: string, body: (stores: Stores) => () => A) {
+  return Effect.callback<A, CacheDatabaseError>((resume) => {
+    try {
+      const transaction = database.transaction([PAYLOAD_STORE, META_STORE], mode);
+      const result = body({ payload: transaction.objectStore(PAYLOAD_STORE), meta: transaction.objectStore(META_STORE) });
+      // A failed request or commit (quota, a throw in a handler) aborts the whole transaction.
+      transaction.onabort = () => resume(Effect.fail(failure(operation, transaction.error ?? "aborted")));
+      transaction.oncomplete = () => resume(Effect.succeed(result()));
+    } catch (cause) {
+      resume(Effect.fail(failure(operation, cause)));
+    }
+  });
+}
+
+function openOnce(factory: IDBFactory) {
+  return Effect.callback<IDBDatabase, CacheDatabaseError>((resume) => {
+    let settled = false;
+    const settle = (effect: Effect.Effect<IDBDatabase, CacheDatabaseError>) => {
+      if (settled) return;
+      settled = true;
+      resume(effect);
+    };
+    try {
+      const request = factory.open(CACHE_DATABASE_NAME, CACHE_DATABASE_VERSION);
+      request.onupgradeneeded = () => {
+        const database = request.result;
+        for (const name of Array.from(database.objectStoreNames)) database.deleteObjectStore(name);
+        database.createObjectStore(PAYLOAD_STORE);
+        database.createObjectStore(META_STORE);
+      };
+      request.onsuccess = () => {
+        if (settled) request.result.close();
+        else settle(Effect.succeed(request.result));
+      };
+      request.onerror = () => settle(Effect.fail(failure("open", request.error ?? "unknown error")));
+      request.onblocked = () => settle(Effect.fail(failure("open", "blocked by another tab")));
+    } catch (cause) {
+      settle(Effect.fail(failure("open", cause)));
+    }
+  });
+}
+
+function deleteDatabase(factory: IDBFactory) {
+  return Effect.callback<void, CacheDatabaseError>((resume) => {
+    try {
+      const request = factory.deleteDatabase(CACHE_DATABASE_NAME);
+      request.onsuccess = () => resume(Effect.void);
+      request.onerror = () => resume(Effect.fail(failure("delete", request.error ?? "unknown error")));
+      request.onblocked = () => resume(Effect.fail(failure("delete", "blocked by another tab")));
+    } catch (cause) {
+      resume(Effect.fail(failure("delete", cause)));
+    }
+  });
+}
+
+/** A database a newer build wrote (VersionError) is discarded and opened fresh. */
+const open = (factory: IDBFactory) =>
+  openOnce(factory).pipe(
+    Effect.catchIf(
+      (error) => error.detail.includes("VersionError"),
+      () => deleteDatabase(factory).pipe(Effect.andThen(openOnce(factory))),
+    ),
+  );
+
+export function makeIndexedDbCacheDatabase(factory: IDBFactory, limits: CacheLimits = CACHE_LIMITS): CacheDatabase {
+  const timeout = Duration.millis(limits.operationMs);
+  let current: Promise<IDBDatabase> | null = null;
+  let disabled = false;
+  let lastUsedAt = 0;
+  // Strictly increasing within a tab, so two saves in one millisecond keep their order.
+  const usedAt = () => (lastUsedAt = Math.max(Date.now(), lastUsedAt + 1));
+
+  const connect = Effect.suspend(() => {
+    if (disabled) return Effect.fail(new CacheDatabaseError({ detail: "the cache database is off" }));
+    if (current === null) {
+      const opening = Effect.runPromise(
+        open(factory).pipe(
+          Effect.timeout(timeout),
+          Effect.tap((database) =>
+            Effect.sync(() => {
+              database.onversionchange = () => {
+                // Another tab upgrades the layout: let it, and open again on the next call.
+                database.close();
+                if (current === opening) current = null;
+              };
+              database.onclose = () => {
+                if (current === opening) current = null;
+              };
+            }),
+          ),
+        ),
+      );
+      current = opening;
+      opening.catch(() => {
+        disabled = true;
+        current = null;
+      });
+    }
+    const pending = current;
+    return Effect.tryPromise({ try: () => pending, catch: (cause) => (isCacheDatabaseError(cause) ? cause : failure("open", cause)) });
+  });
+
+  /** A connection the browser closed without telling us fails with InvalidStateError: open again once. */
+  const withDatabase = <A>(use: (database: IDBDatabase) => Effect.Effect<A, CacheDatabaseError>) => {
+    const attempt = Effect.flatMap(connect, (database) =>
+      use(database).pipe(
+        Effect.tapError((error) =>
+          Effect.sync(() => {
+            if (error.detail.includes("InvalidStateError")) current = null;
+          }),
+        ),
+      ),
+    );
+    return attempt.pipe(
+      Effect.catchIf(
+        (error) => error.detail.includes("InvalidStateError"),
+        () => attempt,
+      ),
+      Effect.timeout(timeout),
+      Effect.mapError((error) => (isCacheDatabaseError(error) ? error : failure("timeout", error))),
+    );
+  };
+
+  const prune = (stores: Stores, keep: string) => {
+    const keys = stores.meta.getAllKeys();
+    const values = stores.meta.getAll();
+    values.onsuccess = () => {
+      const entries: Array<readonly [string, CacheMeta]> = [];
+      keys.result.forEach((key, index) => {
+        const meta: unknown = values.result[index];
+        if (typeof key === "string" && isMeta(meta)) entries.push([key, meta]);
+      });
+      for (const key of planEviction(entries, keep, limits)) {
+        stores.payload.delete(key);
+        stores.meta.delete(key);
+      }
+    };
+  };
+
+  return {
+    load: (environmentId, kind, key) =>
+      withDatabase((database) =>
+        transact(database, kind === "thread" ? "readwrite" : "readonly", "load", (stores) => {
+          const id = entryKey(environmentId, kind, key);
+          let found: Option.Option<string> = Option.none();
+          const request = stores.payload.get(id);
+          request.onsuccess = () => {
+            const raw: unknown = request.result;
+            if (typeof raw !== "string") return;
+            found = Option.some(raw);
+            // Opening a chat counts as using it.
+            if (kind === "thread") stores.meta.put({ bytes: raw.length, usedAt: usedAt() } satisfies CacheMeta, id);
+          };
+          return () => found;
+        }),
+      ),
+    save: (environmentId, kind, key, payload) =>
+      withDatabase((database) =>
+        transact(database, "readwrite", "save", (stores) => {
+          const id = entryKey(environmentId, kind, key);
+          stores.payload.put(payload, id);
+          stores.meta.put({ bytes: payload.length, usedAt: usedAt() } satisfies CacheMeta, id);
+          prune(stores, id);
+          return () => undefined;
+        }),
+      ),
+    remove: (environmentId, kind, key) =>
+      withDatabase((database) =>
+        transact(database, "readwrite", "remove", (stores) => {
+          const id = entryKey(environmentId, kind, key);
+          stores.payload.delete(id);
+          stores.meta.delete(id);
+          return () => undefined;
+        }),
+      ),
+    clearEnvironment: (environmentId) =>
+      withDatabase((database) =>
+        transact(database, "readwrite", "clear", (stores) => {
+          for (const store of [stores.payload, stores.meta]) {
+            const keys = store.getAllKeys();
+            keys.onsuccess = () => {
+              for (const key of keys.result) if (parseKey(key)?.[0] === environmentId) store.delete(key);
+            };
+          }
+          return () => undefined;
+        }),
+      ),
+  };
+}
