@@ -71,7 +71,7 @@ export function computerTabState(state: LauncherComputerState, options: { readon
     case "loading":
       return { kind: "loading" };
     case "no-launcher":
-      return { kind: "unavailable", text: `This browser isn't connected to the computer ${name} runs on. To see its browser, open a new link from \`${options.pairCommand}\`.`, retry: false };
+      return { kind: "unavailable", text: `This browser isn't connected to ${name}'s computer. To see its browser, open a new link from \`${options.pairCommand}\`.`, retry: false };
     case "unavailable":
       return { kind: "unavailable", text: "A Bot gets a browser of its own only where OpenBots runs on Linux. Run OpenBots on a Linux computer to give it one.", retry: false };
   }
