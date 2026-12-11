@@ -21,6 +21,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
   src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
                        a match to the routine's own webhook task on loopback (service.mjs, store.mjs, reads.mjs, api.mjs)
+  src/proactive/       the morning brief and check-ins (docs/design/proactive.md): webhook routines on the primary Bot, posted by a
+                       worker only when bot-kit `proactive`'s silence rule says so
   src/channels/        a Bot in a Slack DM or a Telegram chat (docs/hld/channels.md, FOUNDATION.md §17), split on trust: a
                        gateway child per surface (gateway.mjs: Socket Mode over our own DNS-pinned wsClient.mjs, slack.mjs;
                        for Telegram telegramGateway.mjs on telegram.mjs's Bot API long poll; egress.mjs, journal.mjs

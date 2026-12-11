@@ -3,6 +3,7 @@
  * commands (/approve, /slow, /think, /fail, echo) are built-in scripts, so
  * everything goes through one engine.
  */
+import { proactiveReply } from "../proactive.ts";
 import { parseScenario, replyFor, type FakeScenario } from "../scenarios.ts";
 import { listScripts, loadScript, scriptDirs } from "./catalog.ts";
 import { parseScriptText } from "./parse.ts";
@@ -250,11 +251,15 @@ export function selectScript(prompt: string, options: SelectOptions = {}): Selec
           vars: {},
         };
       }
-    case "echo":
+    case "echo": {
+      // OpenBots' morning brief and check-in routines (proactive.ts): a scripted reply from their facts.
+      const proactive = proactiveReply(scenario.text);
+      if (proactive !== null) return { name: "proactive", ops: [{ op: "say", text: proactive }], vars: {} };
       if (options.defaultScript !== undefined && options.defaultScript.length > 0) {
         return named(options.defaultScript, scenario.text, dirs);
       }
       return { name: "echo", ops: builtinOps(scenario), vars: { input: scenario.text } };
+    }
     default:
       return { name: scenario.kind, ops: builtinOps(scenario), vars: {} };
   }

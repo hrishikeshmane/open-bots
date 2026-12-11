@@ -62,8 +62,11 @@ const alive = (pid) => {
  * One events worker per state root (the supervisor's, or a QA sidecar's). Returns a release
  * function, or throws naming the holder's pid when another live process has it.
  */
-export function takeEventsLock(paths) {
-  const { path: file } = resolveManaged(paths.controlDir, [EVENTS_DIR, LOCK_FILE], { create: true });
+export const takeEventsLock = (paths) => takeWorkerLock(paths, EVENTS_DIR, "events");
+
+/** The same lock for any worker with its own folder under control/ (the proactive loop's too). */
+export function takeWorkerLock(paths, dir, label) {
+  const { path: file } = resolveManaged(paths.controlDir, [dir, LOCK_FILE], { create: true });
   const body = `${JSON.stringify({ pid: process.pid, startedAt: new Date().toISOString() })}\n`;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
@@ -82,7 +85,7 @@ export function takeEventsLock(paths) {
       } catch {
         held = null;
       }
-      if (held && Number.isInteger(held.pid) && held.pid !== process.pid && alive(held.pid)) throw new Error(`another events worker runs for this state (pid ${held.pid})`);
+      if (held && Number.isInteger(held.pid) && held.pid !== process.pid && alive(held.pid)) throw new Error(`another ${label} worker runs for this state (pid ${held.pid})`);
       fs.rmSync(file, { force: true });
     }
   }
