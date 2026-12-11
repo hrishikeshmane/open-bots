@@ -12,6 +12,7 @@ import { normalizeCodexApprovalCheck, normalizeCodexBotsInfo, normalizeCodexCall
 import type { BrowserRequest, DeviceClaim, DeviceCode, DeviceRevoked, DeviceSelf, DeviceView, RemoteSetup, RemoteStatus } from "./devices.ts";
 import type { BotLimitsPatch, BotLimitsResponse, LimitsOverview, LimitValues } from "../limits/index.ts";
 import type { RoutineClockEntry } from "../routines/clock.ts";
+import type { ProactiveView } from "../proactive/store.ts";
 import { parsePermissions, type PermissionLevel, type PermissionsView } from "../permissions/index.ts";
 import type { BotEvents, EventDelivery, EventDeliverySummary, EventRoutineInput, EventSources, SavedEventRoutine } from "../events/types.ts";
 import type { FileArea, FileEntry } from "../files/index.ts";
@@ -1760,6 +1761,10 @@ export function makeControlClient(options: ControlClientOptions) {
     limits: () => call<LimitsOverview>("GET", "/v1/limits"),
     /** Changes the default caps (`{ defaults: { runsPerDay?, weightedTokensPerDay? } }`). */
     putLimits: (body: { readonly defaults: Partial<LimitValues> }) => call<LimitsOverview>("PUT", "/v1/limits", { json: body }),
+    /** The morning brief and check-ins (docs/design/proactive.md): the switches, the day window, who speaks, today, the routines and their cost. */
+    proactive: () => call<ProactiveView>("GET", "/v1/proactive"),
+    /** Turns the brief and check-ins on or off (409 `no_primary`: no Bot is primary; 403 on a phone turning one on). */
+    putProactive: (body: { readonly brief?: boolean; readonly checkIns?: boolean; readonly checkInHours?: 1 | 2 | 4 }) => call<ProactiveView>("PUT", "/v1/proactive", { json: body }),
     /** One Bot's caps, today's automatic runs and tokens, today's pause (if the limit paused it) and its events. */
     botLimits: (botId: string) => call<BotLimitsResponse>("GET", `/v1/bots/${segment(botId)}/limits`),
     /**
