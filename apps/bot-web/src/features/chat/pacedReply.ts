@@ -31,13 +31,29 @@ function readPace(): RevealPace {
 }
 
 /**
- * How much slower than the pace this device steps (1: at the pace, up to 8). A frame that runs long
- * (over 50 ms) right after a step doubles it; each step whose frame keeps time eases it back.
- * Measured: at 4x CPU a step's render and style pass on a long chat is itself a long task, and
- * stepping at the pace there added two long tasks a second.
+ * How much slower than the pace this device steps (1: at the pace, up to 8). Each long task (over
+ * 50 ms, the browser's own `longtask` entries) while a reply is paced doubles it; each second
+ * without one halves it. Measured: at 4x CPU a step's render and style pass on a long chat is a
+ * long task by itself, and stepping at the pace there added more than one long task a second.
  */
 let slowdown = 1;
-const LONG_FRAME_MS = 50;
+let lastLong = 0;
+let watching = false;
+function watchLongTasks() {
+  if (watching || typeof PerformanceObserver === "undefined" || !PerformanceObserver.supportedEntryTypes?.includes("longtask")) return;
+  watching = true;
+  new PerformanceObserver((list) => {
+    if (list.getEntries().length === 0) return;
+    slowdown = Math.min(8, slowdown * 2);
+    lastLong = performance.now();
+  }).observe({ type: "longtask" });
+}
+function easeSlowdown(now: number) {
+  if (slowdown > 1 && now - lastLong > 1_000) {
+    slowdown = Math.max(1, slowdown / 2);
+    lastLong = now;
+  }
+}
 /** The device is behind: steps are spread out, and new words skip their fade (its rects cost a layout). */
 export const pacingStrained = () => slowdown > 1;
 const slowed = (pace: RevealPace): RevealPace => (slowdown === 1 ? pace : { ...pace, stepMs: pace.stepMs * slowdown, longStepMs: pace.longStepMs * slowdown });
@@ -60,20 +76,17 @@ export function usePacedText(text: string, streaming: boolean, live: boolean): s
   });
   const latest = useRef(text);
   latest.current = text;
-  /** The last frame this reply's loop ran, and whether it stepped then. */
-  const lastFrame = useRef<{ readonly at: number; readonly stepped: boolean } | null>(null);
   useEffect(() => {
     if (!active) return;
+    watchLongTasks();
     let frame = 0;
     const tick = (now: number) => {
-      const before = lastFrame.current;
-      if (before?.stepped) slowdown = now - before.at > LONG_FRAME_MS ? Math.min(8, slowdown * 2) : Math.max(1, slowdown * 0.9);
+      easeSlowdown(now);
       const steps = slowed(readPace());
       const current = state.current ?? startReveal(latest.current, now, false, steps);
       const next = stepReveal(latest.current, current, now, false, steps);
       state.current = next;
       const stepped = next.shown !== current.shown;
-      lastFrame.current = { at: now, stepped };
       if (stepped) {
         const value = revealedText(latest.current, next);
         // A transition, as the chat's frames are: a long reply's render yields to a scroll or typing.
@@ -83,7 +96,6 @@ export function usePacedText(text: string, streaming: boolean, live: boolean): s
       const interval = latest.current.length > steps.longAfter ? steps.longStepMs : steps.stepMs;
       const stuck = !stepped && now - current.at >= interval;
       if (!stuck) frame = window.requestAnimationFrame(tick);
-      else lastFrame.current = null;
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
