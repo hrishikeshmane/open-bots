@@ -653,9 +653,9 @@ try {
   const idleChat = at("chat-idle-1440");
   check("1: a Bot's chat opens with the Bot panel closed, the header's toggle (unpressed) opens it", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
   // G2 (shell design §3): the header is the Bot's face and name (the title menu's button) and the toggle; no pill, no shield.
-  // Shell design §3 (Grok): a home chat's header is the Bot's face and name in a pill that opens its panel, and Share; no shield.
-  const headerOk = (value: State | null, name: string) => value !== null && !value.header.pill && value.header.access === 0 && value.header.name === name && value.header.pillLabel === `${name}: show panel` && value.header.share && value.header.titleLabel === null;
-  check("3: the header is the Bot's face and name in a pill that opens its panel ('Inbox Triage: show panel'), and Share; no shield", headerOk(idleChat, "Inbox Triage"), idleChat?.header);
+  // Shell design §3 (Grok): a home chat's header is the Bot's face and name in a pill that opens its panel, and the panel's round toggle; Share is the panel's; no shield.
+  const headerOk = (value: State | null, name: string) => value !== null && !value.header.pill && value.header.access === 0 && value.header.name === name && value.header.pillLabel === `${name}: show panel` && !value.header.share && value.header.titleLabel === null;
+  check("3: the header is the Bot's face and name in a pill that opens its panel ('Inbox Triage: show panel'), no Share (the panel's); no shield", headerOk(idleChat, "Inbox Triage"), idleChat?.header);
   // shell design §5: the safety line is the panel's foot, in words while the Bot simply asks first too;
   // its tooltip and accessible name say what it means (the words count rules once one acts: S3/S4 below).
   // v07 (permissions-v07.md): the panel's Permissions row says the Bot's level in words, what asks on hover.

@@ -823,7 +823,7 @@ export function QuestionHead(props: { readonly title: ReactNode; readonly titleI
         {props.title}
       </span>
       <span
-        className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs leading-4 text-faint tabular-nums empty:hidden [&>*:not(:first-child)]:before:me-1.5 [&>*:not(:first-child)]:before:content-['·'] [&_[data-testid=card-waiting]]:text-xs [&_[data-testid=card-waiting]]:text-faint [&_[data-testid=card-waiting]_svg]:hidden"
+        className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs leading-4 text-faint tabular-nums empty:hidden [&>*:not(:first-child)]:before:me-1.5 [&>*:not(:first-child)]:before:content-['·'] [&_[data-testid=card-waiting]]:gap-0 [&_[data-testid=card-waiting]]:text-xs [&_[data-testid=card-waiting]]:text-faint [&_[data-testid=card-waiting]_svg]:hidden"
         data-testid="question-meta"
       >
         {props.meta}
