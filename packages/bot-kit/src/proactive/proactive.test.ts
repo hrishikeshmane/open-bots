@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vite-plus/test";
 
+import { isoAt } from "../chat/format.ts";
 import { recommendedOption } from "../chat/questions.ts";
 import type { Digest } from "../status/digest.ts";
 import {
@@ -112,7 +113,7 @@ describe("the morning brief", () => {
     expect(first.day.brief?.outcome).toBe("sent");
     expect(first.day.told).toContain("card:t1:r1");
     // A restart reads the stored day back: the next look sends no second brief.
-    const stored = parseProactiveStore(JSON.parse(JSON.stringify({ ...EMPTY_STORE, days: withDay([], first.day), lastBriefAt: new Date(SEVEN + MIN).toISOString(), everBriefed: true })));
+    const stored = parseProactiveStore(JSON.parse(JSON.stringify({ ...EMPTY_STORE, days: withDay([], first.day), lastBriefAt: isoAt(SEVEN + MIN), everBriefed: true })));
     const again = look(base({ now: SEVEN + 2 * HOUR, facts, day: stored!.days.at(-1)!, lastBriefAt: SEVEN + MIN, checkIn: null }));
     expect(again.sent).toBeNull();
   });
@@ -233,12 +234,12 @@ describe("facts", () => {
       {
         slug: "scout",
         name: "Scout",
-        lastRun: { at: new Date(SEVEN - 3 * HOUR).toISOString(), chat: "Home", outcome: "failed", line: "" },
-        waiting: { cards: [{ chat: "Home", chatId: "t1", requestId: "r1", kind: "approval", label: "run   npm publish", since: new Date(now - 2 * HOUR).toISOString(), target: null }], handoffs: 1, heldMessages: 0 },
+        lastRun: { at: isoAt(SEVEN - 3 * HOUR), chat: "Home", outcome: "failed", line: "" },
+        waiting: { cards: [{ chat: "Home", chatId: "t1", requestId: "r1", kind: "approval", label: "run   npm publish", since: isoAt(now - 2 * HOUR), target: null }], handoffs: 1, heldMessages: 0 },
         routines: [
-          { id: "sweep", title: "Inbox sweep", enabled: true, nextRunAt: new Date(SEVEN + 4 * HOUR).toISOString(), lastRunStatus: "succeeded", lastRunAt: new Date(SEVEN - 3 * HOUR).toISOString() },
-          { id: "old", title: "Weekly", enabled: true, nextRunAt: new Date(SEVEN + 72 * HOUR).toISOString(), lastRunStatus: "succeeded", lastRunAt: new Date(SEVEN - 50 * HOUR).toISOString() },
-          { id: "own-brief", title: "Morning brief", enabled: true, nextRunAt: null, lastRunStatus: "succeeded", lastRunAt: new Date(SEVEN).toISOString() },
+          { id: "sweep", title: "Inbox sweep", enabled: true, nextRunAt: isoAt(SEVEN + 4 * HOUR), lastRunStatus: "succeeded", lastRunAt: isoAt(SEVEN - 3 * HOUR) },
+          { id: "old", title: "Weekly", enabled: true, nextRunAt: isoAt(SEVEN + 72 * HOUR), lastRunStatus: "succeeded", lastRunAt: isoAt(SEVEN - 50 * HOUR) },
+          { id: "own-brief", title: "Morning brief", enabled: true, nextRunAt: null, lastRunStatus: "succeeded", lastRunAt: isoAt(SEVEN) },
         ],
         runsToday: { count: 48, cap: 48, paused: true },
       },

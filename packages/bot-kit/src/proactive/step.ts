@@ -12,6 +12,7 @@
  * and each thing is told once a day. Quiet days stay quiet: no reason, no message, no model turn.
  * Pure and dependency-free.
  */
+import { isoAt } from "../chat/format.ts";
 import type { DayNow, DayWindow } from "./day.ts";
 import { dayNow } from "./day.ts";
 import type { MeetingSoon, ProactiveFacts } from "./facts.ts";
@@ -164,7 +165,7 @@ const lastMessageAt = (day: ProactiveDay): number | null => {
 export function proactiveStep(input: StepInput): StepOutput {
   const at = dayNow(input.now, input.window);
   const day = input.day !== null && input.day.date === at.date ? input.day : freshDay(at, input.window.zone);
-  const iso = new Date(input.now).toISOString();
+  const iso = isoAt(input.now);
   const done = (wait: Wait, next: ProactiveDay = day): StepOutput => ({ day: next, send: null, wait, at });
   if (!input.switches.brief && !input.switches.checkIns) return done("off");
   if (at.phase === "quiet") return done("quiet-hours");
@@ -193,7 +194,7 @@ export function proactiveStep(input: StepInput): StepOutput {
 
 /** The day after a send went through (the routine took it): recorded, its facts told. */
 export function markSent(day: ProactiveDay, send: Send, now: number): ProactiveDay {
-  const at = new Date(now).toISOString();
+  const at = isoAt(now);
   const told = [...new Set([...day.told, ...(send.kind === "brief" ? send.keys : send.reasons.map((reason) => reason.key))])];
   return send.kind === "brief"
     ? { ...day, brief: { outcome: "sent", at }, told }
