@@ -336,6 +336,15 @@ describe("missed slots", () => {
     expect(missedRun(routine({ lastRunAt: "2026-10-09T14:30:02.000Z" }), options)).toEqual({ dueAt: "2026-10-14T14:30:00.000Z", count: 3 });
   });
 
+  it("say Missed on the row though the server stamps the skip as a failed run (server 0.1.15)", () => {
+    // ScheduledTaskService rescheduleMissedRun (T3 #34815): last_run_status 'failed' with this error.
+    const skipped = routine({ lastRunStatus: "failed", lastRunError: "Missed a scheduled run because the server was not running at that time." });
+    const missed = missedRun(skipped, options);
+    expect(routineMarker(skipped, { ...LA, missed })).toMatchObject({ kind: "missed", label: "Missed 7:30 AM" });
+    // No slot skipped since: a failed last run still says Failed.
+    expect(routineMarker(skipped, { ...LA, missed: null })).toMatchObject({ kind: "failed", label: "Failed" });
+  });
+
   it("are not missed when it ran, wasn't due yet, or wasn't armed", () => {
     expect(missedRun(routine({ lastRunAt: "2026-10-14T14:30:20.000Z" }), options)).toBeNull();
     // Inside T3's 10-minute grace the slot can still fire.
