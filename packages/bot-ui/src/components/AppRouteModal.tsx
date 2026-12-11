@@ -93,6 +93,11 @@ export function AppRouteModal({
       // Portaled layers outside this tree (toasts, Clerk, confirm dialogs) are not backdrop presses.
       disablePointerDismissal
       onOpenChange={(nextOpen, details) => {
+        // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes (upstream #42224).
+        if (!nextOpen && details.reason === "escape-key" && details.event.repeat) {
+          details.cancel();
+          return;
+        }
         const above = !nextOpen && details.reason === "escape-key" ? layerAbove(popupRef.current) : null;
         if (above !== null) {
           // Not ours: hand the key to the layer on top, which closes instead.
@@ -130,6 +135,10 @@ export function AppRouteModal({
           className="fixed inset-0 z-50 flex items-center justify-center [-webkit-app-region:no-drag] md:p-6 lg:p-10"
           onPointerDown={(event) => {
             backdropPressRef.current = event.target === event.currentTarget;
+          }}
+          // A press released inside the popup still clicks the viewport, their common ancestor (upstream #45032).
+          onPointerUp={(event) => {
+            if (event.target !== event.currentTarget) backdropPressRef.current = false;
           }}
           onClick={(event) => {
             if (backdropPressRef.current && event.target === event.currentTarget) setOpen(false);

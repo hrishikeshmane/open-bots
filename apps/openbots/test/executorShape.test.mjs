@@ -108,6 +108,16 @@ describe("each app's status (research 22 §5)", () => {
     assert.deepEqual([...statuses.keys()], ["app_gmail"]);
     assert.deepEqual(statuses.get("app_gmail").accounts.map((entry) => [entry.id, entry.signIn, entry.health]), [["a", "reconnect", null]]);
   });
+
+  it("an app-scoped link (beta.87's appLinks, which links leaves out) counts, once", () => {
+    const appLink = { app: "app_gmail", requirement: "gmail", account: "a", provider: "prv_gmail", label: "a@example.com" };
+    const shared = { ...overview([account("a", "saved", "healthy")], []), appLinks: [appLink] };
+    assert.equal(appStatus(GMAIL, shared), "connected");
+    assert.deepEqual(overviewStatuses(shared).get("app_gmail").accounts.map((entry) => entry.id), ["a"]);
+    const both = { ...overview([account("a", "saved", "healthy")]), appLinks: [appLink] };
+    assert.deepEqual(overviewStatuses(both).get("app_gmail").accounts.map((entry) => entry.id), ["a"], "a pair in both lists is one account");
+    assert.equal(appStatus(GMAIL, { ...overview([account("a")], []), appLinks: "not a list" }), "not_signed_in");
+  });
 });
 
 describe("the icon cache (GET /v1/executor/icons/:file)", () => {

@@ -211,7 +211,8 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
             title={collapsed ? "Show the question and its options" : "Hide the question and its options"}
           >
             <ComposerBanner.Content>
-              <span className="min-w-0 truncate text-[13px] text-muted-foreground max-md:text-sm" dir="auto" id={titleId} title={question.header}>
+              {/* Open, the header wraps instead of clipping (upstream #43293). */}
+              <span className={cn("min-w-0 text-[13px] text-muted-foreground max-md:text-sm", collapsed ? "truncate" : "wrap-anywhere")} dir="auto" id={titleId} title={question.header}>
                 {question.header}
               </span>
               {collapsed ? (

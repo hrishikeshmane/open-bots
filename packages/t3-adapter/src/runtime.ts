@@ -243,7 +243,7 @@ export function makeT3Runtime(host: T3Host) {
     Atom.make((get) => Option.getOrNull(get(shell.stateValueAtom(environmentId)).snapshot)),
   );
   /** Thread commands (create, pin, settle, runtime mode, turns, approvals, …). */
-  const threads = createThreadEnvironmentAtoms(atomRuntime, snapshotAtom);
+  const threads = createThreadEnvironmentAtoms(atomRuntime, snapshotAtom, shell.statusAtom, shell.commandHistoryAtom);
   /** One thread's live projection (snapshot, then events), for thread.ts. */
   const threadState = createEnvironmentThreadStateAtoms(atomRuntime);
   /** Orchestration queries (cross-chat message search), for search.ts. */

@@ -6,7 +6,7 @@ import React, { useEffect, useMemo, useState, useSyncExternalStore, type ReactNo
 
 import { Button } from "../components/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import { cn } from "../lib/utils";
 import { HighlightedCodeLines } from "./HighlightedCodeLines";
 import {
@@ -122,7 +122,7 @@ export function MarkdownCodeBlock({
 }) {
   const { copyToClipboard, isCopied: copied } = useCopyToClipboard({
     timeout: 1200,
-    target: "code",
+    target: namedClipboardTarget("code"),
     onError: (cause) =>
       reportMarkdownActionFailure(
         {
@@ -176,7 +176,7 @@ export function MarkdownCodeBlock({
       language={language}
       fenceTitle={fenceTitle}
       theme={theme}
-      wrapped={wrapped}
+      wrapped={canWrap && wrapped}
       headerProps={THREAD_FIND_IGNORE_PROPS}
       actions={
         <span className="flex items-center gap-0.5" role="toolbar" aria-label="Code block actions">
