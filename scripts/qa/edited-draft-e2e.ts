@@ -10,7 +10,7 @@
 //   EDITED text exactly once, every other argument as the Bot wrote it; the audit has both
 //   hashes; the outcome line says "as you edited it". Then: an app write (Gmail drafts.create, the
 //   docked approval) edited and allowed the same way at 390; a send allowed without an edit goes as
-//   the Bot wrote it; a hand-off the launcher can't keep allows nothing (fail closed, a quiet error).
+//   the Bot wrote it; a hand-off the launcher can't keep allows nothing (fail closed: the card comes back, a toast says so).
 //   Shots b-edited-draft-<1440|390>-<dark|light>.png (and b-edited-write-390-*) in --shots.
 //
 // A PRIVATE throwaway stack (this checkout's launcher, a scratch state dir, its own ports; never
@@ -159,6 +159,13 @@ export function editDockedDraft(body: string, after: ReadonlyArray<Record<string
       : []),
   ];
 }
+
+/**
+ * The Bot's "Done." replies in the feed (the fake agent says it once a call it asked went through).
+ * A card leaves the dock on the press (DecisionDock `useAnsweredOnPress`), before its answer reaches
+ * the server: a run waits for the reply, not for the card to go, or the browser closes first.
+ */
+export const DONE_REPLIES = "[...document.querySelectorAll('[data-row=assistant]')].filter((row) => /\\bDone\\./.test(row.textContent)).length";
 
 /** The recorder got exactly one call at `route`, carrying `body` as its text and `same` unchanged. */
 export function editedOnce(recorder: { readonly calls: ReadonlyArray<Recorded> }, route: string, body: string, same: Record<string, unknown> = {}): { readonly ok: boolean; readonly detail: unknown } {
@@ -346,8 +353,11 @@ const main = async () => {
     check("390: an app write waits (an approval card)", (await ask(liveScript("gmail_users_drafts_create", NOTE, "I'll save a draft for ops; it asks first."))) !== null);
     const write = browse("390 edit an app write", [390, 844], [
       until("document.querySelector('[data-testid=decision-dock] [data-testid=approval-card] [data-testid=draft-edit]')"),
+      { eval: `(window.__doneBefore = ${DONE_REPLIES}, 'noop')` },
       ...editDockedDraft(NOTE_EDIT, shot("b-edited-write-390")),
       until("!document.querySelector('[data-testid=decision-dock] [data-testid=approval-card]')", 20_000),
+      // The Allow went through: the Bot says Done. after the write (the card left on the press).
+      until(`${DONE_REPLIES} > window.__doneBefore`, 30_000),
     ]);
     check("the write's card keeps Deny and Allow once as its two buttons, the highlight in place", write[0]?.kind === "approval-card" && write[0].added.length > 0 && write[0].send === "Allow once", write[0]);
     await idle();
@@ -364,14 +374,18 @@ const main = async () => {
     const blocked = await ask(liveScript("gmail_users_messages_send", { ...LILET, subject: "Re: Q4 renewal (4)" }, "A last one."));
     fs.rmSync(path.join(paths.connectorsDir, slug, "edits"), { recursive: true, force: true });
     fs.writeFileSync(path.join(paths.connectorsDir, slug, "edits"), "not a folder", { mode: 0o600 });
+    // The card leaves on the press and comes back when its answer fails, said once in a toast
+    // (DecisionDock `useAnsweredOnPress`), with the owner's edit still on it.
+    const TOAST = "document.querySelector('[data-slot=toast-viewport] [data-slot=toast-title]')?.textContent ?? ''";
     const failed = browse("a hand-off that fails", [1440, 900], [
       until("document.querySelector('[data-testid=decision-dock] [data-testid=draft-card]')"),
       ...editDockedDraft("This must not go.", []),
-      until("document.querySelector('[data-testid=decision-dock] [data-testid=draft-card] [role=alert]')", 15_000),
-      { eval: `JSON.stringify((${editState.toString()})())` },
+      until(`/Couldn't send your answer/.test(${TOAST}) && document.querySelector('[data-testid=decision-dock] [data-testid=draft-card] [data-testid=draft-diff] ins')`, 15_000),
+      { eval: `JSON.stringify({ ...(${editState.toString()})(), toast: ${TOAST} })` },
     ]);
     const stillWaiting = await pending(3_000);
-    check("a failed hand-off allows nothing: a quiet error on the card, the card still waits, the fake app got nothing", /Couldn't hand over your edit, so nothing was sent/.test(failed.at(-1)?.error ?? "") && stillWaiting?.requestId === blocked?.requestId && recorder.calls.length === before, { state: failed.at(-1), calls: recorder.calls.slice(before) });
+    const back = failed.at(-1) as (ReturnType<typeof editState> & { readonly toast?: string }) | undefined;
+    check("a failed hand-off allows nothing: a toast says so, the card is back with the edit and still waits, the fake app got nothing", /Couldn't send your answer/.test(back?.toast ?? "") && back?.kind === "draft-card" && back.added.join(" ").includes("must not go") && stillWaiting?.requestId === blocked?.requestId && recorder.calls.length === before, { state: back, calls: recorder.calls.slice(before) });
     fs.rmSync(path.join(paths.connectorsDir, slug, "edits"), { force: true });
     if (blocked) await withT3Script(t3, (client) => client.respond(threadId!, blocked.requestId, "decline"));
     await idle();

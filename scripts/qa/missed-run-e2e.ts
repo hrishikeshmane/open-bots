@@ -1,16 +1,17 @@
 #!/usr/bin/env node
 // A real missed routine run, end to end. T3 skips a fixed-time run that is more than 10 minutes
-// late (Schedule.ts MISSED_FIXED_TIME_GRACE_MS; ScheduledTaskService.rescheduleMissedRun only
-// moves next_run_at and logs "Skipping missed schedule task run"), which needs a scheduler that was
-// not running at the slot. The shared server (:4773) must never be stopped, so this run starts a
+// late (Schedule.ts MISSED_FIXED_TIME_GRACE_MS; ScheduledTaskService.rescheduleMissedRun moves
+// next_run_at, logs "Skipping schedule task run" with reason "missed", and stamps the row's last
+// run failed: "Missed a scheduled run because the server was not running at that time."), which
+// needs a scheduler that was not running at the slot. The shared server (:4773) must never be stopped, so this run starts a
 // PRIVATE, throwaway one (this checkout's launcher, a scratch state dir, T3 on --t3-port, its
 // control API on --control-port, this checkout's built web app on --web-port, the fake provider) and:
 //
 //   1. makes Bot `hr-missed` there (folder, bot.json, pinned home thread, BotState) with a
 //      routine at the next minute + 2 on the server's clock, every day;
 //   2. stops the private server before the slot and starts it again 10.5 minutes after it;
-//   3. checks that T3 skipped it (next run moved a day, nothing ran, the log line) and that
-//      bot-kit `missedRun` finds exactly that slot on the row T3 left;
+//   3. checks that T3 skipped it (next run moved a day, nothing ran, the log line, the failed stamp)
+//      and that bot-kit `missedRun` finds exactly that slot on the row T3 left;
 //   4. in headless Chrome (the production build the launcher serves on --web-port): the row's "Missed …" marker
 //      and the "missed · Run now" line, screenshots desktop and phone in light and dark, then
 //      Run now (the marker clears);
@@ -111,8 +112,12 @@ try {
     await sleep(2_000);
   }
   check("T3 moved the next run past the slot without running it", Date.parse(row.nextRunAt ?? "") === slotMs + 86_400_000 && row.runCount === 0 && row.lastRunAt === null, row);
+  // The server's log: "[time] INFO (#pid): Skipping schedule task run", then its fields, one a line.
   const log = fs.readFileSync(path.join(scratch, "logs", "server.log"), "utf8");
-  check('T3 logged "Skipping missed schedule task run"', log.includes("Skipping missed schedule task run"));
+  const skips = log.split(/\n(?=\[)/).filter((entry) => entry.includes("Skipping schedule task run") && entry.includes(routine.id));
+  check('T3 logged "Skipping schedule task run" for it, reason "missed"', skips.some((entry) => /reason: ['"]missed['"]/.test(entry)), skips);
+  // The server records the skip as a failed run with its reason; the app must still say Missed.
+  check("T3 stamps the skipped slot as a failed run, saying the server was not running", row.lastRunStatus === "failed" && /server was not running/.test(row.lastRunError ?? ""), { lastRunStatus: row.lastRunStatus, lastRunError: row.lastRunError });
   const detected = missedRun(row, { nowMs: Date.now(), serverTimeZone: zone });
   check("bot-kit missedRun finds that slot on the row T3 left", detected?.dueAt === new Date(slotMs).toISOString() && detected.count === 1, detected);
   check("…and without the server's zone too (offset from the next run)", missedRun(row, { nowMs: Date.now() })?.dueAt === new Date(slotMs).toISOString());
