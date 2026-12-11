@@ -74,6 +74,16 @@ slug with no Bot still says so, and an unreadable bot.json (mode 000) says it ca
 Retry, which opens the chat once it reads. `--plain N` adds N plain reloads and N fresh tabs.
 Unit: `features/chat/useBot.test.tsx` (the directory and `useBotBySlug` while the connection comes up).
 
+## Automatic work behind a card (qa-fresh Q-04, Q-21)
+
+`node scripts/qa/work-behind-card-e2e.ts [--t3-port 5255 --control-port 5256 --web-port 5257] [--out DIR]
+[--keep]` on the built app and a private stack (two Bots, fake agent; about 2 min): Chief of Staff's chat
+opens on the template intro's questions, unanswered. Its routine's Run now (from the dialog) waits behind the
+card: the note says "Sent", the queue strip "waits for your answer, then runs", the row Needs you, the
+dialog never "Ran"; a handoff to it starts in its own chat within 10 s; once answered the routine runs and
+the dialog says "Ran once". Units: bot-kit handoffs `receiverBusy`, routines `waitsOn` and `lastRunLine`,
+roster `rosterHandoffs` (both Bots' rows when an answer waits), `QueueTray.render.test.tsx`.
+
 ## Settings, setup and New Bot (v0.4 M5 part B)
 
 Settings' seven sections, its rows and its addresses are in [bot-web features](bot-web-features.md),
@@ -276,7 +286,7 @@ complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usag
 `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
 `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
 `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
-`memory-message`, `memory-search`, `computer-tab-view` (the panel's Computer tab; has `data-state` loading/unavailable/off/unready/idle/live; inside: `computer-unavailable`, `computer-retry`, `computer-off`, `computer-turn-on`, `computer-idle`, `computer-start`, `computer-idle-note`, `computer-live` (has `data-controller`), `computer-status`, `computer-take`, `computer-release`, `computer-expand`, `computer-close`, `computer-close-ask`, `computer-close-confirm`, `computer-frame`, `computer-url`, `computer-screen`, `computer-its-browser`, `computer-row-<tabs|sites|signed-in|downloads>`, `computer-keep`), `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
+`memory-message`, `memory-search`, `computer-tab-view` (the panel's Computer tab; has `data-state` loading/unavailable/off/unready/install/idle/live; inside: `computer-unavailable`, `computer-retry`, `computer-off`, `computer-turn-on`, `computer-install` (has `data-phase` idle/downloading/unpacking/ready/failed), `computer-install-browser` (Install the browser, or Try again), `computer-install-progress`, `computer-install-note`, `computer-idle`, `computer-start`, `computer-idle-note`, `computer-live` (has `data-controller`), `computer-status`, `computer-take`, `computer-release`, `computer-expand`, `computer-close`, `computer-close-ask`, `computer-close-confirm`, `computer-frame`, `computer-url`, `computer-screen`, `computer-its-browser`, `computer-row-<tabs|sites|signed-in|downloads>`, `computer-keep`), `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
 Push (Settings › Notifications, `#notifications`; its section `#push`, folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-push`, `push-enabled`, `push-status` (has
 `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
 `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
@@ -387,6 +397,19 @@ unpaired screen names the same command, that the new browser connects by a code 
 computer (a wrong one refused), Settings › Computer's honest remote access row with Tailscale
 missing and Add a phone's way there, and a stopped OpenBots: the copyable command, Start in the
 app's window (a stand-in for the desktop preload's bridge), and the page reconnecting by itself.
+
+## Signed in or not (qa-fresh Q-06, Q-07)
+
+`node scripts/qa/sign-in-state-e2e.ts [--t3-port 5283 --control-port 5289 --web-port 5294] [--pairings 16] [--hold-ms 2500] [--only links,gone,others,signout] [--shots DIR]`
+on the built app and a private stack (fake agent; about 6 minutes for 16 pairings). A computer's
+browser stays open on a chat while fresh browsers pair by printed link one after another: cold,
+with an unpaired ask still in flight (`--hold-ms`: an init script holds the launcher's answer), or
+after showing their code. None is asked to approve itself, the computer's browser is never asked
+about a code no screen shows, and no request is left waiting. A browser that asked and closed leaves
+the computer's list within 20 s; nobody withdraws a request without its secret and Origin; and
+"Sign out others" in a second browser puts "This browser was signed out" over the whole of the first,
+open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.test.mjs`, bot-web
+`ConnectBrowser.render.test.tsx` and `SignedOut.render.test.tsx`.
 
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 

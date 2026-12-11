@@ -11,7 +11,7 @@ import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
 import { createDevices } from "../src/control/devices.mjs";
-import { ASKS_PER_MINUTE, browserLabel, createPairingRequests, MAX_WAITING, MAX_WRONG, normalizeRequestCode, REQUEST_TTL_MS } from "../src/control/pairingRequests.mjs";
+import { ALIVE_MS, ASKS_PER_MINUTE, browserLabel, createPairingRequests, MAX_WAITING, MAX_WRONG, normalizeRequestCode, REQUEST_TTL_MS } from "../src/control/pairingRequests.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { createTickets } from "../src/control/tickets.mjs";
 import { addAllowedOrigins, ensureControlToken, readControlToken } from "../src/control/token.mjs";
@@ -51,7 +51,13 @@ describe("the request registry", () => {
     clock = Date.parse("2026-11-14T12:00:00Z");
     requests = createPairingRequests({ now: () => clock });
   });
-  const open = () => requests.open({ origin: WEB, agent: CHROME }).value;
+  /** A page that asked and shows its code: it collects at once, so the computer is asked about it. */
+  const open = () => {
+    const asked = requests.open({ origin: WEB, agent: CHROME }).value;
+    requests.collect({ id: asked.id, secret: asked.secret, origin: WEB });
+    return asked;
+  };
+  const poll = (asked) => requests.collect({ id: asked.id, secret: asked.secret, origin: WEB });
 
   it("a code is six characters, read as people type them, and names one waiting request", () => {
     const asked = open();
@@ -94,7 +100,11 @@ describe("the request registry", () => {
     assert.equal(requests.approve(stale.code).code, "bad_code");
     assert.deepEqual(requests.collect({ id: stale.id, secret: stale.secret, origin: WEB }), { state: "refused", code: "request_expired" });
     const late = open();
-    clock += REQUEST_TTL_MS - 1_000;
+    // Its page polls all along (a page that stops is gone sooner: below).
+    for (let left = REQUEST_TTL_MS - 1_000; left > 0; left -= 10_000) {
+      clock += Math.min(10_000, left);
+      poll(late);
+    }
     assert.equal(requests.approve(late.code).ok, true);
     clock += 30_000;
     assert.equal(requests.collect({ id: late.id, secret: late.secret, origin: WEB }).state, "approved");
@@ -116,6 +126,55 @@ describe("the request registry", () => {
     assert.deepEqual(requests.open({ origin: WEB, agent: CHROME }), { ok: false, code: "rate_limited" });
     clock += 60_001;
     assert.equal(requests.open({ origin: WEB, agent: CHROME }).ok, true);
+  });
+
+  it("asks the computer only about a request whose page shows its code, and drops one whose page is gone (qa-fresh Q-07)", () => {
+    const unanswered = requests.open({ origin: WEB, agent: CHROME }).value;
+    assert.deepEqual(requests.waiting(), [], "an ask whose page never got the answer (it navigated away) prompts nobody");
+    const first = poll(unanswered);
+    assert.equal(first.state, "waiting");
+    assert.equal(first.shown, true, "the first poll says it is shown now, so the server tells the computer");
+    assert.equal(poll(unanswered).shown, false);
+    assert.deepEqual(requests.waiting().map((entry) => entry.id), [unanswered.id]);
+    clock += ALIVE_MS - 1_000;
+    assert.equal(poll(unanswered).state, "waiting", "a page that keeps asking keeps its request");
+    clock += ALIVE_MS - 1_000;
+    assert.equal(requests.waiting().length, 1);
+    clock += 2_000;
+    assert.deepEqual(requests.waiting(), [], "its page stopped asking: gone from the computer's list");
+    assert.equal(requests.approve(unanswered.code).code, "bad_code", "and it can't be approved");
+    assert.deepEqual(poll(unanswered), { state: "refused", code: "request_expired" });
+    const never = requests.open({ origin: WEB, agent: CHROME }).value;
+    clock += ALIVE_MS + 1;
+    assert.deepEqual(poll(never), { state: "refused", code: "request_expired" }, "an ask never collected ends as soon");
+  });
+
+  it("liveness never lengthens a request: a page polling all along still ends at five minutes", () => {
+    const asked = open();
+    for (let elapsed = 0; elapsed < REQUEST_TTL_MS; elapsed += 10_000) {
+      clock += 10_000;
+      poll(asked);
+    }
+    assert.deepEqual(poll(asked), { state: "refused", code: "request_expired" });
+  });
+
+  it("only the asker withdraws its request: its secret from its own Origin", () => {
+    const mine = open();
+    const theirs = open();
+    assert.deepEqual(requests.withdraw({ id: theirs.id, secret: mine.secret, origin: WEB }), { ok: false, code: "request_unknown" }, "another request's id with my secret");
+    assert.deepEqual(requests.withdraw({ id: theirs.id, origin: WEB }), { ok: false, code: "request_unknown" }, "no secret");
+    assert.deepEqual(requests.withdraw({ id: theirs.id, secret: `oprs_${"A".repeat(43)}`, origin: WEB }), { ok: false, code: "request_unknown" }, "a guessed secret");
+    assert.deepEqual(requests.withdraw({ id: theirs.id, secret: theirs.secret, origin: OTHER_WEB }), { ok: false, code: "request_unknown" }, "its own secret from another Origin");
+    assert.deepEqual(requests.withdraw({ id: "opr_zz", secret: theirs.secret, origin: WEB }), { ok: false, code: "request_unknown" });
+    assert.deepEqual(requests.waiting().map((entry) => entry.id).sort(), [mine.id, theirs.id].sort(), "none of those touched a request");
+    assert.deepEqual(requests.withdraw({ id: mine.id, secret: mine.secret, origin: WEB }), { ok: true, withdrawn: true });
+    assert.deepEqual(requests.waiting().map((entry) => entry.id), [theirs.id], "only mine is gone");
+    assert.equal(requests.approve(mine.code).code, "bad_code", "a withdrawn request can't be approved");
+    assert.deepEqual(poll(mine), { state: "refused", code: "request_unknown" }, "nor collected");
+    assert.deepEqual(requests.withdraw({ id: mine.id, secret: mine.secret, origin: WEB }), { ok: true, withdrawn: false }, "twice is harmless");
+    requests.approve(theirs.code);
+    assert.deepEqual(requests.withdraw({ id: theirs.id, secret: theirs.secret, origin: WEB }), { ok: true, withdrawn: true }, "an approved one too, before its link is made");
+    assert.deepEqual(poll(theirs), { state: "refused", code: "request_unknown" });
   });
 
   it("names the browser from its User-Agent, as a hint only", () => {
@@ -189,6 +248,7 @@ describe("browser requests on the control API", () => {
 
   const ask = (headers = { origin: WEB, "user-agent": CHROME }) => request(port, { method: "POST", url: "/v1/pairing/browser-requests", headers: { ...json, ...headers }, body: {} });
   const collect = (asked, headers = { origin: WEB }) => request(port, { method: "POST", url: "/v1/pairing/browser-requests/collect", headers: { ...json, ...headers }, body: { id: asked.id, secret: asked.secret } });
+  const withdraw = (body, headers = { origin: WEB }) => request(port, { method: "POST", url: "/v1/pairing/browser-requests/withdraw", headers: { ...json, ...headers }, body });
   const master = () => ({ authorization: `Bearer ${token}` });
   const approve = (code, headers = master()) => request(port, { method: "POST", url: "/v1/pairing/browser-requests/approve", headers: { ...json, ...headers }, body: { code } });
   const list = (headers = master()) => request(port, { method: "GET", url: "/v1/pairing/browser-requests", headers });
@@ -201,6 +261,8 @@ describe("browser requests on the control API", () => {
     assert.equal(asked.headers["access-control-allow-origin"], WEB);
     assert.equal(asked.headers["cache-control"], "no-store");
     assert.match(asked.json.secret, /^oprs_/);
+    assert.deepEqual((await list()).json.requests, [], "not on the computer until its page shows the code");
+    assert.equal((await collect(asked.json)).status, 202, "its page shows the code and polls");
     const listed = await list();
     assert.deepEqual(listed.json.requests.map((entry) => [entry.id, entry.agent]), [[asked.json.id, "Chrome on macOS"]]);
     assert.ok(!JSON.stringify(listed.json).includes(asked.json.secret) && !JSON.stringify(listed.json).includes(asked.json.code.replace("-", "")));
@@ -286,6 +348,30 @@ describe("browser requests on the control API", () => {
     const expired = await collect(stale);
     assert.equal(expired.status, 410);
     assert.equal(expired.json.code, "request_expired");
+  });
+
+  it("a browser withdraws only its own request: the same proof as a collect, over the API (qa-fresh Q-07)", async () => {
+    await decline();
+    const mine = (await ask()).json;
+    const theirs = (await ask()).json;
+    await collect(mine);
+    await collect(theirs);
+    assert.equal((await withdraw({ id: theirs.id })).status, 401, "another browser's id, no secret");
+    assert.equal((await withdraw({ id: theirs.id, secret: mine.secret })).status, 401, "another browser's id with my secret");
+    assert.equal((await withdraw({ id: theirs.id, secret: theirs.secret }, { origin: OTHER_WEB })).status, 401, "from another Origin");
+    assert.equal((await withdraw({ id: theirs.id, secret: theirs.secret }, {})).status, 403, "no Origin");
+    assert.equal((await withdraw({ id: theirs.id, secret: theirs.secret }, { origin: "http://evil.example" })).status, 403, "another site");
+    assert.equal((await withdraw({ id: theirs.id, secret: theirs.secret }, { ...remote(), origin: WEB })).status, 403, "through remote access");
+    assert.equal((await request(port, { method: "POST", url: "/v1/pairing/browser-requests/withdraw", headers: { "content-type": "text/plain", origin: WEB }, body: JSON.stringify({ id: theirs.id, secret: theirs.secret }) })).status, 415, "JSON only");
+    assert.equal((await request(port, { method: "GET", url: "/v1/pairing/browser-requests/withdraw", headers: { origin: WEB } })).status, 405);
+    assert.deepEqual((await list()).json.requests.map((entry) => entry.id).sort(), [mine.id, theirs.id].sort(), "theirs is still waiting");
+    const done = await withdraw({ id: mine.id, secret: mine.secret });
+    assert.equal(done.status, 200);
+    assert.equal(done.json.withdrawn, true);
+    assert.deepEqual((await list()).json.requests.map((entry) => entry.id), [theirs.id], "only mine left the list");
+    assert.equal((await approve(mine.code)).json.code, "bad_code", "a withdrawn code approves nothing");
+    assert.equal((await collect(mine)).status, 401);
+    await decline();
   });
 
   it("a server that can't pair leaves the approval for the next collect", async () => {

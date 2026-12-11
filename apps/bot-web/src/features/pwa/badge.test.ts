@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { badgedFavicon, badgeTitle, botsNeedingYou } from "./badge";
+import { badgedFavicon, badgeTitle, botsNeedingYou, pageTitle } from "./badge";
 
 const quiet = { status: "idle", pendingRuntimeRequest: null, lastError: null, latestRunCompletedAt: null, lastVisitedAt: null, activityRunStatus: null };
 const asks = { ...quiet, pendingRuntimeRequest: { id: "r1", kind: "command" } };
@@ -34,10 +34,31 @@ describe("badge", () => {
     expect(badgeTitle(0)).toBe("OpenBots");
     expect(badgeTitle(2)).toBe("(2) OpenBots");
     expect(badgeTitle(250)).toBe("(99+) OpenBots");
+    expect(badgeTitle(0, "Chief of Staff")).toBe("Chief of Staff · OpenBots");
+    expect(badgeTitle(2, "Settings")).toBe("(2) Settings · OpenBots");
   });
   it("puts a dot on the favicon, in a colour that can't break out of the SVG", () => {
     expect(decodeURIComponent(badgedFavicon("#e08a00"))).toContain('fill="#e08a00"');
     expect(decodeURIComponent(badgedFavicon('red"/><script>'))).toContain('fill="#e08a00"');
     expect(decodeURIComponent(badgedFavicon("rgb(224, 138, 0)"))).toContain('fill="rgb(224, 138, 0)"');
+  });
+});
+
+describe("pageTitle (QA Q-14: the tab names the page)", () => {
+  const nameOf = { bot: (slug: string) => (slug === "chief" ? "Chief of Staff" : slug), room: (slug: string) => (slug === "ops" ? "Ops room" : null) };
+  it("names a Bot's chats by the Bot, its other pages after it, and the fixed pages by name", () => {
+    expect(pageTitle("/bots/chief", nameOf)).toBe("Chief of Staff");
+    expect(pageTitle("/bots/chief/", nameOf)).toBe("Chief of Staff");
+    expect(pageTitle("/bots/chief/chats/thread-1", nameOf)).toBe("Chief of Staff");
+    expect(pageTitle("/bots/chief/memory", nameOf)).toBe("Memory · Chief of Staff");
+    expect(pageTitle("/settings", nameOf)).toBe("Settings");
+    expect(pageTitle("/bots/new", nameOf)).toBe("New Bot");
+    expect(pageTitle("/bots/search", nameOf)).toBe("Search");
+    expect(pageTitle("/rooms/ops", nameOf)).toBe("Ops room");
+    expect(pageTitle("/rooms/gone", nameOf)).toBe("Room");
+  });
+  it("leaves Home and unknown pages to the app's name", () => {
+    expect(pageTitle("/", nameOf)).toBeNull();
+    expect(pageTitle("/nowhere", nameOf)).toBeNull();
   });
 });

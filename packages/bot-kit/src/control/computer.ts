@@ -81,6 +81,37 @@ export interface ComputerUnready {
   /** "no_sandbox_tools", "no_browser", "no_driver", or one a newer launcher adds. */
   readonly code: string;
   readonly message: string;
+  /** `no_browser` only: the browser's install, when this launcher can install it (null from an older one). */
+  readonly install?: ComputerBrowserInstall | null;
+}
+
+export type ComputerBrowserInstallPhase = "idle" | "downloading" | "unpacking" | "ready" | "failed";
+
+/** Installing the browser every Bot's computer runs (`POST /v1/computer/browser/install`). */
+export interface ComputerBrowserInstall {
+  readonly phase: ComputerBrowserInstallPhase;
+  readonly receivedBytes: number;
+  /** The download's size (null when the launcher doesn't say). */
+  readonly totalBytes: number | null;
+  /** While `failed`: what went wrong and the next step, each one sentence. */
+  readonly failure: { readonly message: string; readonly next: string | null } | null;
+}
+
+const INSTALL_PHASES: ReadonlyArray<ComputerBrowserInstallPhase> = ["idle", "downloading", "unpacking", "ready", "failed"];
+
+/** The launcher's install state, read defensively; null when it isn't one. */
+export function normalizeBrowserInstall(raw: unknown): ComputerBrowserInstall | null {
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const body = raw as Record<string, unknown>;
+  const phase = INSTALL_PHASES.find((value) => value === body.phase) ?? "idle";
+  const failure = body.failure !== null && typeof body.failure === "object" ? (body.failure as Record<string, unknown>) : null;
+  const total = typeof body.totalBytes === "number" && Number.isFinite(body.totalBytes) && body.totalBytes > 0 ? body.totalBytes : null;
+  return {
+    phase,
+    receivedBytes: typeof body.receivedBytes === "number" && Number.isFinite(body.receivedBytes) && body.receivedBytes >= 0 ? body.receivedBytes : 0,
+    totalBytes: total,
+    failure: phase === "failed" && failure !== null && typeof failure.message === "string" ? { message: failure.message, next: typeof failure.next === "string" ? failure.next : null } : null,
+  };
 }
 
 /** `GET /v1/bots/:bot/computer`. */
@@ -163,7 +194,7 @@ export function normalizeComputerInfo(raw: unknown): ComputerInfo {
       const item = record(body.unready);
       const code = str(item.code);
       const message = str(item.message);
-      return code && message ? { code, message } : null;
+      return code && message ? { code, message, install: code === "no_browser" ? normalizeBrowserInstall(item.install) : null } : null;
     })(),
     tabs: (Array.isArray(body.tabs) ? body.tabs : []).flatMap((entry): ReadonlyArray<ComputerTab> => {
       const item = record(entry);

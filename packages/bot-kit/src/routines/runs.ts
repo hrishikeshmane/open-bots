@@ -60,6 +60,13 @@ export interface RoutineRunOutcome extends RunOutcome {
   readonly queuedRuns: number;
   /** "Declined while you were away: run `rm -rf build` (command)": its cards the launcher declined (away.ts), else null. */
   readonly declinedAway: string | null;
+  /**
+   * What the routine's unfinished run (this one, else a fire queued behind other work) waits on:
+   * "you" (a card in the chat, its own or the one ahead of it: qa-fresh Q-04, a template Bot's
+   * opening questions held every routine), "work" (queued behind a reply still working), null while
+   * it works, or when nothing of it is left to run.
+   */
+  readonly waitsOn: "you" | "work" | null;
 }
 
 /** A queued run hasn't started: it waits for the thread. */
@@ -100,10 +107,18 @@ export function outcomeOfRun(run: Pick<ThreadChatView["runs"][number], "status">
  * queued behind the routine's own working run is not "the" run: the row names the one working
  * (and counts the queued ones), so "Working on its run from 10:17 PM", not the queued 10:32 one.
  */
-export function routineRunOutcomes(chat: (Pick<ThreadChatView, "runs" | "items"> & { readonly requests?: ThreadChatView["requests"] }) | null): ReadonlyMap<string, RoutineRunOutcome> {
+export function routineRunOutcomes(chat: (Pick<ThreadChatView, "runs" | "items"> & { readonly requests?: ThreadChatView["requests"]; readonly pending?: ThreadChatView["pending"] }) | null): ReadonlyMap<string, RoutineRunOutcome> {
   const result = new Map<string, RoutineRunOutcome>();
   if (chat === null) return result;
   const replies = runReplies(chat.items);
+  // Cards the owner can still answer, by the run that asked.
+  const asking = new Set([...(chat.pending?.approvals ?? []), ...(chat.pending?.questions ?? [])].filter((request) => request.live && request.runId !== null).map((request) => request.runId));
+  const waitsOn = (run: ThreadChatView["runs"][number], queuedBehind: number): RoutineRunOutcome["waitsOn"] => {
+    if (asking.has(run.id) || run.status === "waiting") return "you";
+    // Working: it goes on by itself. Ended with fires queued behind other work: those wait.
+    if (WORKING.has(run.status) || (!QUEUED.has(run.status) && queuedBehind === 0)) return null;
+    return asking.size > 0 ? "you" : "work";
+  };
   const latest = new Map<string, ThreadChatView["runs"][number]>();
   const queued = new Map<string, number>();
   for (const run of chat.runs) {
@@ -116,14 +131,16 @@ export function routineRunOutcomes(chat: (Pick<ThreadChatView, "runs" | "items">
     if (better) latest.set(routineId, run);
   }
   for (const [routineId, run] of latest) {
+    const queuedRuns = QUEUED.has(run.status) ? (queued.get(routineId) ?? 1) - 1 : (queued.get(routineId) ?? 0);
     result.set(routineId, {
       ...outcomeOfRun(run, replies.get(run.id), { routine: true }),
       routineId,
       runId: run.id,
       at: WORKING.has(run.status) ? (run.workStartedAt ?? run.startedAt ?? run.requestedAt) : (run.requestedAt ?? run.startedAt),
       completedAt: run.completedAt,
-      queuedRuns: QUEUED.has(run.status) ? (queued.get(routineId) ?? 1) - 1 : (queued.get(routineId) ?? 0),
+      queuedRuns,
       declinedAway: awayDeclinedLine(awayDeclines(chat, run.id)),
+      waitsOn: waitsOn(run, queuedRuns),
     });
   }
   return result;

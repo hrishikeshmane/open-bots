@@ -3,7 +3,9 @@
  * newest few behind "+N more queued", and the list never grows past 40% of the screen (it
  * scrolls instead), so the composer and the newest queued message always stay in reach. A routine's
  * fire queued behind the work (T3 queues scheduled prompts) reads as that routine, not as a
- * message you wrote, and offers no Send now (it would push the routine's prompt into the run).
+ * message you wrote, and offers no Send now (it would push the routine's prompt into the run). Behind
+ * a card it says it waits for your answer, not "after the current reply": no reply is working then
+ * (qa-fresh Q-04, a template Bot's opening questions).
  * Another agent's queued message reads as theirs ("Another agent · <its first line>", never a raw
  * `<handoff-…>` envelope: bot-kit foldSummary) and offers no Send now either: it would push
  * someone else's words into your run (research 29 arena E).
@@ -113,7 +115,7 @@ export function QueueTray(props: {
                     <Repeat2Icon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
                     <span className="truncate">
                       <span className="font-medium">{routineTitle(props.routineTitles?.get(message.scheduledTaskId) ?? "A routine")}</span>
-                      <span className="text-muted-foreground"> · runs next, after the current reply</span>
+                      <span className="text-muted-foreground">{props.steerBlocked ? " · waits for your answer, then runs" : " · runs next, after the current reply"}</span>
                     </span>
                   </span>
                 ) : sender !== null ? (

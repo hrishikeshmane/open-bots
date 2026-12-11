@@ -121,6 +121,8 @@
 //                                                     expiresAt }; a local request, an allowed Origin, JSON (pairingRequests.mjs)
 //   POST   /v1/pairing/browser-requests/collect {id, secret}  no bearer: 202 waiting, or once approved { state, link } (a /pair link:
 //                                                     a 2-minute server pairing and a ticket); 401 request_unknown, 410 expired, 403 declined
+//   POST   /v1/pairing/browser-requests/withdraw {id, secret}  no bearer: the asker takes its own request back (the same proof
+//                                                     as collect) { withdrawn }; 401 request_unknown
 //   GET|DELETE /v1/pairing/browser-requests            the waiting requests (never a code) / Not now (master token, local only)
 //   POST   /v1/pairing/browser-requests/approve {code} the code the asking browser shows, typed on this computer (master token, local only)
 //   POST   /v1/devices/codes {label?}                  a phone claim code { code, expiresAt, link } (master token, local only)
@@ -1429,11 +1431,27 @@ export async function startControlServer({
         const body = await readJson(request, 4096);
         const collected = browserRequests.collect({ id: body?.id, secret: body?.secret, origin });
         if (collected.state === "refused") return send(response, COLLECT_STATUS[collected.code], { error: REQUEST_REFUSALS[collected.code], code: collected.code }, cors);
-        if (collected.state === "waiting") return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
+        if (collected.state === "waiting") {
+          // Its page shows the code now: the computer's prompt may ask for it.
+          if (collected.shown) launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+          return send(response, 202, { state: "waiting", expiresAt: collected.expiresAt }, cors);
+        }
         const link = browserLink();
         collected.done();
         launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
         return send(response, 200, { state: "approved", link }, cors);
+      }
+      // The asking browser takes its own request back: signed in another way, or its screen went
+      // away. The same proof as collect (the secret, the Origin it asked from): never another's.
+      if (pathname === `${BROWSER_REQUESTS}/withdraw`) {
+        if (request.method !== "POST") return send(response, 405, { error: "method not allowed" }, cors);
+        if (isRemote) return send(response, 403, { error: "This works only on your computer.", code: "local_only" }, cors);
+        if (origin === undefined) return send(response, 403, { error: "only the OpenBots web app asks to connect a browser", code: "browser_only" }, cors);
+        const body = await readJson(request, 4096);
+        const withdrawn = browserRequests.withdraw({ id: body?.id, secret: body?.secret, origin });
+        if (!withdrawn.ok) return send(response, COLLECT_STATUS[withdrawn.code], { error: REQUEST_REFUSALS[withdrawn.code], code: withdrawn.code }, cors);
+        if (withdrawn.withdrawn) launcherStream.invalidate(["v1", "pairing", "browser-requests"]);
+        return send(response, 200, { withdrawn: withdrawn.withdrawn }, cors);
       }
       // A Page's view link (pages.mjs): no bearer, since a browser tab opens it; the ticket names one page.
       if (pathname.startsWith(PAGE_VIEW_PREFIX)) {

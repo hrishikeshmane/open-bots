@@ -96,7 +96,7 @@ function pointerTarget(args) {
  * browser-site rules; the supervisor wires it): opening that site then needs no card.
  */
 export function createComputerHost({ paths, log = noop, isEnabled = () => false, botIds = () => [], siteAllowed = () => false, downloadCaps = { file: MAX_DOWNLOAD_BYTES, total: MAX_QUARANTINE_BYTES }, provider = null, idleMs = IDLE_STOP_MS, launchTimeoutMs = LAUNCH_TIMEOUT_MS, viewerIdleMs = VIEWER_IDLE_MS, testAllow = [], env = process.env, gates = createGates(), settleMs = SETTLE_MS, verifyPeers = true, tabCloseGraceMs = TAB_CLOSE_GRACE_MS } = {}) {
-  const browsers = provider ?? createLocalProvider({ paths });
+  const browsers = provider ?? createLocalProvider({ paths, log });
   /** botId -> entry */
   const bots = new Map();
   let closed = false;
@@ -1126,6 +1126,8 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
   // -------------------------------------------------------------- the API
 
   return {
+    /** "Install the browser" (provider.mjs installBrowser): the install's state, or null when this provider installs nothing. */
+    installBrowser: () => browsers.installBrowser?.() ?? null,
     /** Opens the socket of every enabled Bot (`botIds()`); the browsers stay off until used. */
     async start() {
       let ids = [];

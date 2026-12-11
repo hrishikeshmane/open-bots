@@ -22,7 +22,7 @@ import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/poli
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
 import { normalizeChannelHeld, normalizeChannelMessages, normalizeChannelPairing, normalizeChannelPairingCode, normalizeChannelSessionResult, normalizeChannelsList, normalizeChannelView, type ChannelDisconnected, type ChannelHeldChoice, type ChannelPatch, type ChannelSurface, type ChannelTokens, type SlackManifest, type SlackProfile } from "./channels.ts";
 import { normalizeClaudeSetup, type ClaudeSetupState } from "./claudeSetup.ts";
-import { frameFromHeaders, normalizeComputerInfo, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
+import { frameFromHeaders, normalizeBrowserInstall, normalizeComputerInfo, type ComputerBrowserInstall, type ComputerController, type ComputerFrame, type ComputerInfo, type ComputerOwnerInput } from "./computer.ts";
 import type { ComputerStreamInput } from "@open-bots/t3-adapter/types";
 
 export * from "./rooms.ts";
@@ -1848,6 +1848,8 @@ export function makeControlClient(options: ControlClientOptions) {
       saveDownload: (botId: string, id: string) => call<{ readonly saved: string }>("POST", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}/save`, { json: {} }),
       /** DELETE downloads/:id: forgets a downloaded file. */
       deleteDownload: (botId: string, id: string) => call<{ readonly ok: boolean }>("DELETE", `/v1/bots/${segment(botId)}/computer/downloads/${segment(id)}`),
+      /** POST /v1/computer/browser/install: installs the browser every Bot's computer runs, or joins the install under way (the computer only: 403 `local_only` on a phone). */
+      installBrowser: (): Promise<ControlResult<ComputerBrowserInstall | null>> => mapped(call<unknown>("POST", "/v1/computer/browser/install", { json: {} }), (body) => normalizeBrowserInstall((body as { readonly install?: unknown } | null)?.install)),
     },
     /** Phones over remote access (./devices.ts; docs/hld/phone-loop.md §7.6). */
     devices: {

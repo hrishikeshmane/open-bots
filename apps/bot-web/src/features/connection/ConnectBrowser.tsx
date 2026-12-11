@@ -8,8 +8,15 @@
  * Without a launcher to ask (a page served elsewhere, an older launcher, an origin it never
  * allowed) it shows the command, with Copy. Either way, a pairing finished in another tab of this
  * browser (`openbots open`) reloads this one into it.
+ *
+ * A request nobody shows is taken back (qa-fresh Q-07), so a browser is never asked to approve its
+ * own code: when the screen goes away and none comes back within a moment (the browser was signed
+ * in, often by a printed link, while it waited), when an ask comes back after its screen went,
+ * and when this tab is signed in by a link (PairRoute) or in another tab. A reload keeps it (the
+ * same code shows again). Taking it back needs the request's secret, which only this tab holds;
+ * the launcher also drops a request whose page stopped asking after it.
  */
-import { askToConnectBrowser, collectBrowserLink, type BrowserRequestAsk } from "@open-bots/bot-kit/control";
+import { askToConnectBrowser, collectBrowserLink, withdrawBrowserRequest, type BrowserRequestAsk } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -57,6 +64,29 @@ function save(launcher: string, request: BrowserRequestAsk | null): void {
   }
 }
 
+/** This tab's own waiting request, if it has one: the computer's prompt here never asks about it. */
+export function ownRequestId(): string | null {
+  const launcher = askingLauncher();
+  return launcher === null ? null : (readSaved(launcher)?.id ?? null);
+}
+
+/** Screens showing a code, per launcher: while one is up, its request is still wanted. */
+const showing = new Map<string, number>();
+/** A screen that went away waits this long for another to take its request over (Home to New Bot). */
+const HANDOVER_MS = 1_000;
+
+/**
+ * Takes this tab's own request back, unless a screen here still shows it: this browser was signed
+ * in another way. Best effort; the launcher drops it soon by itself anyway.
+ */
+export async function withdrawOwnRequest(launcher: string | null = askingLauncher()): Promise<void> {
+  if (launcher === null || (showing.get(launcher) ?? 0) > 0) return;
+  const saved = readSaved(launcher);
+  if (saved === null) return;
+  save(launcher, null);
+  await withdrawBrowserRequest(launcher, saved);
+}
+
 /** One ask at a time per launcher: a second mount (React's dev double effects, two notices) shares it instead of making another request. */
 const inFlight = new Map<string, ReturnType<typeof askToConnectBrowser>>();
 function askOnce(launcher: string): ReturnType<typeof askToConnectBrowser> {
@@ -89,6 +119,19 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
   useEffect(() => {
     opener.current = open;
   });
+  // Mounted: an ask that comes back after this screen went (the browser was signed in meanwhile) is taken back, not shown.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    if (launcher === null) return;
+    showing.set(launcher, (showing.get(launcher) ?? 0) + 1);
+    return () => {
+      mounted.current = false;
+      showing.set(launcher, (showing.get(launcher) ?? 1) - 1);
+      // Gone for good (no screen took it over): nobody shows this code any more. A reload never gets here in time, so it keeps its code.
+      window.setTimeout(() => void withdrawOwnRequest(launcher), HANDOVER_MS);
+    };
+  }, [launcher]);
   const start = useCallback(async () => {
     if (launcher === null) return setAsk({ kind: "unavailable" });
     const saved = readSaved(launcher);
@@ -96,6 +139,11 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
     setAsk({ kind: "asking" });
     const result = await askOnce(launcher);
     if (result.ok) {
+      if (!mounted.current) {
+        // Another screen here shares this ask and shows it; else nobody will: take it back now.
+        if ((showing.get(launcher) ?? 0) === 0) void withdrawBrowserRequest(launcher, result.value);
+        return;
+      }
       save(launcher, result.value);
       return setAsk({ kind: "waiting", request: result.value });
     }
@@ -127,7 +175,8 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
       }
       timer = window.setTimeout(() => void collect(), COLLECT_EVERY_MS);
     };
-    timer = window.setTimeout(() => void collect(), COLLECT_EVERY_MS);
+    // At once: the computer is asked about a request only once its page shows the code and asks after it.
+    void collect();
     // Back from typing the code elsewhere: ask at once.
     const now = () => {
       if (document.visibilityState === "visible") void collect();
@@ -139,7 +188,8 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
       document.removeEventListener("visibilitychange", now);
     };
   }, [launcher, request]);
-  useEffect(() => onLauncherControlSavedElsewhere(() => window.location.reload()), []);
+  // Signed in in another tab: this tab's request is moot (it shows the app after the reload).
+  useEffect(() => onLauncherControlSavedElsewhere(() => void withdrawSavedThenReload()), []);
   return {
     ask,
     again: () => {
@@ -147,6 +197,17 @@ export function useBrowserAsk(launcher: string | null, open: (link: string) => v
       void start();
     },
   };
+}
+
+/** Before the reload into a pairing another tab finished: this tab's own request goes (no screen here will show it). */
+async function withdrawSavedThenReload(): Promise<void> {
+  const launcher = askingLauncher();
+  const saved = launcher === null ? null : readSaved(launcher);
+  if (launcher !== null && saved !== null) {
+    save(launcher, null);
+    await Promise.race([withdrawBrowserRequest(launcher, saved), new Promise((resolve) => window.setTimeout(resolve, 1_500))]);
+  }
+  window.location.reload();
 }
 
 function useCountdown(expiresAt: string | null): string | null {
