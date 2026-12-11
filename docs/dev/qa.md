@@ -138,6 +138,15 @@ form (`template-preview-customize`; `BotForm fold`: the rest under More options)
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
 
+## The model picker
+
+`node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port
+5167] [--keep]` on the built app and a private stack: four Bots on the fake agent and a second fake instance, so
+there are two providers. It checks the picker opens focused, filters across providers, closes on Escape, This Bot
+writes one Bot only, High effort is stored on the home chat and reaches the agent (the fake's `thought_level` in its
+trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
+Shots at 1440 and 390, dark and light. About 2 min.
+
 ## Bot settings pages
 
 `node scripts/qa/bot-settings-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969

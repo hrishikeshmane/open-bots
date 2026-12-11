@@ -219,6 +219,7 @@ import { createTurnOnJob } from "../remote/turnOn.mjs";
 import { LOCAL_ONLY_MESSAGE, MASTER_SCOPES, routeKey, scopeOf } from "./scopes.mjs";
 import { assertDeviceStateChange } from "./stateScope.mjs";
 import { eventsRoutes } from "../events/api.mjs";
+import { proactiveRoutes } from "../proactive/api.mjs";
 import { channelsRoutes } from "../channels/api.mjs";
 import { forgetChannelBot } from "../channels/host.mjs";
 import { httpWord } from "../statusWords.mjs";
@@ -397,6 +398,8 @@ export async function startControlServer({
   limits = null,
   /** The event triggers' worker (../events/service.mjs, the supervisor's); null: its routes answer 503. */
   events = null,
+  /** The morning brief and check-ins' worker (../proactive/service.mjs, the supervisor's); null: its routes answer 503. */
+  proactive = null,
   /** Channels (../channels/service.mjs, the supervisor's: the gateway child and the host); null: the reads answer, the rest 503. */
   channels = null,
   t3StartupMs = 120_000,
@@ -486,7 +489,8 @@ export async function startControlServer({
   });
   // Which Bot chats a signed-in tab shows right now (memory only): the notifier holds pushes and
   // reminders for them (notify/presence.mjs).
-  const presence = createPresence({ onChange: (watching) => notifier?.presence?.(watching), ...(Number.isInteger(paths.devPresenceIdleMs) ? { idleLimitMs: paths.devPresenceIdleMs } : {}) });
+  // The proactive worker holds a brief or check-in while the owner is typing in the Bot's chat (a pause first).
+  const presence = createPresence({ onChange: (watching) => { notifier?.presence?.(watching); proactive?.presence?.(watching); }, ...(Number.isInteger(paths.devPresenceIdleMs) ? { idleLimitMs: paths.devPresenceIdleMs } : {}) });
   const token = readControlToken(paths.controlDir);
   if (!token) throw new Error(`no control token in ${paths.controlDir}; run \`openbots start\``);
   // The T3 guard's hook presents its own token, as `guardBearer` (t3Guard/api.mjs): the `t3-guard` scope and nothing else.
@@ -1091,6 +1095,8 @@ export async function startControlServer({
     ...draftEditRoutes({ paths, readJson }),
     // Event triggers (../events/api.mjs): routines that run when something happens in a connected app.
     ...eventsRoutes({ service: events, readJson }),
+    // The morning brief and check-ins (../proactive/api.mjs): the switches, today, one look now.
+    ...proactiveRoutes({ service: proactive, readJson, dev: paths.dev === true }),
     ...channelsRoutes({ paths, service: channels, readJson, log: (message) => onError(new Error(message)), onChange: () => notifier?.reload() }),
     ...chatsRoutes({ paths, connect: t3Connect, inUse: handoffWorker === null ? null : (botId, threadId) => handoffWorker.chatInUse(botId, threadId), schedule: (run, ms) => scheduleSweep(() => (closed ? undefined : run()), ms), log: (message) => onError(new Error(message)) }),
     // A pairing link's one-time ticket (tickets.mjs): `openbots pair`/`open` mint one with the

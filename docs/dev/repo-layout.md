@@ -21,6 +21,8 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
                        session (t3.mjs), files (store.mjs); the math is bot-kit `limits`, loaded by kit.mjs
   src/events/          event triggers (research 25 §5 #6): its worker polls connected GitHub/Linear/Sentry read-only and posts
                        a match to the routine's own webhook task on loopback (service.mjs, store.mjs, reads.mjs, api.mjs)
+  src/proactive/       the morning brief and check-ins (docs/design/proactive.md): webhook routines on the primary Bot, posted by a
+                       worker only when bot-kit `proactive`'s silence rule says so
   src/channels/        a Bot in a Slack DM or a Telegram chat (docs/hld/channels.md, FOUNDATION.md §17), split on trust: a
                        gateway child per surface (gateway.mjs: Socket Mode over our own DNS-pinned wsClient.mjs, slack.mjs;
                        for Telegram telegramGateway.mjs on telegram.mjs's Bot API long poll; egress.mjs, journal.mjs
@@ -39,7 +41,9 @@ packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our pla
 packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,
                        control (typed client for the launcher control API), bots (lifecycle: templates,
                        persona files, plans, .openbots.json export/import, lint)
-packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
+packages/bot-ui/       UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md; the Bot
+                       avatars (src/avatar: characters, their generated Lottie animations; docs/dev/avatars.md)
+                       and the vendored animation player (src/vendor/lottie-light.js, NOTICES.md)
 packages/connectors-mcp/ per-Bot MCP adapter in front of Executor (docs/build/CONNECTORS.md)
 packages/fake-agent/   scripted ACP agent = the dev/test provider (no model calls) + smoke test
 scripts/               setup, overlay, dev, check, check-t3-imports, scan-private, t3-bump, sync-ui, lockstep,

@@ -67,6 +67,7 @@ apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 serve
   src/control/           the launcher control API (loopback, bearer)
   src/limits/            the cap on automatic work
   src/events/            event triggers for routines
+  src/proactive/         the morning brief and check-ins (webhook routines on the primary Bot)
   src/channels/          a Bot in a Slack DM or a Telegram chat
   src/notify/            push notifications through ntfy and Web Push
 apps/desktop/            the macOS app (Electron): a window on the launcher, installed with npm in its folder
@@ -205,6 +206,7 @@ to a section of AGENTS.md by name point here.
 | The bots provider instance; the Codex Bots instance | [docs/dev/provider-instances.md](docs/dev/provider-instances.md) |
 | bot-web: adding a feature | [docs/dev/bot-web-features.md](docs/dev/bot-web-features.md) |
 | Bots: folders, state and lifecycle | [docs/dev/bots.md](docs/dev/bots.md) |
+| Avatars: the characters, their Lottie animations, the family switch | [docs/dev/avatars.md](docs/dev/avatars.md) |
 | Honest routines and the cap on automatic work | [docs/dev/routines.md](docs/dev/routines.md) |
 | Connectors (apps through Executor) | [docs/dev/connectors.md](docs/dev/connectors.md) |
 | Testing and QA | [docs/dev/qa.md](docs/dev/qa.md) |

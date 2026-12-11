@@ -40,6 +40,7 @@ import { shareStructure } from "./structural.ts";
 import { helperParentOf } from "./threadView.ts";
 import { isoOrNull } from "./time.ts";
 import { UNREPORTED_STATUS } from "./types.ts";
+import { modelRefOf } from "./modelSelection.ts";
 import type {
   ChatAnswers,
   ChatApprovalOption,
@@ -646,7 +647,7 @@ export function createChatViewMapper() {
       projectId: projection.thread.projectId,
       helperOf: helperParentOf(projection.thread),
       title: projection.thread.title,
-      model: { instanceId: projection.thread.modelSelection.instanceId, model: projection.thread.modelSelection.model },
+      model: modelRefOf(projection.thread.modelSelection),
       runtimeMode: projection.thread.runtimeMode,
       interactionMode: projection.thread.interactionMode,
       sync: { status: meta.status, error: meta.error },
