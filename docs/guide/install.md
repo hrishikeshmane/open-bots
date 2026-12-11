@@ -204,7 +204,10 @@ and expires after 15 minutes. `openbots open` opens a new one; `openbots open --
 Another browser on the same computer needs no command: it shows **Connect this browser** with a
 short code. Type that code where OpenBots is already signed in on this computer (the OpenBots app,
 or a browser you connected before) and the new browser signs in by itself. A code works once, for
-5 minutes, and only on this computer.
+5 minutes, only on this computer, and only while its page is open: close that page, or sign the
+browser in with a link instead, and the code is gone. A browser signed out from another device
+(Settings › Computer › Sign out others) says **This browser was signed out** straight away, with a
+new code to connect it again.
 
 ### From your laptop
 

@@ -3,13 +3,15 @@
  * "Connect this browser" without a terminal, from the asking page's side: it shows the launcher's
  * code, keeps asking until the owner typed it on the computer, then opens the one-time /pair link;
  * a declined or expired request says so and offers a new code; a reload keeps the same code; with
- * no launcher to ask only the command is left.
+ * no launcher to ask only the command is left. A request nobody shows any more is taken back with
+ * its own secret (qa-fresh Q-07): a screen gone for good, an ask that came back after its screen
+ * went, a tab signed in by a link.
  */
 import { act, createElement, useEffect, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { useBrowserAsk, type BrowserAsk } from "./ConnectBrowser";
+import { useBrowserAsk, withdrawOwnRequest, type BrowserAsk } from "./ConnectBrowser";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -23,6 +25,9 @@ let again: () => void = () => {};
 const opened: Array<string> = [];
 let collects: Array<{ status: number; body: unknown }> = [];
 const asks: Array<string> = [];
+const withdrawn: Array<unknown> = [];
+/** When set, the launcher's answer to an ask waits for `release()` (an ask still in flight). */
+let held: Promise<void> | null = null;
 
 /** A new function for each render's count (an inline callback a compiler can't keep). */
 const openerFor = (_render: number) => (link: string) => void opened.push(link);
@@ -57,11 +62,18 @@ beforeEach(() => {
   window.sessionStorage.clear();
   opened.length = 0;
   asks.length = 0;
+  withdrawn.length = 0;
+  held = null;
   collects = [];
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/v1/pairing/browser-requests")) {
       asks.push(url);
+      if (held !== null) await held;
       return reply(200, ASKED);
+    }
+    if (url.endsWith("/v1/pairing/browser-requests/withdraw")) {
+      withdrawn.push(JSON.parse(String(init?.body)));
+      return reply(200, { withdrawn: true });
     }
     const next = collects.shift() ?? { status: 202, body: { state: "waiting", expiresAt: ASKED.expiresAt } };
     return reply(next.status, next.body);
@@ -122,6 +134,61 @@ describe("connecting this browser with a code", () => {
     });
     await flush(3_000);
     expect(seen.kind).toBe("waiting");
+  });
+
+  it("a screen gone for good (this browser was signed in meanwhile) takes its own request back", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    expect(seen.kind).toBe("waiting");
+    act(() => root.unmount());
+    root = createRoot(host);
+    await flush(1_500);
+    expect(withdrawn).toEqual([{ id: ASKED.id, secret: ASKED.secret }]);
+    expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("a screen handed to another (Home to New Bot) keeps its request and its code", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    act(() => root.unmount());
+    root = createRoot(host);
+    await flush(250);
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush(1_500);
+    expect(withdrawn).toEqual([]);
+    expect(seen).toEqual({ kind: "waiting", request: ASKED });
+    expect(asks).toHaveLength(1);
+  });
+
+  it("an ask that comes back after its screen went is taken back, never saved or shown (the race of a link pairing)", async () => {
+    let release = () => {};
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    expect(seen.kind).toBe("asking");
+    // The link pairing completes while the ask is still open: the screen goes.
+    act(() => root.unmount());
+    root = createRoot(host);
+    await act(async () => release());
+    await flush(1_500);
+    expect(withdrawn).toEqual([{ id: ASKED.id, secret: ASKED.secret }]);
+    expect(window.sessionStorage.getItem("openbots:browser-request:v1")).toBeNull();
+  });
+
+  it("a tab signed in by a link takes back the request it made before (PairRoute), and only its own", async () => {
+    act(() => root.render(createElement(Probe, { launcher: LAUNCHER })));
+    await flush();
+    await act(async () => withdrawOwnRequest(LAUNCHER));
+    expect(withdrawn).toEqual([]); // not while a screen here still shows it
+    act(() => root.unmount());
+    root = createRoot(host);
+    await act(async () => withdrawOwnRequest(LAUNCHER));
+    expect(withdrawn).toEqual([{ id: ASKED.id, secret: ASKED.secret }]);
+    await flush(1_500);
+    await act(async () => withdrawOwnRequest(LAUNCHER));
+    expect(withdrawn).toHaveLength(1); // nothing left to take back
   });
 
   it("with no launcher to ask, only the command is left", async () => {

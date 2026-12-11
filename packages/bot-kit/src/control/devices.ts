@@ -178,6 +178,19 @@ export function collectBrowserLink(
   return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/collect`, { id: ask.id, secret: ask.secret }, fetchImpl);
 }
 
+/**
+ * Takes this browser's own request back (it was signed in another way, or its screen went away):
+ * the same proof as a collect, so it can withdraw no other browser's. `withdrawn: false` when it
+ * had ended already.
+ */
+export function withdrawBrowserRequest(
+  launcherUrl: string,
+  ask: Pick<BrowserRequestAsk, "id" | "secret">,
+  fetchImpl?: typeof globalThis.fetch,
+): Promise<NoBearerResult<{ readonly withdrawn: boolean }>> {
+  return noBearerPost(`${launcherUrl.replace(/\/+$/, "")}/v1/pairing/browser-requests/withdraw`, { id: ask.id, secret: ask.secret }, fetchImpl);
+}
+
 /** A label for this phone from its browser ("iPhone", "Android phone"), without asking. */
 export function phoneLabel(userAgent: string): string {
   if (/iPad/.test(userAgent)) return "iPad";

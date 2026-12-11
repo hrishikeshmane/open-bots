@@ -28,6 +28,9 @@ export const INTRO_MARKER = "[open-bots intro]";
 /** The most the intro's reply says before its questions (the owner reads it, then answers the card). */
 export const INTRO_WORDS_BEFORE_QUESTIONS = 60;
 
+/** The sentence the intro asks the Bot's hello to end with, exactly (search finds the hello by it). */
+export const INTRO_HELLO_END = "Tell me what you need.";
+
 /** What the chat's chip says instead of showing the message. */
 export const INTRO_TITLE = "Getting to know you";
 
@@ -226,7 +229,7 @@ export function introMessage(input: IntroInput): string {
     "",
     `Reply to your owner in one short message. Everything you write before your questions stays under ${INTRO_WORDS_BEFORE_QUESTIONS} words:`,
     "",
-    "1. **Your role**, in 1–2 short sentences: start with \"Hi, I'm\" and your name, say what you'll do for them, then end with exactly \"Tell me what you need.\" Don't name any files.",
+    `1. **Your role**, in 1–2 short sentences: start with "Hi, I'm" and your name, say what you'll do for them, then end with exactly "${INTRO_HELLO_END}" Don't name any files.`,
     // Codex Bots can't use apps yet (connectors CODEX_NO_APPS): no apps to list or suggest (CP-07).
     ...(apps ? [`2. **Your apps**: ${appsLine(input)}`] : []),
     `${apps ? 3 : 2}. **2–3 short questions** whose answers would most improve your work, for example about ${topics.join("; ")}. Prefer ones that fill the blanks in USER.md.`,
