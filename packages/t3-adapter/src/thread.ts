@@ -71,6 +71,7 @@ import {
   type ThreadChatView,
   type ThreadSummary,
 } from "./types.ts";
+import { toModelSelection } from "./modelSelection.ts";
 
 const NO_THREAD = Atom.make<ThreadSummary | null>(null);
 const NO_VIEW = Atom.make<ThreadView | null>(null);
@@ -814,7 +815,7 @@ export function makeThread(rt: T3Runtime, shell: Shell, options: ThreadOptions =
         environmentId: input.environmentId,
         input: {
           threadId: input.threadId,
-          modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+          modelSelection: toModelSelection(input.model),
           commandId: CommandId.make(newId()),
         },
         };
