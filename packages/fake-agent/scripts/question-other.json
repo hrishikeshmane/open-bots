@@ -1,0 +1,32 @@
+{
+  "title": "Question card: single choice with your own words",
+  "description": "An ACP form elicitation with one optional choice and its optional `<id>__other` text field, which T3 asks as one question that takes typed text (the card's Something else). The reply quotes the answer.",
+  "steps": [
+    { "say": "One thing before I book." },
+    {
+      "question": "Where should I start?",
+      "fields": [
+        {
+          "id": "start",
+          "title": "First step",
+          "description": "Where should I start?",
+          "options": ["Draft a reply to the vendor", "Find a new slot for Thursday", "Shortlist three offsite venues"],
+          "required": false
+        },
+        { "id": "start__other", "title": "Something else", "description": "Your own words", "required": false }
+      ],
+      "branch": "start",
+      "on": {
+        "*": [{ "say": "Starting with: {{answers.start}}{{answers.start__other}}" }]
+      },
+      "onDecline": [{ "say": "No problem, I'll ask again later." }]
+    }
+  ],
+  "qa": [
+    {
+      "name": "pick",
+      "respond": { "answers": { "start": "Find a new slot for Thursday" } },
+      "expect": { "items": ["user_input_request", "assistant_message"], "questions": 1, "text": ["Starting with: Find a new slot for Thursday"] }
+    }
+  ]
+}

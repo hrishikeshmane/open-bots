@@ -35,6 +35,8 @@ export function focusComposerWhenReady(): () => void {
     const field = composerField();
     const active = document.activeElement;
     if (active !== field && isTypingTarget(active)) return stop();
+    // A docked question that took the focus keeps it: its letters pick (QA Q-10).
+    if (active instanceof Element && active.closest('[data-testid="decision-dock"]') !== null) return stop();
     if (field === null || field.disabled) return;
     field.focus({ preventScroll: true });
     stop();
