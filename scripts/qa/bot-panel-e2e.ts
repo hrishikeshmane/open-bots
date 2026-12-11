@@ -144,7 +144,8 @@ try {
     for (const [file, contents] of Object.entries(plan.files)) await withT3Script(t3(), (client) => client.writeFile(plan.workspaceRoot, file, contents));
     // Its home chat runs on the fake agent either way: nothing here ever calls Claude.
     const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: plan.spec.name, model: FAKE, runtimeMode: "approval-required" }));
-    const saved = await control.putBotState(plan.slug, botStateJson(newBotState({ plan, environmentId, projectId, homeThreadId: threadId, routineTasks: {}, now, intro: false })), { create: true });
+    // Inbox Triage is the primary Bot (the starred one, who writes the morning brief).
+    const saved = await control.putBotState(plan.slug, { ...(botStateJson(newBotState({ plan, environmentId, projectId, homeThreadId: threadId, routineTasks: {}, now, intro: false })) as Record<string, unknown>), primary: taken.length === 0 } as never, { create: true });
     if (!saved.ok) throw new Error(`BotState: ${saved.error}`);
     return { slug: plan.slug, threadId, projectId, name: plan.spec.name };
   };
@@ -342,6 +343,22 @@ try {
       20_000,
     ).catch((error: Error) => error.message);
     check(`/bots/$slug/edit${section ? `?section=${section}` : ""} lands on ${page ?? inTab} in the panel, over the Bot's chat`, typeof landed !== "string", landed);
+  }
+
+  // The proactive loop's two routines (D40): turned on, the primary Bot's Routines lists them with their words.
+  const proactive = await control.putProactive({ brief: true, checkIns: true, checkInHours: 1 } as never);
+  const primary = proactive.ok ? (proactive.value as { primary?: { slug: string } | null }).primary?.slug ?? null : null;
+  if (primary === null) say(`  (no primary Bot for the brief: ${proactive.ok ? "none named" : proactive.error})`);
+  else {
+    await openPanel(desk, primary);
+    const routinesText = await until("brief routines listed", () => textOf(desk, "[data-testid=bot-panel] [data-testid=details-routines]"), (text) => !!text && text.includes("Morning brief") && text.includes("Check-ins"), 20_000).catch(() => null);
+    const routineWide = await fits(desk);
+    check("Details › Routines lists Morning brief and Check-ins once the brief is on, nothing wider than the panel", routinesText !== null && Array.isArray(routineWide) && routineWide.length === 0, { routinesText, routineWide });
+    say(`  routines: ${routinesText}`);
+    await shot(desk, "details-brief-routines-1440-dark");
+    await openPanel(phone, primary);
+    await shot(phone, "details-brief-routines-390-dark");
+    await control.putProactive({ brief: false, checkIns: false } as never);
   }
 
   // Light, and the worst case: a long name and role on the other Bot.

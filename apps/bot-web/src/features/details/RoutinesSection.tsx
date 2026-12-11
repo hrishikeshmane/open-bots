@@ -57,6 +57,7 @@ import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 import { useDetailsAttention } from "./fold";
 import { routinesAttention } from "./routinesAttention";
+import { useProactive, type ProactiveState } from "../../lib/proactive";
 import { browserZone, PANEL_ROW, PaneNote, PaneSection, PanelGroup, RowButton, RowList, useMinuteNow } from "./ui";
 import { useIsPhoneCredential } from "../../connection/control";
 import { useHostModels } from "../connection/launcher";
@@ -229,6 +230,7 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
 
   // "+" New routine; a phone's token can look and run, never add (the launcher's clock is the computer's).
   // On a phone its 44px target keeps to the heading's line (-my-2).
+  const proactive = useProactive();
   const newRoutine = phone ? null : (
     <Button aria-label="New routine" className="-me-1.5 text-muted-foreground max-md:-my-2 max-md:size-11" data-testid="routine-new" onClick={() => setOpen({ routineId: "new" })} size="icon-xs" variant="ghost">
       <PlusIcon />
@@ -281,8 +283,10 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
             const when = record?.when ?? (clockInfo === null ? null : whenOfSchedule(routine.schedule, { serverZone: clockInfo.serverTimeZone, zone, nowMs }));
             const own = when === null ? null : whenText(when, record?.timeZone ?? zone, { viewerZone: zone, state: record?.state ?? null });
             const trigger = routine.schedule.type === "webhook" ? (eventTriggers.get(routine.id) ?? null) : null;
-            const line = trigger !== null ? trigger.line : own === null ? schedule.line : `${own.line}${own.zone ? ` (${own.zone})` : ""}`;
-            const sentence = trigger !== null ? trigger.line : own === null ? schedule.sentence : `${own.sentence}${own.zone ? ` (${own.zone})` : ""}`;
+            // The morning brief and check-ins run on the launcher's look, not a clock: their own words.
+            const loop = proactiveWhen(proactive, routine.id);
+            const line = loop ?? (trigger !== null ? trigger.line : own === null ? schedule.line : `${own.line}${own.zone ? ` (${own.zone})` : ""}`);
+            const sentence = loop ?? (trigger !== null ? trigger.line : own === null ? schedule.sentence : `${own.sentence}${own.zone ? ` (${own.zone})` : ""}`);
             const zoneSuffix = own === null && routine.schedule.type === "daily" && clock.basis === "server" ? ` ${routineZoneLabel(routine, clock, { timeZone: zone })}` : "";
             // A fresh chat each time: its own icon, so the row's line keeps the time (the words fit on phones only).
             const ownChat = routine.threadId === null;
@@ -516,6 +520,15 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
       {dialogs}
     </PaneSection>
   );
+}
+
+/** "Each morning", "Every 2 hours, if needed": when the proactive loop's routines run (lib/proactive), else null. */
+function proactiveWhen(proactive: ProactiveState, routineId: string): string | null {
+  if (proactive.status !== "ready") return null;
+  const { routines, settings } = proactive.view;
+  if (routines.brief?.id === routineId) return "Each morning";
+  if (routines.checkIns?.id === routineId) return `Every ${settings.checkInHours === 1 ? "hour" : `${settings.checkInHours} hours`}, if needed`;
+  return null;
 }
 
 export function RoutinesSection(props: DetailsSectionProps) {
