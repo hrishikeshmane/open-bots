@@ -12,6 +12,7 @@ import * as zlib from "node:zlib";
 import { findHeadlessShell, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
 import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installBrowserForCli, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
 import { REPO_ROOT } from "../src/paths.mjs";
+import { setupBrowser } from "../src/setup.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 /** A zip of `entries` ({ name, data?, mode?, method?, crc? }), as Chrome for Testing's are laid out. */
@@ -337,5 +338,35 @@ describe("openbots tools install's browser step", () => {
       process.exitCode = code;
       box.cleanup();
     }
+  });
+});
+
+describe("openbots setup's browser row", () => {
+  const release = { version: "1.0.0.0", platform: "linux64", url: "https://storage.googleapis.com/x.zip", bytes: 132_091_593, sha256: "0".repeat(64) };
+  const base = { runsHere: true, hasBrowser: () => false, computerOn: () => false, release, installBrowser: async () => assert.fail("no download") };
+  it("says nothing where there is no computer or a browser is already here", async () => {
+    assert.equal(await setupBrowser({}, { ...base, runsHere: false }), null);
+    assert.equal(await setupBrowser({}, { ...base, hasBrowser: () => true }), null);
+  });
+  it("no Bot's computer is on: no download, one line for the full report with what it would fetch and its size", async () => {
+    assert.deepEqual(await setupBrowser({}, base), { mark: "-", text: "not on this computer yet: the Computer tab installs it when a Bot needs one (a 132 MB download)" });
+    assert.equal((await setupBrowser({}, { ...base, computerOn: () => true, check: true })).mark, "-", "--check downloads nothing");
+  });
+  it("a Bot's computer is on: it fetches it, with a live line, and says so", async () => {
+    const live = [];
+    let asked = null;
+    const row = await setupBrowser({ t3Home: "/x" }, { ...base, computerOn: () => true, live: (label, text) => live.push(`${label}: ${text}`), installBrowser: async (options) => {
+      asked = options;
+      options.onProgress({ phase: "downloading", receivedBytes: 66_000_000, totalBytes: 132_091_593 });
+      options.onProgress({ phase: "unpacking", receivedBytes: 132_091_593, totalBytes: 132_091_593 });
+      return { version: "1.0.0.0" };
+    } });
+    assert.deepEqual(row, { mark: "✓", text: "downloaded (132 MB) for the Bots' computers", changed: true });
+    assert.equal(asked.release, release);
+    assert.deepEqual(live, ["Browser: downloading 132 MB", "Browser: downloading 66 of 132 MB", "Browser: getting it ready"]);
+  });
+  it("a refused download is a row that needs you, in the failure's words", async () => {
+    const row = await setupBrowser({}, { ...base, computerOn: () => true, installBrowser: async () => Promise.reject(new BrowserInstallError("checksum", "sha256 differs")) });
+    assert.deepEqual(row, { mark: "!", text: `${BROWSER_FAILURES.checksum.message} ${BROWSER_FAILURES.checksum.next}`, detail: `${BROWSER_FAILURES.checksum.message} (sha256 differs)` });
   });
 });
