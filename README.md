@@ -31,7 +31,7 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 
 It takes about a minute and opens OpenBots in your browser. Later, `openbots update` moves to the newest release.
 
-Your Bots run on [Claude Code](https://code.claude.com/), signed in once.
+Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
 The Mac app isn't signed by Apple yet, so macOS asks before it opens: [what to click](docs/guide/install.md#the-desktop-app).
 Everything else is in [Install in detail](docs/guide/install.md).
 

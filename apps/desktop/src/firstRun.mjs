@@ -37,7 +37,7 @@ export function bundledServerArchive({ resourcesPath, name, exists }) {
 export const setupArgs = ({ serverArchive = null } = {}) => [...SETUP_ARGS, ...(serverArchive ? ["--server-archive", serverArchive] : [])];
 
 /** SETUP_STEPS as the progress screen shows them: the server step says what really happens. */
-export const setupSteps = ({ serverBundled = false } = {}) => SETUP_STEPS.map((step) => (step.id === "server" && serverBundled ? { ...step, title: "Unpacking the chat server" } : step));
+export const setupSteps = ({ serverBundled = false } = {}) => SETUP_STEPS.map((step) => (step.id === "server" && serverBundled ? { ...step, title: "Unpacking the server" } : step));
 
 /**
  * The steps the progress screen shows, each with the labels of setup's own lines (setup.mjs

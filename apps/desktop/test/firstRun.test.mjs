@@ -35,8 +35,8 @@ test("an app that carries the chat server sets up from it, so a first run downlo
 
 test("the server step says what happens: unpacking when the app carries it, downloading when it doesn't", () => {
   const title = (options) => setupProgress([], options).find((step) => step.id === "server").title;
-  assert.equal(title({}), "Downloading the chat server");
-  assert.equal(title({ serverBundled: true }), "Unpacking the chat server");
+  assert.equal(title({}), "Downloading the server");
+  assert.equal(title({ serverBundled: true }), "Unpacking the server");
 });
 
 // Setup's own lines (apps/openbots/src/setup.mjs: two spaces, a mark, the label padded to 15).

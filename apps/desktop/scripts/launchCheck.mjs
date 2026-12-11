@@ -197,8 +197,8 @@ try {
   // The first open's setup, as main.mjs logged it.
   const setupLine = /\[desktop\] setup \(install\): (.*)/.exec(output)?.[1] ?? "";
   check("setup ran from the chat server the app carries", setupLine.includes("--server-archive"), setupLine || "no setup line");
-  check("nothing downloaded the chat server", !/downloading the chat server/.test(output));
-  check("the chat server was installed", /\[desktop\] setup:\s+✓ Chat server/.test(output), /\[desktop\] setup:\s+. Chat server.*/.exec(output)?.[0] ?? "");
+  check("nothing downloaded the chat server", !/downloading the (chat )?server/i.test(output));
+  check("the chat server was installed", NodeFS.existsSync(NodePath.join(state, "runtime")) && NodeFS.readdirSync(NodePath.join(state, "runtime")).some((name) => name.startsWith("t3-")), NodeFS.existsSync(NodePath.join(state, "runtime")) ? NodeFS.readdirSync(NodePath.join(state, "runtime")).join(", ") : "no runtime folder");
   check("the install's command was written", NodeFS.existsSync(NodePath.join(bin, "openbots")));
   if (process.platform === "linux" && executable.endsWith(".AppImage")) {
     const entry = NodePath.join(env.XDG_DATA_HOME, "applications", "openbots.desktop");
@@ -245,6 +245,19 @@ const failed = results.some((ok) => !ok);
 if (failed) {
   say("the app's last output:");
   console.log(output.trim().split("\n").slice(-60).join("\n"));
+  for (const name of ["supervisor.log", "server.log"]) {
+    const file = NodePath.join(artifacts, "logs", name);
+    if (!NodeFS.existsSync(file)) continue;
+    say(`${name}, its last lines:`);
+    console.log(NodeFS.readFileSync(file, "utf8").split("\n").filter((line) => /^\[|^===|Listening/.test(line)).slice(-12).join("\n"));
+  }
+  if (process.platform === "darwin") {
+    // What the launcher's own check of the server's port reads on macOS (listener.mjs netstatListeners).
+    const table = NodeChildProcess.spawnSync("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8" });
+    say(`netstat -anv -p tcp (exit ${table.status}), its header and LISTEN rows:`);
+    console.log(String(table.stdout ?? "").split("\n").filter((line) => /^Proto|LISTEN/.test(line)).slice(0, 12).join("\n"));
+    say(`sw_vers: ${NodeChildProcess.spawnSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" }).stdout?.trim()}`);
+  }
 }
 say(`${results.filter(Boolean).length}/${results.length} checks passed; output in ${artifacts}`);
 if (failed || values.keep) say(`scratch kept: ${scratch}`);
