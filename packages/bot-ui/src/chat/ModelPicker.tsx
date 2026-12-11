@@ -365,7 +365,7 @@ export function ModelPicker(props: ModelPickerProps) {
                 {props.effort ? <EffortMenu effort={props.effort} /> : null}
               </div>
             ) : null}
-            <ComboboxList className="pb-1" scrollAreaClassName="min-h-0 flex-1">
+            <ComboboxList className="pb-1" scrollAreaClassName="min-h-0 flex-1 max-h-[min(320px,calc(var(--available-height)-240px))]">
               {sections.map((section) => (
                 <div key={section.key} role="presentation">
                   {section.header}
@@ -375,7 +375,8 @@ export function ModelPicker(props: ModelPickerProps) {
             </ComboboxList>
             {keys.length === 0 ? <ComboboxEmpty className="px-3 py-6 text-sm text-muted-foreground">No model matches “{query.trim()}”.</ComboboxEmpty> : null}
             {props.notice ? <div className="border-t border-border-soft px-3 py-2.5 text-[13px]" data-testid="model-picker-notice">{props.notice}</div> : null}
-            {props.scopes ? (
+            {/* A confirmation takes the footer's place: the scope is already chosen. */}
+            {props.scopes && !props.notice ? (
               <div className="flex shrink-0 flex-col gap-1.5 border-t border-border-soft px-3 pt-2.5 pb-3" data-testid="model-picker-scope">
                 <span className="text-xs text-muted-foreground">Apply to</span>
                 <ToggleGroup

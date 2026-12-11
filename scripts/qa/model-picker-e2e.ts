@@ -281,6 +281,8 @@ try {
   check("Every Bot asks before moving two other Bots", asked && notice!.includes("2 other Bots"), notice);
   say(`  every-bot notice: ${notice}`);
   await desk.screenshot(path.join(out, "picker-1440-dark-every.png"));
+  const inView = (await desk.evaluate(`(() => { const r = document.querySelector('[data-testid=model-picker]').getBoundingClientRect(); return r.bottom <= innerHeight; })()`)) as boolean;
+  check("with the confirmation showing it still ends inside the window", inView);
   if (asked) await desk.evaluate(press(q("[data-testid=model-picker-confirm-every]")));
   await sleep(4000);
   const prefs = JSON.parse(((await desk.evaluate(`localStorage.getItem('openbots.prefs.v1')`)) as string | null) ?? "{}") as { defaultModel?: { instanceId: string; model: string } | null };
