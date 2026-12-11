@@ -185,7 +185,7 @@ describe("readSources", () => {
 describe("the TOML subset", () => {
   it("reads tables, dotted keys, inline tables and multi-line strings", () => {
     const tables = readTomlTables('a = 1\n[x.y]\nname = "n" # c\nlit = \'raw\\n\'\nflag = true\n[x.z]\nbody = """\nline1\nline2"""\n[x]\nw = { k = "v", n = 2 }\n');
-    expect(childTables(tables, ["x"]).sort()).toEqual(["w", "y", "z"]);
+    expect([...childTables(tables, ["x"])].sort()).toEqual(["w", "y", "z"]);
     expect(tableAt(tables, ["x", "y"])).toEqual({ name: "n", lit: "raw\\n", flag: true });
     expect(tableAt(tables, ["x", "z"])["body"]).toBe("line1\nline2");
     expect(tableAt(tables, ["x", "w"])).toEqual({ k: "v", n: 2 });
