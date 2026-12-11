@@ -124,7 +124,12 @@ try {
 
   step = "waiting for the window's web app to connect to the server";
   // main.mjs logs the web app's report: "ready" is a window paired with this install's server.
-  await until(() => /\[desktop\] web app: ready\b/.test(output), step);
+  await until(() => {
+    // The app's own words when it gives up (its window then shows them with Try again): no need to wait out the clock.
+    const gaveUp = /\[desktop\] could not connect: (.*)/.exec(output)?.[1];
+    if (gaveUp) throw new Error(`the app said it couldn't start: ${gaveUp}`);
+    return /\[desktop\] web app: ready\b/.test(output);
+  }, step);
   const origin = `http://127.0.0.1:${webPort}`;
   const page = await until(async () => (await pages()).find((target) => target.url.startsWith(origin)), "finding the main window");
   check("the window shows the web app, connected to the server", true, page.url);

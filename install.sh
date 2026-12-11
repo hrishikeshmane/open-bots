@@ -284,7 +284,7 @@ main() {
   version="${version#v}"
   [ -z "$version" ] || valid_version "$version" || fail "--version takes a release version like 0.6.0, not $version"
 
-  [ -n "${HOME:-}" ] && [ "$HOME" != / ] || fail "HOME isn't set to your home folder"
+  if [ -z "${HOME:-}" ] || [ "$HOME" = / ]; then fail "HOME isn't set to your home folder"; fi
   HOME="$(absolute "$HOME")"
   home_real="$(canonical "$HOME")"
   tty_err=false
