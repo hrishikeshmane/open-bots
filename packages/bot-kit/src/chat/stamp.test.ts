@@ -10,7 +10,7 @@ describe("the chat's time stamp", () => {
   it("names the day and the time", () => {
     expect(stamp(now)).toBe("Today 3:38 PM");
     expect(stamp(now - 86_400_000)).toBe("Yesterday 3:38 PM");
-    expect(stamp(Date.UTC(2026, 11, 8, 9, 5))).toBe("Monday 9:05 AM");
+    expect(stamp(Date.UTC(2026, 11, 7, 9, 5))).toBe("Monday 9:05 AM");
     expect(stamp(Date.UTC(2026, 9, 12, 8, 5))).toBe("Oct 12 8:05 AM");
     expect(stamp(Date.UTC(2025, 9, 12, 8, 5))).toBe("Oct 12, 2025 8:05 AM");
   });

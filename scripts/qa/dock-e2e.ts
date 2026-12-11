@@ -366,7 +366,8 @@ try {
   // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
   // state, shoot, and close it again so the rest of the run sees the chat at rest.
   const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
-    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
+    // The phone header's pill opens the panel sheet (it has no separate toggle).
+    phone ? { tap: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
     waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
     { sleep: 700 },
     read(label),
