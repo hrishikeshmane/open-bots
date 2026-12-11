@@ -244,7 +244,8 @@ svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-widt
 .composer .plus { width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; color: var(--muted-text); background: var(--control); }
 .composer .ph { flex: 1; color: var(--faint); font-size: 15px; }
 .composer .mic { width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; color: var(--muted-text); }
-.composer .send { width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; background: var(--primary); color: var(--primary-fg); }
+.composer .send { width: 32px; height: 32px; border-radius: 99px; display: grid; place-items: center; background: var(--primary); color: var(--primary-fg); transition: background-color var(--duration-color) var(--ease-out), color var(--duration-color) var(--ease-out); }
+.composer .send[data-empty="true"] { background: var(--control); color: var(--muted-text); }
 
 /* the Bot panel */
 .panel { width: 380px; flex: none; background: var(--panel); border-left: 1px solid var(--border-soft); display: flex; flex-direction: column; position: relative; overflow: hidden; }
@@ -612,8 +613,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
       <div class="composer">
         <button class="plus press" title="Attach"><svg class="i"><use href="#i-plus"/></svg></button>
         <span class="ph" data-f="msgbot">Message Chief of Staff</span>
-        <button class="mic press" title="Dictate"><svg class="i"><use href="#i-mic"/></svg></button>
-        <button class="send press" title="Send"><svg class="i"><use href="#i-up"/></svg></button>
+        <button class="send press" id="sendBtn" title="Dictate" data-empty="true"><svg class="i"><use href="#i-mic"/></svg></button>
       </div>
     </div>
   </main>

@@ -74,12 +74,12 @@ Motion: none on rows (seen hundreds of times a day). Press `--motion-press` on b
 
 | | Today | Target |
 |---|---|---|
-| Header | centred 40px pill (face + name) opens the panel; a Share menu at the end | keep the pill (it is right), `--pill` fill. At the end only a 36px circle that toggles the panel. **Share moves into the panel's top bar** |
+| Header | centred 40px pill (face + name) opens the panel; a Share icon or "Share" text at the end | keep the pill (it is right), `--pill` fill. At the end only a 36px circle that toggles the panel. **Share moves into the panel's top bar** |
 | Time | day captions; times only on hover | a centred 12px faint stamp ("Today 3:38 PM") at the top of each run of messages more than an hour apart, tabular numerals, 12px above, 16px below |
 | Bot messages | soft bubbles, 18px radius, `max-w-[min(80%,35rem)]` | keep; radius from `--radius-bubble`, 15/22 text, padding 10/14, 4px between bubbles of one turn, 16px between turns |
-| Question card | docked above the composer (`PendingUserInput`) | **in the feed**, full column width, `--radius-card`, `--surface` (dark) / `--bot-bubble` (light). Title 15/22 semibold. Options are 44px rows with a 26px lettered chip (A, B, C…, 8px radius, `--control`); the last is a faint "Something else" that opens a field. Keys A–D pick; hover and keyboard focus fill the row with `--row-hover`. The dock keeps only "Also waiting" |
+| Question card | already lettered (A, B, C) at the foot of the feed, with a small header ("Offsite venue", "1/2", "Waiting since 7:15 PM"), `PendingUserInput` | keep its place and its letters. Change the look: full column width, `--radius-card`, `--surface` (dark) / `--bot-bubble` (light), title 15/22 semibold, the small header folded into one faint line under the title, options as 44px rows with a 26px chip (8px radius, `--control`), and a last faint row "Something else" that opens a field. Keys A–D pick; hover and keyboard focus fill the row with `--row-hover`. The dock keeps "Also waiting" |
 | Approval card | the exact claim, Not now / Always allow / Allow once | **keep it**, radius `--radius-card`, buttons as 32px pills. It is better than the reference's |
-| Composer | `ComposerSurface` box on desktop, pill on phone | one 52px pill everywhere, 26px radius, hairline border, `--shadow-composer`: a 32px "+" circle, the placeholder "Message {Bot}", the mic, a 32px send circle in `--primary` |
+| Composer | already a pill: "+", "Message {Bot}", a mic in the Bot's colour | 52px pill, 26px radius, hairline border, `--shadow-composer`: a 32px "+" circle on `--control`, the placeholder, and one 32px circle at the end: the mic on `--control` while the field is empty, send on `--primary` once there is text (the swap is a 150ms cross-fade, `--duration-color`) |
 
 ## 4. The Bot panel · bot-ui `toggle-group` (segmented), `SettingsGroup`, `settingsLayout`, `RightPanelSheet`
 
