@@ -7,7 +7,7 @@
 //
 //   node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports 4883,4894,4889 \
 //     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|busy-port|no-tools|ssh] \
-//     [--seed-cache] [--rerun] [--keep]
+//     [--seed-cache] [--rerun] [--keep] [--installer --release-port 4870]
 //
 // Scenarios (each a fresh HOME):
 //   healthy    Claude Code installed and able to answer; a desktop session (the link is opened)
@@ -20,6 +20,10 @@
 // --seed-cache copies this machine's download cache into the throwaway HOME, so nothing large is
 // downloaded (the first measured run should go without it once, to see the real download).
 // --rerun runs setup a second time on the finished install and measures that too.
+// --installer types the README's one line instead of the release file's command:
+// `curl -fsSL <release site>/install.sh | sh`, against a copy of the GitHub release site on
+// 127.0.0.1:--release-port (release-server.mjs: this tarball under its version, its SHA256SUMS,
+// the release list, and install.sh itself), through OPEN_BOTS_RELEASE_TEST_BASE_URL.
 //
 // Safe here: the throwaway HOME holds everything; the ports are the ones given (never 3773/3774,
 // never the dev stack's); `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins
@@ -48,6 +52,8 @@ const { values } = parseArgs({
     rerun: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
     claude: { type: "string" },
+    installer: { type: "boolean", default: false },
+    "release-port": { type: "string" },
   },
 });
 const SCENARIOS = ["healthy", "no-cli", "busy-port", "no-tools", "ssh"];
@@ -56,7 +62,9 @@ for (const name of ["tarball", "out", "ports", "executor-port", "stub-port"]) if
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
 const executorPort = Number(values["executor-port"]);
 const stubPort = Number(values["stub-port"]);
-for (const port of [serverPort, webPort, controlPort, executorPort, stubPort]) {
+const releasePort = values.installer ? Number(values["release-port"]) : null;
+if (values.installer && !values["release-port"]) throw new Error("--installer needs --release-port");
+for (const port of [serverPort, webPort, controlPort, executorPort, stubPort, ...(releasePort === null ? [] : [releasePort])]) {
   if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174, 4312].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
 }
 const scenario = values.scenario;
@@ -151,6 +159,33 @@ const stub = http.createServer((req, res) => {
   });
 });
 await new Promise((resolve, reject) => stub.once("error", reject).listen(stubPort, "127.0.0.1", resolve));
+
+// ---- the release site (--installer) ------------------------------------------------------------
+// A copy of the GitHub release this tarball would be, and install.sh as raw.githubusercontent.com
+// serves it, on 127.0.0.1. Stopped by its own pid at the end.
+let releaseSite = null;
+if (values.installer) {
+  const crypto = await import("node:crypto");
+  const version = /^openbots-(.+)\.tgz$/.exec(path.basename(tarball))?.[1];
+  if (!version) throw new Error("--installer needs a tarball named openbots-<version>.tgz");
+  const site = path.join(scratch, "site");
+  const dir = path.join(site, "download", `v${version}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(tarball, path.join(dir, path.basename(tarball)));
+  fs.writeFileSync(path.join(dir, "SHA256SUMS"), `${crypto.createHash("sha256").update(fs.readFileSync(tarball)).digest("hex")}  ${path.basename(tarball)}\n`);
+  // install.sh rides as a release file too (the release attaches it): fetched from there here.
+  fs.copyFileSync(path.join(import.meta.dirname, "..", "..", "install.sh"), path.join(dir, "install.sh"));
+  fs.writeFileSync(path.join(site, "latest.json"), "{}\n"); // GitHub's answer while there is no stable release
+  fs.writeFileSync(path.join(site, "releases.json"), `${JSON.stringify([{ url: "https://api.github.com/repos/hrishikeshmane/open-bots/releases/1", tag_name: `v${version}`, draft: false, prerelease: version.includes("-") }])}\n`);
+  const child = spawn(process.execPath, [path.join(import.meta.dirname, "release-server.mjs"), "--dir", site, "--port", String(releasePort)], { stdio: ["ignore", "pipe", "inherit"] });
+  await new Promise((resolve, reject) => {
+    child.stdout.once("data", resolve);
+    child.once("exit", (code) => reject(new Error(`the release site exited ${code}`)));
+  });
+  releaseSite = { child, site, version, base: `http://127.0.0.1:${releasePort}` };
+  env.OPEN_BOTS_RELEASE_TEST_BASE_URL = releaseSite.base;
+  say(`release site on ${releaseSite.base} (v${version})`);
+}
 
 // ---- a terminal a person types into -------------------------------------------------------------
 const strip = (text) => text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07]*\x07/g, "");
@@ -360,8 +395,11 @@ try {
     for (const name of ["bwrap", "socat"]) fs.writeFileSync(path.join(broken, name), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
     extra += ` --tools-from ${broken}`;
   }
-  // The README's line, typed in the folder the release file was saved to.
-  const command = `npx --yes --package=./${path.basename(tarball)} openbots ${extra}`;
+  // The README's line: the one-line installer (--installer), else the release file's own command
+  // typed in the folder the file was saved to.
+  const command = releaseSite
+    ? `curl -fsSL ${releaseSite.base}/releases/download/v${releaseSite.version}/install.sh | sh -s -- -- ${extra}`
+    : `npx --yes --package=./${path.basename(tarball)} openbots ${extra}`;
   say(`$ ${command}`);
   const before = cacheBytes();
   const setup = await typeCommand(command, { cwd: downloads });
@@ -419,6 +457,15 @@ try {
     break;
   }
   stub.close();
+  if (releaseSite) {
+    // What the installer fetched, in order (release-server.mjs logs every request).
+    try {
+      summary.installerRequests = fs.readFileSync(path.join(releaseSite.site, "requests.log"), "utf8").trim().split("\n");
+    } catch {
+      summary.installerRequests = [];
+    }
+    releaseSite.child.kill("SIGTERM");
+  }
   fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
   if (values.keep || failed) say(`scratch kept: ${scratch}`);
   else {

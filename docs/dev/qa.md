@@ -351,6 +351,11 @@ compare a change the same way on the same machine.
   button that installs a program or signs in (`scripts/qa/connect-claude-e2e.ts` covers that with
   a stand-in CLI and release host).
 - A pairing link is a credential: transcripts keep only its address up to `/pair`.
+- `--installer --release-port N` types the one-line installer instead
+  (`curl -fsSL <site>/install.sh | sh`), against a copy of the release site on 127.0.0.1
+  (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
+  `install.sh`). `summary.json` then lists what the installer fetched, in order
+  (`installerRequests`).
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
