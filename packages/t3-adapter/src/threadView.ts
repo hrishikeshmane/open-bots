@@ -163,6 +163,16 @@ export function toThreadView(projection: OrchestrationV2ThreadProjection): Threa
 const PREVIEW_MAX = 2_000;
 
 /**
+ * A prompt the server wrote for the model on no one's behalf: its restart prompt ("Continue where
+ * you left off…", RestartContinuation.ts) or its own `/compact`. The chat shows them as notices,
+ * never as words someone said, so a preview never reads one (QA Q-31). Another chat's message the
+ * server delivers names its sender (`senderThreadId`); a channel's or handoff's is `createdBy: "user"`.
+ */
+function writtenForTheModel(message: Pick<OrchestrationV2ThreadProjection["messages"][number], "role" | "createdBy" | "creationSource" | "senderThreadId" | "linkedSender">): boolean {
+  return message.role === "user" && message.createdBy === "agent" && message.creationSource === "server" && message.senderThreadId === undefined && message.linkedSender === undefined;
+}
+
+/**
  * The newest non-empty user or assistant message of a projection that was sent (roster previews),
  * or null. A queued message is not sent yet: its run waits (behind a run, or held after Stop), and
  * the chat shows it in the queue, so a preview never reads it as said (QA-025).
@@ -175,7 +185,7 @@ export function toThreadPreview(
   const unsent = new Set((projection.runs ?? []).filter((run) => run.status === "queued").map((run) => run.userMessageId));
   for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
     const message = projection.messages[index]!;
-    if (message.role === "system" || message.text.trim() === "" || unsent.has(message.id)) continue;
+    if (message.role === "system" || message.text.trim() === "" || unsent.has(message.id) || writtenForTheModel(message)) continue;
     return {
       messageId: message.id,
       role: message.role,

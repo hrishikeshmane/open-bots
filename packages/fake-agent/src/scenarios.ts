@@ -87,7 +87,19 @@ export function extractUserRequest(prompt: string): string {
   const ends = ["</user_request>", "<runtime_info>", "<pull_request_linking>", "<t3_code_"]
     .map((marker) => body.indexOf(marker))
     .filter((index) => index !== -1);
-  return channelOwnerText(body.slice(0, ends.length > 0 ? Math.min(...ends) : body.length).trim());
+  return channelOwnerText(withoutSenderNote(body.slice(0, ends.length > 0 ? Math.min(...ends) : body.length).trim()));
+}
+
+/**
+ * The line the server puts before a message nobody typed in the chat ("[T3 Code: scheduled task
+ * … sent this prompt, not the user typing in this chat.]", contracts `withMessageSenderNote`):
+ * context for the model, which a Bot never repeats (bot-kit persona). The echo leaves it out, as a
+ * Bot following its rules does.
+ */
+const SENDER_NOTE = /^\[T3 Code: [^\]\n]*\][^\S\n]*(?:\r?\n)+/u;
+
+export function withoutSenderNote(text: string): string {
+  return text.replace(SENDER_NOTE, "");
 }
 
 /**

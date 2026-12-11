@@ -12,6 +12,7 @@
  */
 import type { MessageSearchMatch } from "@open-bots/t3-adapter/types";
 
+import { introAttemptOf } from "../bots/intro.ts";
 import { HANDOFF_FENCE } from "../chat/fenced.ts";
 import { dayCaption, epochOf, formatClock } from "../chat/format.ts";
 import { stripBudgetSnippet } from "../limits/budgetLine.ts";
@@ -84,6 +85,9 @@ export function messageResults<B extends SearchBot>(
   const seen = new Set<string>();
   for (const match of matches) {
     if (seen.has(match.threadId)) continue;
+    // The creation intro OpenBots sent (bots/intro.ts) is the model's brief, never the person's
+    // message (Q-09): by its fixed id, so the thread's next match (the Bot's hello) is the result.
+    if (match.source === "user" && introAttemptOf(match.threadId, match.messageId) !== null) continue;
     const bot = byProject.get(match.projectId) ?? null;
     if (bot === null && !options.otherChats) continue;
     // A person's message may end with the budget line OpenBots added for the Bot (limits/budgetLine.ts):

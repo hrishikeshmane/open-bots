@@ -65,6 +65,14 @@ describe("chunkReply", () => {
 });
 
 describe("extractUserRequest", () => {
+  it("leaves out the server's note on who sent a message, as a Bot does (Q-31)", () => {
+    const note = '[T3 Code: scheduled task "scheduled-task:1" sent this prompt, not the user typing in this chat.]';
+    expect(extractUserRequest(`${note}\n\nSay good morning in one line.`)).toBe("Say good morning in one line.");
+    expect(extractUserRequest(`<user_request>${note}\n\n/fail</user_request>`)).toBe("/fail");
+    // Only the note's own first line: the person's words stay as written.
+    expect(extractUserRequest("Tell me about [T3 Code: notes] later")).toBe("Tell me about [T3 Code: notes] later");
+  });
+
   it("takes the latest user message after T3's history handoff, not the transcript", () => {
     // QA-028: the first message after T3 restarted the agent echoed this whole block.
     expect(extractUserRequest(`${handoff("/script approval")}\n<runtime_info>x</runtime_info>`)).toBe("/script approval");

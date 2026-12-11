@@ -81,6 +81,8 @@ export function toAttentionInput(thread: OrchestrationV2ThreadShell): AttentionI
     latestRunCompletedAt: isoOrNull(thread.latestRunCompletedAt),
     lastVisitedAt: isoOrNull(thread.lastVisitedAt),
     activityRunStatus: thread.activityRunStatus ?? null,
+    backgroundTasks: thread.pendingBackgroundTasks?.length ?? 0,
+    blockedOnThreadWait: thread.blockedOnThreadWait === true,
   };
 }
 
@@ -96,7 +98,6 @@ export function toThreadSummary(thread: OrchestrationV2ThreadShell): ThreadSumma
     runtimeMode: thread.runtimeMode,
     interactionMode: thread.interactionMode,
     activeRunId: thread.activeRunId,
-    backgroundTasks: thread.pendingBackgroundTasks?.length ?? 0,
     latestRunId: thread.latestRunId ?? null,
     lastMessage: thread.latestVisibleMessage
       ? { role: thread.latestVisibleMessage.role, text: thread.latestVisibleMessage.text }

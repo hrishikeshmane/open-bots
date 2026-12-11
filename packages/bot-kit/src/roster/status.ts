@@ -21,6 +21,9 @@ import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
+/** A failed reply whose reason has no plain words of ours: never the provider's error (QA Q-08). */
+export const FAILED_LINE = "Couldn't reply. Open the chat to retry.";
+
 /** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
 const BROWSER_ASK = "Wants to use the browser";
 
@@ -244,8 +247,9 @@ export function statusLine(
     if (modelUnavailable(thread.lastError, errorReply)) return "Model not available";
     // The server's signed-out error names `claude auth login` whatever the Bots sign in with.
     if (signedOutMessage(thread.lastError)) return `Couldn't reply: sign in to ${signInTo ?? "your provider"} again`;
-    const reason = thread.lastError ? summarizeMessage(thread.lastError, 90) : "";
-    return reason ? `Couldn't reply: ${reason}` : "Couldn't reply";
+    // Anything else is the provider's or the server's own words ("Fake agent: scripted failure",
+    // "check the provider setup and server logs"): the row says it plainly, the chat's card says why.
+    return FAILED_LINE;
   }
   // While it works the line comes from the shell: a message fetched earlier would be stale.
   if (attention.state === "working" || attention.state === "thinking") return attention.label;

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { MessageSearchMatch, ProjectId, ThreadId } from "@open-bots/t3-adapter/types";
 
+import { introIds } from "../bots/intro.ts";
 import { channelFrame } from "../channels/frame.ts";
 import { handoffEnvelope } from "../handoffs/index.ts";
 import { envelopeSnippet, findOccurrences, handoffBlockSnippet, highlightSegments, locateMatchRow, matchTime, messageResults, parsePaletteQuery, plainSnippet, snippetWindow } from "./index.ts";
@@ -41,6 +42,20 @@ describe("message results", () => {
     { id: "p-chief", title: "Chief of Staff" },
     { id: "p-raw", title: "scratch repo" },
   ];
+
+  it("never lists the creation intro as the person's message: the Bot's hello in that chat is the result (Q-09)", () => {
+    const intro = introIds("t-chief").messageId;
+    const matches = [
+      match("t-chief", "p-chief", { messageId: intro, snippet: '…then end with exactly "Tell me what you need." Don\'t name any files…' }),
+      match("t-chief", "p-chief", { source: "assistant", messageId: "m-hello", snippet: "Hi, I'm Chief of Staff. Tell me what you need." }),
+      // A restarted intro has its own fixed id.
+      match("t-inbox", "p-inbox", { messageId: introIds("t-inbox", 2).messageId }),
+    ];
+    const results = messageResults(matches, bots, projects, { otherChats: false });
+    expect(results.map((result) => [result.key, result.source, result.messageId])).toEqual([["t-chief", "assistant", "m-hello"]]);
+    // The person typing the same words is their message.
+    expect(messageResults([match("t-chief", "p-chief", { messageId: "m-typed" })], bots, projects, { otherChats: false }).map((result) => result.messageId)).toEqual(["m-typed"]);
+  });
 
   it("names each match's Bot, keeps T3's order, and leaves out other chats unless they are shown", () => {
     const matches = [match("t-inbox", "p-inbox", { source: "assistant" }), match("t-raw", "p-raw"), match("t-chief", "p-chief"), match("t-side", "p-chief")];
