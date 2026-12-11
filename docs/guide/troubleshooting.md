@@ -41,6 +41,7 @@ report.
 | `UPDATE_FAILED` | This install is as it was: read the message, then run `openbots update` again. |
 | `SERVICE_FAILED` | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
 | `NO_SERVICE_MANAGER` | OpenBots runs until a reboot here: start it again with `openbots start` after one. |
+| `CLAUDE_INSTALL_FAILED` | Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up). |
 | `TOOLS_MISSING` | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
 | `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
 | `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
@@ -92,30 +93,52 @@ download that failed (no network to deb.debian.org or PyPI): set `OPEN_BOTS_GLIB
 `OPEN_BOTS_PATCHELF` as for the server. "Connected apps need a newer system": this computer is musl,
 an architecture other than x64 or arm64, or has `OPEN_BOTS_EXECUTOR_COMPAT=0` set.
 
-**Setup says the Bots' temp folder "is too long for the sandbox's sockets".**
-Your home folder's path is long (the message says by how much; a link in it counts as the real
-path). Pick a state folder you own whose full path is 64 characters or less, run
+**Setup says Bots' commands "can't run safely from a folder this deep".**
+Your home folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says by
+how much; a link in it counts as the real path). Pick a state folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Set up (or Settings › Computer › Bot's computer › Sandbox) flags "Sandbox": Bot sessions refuse to start.**
-On Linux, `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
+**Setup says Bots' commands "can't run safely here yet", or the app's first screen (or Settings › Computer › Bot's computer › Sandbox) flags the sandbox: Bot sessions refuse to start.**
+On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand
+in (they are Linux x64 only). Setup's line names the one command for your distro
+(`openbots setup --verbose` adds the reason). Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
 wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
 start OpenBots from a plain Terminal or its service, not from inside another sandbox
 ([On a Mac](install.md#on-a-mac)).
 
-**"Bots login" isn't green, or says Claude Code isn't installed.**
-OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from and in the
-usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta). Install
-Claude Code: OpenBots picks it up within a minute, with no restart and no setup again. A `claude`
-somewhere else needs its folder on that `PATH`, then `openbots restart`. If it says your Bots
-aren't signed in, sign in to Claude Code once by running `claude` and typing
-`/login`: your Bots use that sign-in. Set up notices on its own.
+**Connect Claude says Claude Code couldn't be downloaded, or the download didn't match its checksum.**
+Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads
+Claude Code from `downloads.claude.ai` over https and checks it against the checksum Claude Code's
+publisher lists for that file before running it. "Couldn't be downloaded": this computer can't
+reach that address (a proxy or firewall, or no network), so fix that and press **Try again**.
+"Didn't match its checksum": something between you and the publisher changed the file; try again
+on another network. "Didn't start on this computer": install Claude Code yourself from
+code.claude.com. Either way, a Claude Code you install yourself is picked up within a minute, with
+no restart.
 
-**`openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
-Another program holds that port: the message names it, and `start` started nothing. Pick free ones:
+**Connect Claude's sign-in fails, stops, or never moves on.**
+"That code didn't work": press **Try again**, and copy the whole code the sign-in page shows.
+"Signing in stopped" or "took too long": press **Try again** when you're ready (a sign-in waits ten
+minutes). If the page can't open in this browser, **Copy link** and open it in a browser on the
+same computer, or use **Try another way**: run `claude` in a terminal on that computer and type
+`/login`. The screen moves on by itself once Claude answers.
+
+**"Bots login" isn't green, or says Claude Code isn't installed.**
+OpenBots looks for `claude` on the `PATH` of the shell you ran `openbots start` from, in the usual
+install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta), and last in its
+own folder (`~/.openbots/cli/bin`, where **Connect Claude** installs it). Install Claude Code, or
+use **Connect Claude** in the app: OpenBots picks it up within a minute, with no restart and no
+setup again. A `claude` somewhere else needs its folder on that `PATH`, then `openbots restart`. If
+it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
+running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
+
+**`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
+Another program holds that port: the message names it, and nothing was started (setup checks
+before it downloads anything). This happens only for a port you chose; the usual ports move to
+free ones by themselves on a first start. Pick free ones:
 `openbots start --port 4873 --web-port 5274 --control-port 4879` (or `OPEN_BOTS_SERVER_PORT`,
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.
