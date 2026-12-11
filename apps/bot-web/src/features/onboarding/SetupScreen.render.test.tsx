@@ -1,0 +1,153 @@
+// @vitest-environment jsdom
+/**
+ * The one setup screen on a new install: only Connect Claude while Claude blocks, one primary
+ * action at a time, the download's real progress, the sign-in page with its code field, a failure
+ * in one sentence with Try again, and no plumbing words anywhere.
+ */
+import { normalizeBotsProviderInfo, normalizeClaudeSetup } from "@open-bots/bot-kit/control";
+import { readinessReport, type ReadinessInput } from "@open-bots/bot-kit/readiness";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+const status = { current: { instanceId: "claude-bots", configured: true, enabled: true, authenticated: false, authStatus: "unauthenticated", installed: true, status: "ready", message: null, homePath: null } as Record<string, unknown> };
+const launcher = { current: normalizeClaudeSetup({ installed: true }) };
+const calls: Array<string> = [];
+const info = normalizeBotsProviderInfo({ instanceId: "claude-bots", loginCommand: "claude", settingsPresent: true, sandbox: { available: true, missing: [], required: true, reported: true } });
+const input = (): ReadinessInput => ({
+  connection: { state: "connected", label: "Connected", detail: null, rawDetail: null, retryAt: null },
+  serverLabel: "127.0.0.1:4773",
+  serverVersion: null,
+  versionSkew: null,
+  providers: [],
+  bots: status.current as never,
+  control: { state: "ok", url: "http://127.0.0.1:4779", launcher: "0.0.1", t3Version: "0.0.46", info },
+  botCount: 0,
+  cli: "openbots",
+  pairCommand: "openbots pair",
+});
+
+vi.mock("@effect/atom-react", () => ({ useAtomValue: () => status.current }));
+vi.mock("../../connection/client", () => ({ t3: { bots: { providerStatusAtom: () => null } } }));
+const control = {};
+vi.mock("../../connection/control", () => ({
+  useLauncherControl: () => control,
+  launcherControlClient: () => ({
+    claudeSetup: {
+      get: async () => ({ ok: true, value: launcher.current }),
+      install: async () => (calls.push("install"), { ok: true, value: launcher.current }),
+      signIn: async () => (calls.push("sign-in"), { ok: true, value: launcher.current }),
+      code: async (code: string) => (calls.push(`code:${code}`), { ok: true, value: launcher.current }),
+      cancel: async () => (calls.push("cancel"), { ok: true, value: launcher.current }),
+    },
+  }),
+}));
+vi.mock("./useReadiness", () => ({
+  useReadiness: () => ({ report: readinessReport(input()), probe: { state: "ok", info }, health: { state: "connected" }, environment: { environmentId: "env", httpBaseUrl: "http://127.0.0.1:4773" } }),
+}));
+vi.mock("./ReadinessChecklist", () => ({ ActionButton: () => null }));
+vi.mock("../connection/launcher", () => ({ recheck: vi.fn(async () => ({ ok: true })), setUpBots: vi.fn(async () => ({ ok: true })) }));
+vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: "ready", records: [] }) }));
+vi.mock("../../lib/prefs", () => ({ writePrefs: () => undefined }));
+vi.mock("../../lib/toast", () => ({ toast: () => undefined }));
+vi.mock("../bots/OpenBotStarter", () => ({ useOpenBotStart: () => ({ due: false }) }));
+vi.mock("../bots/FirstBotOffer", () => ({ FirstBotOffer: () => null }));
+vi.mock("../connection/firstRun", () => ({ takeJustPaired: () => false }));
+vi.mock("../home/useLandingBot", () => ({ useLandingBot: () => null }));
+vi.mock("@tanstack/react-router", async () => {
+  const { createElement } = await import("react");
+  return {
+    useNavigate: () => () => undefined,
+    Link: (props: { readonly to: string; readonly children?: unknown }) => createElement("a", { href: props.to }, props.children as never),
+  };
+});
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let cleanup: (() => Promise<void>) | null = null;
+afterEach(async () => {
+  await cleanup?.();
+  cleanup = null;
+  calls.length = 0;
+});
+
+async function openSetup(): Promise<HTMLElement> {
+  vi.resetModules();
+  const React = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { SetupScreen } = await import("./SetupScreen");
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await React.act(async () => root.render(React.createElement(SetupScreen)));
+  for (let tick = 0; tick < 3; tick += 1) await React.act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+  cleanup = async () => {
+    await React.act(async () => root.unmount());
+    host.remove();
+  };
+  const screen = document.querySelector<HTMLElement>("[data-testid=setup-wizard]");
+  expect(screen).not.toBeNull();
+  return screen!;
+}
+
+const PLUMBING = /instance|provider|config dir|sandbox|probe|executor|\bT3\b|claude-bots/i;
+const buttons = (screen: HTMLElement) => [...screen.querySelectorAll("button, a[data-slot=button]")].map((button) => button.textContent?.trim());
+
+describe("the one setup screen", { timeout: 20_000 }, () => {
+  it("signed out: one card, Connect Claude, in plain words", async () => {
+    status.current = { ...status.current, installed: true, authenticated: false };
+    launcher.current = normalizeClaudeSetup({ installed: true });
+    const screen = await openSetup();
+    expect(screen.getAttribute("data-step")).toBe("claude");
+    expect(screen.querySelector("[data-testid=connect-claude]")?.getAttribute("data-step")).toBe("start");
+    expect(screen.textContent).toContain("You'll sign in to your Claude account in your browser.");
+    expect(screen.textContent).not.toMatch(PLUMBING);
+    expect(buttons(screen).filter((text) => text === "Connect Claude")).toHaveLength(1);
+    expect(screen.querySelector("[data-testid^=wizard-check-]")).toBeNull();
+  });
+
+  it("no Claude Code: the same card says OpenBots gets it; the click installs", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false });
+    const screen = await openSetup();
+    expect(screen.textContent).toContain("OpenBots gets Claude Code for your Bots, then you sign in.");
+    const React = await import("react");
+    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-start]")!.click());
+    expect(calls).toEqual(["install"]);
+  });
+
+  it("shows the download's real progress", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false, install: { phase: "downloading", receivedBytes: 41_000_000, totalBytes: 402_000_000 } });
+    const screen = await openSetup();
+    expect(screen.querySelector("[role=progressbar]")?.getAttribute("aria-valuenow")).toBe("10");
+    expect(screen.textContent).toContain("41 of 402 MB");
+  });
+
+  it("waits for you on Claude's page: the code field is the primary action, the page one tap away", async () => {
+    status.current = { ...status.current, installed: true };
+    launcher.current = normalizeClaudeSetup({ installed: true, signIn: { phase: "waiting", url: "https://claude.ai/oauth/authorize?x=1", needsCode: true } });
+    const screen = await openSetup();
+    expect(screen.querySelector("[data-testid=connect-claude-code]")).not.toBeNull();
+    expect(screen.querySelector<HTMLAnchorElement>("[data-testid=connect-claude-open]")?.getAttribute("href")).toBe("https://claude.ai/oauth/authorize?x=1");
+    expect(screen.querySelector("[data-testid=connect-claude-copy]")).not.toBeNull();
+    expect(screen.querySelector("[data-testid=connect-claude-cancel]")).not.toBeNull();
+    expect(screen.textContent).not.toMatch(PLUMBING);
+  });
+
+  it("a failed download: one sentence, its next step, Try again", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false, install: { phase: "failed", failure: { reason: "checksum", message: "The download didn't match its published checksum, so nothing was installed.", next: "Try again." } } });
+    const screen = await openSetup();
+    expect(screen.querySelector("[data-testid=connect-claude-failed]")?.textContent).toContain("nothing was installed");
+    expect(buttons(screen)).toContain("Try again");
+  });
+
+  it("a cancelled sign-in goes back to Try again, never a dead end", async () => {
+    status.current = { ...status.current, installed: true };
+    launcher.current = normalizeClaudeSetup({ installed: true, signIn: { phase: "cancelled", failure: { reason: "cancelled", message: "Signing in stopped.", next: "Try again when you're ready." } } });
+    const screen = await openSetup();
+    expect(screen.textContent).toContain("Signing in stopped.");
+    const React = await import("react");
+    await React.act(async () => screen.querySelector<HTMLButtonElement>("[data-testid=connect-claude-retry]")!.click());
+    expect(calls).toEqual(["sign-in"]);
+  });
+});
