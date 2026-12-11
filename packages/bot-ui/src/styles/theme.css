@@ -1354,14 +1354,16 @@
   animation: sending-late var(--duration-color) var(--ease-out) 600ms both;
 }
 /* Replies of one turn stack 4px apart (bot-web spacing.ts) and join with 6px corners on the
-   avatar side, as Grok's runs do. A reaction hanging under the upper one keeps its room. */
+   avatar side, as Grok's runs do. A reaction hanging under the upper one keeps its room. Feed
+   writes which rows join (bot-web rowJoin.ts: data-joined, data-joins-next, data-reacted): no
+   :has() on a feed row, which restyles the whole feed whenever an element comes or goes. */
 [data-row="assistant"][data-joined] [data-message-target] {
   border-start-start-radius: 6px;
 }
-[data-row="assistant"]:has(+ [data-joined]) [data-message-target] {
+[data-row="assistant"][data-joins-next] [data-message-target] {
   border-end-start-radius: 6px;
 }
-[data-row="assistant"]:has([data-testid="reaction-pill"]) + [data-joined] {
+[data-row="assistant"][data-reacted] + [data-joined] {
   margin-top: 1rem;
 }
 
@@ -1399,20 +1401,20 @@
 [data-row="user"][data-joined] [data-message-target] {
   border-start-end-radius: 6px;
 }
-[data-row="user"]:has(+ [data-joined]) [data-message-target] {
+[data-row="user"][data-joins-next] [data-message-target] {
   border-end-end-radius: 6px;
 }
-[data-row="user"]:has([data-testid="reaction-pill"], [data-testid="bot-reaction"]) + [data-joined] {
+[data-row="user"][data-reacted] + [data-joined] {
   margin-top: 1rem;
 }
 
 /* ==== first-run lines ====
    OpenBot's first-run lines (bot-web FirstRun.tsx) are reply bubbles 4px apart, so they join as a
-   turn's replies do: 6px corners on the avatar side. Feed marks no first-run row data-joined, so the
-   rows' order decides; the app cards after the last line are no bubble and leave its corner round. */
-[data-row="first-run"]:has([data-message-target]) + [data-row="first-run"] [data-message-target] {
+   turn's replies do: 6px corners on the avatar side. Only its lines join (rowJoin.ts): the card of
+   jobs and the offer after the last line are no bubble and leave its corner round. */
+[data-row="first-run"][data-joined] [data-message-target] {
   border-start-start-radius: 6px;
 }
-[data-row="first-run"]:has(+ [data-row="first-run"] [data-message-target]) [data-message-target] {
+[data-row="first-run"][data-joins-next] [data-message-target] {
   border-end-start-radius: 6px;
 }
