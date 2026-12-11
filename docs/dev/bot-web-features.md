@@ -138,6 +138,19 @@ Files and Chats are the panel's Library: an old `?section=memory` or `files` lin
 `bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
 
+**The model picker** (shell design §5, unit S4): `features/bots/BotModelPicker.tsx` on bot-ui
+`chat/ModelPicker.tsx`. It offers `useBotProviderChoices` as `pickerGroups` (providers.ts): only models that
+resolve here, a Sign in row for a provider found but signed out and a Set up row for one that isn't ready, both
+today's flows (`signInTarget`: Claude's is setup's Connect Claude card, also when nothing is connected; Codex's
+is Terminal or Settings' Codex row). Search ranks every provider's models together (T3's `rankModelPickerSearch`
+through the adapter). The effort menu shows a model's reasoning levels (adapter `ProviderModelView.effort`, from
+T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
+project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
+the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
+than one would move. Until the Bot panel mounts it, Profile's Runs on shows it (`BotModelRows`); its Fallback row stays
+hidden (`SHOW_FALLBACK_ROW`) until the fallback switch exists (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+`model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
+
 ## Commands
 
 **Commands** appear in the ⌘K palette and may declare one chord: `mod+k`, `mod+shift+l`,

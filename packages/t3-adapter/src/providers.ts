@@ -5,6 +5,7 @@
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type ServerConfig, type ServerProvider } from "@t3tools/contracts";
 
 import { serverCopy } from "./copy.ts";
+import { effortOf } from "./modelSelection.ts";
 import type { ProviderPromptView, ProviderView, ServerInfo } from "./types.ts";
 
 /**
@@ -49,7 +50,7 @@ export function toProviderView(provider: ServerProvider): ProviderView {
     message: serverCopy(provider.message ?? null),
     checkedAt: provider.checkedAt ?? null,
     homePath: provider.runtimePaths?.homePath ?? null,
-    models: provider.models.map((model) => ({ slug: model.slug, name: model.name, isDefault: model.isDefault === true })),
+    models: provider.models.map((model) => ({ slug: model.slug, name: model.name, isDefault: model.isDefault === true, effort: effortOf(model) })),
     imageAttachments: IMAGE_DRIVERS.has(provider.driver),
     supportsCompact: supportsCompact(provider),
     slashCommands: prompts(provider.slashCommands ?? []),

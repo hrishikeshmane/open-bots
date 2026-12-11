@@ -15,7 +15,7 @@ import {
 } from "@open-bots/bot-kit/bots";
 import { knownDestinationId } from "@open-bots/bot-kit/chat";
 import type { AvailableAppEntry, CatalogApp, ControlClient, ControlResult, ExecutorStatus } from "@open-bots/bot-kit/control";
-import { integrityOf } from "@open-bots/bot-kit/domain";
+import { AVATAR_FAMILIES, AVATAR_FAMILY, integrityOf } from "@open-bots/bot-kit/domain";
 import { BOT_AVATAR_SHAPES } from "@open-bots/bot-ui/avatar/BotAvatar";
 import type { ChatSendInput, CommandResult, EnvironmentId, ProjectSummary, ThreadSummary } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
@@ -834,8 +834,9 @@ describe("the creation intro", () => {
 });
 
 describe("avatars", () => {
-  it("bot-ui draws exactly the shapes a BotSpec can name", () => {
-    expect(Object.keys(BOT_AVATAR_SHAPES).toSorted()).toEqual([...AVATAR_SHAPES].toSorted());
+  it("bot-ui draws exactly the shapes a BotSpec can name, and the picker offers the shipped family's", () => {
+    expect(Object.keys(BOT_AVATAR_SHAPES).toSorted()).toEqual([...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat].toSorted());
+    expect(AVATAR_SHAPES).toEqual(AVATAR_FAMILIES[AVATAR_FAMILY]);
   });
 });
 

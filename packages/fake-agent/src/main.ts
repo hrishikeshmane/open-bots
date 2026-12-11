@@ -61,6 +61,18 @@ const MODELS = [
 let currentModel: string = MODELS[0].value;
 
 /**
+ * A reasoning level as an ACP agent reports one (`category: "thought_level"`): T3 offers it as the
+ * model's effort, so the model picker's effort menu and its trip to the agent can be tested here.
+ * Nothing reads it: a set is traced (`OPEN_BOTS_FAKE_TRACE_DIR`) and the reply stays the same.
+ */
+const THOUGHT_LEVELS = [
+  { value: "low", name: "Low" },
+  { value: "medium", name: "Medium" },
+  { value: "high", name: "High" },
+] as const;
+let currentThought: string = "medium";
+
+/**
  * Sessions and their running prompts (unique ids, per-prompt cancel): sessions.ts. Each reads its
  * folder's instruction files when it starts, like Claude and Codex (instructions.ts, `/persona`).
  */
@@ -106,6 +118,14 @@ function configOptions(): ReadonlyArray<AcpSchema.SessionConfigOption> {
       type: "select",
       currentValue: currentModel,
       options: MODELS.map((model) => ({ value: model.value, name: model.name })),
+    },
+    {
+      configId: "thought_level",
+      name: "Reasoning",
+      category: "thought_level",
+      type: "select",
+      currentValue: currentThought,
+      options: THOUGHT_LEVELS.map((level) => ({ value: level.value, name: level.name })),
     },
   ];
 }
@@ -153,6 +173,10 @@ const program = Effect.gen(function* () {
     Effect.sync(() => {
       if (request.configId === "model" && typeof request.value === "string") {
         currentModel = request.value;
+      }
+      if (request.configId === "thought_level" && typeof request.value === "string") {
+        currentThought = request.value;
+        writeTrace({ event: "config", configId: request.configId, value: request.value });
       }
       return { configOptions: configOptions() };
     }),
@@ -207,7 +231,7 @@ const program = Effect.gen(function* () {
       });
       yield* trace({ event: "prompt-end", sessionId, prompt, outcome });
       if (outcome.type === "fail") {
-        return yield* AcpError.AcpRequestError.internalError(outcome.message);
+        return yield* (outcome.code === undefined ? AcpError.AcpRequestError.internalError(outcome.message) : new AcpError.AcpRequestError({ code: outcome.code, errorMessage: outcome.message }));
       }
       yield* agent.client.sessionUpdate({
         sessionId,

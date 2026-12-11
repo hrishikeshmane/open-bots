@@ -57,6 +57,14 @@ specs as T3's apps/web uses). Two pnpm 11 defaults had to be handled:
   the chat's floating composer and a wide window's chat bar, as T3 mobile's `GlassBackdrop`) and
   `expo-splash-screen` (the launch screen; its config plugin is the only way Expo 58 sets one). Both
   at the versions `vendor/t3code/apps/mobile/package.json` pins.
+- The avatar's Lottie player is vendored, not installed (2026-12-11, approved by name): T3's
+  lockfile has no Lottie player, and a dependency outside it would make `overlay install` rewrite
+  the lockfile it then restores, so the next install would differ. `lottie-web` 5.13.0's light SVG
+  build (MIT; no expressions, so no `eval`) is one file, `packages/bot-ui/src/vendor/lottie-light.js`,
+  byte for byte `build/player/esm/lottie_light.min.js` of the npm tarball; a test pins its sha256
+  and `NOTICES.md` carries its licence. To update it, replace the file from a newer tarball and the
+  hash in `packages/bot-ui/src/avatar/lottie.test.ts`. `npm run setup` is unchanged. The phone app
+  still draws the characters still (`lottie-react-native` is approved but not added: follow-up).
 - Supply-chain verification fetches registry metadata for all 2,231 lockfile entries on the
   first install (3-4 min) and fails on registry 502s; `overlay install` retries 3 times.
   Later installs use pnpm's cached verdict.
