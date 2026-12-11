@@ -1,7 +1,7 @@
 # Fallback models
 
 Status: design plus the pure data layer (`packages/bot-kit/src/fallback`). Nothing switches yet:
-unit shell-s4 ships the settings rows marked "not active yet". The numbered list at the end is the
+unit shell-s4 ships the row's component but shows no Fallback row until the switch exists. The numbered list at the end is the
 rest, sized.
 
 ## Goal
@@ -183,8 +183,9 @@ one only found on this computer (§5).
 - This doc.
 - `packages/bot-kit/src/fallback/index.ts` and its tests: the shape, lenient decode, labels, the
   decision, candidates, going back, notices.
-- The settings rows (picker owner): Details › Works with › Fallback and Advanced › Access ›
-  Fallback models, showing `fallbackLabel`, marked "not active yet". Nothing is stored.
+- The Fallback row's component (`BotModelPicker` `role="fallback"`: `fallbackLabel`, marked "not
+  active yet"), hidden: `SHOW_FALLBACK_ROW` in `apps/bot-web/src/features/bots/BotModelPicker.tsx`
+  is false, so no row that does nothing is shown. Nothing is stored.
 
 ## The rest, sized
 
@@ -217,7 +218,8 @@ one only found on this computer (§5).
    `apps/bot-web/src/features/chat` (a notice row from bot-ui).
 8. **M · Settings rows active.** The chat row (Same as {Bot} / Automatic / None / a list) and
    the Bot's ordered list (up to five, reorder, the model picker to add) in the Bot panel
-   (`apps/bot-web/src/features/bots`), saved through the state PUT. Drop "not active yet".
+   (`apps/bot-web/src/features/bots`), saved through the state PUT. Turn `SHOW_FALLBACK_ROW` on (and the Bot panel's rows) and drop
+   "not active yet".
 9. **S · Channels and handoffs follow the retry.** `packages/t3-adapter/src/delivery.ts`
    `runOfMessage` and `apps/openbots/src/channels/service.mjs`: a delivery waiting on a failed run
    follows its `fallback:` retry and relays that answer.

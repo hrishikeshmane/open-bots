@@ -147,8 +147,8 @@ through the adapter). The effort menu shows a model's reasoning levels (adapter 
 T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
 project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
 the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
-than one would move. Until the Bot panel mounts it, Profile's Runs on shows it (`BotModelRows`) with a Fallback row
-marked not active yet (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+than one would move. Until the Bot panel mounts it, Profile's Runs on shows it (`BotModelRows`); its Fallback row stays
+hidden (`SHOW_FALLBACK_ROW`) until the fallback switch exists (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands
