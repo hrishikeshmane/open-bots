@@ -25,6 +25,7 @@ import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, GlobeIcon, HandIcon, K
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
+import { useShell } from "../../app/shell/ShellContext";
 import { launcherCli } from "../../connection/launcherCli";
 import { readCssDuration } from "../../lib/cssTime";
 import { CodeText } from "../connection/ui";
@@ -52,7 +53,9 @@ const NOTE = "m-0 mx-1 text-[13px] leading-[19px] text-muted-foreground text-pre
 
 export function ComputerTab(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
-  if (state.status !== "ready") return null;
+  // Full screen (the Computer page) covers the panel: one live view at a time.
+  const fullScreen = useShell().pathname.endsWith("/computer");
+  if (state.status !== "ready" || fullScreen) return null;
   return <BotComputer bot={state.bot} key={state.bot.slug} />;
 }
 

@@ -45,9 +45,16 @@ export function useLauncherStream(botId: string, open: boolean, canOperate: bool
     const painter = t3.computer.framePainter(canvas, () => setState((current) => (current.painted ? current : { ...current, painted: true })));
     const last = screenHub.lastFrame(botId);
     if (last !== null) painter.paint(last);
+    // QA reads these (docs/dev/qa.md): frames painted from the stream, and whether it streams now.
+    let frames = Number(canvas.dataset.frames ?? 0);
+    canvas.dataset.streaming = "";
     const { stream, unsubscribe } = screenHub.subscribe(control, botId, canOperate, {
       ...(fps === undefined ? {} : { fps }),
-      onFrame: (jpeg) => painter.paint(jpeg),
+      onFrame: (jpeg) => {
+        painter.paint(jpeg);
+        frames += 1;
+        canvas.dataset.frames = String(frames);
+      },
       onViewport: (viewport) => setState((current) => ({ ...current, viewport })),
       onControl: (next) => setState((current) => ({ ...current, control: next })),
       onConnectedChange: (connected) => setState((current) => ({ ...current, connected })),
@@ -56,6 +63,7 @@ export function useLauncherStream(botId: string, open: boolean, canOperate: bool
     return () => {
       unsubscribe();
       painter.stop();
+      delete canvas.dataset.streaming;
       client.current = null;
     };
   }, [botId, open, canOperate, canvas, fps]);

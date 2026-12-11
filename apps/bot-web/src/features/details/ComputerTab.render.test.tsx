@@ -63,6 +63,8 @@ vi.mock("../../lib/toast", () => ({ toast }));
 vi.mock("./RoutinesSection", () => ({ useJumpToCard: () => async () => true }));
 vi.mock("./useSelectedBot", () => ({ useSelectedBot: () => ({ status: "ready", bot: { slug: "scout", name: "Scout", color: "blue", shape: "circle", environmentId: "env", homeThread: null } }) }));
 vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+let pathname = "/bots/scout";
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", pathname }) }));
 
 const { ComputerTab } = await import("./ComputerTab");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -92,6 +94,7 @@ beforeEach(() => {
   chatOutline = null;
   streamControl = null;
   sent.length = 0;
+  pathname = "/bots/scout";
 });
 afterEach(async () => {
   await act(async () => root?.unmount());
@@ -208,6 +211,13 @@ describe("live", () => {
     expect(control.computer.input).toHaveBeenCalledWith("scout", { type: "back" });
     await act(async () => $("computer-release")!.click());
     expect(sent).toContainEqual({ type: "releaseControl" });
+  });
+
+  it("draws nothing under the Computer page (one live view at a time)", async () => {
+    info = normalizeComputerInfo({ enabled: true, running: true });
+    pathname = "/bots/scout/computer";
+    await render();
+    expect($("computer-tab-view")).toBeNull();
   });
 
   it("Full screen opens the Computer page", async () => {
