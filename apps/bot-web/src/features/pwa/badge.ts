@@ -1,6 +1,6 @@
 /**
  * The count of Bots that need you, everywhere the app can show it (docs/hld/phone-loop.md §5.5):
- * the tab title ("(2) OpenBots"), a dot on the favicon, and the installed app's icon badge
+ * the tab title ("(2) Chief of Staff · OpenBots", the page named after it: `pageTitle`), a dot on the favicon, and the installed app's icon badge
  * (`navigator.setAppBadge`, where the browser has it). The service worker sets the icon badge from
  * each push too; this keeps it right while the app is open.
  */
@@ -33,9 +33,52 @@ export function botsNeedingYou(
   }).length;
 }
 
-/** "(2) OpenBots", or the plain name at zero. */
-export function badgeTitle(count: number, base = APP_NAME): string {
-  return count > 0 ? `(${count > 99 ? "99+" : count}) ${base}` : base;
+/** "(2) Chief of Staff · OpenBots": the count (none at zero), then the page, then the app. */
+export function badgeTitle(count: number, page: string | null = null, base = APP_NAME): string {
+  const title = page ? `${page} · ${base}` : base;
+  return count > 0 ? `(${count > 99 ? "99+" : count}) ${title}` : title;
+}
+
+/** The pages with a fixed name, by path (the app's routes). */
+const PAGE_NAMES: Readonly<Record<string, string>> = {
+  "/settings": "Settings",
+  "/account": "Settings",
+  "/bots/new": "New Bot",
+  "/bots/new/describe": "New Bot",
+  "/bots/import": "Import a Bot",
+  "/bots/hidden": "Hidden Bots",
+  "/bots/pinned": "Pinned",
+  "/bots/search": "Search",
+  "/rooms/new": "New room",
+  "/connect": "Connect",
+  "/welcome": "Set up",
+  "/bring-in": "Bring in",
+};
+
+/** A Bot's pages under `/bots/<slug>/…`, said after its name. */
+const BOT_PAGES: Readonly<Record<string, string>> = { memory: "Memory", files: "Files", computer: "Computer", apps: "Apps", "bot-settings": "Settings", edit: "Settings", export: "Export" };
+
+/**
+ * What the tab names for a path (QA Q-14): a fixed page by its name, a Bot's chats by the Bot
+ * (`nameOf`, bot-web `botName`), a Bot's other pages as "Memory · Chief of Staff", a room by its
+ * name; null for Home and anything else (the tab says just "OpenBots").
+ */
+export function pageTitle(pathname: string, nameOf: { readonly bot: (slug: string) => string; readonly room: (slug: string) => string | null }): string | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  const fixed = PAGE_NAMES[path];
+  if (fixed !== undefined) return fixed;
+  const bot = /^\/bots\/([^/]+)(?:\/([^/]+))?/.exec(path);
+  if (bot) {
+    const name = nameOf.bot(decodeURIComponent(bot[1]!));
+    const sub = bot[2] === undefined || bot[2] === "chats" ? null : (BOT_PAGES[bot[2]] ?? null);
+    return sub ? `${sub} · ${name}` : name;
+  }
+  const room = /^\/rooms\/([^/]+)(\/settings)?/.exec(path);
+  if (room) {
+    const name = nameOf.room(decodeURIComponent(room[1]!)) ?? "Room";
+    return room[2] ? `Settings · ${name}` : name;
+  }
+  return null;
 }
 
 // The favicon's own colours (public/favicon.svg): an image, not a style, so no theme tokens here.
@@ -50,10 +93,10 @@ export function badgedFavicon(color: string): string {
 
 let plainIcon: string | null = null;
 
-/** Applies the count to the title, the favicon and the app badge. */
-export function applyBadge(count: number): void {
+/** Applies the count to the title (before the page's name), the favicon and the app badge. */
+export function applyBadge(count: number, page: string | null = null): void {
   if (typeof document === "undefined") return;
-  document.title = badgeTitle(count);
+  document.title = badgeTitle(count, page);
   const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
   if (link) {
     plainIcon ??= link.href;
