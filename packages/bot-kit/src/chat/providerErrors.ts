@@ -16,6 +16,9 @@
  *   signInProblem       a 401 or 403: the provider's sign-in expired or was refused (an expired
  *                       Bedrock token is a 403, Anthropic's a 401): after signing in, a retry works
  *   signInName          who to sign in to again, from the provider's login (Amazon Bedrock, Claude…)
+ *   failureAction       the one thing a failed reply's card asks for (sign in, switch model, see
+ *                       usage, check the connection, try again), from one ordered table
+ *   failureWords        the card's title and its one sentence for that action
  *
  * Pure.
  */
@@ -125,4 +128,96 @@ export function retryCanHelp(failure: { readonly failureClass: string; readonly 
 export function claudeSessionMayBeStale(chat: { readonly runs: ReadonlyArray<{ readonly status: string; readonly instanceId?: string | null }>; readonly activity: { readonly working: boolean } }, claudeInstanceId: string): boolean {
   if (chat.activity.working) return false;
   return chat.runs.findLast((run) => run.instanceId === claudeInstanceId)?.status === "failed";
+}
+
+/**
+ * The one thing a failed reply's card asks the person to do (chat-feel item 3):
+ *   sign-in           the provider's sign-in expired or was refused
+ *   switch-model      the model isn't offered to this account here
+ *   see-usage         a usage or plan limit: the plan's page says how much is left and when it resets
+ *   check-connection  the provider couldn't be reached (the network, a dropped connection)
+ *   retry             sending the same message again can succeed
+ * Null when none of them helps (an API refusal the same message meets again): the card only says why.
+ */
+export type FailureAction = "sign-in" | "switch-model" | "see-usage" | "check-connection" | "retry";
+
+/** A failed turn as T3 recorded it, plus the provider's own words (Claude's API error reply). */
+export interface ProviderFailure {
+  readonly failureClass: string;
+  readonly code: string | null;
+  readonly message: string | null;
+  readonly retryable: boolean | null;
+  /** The provider's own words for the failure, when they came apart from T3's message. */
+  readonly words?: string | null;
+}
+
+/** ACP's `auth_required` error code: what an ACP agent answers a prompt with when signed out. */
+const ACP_AUTH_REQUIRED = "-32000";
+
+/** A usage or plan limit, in each provider's words (Claude's, Codex's, the Anthropic API's). */
+const USAGE_LIMIT = /\busage limit\b|\bhit your (?:usage )?limit\b|\b(?:5-hour|session|daily|weekly|monthly) limit (?:reached|hit)\b|\brate[ _]limit|\bquota\b|\bcredit balance is too low\b|\bout of (?:credits|extra usage)\b/i;
+
+/** A sign-in that ended, in words: the server's own sentence, ACP agents' and the APIs'. */
+const SIGNED_OUT = /\bauthentication required\b|\bnot (?:logged|signed) in\b|\bplease run \/login\b|\binvalid (?:x-)?api[ _-]?key\b|\b(?:oauth )?(?:token|credentials?) (?:has |have )?expired\b/i;
+
+/** The provider couldn't be reached: the network, DNS, a connection that dropped or was refused. */
+const UNREACHABLE =
+  /\bconnection (?:error|refused|reset|dropped|closed|timed out)\b|\bECONN(?:REFUSED|RESET|ABORTED)\b|\bE(?:NOTFOUND|TIMEDOUT|AI_AGAIN|NETUNREACH|HOSTUNREACH)\b|\bgetaddrinfo\b|\bfetch failed\b|\bnetwork (?:error|is unreachable)\b|\bsocket hang up\b|\bunable to connect\b|\bcould not resolve host\b/i;
+
+/** Failure classes T3 words itself, with the next step in them. */
+const OWN_WORDS = new Set(["permission_error", "validation_error"]);
+
+const said = (failure: ProviderFailure, pattern: RegExp) => [failure.words, failure.message].some((text) => typeof text === "string" && pattern.test(text));
+const statusOf = (failure: ProviderFailure) => apiFailure(failure.code)?.status ?? null;
+
+/**
+ * Which action each failure asks for, first match wins: a model this account can't use comes before
+ * a sign-in (Bedrock refuses such a model with a 403), a usage limit before a sign-in and a retry
+ * (the same message meets the same limit), the network before a plain retry.
+ */
+const FAILURE_ACTIONS: ReadonlyArray<{ readonly action: FailureAction | null; readonly when: (failure: ProviderFailure) => boolean }> = [
+  { action: "switch-model", when: (failure) => modelUnavailable(failure.words, failure.message) || statusOf(failure) === 404 },
+  { action: "see-usage", when: (failure) => failure.failureClass === "usage_limit" || statusOf(failure) === 429 || said(failure, USAGE_LIMIT) },
+  { action: "sign-in", when: (failure) => signInProblem(failure.code) || failure.code === ACP_AUTH_REQUIRED || signedOutMessage(failure.message) || said(failure, SIGNED_OUT) },
+  { action: "check-connection", when: (failure) => failure.failureClass === "transport_error" || said(failure, UNREACHABLE) },
+  // T3's own refusals (a sign-in command that failed, a compaction with nothing to compact) say
+  // what to do in their own words: nothing to press.
+  { action: null, when: (failure) => OWN_WORDS.has(failure.failureClass) },
+  { action: "retry", when: retryCanHelp },
+];
+
+/** The one action a failed turn's card offers, or null when none helps. Pure. */
+export function failureAction(failure: ProviderFailure): FailureAction | null {
+  return FAILURE_ACTIONS.find((entry) => entry.when(failure))?.action ?? null;
+}
+
+/** What a failure card says for its action: a title and one plain sentence. */
+export interface FailureWords {
+  /** Who the Bot runs on ("Claude", "Amazon Bedrock"), from `signInName`. */
+  readonly provider: string;
+  /** When the usage limit resets, as the person reads it ("Thu 9:00 AM"), or null when not known. */
+  readonly resetsAt: string | null;
+  /** " after 5/5 retries", or "". */
+  readonly retries: string;
+  /** The provider still retries a sign-in refusal on its own (`liveSignInRetry`). */
+  readonly stillRetrying: boolean;
+}
+
+const FAILURE_SAYS: Readonly<Record<FailureAction, (words: FailureWords) => { readonly title: string; readonly message: string }>> = {
+  "sign-in": ({ provider, stillRetrying }) => ({
+    title: "Sign in again",
+    message: stillRetrying ? `Sign in to ${provider} again. It keeps retrying until you do or press Stop.` : `Sign in to ${provider} again, then try again.`,
+  }),
+  "switch-model": () => ({ title: "This model isn't available on your account", message: "It couldn't reply on this model: your provider doesn't offer it here. Pick another one." }),
+  "see-usage": ({ resetsAt }) => ({
+    title: "Usage limit reached",
+    message: resetsAt ? `Your plan's limit is used up until ${resetsAt}.` : "Your plan's limit is used up for now. Your usage shows when it resets.",
+  }),
+  "check-connection": ({ provider }) => ({ title: `Couldn't reach ${provider}`, message: "Check the internet connection of the computer your Bots run on, then try again." }),
+  retry: ({ retries }) => ({ title: `Something went wrong${retries}`, message: "It stopped before it finished. Trying again usually works." }),
+};
+
+/** The title and the one sentence a failure card shows for `action`. Pure. */
+export function failureWords(action: FailureAction, words: FailureWords): { readonly title: string; readonly message: string } {
+  return FAILURE_SAYS[action](words);
 }
