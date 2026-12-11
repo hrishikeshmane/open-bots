@@ -30,7 +30,7 @@ export const CONNECT_USAGE = (cli) => `Usage: ${cli} [user@]host [--remote-home 
 From this computer, reach OpenBots on another one over SSH: it starts OpenBots there if it's
 stopped, forwards its three ports to the same ports here (127.0.0.1 only) and opens a one-time
 pairing link in your browser. It stays in the foreground; Ctrl-C disconnects (OpenBots keeps
-running there). Needs Node and the system ssh here, OpenBots installed there (from the release file).
+running there). Needs Node and the system ssh here, OpenBots installed there.
 
   host                  anything ssh takes: user@host, or a Host from ~/.ssh/config
   --remote-home DIR     the install's state folder there, when it isn't the default (~/.openbots)
@@ -273,7 +273,7 @@ const lastLines = (text, count = 4) =>
 /** One plain line for a remote run that failed. */
 function remoteFailure(target, result, secrets) {
   const stderr = redact(result.stderr, secrets);
-  if (/openbots-connect: not-installed/.test(stderr)) return `OpenBots isn't installed on ${target} (no \`openbots\` command there): install it there from the release file once (\`npx --yes --package=./openbots-<version>.tgz openbots\`), or pass --remote-home <its state folder>`;
+  if (/openbots-connect: not-installed/.test(stderr)) return `OpenBots isn't installed on ${target} (no \`openbots\` command there): install it there once (\`curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh\`), or pass --remote-home <its state folder>`;
   const noHome = stderr.match(/openbots-connect: no-home (.*)/);
   if (noHome) return `no OpenBots install at ${noHome[1].trim()} on ${target}: --remote-home names the install's state folder there (quote a ~ path: --remote-home '~/my-openbots')`;
   if (result.code === 255 || result.code === null) return `could not reach ${target} over ssh: ${lastLines(stderr) || "no answer"}`;

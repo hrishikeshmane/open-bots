@@ -552,7 +552,7 @@ describe("uninstall.mjs", () => {
     // The command is gone, so the last lines say what stayed and how to remove it later.
     assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
     // macOS adds one line after it: the keychain entry Claude may keep.
-    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
+    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
     if (process.platform === "darwin") assert.match(done.at(-1), /keychain/);
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);

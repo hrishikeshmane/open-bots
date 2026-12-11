@@ -35,12 +35,14 @@ desktop), and you should be fine with a rough edge or two: this is a beta.
 
 Honest list. If one of these blocks you, say so: it helps us decide what comes next.
 
-- **Linux x64 and Apple-silicon Macs only.** No Windows install. On a Mac, Bots' commands run in
+- **Linux (x64 and arm64) and Apple-silicon Macs only.** No Intel Mac and no Windows install. On a Mac, Bots' commands run in
   macOS's own sandbox, checked at setup and every start, with a home of their own: they can't read
   your home folder or your keychain ([On a Mac](guide/install.md#on-a-mac)). The Bots' browser (the
   Computer) is Linux only.
-- **No npm package yet.** The npm registry doesn't have OpenBots; you install from a release file, and
-  updates are a new file too (below).
+- **The Mac app isn't signed by Apple yet.** macOS asks once before it opens
+  ([what to click](guide/install.md#the-desktop-app)).
+- **Not on the npm registry.** You install from a GitHub release: the desktop app, or one line in
+  a terminal. `openbots update` moves to the next one.
 - **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.
 - **Connected apps on an older Linux** (glibc older than 2.35, such as Amazon Linux 2) run with
   OpenBots' own system libraries; musl systems (Alpine) can't run them. Google and Microsoft apps also
@@ -58,17 +60,19 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
 
 ## Install
 
-You need Linux x64 or an Apple-silicon Mac, Node 24.13.1 or newer
-([how to get Node](guide/install.md#get-node)) and [Claude Code](https://code.claude.com/), signed
-in once, with a plan that includes it (or an Anthropic API key, or Amazon Bedrock). OpenBots
+You need Linux (x64 or arm64) or an Apple-silicon Mac, and [Claude Code](https://code.claude.com/),
+signed in once, with a plan that includes it (or an Anthropic API key, or Amazon Bedrock). OpenBots
 doesn't install Claude Code, and picks it up within a minute whenever you install it.
 
-You'll get a release file, `openbots-<version>.tgz`, and its sha256. In the folder you saved it to:
+Download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
+and open it ([which file, and what a Mac asks](guide/install.md#the-desktop-app)). Or, in a terminal:
 
 ```sh
-sha256sum openbots-<version>.tgz                   # must match the sha256 you were given
-npx --yes --package=./openbots-<version>.tgz openbots
+curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
+
+It checks the download's sha256 before anything runs and brings its own Node when yours is missing
+or old.
 
 Setup asks a few questions, each with a safe default, and takes about a minute. It ends by opening
 OpenBots in your browser, signed in (over SSH it prints a link instead: open it from your laptop
@@ -139,8 +143,9 @@ command and the installed versions, and says what stays: `~/.openbots` (your Bot
 apps) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
 keeps running.
 
-To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? The release
-file still does it: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`.
+To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? Download
+`openbots-<version>.tgz` from the releases page; it still does it:
+`npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`.
 
 If you connected apps, also revoke OpenBots' access in each service's own settings: deleting the
 files doesn't sign it out there. More: [Remove OpenBots completely](guide/install.md#remove-openbots-completely).

@@ -33,7 +33,7 @@ apps/openbots/         the launcher (bin `openbots`): runs the pinned T3 server 
   src/notify/          push notifications through ntfy and Web Push (FOUNDATION.md §13): the supervisor's
                        notifier, its worker (T3's shell through the adapter), the SSRF-guarded senders
                        (webpush.mjs: VAPID, RFC 8291), the browsers' subscriptions, the config
-apps/desktop/          the macOS app (Electron): a window on the launcher, a tray and Quick Ask; npm-installed in
+apps/desktop/          the desktop app for macOS and Linux (Electron): a window on the launcher, a tray and Quick Ask; npm-installed in
                        its own folder (electron at the version T3's lockfile pins), never mounted
 packages/t3-adapter/   THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
 packages/bot-kit/      pure TS domain logic (no React/DOM): BotSpec/BotState/Room, roster, attention,

@@ -137,7 +137,7 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   if (plan.purge.length === 0) {
     const cache = defaultCacheDir();
     say(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(cache) ? ` and the download cache ${cache}` : ""}. Nothing of OpenBots runs.`);
-    say("To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
+    say("To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
   }
   if (process.platform === "darwin") say("On macOS, Claude Code may keep the Bots' sign-in in your keychain: delete that entry in Keychain Access if you want it gone.");
   return true;

@@ -15,7 +15,9 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots receipts --bot <slug>` | What a Bot did through your connected apps, newest first, and whether that record is intact. |
 | `openbots skills install --to <dir>` | The openbots skills for Claude Code or Codex ([the skills](skills.md)); `--dry-run` first, `--force` replaces files you edited after a backup. |
 | `openbots service install \| status \| show \| restart \| uninstall` | Keep OpenBots running across logouts and restarts (setup offers it). `show` prints the unit or crontab lines first; `restart` restarts it through the service. |
-| `openbots update <.tgz, folder or URL> --sha256 <sha256>` | Install another release beside this one, switch, and go back by itself if it doesn't come up within 2 minutes. |
+| `openbots update` | Move to the newest release: it is checked against the release's `SHA256SUMS`, installed beside this one and switched to, and OpenBots goes back by itself if it doesn't come up within 2 minutes. It says the version it moved from and to. |
+| `openbots update <version>` | Install exactly that release, an older one included. |
+| `openbots update <.tgz, folder or URL> --sha256 <sha256>` | The same from a release file you have. |
 | `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
 | `openbots open` | Open OpenBots in this computer's browser with a new signed-in link. Where there is no browser, or with `--print`, it prints the link and a QR code. |
 | `openbots pair` | Print a new signed-in link, for a machine with no browser (the same as `open --print`). `--json` prints its parts as one line (what `openbots connect` reads). |

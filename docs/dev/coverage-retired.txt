@@ -299,3 +299,11 @@ code: mise install node@26.12.1
 code: mise exec node@26.12.1 -- npm run …
 sentence: a checkout needs node 26.12.1, t3's development node (pnpm 12.14.0 comes via corepack;
 sentence: with mise: `mise install node@26.12.1`, then `mise exec node@26.12.1 -- npm run …` (don't change the global default).
+
+# `openbots update` finds releases on GitHub now (update.mjs resolveRelease): no argument is the
+# newest release, a version is that release; the file-and-sha256 form still works. There is no npm path.
+# package-e2e gained an `installer` stage and the flags --release-port and --node-cache.
+# Now: docs/dev/commands.md "npm run pack", docs/dev/release.md, docs/dev/qa.md.
+code: node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive f]
+sentence: `node scripts/qa/package-e2e.mjs [--only sums,suite,server,lifecycle,setup,run,cron,update,uninstall] [--server-archive f]` checks the tarball end to end on a throwaway home, its own download cache and private ports 4961/5361/4962 (the server stage installs the pinned chat server from a local archive, by default the one `npm run setup` cached, with downloads blocked) (a stand-in `claude`;
+sentence: `openbots update` takes only a file, folder or https url with `--sha256` until the npm name is published.
