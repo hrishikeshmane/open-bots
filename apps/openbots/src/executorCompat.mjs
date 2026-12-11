@@ -81,6 +81,25 @@ export function patchExecutorTree(dir, { glibc, patchelf, patch = patchElf, libD
   return files;
 }
 
+/**
+ * patchExecutorTree for the launcher's own process (it serves its API while apps get ready): one
+ * program at a time, with a turn of the event loop between them.
+ */
+export async function patchExecutorTreeGently(dir, options) {
+  const files = interpreterFiles(dir);
+  if (!files.includes("executor")) throw new Error("the Executor release has no dynamically linked `executor` to patch");
+  const { glibc, patchelf, patch = patchElf, libDirs = systemLibDirs() } = options;
+  for (const rel of files) {
+    try {
+      patch(patchelf, glibc, path.join(dir, rel), { libDirs });
+    } catch (error) {
+      throw new Error(`could not point ${rel} at OpenBots' system libraries: ${error.message}`);
+    }
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  return files;
+}
+
 const trialEnv = () => ({ PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", DO_NOT_TRACK: "1", EXECUTOR_DISABLE_ANALYTICS: "1", EXECUTOR_NO_UPDATE_CHECK: "1" });
 const firstLine = (text) => String(text ?? "").trim().split("\n")[0].slice(0, 200);
 
