@@ -1,6 +1,7 @@
 /**
- * OpenBot's first run in its chat (bot-kit `bots/firstRun.ts`): OpenBots' own scripted rows before
- * the thread's, never model output and never a model turn. The Bot speaks first: a hello, what it
+ * OpenBot's first run in its chat (bot-kit `bots/firstRun.ts`), and every other new Bot's hello
+ * (bot-kit `bots/intro.ts` introHello: two lines, shown at once, nothing to store): OpenBots' own
+ * scripted rows before the thread's, never model output and never a model turn. The Bot speaks first: a hello, what it
  * sees on this install, then a card of starter jobs, each with the feed's entrance motion
  * (rowMotion.ts), paced by FIRST_RUN_PACE. Picking a job sends its message through the chat's own
  * send, as the owner's first message; the last choice puts the cursor in the composer. A message
@@ -14,6 +15,7 @@ import {
   firstRunBubbles,
   firstRunPhase,
   firstRunSeen,
+  introHello,
   type BotRecord,
   type FirstRunApp,
   type FirstRunBubble,
@@ -25,6 +27,7 @@ import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { optionIndexForKey, optionLetter } from "@open-bots/bot-kit/chat";
 import { appsHostProblem, RECOMMENDED_FIRST, type AppCard } from "@open-bots/bot-kit/connectors";
 import type { BotFirstRun } from "@open-bots/bot-kit/domain";
+import { QUESTION_CARD, QUESTION_KEY, QUESTION_ROW } from "@open-bots/bot-ui/chat/Cards";
 import { ChatCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -158,9 +161,12 @@ export function useFirstRun(input: {
   // The spec's name, else the last one this browser showed (lib/bots/knownNames.ts), never a bare slug mid-load.
   const botName = record === null ? null : knownBotName(record);
   // Playing, the hello may show while the facts are read; shown at once, it all waits for them and lands together.
+  // Any other new Bot: its hello, once its own name is read (never its slug).
+  const helloState = onHome && record.spec !== null ? record.state : null;
   const bubbles = useMemo(
-    () => (phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn })),
-    [phase, current, botName, facts, summary, bringIn],
+    (): ReadonlyArray<FirstRunBubble> =>
+      phase === null ? introHello(helloState, botName) : phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn }),
+    [phase, helloState, current, botName, facts, summary, bringIn],
   );
   // A script at its start plays from the top, one bubble at a time; one whose card has shown (or
   // that is done) shows at once, without motion.
@@ -247,14 +253,14 @@ export function useFirstRun(input: {
   }, [store]);
 
   const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow }), [current, pick, other, sending, error, cameOver, notNow]);
-  return { rows, active: current !== null && bubbles.length > 0, end, context };
+  return { rows, active: bubbles.length > 0, end, context };
 }
 
 /** The reply bubble itself (MessageRows' bubble): the script's words read like the Bot's own. */
 function Bubble(props: { readonly children: ReactNode; readonly id: string }) {
   return (
     <div
-      className="w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] text-[15px] leading-[22px] text-foreground max-md:max-w-[88%] max-md:text-[16px] max-md:leading-[1.45]"
+      className="w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 text-[15px] leading-[22px] text-foreground max-md:max-w-[88%] max-md:text-[16px] max-md:leading-[1.45]"
       data-bubble={props.id}
       data-message-target=""
       data-testid="first-run"
@@ -353,19 +359,21 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
     return () => window.removeEventListener("keydown", onKey);
   }, [choices.length]);
   return (
-    <ChatCard aria-labelledby={titleId} className="w-full max-w-[min(80%,35rem)] px-3 pt-3 pb-2 max-md:max-w-full" data-bubble="jobs" data-testid="first-run" ref={card} role="group">
-      <p className="px-1 pb-2 text-[15px] font-medium text-strong max-md:text-[16px]" dir="auto" id={titleId}>
+    // The chat's question card, as the shell design draws it (bot-ui Cards QUESTION_*): full column width.
+    <ChatCard aria-labelledby={titleId} className={QUESTION_CARD} data-bubble="jobs" data-testid="first-run" ref={card} role="group">
+      <p className="px-2 pb-2.5 text-[15px] leading-[22px] font-semibold text-strong" dir="auto" id={titleId}>
         {bubble.question}
       </p>
-      <div className="grid gap-0.5">
+      <div className="grid">
         {choices.map((choice, index) => {
           const job = choice.kind === "job" ? choice.job : null;
           const busy = job !== null && context?.sending === job.id;
           return (
             <button
               className={cn(
-                "press grid min-h-10 w-full grid-cols-[24px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl px-1.5 py-1.5 text-start text-[15px] hover:bg-row-hover disabled:cursor-default max-md:min-h-11 max-md:text-[16px]",
-                job === null ? "text-muted-foreground" : "text-foreground",
+                QUESTION_ROW,
+                "press grid-cols-[26px_minmax(0,1fr)_auto] disabled:cursor-default",
+                job === null ? "text-faint" : "text-foreground",
                 disabled && !busy && "opacity-60",
               )}
               data-job={job?.id ?? "other"}
@@ -376,14 +384,14 @@ function JobsCard(props: { readonly bubble: Extract<FirstRunBubble, { id: "jobs"
               type="button"
             >
               {/* The key is a hint, not the name: a screen reader reads the job. */}
-              <span aria-hidden="true" className="flex size-6 items-center justify-center">
-                <Kbd className="size-6 rounded-[6px] bg-control text-[13px] text-muted-foreground ring-1 ring-border-soft ring-inset dark:ring-0">{optionLetter(index)}</Kbd>
+              <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center">
+                <Kbd className={cn(QUESTION_KEY, "bg-border text-muted-foreground dark:bg-control")}>{optionLetter(index)}</Kbd>
               </span>
               <span className="min-w-0 [overflow-wrap:anywhere]" dir="auto">
                 {job?.label ?? bubble.other}
                 {job?.needs ? <span className="block text-[13px] leading-5 text-muted-foreground">{FIRST_RUN_COPY.needs(job.needs.name)}</span> : null}
               </span>
-              {busy ? <Spinner className="size-3.5 text-muted-foreground" /> : <span aria-hidden="true" className="size-3.5" />}
+              {busy ? <Spinner className="mt-1 size-3.5 text-muted-foreground" /> : <span aria-hidden="true" className="size-3.5" />}
             </button>
           );
         })}

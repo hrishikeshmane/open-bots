@@ -17,7 +17,7 @@ import { NEEDS_UPDATE, PILL, Row, SECONDARY, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 
 /** The launcher's own flag, named only where a developer reads it (a dev launcher or build: `devBotProvider`). */
-const WORKER_OFF_DEV = "OpenBots on your computer serves the app without its offline service worker (started with --no-service-worker, or a dev stack), and pushes to this device need it.";
+const WORKER_OFF_DEV = "Off on a development stack: pushes to this device need the app's offline copy, which it leaves out.";
 
 const SUPPORT_TEXT: Readonly<Record<Exclude<DeviceSupport, "ok">, string>> = {
   unsupported: "This browser can't get pushes. Use ntfy below.",

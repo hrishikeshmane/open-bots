@@ -72,7 +72,7 @@ describe("selectPlanMeter", () => {
     expect(failed?.note).toBe("Usage endpoint timed out.");
   });
 
-  it("per instance (Settings › Usage & providers, CP-08): only that instance's own account, never another's windows", () => {
+  it("per instance (Settings › Models and usage, CP-08): only that instance's own account, never another's windows", () => {
     const bedrock = account({ instanceId: "claude-bots", displayName: "Bots (Claude)", plan: "Amazon Bedrock", authType: "bedrock", unavailable: { reason: "unsupported", message: null } });
     const codexBots = account({ instanceId: "codex-bots", driver: "codex", displayName: "Bots (Codex)", plan: "ChatGPT Plus", windows: [window("primary", "weekly", 12)] });
     const plan = { accounts: [bedrock, codexBots], sourceErrors: [] };

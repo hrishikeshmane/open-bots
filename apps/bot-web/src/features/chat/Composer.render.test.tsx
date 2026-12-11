@@ -267,11 +267,11 @@ describe("the controls at the end of the row (Grok's composer)", () => {
 describe("while approvals wait", () => {
   const send = (view: HTMLElement) => view.querySelector<HTMLButtonElement>("[data-testid=composer-send]")!;
   for (const phone of [false, true]) {
-    it(`says Message, offers no Stop, and its send button says Deny and send (${phone ? "phone" : "desktop"})`, () => {
+    it(`says before you type that a send denies (QA Q-02), offers no Stop, and its send button says Deny and send (${phone ? "phone" : "desktop"})`, () => {
       const ref = createRef<Handle>();
       const view = render({ phone, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true } });
-      // The Bot waits on you (FLOW-WALK A1): no queue or redirect wording, no red Stop (the card has Deny).
-      expect(field(view).placeholder).toBe(phone ? "Message Chief of St…" : "Message Chief of Staff");
+      // The Bot waits on you: the field says what a send does before you type (QA Q-02), no red Stop (the card has Deny).
+      expect(field(view).placeholder).toBe(phone ? "Deny and redirect Chief of St…" : "Deny and redirect Chief of Staff…");
       expect(offered(view, "composer-stop")).toHaveLength(0);
       act(() => ref.current!.setText("No, just list them"));
       expect(offered(view, "composer-stop")).toHaveLength(0);
@@ -309,7 +309,7 @@ describe("while approvals wait", () => {
     const ref = createRef<Handle>();
     const targets = { denies: ["Run a command"], leaves: 1 };
     const view = render({ phone: false, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true, redirectTargets: targets } });
-    expect(field(view).placeholder).toBe("Message Chief of Staff");
+    expect(field(view).placeholder).toBe("Deny 1 of 2 and redirect Chief of Staff…");
     act(() => ref.current!.setText("No, just list them"));
     expect(view.querySelector("[data-testid=composer-redirect-hint]")?.textContent).toBe("Sending denies Run a command");
   });

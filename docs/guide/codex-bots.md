@@ -11,7 +11,7 @@ app refuse any other provider.
    finds `codex` (on your `PATH` or in the usual install folders, such as `~/.local/bin` or
    Homebrew's), writes the instance's config, runs `codex sandbox` once (no model call) and
    registers **Bots (Codex)**. If it doesn't show up, **Set up** on the **Codex** row in
-   **Settings › Usage & providers** does the same by hand.
+   **Settings › Models and usage** does the same by hand.
 2. Log in once for it, in a terminal on the server's computer:
 
    ```sh
@@ -51,7 +51,7 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
   only **Allow once** until
   `npm run verify:codex-bots-offline` has passed on this machine's Codex. Then **Allow this
   session** appears for the calls that can have it. The **Codex approvals** check (open the Codex row
-  in **Settings › Usage & providers**) says which, with the command to copy.
+  in **Settings › Models and usage**) says which, with the command to copy.
 - **No saved rules.** "Always allow" isn't offered on Codex cards.
 - **No saved routines, helpers or Pages.** Codex has no hooks for OpenBots to check those calls, so
   a Codex Bot proposes a routine card for you to create instead ([Routines](routines.md)).

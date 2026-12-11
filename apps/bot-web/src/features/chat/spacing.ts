@@ -1,15 +1,17 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 
 /**
- * Vertical rhythm of the feed (docs/hld/mockup.html): blocks sit 20px apart (16px on phones);
- * inside one Bot turn the fold leads its body by 8px, cards follow text by 12px, lines by 8px.
- * Your messages in a row stack 4px apart, as a turn's replies do (Grok's runs).
+ * Vertical rhythm of the feed (shell design §3): turns sit 16px apart, and a run's time stamp
+ * 12px under what came before it (16px under it to the next turn); inside one Bot turn its bubbles
+ * stack 4px apart, the fold leads its body by 8px, cards follow text by 8px, lines by 8px. Your
+ * messages in a row stack 4px apart, as a turn's replies do (Grok's runs).
  * Returns a Tailwind margin-top class for `row` after `previous`.
  */
 export function rowSpacing(row: BotFeedRow, previous: BotFeedRow | null): string {
   if (previous === null) return "";
+  if (row.kind === "caption") return "mt-3";
   if (row.kind === "user" && previous.kind === "user") return "mt-1";
-  if (!("continues" in row) || !row.continues) return "mt-5 max-md:mt-4";
+  if (!("continues" in row) || !row.continues) return "mt-4";
   if (previous.kind === "worked") return row.kind === "steps" ? "mt-0" : "mt-0 max-md:mt-1";
   switch (row.kind) {
     case "draft":
@@ -19,7 +21,7 @@ export function rowSpacing(row: BotFeedRow, previous: BotFeedRow | null): string
     case "error":
     case "plan":
     case "artifact":
-      return "mt-3";
+      return "mt-2";
     case "steps":
       return "mt-2";
     case "outcome":

@@ -30,9 +30,8 @@
  *                            the lifecycle pages' actions. duplicateBot and saveBot refuse a
  *                            bot.json open-bots didn't write (bot-kit `specGate`): a copy never,
  *                            a save only with `reviewed`. Every action returns `{ ok, error }`.
- *                            createBot({ …, intro }) records the creation intro as pending/skipped
- *   sendIntro({ record, … }) sends a pending creation intro once (features/bots IntroSender, when
- *                            the owner first opens the chat) and records it in BotState
+ *                            createBot({ …, intro }) records the hello as pending (bot-kit
+ *                            introHello: OpenBots' own words, nothing sent) or skipped
  *   storeFirstRun            OpenBot's scripted first run (bot-kit `bots/firstRun.ts`): its progress in BotState
  *   restartIntro({ … })      starts an intro again that a restart or Stop cut off (the chat's
  *                            "Restart intro", only then: bot-kit `introCutOff`)
@@ -77,7 +76,6 @@ export {
   rememberSentDestinations,
   restartIntro,
   saveBot,
-  sendIntro,
   setHiddenBySlug,
   setPlacementBySlug,
   storeFirstRun,
@@ -85,7 +83,6 @@ export {
   type ActionResult,
   type BotPlacementPatch,
   type DeleteReport,
-  type IntroOutcome,
   type SaveReport,
   type SessionRestartReport,
 } from "./lifecycle";

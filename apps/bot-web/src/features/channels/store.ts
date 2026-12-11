@@ -1,5 +1,5 @@
 /**
- * The launcher's channels (`GET /v1/channels`) for the whole app: Settings › Notifications › Channels and every
+ * The launcher's channels (`GET /v1/channels`) for the whole app: Settings › Channels and every
  * Bot chat read the same copy, a topic of the launcher's stream (connection/launcherEvents.ts), so
  * a change shows at once and nothing polls. A launcher older than channels answers 404.
  */

@@ -1,5 +1,5 @@
 /**
- * Channels (docs/hld/channels.md): the owner's DM with a Bot in Slack. Settings › Notifications › Channels lives in
+ * Channels (docs/hld/channels.md): the owner's DM with a Bot in Slack. Settings › Channels lives in
  * the settings page (`ChannelsSettings`); this feature owns the "Tap to continue" page, full screen
  * (one button at 390 px). The chat's "via Slack" is `useChannelFeed`, used by the chat core.
  */

@@ -137,14 +137,14 @@ describe("the footer before and after an app is connected", () => {
 const ids = (rows: Iterable<Element>) => [...rows].map((row) => row.getAttribute("data-testid"));
 
 describe("the account menu", () => {
-  it("lists one-line rows: Usage with the share used, mobile, Support, Settings, Disconnect this browser", async () => {
+  it("lists one-line rows: Usage with the share used, Pair a phone, Help, Settings, Disconnect this browser", async () => {
     state.signedOut = false;
     const view = await render();
     await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-button]")!.click());
     const popup = document.querySelector("[data-testid=account-popover]")!;
     const rows = [...popup.querySelectorAll("[data-slot=menu-item], [data-slot=menu-sub-trigger]")].map((row) => row.textContent);
     // Settings ends with its shortcut, which reads per platform (⌘, or Ctrl+,).
-    expect(rows.map((row) => row?.replace(/^Settings.*$/, "Settings"))).toEqual(["Usage38% used", "Get OpenBots for mobile", "Support", "Settings", "Disconnect this browser"]);
+    expect(rows.map((row) => row?.replace(/^Settings.*$/, "Settings"))).toEqual(["Usage38% used", "Pair a phone", "Help", "Settings", "Disconnect this browser"]);
   });
 });
 
@@ -155,7 +155,7 @@ describe("the phone's account sheet", () => {
     await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=account-sheet-button]")!.click());
     const sheet = document.querySelector("[data-testid=account-sheet-rows]")!;
     const rows = sheet.querySelectorAll("a, button");
-    expect(ids(rows)).toEqual(["account-usage", "account-phone", "account-version", "account-settings", "account-forget"]);
+    expect(ids(rows)).toEqual(["account-usage", "account-pair-phone", "account-version", "account-settings", "account-forget"]);
     expect(rows[0]!.textContent).toMatch(/^Max.*38% used$/);
     expect(rows[0]!.textContent).toContain("Resets");
     expect(rows[4]!.textContent).toBe("Disconnect this browser");

@@ -86,7 +86,7 @@ export function selectPlanMeter(
   };
 }
 
-/** One instance's own meter (Settings › Usage & providers, CP-08): its account, else null (T3 reports none for it). */
+/** One instance's own meter (Settings › Models and usage, CP-08): its account, else null (T3 reports none for it). */
 export function instancePlanMeter(plan: PlanUsageView | null, instanceId: string): PlanMeter | null {
   const own = plan?.accounts.filter((account) => account.instanceId === instanceId) ?? [];
   return plan === null || own.length === 0 ? null : selectPlanMeter({ ...plan, accounts: own });

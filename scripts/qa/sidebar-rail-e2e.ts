@@ -430,7 +430,7 @@ try {
     t("1440: Hidden Bots is not a footer row any more", owner.hiddenFooter === false, "1440:owner");
     t("1440: the plug opens Connect apps in one tap (the dialog over the chat, not /apps)", get("1440:plug").dialog === true && /^\/bots\/[a-z]+$/.test(get("1440:plug").path ?? ""), "1440:plug");
     const menu = get("1440:menu");
-    t("1440: the account menu's order: Usage, Hidden Bots, mobile, Support, Settings, Disconnect", JSON.stringify((menu.order ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-phone", "account-support", "account-settings", "account-forget"]), "1440:menu");
+    t("1440: the account menu's order: Usage, Hidden Bots, mobile, Support, Settings, Disconnect", JSON.stringify((menu.order ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-pair-phone", "account-support", "account-settings", "account-forget"]), "1440:menu");
     t('1440: the menu counts 1 hidden Bot, Settings shows ⌘, and the last row is "Disconnect this browser"; no version at its top level', menu.hidden === "1" && /⌘,|Ctrl\+,|Ctrl,/.test(menu.settings ?? "") && menu.forget === "Disconnect this browser" && menu.version === null, "1440:menu");
     const support = get("1440:support");
     t('1440: Support holds Keyboard shortcuts and "About OpenBots <version>"', /^About OpenBots\d+\.\d+\.\d+\S*$/.test(support.about ?? "") && (support.keys ?? []).some((text: string) => text.startsWith("Keyboard shortcuts")), "1440:support");
@@ -458,7 +458,7 @@ try {
     t("390: no rail; the home's one top row is your avatar | Search | +", phone.form === "home" && phone.rail === false && bar.map((entry) => entry.id).join(",") === "account-sheet-button,phone-search-entry,toolbar-new-bot" && bar.every((entry) => entry.h >= 44) && phone.searchRows === 1, "390:home");
     t("390: phone rows show their time", Array.isArray(phone.times) && phone.times.length >= 3 && phone.times.every((text: string) => text !== ""), "390:home");
     t("390: Search opens /bots/search", get("390:search").path === "/bots/search", "390:search");
-    t("390: the account sheet names you and has the menu's rows, the version among them (Connect apps is the composer's on a phone)", get("390:sheet").name === OWNER && get("390:sheet").hidden === true && JSON.stringify((get("390:sheet").rows ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-phone", "account-version", "account-settings", "account-forget"]) && /^About OpenBots\d/.test(get("390:sheet").version ?? ""), "390:sheet");
+    t("390: the account sheet names you and has the menu's rows, the version among them (Connect apps is the composer's on a phone)", get("390:sheet").name === OWNER && get("390:sheet").hidden === true && JSON.stringify((get("390:sheet").rows ?? []).filter((id: string) => id !== "account-readiness")) === JSON.stringify(["account-usage", "hidden-bots-footer", "account-pair-phone", "account-version", "account-settings", "account-forget"]) && /^About OpenBots\d/.test(get("390:sheet").version ?? ""), "390:sheet");
   }
   // Host-wide: the launcher holds the name (the phone reads the same).
   // Twice at most: a pooled socket the launcher closed while the browser ran fails the first try.

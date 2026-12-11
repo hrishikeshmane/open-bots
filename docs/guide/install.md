@@ -332,9 +332,9 @@ now** hides the offer; the same thing stays in **Settings › General**.
    (name, what it does, avatar, model; the rest under **More options**). **Start blank** starts
    from nothing. **Describe the Bot you want** drafts one from a sentence (one model call); you
    check the draft before it's made, and it arrives paused, with no apps.
-3. The Bot's chat opens and it introduces itself: its role, its apps, and a few questions for you.
-   That's a real model call on your plan; **Skip intro** (in **More options**, or for every new
-   Bot in **Settings › General**) turns it off.
+3. The Bot's chat opens with a short hello: what it does and one way to start. It asks you
+   nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
+   **More options**, or for every new Bot in **Settings › New Bots**) opens the chat empty instead.
 
 A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
 your Bots in the sidebar, and a banner only when something needs you.
