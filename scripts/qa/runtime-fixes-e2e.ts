@@ -323,8 +323,8 @@ try {
     check("B4: the feed shows no reply of the Bot's (Claude's own words for the failure are folded into the card)", only(rows, "assistant").length === 0, only(rows, "assistant").map((row) => row.text));
     const card = only(rows, "error");
     check(
-      "B4: one card says the model isn't available, with the raw error folded and the switch (cause model-unavailable)",
-      card.length === 1 && card[0]!.cause === "model-unavailable" && card[0]!.title === "This model isn't available on your account" && card[0]!.details !== null && card[0]!.model === MISSING_MODEL,
+      "B4: one card says the model isn't available, with the raw error folded and the switch (action switch-model)",
+      card.length === 1 && card[0]!.action === "switch-model" && card[0]!.title === "This model isn't available on your account" && card[0]!.details !== null && card[0]!.model === MISSING_MODEL,
       card,
     );
 
@@ -333,7 +333,7 @@ try {
     await withT3Script(t3(), (client) => client.send(good.homeThreadId, "SCRIPT-badreq please"));
     const bad = rowsOf(await settled(good.homeThreadId, 1));
     const badCard = only(bad, "error");
-    check("B4: a 400 the request can't get past: a card, no reply of the Bot's, no Try again", badCard.length === 1 && only(bad, "assistant").length === 0 && badCard[0]!.canRetry === false && badCard[0]!.cause === null, { badCard, replies: only(bad, "assistant").map((row) => row.text) });
+    check("B4: a 400 the request can't get past: a card, no reply of the Bot's, no Try again", badCard.length === 1 && only(bad, "assistant").length === 0 && badCard[0]!.canRetry === false && badCard[0]!.action === null, { badCard, replies: only(bad, "assistant").map((row) => row.text) });
     await withT3Script(t3(), (client) => client.send(good.homeThreadId, "SCRIPT-down please"));
     const downChat = await settled(good.homeThreadId, 2);
     say(`      B4 the 4xx/5xx chat: runs ${JSON.stringify(downChat.runs.map((run) => [run.id.slice(-10), run.status]))}; items ${JSON.stringify(downChat.items.map((item) => [item.kind, item.runId?.slice(-10) ?? null, item.kind === "assistant" ? item.text.slice(0, 60) : item.kind === "error" ? `${item.code} ${item.status}` : item.kind === "user" ? item.text.slice(0, 30) : ""]))}`);
@@ -343,7 +343,7 @@ try {
 
     if (withWeb) {
       const web = `http://127.0.0.1:${values["web-port"]}`;
-      const cards = `return [...document.querySelectorAll('[data-testid=error-card]')].map((card) => ({ cause: card.getAttribute('data-cause'), text: card.textContent, retry: [...card.querySelectorAll('button')].some((button) => button.textContent.includes('Try again')), switchTo: card.querySelector('[data-testid=model-switch]')?.textContent ?? null, pick: Boolean(card.querySelector('[data-testid=model-pick]')) }));`;
+      const cards = `return [...document.querySelectorAll('[data-testid=error-card]')].map((card) => ({ action: card.getAttribute('data-action'), text: card.textContent, retry: [...card.querySelectorAll('button')].some((button) => button.textContent.includes('Try again')), switchTo: card.querySelector('[data-testid=model-switch]')?.textContent ?? null, pick: Boolean(card.querySelector('[data-testid=model-pick]')) }));`;
       const seen = await browse("b4", [
         { goto: `${web}/bots/${bot.slug}` },
         { waitFor: "[data-testid=error-card]" },
@@ -356,13 +356,13 @@ try {
         json("errors", cards),
         { screenshot: path.join(out, "b4-api-errors-1440-dark.png") },
       ]);
-      const model = seen.get("model") as { cards: Array<{ cause: string | null; text: string; retry: boolean; switchTo: string | null; pick: boolean }>; said: Array<string> } | undefined;
+      const model = seen.get("model") as { cards: Array<{ action: string | null; text: string; retry: boolean; switchTo: string | null; pick: boolean }>; said: Array<string> } | undefined;
       check(
         "B4 (web): the model card says it plainly, offers Switch and Pick another, no Try again, and no reply bubble of the Bot's",
-        model?.cards.length === 1 && model.cards[0]!.cause === "model-unavailable" && /isn't available/.test(model.cards[0]!.text) && model.cards[0]!.switchTo !== null && model.cards[0]!.pick && !model.cards[0]!.retry && model.said.length === 0,
+        model?.cards.length === 1 && model.cards[0]!.action === "switch-model" && /isn't available/.test(model.cards[0]!.text) && model.cards[0]!.switchTo !== null && model.cards[0]!.pick && !model.cards[0]!.retry && model.said.length === 0,
         model,
       );
-      const errors = seen.get("errors") as Array<{ cause: string | null; text: string; retry: boolean }> | undefined;
+      const errors = seen.get("errors") as Array<{ action: string | null; text: string; retry: boolean }> | undefined;
       check("B4 (web): the 400 card reads as a refusal with no Try again; the 500 card keeps it", errors?.length === 2 && /refused this message/.test(errors[0]!.text) && !errors[0]!.retry && errors[1]!.retry, errors);
     }
   }

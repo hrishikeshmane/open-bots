@@ -4,7 +4,7 @@
  * everything goes through one engine.
  */
 import { proactiveReply } from "../proactive.ts";
-import { parseScenario, replyFor, type FakeScenario } from "../scenarios.ts";
+import { parseScenario, replyFor, type FailCause, type FakeScenario } from "../scenarios.ts";
 import { listScripts, loadScript, scriptDirs } from "./catalog.ts";
 import { parseScriptText } from "./parse.ts";
 import type { Ops } from "./types.ts";
@@ -27,6 +27,19 @@ export interface SelectOptions {
   readonly recallReply?: () => string;
 }
 
+/**
+ * `/fail <cause>`: the ACP error a real provider's agent answers a prompt with for that cause, so
+ * the chat's classifier (bot-kit providerErrors `failureAction`) reads it as it reads theirs: ACP's
+ * auth_required code for a sign-in, Claude's own words for a model, a usage limit and the network.
+ */
+export const FAILURES: Readonly<Record<FailCause, { readonly message: string; readonly code?: number }>> = {
+  plain: { message: "Fake agent: scripted failure" },
+  auth: { message: "Authentication required", code: -32000 },
+  model: { message: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid." },
+  usage: { message: "Claude AI usage limit reached." },
+  network: { message: "API Error: Connection error." },
+};
+
 /** The Phase 0 scenarios, unchanged in what they emit and say. */
 export function builtinOps(scenario: Exclude<FakeScenario, { kind: "script" | "inline" | "list" | "persona" | "recall" }>): Ops {
   switch (scenario.kind) {
@@ -47,7 +60,7 @@ export function builtinOps(scenario: Exclude<FakeScenario, { kind: "script" | "i
         },
       ];
     case "fail":
-      return [{ op: "fail", message: "Fake agent: scripted failure" }];
+      return [{ op: "fail", ...FAILURES[scenario.cause] }];
     case "approve": {
       const action = scenario.text || "do the thing";
       return [

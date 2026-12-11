@@ -1,7 +1,7 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { describe, expect, it } from "vite-plus/test";
 
-import { departures, enteringRows, MAX_ENTERING_ROWS, readRowMotion, snapshotRows } from "./rowMotion";
+import { animateRowEntrance, departures, enteringRows, MAX_ENTERING_ROWS, readRowMotion, snapshotRows, type RowMotion } from "./rowMotion";
 
 // Only `kind` and `key` matter to the rules; the rest of each row is never read.
 const row = (kind: BotFeedRow["kind"], key: string) => ({ kind, key }) as BotFeedRow;
@@ -120,5 +120,52 @@ describe("readRowMotion", () => {
 
   it("falls back to theme.css's values when a token is missing", () => {
     expect(read({})).toEqual(expected);
+  });
+});
+
+describe("how a chat row arrives", () => {
+  const motion = (overrides: Partial<RowMotion> = {}): RowMotion => ({
+    reduced: false,
+    rtl: false,
+    enterMs: 200,
+    revealMs: 150,
+    easeOut: "ease-out",
+    rise: 4,
+    riseLg: 8,
+    springMs: 440,
+    spring: "ease-out",
+    popFrom: 0.8,
+    arriveMs: 280,
+    sendRise: 16,
+    sendFrom: 0.9,
+    replyFrom: 0.94,
+    ...overrides,
+  });
+  const enter = (row: Partial<BotFeedRow> & { readonly kind: BotFeedRow["kind"] }, settings?: Partial<RowMotion>) => {
+    const calls: Array<{ readonly frames: ReadonlyArray<Keyframe>; readonly timing: KeyframeAnimationOptions }> = [];
+    const node = { style: {} as CSSStyleDeclaration, animate: (frames: ReadonlyArray<Keyframe>, timing: KeyframeAnimationOptions) => calls.push({ frames, timing }), querySelector: () => null } as unknown as HTMLElement;
+    animateRowEntrance(node, { key: "k", ...row } as BotFeedRow, motion(settings));
+    return { origin: node.style.transformOrigin, from: calls[0]?.frames[0], duration: calls[0]?.timing.duration };
+  };
+
+  it("your message sent here leaves the composer: rising and growing from its bottom-end corner", () => {
+    expect(enter({ kind: "user", local: "sending" } as never)).toEqual({ origin: "bottom right", from: { opacity: 0, transform: "translateY(16px) scale(0.9)" }, duration: 280 });
+    expect(enter({ kind: "user", local: "sending" } as never, { rtl: true }).origin).toBe("bottom left");
+  });
+
+  it("your message from another window or device only rises", () => {
+    expect(enter({ kind: "user", local: null } as never)).toEqual({ origin: undefined, from: { opacity: 0, transform: "translateY(8px) scale(1)" }, duration: 200 });
+  });
+
+  it("a reply's first bubble grows from its top-start corner, streaming or not; the next ones fade", () => {
+    expect(enter({ kind: "assistant", streaming: true, header: { at: null } } as never)).toEqual({ origin: "top left", from: { opacity: 0, transform: "scale(0.94)" }, duration: 280 });
+    expect(enter({ kind: "assistant", streaming: false, header: { at: null } } as never, { rtl: true }).origin).toBe("top right");
+    expect(enter({ kind: "assistant", streaming: true, header: null } as never)).toEqual({ origin: undefined, from: { opacity: 0 }, duration: 200 });
+  });
+
+  it("under reduced motion every arrival only fades", () => {
+    for (const row of [{ kind: "user", local: "sending" }, { kind: "assistant", streaming: true, header: { at: null } }]) {
+      expect(enter(row as never, { reduced: true })).toEqual({ origin: undefined, from: { opacity: 0 }, duration: 200 });
+    }
   });
 });
