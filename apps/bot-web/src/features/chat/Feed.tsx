@@ -6,7 +6,7 @@
 import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, ErrorCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
-import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, PendingRow, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -35,6 +35,8 @@ import { HandoffAnswerRow, HandoffRow, PeerRow, type HandoffChatContext } from "
 import type { AppChatContext } from "./appChat";
 import { useRowElements } from "./rowElements";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
+import { LivePendingRow } from "./PendingRow";
+import { useTypingHold } from "./typingHold";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
@@ -503,7 +505,7 @@ export const FeedRowView = memo(function FeedRowView(props: {
       return <PeerRow context={props.actions.handoffs ?? null} row={row} />;
     case "pending":
       return (
-        <PendingRow
+        <LivePendingRow
           bot={bot}
           expanded={row.expanded}
           fallbackStartMs={props.sentAt}
@@ -546,7 +548,8 @@ export function Feed(props: {
   readonly rows?: ReadonlyArray<BotFeedRow> | undefined;
 }) {
   const { controller } = props;
-  const sourceRows = props.rows ?? controller.rows;
+  // A new reply waits behind the pending row a moment, so nothing pops in (typingHold.ts).
+  const sourceRows = useTypingHold(props.rows ?? controller.rows, controller.chat?.sync.status === "live");
   const { chat } = controller;
   // A failed connector call's row shows only when its app needs signing in (connect from the chat),
   // and stays once shown: after Reconnect it says the app is signed in again.

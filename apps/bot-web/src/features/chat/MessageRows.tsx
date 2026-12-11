@@ -23,7 +23,7 @@ import { toast } from "~/lib/toast";
 import type { BotVoice } from "@open-bots/bot-kit/voice";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CopyIcon, LinkIcon, PencilIcon, ReplyIcon, RotateCcwIcon, SquareIcon, TextSelectIcon, Volume2Icon } from "lucide-react";
-import { createContext, use, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { SheetDone } from "../../app/shell/Toolbar";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
@@ -31,7 +31,9 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { AttachmentStrip } from "./Attachments";
 import { OutFileCards, useUserFiles } from "./FileCards";
 import { messageTime } from "./messageTime";
+import { usePacedText, useWordFade } from "./pacedReply";
 import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
+import { arrivedLive } from "./typingHold";
 import { useLongPress } from "../../lib/hold";
 import { readAloudSupported, toggleReadAloud, useReadingAloud } from "../voice/readAloud";
 
@@ -352,6 +354,11 @@ export function ReplyMessage(props: {
   const hold = useHold(row.key, sheetTarget);
   const [armed, arm] = useTrayIntent();
   const tray = actions !== null && !actions.phone && !row.streaming;
+  // A streamed reply reads as steady typing, each new word fading in (pacedReply).
+  const [live] = useState(() => arrivedLive(row.key));
+  const shown = usePacedText(row.text, row.streaming, live);
+  const bubble = useRef<HTMLDivElement>(null);
+  useWordFade(bubble, shown, row.streaming, live);
   return (
     // Grok's soft bubble, as wide as its words, up to 40rem. Where the column has room (a container
     // 42rem or wider) it leaves 12rem beside it for the toolbar (184px), centred on its end edge; in
@@ -362,8 +369,9 @@ export function ReplyMessage(props: {
         {...(tray ? ROW_FOCUS : null)}
         className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-[18px] bg-bot-bubble px-3 py-[7px] max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", ROW_RING)}
         data-message-target=""
+        ref={bubble}
       >
-        <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={row.text} />
+        <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={shown} />
         {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
         {actions && tray && armed ? (
         <MessageToolbar
