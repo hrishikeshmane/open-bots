@@ -39,11 +39,11 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   const { body, eyes } = still;
   return (
     <Svg width={size} height={size} viewBox={`0 0 ${still.box} ${still.box}`}>
-      <G transform={body.transform ?? undefined}>
-        <Path d={body.d} fill={look.color} stroke={body.round === null ? undefined : look.color} strokeWidth={body.round ?? undefined} strokeLinejoin={body.round === null ? undefined : "round"} />
-        <G transform={eyes.transform ?? undefined}>
+      <G {...(body.transform === null ? {} : { transform: body.transform })}>
+        <Path d={body.d} fill={look.color} {...(body.round === null ? {} : { stroke: look.color, strokeWidth: body.round, strokeLinejoin: "round" as const })} />
+        <G {...(eyes.transform === null ? {} : { transform: eyes.transform })}>
           {eyes.rects.map((rect, index) => (
-            <Rect key={index} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={rect.r > 0 ? rect.r : undefined} fill={EYE} />
+            <Rect key={index} x={rect.x} y={rect.y} width={rect.w} height={rect.h} {...(rect.r > 0 ? { rx: rect.r } : {})} fill={EYE} />
           ))}
           {eyes.happy === null ? null : eyes.happy.stroke === null ? <Path d={eyes.happy.d} fill={EYE} /> : <Path d={eyes.happy.d} fill="none" stroke={EYE} strokeWidth={eyes.happy.stroke} strokeLinecap="round" />}
         </G>
