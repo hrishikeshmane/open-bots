@@ -1,0 +1,287 @@
+# Builds what a release publishes, and on a version tag attaches it to a DRAFT GitHub release:
+#
+#   openbots-<version>.tgz                  the installable package (`npm run pack`); install.sh installs it
+#   install.sh                              the one-line installer, as it was at the tag
+#   OpenBots-<version>-arm64.dmg            the desktop app, macOS on Apple silicon
+#   OpenBots-<version>-arm64-mac.zip        the same app as a zip (`install.sh --app` takes it)
+#   OpenBots-<version>-x86_64.AppImage      the desktop app, Linux x64
+#   OpenBots-<version>-amd64.deb
+#   OpenBots-<version>-arm64.AppImage       the desktop app, Linux arm64
+#   OpenBots-<version>-arm64.deb
+#   SHA256SUMS                              every file above
+#
+# Shape from T3 Code's release.yml and release-desktop.yml: one Linux job builds the package, one
+# job per desktop target builds and opens the app on a runner of its own architecture, and the
+# release job only attaches. No Intel Mac: the pinned chat server has no build for it.
+#
+# A pull request that touches the release path, or a manual run, is a dry run: the same files are
+# built, opened and checked, and stay on the workflow run. Only a `v*` tag creates a release, and
+# it is always a draft: a person reads it and publishes it (`gh release edit <tag> --draft=false`).
+# Nothing here publishes to npm.
+#
+# The private-word scan. CI has no word list (it is the owner's, never committed), so this
+# workflow cannot scan. A release is scanned where the list is: `node scripts/release/tag.mjs`
+# runs `scan-private.mjs --release` (which refuses to skip) on the commit it tags, and records
+# that in the tag's message. The package job refuses a tag without that record.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - apps/desktop/**
+      - install.sh
+      - scripts/pack.mjs
+      - scripts/release/**
+      - scripts/qa/package-e2e.mjs
+      - scripts/qa/release-server.mjs
+      - apps/openbots/src/update.mjs
+      - apps/openbots/src/install.mjs
+      - t3-pin.json
+  workflow_dispatch:
+
+# Least privilege: every job reads the repo; only `release` asks for more, on the job.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    name: Package and installer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      # Submodules come from `npm run setup` (shallow, not recursive), as in ci.yml.
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - id: version
+        name: One version everywhere
+        run: node scripts/release/assets.mjs --version >> "$GITHUB_OUTPUT"
+      - name: The tag is this version and records the private-word scan
+        if: github.event_name == 'push'
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          # checkout leaves an annotated tag as a plain ref to its commit: fetch the tag itself.
+          git fetch --force --no-tags origin "+refs/tags/$TAG:refs/tags/$TAG"
+          node scripts/release/tag.mjs --verify "$TAG"
+      - name: The installer is POSIX sh
+        run: |
+          shellcheck -s sh install.sh
+          dash -n install.sh
+      - run: npm install -g corepack@0.36.0 && corepack enable
+      - name: Setup (submodule, overlay install, the pinned chat server)
+        run: npm run setup
+      - name: Pack
+        # No word list here, so the scan says SKIPPED: see "The private-word scan" above.
+        run: npm run pack -- --build --out "$RUNNER_TEMP/pack"
+      - name: install.sh and `openbots update` end to end, against a local copy of the release site
+        run: node scripts/qa/package-e2e.mjs --tarball "$RUNNER_TEMP/pack/openbots-${{ steps.version.outputs.version }}.tgz" --only installer,update
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/pack/openbots-${{ steps.version.outputs.version }}.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  desktop:
+    name: Desktop ${{ matrix.label }}
+    needs: package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: macOS arm64, key: mac-arm64, runner: macos-15, arch: arm64 }
+          - { label: Linux x64, key: linux-x64, runner: ubuntu-24.04, arch: x64 }
+          - { label: Linux arm64, key: linux-arm64, runner: ubuntu-24.04-arm, arch: arm64 }
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: ${{ runner.temp }}/package
+      - name: Install the app's build tools
+        working-directory: apps/desktop
+        run: npm ci --no-audit --no-fund
+      - name: Unit tests
+        working-directory: apps/desktop
+        run: npm test
+      # Signing is optional and needs no change here: add the secrets and the next run signs and
+      # notarizes; without them the app is signed ad hoc (docs/dev/release.md lists them). A pull
+      # request never sees them.
+      - name: Build the app
+        working-directory: apps/desktop
+        env:
+          VERSION: ${{ needs.package.outputs.version }}
+          ARCH: ${{ matrix.arch }}
+          CSC_LINK: ${{ github.event_name != 'pull_request' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.CSC_KEY_PASSWORD || '' }}
+          APPLE_API_KEY_P8: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY || '' }}
+          APPLE_API_KEY_ID: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_KEY_ID || '' }}
+          APPLE_API_ISSUER: ${{ github.event_name != 'pull_request' && secrets.APPLE_API_ISSUER || '' }}
+        run: |
+          # electron-builder takes the App Store Connect key as a file.
+          if [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ]; then
+            key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+            (umask 077 && printf '%s' "$APPLE_API_KEY_P8" > "$key")
+            export APPLE_API_KEY="$key"
+          fi
+          unset APPLE_API_KEY_P8
+          node scripts/dist.mjs --tarball "$RUNNER_TEMP/package/openbots-$VERSION.tgz" --arch "$ARCH"
+      # A build can package fine and still not open. This opens the shipped file the way a first
+      # open does, on a throwaway state dir: its own setup, from the chat server it carries.
+      - name: Open the app (macOS, from the DMG)
+        if: runner.os == 'macOS'
+        working-directory: apps/desktop
+        run: |
+          mount="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" release/dist/*.dmg
+          trap 'hdiutil detach "$mount" -force >/dev/null || true' EXIT
+          codesign --verify --deep --strict "$mount/OpenBots.app"
+          codesign -dv "$mount/OpenBots.app" 2>&1 | grep -E 'Signature|TeamIdentifier|Authority' || true
+          ditto -x -k release/dist/*-mac.zip "$RUNNER_TEMP/zip" && test -d "$RUNNER_TEMP/zip/OpenBots.app"
+          node scripts/launchCheck.mjs --executable "$mount/OpenBots.app/Contents/MacOS/OpenBots" --artifacts-dir "$RUNNER_TEMP/launch-check/dmg"
+      - name: Open the app (Linux, the AppImage, then the installed deb)
+        if: runner.os == 'Linux'
+        working-directory: apps/desktop
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb
+          chmod +x release/dist/*.AppImage
+          xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage"
+          sudo apt-get install -y -qq "$(ls "$PWD"/release/dist/*.deb)"
+          xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb"
+      - name: Keep the launch check's output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: launch-check-${{ matrix.key }}
+          path: ${{ runner.temp }}/launch-check
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.key }}
+          path: |
+            apps/desktop/release/dist/*.dmg
+            apps/desktop/release/dist/*.zip
+            apps/desktop/release/dist/*.AppImage
+            apps/desktop/release/dist/*.deb
+          if-no-files-found: error
+          compression-level: 0
+
+  # Every run: the whole set is there, under its release names, with one SHA256SUMS. The run's
+  # summary lists each file with its size.
+  assemble:
+    name: Assemble and check
+    needs: [package, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.13.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - name: Check the set and write SHA256SUMS
+        run: |
+          cp install.sh release-assets/install.sh
+          node scripts/release/assets.mjs --dir release-assets --notes "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checksums
+          path: |
+            release-assets/SHA256SUMS
+            ${{ runner.temp }}/notes.md
+          if-no-files-found: error
+
+  # A version tag only. The one job that may write: it attaches what `assemble` checked to a draft.
+  release:
+    name: Draft release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [package, assemble]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package
+          path: release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: release-assets
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: checksums
+          path: checksums
+      - name: The files are the ones that were checked
+        run: |
+          cp install.sh release-assets/install.sh
+          cp "$(find checksums -name SHA256SUMS)" release-assets/SHA256SUMS
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - name: Attach to a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.package.outputs.version }}
+        run: |
+          notes="$(find checksums -name notes.md)"
+          # A version with a hyphen (0.6.0-alpha.13) is a prerelease; `releases/latest` skips it.
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          if state="$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)"; then
+            # A second run for the same tag refreshes a draft; a published release is never replaced.
+            if [ "$state" != true ]; then
+              echo "::error::$TAG is already published: cut a new version instead of replacing its files."
+              exit 1
+            fi
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --draft --verify-tag "${prerelease[@]}" --title "OpenBots $VERSION" --notes-file "$notes"
+          fi
+          echo "Draft release $TAG has $(ls release-assets | wc -l) files. Publish it with: gh release edit $TAG --draft=false" >> "$GITHUB_STEP_SUMMARY"
