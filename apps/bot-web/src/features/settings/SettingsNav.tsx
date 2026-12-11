@@ -1,10 +1,11 @@
 /**
- * Settings' frame in Grok's shape (docs/design/grok-visual-gap.md §8; remeasured at the shots' real
- * 23pt scale, Grok's window is 900×665 with a 1px edge), for Settings and a Bot's settings alike: a
- * modal over the page that opened it, the pages down a 197px left column in the page's own tone
- * behind a hairline (icon and label, the current one on the row tone; T3's SettingsSidebarNav rows
- * without its sidebar kit and search), the page's title over the page and the close at the corner.
- * Phones: full screen, the modal's name and a 44px close, the pages as chips. The title and the
+ * Settings' frame (docs/design/shell/README.md §7, settings-plus.md §1.1), for Settings and a Bot's
+ * or room's settings alike: one dialog over the page that opened it (920 × 640 at most, the
+ * dialog's radius and shadow on `--dialog`), the pages down a 220px left column behind a hairline,
+ * the page's title (18 semibold) and its one-line state over the page, the close at the corner.
+ * Settings' column is bot-ui's SettingsSidebarNav (T3's, adapted): a search field over the three
+ * groups (You, Your Bots, This app), an item's status mark. A Bot's settings keep the plain list.
+ * Phones: full screen, a 44px close, the search, then the pages as a row of chips that scrolls. The title and the
  * chips stay put; only the page scrolls, and each page keeps its own scroll while the modal is
  * open. Every page link replaces the entry, so one visit is one history entry and Back closes it.
  *
@@ -15,21 +16,28 @@
  * `SettingsFrameFooter`: a bar under the page, never over it, shown only while a page has one.
  */
 import { AppRouteModal, AppRouteModalClose } from "@open-bots/bot-ui/components/AppRouteModal";
+import { SettingsNavStatusDot, SettingsSidebarNav, type SettingsNavGroup, type SettingsNavSearch } from "@open-bots/bot-ui/components/SettingsSidebarNav";
 import { CLOSE_BUTTON_CLASS } from "@open-bots/bot-ui/components/dialog";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { Link, useRouter } from "@tanstack/react-router";
+import { Link, useNavigate, useRouter } from "@tanstack/react-router";
 import { createContext, use, useEffect, useLayoutEffect, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { BellIcon, CloudDownloadIcon, GaugeIcon, MonitorIcon, Settings2Icon, ShieldIcon, WrenchIcon, type LucideIcon } from "lucide-react";
+import { AudioLinesIcon, BellIcon, CpuIcon, DownloadIcon, LaptopIcon, SendIcon, ShieldIcon, UserIcon, WrenchIcon, type LucideIcon } from "lucide-react";
 
 import { closeAppModal, modalMayClose } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
-import { SETTINGS_SECTIONS, type SettingsSectionId } from "./sections";
+import { useSettingsStatus } from "./pushAttention";
+import { useSettingsTarget } from "./rows";
+import { revealRow } from "./reveal";
+import { searchSettings, sectionTitle, SETTINGS_GROUPS, SETTINGS_SECTIONS, type SettingsResult, type SettingsSectionId } from "./sections";
+import { useShownSections } from "./shown";
 
 export interface FramePage {
   readonly id: string;
   readonly title: string;
   readonly icon: ComponentType<{ readonly className?: string; readonly strokeWidth?: number }>;
+  /** A state the owner can fix: the nav's amber mark and line (a chip shows only the dot). */
+  readonly status?: string | null;
 }
 
 /** What every page link carries; the caller adds where it goes (`to`, `hash`, `search`). */
@@ -105,13 +113,14 @@ function PageChips(props: { readonly pages: ReadonlyArray<FramePage>; readonly c
       {props.pages.map((page) => (
         <PageLink
           active={page.id === props.current}
-          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-[15px]", page.id === props.current ? "bg-strong text-canvas" : "bg-control text-foreground active:bg-row-hover")}
+          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-full px-4 text-[15px]", page.id === props.current ? "bg-strong text-canvas" : "bg-pill text-foreground active:bg-pill-hover")}
           id={page.id}
           key={page.id}
           link={props.link}
           testId={props.testIds.item}
         >
           {page.title}
+          {page.status ? <SettingsNavStatusDot className="ms-2" /> : null}
         </PageLink>
       ))}
     </nav>
@@ -163,6 +172,12 @@ export function SettingsModalFrame(props: {
   /** A line over the nav (desktop): whose settings these are. */
   readonly navLabel?: ReactNode;
   readonly pages: ReadonlyArray<FramePage>;
+  /** The pages under headings (Settings' three groups); without it, `pages` as one plain list. */
+  readonly groups?: ReadonlyArray<{ readonly id: string; readonly heading: string; readonly pages: ReadonlyArray<FramePage> }>;
+  /** A search field over the nav, its results in place of the pages while there is a query. */
+  readonly search?: SettingsNavSearch;
+  /** The page on screen's one line under its title. */
+  readonly subtitle?: ReactNode;
   /** The page the address names (the nav shows it at once) … */
   readonly current: string;
   /** … and the page on screen (its title, its scroll), which trails it until the next one has rendered. */
@@ -176,44 +191,80 @@ export function SettingsModalFrame(props: {
   const title = props.pages.find((page) => page.id === props.shown)?.title ?? props.label;
   const { scroller, onScroll } = usePageScroll(props.shown);
   const [footer, setFooter] = useState<HTMLElement | null>(null);
+  const navGroups: ReadonlyArray<SettingsNavGroup> | null =
+    props.groups?.map((group) => ({ id: group.id, heading: group.heading, items: group.pages.map((page) => ({ id: page.id, title: page.title, icon: page.icon, status: page.status ?? null })) })) ?? null;
+  const subtitle = props.subtitle ? (
+    <p className="truncate text-[13px] text-muted-foreground" data-testid={`${props.testIds.page}-subtitle`} title={typeof props.subtitle === "string" ? props.subtitle : undefined}>
+      {props.subtitle}
+    </p>
+  ) : null;
   return (
     <AppRouteModal
-      className="bg-canvas md:h-[min(665px,88vh)] md:max-h-none md:w-[min(900px,92vw)] md:max-w-none md:rounded-[14px] md:border-border-soft"
+      className="bg-dialog md:h-[min(640px,88vh)] md:max-h-none md:w-[min(920px,92vw)] md:max-w-none md:rounded-dialog md:border-transparent md:shadow-dialog"
       label={props.label}
       onBeforeClose={modalMayClose}
       onClose={() => closeAppModal(router)}
     >
       <div className="relative flex min-h-0 flex-1">
         {phone ? null : (
-          <nav aria-label={`${props.label} pages`} className="flex w-[197px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-2 pt-3">
+          <nav aria-label={`${props.label} pages`} className="flex w-[220px] shrink-0 flex-col gap-2 overflow-y-auto border-e border-border-soft p-3">
             {props.navLabel ? <div className="truncate px-2.5 pt-1 text-[13px] text-muted-foreground">{props.navLabel}</div> : null}
-            <PageNav current={props.current} link={props.link} pages={props.pages} testIds={props.testIds} />
+            {navGroups ? (
+              <SettingsSidebarNav
+                current={props.current}
+                groups={navGroups}
+                label={`${props.label} pages`}
+                link={props.link}
+                {...(props.search ? { search: props.search } : {})}
+                testIds={{ nav: props.testIds.nav, item: props.testIds.item }}
+              />
+            ) : (
+              <PageNav current={props.current} link={props.link} pages={props.pages} testIds={props.testIds} />
+            )}
           </nav>
         )}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {phone ? (
             <>
-              <header className="flex h-16 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
-                <h1 className="min-w-0 flex-1 truncate text-[17px] font-medium text-strong">{props.label}</h1>
-                <AppRouteModalClose className={cn(CLOSE, "size-11! sm:size-11!")} />
+              <header className="flex h-14 shrink-0 items-center gap-2.5 px-4" data-slot="page-header">
+                <h1 className={cn("min-w-0 flex-1 truncate text-[17px] font-medium text-strong", navGroups && "sr-only")}>{props.label}</h1>
+                <AppRouteModalClose className={cn(CLOSE, "ms-auto size-11! sm:size-11!")} />
               </header>
-              <PageChips current={props.current} label={`${props.label} pages`} link={props.link} pages={props.pages} testIds={props.testIds} />
+              {navGroups && props.search ? (
+                <div className="shrink-0 px-4 pb-3">
+                  <SettingsSidebarNav current={props.current} groups={[]} label={`${props.label} search`} link={props.link} search={props.search} testIds={{ nav: `${props.testIds.nav}-phone`, item: `${props.testIds.item}-result` }} />
+                </div>
+              ) : null}
+              {props.search && props.search.query.trim() !== "" ? null : (
+                <PageChips current={props.current} label={`${props.label} pages`} link={props.link} pages={props.pages} testIds={props.testIds} />
+              )}
             </>
           ) : (
-            <header className="flex shrink-0 items-center gap-3 ps-8 pe-3 pt-3" data-slot="page-header">
-              <h1 className="min-w-0 flex-1 truncate pt-4 pb-1 text-[19px] font-medium tracking-[-0.01em] text-strong" data-slot="page-title">
-                {title}
-              </h1>
+            <header className="flex shrink-0 items-start gap-3 ps-7 pe-3 pt-3" data-slot="page-header">
+              <div className="min-w-0 flex-1 pt-3 pb-1">
+                <h1 className="truncate text-[18px] leading-6 font-semibold tracking-[-0.01em] text-strong" data-slot="page-title">
+                  {title}
+                </h1>
+                {subtitle}
+              </div>
               <AppRouteModalClose className={cn(CLOSE, "self-start")} />
             </header>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-settings-scroll="" onScroll={onScroll} ref={scroller}>
-            <div className="flex min-w-0 flex-col gap-7 px-8 pt-5 pb-10 max-md:px-4 max-md:pt-1" data-section={props.shown} data-testid={props.testIds.page}>
+          <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain", phone && "border-t border-border-soft")} data-settings-scroll="" onScroll={onScroll} ref={scroller}>
+            <div className="flex min-w-0 flex-col gap-6 px-7 pt-4 pb-10 max-md:px-4 max-md:pt-4" data-section={props.shown} data-testid={props.testIds.page}>
+              {phone && navGroups ? (
+                <div className="min-w-0">
+                  <h2 className="truncate text-[20px] leading-7 font-semibold text-strong" data-slot="page-title">
+                    {title}
+                  </h2>
+                  {subtitle}
+                </div>
+              ) : null}
               <FooterSlot value={footer}>{props.children}</FooterSlot>
             </div>
           </div>
           <div
-            className="flex shrink-0 items-center justify-end gap-2 border-t border-border-soft px-8 py-3 empty:hidden max-md:px-4 max-md:pb-[calc(var(--safe-bottom,0px)+12px)]"
+            className="flex shrink-0 items-center justify-end gap-2 border-t border-border-soft px-7 py-3 empty:hidden max-md:px-4 max-md:pb-[calc(var(--safe-bottom,0px)+12px)]"
             data-slot="settings-footer"
             data-testid={`${props.testIds.page}-footer`}
             ref={setFooter}
@@ -225,23 +276,68 @@ export function SettingsModalFrame(props: {
 }
 
 const ICONS: Readonly<Record<SettingsSectionId, LucideIcon>> = {
-  general: Settings2Icon,
-  computer: MonitorIcon,
-  permissions: ShieldIcon,
+  general: UserIcon,
   notifications: BellIcon,
-  usage: GaugeIcon,
-  updates: CloudDownloadIcon,
+  voice: AudioLinesIcon,
+  usage: CpuIcon,
+  permissions: ShieldIcon,
+  channels: SendIcon,
+  computer: LaptopIcon,
+  updates: DownloadIcon,
   advanced: WrenchIcon,
 };
 
-const SETTINGS_PAGES: ReadonlyArray<FramePage> = SETTINGS_SECTIONS.map((section) => ({ id: section.id, title: section.title, icon: ICONS[section.id] }));
 const SETTINGS_TEST_IDS: FrameTestIds = { nav: "settings-nav", item: "settings-nav-item", chips: "settings-chips", page: "settings" };
 const settingsPageLink = (id: string, link: FrameLinkProps) => <Link {...link} hash={id} replace to="/settings" />;
 
-/** `/settings`'s modal (Grok's Settings): the sections as its pages. */
-export function SettingsFrame(props: { readonly section: SettingsSectionId; readonly shown: SettingsSectionId; readonly children: ReactNode }) {
+/**
+ * `/settings`'s dialog: the pages this device shows, in their three groups, with Settings' search
+ * (./sections `searchSettings`) and each page's status mark (./pushAttention).
+ */
+export function SettingsFrame(props: { readonly section: SettingsSectionId; readonly shown: SettingsSectionId; readonly subtitle?: ReactNode; readonly children: ReactNode }) {
+  const navigate = useNavigate();
+  const sections = useShownSections();
+  const status = useSettingsStatus();
+  const [query, setQuery] = useState("");
+  const target = useSettingsTarget();
+  const pages: ReadonlyArray<FramePage> = SETTINGS_SECTIONS.filter((section) => sections.includes(section.id)).map((section) => ({
+    id: section.id,
+    title: section.title,
+    icon: ICONS[section.id],
+    status: status[section.id] ?? null,
+  }));
+  const groups = SETTINGS_GROUPS.map((group) => ({
+    id: group.id,
+    heading: group.title,
+    pages: pages.filter((page) => SETTINGS_SECTIONS.find((section) => section.id === page.id)?.group === group.id),
+  })).filter((group) => group.pages.length > 0);
+  const results: ReadonlyArray<SettingsResult> = searchSettings(query, sections);
+  const pick = (id: string) => {
+    const result = results.find((candidate) => candidate.id === id);
+    if (result === undefined) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const row = result.kind === "row" ? result.id : null;
+    void navigate({ to: "/settings", hash: result.section, search: row === null ? {} : { row }, replace: true, hashScrollIntoView: false });
+    // The same row again: the address doesn't change, so light it from here.
+    if (row !== null && target.row === row) revealRow(row);
+  };
   return (
-    <SettingsModalFrame current={props.section} label="Settings" link={settingsPageLink} pages={SETTINGS_PAGES} shown={props.shown} testIds={SETTINGS_TEST_IDS}>
+    <SettingsModalFrame
+      current={props.section}
+      groups={groups}
+      label="Settings"
+      link={settingsPageLink}
+      pages={pages}
+      search={{
+        query,
+        onQueryChange: setQuery,
+        results: results.map((result) => ({ id: result.id, title: result.title, description: result.kind === "page" ? "Page" : sectionTitle(result.section) })),
+        onPick: (result) => pick(result.id),
+      }}
+      shown={props.shown}
+      subtitle={props.subtitle}
+      testIds={SETTINGS_TEST_IDS}
+    >
       {props.children}
     </SettingsModalFrame>
   );

@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { SETTINGS_ROWS, SETTINGS_SECTIONS, settingsLink, settingsTarget } from "./sections";
+import { ALL_SETTINGS_ROWS, LANDED, PENDING_ROWS, SETTINGS_GROUPS, SETTINGS_ROWS, SETTINGS_SECTIONS, searchSettings, settingsLink, settingsTarget } from "./sections";
 
 describe("Settings addresses", () => {
-  it("lists Grok's sections in order", () => {
-    expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual(["general", "computer", "permissions", "notifications", "usage", "updates", "advanced"]);
+  it("lists the pages in their three groups, in order (README §7)", () => {
+    expect(SETTINGS_GROUPS.map((group) => [group.title, SETTINGS_SECTIONS.filter((section) => section.group === group.id).map((section) => section.title)])).toEqual([
+      ["You", ["General", "Notifications", "Voice"]],
+      ["Your Bots", ["Models and usage", "Permissions", "Channels", "Computer"]],
+      ["This app", ["Updates", "Advanced"]],
+    ]);
   });
 
   it("opens a section by its #hash, at its top", () => {
@@ -23,9 +27,18 @@ describe("Settings addresses", () => {
       ["#execution", "computer", "sandbox"],
       ["#mcp", "computer", "mcp"],
       ["#this-device", "notifications", "this-device"],
-      ["#channels", "notifications", "channels"],
-      ["#slack", "notifications", "slack"],
-      ["#telegram-pairing", "notifications", "telegram-pairing"],
+      ["#channels", "channels", null],
+      ["#slack", "channels", "slack"],
+      ["#telegram-pairing", "channels", "telegram-pairing"],
+      ["#usage", "usage", null],
+      ["#push", "notifications", "push"],
+      ["#push-events", "notifications", "push-events"],
+      ["#keyboard", "updates", "keyboard"],
+      ["#accent", "general", "accent"],
+      ["#default-model", "general", "default-model"],
+      ["#bot-permissions", "permissions", "bot-permissions"],
+      ["#brief", "notifications", "morning-brief"],
+      ["#check-ins", "notifications", "check-ins"],
       ["#providers", "usage", "providers"],
       ["#codex", "usage", "codex"],
       ["#settings-file", "usage", "claude"],
@@ -61,5 +74,47 @@ describe("Settings addresses", () => {
     const ids = SETTINGS_ROWS.map((entry) => entry.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const { id } of SETTINGS_SECTIONS) expect(ids).not.toContain(id);
+  });
+
+  it("keeps every row from before this layout addressable (none was dropped)", () => {
+    const before = ["account", "bring-in", "new-bots", "default-model", "new-bot-intro", "routines", "appearance", "theme", "accent", "spellcheck", "this-computer", "remote-access", "devices", "bots-runtime", "sandbox", "mcp", "launcher", "default-permissions", "bot-permissions", "rules", "handoffs", "handoff-limits", "push", "this-device", "push-events", "push-bots", "push-ntfy", "push-limits", "slack", "slack-messages", "slack-pairing", "telegram", "telegram-messages", "telegram-pairing", "plan-usage", "providers", "claude", "codex", "builtin-providers", "check-updates", "about", "keyboard", "sidebar", "diagnostics", "apps-runtime", "sign-in-keys", "servers"];
+    const live = new Set(SETTINGS_ROWS.map((entry) => entry.id));
+    for (const id of before) expect(live.has(id), id).toBe(true);
+    // "channels" became a page of its own: its old row link opens that page.
+    expect(settingsTarget("#channels")).toEqual({ section: "channels", row: null });
+  });
+
+  it("finds every titled row from Settings' search by its title", () => {
+    for (const entry of SETTINGS_ROWS) {
+      if (entry.title === undefined) continue;
+      const results = searchSettings(entry.title);
+      expect(results.some((result) => result.kind === "row" && result.id === entry.id), entry.title).toBe(true);
+      // Its own title ranks it among the first few.
+      expect(results.findIndex((result) => result.id === entry.id), entry.title).toBeLessThan(3);
+    }
+  });
+
+  it("finds a page by its name, and nothing for an empty query", () => {
+    expect(searchSettings("voice").some((result) => result.kind === "page" && result.id === "voice")).toBe(true);
+    expect(searchSettings("   ")).toEqual([]);
+    expect(searchSettings("zzzzqqq")).toEqual([]);
+  });
+
+  it("searches only the pages this device shows", () => {
+    const sections = SETTINGS_SECTIONS.map((section) => section.id).filter((id) => id !== "voice");
+    expect(searchSettings("dictation key", sections).some((result) => result.section === "voice")).toBe(false);
+  });
+
+  it("hides a row whose unit hasn't landed: no search, no link, its page instead", () => {
+    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["proactive"]);
+    expect(PENDING_ROWS.map((entry) => entry.id).toSorted()).toEqual(
+      ["chat-width", "desktop-app", "dictation-language", "microphone", "motion", "open-at-login", "plan-limits", "quick-ask", "release-send", "voice-all", "voice-default", "voice-speed"].toSorted(),
+    );
+    for (const entry of PENDING_ROWS) {
+      expect(SETTINGS_ROWS.some((live) => live.id === entry.id)).toBe(false);
+      if (entry.title !== undefined) expect(searchSettings(entry.title).some((result) => result.id === entry.id), entry.id).toBe(false);
+      expect(settingsTarget("", entry.id)).toEqual({ section: entry.section, row: null });
+    }
+    expect(ALL_SETTINGS_ROWS.length).toBe(SETTINGS_ROWS.length + PENDING_ROWS.length);
   });
 });

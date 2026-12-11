@@ -242,7 +242,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
 /** The home thread's last message is the Bot's own reply (not a marker reply) and it asks you. */
 export function repliesAskYou(thread: RosterThread | null): boolean {
   const message = thread?.lastMessage;
-  if (!message || thread?.status === "failed" || (message.fromUser ?? message.role === "user") || message.role === "user") return false;
+  if (!message || message.scripted === true || thread?.status === "failed" || (message.fromUser ?? message.role === "user") || message.role === "user") return false;
   return replyMarker(message.text) === null && asksYou(message.text);
 }
 

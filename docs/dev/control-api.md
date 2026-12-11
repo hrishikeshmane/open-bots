@@ -90,6 +90,14 @@ Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.
 
 One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook with the guard's own token (above; `control/t3Guard/api.mjs`, the policy in `t3Guard/index.mjs` and its groups). The launcher finds the calling Bot, chat and run (`t3Guard/context.mjs`) and answers `{ decision, reason, mac }`: `deny` (the call would leave the Bot, or its group refuses it), `ask` (T3's own card goes to the owner) or `none` (T3 runs it), by the Bot's permission level. `mac` signs the verdict over the hook's nonce. Only claude-bots sessions call it; Codex Bots get no guarded tools
 
+### `GET /v1/service`
+
+Whether the always-on service is installed (`apps/openbots/src/control/serviceApi.mjs`), read from
+`config/install.json`'s `service` record: `{ installed, kind: "systemd-user" | "launchd" | "cron" | null,
+installedAt, command }`. Admin and read-only; a phone gets 403 `local_only`. Settings › Computer ›
+Always on shows it with the command to copy (`openbots service install`): installing stays the CLI's,
+because it stops and restarts the process serving this API.
+
 ### `GET /v1/providers/claude`, `POST …/install` `{}`, `POST …/sign-in` `{}`, `POST …/sign-in/code` `{ code }`, `POST …/sign-in/cancel` `{}`
 
 Connect Claude (`providerSetupApi.mjs`, all `admin`: a phone gets 403 `local_only`; no bearer: 401).
@@ -103,9 +111,11 @@ answer the same object.
 - **Install** (`../providerInstall.mjs`, one at a time: a second POST joins the first). It reads
   `https://downloads.claude.ai/claude-code-releases/stable` (the version),
   `…/<version>/manifest.json` (`platforms[<platform>].checksum` and `size`, the same host and files
-  Claude Code's own `install.sh` reads) and streams `…/<version>/<platform>/claude` into
+  Claude Code's own `install.sh` reads), checks `…/<version>/manifest.json.sig` (OpenPGP, by the
+  release key pinned in `providerInstall.mjs`, and the manifest must name that version) before it
+  uses the manifest, and streams `…/<version>/<platform>/claude` into
   `<state>/cli/tmp/<random>/` (0700, `O_EXCL|O_NOFOLLOW`), hashing as it arrives. The size and
-  sha256 are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
+  sha256 from the signed manifest are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
   `HOME` with auto-update off and must say that version; only then is it renamed to
   `<state>/cli/bin/claude`. A failure or an interrupted run leaves `bin/` as it was and removes its
   temp folder (a crash's is swept after an hour). It never runs `claude install` (that writes

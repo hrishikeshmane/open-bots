@@ -9,11 +9,12 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
+import { UserIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { useIsPhoneCredential } from "../../connection/control";
-import { clampOwnerName, ownerDisplayName, ownerInitials, saveOwnerName, useOwnerName } from "../../lib/owner";
-import { hostInitials, useActiveServer } from "../connection/health";
+import { clampOwnerName, ownerInitials, saveOwnerName, useOwnerName } from "../../lib/owner";
+import { shortHostLabel, useActiveServer } from "../connection/health";
 import { PHONE_INPUT } from "../connection/ui";
 import { SavedMark, SECONDARY, Section, useSavedFlash } from "./rows";
 
@@ -47,7 +48,7 @@ export function OwnerNameSection() {
     } else setError(result.error);
   };
 
-  const fallback = ownerDisplayName(null, environment?.label);
+  const fallback = "Your name";
   const readOnly = phone || owner.status !== "ready";
   const line =
     error !== null ? (
@@ -59,13 +60,13 @@ export function OwnerNameSection() {
     ) : owner.status === "unavailable" ? (
       "Can't reach the computer right now, so its name shows."
     ) : (
-      `On ${environment?.label ?? "this computer"}`
+      `What your Bots call you · on ${environment ? shortHostLabel(environment.label) : "this computer"}`
     );
   return (
-    <Section id="account" title="Account">
+    <Section id="account" title="You">
       <div className="flex items-center gap-3.5 px-4 py-4 max-sm:flex-wrap" data-testid="account-card">
         <span aria-hidden className="grid size-11 shrink-0 place-items-center rounded-full bg-control text-[15px] text-muted-foreground">
-          {ownerInitials(owner.name) ?? hostInitials(environment?.label)}
+          {ownerInitials(owner.name) ?? <UserIcon className="size-5" strokeWidth={1.75} />}
         </span>
         <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-58px)]">
           <div className="flex min-w-0 items-center gap-2">

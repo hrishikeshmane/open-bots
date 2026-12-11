@@ -175,14 +175,14 @@ export const BotRoomMembership = Schema.Struct({
 });
 export type BotRoomMembership = typeof BotRoomMembership.Type;
 
-/** Where a Bot's creation intro turn is (bot-kit `bots/intro.ts`). */
+/** How a new Bot's chat opens (bot-kit `bots/intro.ts`). */
 export const INTRO_STATUSES = ["pending", "sent", "skipped"] as const;
 
 /**
- * The creation intro turn: the one first message open-bots sends into a new Bot's home chat, the
- * first time the owner opens it after creating the Bot. "pending" until then, "sent" once T3
- * took it, "skipped" when the owner opted out at creation or the chat had already started.
- * Absent on Bots made before the intro existed (and on duplicates and imports): they never get one.
+ * How a new Bot's home chat opens. "pending": on OpenBots' own hello (`introHello`; no model turn,
+ * nothing is ever sent for it). "skipped": empty (the owner turned the hello off at creation).
+ * "sent": an intro turn T3 took, from Bots made before the hello (it may be restarted once cut
+ * off). Absent on Bots made before any intro (and on duplicates and imports): no hello.
  */
 export const BotIntro = Schema.Struct({
   status: Schema.Literals(INTRO_STATUSES),

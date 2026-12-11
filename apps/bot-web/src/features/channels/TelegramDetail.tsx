@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications › Channels › Telegram: the shared channel detail (ChannelDetail.tsx) for Telegram's
+ * Settings › Channels › Telegram: the shared channel detail (ChannelDetail.tsx) for Telegram's
  * view (its files switch, BotFather's /revoke after Disconnect, the token's fingerprint and @name).
  */
 import type { ChannelDisconnected, TelegramView } from "@open-bots/bot-kit/control";

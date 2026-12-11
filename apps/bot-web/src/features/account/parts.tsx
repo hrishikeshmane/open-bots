@@ -5,21 +5,22 @@
 import { appsNeedingYou, appsNeedingYouLine } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp } from "@open-bots/bot-kit/control";
 import { cn } from "@open-bots/bot-ui/lib/utils";
+import { UserIcon } from "lucide-react";
 
 import { useConnectorCatalog, useConnectorsOverview, useExecutor } from "../../lib/connectors";
 import { ownerInitials, useOwnerName } from "../../lib/owner";
-import { hostInitials, useActiveServer } from "../connection/health";
+import { useActiveServer } from "../connection/health";
 import { HealthDot } from "../connection/ui";
 import { openConnectApps } from "../connectors/dialogStore";
 
 /**
- * The mockup's `.me` circle: your initials (Settings › General › Your name, else the computer's),
+ * The mockup's `.me` circle: your initials (Settings › General › Your name), else a person mark (never the computer's),
  * with the connection as a status dot.
  * `dot: "problems"` (the desktop account row, simplify-v04 change 4): the dot only while the
  * connection isn't healthy, so a green dot doesn't sit there saying nothing.
  */
 export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonly dot?: "always" | "problems"; readonly className?: string }) {
-  const { environment, health } = useActiveServer();
+  const { health } = useActiveServer();
   const owner = useOwnerName();
   const dot = props.dot !== "problems" || health.state !== "connected";
   return (
@@ -32,7 +33,7 @@ export function HostAvatar(props: { readonly size: "row" | "bar" | "lg"; readonl
         props.className,
       )}
     >
-      {ownerInitials(owner.name) ?? hostInitials(environment?.label)}
+      {ownerInitials(owner.name) ?? <UserIcon aria-hidden className="size-[55%]" strokeWidth={1.75} />}
       {dot ? (
         <span className="contents" data-testid="health-dot">
           <HealthDot className={cn("absolute end-[-1px] bottom-[-1px] ring-2 ring-canvas", props.size === "row" ? "size-2" : "size-2.5")} state={health.state} />

@@ -8,7 +8,7 @@
  *   firstRun             OpenBot's scripted first run: firstRunBubbles (hello, what it sees, a card of starter jobs), firstRunPhase/firstRunSeen/finishFirstRun, withOwnerName
  *   primary              the primary Bot (the roster's star): primaryBotSlug, withPrimary, the Look ahead offer and its ledger
  *   starter              the starter routine offer: starterOffer (a template Bot's paused suggestEnable routine), STARTER_OFFER_COPY
- *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
+ *   intro                a new Bot's hello (introHello, no model turn); the older intro turn: introMessage (its restart), isIntroMessage/introBody, introIds
  *   routines             planRoutines, toT3Schedule, exportRoutines, describeSchedule
  *   bundle               buildExport, parseImport, planImport, shareFileKind (.openbots.json; .openbot.json still imports)
  *   mausbot              parseMausbotTeam: an OpenMausBot / BotMRR team → one ordinary share file per member

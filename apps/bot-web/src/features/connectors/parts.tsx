@@ -206,7 +206,7 @@ export function appsProblems(status: ExecutorStatus): ReadonlyArray<string> {
   else if (!status.reachable && status.mode === "managed" && appsHostProblem(status) === null && status.turnOn?.state === "failed" && status.turnOn.reason === "start") problems.push(`Apps didn't start${status.turnOn.error ? `: ${status.turnOn.error}` : "."}`);
   else if (!status.reachable && status.mode === "managed" && status.turnOn?.state === "failed" && status.turnOn.reason === "port") problems.push(status.turnOn.error ? `Apps can't start: ${status.turnOn.error}.` : APPS_PORT_LINE);
   if (status.keyFile && !status.keyFile.ok) problems.push(`The apps key file ${status.keyFile.problem}.`);
-  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Usage & providers › Claude to rewrite the bots settings.");
+  if (status.protection && !status.protection.ok) problems.push("Bots could read your apps' keys: run Set up under Settings › Models and usage › Claude to rewrite the bots settings.");
   for (const finding of status.findings.filter((item) => item.level === "warn")) problems.push(finding.message);
   for (const problem of status.problems) problems.push(problem);
   return problems;
