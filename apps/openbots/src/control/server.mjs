@@ -195,7 +195,7 @@ import { draftEditRoutes } from "./draftEdits.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
 import { providerSetupRoutes } from "./providerSetupApi.mjs";
-import { cliSearchPath, findOnPath } from "./sandbox.mjs";
+import { cliSearchPath, findOnPath, useOwnedStateRoot } from "./sandbox.mjs";
 import { createClaudeSignIn } from "./claudeSignIn.mjs";
 import { claudePlatform, createClaudeInstaller, releaseBase } from "../providerInstall.mjs";
 import { createLimitsService } from "../limits/service.mjs";
@@ -466,6 +466,8 @@ export async function startControlServer({
   claudeSignIn = null,
 }) {
   assertManagedRoots(paths);
+  // The supervisor gets `paths` already built (serialized): OpenBots' own Claude Code folder and app sign-in join here (sandbox.mjs).
+  useOwnedStateRoot(paths.root);
   // This API's own port (known once listening): a sidecar or test server is in no endpoints.json.
   let boundPort = null;
   const notifications = notificationsRoutes(paths, {

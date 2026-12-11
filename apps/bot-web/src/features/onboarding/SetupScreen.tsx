@@ -37,7 +37,7 @@ const FIX_WORDS: Readonly<Record<string, { readonly title: string; readonly line
     title: "Connect this browser",
     line: (check) => (check.status === "error" && check.action !== "pair-control" ? "OpenBots on your computer isn't answering this page." : "This browser needs to be connected to OpenBots on your computer first."),
   },
-  sandbox: { title: "Your Bots' commands can't run safely yet", line: (check) => check.hint ?? check.summary },
+  sandbox: { title: "Your Bots' commands can't run safely yet", line: () => "A tool your Bots need to run commands safely is missing on this computer. Run this there once, and this page moves on by itself." },
 };
 
 export function SetupScreen() {
@@ -90,7 +90,8 @@ export function SetupScreen() {
     }
     if (toBot === null && openBot) return;
     if (shown && toBot === null) return;
-    if (shown && !announced.current) {
+    // The Connect Claude card says Connected itself; anything else fixed here gets the toast.
+    if (shown && !announced.current && !connecting.current) {
       announced.current = true;
       toast({ type: "success", title: "You're all set", description: "Your Bots can run now." });
     }
@@ -113,6 +114,8 @@ export function SetupScreen() {
   }
 
   const info = probe.state === "ok" ? probe.info : null;
+  // Once Claude is connected the screen only says so: nothing left to skip.
+  const showLinks = blocked || !connecting.current;
   let body: React.ReactNode;
   if (screen.kind === "fix") body = <FixOne check={screen.check} environmentId={environmentId} httpBaseUrl={environment?.httpBaseUrl ?? null} />;
   else if (screen.kind === "claude" || (connecting.current && (toBot !== null || openBot))) {
@@ -129,6 +132,7 @@ export function SetupScreen() {
     <main className="grid flex-1 place-items-center overflow-y-auto px-5 py-10 max-md:px-4" data-step={screen.kind} data-testid="setup-wizard">
       <div className="grid w-full max-w-[28rem] justify-items-center gap-8 enter-rise-lg">
         {body}
+        {showLinks ? (
         <nav aria-label="Setup" className="flex items-center gap-1 text-[13px] text-muted-foreground max-md:text-[14px]">
           <button className="min-h-9 rounded-md px-2 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11" data-testid="wizard-skip" onClick={() => finish(toBot ?? "/")} type="button">
             Not now
@@ -138,6 +142,7 @@ export function SetupScreen() {
             Details
           </Link>
         </nav>
+        ) : null}
       </div>
     </main>
   );
@@ -163,7 +168,7 @@ function FixOne(props: { readonly check: ReadinessCheck; readonly environmentId:
       ) : check.action !== null && check.action !== "refresh-bots" ? (
         <ActionButton environmentId={props.environmentId} httpBaseUrl={props.httpBaseUrl} item={check} />
       ) : null}
-      {command !== null && check.action !== "pair-control" ? <CommandLine className="w-full max-w-[24rem]" command={command} /> : null}
+      {command !== null && check.action !== "pair-control" ? <CommandLine className="w-full max-w-[24rem] text-start" command={command} /> : null}
     </section>
   );
 }

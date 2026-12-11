@@ -13,7 +13,7 @@ import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
-import { CheckIcon, CopyIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, SparkleIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { launcherControlClient, useLauncherControl } from "../../connection/control";
@@ -179,7 +179,7 @@ export function ConnectClaude(props: {
         <h1 className="text-[20px] font-semibold tracking-[-0.01em] text-strong max-md:text-[22px]" id="connect-claude-title" tabIndex={-1}>
           {step.kind === "connected" ? "Connected" : "Connect Claude"}
         </h1>
-        <p className="max-w-[34ch] text-[14px] text-pretty text-muted-foreground max-md:text-[15px]">
+        <p className="max-w-[34ch] text-[14px] text-balance text-muted-foreground max-md:text-[15px]">
           {step.kind === "connected" ? (props.connectedLine ?? "Your Bots can think now.") : "Your Bots think with Claude. Connect it once and they're ready."}
         </p>
       </div>
@@ -217,7 +217,7 @@ function StepBody(props: {
             {props.busy ? <Spinner className="size-4" /> : null}
             Connect Claude
           </Button>
-          <p className="text-[13px] text-muted-foreground max-md:text-[14px]">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
+          <p className="text-[13px] text-balance text-muted-foreground max-md:text-[14px]">{step.then === "sign-in" ? "You'll sign in to your Claude account in your browser." : "OpenBots gets Claude Code for your Bots, then you sign in."}</p>
           {errorLine}
           {props.unsupported || props.error ? <OtherWay environmentId={props.environmentId} loginCommand={props.loginCommand} url={null} /> : null}
         </>
@@ -306,14 +306,17 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
     if (result.ok) props.live.setState(result.value);
     else setError(result.error);
   };
+  // One primary action: the page until it is open, then the code it may show.
+  const codeFirst = props.needsCode && props.opened;
   const openPage = (
-    <Button className={cn(props.needsCode ? undefined : "min-w-44", PHONE_TAP)} data-testid="connect-claude-open" render={<a href={props.url} rel="noopener noreferrer" target="_blank" />} size={props.needsCode ? "sm" : "lg"} variant={props.needsCode ? "outline" : "default"}>
+    <Button className={cn(codeFirst ? undefined : "min-w-44", PHONE_TAP)} data-testid="connect-claude-open" render={<a href={props.url} rel="noopener noreferrer" target="_blank" />} size={codeFirst ? "sm" : "lg"} variant={codeFirst ? "outline" : "default"}>
       {props.opened ? "Open the sign-in page again" : "Open the sign-in page"}
     </Button>
   );
   return (
     <div className="grid w-full justify-items-center gap-3" data-testid="connect-claude-browser">
       <p className="text-[14px] text-strong max-md:text-[15px]">{props.opened ? "Finish signing in on the page that opened." : "Sign in to Claude in your browser."}</p>
+      {codeFirst ? null : openPage}
       {props.needsCode ? (
         <form
           className="grid w-full gap-2"
@@ -327,7 +330,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
           </label>
           <div className="flex gap-2">
             <Input autoComplete="off" className="min-w-0 flex-1" data-testid="connect-claude-code" id="connect-claude-code" nativeInput onChange={(event) => setCode(event.currentTarget.value)} spellCheck={false} value={code} />
-            <Button className={PHONE_TAP} data-testid="connect-claude-code-send" disabled={sending || code.trim() === ""} type="submit">
+            <Button className={PHONE_TAP} data-testid="connect-claude-code-send" disabled={sending || code.trim() === ""} type="submit" variant={codeFirst ? "default" : "outline"}>
               {sending ? <Spinner className="size-4" /> : null}
               Continue
             </Button>
@@ -340,7 +343,7 @@ function BrowserStep(props: { readonly url: string; readonly needsCode: boolean;
         </form>
       ) : null}
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {openPage}
+        {codeFirst ? openPage : null}
         <CopyLink url={props.url} />
         <Button className={PHONE_TAP} data-testid="connect-claude-cancel" onClick={() => void props.cancel()} size="sm" variant="ghost-muted">
           Cancel
@@ -392,10 +395,7 @@ function ClaudeMark(props: { readonly connected: boolean }) {
       {props.connected ? (
         <CheckIcon className="size-6 enter-pop" strokeWidth={2.25} />
       ) : (
-        <svg className="size-6" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={1.75} viewBox="0 0 24 24">
-          {/* Our own spark: four strokes, nobody's logo. */}
-          <path d="M12 3.5v5M12 15.5v5M3.5 12h5M15.5 12h5M6.2 6.2l3 3M14.8 14.8l3 3M17.8 6.2l-3 3M9.2 14.8l-3 3" />
-        </svg>
+        <SparkleIcon className="size-6" strokeWidth={1.75} />
       )}
     </div>
   );

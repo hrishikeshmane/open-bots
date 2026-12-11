@@ -160,7 +160,8 @@ function sweepStale(tmpDir, now = Date.now()) {
 export function probeVersion(file, scratch, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const home = path.join(scratch, "home");
   fs.mkdirSync(path.join(home, "config"), { recursive: true, mode: 0o700 });
-  const env = { PATH: "/usr/bin:/bin", HOME: home, CLAUDE_CONFIG_DIR: path.join(home, "config"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", LANG: "C.UTF-8" };
+  // node's own dir too, for a CLI that is a node script (QA's stand-in); the native one ignores it.
+  const env = { PATH: ["/usr/bin", "/bin", path.dirname(process.execPath)].join(path.delimiter), HOME: home, CLAUDE_CONFIG_DIR: path.join(home, "config"), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1", LANG: "C.UTF-8" };
   return new Promise((resolve) => {
     execFile(file, ["--version"], { env, cwd: home, timeout: timeoutMs, maxBuffer: 64 * 1024, windowsHide: true }, (error, stdout) => {
       if (error) return resolve(null);
