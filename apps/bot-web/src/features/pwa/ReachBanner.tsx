@@ -7,14 +7,14 @@
  * answer: cards stay unanswerable until the computer is back, and nothing is queued.
  */
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { CloudOffIcon, HourglassIcon, WifiOffIcon } from "lucide-react";
+import { CloudOffIcon, HourglassIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { onMac, startFromDesktop } from "../connection/desktopStart";
 import { useActiveServer, useOnline } from "../connection/health";
 import { StartOpenBots } from "../connection/StartOpenBots";
 import { CodeText, CommandLine, launcherCli } from "../connection/ui";
-import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, type LastOpen } from "../../lib/reach";
+import { appSavedHere, reachCopy, reachState, readLastOpen, useAppReach, useServerRestarting, type LastOpen } from "../../lib/reach";
 import { useShell } from "../../app/shell/ShellContext";
 
 const CHAT_ROUTE = /^\/(bots\/[a-z0-9][a-z0-9-]*|threads\/[^/]+\/[^/]+)\/?$/;
@@ -99,13 +99,16 @@ export function ReachBanner() {
   const online = useOnline();
   const serverDown = health.state === "server-down" || health.state === "offline";
   const appReachable = useAppReach(onChat && online && serverDown);
-  const state = reachState({ online, appReachable, serverDown: health.state === "server-down" });
+  // "Restarting…" only on the launcher's word (it answers and brings the server back, or its last
+  // word was "restart"), never a command to run then; a stop on purpose says so at once (Q-05).
+  const restarting = useServerRestarting(serverDown);
+  const local = isLoopback(window.location.hostname);
+  const state = reachState({ online, appReachable, serverDown: health.state === "server-down", restarting, local });
   const waiting = useWaitingName(pathname);
   const edges = useMainPaneEdges(onChat && state !== "live");
   if (!onChat || state === "live") return null;
-  const local = isLoopback(window.location.hostname);
   const copy = reachCopy(state, { local, waiting, saved: appSavedHere(), cli: launcherCli().cli, startable: startFromDesktop !== null, mac: onMac });
-  const Icon = state === "phone-offline" ? WifiOffIcon : waiting !== null ? HourglassIcon : CloudOffIcon;
+  const Icon = state === "phone-offline" ? WifiOffIcon : waiting !== null ? HourglassIcon : state === "restarting" ? RotateCwIcon : CloudOffIcon;
   return (
     <div
       className="pointer-events-none fixed inset-x-0 top-[60px] z-40 flex justify-center px-3 max-md:top-[calc(env(safe-area-inset-top)+4rem)]"

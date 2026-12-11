@@ -54,7 +54,7 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(user.providerInstances.codex.enabled, true);
     // A missing or odd file starts from nothing but the launcher's keys.
     for (const empty of [undefined, null, [], "x"]) {
-      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
+      assert.deepEqual(launcherT3Settings(empty, { builtInHomes: homes }), { providerInstances: offBuiltIns, autoResumeLimitedThreads: true, continueThreadsAfterServerUpdate: false, textGenerationModelSelection: { ...BOTS_TEXT_GENERATION }, enableAgentBrowserAccess: false, enableProviderUpdateChecks: false, linkedEnvironmentsEnabled: false, guestSharingEnabled: false });
     }
   });
 
@@ -70,6 +70,16 @@ describe("the T3 settings the launcher writes", () => {
     assert.equal(chosen.providerInstances["claude-bots"].config.idleCompaction, "off");
     // No claude-bots, none invented.
     assert.equal("claude-bots" in launcherT3Settings({}, { builtInHomes: homes }).providerInstances, false);
+  });
+
+  it("never lets the server start a turn by itself after a restart, in dev and prod, whatever the file or a project said (qa-fresh Q-05)", () => {
+    for (const dev of [null, { fakeAgent: { commandPath: "/node", commandArgs: ["/fake.ts"] } }]) {
+      for (const before of [{}, { continueThreadsAfterServerUpdate: true }]) assert.equal(launcherT3Settings(before, { dev, builtInHomes: homes }).continueThreadsAfterServerUpdate, false, JSON.stringify({ dev, before }));
+    }
+    const projects = { p1: { continueThreadsAfterServerUpdate: true, defaultRuntimeMode: "approval-required" }, p2: { defaultRuntimeMode: "full-access" } };
+    const next = launcherT3Settings({ projectSettingsOverrides: projects }, { builtInHomes: homes });
+    assert.deepEqual(next.projectSettingsOverrides, { p1: { continueThreadsAfterServerUpdate: false, defaultRuntimeMode: "approval-required" }, p2: projects.p2 });
+    assert.equal(projects.p1.continueThreadsAfterServerUpdate, true);
   });
 
   it("writes the built-ins off in dev, dev --with-claude and prod, whatever they were, dropping their config", () => {
