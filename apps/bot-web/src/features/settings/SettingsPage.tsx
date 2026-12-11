@@ -220,6 +220,7 @@ function UpdatesRow() {
 
 function GeneralPage() {
   const prefs = usePrefs();
+  const phone = useIsPhoneCredential();
   const { environment, info } = useActiveServer();
   const bots = launcherInfo(useLauncher());
   const botsStatus = useAtomValue(t3.bots.providerStatusAtom(environment?.environmentId ?? null));
@@ -228,6 +229,20 @@ function GeneralPage() {
   return (
     <>
       <OwnerNameSection />
+      {phone ? null : (
+        <Section id="bring-your-work" title="Bring your work">
+          <Row
+            control={
+              <Button className={SECONDARY} data-testid="settings-bring-in" render={<Link to="/bring-in" />} variant="ghost">
+                Start
+              </Button>
+            }
+            description="Your agents become Bots; your instructions and memories go to your first Bot. Nothing there changes."
+            id="bring-in"
+            title="Bring in from Claude Code and Codex"
+          />
+        </Section>
+      )}
       <Section id="new-bots" title="New Bots">
         <DefaultModelRow botsVerified={botsStatus.authenticated && botsStatus.enabled} prefs={prefs} proven={proven} providers={info?.providers ? restrictBotsModels(info.providers, BOTS_PROVIDER_INSTANCE_ID, bots?.models) : null} />
         <SwitchRow

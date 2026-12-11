@@ -105,6 +105,8 @@
 //                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
 //   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
 //                                                     what each bring-in run made, for "already" and Undo (importApi.mjs)
+//   POST   /v1/import/notes {slug,path,contents,line}, POST /v1/import/notes/remove {slug,path,integrity,line}
+//                                                     a brought-in memory note written into a Bot's folder / taken back (importApi.mjs)
 //   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room    rooms (roomsApi.mjs)
 //   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
 //   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)

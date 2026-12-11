@@ -46,6 +46,8 @@ export const KIT_ENTRIES = Object.freeze({
   // Bring in from Claude Code and Codex (control/importReader.mjs, importApi.mjs): the scan, the role files, the caps.
   "bot-kit/importer/read": "packages/bot-kit/src/importer/read.ts",
   "bot-kit/importer/types": "packages/bot-kit/src/importer/types.ts",
+  // The MEMORY.md lines a note adds and Undo takes back (control/importApi.mjs).
+  "bot-kit/importer/plan": "packages/bot-kit/src/importer/plan.ts",
   "t3-adapter/script": "packages/t3-adapter/src/script.ts",
   "t3-adapter/policy": "packages/t3-adapter/src/policy.ts",
   "t3-adapter/delivery": "packages/t3-adapter/src/delivery.ts",
