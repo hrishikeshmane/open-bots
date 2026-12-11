@@ -31,7 +31,7 @@ export interface MarkerOptions {
   /** When a run of this routine started waiting on the user (ISO), from `routineWaits`. */
   readonly waitingSince?: string | null;
   /** The routine's latest run in the chat window and how it ended (`routineRunOutcomes`). */
-  readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number; readonly declinedAway?: string | null }) | null;
+  readonly outcome?: (Pick<RunOutcome, "kind" | "reason" | "resets" | "resetAt"> & { readonly at: string | null; readonly queuedRuns?: number; readonly declinedAway?: string | null; readonly waitsOn?: "you" | "work" | null }) | null;
   /** A slot T3 skipped (`missedRun`). */
   readonly missed?: MissedRun | null;
   /** "Catch up on start" is off: a slot skipped while the computer was off is expected, so the marker is muted. */
@@ -97,6 +97,13 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
     return { kind: "paused", label: "Paused", tone: "muted", title: routine.lastRunAt ? `Paused · last ran ${relativeAt(routine.lastRunAt, options)}` : "Paused · never ran" };
   }
   const overdue = options.overdue ?? null;
+  // Its fire is in the chat but can't start: say what it waits on, never "Running" (qa-fresh Q-04).
+  if (options.outcome?.waitsOn === "you") {
+    return { kind: "needs-you", label: "Needs you", tone: "warn", title: "It runs once you answer the card in the chat" };
+  }
+  if (options.outcome?.waitsOn === "work" && overdue === null) {
+    return { kind: "running", label: "Queued", tone: "muted", title: `It runs after the reply that's working now${queuedNote(options.outcome)}` };
+  }
   if (routine.lastRunStatus === "running" && overdue === null) return { kind: "running", label: "Running", tone: "ok", title: "Sending its prompt to the chat" };
   if (routine.lastRunStatus === "failed") {
     return { kind: "failed", label: "Failed", tone: "fail", title: routine.lastRunError ? `Failed last time: ${routine.lastRunError}` : "Failed last time" };
@@ -152,10 +159,22 @@ export function nextRunLine(routine: Pick<RoutineView, "enabled" | "nextRunAt" |
   return `Next run ${relativeAt(routine.nextRunAt, options)}`;
 }
 
-/** "Ran 4 times · last today at 7:30 AM", "Never ran". */
-export function lastRunLine(routine: Pick<RoutineView, "runCount" | "lastRunAt" | "lastRunStatus">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale">): string {
-  if (routine.runCount === 0 || !routine.lastRunAt) return "Never ran";
-  const times = routine.runCount === 1 ? "Ran once" : `Ran ${routine.runCount} times`;
+/**
+ * "Ran 4 times · last today at 7:30 AM", "Never ran", "Ran once · a run waits for your answer in
+ * the chat". T3's `runCount` counts the fires it sent to the chat; the runs that haven't finished
+ * yet (the chat's latest run of the routine and the fires queued behind it, `outcome`) are not
+ * counted as ran (qa-fresh Q-04: "Ran once" for a run that never started).
+ */
+export function lastRunLine(routine: Pick<RoutineView, "runCount" | "lastRunAt" | "lastRunStatus">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale" | "outcome">): string {
+  const outcome = options.outcome ?? null;
+  const unfinished = (outcome?.kind === "active" ? 1 : 0) + (outcome?.queuedRuns ?? 0);
+  const ran = Math.max(0, routine.runCount - unfinished);
+  const times = ran === 0 || !routine.lastRunAt ? "Never ran" : ran === 1 ? "Ran once" : `Ran ${ran} times`;
+  if (unfinished > 0) {
+    const now = outcome?.waitsOn === "you" ? "a run waits for your answer in the chat" : outcome?.waitsOn === "work" ? "a run is queued" : "a run is working";
+    return `${times} · ${now}`;
+  }
+  if (times === "Never ran") return times;
   const failed = routine.lastRunStatus === "failed" ? " (failed)" : "";
-  return `${times} · last ${relativeAt(routine.lastRunAt, options)}${failed}`;
+  return `${times} · last ${relativeAt(routine.lastRunAt!, options)}${failed}`;
 }

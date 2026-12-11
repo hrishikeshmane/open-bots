@@ -18,6 +18,7 @@ import {
   withoutClosingQuietStart,
   withoutClosingToken,
   replyMarker,
+  lastRunLine,
   routineMarker,
   routineRunOutcomes,
   routineTitle,
@@ -497,6 +498,52 @@ describe("a run that outlasts its interval (R3-014)", () => {
     const finished = { runs: [run("r0", 1, "completed", "task-1", "2026-10-15T05:00:00.000Z"), run("r9", 2, "queued", "task-1", "2026-10-15T05:15:00.000Z")], items: [] } as unknown as Pick<ThreadChatView, "runs" | "items">;
     expect(routineRunOutcomes(finished).get("task-1")).toMatchObject({ runId: "r0", kind: "ok", queuedRuns: 1 });
     expect(routineWorkingRuns(finished).size).toBe(0);
+  });
+});
+
+describe("a routine fired behind a card nobody has answered (qa-fresh Q-04)", () => {
+  // A template Bot's intro run asks its questions and waits; Run now's fire queues behind it.
+  const intro = { id: "intro", ordinal: 1, status: "waiting", scheduledTaskId: null, requestedAt: "2026-10-14T15:00:00.000Z", startedAt: "2026-10-14T15:00:00.000Z", workStartedAt: null, completedAt: null, userMessageId: "m0" };
+  const question = { requestId: "q1", runId: "intro", createdAt: "2026-10-14T15:00:01.000Z", live: true };
+  const fired = routine({ lastRunAt: "2026-10-14T15:24:00.000Z", lastRunStatus: "succeeded", runCount: 1 });
+  const chat = {
+    runs: [intro, run("r1", 2, "queued", "task-1", "2026-10-14T15:24:00.000Z")],
+    items: [],
+    pending: { approvals: [], questions: [question] },
+  } as unknown as Pick<ThreadChatView, "runs" | "items" | "pending">;
+
+  it("says it waits for your answer, never Running or Ran", () => {
+    const outcome = routineRunOutcomes(chat).get("task-1")!;
+    expect(outcome).toMatchObject({ runId: "r1", kind: "active", waitsOn: "you", queuedRuns: 0 });
+    expect(routineMarker(fired, { ...LA, outcome })).toMatchObject({ kind: "needs-you", label: "Needs you", title: "It runs once you answer the card in the chat" });
+    // T3 counted the fire; it hasn't run.
+    expect(lastRunLine(fired, { ...LA, outcome })).toBe("Never ran · a run waits for your answer in the chat");
+    expect(lastRunLine(routine({ runCount: 4 }), { ...LA, outcome })).toBe("Ran 3 times · a run waits for your answer in the chat");
+  });
+
+  it("behind a reply that works, it is queued; once it runs it is working; once it ends it ran", () => {
+    const busy = { ...chat, runs: [{ ...intro, status: "running" }, chat.runs[1]], pending: { approvals: [], questions: [] } } as typeof chat;
+    const queued = routineRunOutcomes(busy).get("task-1")!;
+    expect(queued.waitsOn).toBe("work");
+    expect(routineMarker(fired, { ...LA, outcome: queued })).toMatchObject({ kind: "running", label: "Queued", title: "It runs after the reply that's working now" });
+    expect(lastRunLine(fired, { ...LA, outcome: queued })).toBe("Never ran · a run is queued");
+    const working = routineRunOutcomes({ ...busy, runs: [{ ...intro, status: "completed" }, run("r1", 2, "running", "task-1", "2026-10-14T15:24:00.000Z")] } as typeof chat).get("task-1")!;
+    expect(working.waitsOn).toBeNull();
+    expect(routineMarker(fired, { ...LA, outcome: working }).label).toBe("Running");
+    expect(lastRunLine(fired, { ...LA, outcome: working })).toBe("Never ran · a run is working");
+    const done = routineRunOutcomes({ ...busy, runs: [{ ...intro, status: "completed" }, run("r1", 2, "completed", "task-1", "2026-10-14T15:24:00.000Z")] } as typeof chat).get("task-1")!;
+    expect(done.waitsOn).toBeNull();
+    expect(lastRunLine(fired, { ...LA, outcome: done })).toBe("Ran once · last today at 8:24 AM");
+    // Without the chat (no outcome), T3's count as before.
+    expect(lastRunLine(fired, LA)).toBe("Ran once · last today at 8:24 AM");
+  });
+
+  it("a fire queued behind the card after an earlier run finished waits for you too", () => {
+    const later = { ...chat, runs: [run("r0", 1, "completed", "task-1", "2026-10-14T14:30:00.000Z"), { ...intro, ordinal: 2 }, run("r1", 3, "queued", "task-1", "2026-10-14T15:24:00.000Z")] } as typeof chat;
+    const outcome = routineRunOutcomes(later).get("task-1")!;
+    expect(outcome).toMatchObject({ runId: "r0", queuedRuns: 1, waitsOn: "you" });
+    expect(routineMarker(routine({ runCount: 2 }), { ...LA, outcome }).kind).toBe("needs-you");
+    expect(lastRunLine(routine({ runCount: 2 }), { ...LA, outcome })).toBe("Ran once · a run waits for your answer in the chat");
   });
 });
 
