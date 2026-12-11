@@ -17,7 +17,7 @@ export const t3Root = path.join(repoRoot, "vendor", "t3code");
 /** Directories in this repo whose children are mounted into T3's pnpm workspace. */
 export const OVERLAY_PARENTS = ["apps", "packages"];
 /** The pnpm version T3 pins in its package.json `packageManager`. */
-export const PNPM_SPEC = "pnpm@12.14.0";
+export const PNPM_SPEC = "pnpm@12.26.0";
 
 /** The environment for processes we start; the scrub list lives in apps/openbots/src/env.mjs. */
 export function sanitizedEnv(extra = {}) {

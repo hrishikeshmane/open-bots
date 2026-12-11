@@ -2,7 +2,8 @@
 /**
  * bot-ui's Menu, Combobox and Command copies at T3 9e09926d97 (bumped from 88d104a35f; the vendored
  * history is squashed, so no PR numbers), open in a DOM: Menu's `width="content"` and the new
- * `MenuSearchInput` (letters stay in the field, ArrowDown and Esc reach the menu, a spinner while
+ * `MenuSearchInput` (letters stay in the field, the up and down arrows and Esc reach the menu (ArrowUp
+ * since T3 v0.1.15, with the left and right arrows of an empty field), a spinner while
  * busy) and its lighter check stroke; Combobox rows' foreground-tint highlight; and the command
  * palette focusing its input even when a button comes first.
  */
@@ -78,7 +79,7 @@ describe("MenuPopup width", () => {
 });
 
 describe("MenuSearchInput", () => {
-  it("keeps letters in the field and lets ArrowDown and Escape reach the menu", async () => {
+  it("keeps letters in the field and lets the up and down arrows and Escape reach the menu", async () => {
     const outer = vi.fn();
     const own = vi.fn();
     await mount(
@@ -97,7 +98,7 @@ describe("MenuSearchInput", () => {
       });
     }
     expect(own.mock.calls.map(([key]) => key)).toEqual(["b", "ArrowUp", "Enter", "ArrowDown"]);
-    expect(outer.mock.calls.map(([key]) => key)).toEqual(["ArrowDown"]);
+    expect(outer.mock.calls.map(([key]) => key)).toEqual(["ArrowUp", "ArrowDown"]);
   });
 
   it("shows a search glyph, or a spinner while busy", async () => {

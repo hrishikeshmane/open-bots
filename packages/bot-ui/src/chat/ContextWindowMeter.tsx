@@ -22,7 +22,10 @@ function formatPercentage(value: number | null): string | null {
   return `${Math.round(value)}%`;
 }
 
-/** lib/contextWindow.ts `formatContextWindowTokens`. */
+/**
+ * lib/contextWindow.ts `formatContextWindowTokens`: exact half steps round up in both units
+ * (#49207). Upstream's locale argument (#49654) is left out: our words are English only.
+ */
 export function formatContextWindowTokens(value: number | null): string {
   if (value === null || !Number.isFinite(value)) {
     return "0";
@@ -31,12 +34,12 @@ export function formatContextWindowTokens(value: number | null): string {
     return `${Math.round(value)}`;
   }
   if (value < 10_000) {
-    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}k`;
+    return `${Math.round(value / 100) / 10}k`;
   }
   if (value < 999_500) {
     return `${Math.round(value / 1_000)}k`;
   }
-  return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}m`;
+  return `${Math.round(value / 100_000) / 10}m`;
 }
 
 /** ContextWindowMeter.logic.ts, with "summarises" for "compacts" (OpenBots' words). */

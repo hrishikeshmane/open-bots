@@ -12,8 +12,8 @@ import { after, before, describe, it } from "node:test";
 
 import { startFakeExecutorHttp } from "../../../scripts/qa/fake-executor-http.mjs";
 import { controlPaths } from "../src/control/config.mjs";
-import { writeExecutorConfig } from "../src/control/executor.mjs";
-import { allowReturnOrigin, parseCallbackUrl, reasonCode, returnOrigin } from "../src/control/executorSignIn.mjs";
+import { ExecutorError, writeExecutorConfig } from "../src/control/executor.mjs";
+import { allowReturnOrigin, parseCallbackUrl, reasonCode, returnOrigin, signInFailure } from "../src/control/executorSignIn.mjs";
 import { managedCommand } from "../src/control/executorSidecar.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { addAllowedOrigins, ensureControlToken } from "../src/control/token.mjs";
@@ -74,6 +74,13 @@ describe("pure parts", () => {
     assert.equal(parseCallbackUrl(`${WEB}/apps/callback?code=a&state=b`, { allowed }).searchParams.get("code"), "a");
     for (const bad of [`${WEB}/apps/callbackx?code=a`, "http://127.0.0.1:5398/apps/callback?code=a", "https://evil.example/apps/callback?code=a", "nope", 7]) assert.throws(() => parseCallbackUrl(bad, { allowed }), /return page|origin/, String(bad));
     assert.deepEqual(["access_denied", "denied", "redirect_uri_mismatch", "sign_in_expired", "scope_exceeded", "client_registration_required", "service_unavailable", "weird"].map(reasonCode), ["cancelled", "cancelled", "redirect_mismatch", "expired", "missing_permission", "client_required", "down", "failed"]);
+  });
+
+  it("beta.87's AccountCheckRefused (the app's own check refused the account while saving) is a refused key, in the app's words", () => {
+    const error = new ExecutorError(409, "Executor: AccountCheckRefused: The app's check refused the account (unauthorized).", "AccountCheckRefused");
+    error.executor = { status: 422, tag: "AccountCheckRefused", message: "The app's check refused the account (unauthorized).", fields: { _tag: "AccountCheckRefused", app: "app_x", requirement: "service", kind: "unauthorized", appMessage: "Bad token" } };
+    const refused = signInFailure(error);
+    assert.deepEqual([refused.status, refused.code], [422, "key_rejected"]);
   });
 });
 
