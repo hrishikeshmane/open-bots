@@ -1,17 +1,23 @@
 import { RegistryContext } from "@effect/atom-react";
 import { AnchoredToastProvider, ToastProvider } from "@open-bots/bot-ui/components/toast";
 import { TooltipProvider } from "@open-bots/bot-ui/components/tooltip";
-import { RouterProvider } from "@tanstack/react-router";
+import { RouterProvider, type AnyRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 
 import { appAtomRegistry } from "../lib/atomRegistry";
 import { router } from "./router";
 
 export function App() {
-  // Settings opens often and its page is its own chunk: it loads while the app is idle, so the first
-  // open never evaluates it under the click (a 77 ms task in the production build).
+  // Settings opens often and its page is its own chunk: the chunk loads while the app is idle, so the
+  // first open never fetches and evaluates it under the click (a 77 ms task in the production build).
+  // Only the chunk: `preloadRoute` also parks a match in the router's cache, which the next
+  // navigation empties while the chunk is still on its way, and the preload then reads a match that
+  // is gone (a TypeError in the console on every page load).
   useEffect(() => {
-    const preload = () => void router.preloadRoute({ to: "/settings" }).catch(() => undefined);
+    const preload = () => {
+      const route = (router.routesByPath as Record<string, AnyRoute | undefined>)["/settings"];
+      if (route !== undefined) void Promise.resolve(router.loadRouteChunk(route)).catch(() => undefined);
+    };
     if (typeof window.requestIdleCallback !== "function") {
       const timer = window.setTimeout(preload, 2000);
       return () => window.clearTimeout(timer);
