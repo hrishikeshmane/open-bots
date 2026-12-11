@@ -82,7 +82,7 @@ labels apply.
     host's own addresses (the table copied from T3's `htmlRender/publicProxy.ts`), then connects to
     the IP it checked, so DNS rebinding can't slip through.
   - It logs each host and the bytes per Bot.
-- **Driving the browser.** playwright-core 1.60.0 (already in T3's lockfile) is used over the pipe
+- **Driving the browser.** playwright-core (the version in T3's lockfile, `PLAYWRIGHT_VERSION` in `box.mjs`; a test keeps them equal) is used over the pipe
   for snapshots and actions. If it can't keep the pipe through the bwrap wrapper (measure first),
   the host uses raw CDP on fds 3/4, as both spikes did, and Playwright only for snapshots.
 - **The `ComputerProvider` seam:** `{ kind: "local", open(botId), close(botId) }`. Phase 2 adds

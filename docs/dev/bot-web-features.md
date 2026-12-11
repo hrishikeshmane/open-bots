@@ -107,14 +107,17 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 (tablet) or a bottom sheet (phone: `{Name}` and Done), each with `variant="panel"`; `when(selection)`
 filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
 Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, shell design §4): the face
-(on the computer it opens the avatar picker under the name, `bot-panel-avatar`; a tap saves through the edit
+(on the computer it opens the avatars unit's picker card in its place, `bot-panel-avatar`, Done `bot-panel-avatar-done`; a tap saves through the edit
 form's path, `useAvatarSave`), name and role, then three tabs (`bot-panel-tab-details|computer|advanced`).
 Details: Waiting for you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx`
 `useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`: the model
 picker in place, `BotModelPicker`, This Bot saved through `switchBotModel`; Apps `works-with-apps`; no Fallback row
 until the switch exists) and Library (Chats from two chats, `library-chats`; Files `library-files`).
-Computer: unit S6's tab (`features/details/mounts.tsx` `ComputerTab`; until it lands, today's screen
-preview, `details-screen`, and the computer switch). Advanced: This Bot, Access, Reach it from, In the
+Computer: the Computer tab (`features/details/ComputerTab.tsx`, shell design §4.1:
+`computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live; the live page on the one stream per
+Bot `features/details/screenHub.ts` shares with the Computer page, only while seen; Take over / Give back, back,
+forward, reload and the address, Full screen (the Computer page), Close; its tabs, sites, sign-ins and downloads a
+tap away; `computerLive.ts` is what the tab and the page share). Advanced: This Bot, Access, Reach it from, In the
 sidebar and Actions (`advanced-<page>` rows; `open-duplicate`, `open-export`, `toggle-hidden`, `open-delete`).
 A row opens its editor as a sub-page (`bot-panel-subpage`, `data-page`; `features/details/panelPages.tsx`),
 with Back (`panel-back`) and its title (`panel-page-title`) in the panel's header row
@@ -123,8 +126,8 @@ then closes the panel. Where the panel is (tab, sub-page, Duplicate or Delete op
 `features/details/panelNav.ts`: `setPanelPlace`, `requestPanelPlace` (opens the panel once the Bot's
 chat is on screen, `PanelOpener`), `placeOfSection` (an old `?section=` id to its sub-page). Unsaved
 edits in a form part hold Back, Esc and a tab switch (`registerPanelLeaveGuard`, UnsavedGuard `ask`).
-What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (S4's picker mounted; S2's Share and
-S6's Computer tab are stand-ins until they land).
+What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (S4's picker and S6's tab mounted; S2's
+Share is a stand-in until it lands).
 A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it

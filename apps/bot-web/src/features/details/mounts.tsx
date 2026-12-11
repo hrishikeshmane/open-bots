@@ -4,7 +4,7 @@
  * the panel works on its own; when it lands, its line below becomes a re-export:
  *
  *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5): mounted
- *   ComputerTab        S6, the Computer tab (§4.1)
+ *   ComputerTab        S6, the Computer tab (§4.1): mounted
  *
  * No Fallback row until `SHOW_FALLBACK_ROW`: the switch isn't built yet, and a row that does nothing is clutter.
  *   PanelShare         S2, the chat header's Share menu, moved into the panel's top bar (§3)
@@ -16,18 +16,13 @@ import type { ModelRef } from "@open-bots/t3-adapter";
 import { CopyIcon, Share2Icon, UploadIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
-import type { DetailsSectionProps } from "../../app/registry/types";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
-import { useComputerAvailable } from "../../connection/launcherComputer";
 import { lastBotRecord, modelOf, switchBotModel, useBotRecord } from "../../lib/bots";
 import { toast } from "../../lib/toast";
 import { BotModelPicker as RealBotModelPicker } from "../bots/BotModelPicker";
 import { useBotProviderChoices } from "../bots/providers";
 import { setPanelPlace } from "./panelNav";
-import { ScreenSection } from "./ScreenPreview";
-import { BotComputerPage } from "./settingsPages";
 import type { DetailsBot } from "./useDetailsBot";
-import { useSelectedBot } from "./useSelectedBot";
 
 /**
  * The Details › Model row's picker (S4's BotModelPicker, §5): This Bot writes the Bot's model through
@@ -53,28 +48,7 @@ function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "mo
 export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot; readonly role?: "model" | "fallback" }> = PanelModelPicker;
 export { SHOW_FALLBACK_ROW } from "../bots/BotModelPicker";
 
-/** Stand-in for S6's tab: today's Computer pieces (the live preview, then its switch and Open screen), or why there is none. */
-function ComputerTabStub(props: DetailsSectionProps) {
-  const state = useSelectedBot(props.selection);
-  const slug = state.status === "ready" ? state.bot.slug : null;
-  const available = useComputerAvailable(slug ?? "");
-  if (slug === null) return null;
-  if (available === false) {
-    return (
-      <p className="px-4 pt-2 text-center text-[13px] text-muted-foreground" data-testid="computer-unavailable">
-        There's no browser for Bots on this computer yet.
-      </p>
-    );
-  }
-  return (
-    <div className="grid gap-6">
-      <ScreenSection selection={props.selection} variant="panel" />
-      <BotComputerPage selection={props.selection} />
-    </div>
-  );
-}
-
-export const ComputerTab: ComponentType<DetailsSectionProps> = ComputerTabStub;
+export { ComputerTab } from "./ComputerTab";
 
 /** Stand-in for S2's Share menu: what of it the panel can do on its own (Export, Duplicate). */
 function PanelShareStub(props: { readonly slug: string; readonly name: string; readonly className?: string }) {

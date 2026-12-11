@@ -60,18 +60,28 @@ export interface ComputerTab {
 }
 
 /**
- * What the owner can send besides T3's stream input: open an address, back, reload (while holding
- * control), and which tab to watch or close (`closeTab` while holding; never the Bot's tab).
+ * What the owner can send besides T3's stream input: open an address, back, forward, reload (while
+ * holding control), which tab to watch or close (`closeTab` while holding; never the Bot's tab), and
+ * close the browser (any time: as its idle stop does; the Bot's next call opens it again).
  */
 export type ComputerOwnerInput =
   | { readonly type: "navigate"; readonly url: string }
   | { readonly type: "back" }
+  | { readonly type: "forward" }
   | { readonly type: "reload" }
+  | { readonly type: "closeBrowser" }
   | { readonly type: "viewTab"; readonly tabId: string }
   | { readonly type: "closeTab"; readonly tabId: string };
 
 /** The longest address the launcher takes. */
 export const MAX_ADDRESS_LENGTH = 2048;
+
+/** Why a Bot's browser can't start on this computer: the first part missing, and the next step, in one message. */
+export interface ComputerUnready {
+  /** "no_sandbox_tools", "no_browser", "no_driver", or one a newer launcher adds. */
+  readonly code: string;
+  readonly message: string;
+}
 
 /** `GET /v1/bots/:bot/computer`. */
 export interface ComputerInfo {
@@ -95,6 +105,8 @@ export interface ComputerInfo {
   readonly downloads: ReadonlyArray<ComputerDownload>;
   /** The browser's tabs (empty from an older launcher: one tab, the Bot's). */
   readonly tabs: ReadonlyArray<ComputerTab>;
+  /** While it isn't running: why it couldn't start here, or null (also from an older launcher). */
+  readonly unready: ComputerUnready | null;
 }
 
 /** One frame of the screencast (`GET …/computer/frame`): JPEG bytes and what the headers said. */
@@ -147,6 +159,12 @@ export function normalizeComputerInfo(raw: unknown): ComputerInfo {
       const state = typeof item.state === "string" && DOWNLOAD_STATES.has(item.state) ? (item.state as ComputerDownload["state"]) : "failed";
       return [{ id, name, url: str(item.url), site: str(item.site), size: num(item.size), state, at: stamp(item.at), note: str(item.note), saved: savedPath(item.saved) }];
     }),
+    unready: (() => {
+      const item = record(body.unready);
+      const code = str(item.code);
+      const message = str(item.message);
+      return code && message ? { code, message } : null;
+    })(),
     tabs: (Array.isArray(body.tabs) ? body.tabs : []).flatMap((entry): ReadonlyArray<ComputerTab> => {
       const item = record(entry);
       const id = str(item.id);
