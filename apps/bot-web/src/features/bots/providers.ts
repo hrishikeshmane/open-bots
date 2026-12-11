@@ -175,6 +175,11 @@ export function pickerGroups(providers: Pick<BotProviderChoices, "choices" | "co
       setUp.push({ kind: "set-up", key: choice.instanceId, driver: choice.driver, label, detail: choice.note ?? "Not ready on this computer" });
     }
   }
+  // No Claude for Bots here yet (Claude Code not installed, or the Bots not set up): its row starts
+  // setup's Connect Claude, which does both. This is the picker's "nothing connected" state too.
+  if (!providers.choices.some((choice) => choice.instanceId === BOTS_PROVIDER_INSTANCE_ID)) {
+    setUp.push({ kind: "set-up", key: BOTS_PROVIDER_INSTANCE_ID, driver: "claudeAgent", label: "Claude", detail: "Not connected yet" });
+  }
   for (const later of providers.comingLater) {
     if (later.instanceId !== CODEX_BOTS_INSTANCE_ID) continue;
     setUp.push({ kind: "set-up", key: later.instanceId, driver: later.driver, label: providerName(later.driver, later.label), detail: "Not on this computer" });
@@ -237,12 +242,12 @@ export async function applyEveryBot(
 }
 
 /**
- * Where a picker's Sign in goes: today's sign-in flow, never a new one. The desktop app opens
- * Terminal on the provider's own login (`providerSignIn`); a browser goes to the setup wizard's
- * sign-in step (Claude) or Settings' Codex row, which say how.
+ * Where a picker's Sign in or Set up goes: today's flow, never a new one. Claude: setup's Connect
+ * Claude card (`/welcome`), which sets the Bots up, installs Claude Code if it is missing and signs
+ * in, all from one card. Codex: the desktop app's Terminal on Codex's own login
+ * (`providerSignIn`) for a sign-in, else Settings' Codex row, which says how.
  */
-export function signInTarget(driver: string, terminal: boolean): { readonly kind: "terminal"; readonly provider: "claude" | "codex" } | { readonly kind: "link"; readonly to: "/welcome" } | { readonly kind: "settings"; readonly row: "codex" } {
-  const provider = driver === "codex" ? "codex" : "claude";
-  if (terminal) return { kind: "terminal", provider };
-  return provider === "claude" ? { kind: "link", to: "/welcome" } : { kind: "settings", row: "codex" };
+export function signInTarget(driver: string, terminal: boolean): { readonly kind: "terminal"; readonly provider: "codex" } | { readonly kind: "link"; readonly to: "/welcome" } | { readonly kind: "settings"; readonly row: "codex" } {
+  if (driver !== "codex") return { kind: "link", to: "/welcome" };
+  return terminal ? { kind: "terminal", provider: "codex" } : { kind: "settings", row: "codex" };
 }

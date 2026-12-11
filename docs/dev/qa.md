@@ -103,7 +103,7 @@ a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more
 5167] [--keep]` on the built app and a private stack: four Bots on the fake agent and a second fake instance, so
 there are two providers. It checks the picker opens focused, filters across providers, closes on Escape, This Bot
 writes one Bot only, High effort is stored on the home chat and reaches the agent (the fake's `thought_level` in its
-trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens Settings.
+trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
 Shots at 1440 and 390, dark and light. About 2 min.
 
 ## Bot settings pages

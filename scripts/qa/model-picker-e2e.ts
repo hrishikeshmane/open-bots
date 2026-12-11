@@ -299,7 +299,8 @@ try {
     await desk.evaluate(press(q("[data-testid=model-picker-set-up]")));
     await sleep(1500);
     const where = (await desk.evaluate("location.pathname + location.hash")) as string;
-    check("Set up opens Settings › Usage & providers", where.startsWith("/settings") && where.includes("usage"), { setUp, where });
+    // claude-bots is the one off here: its Set up is setup's Connect Claude card.
+    check("Set up opens today's flow (Connect Claude in setup, or Settings for Codex)", where.startsWith("/welcome") || (where.startsWith("/settings") && where.includes("usage")), { setUp, where });
   } else say("  (no provider to set up on this stack)");
 
   const phone = await open(390);

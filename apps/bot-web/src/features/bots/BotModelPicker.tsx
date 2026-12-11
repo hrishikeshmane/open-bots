@@ -5,8 +5,8 @@
  * `pickerGroups`. A pick with This Bot calls `onChange` (the host writes the Bot: the edit form's
  * draft, the panel's save). Every Bot also makes it the starting model for new Bots and moves every
  * other Bot on the old starting model (`planModelChoice`), after asking when more than one would
- * move. The effort menu changes this Bot only. Sign in starts today's sign-in (the desktop app's
- * Terminal, else the setup wizard); Set up goes to Settings › Usage & providers.
+ * move. The effort menu changes this Bot only. Sign in and Set up start today's flows
+ * (`signInTarget`): Claude's is setup's Connect Claude card; Codex's is Terminal or Settings' Codex row.
  *
  * `role="fallback"` is the Fallback row: its value and the "not active yet" pill only, until the
  * fallback switch exists (docs/design/fallback.md).
@@ -125,18 +125,13 @@ export function BotModelPicker(props: BotModelPickerProps) {
   };
 
   const action = (group: Extract<ModelPickerGroup, { kind: "sign-in" | "set-up" }>) => {
-    const provider = group.driver === "codex" ? "codex" : "claude";
-    if (group.kind === "sign-in") {
-      const way = providerSignIn(provider);
-      const target = signInTarget(group.driver, way.kind === "terminal");
-      if (target.kind === "terminal" && way.kind === "terminal") {
-        way.open();
-        setProbing(true);
-      } else if (target.kind === "link") void navigate({ to: target.to });
-      else void navigate(settingsLink("codex"));
-      return;
-    }
-    void navigate(settingsLink(provider));
+    const way = providerSignIn("codex");
+    const target = signInTarget(group.driver, group.kind === "sign-in" && way.kind === "terminal");
+    if (target.kind === "terminal" && way.kind === "terminal") {
+      way.open();
+      setProbing(true);
+    } else if (target.kind === "link") void navigate({ to: target.to });
+    else void navigate(settingsLink("codex"));
   };
 
   const nextName = confirm ? (providers.choices.flatMap((entry) => entry.models).find((entry) => entry.slug === confirm.bot.model)?.name ?? confirm.bot.model) : null;

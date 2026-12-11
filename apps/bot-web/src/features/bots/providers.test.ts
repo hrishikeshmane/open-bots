@@ -31,6 +31,8 @@ describe("the model picker's groups", () => {
       ["ready", "claude-bots"],
       ["set-up", "codex-bots"],
     ]);
+    // Nothing connected (a fresh install without Claude Code): Claude's Set up row, for Connect Claude.
+    expect(pickerGroups({ choices: [], comingLater: [], proven: null })).toEqual([{ kind: "set-up", key: "claude-bots", driver: "claudeAgent", label: "Claude", detail: "Not connected yet" }]);
   });
 
   it("sends a disabled or erroring provider to Set up with its reason", () => {
@@ -81,10 +83,11 @@ describe("This Bot and Every Bot", () => {
 });
 
 describe("a signed-out provider's Sign in", () => {
-  it("starts today's flow: Terminal in the desktop app, else the setup wizard (Claude) or Settings' Codex row", () => {
-    expect(signInTarget("claudeAgent", true)).toEqual({ kind: "terminal", provider: "claude" });
-    expect(signInTarget("codex", true)).toEqual({ kind: "terminal", provider: "codex" });
+  it("starts today's flow: Claude's Connect card in setup, Codex's Terminal in the desktop app or its Settings row", () => {
+    // Connect Claude installs Claude Code and signs in from one card, in the desktop app too.
+    expect(signInTarget("claudeAgent", true)).toEqual({ kind: "link", to: "/welcome" });
     expect(signInTarget("claudeAgent", false)).toEqual({ kind: "link", to: "/welcome" });
+    expect(signInTarget("codex", true)).toEqual({ kind: "terminal", provider: "codex" });
     expect(signInTarget("codex", false)).toEqual({ kind: "settings", row: "codex" });
   });
 });
