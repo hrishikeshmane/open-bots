@@ -1573,6 +1573,18 @@ are disabled in dev (Codex would also run thread-title generation).
   symlink): the typed spelling fails both. The per-Bot temp denies name only real directories there:
   never Claude's `cwd-<id>` files, never a link (a deny through it lands on its target, which could be
   a Bot's own dir).
+- **macOS: 44 bytes** (`paths.mjs` `CLAUDE_UID_TMP_MAX_BYTES`, `botTmpRoot`). Claude Code uses
+  `<CLAUDE_CODE_TMPDIR>/claude-<uid>` for a sandboxed command's temp only while it is 44 bytes or
+  less (read in 2.1.335's bundle: `Buffer.byteLength(dir) <= 44`, else `os.tmpdir()/claude-<uid>`),
+  and Seatbelt does not let the command write there: every Bash command then ends "operation not
+  permitted: /tmp/claude-<uid>/cwd-<id>" after it ran. So when `<state>/bot-tmp` is too long, the
+  temp root is `/private/tmp/o<id>`, `<id>` 10 hex of sha256 of the uid and the state root: one per
+  user and state root, 32 bytes plus the uid's digits with `claude-<uid>`, 42 for a 32-bit uid's
+  10. The first version, `o<uid>-<6 hex>`, was 29 bytes plus twice the uid's digits, too long from
+  8 digits (a Mac bound to a directory service); the sweep still removes those. In the shared
+  `/private/tmp` another user may make the name first: `ensureBotTmp` refuses a folder it does not
+  own, makes it 0700 and writes a marker naming the state root; the sweep removes only this user's
+  marked ones whose state root is gone. `botTmpTooLong` is the backstop at setup and in `status`.
 - **The user's temp dirs** (`managedRules` via `hostClaudeTempRules`, `config.mjs` `hostClaudeTemps`):
   `claude-<uid>` under `/tmp`, `/private/tmp` and the launcher's `$TMPDIR` are sandbox denyRead and
   denyWrite (literal paths: the Linux sandbox skips globs) and `Read/Edit/Write(/<dir>/**)` denies;
