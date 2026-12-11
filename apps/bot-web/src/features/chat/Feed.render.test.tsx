@@ -78,6 +78,10 @@ describe("Feed rendering", () => {
   };
 
   it("re-renders only the streaming row on an update", async () => {
+    // Under reduced motion a streamed reply shows each update as it comes; paced, its body renders
+    // only on a pacing step (pacedReply), which this test's frames never reach.
+    const matchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({ matches: query.includes("reduce"), media: query, addEventListener() {}, removeEventListener() {} })) as never;
     const first = [assistant("a", "One."), assistant("b", "Two."), assistant("c", "Three.", true)];
     const feed = mount();
     counts.botRows = 0;
@@ -97,6 +101,7 @@ describe("Feed rendering", () => {
     await feed.render([...same]);
     expect(counts.botRows).toBe(0);
     await feed.unmount();
+    window.matchMedia = matchMedia;
   });
 
   it("animates a live arrival without re-rendering another row, never on first render or a streamed frame", async () => {
