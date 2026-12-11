@@ -13,7 +13,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { canRunBots, modelCostHints, pickNewBotModel, restrictBotsModels, unavailableModelNote } from "@open-bots/bot-kit/prefs";
 import type { ModelPickerGroup, ModelPickerScope } from "@open-bots/bot-ui/chat/ModelPicker";
-import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelEffortView, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
+import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, isFakeAgentInstance, CODEX_BOTS_INSTANCE_ID, type BotsProviderStatus, type EnvironmentId, type ModelEffortView, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
 
 import { t3 } from "../../connection/client";
@@ -52,14 +52,14 @@ function choiceOf(provider: ProviderView): ProviderChoice {
   const models = provider.models.length > 0 ? provider.models : [{ slug: "default", name: "Default", isDefault: true }];
   let note: string | null = null;
   if (!provider.enabled) note = "Disabled on this server.";
-  else if (provider.authStatus !== "authenticated" && provider.instanceId !== FAKE_INSTANCE_ID) note = NOT_LOGGED_IN;
+  else if (provider.authStatus !== "authenticated" && !isFakeAgentInstance(provider.instanceId)) note = NOT_LOGGED_IN;
   else if (provider.status === "error") note = provider.message ?? "Reports an error.";
   return {
     instanceId: provider.instanceId,
     label: provider.displayName ?? provider.instanceId,
     driver: provider.driver,
-    // The fake agent needs no login.
-    ready: canRunBots(provider, FAKE_INSTANCE_ID),
+    // The fake agent (a worktree's own too) needs no login.
+    ready: canRunBots(provider, isFakeAgentInstance(provider.instanceId) ? provider.instanceId : FAKE_INSTANCE_ID),
     note,
     models,
   };
@@ -166,7 +166,7 @@ export function pickerGroups(providers: Pick<BotProviderChoices, "choices" | "co
         instanceId: choice.instanceId,
         driver: choice.driver,
         label,
-        state: choice.instanceId === FAKE_INSTANCE_ID ? "for testing" : "signed in",
+        state: isFakeAgentInstance(choice.instanceId) ? "for testing" : "signed in",
         models: choice.models.map((model) => ({ slug: model.slug, name: model.name, hint: hints.get(model.slug) ?? null })),
       });
     } else if (choice.note === NOT_LOGGED_IN) {
@@ -234,4 +234,15 @@ export async function applyEveryBot(
     if (!moved.ok) failed.push({ slug, error: moved.error });
   }
   return failed;
+}
+
+/**
+ * Where a picker's Sign in goes: today's sign-in flow, never a new one. The desktop app opens
+ * Terminal on the provider's own login (`providerSignIn`); a browser goes to the setup wizard's
+ * sign-in step (Claude) or Settings' Codex row, which say how.
+ */
+export function signInTarget(driver: string, terminal: boolean): { readonly kind: "terminal"; readonly provider: "claude" | "codex" } | { readonly kind: "link"; readonly to: "/welcome" } | { readonly kind: "settings"; readonly row: "codex" } {
+  const provider = driver === "codex" ? "codex" : "claude";
+  if (terminal) return { kind: "terminal", provider };
+  return provider === "claude" ? { kind: "link", to: "/welcome" } : { kind: "settings", row: "codex" };
 }

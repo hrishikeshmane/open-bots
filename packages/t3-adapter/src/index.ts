@@ -40,6 +40,7 @@ export {
   stripPairingSecretsFromUrl,
 } from "./servers.ts";
 export { EMPTY_SHELL } from "./shell.ts";
+export { isFakeAgentInstance } from "./botsInstance.ts";
 export { DEFAULT_EFFORT_ID, effortValue, withEffort } from "./modelSelection.ts";
 export { rankModelPickerSearch, type ModelPickerSearchableModel } from "./client-runtime/model-search.ts";
 export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView } from "./access.ts";

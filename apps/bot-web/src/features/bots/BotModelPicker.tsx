@@ -27,7 +27,7 @@ import { providerSignIn } from "../../lib/desktop";
 import { writePrefs } from "../../lib/prefs";
 import { useSignInProbe } from "../onboarding/ClaudeSignIn";
 import { settingsLink } from "../settings/sections";
-import { applyEveryBot, CONFIRM_FOLLOWERS, pickerGroups, planModelChoice, providerName, useBotProviderChoices, type ModelChoicePlan } from "./providers";
+import { applyEveryBot, CONFIRM_FOLLOWERS, pickerGroups, planModelChoice, providerName, signInTarget, useBotProviderChoices, type ModelChoicePlan } from "./providers";
 
 export interface BotModelPickerProps {
   readonly environmentId: EnvironmentId | null;
@@ -127,15 +127,12 @@ export function BotModelPicker(props: BotModelPickerProps) {
   const action = (group: Extract<ModelPickerGroup, { kind: "sign-in" | "set-up" }>) => {
     const provider = group.driver === "codex" ? "codex" : "claude";
     if (group.kind === "sign-in") {
-      // Today's sign-in: the desktop app opens Terminal on the provider's own login; elsewhere the
-      // setup wizard's sign-in step (Claude) or Settings' Codex row says how.
       const way = providerSignIn(provider);
-      if (way.kind === "terminal") {
+      const target = signInTarget(group.driver, way.kind === "terminal");
+      if (target.kind === "terminal" && way.kind === "terminal") {
         way.open();
         setProbing(true);
-        return;
-      }
-      if (provider === "claude") void navigate({ to: "/welcome" });
+      } else if (target.kind === "link") void navigate({ to: target.to });
       else void navigate(settingsLink("codex"));
       return;
     }

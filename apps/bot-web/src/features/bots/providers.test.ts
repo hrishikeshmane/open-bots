@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { applyEveryBot, CODEX_SET_UP, pickerGroups, planModelChoice, type ProviderChoice } from "./providers";
+import { applyEveryBot, CODEX_SET_UP, pickerGroups, planModelChoice, signInTarget, type ProviderChoice } from "./providers";
 
 const claude: ProviderChoice = {
   instanceId: "claude-bots",
@@ -77,5 +77,14 @@ describe("This Bot and Every Bot", () => {
     await applyEveryBot(planModelChoice({ scope: "bot", choice: haiku, slug: "chief", startingModel: sonnet, bots }), { writeStartingModel, moveBot });
     expect(writeStartingModel).not.toHaveBeenCalled();
     expect(moveBot).not.toHaveBeenCalled();
+  });
+});
+
+describe("a signed-out provider's Sign in", () => {
+  it("starts today's flow: Terminal in the desktop app, else the setup wizard (Claude) or Settings' Codex row", () => {
+    expect(signInTarget("claudeAgent", true)).toEqual({ kind: "terminal", provider: "claude" });
+    expect(signInTarget("codex", true)).toEqual({ kind: "terminal", provider: "codex" });
+    expect(signInTarget("claudeAgent", false)).toEqual({ kind: "link", to: "/welcome" });
+    expect(signInTarget("codex", false)).toEqual({ kind: "settings", row: "codex" });
   });
 });
