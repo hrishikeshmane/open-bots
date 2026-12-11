@@ -163,6 +163,27 @@ describe("installBrowser", () => {
     }
   });
 
+  it("one placed meanwhile by another install is kept, not replaced", async () => {
+    const box = machine();
+    try {
+      const { release, fetchImpl } = served(zip(GOOD));
+      const dir = path.join(browserInstallRoot(box.paths, "linux64"), "1.0.0.0");
+      // The other install lands while this one downloads.
+      const racing = async (...args) => {
+        const response = await fetchImpl(...args);
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, "chrome-headless-shell"), "theirs", { mode: 0o755 });
+        return response;
+      };
+      const result = await installBrowser({ paths: box.paths, release, fetchImpl: racing });
+      assert.equal(result.already, true);
+      assert.equal(fs.readFileSync(result.path, "utf8"), "theirs");
+      assert.deepEqual(fs.readdirSync(path.dirname(dir)), ["1.0.0.0"], "no temp folder left");
+    } finally {
+      box.cleanup();
+    }
+  });
+
   it("a wrong sha256 is refused before anything is unpacked", async () => {
     const box = machine();
     try {

@@ -269,9 +269,12 @@ async function toolsInstall(values, layout, { say, die, trials, fetchImpl, pins,
   } else if (action === "own-prebuilt") {
     say(`OpenBots' prebuilt tools are installed already (${report.bin}) and pass their trials`);
   } else if (action === "unsupported") {
+    // The browser doesn't need these tools to download: get it before saying what's missing.
+    if (browser) await browser(controlPaths(layout), { say });
     die(UNSUPPORTED(), "TOOLS_MISSING");
     return;
   } else if (action === "needs-source") {
+    if (browser) await browser(controlPaths(layout), { say });
     die(NO_SOURCE, "TOOLS_MISSING");
     return;
   } else if (action === "trial-failed") {

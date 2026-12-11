@@ -327,6 +327,9 @@ export async function installBrowser({ paths, release = browserRelease(), fetchI
     const unpacked = path.join(staging, "browser");
     await unpackBrowser(archive, unpacked, release.platform);
     const destination = path.join(root, release.version);
+    // Another install (the app's, or a command's) put it in place meanwhile: keep that one, which a browser may be running.
+    const placed = installedBrowser(paths, release);
+    if (placed !== null) return { path: placed, version: release.version, bytes: release.bytes, ms: now() - started, already: true };
     try {
       fs.rmSync(destination, { recursive: true, force: true });
       fs.renameSync(unpacked, destination);
