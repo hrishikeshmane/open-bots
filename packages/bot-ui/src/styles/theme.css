@@ -52,10 +52,11 @@
    * T3 has no faint tier (it fades muted to 70%, which also fails), so faint sits at the 4.5:1
    * floor and muted moves a visible step above it. Faint was #73737d: 4.49:1 on the sidebar's
    * #fafafa, under its section headings (QA pass 2); #71717b was 4.39:1 on --row-hover and
-   * --control (research 29's contrast test); #6e6e78 is 4.59:1 there, 4.91:1 on canvas.
+   * --control (research 29's contrast test); #6e6e78 was 4.43:1 on the shell's --pill (settings-plus
+   * review), so #686872: 4.84:1 on --pill, 4.51:1 on --pill-hover, 5.4:1 on canvas.
    */
   --muted-text: #62626b;
-  --faint: #6e6e78;
+  --faint: #686872;
   --control: #f4f4f5;
   --primary: #18181b;
   --primary-fg: #ffffff;

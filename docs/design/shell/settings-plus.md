@@ -239,7 +239,7 @@ clear 4.5:1 on the warmer steps.
 | `--border` / `--border-soft` | `#e4e4e7` / `#efeff1` | `#e5ddcf` / `#ede6da` |
 | `--text` / `--strong` | `#18181b` | `#1f1b16` |
 | `--muted-text` | `#62626b` | `#5f584d` |
-| `--faint` | `#6e6e78` | `#6b6357` |
+| `--faint` | `#686872` | `#6b6357` |
 | `--primary` / `--primary-fg` | `#18181b` / `#ffffff` | `#2a241d` / `#fffdf9` |
 | `--input` | `#d4d4d8` | `#d6ccbb` |
 | `--user-bubble` / `--bot-bubble` | `#ebebed` / `#f2f2f4` | `#ebe4d8` / `#f3eee5` |
@@ -261,8 +261,9 @@ popover and dialog:
 | Black | 14.94 | 6.46 | 5.04 | 6.54 (error) | 14.41 |
 | Warm | 13.55 | 5.56 | 4.90 | 5.18 (success) | 10.58 |
 
-Warm keeps light's two never-drawn pairs (faint, and warning ink, in your bubble). Light's faint on
-the shell note's `--pill` is 4.43:1 in the measurement, so nothing faint sits on a pill. The
+Warm keeps light's old never-drawn pairs (faint, and warning ink, in your bubble), and its faint
+stays off a pill. Light's faint was 4.43:1 on the shell note's `--pill`; S1 moved it to `#686872`
+(4.84:1 on `--pill`, 4.51:1 on `--pill-hover`), so light faint now passes on a pill and in your bubble. The
 Settings search uses muted (a follow-up for S1's sidebar search, §6). The build adds Black and Warm
 to `theme.contrast.test.ts` beside light and dark.
 
