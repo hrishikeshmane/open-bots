@@ -1,5 +1,5 @@
 /**
- * What a Bot was given and what it made with it, as pages of "{Name} settings": Routines (its
+ * What a Bot was given and what it made with it, as sub-pages of its panel's Advanced tab: Routines (its
  * routines, under the card that says whether it saves its own), Helpers (every helper it started,
  * across its chats), Pages (what it rendered for you, the Library's own list) and Skills. Each
  * page opens with the card bot-kit `abilityLine` words: what it is, whether it's open to this Bot,
@@ -24,6 +24,7 @@ import { runCommand } from "../../lib/commands";
 import { useBotPermissionLevel } from "../../lib/permissions";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { PagesSection, useBotPages } from "../files/PagesSection";
+import { setPanelPlace } from "./panelNav";
 import { RoutinesSection } from "./RoutinesSection";
 import { browserZone, PaneNote, PaneSection, RowList, RowStatic, useMinuteNow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
@@ -61,16 +62,14 @@ export function AbilityCard(props: { readonly bot: Pick<DetailsBot, "slug" | "mo
           </p>
         )}
         {line.levelDecides ? (
-          <Link
-            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 hover:decoration-foreground max-md:min-h-11 max-md:items-center"
+          <button
+            className="mt-1 inline-flex text-xs text-foreground underline decoration-border underline-offset-2 outline-none hover:decoration-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:items-center"
             data-testid="ability-level-link"
-            params={{ slug: bot.slug }}
-            replace
-            search={{ section: "rules" }}
-            to="/bots/$slug/edit"
+            onClick={() => setPanelPlace({ slug: bot.slug, tab: "advanced", page: "permissions", dialog: null })}
+            type="button"
           >
             Change its level
-          </Link>
+          </button>
         ) : null}
       </div>
     </SettingsGroup>

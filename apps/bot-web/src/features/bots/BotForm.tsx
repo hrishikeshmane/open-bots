@@ -28,12 +28,13 @@ import type { ProviderChoice } from "./providers";
  * `FormRow`s; the group draws the lines between them.
  */
 /** `inset`: free content (lists, text, a file block) padded as T3's SettingsRow; rows (FormBlock, FormRow) pad themselves. */
-export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string; readonly inset?: boolean }) {
+export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string; readonly inset?: boolean; readonly hideTitle?: boolean }) {
   return (
     <SettingsSection
       className={cn("min-w-0", props.className)}
       data-testid={props.testId}
       headerAction={props.aside ? <span className="text-xs text-muted-foreground">{props.aside}</span> : undefined}
+      hideTitle={props.hideTitle ?? false}
       title={props.title}
     >
       {props.inset ? <FormBlock>{props.children}</FormBlock> : props.children}
@@ -107,6 +108,12 @@ export function BotForm(props: {
   readonly fold?: boolean;
   /** Extra blocks at the end of "More options" (the create page's First chat). */
   readonly moreOptions?: ReactNode;
+  /**
+   * Edit, in the Bot panel: only one part of the form (its sub-page says the title): Profile (name,
+   * role, what it does), Instructions, Model (what it runs on), In the sidebar; Voice has no fields here.
+   * The face is the panel's head. Unset: the whole form.
+   */
+  readonly part?: "profile" | "instructions" | "model" | "sidebar" | "voice";
 }) {
   const { draft, onChange, issues } = props;
   const provider = props.providers.find((choice) => choice.instanceId === draft.model.instanceId);
@@ -252,7 +259,7 @@ export function BotForm(props: {
   const persona = (
     // Two plain fields in T3's Textarea (font-sans): no file tags, asides or helper lines (design
     // review r2, 2). Save says when a change applies ("Saved · applies from its next turn").
-    <FormSection title="Instructions">
+    <FormSection hideTitle={props.part !== undefined} title="Instructions">
       <FormBlock>
       <Field error={issues.rules} label="Rules">
         {(id) => (
@@ -287,7 +294,7 @@ export function BotForm(props: {
     </FormSection>
   );
   const roster = (
-    <FormSection title="Sidebar">
+    <FormSection hideTitle={props.part !== undefined} title="Sidebar">
       <FormBlock className="sm:grid-cols-2">
         <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section">
           {(id) => (
@@ -334,6 +341,36 @@ export function BotForm(props: {
       />
     </FormSection>
   );
+
+  if (props.part !== undefined) {
+    if (props.part === "voice") return null;
+    return (
+      <div className="grid gap-8" data-part={props.part} data-testid="bot-form">
+        {props.part === "profile" ? (
+          <FormSection hideTitle title="Profile">
+            <FormBlock>
+              {nameField}
+              {roleField}
+              {descriptionField}
+              {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+            </FormBlock>
+          </FormSection>
+        ) : props.part === "instructions" ? (
+          persona
+        ) : props.part === "model" ? (
+          <FormSection hideTitle title="Runs on">
+            <FormBlock>
+              {providerField}
+              {modelField}
+              {modelNotes}
+            </FormBlock>
+          </FormSection>
+        ) : (
+          roster
+        )}
+      </div>
+    );
+  }
 
   if (props.fold) {
     // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.

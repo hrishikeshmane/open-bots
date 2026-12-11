@@ -1,19 +1,18 @@
 // @vitest-environment jsdom
 /**
  * Bot settings › Profile on a phone's token (IdentitySection): its "Asks first" line opens the Bot's
- * Rules while it has some, else its Apps, as a page of the same modal (`revealDetailsSection`, replace).
+ * Saved rules while it has some, else its Apps, as a sub-page of the panel (./panelNav).
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-const navigate = vi.fn();
 const reveal = vi.fn();
 let rules: ReadonlyArray<{ suspended: null }> = [];
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
+vi.mock("./panelNav", () => ({ setPanelPlace: reveal }));
 vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "phone" }) }));
 vi.mock("../../connection/hooks", () => ({ useServerInfo: () => null }));
-vi.mock("../../lib/connectors", () => ({ revealDetailsSection: reveal, useBotAccess: () => ({ state: "apps", line: "Can access: Gmail", apps: ["Gmail"] }) }));
+vi.mock("../../lib/connectors", () => ({ useBotAccess: () => ({ state: "apps", line: "Can access: Gmail", apps: ["Gmail"] }) }));
 vi.mock("../../lib/savedRules", () => ({ useBotRules: () => ({ status: "ok", view: { status: "ok", rules } }) }));
 vi.mock("../../lib/permissions", () => ({ useBotPermissionLevel: () => null }));
 vi.mock("./useSelectedBot", () => ({
@@ -46,18 +45,18 @@ afterEach(() => {
 const what = () => host.querySelector<HTMLElement>("[data-testid=details-what]")!;
 
 describe("the profile's safety line", () => {
-  it("opens Bot settings › Apps while no rule answers for the Bot", () => {
+  it("opens its Apps while no rule answers for the Bot", () => {
     rules = [];
     render();
     act(() => what().click());
-    expect(reveal).toHaveBeenCalledWith(navigate, "inbox", "apps", { replace: true });
+    expect(reveal).toHaveBeenCalledWith({ slug: "inbox", tab: "details", page: "apps", dialog: null });
   });
 
-  it("opens Bot settings › Rules once a rule answers without asking", () => {
+  it("opens its Saved rules once a rule answers without asking", () => {
     rules = [{ suspended: null }];
     render();
     expect(what().textContent).toContain("1 rule");
     act(() => what().click());
-    expect(reveal).toHaveBeenCalledWith(navigate, "inbox", "rules", { replace: true });
+    expect(reveal).toHaveBeenCalledWith({ slug: "inbox", tab: "advanced", page: "rules", dialog: null });
   });
 });

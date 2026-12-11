@@ -1,11 +1,11 @@
 /** The Bot of the current selection, for every details section (and its loading/missing states). */
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Skeleton } from "@open-bots/bot-ui/components/skeleton";
-import { Link } from "@tanstack/react-router";
 
 import type { ShellSelection } from "../../app/shell/selection";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { retryBotJsons } from "../../lib/bots";
+import { setPanelPlace } from "./panelNav";
 import { UNREADABLE_LINE, useDetailsBot, type DetailsBotState } from "./useDetailsBot";
 
 export function useSelectedBot(selection: ShellSelection): DetailsBotState {
@@ -38,9 +38,14 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
         <p className="font-medium text-foreground">This Bot's setup file can't be read</p>
         <p className="font-mono text-xs break-words text-muted-foreground">{props.state.problem.replace(/^bot\.json is invalid: /, "")}</p>
         {props.state.slug !== "" ? (
-          <Link className="w-fit text-foreground underline decoration-border underline-offset-2 max-md:inline-flex max-md:min-h-11 max-md:items-center" params={{ slug: props.state.slug }} to="/bots/$slug/edit">
-            Repair it in Edit
-          </Link>
+          <button
+            className="w-fit text-start text-foreground underline decoration-border underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-ring max-md:inline-flex max-md:min-h-11 max-md:items-center"
+            data-testid="details-repair"
+            onClick={() => setPanelPlace({ slug: props.state.status === "invalid" ? props.state.slug : "", tab: "advanced", page: "profile", dialog: null })}
+            type="button"
+          >
+            Repair it in Profile
+          </button>
         ) : null}
       </div>
     );

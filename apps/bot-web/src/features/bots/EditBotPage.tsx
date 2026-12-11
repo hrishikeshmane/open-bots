@@ -1,10 +1,11 @@
 /**
- * Bot settings › Profile (`/bots/$slug/edit`): the same form as create, plus the Bot's lifecycle
- * (hide, duplicate, export, delete). Saving writes the persona files through T3's
- * `projects.writeFile` (the owner writes; the agent can't) and the placement through the control API.
- *
- *   /bots/$slug/duplicate, /bots/$slug/delete   the same modal with that dialog open (the palette
- *                                               commands land here; closing it goes back to /edit)
+ * The Bot's own settings as sub-pages of its panel (shell design §4, features/details/BotPanel):
+ * the same edit form as create, split by `part` (Profile, Instructions, Model, In the sidebar, Read
+ * replies aloud), each part saving the whole form through the one path (planEdit, then saveBot:
+ * the persona files through T3's `projects.writeFile`, the owner writes and the agent can't; the
+ * placement through the control API). The panel's Actions (Hide, Duplicate, Export, Delete) use the
+ * dialogs and helpers exported here; the face in the panel's head saves a new look the same way
+ * (`useAvatarSave`).
  */
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -39,19 +40,16 @@ import { Checkbox } from "@open-bots/bot-ui/components/checkbox";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@open-bots/bot-ui/components/collapsible";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
-import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
-import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronRightIcon, CopyIcon, EllipsisIcon, EyeIcon, EyeOffIcon, FileDownIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronRightIcon, FileWarningIcon, ShieldAlertIcon, Trash2Icon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import type { DetailsSectionProps } from "../../app/registry/types";
-import { closeAppModal } from "../../app/shell/appModal";
 import { IdentitySection } from "../details/IdentitySection";
-import { useBotSettingsIntent } from "./botSettings";
+import { registerPanelLeaveGuard } from "../details/panelNav";
 import { baselineAfterMove, formSnapshot, useUnsavedGuard } from "./UnsavedGuard";
 import { CREATED_WITH } from "../../app/version";
 import { t3 } from "../../connection/client";
@@ -82,19 +80,20 @@ import {
   useBotRecord,
 } from "../../lib/bots";
 import { useServerInfo } from "../../connection/hooks";
-import { SettingsFrameFooter } from "../settings/SettingsNav";
 import { ActionBar, ChordHint, DirectoryGate, HiddenCharsAlert, isSubmitChord, Notice, sameNameHint } from "./parts";
 import { useBotProviderChoices } from "./providers";
 import { errorSentence } from "../../lib/errorSentence";
 
 export type EditIntent = "duplicate" | "delete" | null;
 
+/** Which part of the form a panel sub-page shows (BotForm `part`); the Save saves the whole form. */
+export type ProfilePart = "profile" | "instructions" | "model" | "sidebar" | "voice";
+
 /**
- * "{Name} settings › Profile" (features/bots/BotSettingsPage.tsx): the edit form, then the Bot's
- * lifecycle (Hide, Duplicate, Export, Delete) in the "⋯" at its foot. `intent` opens Duplicate or
- * Delete (`/bots/$slug/duplicate`, `/bots/$slug/delete`: the same modal at Profile).
+ * One part of the edit form, as a panel sub-page (features/details/panelPages). `onCancel` is the
+ * page's Back. A Bot whose bot.json doesn't read opens the repair view in every part.
  */
-export function BotProfileSettings(props: { readonly slug: string; readonly intent?: EditIntent }) {
+export function BotProfileSettings(props: { readonly slug: string; readonly part: ProfilePart; readonly onCancel: () => void }) {
   const { slug } = props;
   const { directory, record } = useBotRecord(slug);
   // A repaired bot.json, once saved, makes the record valid and this page swaps the repair view
@@ -104,72 +103,75 @@ export function BotProfileSettings(props: { readonly slug: string; readonly inte
     <DirectoryGate directory={directory}>
       {record?.spec ? (
         // A Bot deleted and made again elsewhere (a new project) is a new form.
-        <EditForm directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project?.id ?? ""}`} record={record} startSaved={repairSaved} />
+        <EditForm directory={directory} key={`${record.slug}:${record.project?.id ?? ""}`} onCancel={props.onCancel} part={props.part} record={record} startSaved={repairSaved} />
       ) : record?.project && record.specProblem !== null ? (
-        <InvalidSpec directory={directory} intent={props.intent ?? null} key={`${record.slug}:${record.project.id}`} onSaved={() => setRepairSaved(true)} record={record} />
+        <InvalidSpec directory={directory} key={`${record.slug}:${record.project.id}`} onCancel={props.onCancel} onSaved={() => setRepairSaved(true)} part={props.part} record={record} />
       ) : directory.status === "loading" ? null : (
         <Notice title={record ? "This Bot's bot.json can't be read" : `No Bot called “${slug}”`}>
           {record?.specProblem ?? "It may have been deleted, or it lives on another server."}
         </Notice>
       )}
-      {record?.spec ? (
-        // Its folder is plumbing (calm-ui §1.8): the foot's tooltip has it.
-        <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground" data-testid="profile-foot" title={record.workspaceRoot}>
-          Hide, duplicate, export or delete
-          <EditActionsMenu directory={directory} record={record} />
-        </div>
-      ) : null}
     </DirectoryGate>
   );
 }
 
-/** Bot settings › Profile: the form on the computer; a phone's token sees the profile (its edits are the computer's). */
-export function ProfileSection(props: DetailsSectionProps) {
-  const intent = useBotSettingsIntent();
+/** A part of the form on the computer; a phone's token sees the profile (its edits are the computer's). */
+export function ProfilePartPage(props: { readonly slug: string; readonly part: ProfilePart; readonly onCancel: () => void }) {
   const phone = useIsPhoneCredential();
-  const slug = props.selection.kind === "bot" ? props.selection.slug : "";
-  return phone ? <IdentitySection selection={props.selection} /> : <BotProfileSettings intent={intent} slug={slug} />;
+  return phone ? <IdentitySection selection={{ kind: "bot", slug: props.slug }} /> : <BotProfileSettings {...props} />;
 }
 
-/**
- * Hide, Duplicate, Export and Delete in Profile's "⋯" (simplify-v04 change 8; the roster's row
- * menu has them too). Duplicate and Delete are this page's intents (their dialogs); Delete keeps its
- * type-the-name confirm.
- */
-function EditActionsMenu(props: { readonly directory: BotDirectory; readonly record: BotRecord }) {
-  const { directory, record } = props;
-  const navigate = useNavigate();
-  const hidden = record.state?.placement.hidden === true;
-  const toggleHidden = async () => {
+/** Hides the Bot from the sidebar, or shows it again (BotState placement; the roster's row menu does the same). */
+export function useToggleHidden(directory: BotDirectory, record: BotRecord | null): { readonly hidden: boolean; readonly toggle: () => Promise<void> } {
+  const hidden = record?.state?.placement.hidden === true;
+  const toggle = async () => {
     const control = launcherControlClient();
-    if (directory.environmentId === null || control === null) return;
+    if (record === null || directory.environmentId === null || control === null) return;
     const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
     if (!result.ok) toast({ type: "error", title: hidden ? "Couldn't show it" : "Couldn't hide it", description: result.error });
   };
-  const open = (intent: "duplicate" | "delete") => void navigate({ to: `/bots/${record.slug}/${intent}`, replace: true });
-  return (
-    <Menu>
-      <MenuTrigger render={<Button aria-label="More actions" className={PHONE_TAP} data-testid="edit-more" size="icon-sm" variant="ghost" />}>
-        <EllipsisIcon />
-      </MenuTrigger>
-      <MenuPopup align="end" data-testid="edit-menu">
-        <MenuItem data-hidden={hidden || undefined} data-testid="toggle-hidden" onClick={() => void toggleHidden()}>
-          {hidden ? <EyeIcon /> : <EyeOffIcon />}
-          {hidden ? "Show in the sidebar" : "Hide from the sidebar"}
-        </MenuItem>
-        <MenuItem data-testid="open-duplicate" onClick={() => open("duplicate")}>
-          <CopyIcon /> Duplicate…
-        </MenuItem>
-        <MenuItem data-testid="open-export" onClick={() => void navigate({ to: `/bots/${record.slug}/export` })}>
-          <FileDownIcon /> Export…
-        </MenuItem>
-        <MenuSeparator />
-        <MenuItem data-testid="open-delete" onClick={() => open("delete")} variant="destructive">
-          <Trash2Icon /> Delete…
-        </MenuItem>
-      </MenuPopup>
-    </Menu>
-  );
+  return { hidden, toggle };
+}
+
+/**
+ * A new look from the panel's head (its inline avatar picker): applied on the tap, saved through
+ * the edit form's own path (planEdit over the stored bot.json, then saveBot). Taps while one saves
+ * queue: the last one wins, saved over the record that save produced.
+ */
+export function useAvatarSave(slug: string): (avatar: BotDraft["avatar"]) => void {
+  const { directory } = useBotRecord(slug);
+  const providers = useBotProviderChoices(directory.environmentId);
+  const latest = useRef({ directory, providers });
+  latest.current = { directory, providers };
+  const saving = useRef(false);
+  const queued = useRef<BotDraft["avatar"] | null>(null);
+  const run = async (avatar: BotDraft["avatar"]): Promise<void> => {
+    const { directory: dir, providers: choices } = latest.current;
+    const record = lastBotRecord(slug)?.record ?? null;
+    const control = launcherControlClient();
+    if (record?.spec == null || dir.environmentId === null || control === null) return;
+    const model = modelOf(record) ?? choices.defaultModel ?? { instanceId: "", model: "" };
+    const draft: BotDraft = { ...draftFromBot(record.spec, record.state, model), avatar };
+    const plan = planEdit({ spec: record.spec, state: record.state, draft, driver: choices.driverOf(draft.model.instanceId) });
+    const result = await saveBot({ environmentId: dir.environmentId, control, record, plan });
+    if (!result.ok) toast({ type: "error", title: "Couldn't change its look", description: result.error });
+  };
+  return (avatar) => {
+    if (saving.current) {
+      queued.current = avatar;
+      return;
+    }
+    saving.current = true;
+    void (async () => {
+      let next: BotDraft["avatar"] | null = avatar;
+      while (next !== null) {
+        queued.current = null;
+        await run(next);
+        next = queued.current;
+      }
+      saving.current = false;
+    })();
+  };
 }
 
 /**
@@ -178,7 +180,7 @@ function EditActionsMenu(props: { readonly directory: BotDirectory; readonly rec
  * nothing can be salvaged, a fresh persona the owner opts into ("Start over"); Delete either way.
  * Saving goes through the usual review gate: the file on disk isn't what open-bots wrote.
  */
-function InvalidSpec(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly intent: EditIntent; readonly onSaved: () => void }) {
+function InvalidSpec(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly part: ProfilePart; readonly onCancel: () => void; readonly onSaved: () => void }) {
   const { directory, record } = props;
   const navigate = useNavigate();
   const environmentId = directory.environmentId;
@@ -235,15 +237,8 @@ function InvalidSpec(props: { readonly directory: BotDirectory; readonly record:
         </AlertDescription>
       </Alert>
       {spec ? (
-        <EditForm directory={directory} intent={props.intent} key={repaired ? "repaired" : "fresh"} onSaved={props.onSaved} record={{ ...record, spec }} />
-      ) : (
-        <DeleteDialog
-          directory={directory}
-          onOpenChange={(open) => void navigate({ to: `/bots/${record.slug}/${open ? "delete" : "edit"}`, replace: true })}
-          open={props.intent === "delete"}
-          record={record}
-        />
-      )}
+        <EditForm directory={directory} key={repaired ? "repaired" : "fresh"} onCancel={props.onCancel} onSaved={props.onSaved} part={props.part} record={{ ...record, spec }} />
+      ) : null}
     </>
   );
 }
@@ -289,7 +284,9 @@ function useFolderCheck(environmentId: EnvironmentId | null, record: BotRecord):
 function EditForm(props: {
   readonly directory: BotDirectory;
   readonly record: BotRecord;
-  readonly intent: EditIntent;
+  readonly part: ProfilePart;
+  /** Cancel: the sub-page's Back. */
+  readonly onCancel: () => void;
   /** After a successful save (the repair view lifts it, see BotProfileSettings). */
   readonly onSaved?: () => void;
   /** Open showing "Saved" (a repaired bot.json was just saved). */
@@ -297,8 +294,6 @@ function EditForm(props: {
 }) {
   const { directory, record } = props;
   const spec = record.spec!;
-  const navigate = useNavigate();
-  const router = useRouter();
   const providers = useBotProviderChoices(directory.environmentId);
   const fallbackModel = modelOf(record) ?? providers.defaultModel ?? { instanceId: "", model: "" };
   const [draft, setDraft] = useState<BotDraft>(() => draftFromBot(spec, record.state, fallbackModel));
@@ -369,7 +364,8 @@ function EditForm(props: {
   }, [record.botJsonIntegrity]);
 
   const guard = useUnsavedGuard(!saving && formSnapshot({ draft, voice }) !== baseline, spec.name);
-  const setIntent = (intent: EditIntent) => navigate({ to: `/bots/${record.slug}/${intent ?? "edit"}`, replace: true });
+  // Back, Esc and a tab switch inside the panel ask first too (features/details/panelNav).
+  useEffect(() => registerPanelLeaveGuard(guard.ask), [guard.ask]);
 
   const save = async (toSave: BotDraft = draft) => {
     const control = launcherControlClient();
@@ -465,6 +461,7 @@ function EditForm(props: {
         </Alert>
       ) : null}
       <BotForm
+        part={props.part}
         slug={record.slug}
         draft={draft}
         issues={issues}
@@ -488,19 +485,20 @@ function EditForm(props: {
         sections={sectionsInUse(directory.records)}
       />
       {/* Read aloud's voice on this device: one row (calm-ui), saved with Save. */}
-      <FormSection className="mt-8" title="Voice">
-        <VoiceRow
-          botName={draft.name || spec.name}
-          onChange={(next) => {
-            setSaved(false);
-            setVoice(next);
-          }}
-          value={voice}
-        />
-      </FormSection>
-      {/* In the settings frame's footer bar (SettingsFrameFooter): under the page, never over it. The buttons leave
-          the form's DOM, so Save names the form; ⌘↩ still reaches the form's onKeyDown through React's tree. */}
-      <SettingsFrameFooter>
+      {props.part === "voice" ? (
+        <FormSection title="Voice">
+          <VoiceRow
+            botName={draft.name || spec.name}
+            onChange={(next) => {
+              setSaved(false);
+              setVoice(next);
+            }}
+            value={voice}
+          />
+        </FormSection>
+      ) : null}
+      {/* Under the part's fields, at the foot of the sub-page. */}
+      <div className="mt-6">
       <ActionBar
         error={error}
         plain
@@ -514,7 +512,7 @@ function EditForm(props: {
           ) : null
         }
       >
-        <Button className={PHONE_TAP} onClick={() => closeAppModal(router)} size="sm" type="button" variant="ghost">
+        <Button className={PHONE_TAP} onClick={props.onCancel} size="sm" type="button" variant="ghost">
           Cancel
         </Button>
         <Button className={PHONE_TAP} data-testid="save-bot" disabled={saving || needsReview || providerProblem !== null} form="edit-bot-form" type="submit">
@@ -523,18 +521,16 @@ function EditForm(props: {
           {saving ? null : <ChordHint chord="mod+enter" className="border-primary-foreground/20 bg-primary-foreground/12 text-primary-foreground" />}
         </Button>
       </ActionBar>
-      </SettingsFrameFooter>
+      </div>
     </form>
     {/* Outside the form: React events bubble through portals, and ⌘↩ here must not save the form. */}
     {guard.dialog}
-    <DuplicateDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "duplicate" : null)} open={props.intent === "duplicate"} record={record} />
-    <DeleteDialog directory={directory} onOpenChange={(open) => void setIntent(open ? "delete" : null)} open={props.intent === "delete"} record={record} />
     </>
   );
 }
 
 
-function DuplicateDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+export function DuplicateDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const { directory, record } = props;
   const navigate = useNavigate();
   const providers = useBotProviderChoices(directory.environmentId);
@@ -627,7 +623,7 @@ const DIALOG_PILL = "rounded-full before:rounded-full";
  * routine that is on. Confirming closes the dialog and the modal on the next Bot at once; the
  * delete finishes behind it and a toast says how it ended (./deleteFlow).
  */
-function DeleteDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
+export function DeleteDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
   const { directory, record } = props;
   const navigate = useNavigate();
   const shell = useShellState(directory.environmentId);

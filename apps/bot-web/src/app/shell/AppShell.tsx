@@ -19,7 +19,7 @@ import { appModalOf, pathnameOf, startModalReturnTracking, type AppModalRoute, t
 import { BackgroundChatContext } from "./BackgroundChat";
 import { CommandPalette } from "./CommandPalette";
 import { composerField, focusComposerWhenReady } from "./composerFocus";
-import { DetailsPane } from "./DetailsPane";
+import { DetailsPane, DetailsPanelLead, DetailsPanelTools } from "./DetailsPane";
 import { beginPanelMove, playPanelMove, prefersReducedMotion, takeFrameMotions, type FrameMotions, type PanelMove } from "./frameMotion";
 import {
   PANE_WIDTHS,
@@ -434,9 +434,10 @@ export function AppShell() {
             <DiffPanelShell
               header={
                 <>
-                  <span />
-                  <span className="-me-1 flex items-center gap-0.5">
-                    {/* Grok's panel has only its close: a Bot's or a room's settings open from the panel's own last row. */}
+                  {/* A Bot's sub-page: Back and its title; the panel's Share beside the close (DetailsPane). */}
+                  <DetailsPanelLead />
+                  <span className="-me-1 flex items-center gap-2">
+                    <DetailsPanelTools />
                     <Button aria-label="Close" className={CLOSE_BUTTON_CLASS} data-testid="details-close" onClick={() => setDetailsOpen(false)} size="icon" variant="ghost">
                       <XIcon />
                     </Button>
@@ -478,7 +479,9 @@ export function AppShell() {
               <DrawerTitle className={selection.kind === "bot" ? "sr-only" : "min-w-0 flex-1 truncate text-base font-semibold text-strong"}>
                 <PanelTitle selection={selection} />
               </DrawerTitle>
+              {selection.kind === "bot" ? <DetailsPanelLead /> : null}
               {selection.kind === "bot" ? <span aria-hidden="true" className="flex-1" /> : null}
+              <DetailsPanelTools />
               <SheetDone mode={mode} onDone={() => setDetailsOpen(false)} />
             </div>
             <DrawerContent>
@@ -540,7 +543,9 @@ function TabletPanel(props: { readonly open: boolean; readonly instant: boolean;
             header={
               <>
                 <SheetTitle className="sr-only">{panelName(props.selection)}</SheetTitle>
-                <span className="ms-auto flex items-center gap-1">
+                <DetailsPanelLead />
+                <span className="ms-auto flex items-center gap-2">
+                  <DetailsPanelTools />
                   {/* 44px under a finger (a touch tablet), the pill's own size under a mouse. */}
                   <SheetDone className="pointer-coarse:h-11 pointer-coarse:px-4" mode="tablet" onDone={props.onClose} />
                 </span>
