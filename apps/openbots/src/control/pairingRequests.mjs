@@ -14,6 +14,12 @@
 //   - Collecting needs the request's secret, which only its asker got, and the Origin it asked from.
 //     The link (a 2-minute server pairing code and a 60-second launcher ticket, tickets.mjs) is
 //     minted only then, and the request is gone after one collection.
+//   - Withdrawing needs the same proof as collecting (the secret and the Origin), so a browser can
+//     withdraw only the request it made itself: it does when it is signed in another way (a printed
+//     link) or its screen went away.
+//   - The computer is asked only about a request whose page is showing its code: one that has
+//     collected (polled) at least once, and recently. An ask whose page never got the answer, or
+//     whose page is gone, is never shown and soon dropped. Nothing here lengthens a request's life.
 // Memory only: a restart voids every request. Codes and secrets are kept as SHA-256 only.
 import * as crypto from "node:crypto";
 
@@ -27,6 +33,8 @@ export const MAX_WAITING = 3;
 export const ASKS_PER_MINUTE = 10;
 /** Wrong codes typed on the computer before every waiting request is void. */
 export const MAX_WRONG = 5;
+/** A waiting request whose page has not asked after it for this long is gone (its page polls every 1.5 s; a hidden tab at least every few seconds). */
+export const ALIVE_MS = 20_000;
 /** An ended request is remembered this long, so a late collect says "expired" or "declined", not "unknown". */
 const REMEMBER_MS = 15 * 60_000;
 const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -64,7 +72,7 @@ export function browserLabel(userAgent) {
 
 /** The registry. `now()` and `random(n)` for tests. */
 export function createPairingRequests({ now = () => Date.now(), random = (n) => crypto.randomBytes(n) } = {}) {
-  /** id → { id, secretHash, codeHash, origin, agent, createdAt, expiresAt, state: waiting | approved | declined | expired, endedAt } */
+  /** id → { id, secretHash, codeHash, origin, agent, createdAt, expiresAt, seenAt, state: waiting | approved | declined | expired | withdrawn | collected, endedAt } */
   const requests = new Map();
   const asks = [];
   let wrong = 0;
@@ -72,12 +80,19 @@ export function createPairingRequests({ now = () => Date.now(), random = (n) => 
   const settle = (at) => {
     for (const [id, entry] of requests) {
       if ((entry.state === "waiting" || entry.state === "approved") && at >= entry.expiresAt) Object.assign(entry, { state: "expired", endedAt: at });
+      // Its page stopped asking after it (closed, navigated away, or never got the answer): gone.
+      if (entry.state === "waiting" && at - (entry.seenAt ?? entry.createdAt) > ALIVE_MS) Object.assign(entry, { state: "expired", endedAt: at });
       if (entry.endedAt !== null && at - entry.endedAt > REMEMBER_MS) requests.delete(id);
     }
   };
   const waiting = (at) => {
     settle(at);
     return [...requests.values()].filter((entry) => entry.state === "waiting");
+  };
+  /** The asker's own request, proven by its secret and the Origin it asked from; else undefined. */
+  const own = ({ id, secret, origin }) => {
+    const entry = typeof id === "string" && ID.test(id) ? requests.get(id) : undefined;
+    return entry === undefined || typeof secret !== "string" || !SECRET.test(secret) || !same(entry.secretHash, secret) || entry.origin !== origin ? undefined : entry;
   };
   const view = (entry) => ({ id: entry.id, origin: entry.origin, agent: entry.agent, createdAt: new Date(entry.createdAt).toISOString(), expiresAt: new Date(entry.expiresAt).toISOString() });
 
@@ -94,13 +109,15 @@ export function createPairingRequests({ now = () => Date.now(), random = (n) => 
       const id = `opr_${random(8).toString("hex")}`;
       const secret = `oprs_${random(32).toString("base64url")}`;
       const code = Array.from(random(CODE_LENGTH), (byte) => CROCKFORD[byte & 31]).join("");
-      const entry = { id, secretHash: sha256(secret), codeHash: sha256(code), origin, agent: browserLabel(agent), createdAt: at, expiresAt: at + REQUEST_TTL_MS, state: "waiting", endedAt: null };
+      const entry = { id, secretHash: sha256(secret), codeHash: sha256(code), origin, agent: browserLabel(agent), createdAt: at, expiresAt: at + REQUEST_TTL_MS, seenAt: null, state: "waiting", endedAt: null };
       requests.set(id, entry);
       return { ok: true, value: { id, secret, code: formatRequestCode(code), expiresAt: new Date(entry.expiresAt).toISOString() } };
     },
-    /** The waiting requests, for the computer's prompt (never a code or a secret). */
+    /** The waiting requests whose page is showing their code, for the computer's prompt (never a code or a secret). */
     waiting() {
-      return waiting(now()).map(view);
+      return waiting(now())
+        .filter((entry) => entry.seenAt !== null)
+        .map(view);
     },
     /**
      * The owner typed `code` on the computer: `{ ok: true, request }` for the waiting request it
@@ -138,12 +155,31 @@ export function createPairingRequests({ now = () => Date.now(), random = (n) => 
     collect({ id, secret, origin }) {
       const at = now();
       settle(at);
-      const entry = typeof id === "string" && ID.test(id) ? requests.get(id) : undefined;
-      if (entry === undefined || typeof secret !== "string" || !SECRET.test(secret) || !same(entry.secretHash, secret) || entry.origin !== origin) return { state: "refused", code: "request_unknown" };
-      if (entry.state === "waiting") return { state: "waiting", expiresAt: new Date(entry.expiresAt).toISOString() };
+      const entry = own({ id, secret, origin });
+      if (entry === undefined) return { state: "refused", code: "request_unknown" };
+      if (entry.state === "waiting") {
+        // Its page is showing the code: from now on the computer is asked about it (`shown` the first time).
+        const shown = entry.seenAt === null;
+        entry.seenAt = at;
+        return { state: "waiting", expiresAt: new Date(entry.expiresAt).toISOString(), shown };
+      }
       if (entry.state === "approved") return { state: "approved", done: () => Object.assign(entry, { state: "collected", endedAt: now() }) };
       if (entry.state === "declined") return { state: "refused", code: "request_declined" };
-      return { state: "refused", code: entry.state === "collected" ? "request_unknown" : "request_expired" };
+      return { state: "refused", code: entry.state === "collected" || entry.state === "withdrawn" ? "request_unknown" : "request_expired" };
+    },
+    /**
+     * The asking browser takes its own request back (it was signed in another way, or its screen
+     * went away): the same proof as `collect`, so no browser withdraws another's. `{ ok: true,
+     * withdrawn }` (false: it had ended already), or `{ ok: false, code: "request_unknown" }`.
+     */
+    withdraw({ id, secret, origin }) {
+      const at = now();
+      settle(at);
+      const entry = own({ id, secret, origin });
+      if (entry === undefined) return { ok: false, code: "request_unknown" };
+      if (entry.state !== "waiting" && entry.state !== "approved") return { ok: true, withdrawn: false };
+      Object.assign(entry, { state: "withdrawn", endedAt: at });
+      return { ok: true, withdrawn: true };
     },
   };
 }
