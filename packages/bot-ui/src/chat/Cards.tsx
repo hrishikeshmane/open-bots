@@ -13,6 +13,7 @@ import {
   optionIndexForKey,
   optionLetter,
   questionTakesFocus,
+  recommendedOption,
   seedDrafts,
   setCustomAnswer,
   toggleOption,
@@ -868,6 +869,7 @@ export function QuestionFields(props: {
               <div aria-label={question.question} className="grid" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
                 {question.options.map((option, index) => {
                   const selected = draft?.selected.includes(option.value) === true;
+                  const shown = recommendedOption(option.label);
                   return (
                     <button
                       aria-checked={selected}
@@ -895,7 +897,14 @@ export function QuestionFields(props: {
                         </Kbd>
                       </span>
                       <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
-                        <span dir="auto">{option.label}</span>
+                        <span dir="auto">
+                          {shown.label}
+                          {shown.recommended ? (
+                            <span className="ms-2 text-xs font-medium text-muted-foreground" data-testid="question-recommended">
+                              Recommended
+                            </span>
+                          ) : null}
+                        </span>
                         {option.description && option.description !== option.label ? (
                           <span className="text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
                             {option.description}

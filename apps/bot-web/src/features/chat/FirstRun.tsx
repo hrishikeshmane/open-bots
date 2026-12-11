@@ -40,6 +40,7 @@ import { connectCard } from "../connectors/AppCard";
 import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
 import { BringInOffer } from "../bring-in/BringInOffer";
+import { FirstRunBriefOffer } from "../proactive/BriefOffer";
 import { dismissFirstRunBringIn, firstRunBringInAnswered, firstRunImportSummary, keepFirstRunImport } from "./firstRunImport";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
@@ -266,7 +267,14 @@ function Bubble(props: { readonly children: ReactNode; readonly id: string }) {
 
 export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly context: FirstRunContext | null }) {
   const { bubble } = props;
-  if (bubble.id === "jobs") return <JobsCard bubble={bubble} context={props.context} />;
+  // The morning brief's offer (unit proactive) sits under the card of jobs.
+  if (bubble.id === "jobs")
+    return (
+      <div className="flex flex-col gap-2">
+        <JobsCard bubble={bubble} context={props.context} />
+        <FirstRunBriefOffer />
+      </div>
+    );
   // The import unit's own card, as wide as the card of jobs above it. Its summary comes back as the next bubble.
   if (bubble.id === "bring-in") {
     return (
