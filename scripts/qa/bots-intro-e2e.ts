@@ -1,26 +1,24 @@
 #!/usr/bin/env node
-// The creation intro turn (bot-kit bots/intro.ts) end to end in a headless browser, on a PRIVATE
-// throwaway stack (this checkout's launcher, a scratch state dir, the server on --t3-port, its
+// A new Bot's first words (bot-kit bots/intro.ts introHello) end to end in a headless browser, on a
+// PRIVATE throwaway stack (this checkout's launcher, a scratch state dir, the server on --t3-port, its
 // launcher API on --control-port, this checkout's production build served on --web-port; the
 // shared :4773/:4779/:5174 and the user's 3773/3774 are never touched) with THIS checkout's fake
 // agent (no model call). In one paired session:
 //   0. the first visit lands in OpenBot's chat (an empty install; first-run UX): its scripted rows, no intro;
 //      OpenBot is the primary Bot from the start (the star by its name, BotState.primary), with no
 //      Look ahead offer while its first run asks;
-//   1. a blank Bot: the create form's "First chat" row (Skip intro off) → Create → its chat opens
-//      on the intro's reply: the intro message itself shows nothing (no chip, never the owner's
-//      bubble; simplify-v04 change 2), the role summary, a question card; BotState.intro is "sent";
-//   2. reload: still nothing for the intro, the reply still there, the state unchanged;
-//   3. answer the card → the Bot's USER.md edit asks first → Allow → "Noted: …";
-//   4. Skip intro: the chat opens empty and BotState.intro is "skipped";
-//   5. one tap on a template tile that suggests apps (Inbox Triage): the Bot is made and its chat
-//      opens on the intro at once (no Connect apps detour; simplify-v04 change 8);
-//   --shots DIR: create → intro → question card at 1440×900 and 390×844, light and dark (a fresh
-//      Bot each).
-// Then from here: T3 has exactly one intro message and run per Bot (and none for the skipped one),
-// and sending the intro's command again with its fixed ids is replayed by T3, not a second turn.
-// The private stack is stopped and its state (every Bot this run made) removed at the end (--keep
-// keeps the state dir).
+//   1. a blank Bot: the create form's "First chat" row (Skip intro off) → Create → its chat opens on
+//      OpenBots' own two-line hello ("Hi, I'm <name>." and how to start): no question card, the
+//      sidebar row not waiting on you, BotState.intro "pending"; a reload shows the same; a message
+//      typed then gets its reply under the hello;
+//   2. Skip intro: the chat opens empty and BotState.intro is "skipped";
+//   3. one tap on a template tile (Inbox Triage): its chat opens at once on the template's own
+//      hello (no Connect apps detour), no card, the row previews the hello;
+//   --shots DIR: three template Bots' first screen (Chief of Staff, Study Buddy, Travel Planner) at
+//      1440×900 dark and 390×844 light.
+// Then from here: T3 has no message in a template Bot's chat (zero model turns), only the owner's
+// own message in the blank Bot's, and none in the skipped one. The private stack is stopped and its
+// state (every Bot this run made) removed at the end (--keep keeps the state dir).
 //
 // Bots run on this checkout's fake agent ONLY: the form's provider is checked before every Create
 // and the run stops otherwise; the stack's environment has no model variables (ANTHROPIC_*,
@@ -36,8 +34,8 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { INTRO_MARKER, INTRO_TITLE, introIds, isIntroMessage } from "../../packages/bot-kit/src/bots/intro.ts";
-import { appsHostProblem } from "../../packages/bot-kit/src/connectors/appsSetup.ts";
+import { INTRO_MARKER, INTRO_TITLE, isIntroMessage } from "../../packages/bot-kit/src/bots/intro.ts";
+import { findTemplate } from "../../packages/bot-kit/src/bots/templates.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
@@ -58,6 +56,10 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 const web = `http://127.0.0.1:${values["web-port"]}`;
 // The private stack's state: everything the launcher, the control API, T3 and this run write goes here.
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-intro-e2e-state-")));
+// The sandbox tools (bwrap, socat and their manifest) from the dev install, as rules-e2e.ts copies
+// them: on a host without a system bwrap, a stack without them opens on the setup screen instead.
+const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 // Never another install's server data or port; and no model routing: Bots run on the fake agent only.
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
@@ -98,8 +100,14 @@ const mainText = `document.querySelector('[data-testid=main-pane]').innerText`;
 /** The intro's chip from before simplify-v04 change 2: there must be none. */
 const introChips = `document.querySelectorAll('[data-testid=event-chip][data-icon=intro]').length`;
 const userBubbles = `document.querySelectorAll('[data-testid=user-message]').length`;
-/** The intro's reply: the Bot's role summary (packages/fake-agent/scripts/intro.json). */
-const introReply = `${mainText}.includes("I'm your new Bot")`;
+/** The hello's two rows (FirstRun.tsx), as [bubble, text]. */
+const helloRows = `[...document.querySelectorAll('[data-testid=first-run]')].map((el) => [el.dataset.bubble, el.textContent])`;
+const hasHello = `document.querySelectorAll('[data-testid=first-run][data-bubble=hello], [data-testid=first-run][data-bubble=start]').length === 2`;
+const questionCards = `document.querySelectorAll('[data-testid=question-card]').length`;
+/** The sidebar row of the Bot whose page this is: its words. */
+const rowText = `(() => { const slug = location.pathname.split('/')[2]; return document.querySelector('[data-testid=roster-row][data-slug="' + slug + '"]')?.innerText ?? null; })()`;
+/** That row's avatar badge (rowView.ts avatarBadge): null for a bare face. */
+const rowBadge = `(() => { const slug = location.pathname.split('/')[2]; return document.querySelector('[data-testid=roster-row][data-slug="' + slug + '"] [data-badge]')?.dataset.badge ?? null; })()`;
 /** Nothing of the intro message in the chat: not its old chip title, its marker or its prompt. */
 const introHidden = `(() => { const t = ${mainText}; return ![${JSON.stringify(INTRO_TITLE)}, ${JSON.stringify(INTRO_MARKER)}, "This message is from OpenBots"].some((s) => t.includes(s)); })()`;
 /** BotState.intro of the Bot whose page this is, read with the page's own launcher pairing (the private stack's). */
@@ -139,54 +147,51 @@ steps.push(
   probe("z.landed", `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (location.pathname.startsWith('/bots/') || Date.now() - t0 > 30000 ? resolve(location.pathname) : setTimeout(tick, 100)); tick(); })`),
   until("z.script", `!!${q("[data-testid=first-run][data-bubble=jobs]")}`),
   probe("z.card", `!!${q("[data-testid=question-card]")} || !!${q("[data-testid=approval-card]")}`),
-  // OpenBot is the primary Bot from the start (bots/primary.ts): the star by its name, and no
-  // Look ahead offer while its first run still waits.
-  until("z.star", `!!${q("[data-testid=roster-row][data-slug=openbot] [data-testid=roster-primary-star]")}`),
+  // OpenBot is the primary Bot from the start (bots/primary.ts; BotState.primary, checked below),
+  // with no Look ahead offer while its first run still waits.
   probe("z.offer", `!!${q("[data-testid=primary-offer]")}`),
 );
 
-// 1–3. A blank Bot with the intro.
+// 1. A blank Bot with the hello.
 steps.push(
   { goto: `${web}/bots/new/blank` },
-  ...fillForm(`Intro QA ${stamp}`, "Checks the creation intro.", false),
+  ...fillForm(`Intro QA ${stamp}`, "Checks a new Bot's hello.", false),
   probe("form.skipIntro", `${q("[data-testid=skip-intro]")}.getAttribute('aria-checked')`),
   probe("form.note", `${q("[data-testid=skip-intro-note]")}.textContent`),
   { click: "[data-testid=create-bot]" },
   probe("a.path", pathAfter("/bots/new/blank")),
   slugOfPath("a.slug"),
-  until("a.summary", introReply),
+  until("a.hello", hasHello),
+  probe("a.rows", helloRows),
+  { sleep: 2500 },
+  probe("a.cards", questionCards),
   probe("a.chips", introChips),
   probe("a.bubbles", userBubbles),
   probe("a.hidden", introHidden),
-  until("a.card", `!!${q("[data-testid=question-card]")}`),
   probe("a.composer", `!${q("[data-testid=composer-input]")}.disabled`),
-  { sleep: 1200 },
+  until("a.row", `(${rowText} ?? '').includes("Tell me what you'd like me to take on first.")`),
+  probe("a.rowText", rowText),
+  probe("a.badge", rowBadge),
   probe("a.state", inPageIntro()),
-  // Reload: nothing new.
+  // Reload: the same two lines, nothing sent.
   { eval: "location.reload(), 'reloaded'" },
   { waitFor: "[data-testid=app-shell]" },
-  until("a.reload.card", `!!${q("[data-testid=question-card]")}`),
-  { sleep: 3500 },
-  probe("a.reload.reply", introReply),
-  probe("a.reload.chips", introChips),
+  until("a.reload.hello", hasHello),
+  { sleep: 2500 },
+  probe("a.reload.rows", helloRows),
+  probe("a.reload.cards", questionCards),
   probe("a.reload.bubbles", userBubbles),
-  probe("a.reload.hidden", introHidden),
   probe("a.reload.state", inPageIntro()),
-  // Answer: two picks and a note, then the USER.md edit asks.
-  { click: "[data-testid=question-card] fieldset:nth-of-type(1) [data-testid=question-option]" },
-  { click: "[data-testid=question-card] fieldset:nth-of-type(2) [data-testid=question-option]" },
-  { type: ["[data-testid=question-card] fieldset:nth-of-type(3) [data-testid=question-custom]", "My calendar"] },
-  { sleep: 200 },
-  { click: "[data-testid=question-submit]" },
-  // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
-  until("a.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
-  { click: "[data-testid=approval-card] [data-decision=accept]" },
-  until("a.saved", `document.querySelector('[data-testid=main-pane]').innerText.includes('Noted: updates as Short bullets, reach you Weekdays 9–5.')`),
-  probe("a.saved.chips", introChips),
-  probe("a.saved.hidden", introHidden),
+  // The owner writes first: an ordinary reply under the hello.
+  { type: ["[data-testid=composer-input]", "Say hello back"] },
+  { press: "Enter" },
+  until("a.sent", `${userBubbles} === 1`),
+  // The fake agent echoes it: the words twice on screen, the owner's bubble and the reply.
+  until("a.replied", `${mainText}.split("Say hello back").length > 2`, 30_000),
+  probe("a.sent.hello", hasHello),
 );
 
-// 4. Skip intro.
+// 2. Skip intro.
 steps.push(
   { goto: `${web}/bots/new/blank` },
   ...fillForm(`Intro Skip ${stamp}`, "Checks Skip intro.", true),
@@ -198,63 +203,67 @@ steps.push(
   until("b.empty", `!!${q("[data-testid=chat-empty]")}`),
   { sleep: 4000 },
   probe("b.chips", introChips),
+  probe("b.hello", `document.querySelectorAll('[data-testid=first-run]').length`),
   probe("b.empty.after", `!!${q("[data-testid=chat-empty]")}`),
   probe("b.state", inPageIntro()),
 );
 
-// 5. One tap on a template tile that suggests apps (simplify-v04 change 8): the Bot is made and its
-//    chat opens on the intro, no Connect apps detour (a Bot that needs an app asks in the chat).
-steps.push(
+/** One tap on a template's tile: the guard, then Create, then the new Bot's path. */
+const tapTemplate = (id: string, key: string): Array<Step> => [
   { goto: `${web}/bots/new` },
-  { waitFor: "[data-testid=template-create-inbox-triage]" },
+  { waitFor: `[data-testid=template-create-${id}]` },
   { sleep: 1200 },
   // The guard: the tiles create on the default model's instance; never on anything but the fake agent.
   { eval: `(() => { const t = ${q("[data-testid=template-tiles]")}.dataset.instance; if (t !== ${JSON.stringify(instance)}) throw new Error('refusing to create a Bot on ' + t); return t; })()` },
-  probe("c.rows", `document.querySelectorAll('[data-testid^=template-create-]').length`),
-  { click: "[data-testid=template-create-inbox-triage]" },
-  probe("c.path", pathAfter("/bots/new")),
-  slugOfPath("c.slug"),
-  probe("c.search", "location.search"),
-  until("c.reply", introReply),
-  until("c.card", `!!${q("[data-testid=question-card]")}`),
+  probe(`${key}.rows`, `document.querySelectorAll('[data-testid^=template-create-]').length`),
+  // A tap opens its preview (what Create makes); Create there makes it.
+  { click: `[data-testid=template-create-${id}]` },
+  { waitFor: "[data-testid=template-preview-create]" },
+  { sleep: 400 },
+  { click: "[data-testid=template-preview-create]" },
+  probe(`${key}.path`, pathAfter("/bots/new")),
+  slugOfPath(`${key}.slug`),
+  probe(`${key}.search`, "location.search"),
+  until(`${key}.hello`, hasHello),
+];
+
+// 3. One tap on a template tile that suggests apps (simplify-v04 change 8): the Bot is made and its
+//    chat opens on its hello, no Connect apps detour (a Bot that needs an app asks in the chat).
+steps.push(
+  ...tapTemplate("inbox-triage", "c"),
+  probe("c.rows.hello", helloRows),
+  { sleep: 2500 },
+  probe("c.cards", questionCards),
   probe("c.chips", introChips),
   probe("c.bubbles", userBubbles),
-  probe("c.hidden", introHidden),
-  { sleep: 1200 },
+  until("c.row", `(${rowText} ?? '').includes(${JSON.stringify(findTemplate("inbox-triage")!.start)})`),
+  probe("c.rowText", rowText),
+  probe("c.badge", rowBadge),
   probe("c.state", inPageIntro()),
 );
 
-// Screenshots: a fresh Bot per size and theme.
-const SHOTS: ReadonlyArray<readonly [label: string, width: number, height: number, dark: boolean, name: string]> = [
-  ["desktop-1440x900-light", 1440, 900, false, "Trip Planner"],
-  ["desktop-1440x900-dark", 1440, 900, true, "Reading Coach"],
-  ["phone-390x844-light", 390, 844, false, "Garden Helper"],
-  ["phone-390x844-dark", 390, 844, true, "Gift Finder"],
-];
+// Screenshots: three template Bots' first screen, 1440 dark and 390 light.
+const SHOT_TEMPLATES = ["chief-of-staff", "study-buddy", "travel-planner"] as const;
 if (values.shots) {
   fs.mkdirSync(values.shots, { recursive: true });
-  for (const [label, width, height, dark, name] of SHOTS) {
-    const shot = (screen: string) => path.join(values.shots!, `${screen}-${label}.png`);
+  for (const id of SHOT_TEMPLATES) {
     steps.push(
-      { viewport: [width, height] },
-      { dark },
-      { goto: `${web}/bots/new/blank` },
-      ...fillForm(name, "Keeps a running list and checks in when it matters.", false),
-      { sleep: 500 },
-      { screenshot: shot("1-create") },
-      { click: "[data-testid=create-bot]" },
-      probe(`shot.${label}.path`, pathAfter("/bots/new/blank")),
-      until(`shot.${label}.reply`, introReply),
-      { sleep: 350 },
-      { screenshot: shot("2-intro") },
-      until(`shot.${label}.card`, `!!${q("[data-testid=question-card]")}`),
-      { sleep: 900 },
-      // The feed's own scroller to the bottom (as "Jump to latest" does): the card's Answer sits above the composer.
-      {
-        eval: `(() => { let el = ${q("[data-testid=question-card]")}; while (el && !(el.scrollHeight > el.clientHeight && /(auto|scroll)/.test(getComputedStyle(el).overflowY))) el = el.parentElement; if (el) el.scrollTop = el.scrollHeight; return !!el; })()`,
-      },
+      { viewport: [1440, 900] },
+      { dark: false },
+      ...tapTemplate(id, `shot.${id}`),
+      { sleep: 1500 },
+      probe(`shot.${id}.rowsShown`, helloRows),
+      probe(`shot.${id}.badge`, rowBadge),
+      // The "Created …" toast would cover the hello on a phone: dismissed, as a person would.
+      { eval: `(() => { for (const close of document.querySelectorAll('[data-slot=toast-close]')) close.click(); return true; })()` },
+      { sleep: 700 },
+      { dark: true },
       { sleep: 600 },
-      { screenshot: shot("3-question") },
+      { screenshot: path.join(values.shots, `${id}-1440-dark.png`) },
+      { viewport: [390, 844] },
+      { dark: false },
+      { sleep: 900 },
+      { screenshot: path.join(values.shots, `${id}-390-light.png`) },
     );
   }
 }
@@ -307,90 +316,77 @@ try {
 
   check("an empty install's first visit lands in OpenBot's chat", got("z.landed") === "/bots/openbot", got("z.landed"));
   check("…on its scripted first run, with no card", got("z.script") === true && got("z.card") === false, [got("z.script"), got("z.card")]);
-  check("OpenBot is starred at creation: the star by its name", got("z.star") === true, got("z.star"));
   check("…and offers no Look ahead while its first run asks", got("z.offer") === false, got("z.offer"));
   check("create form: Skip intro is off by default", got("form.skipIntro") === "false", got("form.skipIntro"));
-  check("create form: says what the intro does", String(got("form.note")).includes("asks you 2–3 questions"), got("form.note"));
+  check("create form: says what the first chat does", got("form.note") === "It opens with a short hello: what it does and how to start.", got("form.note"));
   const a = String(got("a.slug") ?? "");
+  const blankHello = [
+    ["hello", `Hi, I'm Intro QA ${stamp}.`],
+    ["start", "Tell me what you'd like me to take on first."],
+  ];
   check("blank Bot: Create opens its chat", got("a.path") === `/bots/${a}`, got("a.path"));
-  check("the Bot answers the intro with its role summary", got("a.summary") === true);
-  check("the intro shows no chip", got("a.chips") === 0, got("a.chips"));
-  check("the intro is not a user bubble", got("a.bubbles") === 0, got("a.bubbles"));
-  check("nothing of the intro message shows (no title, marker or prompt)", got("a.hidden") === true, got("a.hidden"));
-  check("then a question card", got("a.card") === true);
+  check("…on its two-line hello, by its name", JSON.stringify(got("a.rows")) === JSON.stringify(blankHello), got("a.rows"));
+  check("…and no question card", got("a.cards") === 0, got("a.cards"));
+  check("nothing of an intro turn shows (no chip, no user bubble, no prompt)", got("a.chips") === 0 && got("a.bubbles") === 0 && got("a.hidden") === true, [got("a.chips"), got("a.bubbles"), got("a.hidden")]);
   check("the composer is ready", got("a.composer") === true);
-  check("BotState.intro is sent", (got("a.state") as { status?: string } | null)?.status === "sent", got("a.state"));
-  check("reload: the reply is still there", got("a.reload.reply") === true, got("a.reload.reply"));
-  check("reload: still no intro chip and nothing of the intro", got("a.reload.chips") === 0 && got("a.reload.hidden") === true, [got("a.reload.chips"), got("a.reload.hidden")]);
-  check("reload: still no user bubble", got("a.reload.bubbles") === 0, got("a.reload.bubbles"));
+  check("its sidebar row previews the hello, not a question", got("a.row") === true && !/Has a question/.test(String(got("a.rowText"))), got("a.rowText"));
+  check("…and no badge that says it waits on you", got("a.badge") === null, got("a.badge"));
+  check("BotState.intro is pending (the hello: nothing sent)", JSON.stringify(got("a.state")) === JSON.stringify({ status: "pending" }), got("a.state"));
+  check("reload: the same hello, still no card or user bubble", JSON.stringify(got("a.reload.rows")) === JSON.stringify(blankHello) && got("a.reload.cards") === 0 && got("a.reload.bubbles") === 0, [got("a.reload.rows"), got("a.reload.cards"), got("a.reload.bubbles")]);
   check("reload: BotState unchanged", JSON.stringify(got("a.reload.state")) === JSON.stringify(got("a.state")), got("a.reload.state"));
-  check("answering the card: the USER.md edit asks first", got("a.approval") === true);
-  check("allowed: Noted: updates as …", got("a.saved") === true);
-  check("still no intro chip after the answers", got("a.saved.chips") === 0 && got("a.saved.hidden") === true, [got("a.saved.chips"), got("a.saved.hidden")]);
+  check("the owner's first message gets its reply, under the hello", got("a.sent") === true && got("a.replied") === true && got("a.sent.hello") === true, [got("a.sent"), got("a.replied"), got("a.sent.hello")]);
 
   const b = String(got("b.slug") ?? "");
   check("Skip intro: switched on", got("b.skipIntro") === "true", got("b.skipIntro"));
   check("Skip intro: the note says the chat opens empty", got("b.note") === "Its chat opens empty.", got("b.note"));
-  check("Skip intro: the chat opens empty and stays empty", got("b.empty") === true && got("b.empty.after") === true && got("b.chips") === 0);
+  check("Skip intro: the chat opens empty and stays empty", got("b.empty") === true && got("b.empty.after") === true && got("b.chips") === 0 && got("b.hello") === 0, [got("b.empty"), got("b.empty.after"), got("b.hello")]);
   check("Skip intro: BotState.intro is skipped", (got("b.state") as { status?: string } | null)?.status === "skipped", got("b.state"));
 
   const c = String(got("c.slug") ?? "");
+  const triage = findTemplate("inbox-triage")!;
   check("New Bot lists the catalog's fourteen templates", got("c.rows") === 14, got("c.rows"));
-  check("one tap on a template that suggests apps: its chat opens, no Connect apps detour", got("c.path") === `/bots/${c}` && got("c.search") === "", [got("c.path"), got("c.search")]);
-  check("…on the intro's reply and card", got("c.reply") === true && got("c.card") === true);
-  check("template Bot: no intro chip or bubble, nothing of the intro", got("c.chips") === 0 && got("c.bubbles") === 0 && got("c.hidden") === true, [got("c.chips"), got("c.bubbles"), got("c.hidden")]);
-  check("template Bot: BotState.intro is sent", (got("c.state") as { status?: string } | null)?.status === "sent", got("c.state"));
+  check("one tap on a template that suggests apps, then Create: its chat opens, no Connect apps detour", c !== "" && got("c.path") === `/bots/${c}` && got("c.search") === "", [got("c.path"), got("c.search")]);
+  check(
+    "template Bot: its hello names what it does, in the template's words",
+    JSON.stringify(got("c.rows.hello")) ===
+      JSON.stringify([
+        ["hello", `Hi, I'm Inbox Triage. ${triage.hello}`],
+        ["start", triage.start],
+      ]),
+    got("c.rows.hello"),
+  );
+  check("template Bot: no question card, chip or user bubble", got("c.cards") === 0 && got("c.chips") === 0 && got("c.bubbles") === 0, [got("c.cards"), got("c.chips"), got("c.bubbles")]);
+  check("template Bot: its sidebar row previews the hello, not \"Has a question\"", got("c.row") === true && !/Has a question/.test(String(got("c.rowText"))), got("c.rowText"));
+  check("template Bot: no badge that says it waits on you", got("c.badge") === null, got("c.badge"));
+  check("template Bot: BotState.intro is pending", JSON.stringify(got("c.state")) === JSON.stringify({ status: "pending" }), got("c.state"));
 
   if (values.shots) {
-    for (const [label] of SHOTS) check(`screenshots ${label}`, got(`shot.${label}.reply`) === true && got(`shot.${label}.card`) === true);
+    for (const id of SHOT_TEMPLATES) {
+      const template = findTemplate(id)!;
+      const rows = got(`shot.${id}.rowsShown`) as ReadonlyArray<readonly [string, string]> | undefined;
+      check(`screenshots ${id}: its own hello on screen`, got(`shot.${id}.hello`) === true && rows?.[0]?.[1]?.endsWith(template.hello) === true, rows);
+      check(`screenshots ${id}: its row has no waiting badge`, got(`shot.${id}.badge`) === null, got(`shot.${id}.badge`));
+    }
     process.stdout.write(`${report.screenshots.length} screenshots in ${values.shots}\n`);
   }
   check("no page errors", report.pageErrors.length === 0, report.pageErrors);
 
-  // T3's side: exactly one intro message and one run per Bot that got one, none for the skipped one.
+  // T3's side: no intro message anywhere; the blank Bot has only the owner's message; the template Bot none (zero model turns).
   const threadOf = async (slug: string) => {
     const state = await control.botState(slug);
     return state.ok ? ((state.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
   };
-  for (const [label, slug, template] of [["blank Bot", a, null], ["template Bot", c, "Inbox Triage"]] as const) {
+  const usersOf = async (slug: string) => {
     const threadId = slug ? await threadOf(slug) : null;
-    if (threadId === null) {
-      check(`${label}: T3 has one intro`, false, "no home thread");
-      continue;
-    }
+    if (threadId === null) return null;
     const view = await withT3Script(t3(), (client) => client.thread(threadId));
-    const users = view.messages.filter((message) => message.role === "user");
-    check(`${label}: T3 has exactly one user message, the intro`, users.length === 1 && isIntroMessage(users[0]!.text), users.map((message) => message.text.slice(0, 40)));
-    check(`${label}: its message id is the fixed one`, users[0]?.id === introIds(threadId).messageId, users[0]?.id);
-    if (template) {
-      // Honest per install: Gmail only where Connect apps can list it; where apps can't run, no app at all.
-      const executor = await control.executor();
-      const oldHost = executor.ok && appsHostProblem(executor.value) !== null;
-      const text = users[0]!.text;
-      if (oldHost) {
-        check(`${label}: the intro names its template and, apps can't run here, promises no app`, text.includes("from the Inbox Triage template") && text.includes("Apps can't run on this computer, so promise none") && !text.includes("(Gmail)"), text.slice(0, 900));
-      } else {
-        check(`${label}: the intro names its template and its suggested app (or says it isn't listed here)`, text.includes("from the Inbox Triage template") && (text.includes("(Gmail)") || text.includes("aren't in Connect apps here")), text.slice(0, 900));
-      }
-    } else {
-      check(`${label}: the intro asks through the question card's wording for its driver`, users[0]!.text.includes("Ask them as a short numbered list") || users[0]!.text.includes("AskUserQuestion"));
-    }
-    if (label === "blank Bot") {
-      // The same command again, as a second tab or a lost reply would: T3 replays it.
-      const ids = introIds(threadId);
-      try {
-        await withT3Script(t3(), (client) => client.send(threadId, users[0]!.text, { commandId: ids.commandId, messageId: ids.messageId }));
-        await new Promise((resolve) => setTimeout(resolve, 2500));
-        const again = await withT3Script(t3(), (client) => client.thread(threadId));
-        check("the same intro command again: replayed by T3, no second message or turn", again.messages.filter((message) => message.role === "user").length === 1 && again.items.filter((item) => item.type === "user_message").length === 1 && !again.running, {
-          users: again.userMessages,
-          running: again.running,
-        });
-      } catch (error) {
-        check("the same intro command again: replayed by T3, no second message or turn", false, String(error));
-      }
-    }
-  }
+    return view.messages.filter((message) => message.role === "user").map((message) => message.text);
+  };
+  const blankUsers = await usersOf(a);
+  check("blank Bot: T3 has only the owner's own message, no intro", blankUsers !== null && blankUsers.length === 1 && blankUsers[0]!.startsWith("Say hello back") && !blankUsers.some(isIntroMessage), blankUsers);
+  const templateThread = c ? await threadOf(c) : null;
+  const templateView = templateThread ? await withT3Script(t3(), (client) => client.thread(templateThread)) : null;
+  check("template Bot: T3 has no message in its chat (zero model turns)", templateView !== null && templateView.messages.length === 0, templateView?.messages.length);
   // OpenBot: no intro recorded, nothing sent (its first messages are OpenBots' own rows).
   const openBot = await control.botState("openbot");
   const openBotThread = openBot.ok ? ((openBot.value as { homeThreadId?: string }).homeThreadId ?? null) : null;
@@ -411,7 +407,11 @@ try {
     // already stopped
   }
   fs.rmSync(stepsFile, { force: true });
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) {
+    // The copied sandbox tools and the launcher's zdotdir are read-only: writable first, then gone.
+    execFileSync("chmod", ["-R", "u+w", scratch]);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 }
 process.stdout.write(failures === 0 ? "all checks passed\n" : `${failures} check(s) failed\n`);
 process.exit(failures === 0 ? 0 : 1);

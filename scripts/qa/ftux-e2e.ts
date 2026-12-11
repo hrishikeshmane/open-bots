@@ -208,6 +208,10 @@ interface Run {
 /** A fresh private stack with no Bots, `steps` after pairing, then the server's side; always stopped. */
 async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<Run> {
   const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), `openbots-ftux-e2e-${label}-`)));
+  // The sandbox tools (bwrap, socat and their manifest) from the dev install, as rules-e2e.ts copies
+  // them: on a host without a system bwrap, a stack without them opens on the setup screen instead.
+  const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
+  if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
   const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
   for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
   const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -291,7 +295,11 @@ async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<
       // already stopped
     }
     fs.rmSync(stepsFile, { force: true });
-    if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+    if (!values.keep) {
+      // The copied sandbox tools and the launcher's zdotdir are read-only: writable first, then gone.
+      execFileSync("chmod", ["-R", "u+w", scratch]);
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
   }
 }
 

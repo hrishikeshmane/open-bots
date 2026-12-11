@@ -34,10 +34,9 @@ export interface RosterRecord {
 export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | null, handoffs: RosterHandoffs | null = null, primary = false, firstRunFacts: FirstRunFacts | null = null): RosterBotInput {
   const placement = record.state?.placement;
   const thread = record.homeThread;
-  const firstRunLine =
-    preview === null
-      ? (firstRunLastLine(record.state?.firstRun, { botName: record.spec?.name, facts: firstRunFacts }) ?? helloLastLine(record))
-      : null;
+  const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun, { botName: record.spec?.name, facts: firstRunFacts }) : null;
+  // A new Bot's hello asked nothing: never "waiting on you" (Q-32).
+  const helloLine = preview === null && firstRunLine === null ? helloLastLine(record) : null;
   if (record.spec) rememberName(record.slug, record.spec.name);
   return {
     slug: record.slug,
@@ -57,9 +56,11 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
                 ? undefined
                 : preview
                   ? { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser }
-                  : firstRunLine === null
-                    ? null
-                    : { role: "assistant", text: firstRunLine, fromUser: false },
+                  : firstRunLine !== null
+                    ? { role: "assistant", text: firstRunLine, fromUser: false }
+                    : helloLine !== null
+                      ? { role: "assistant", text: helloLine, fromUser: false, scripted: true }
+                      : null,
             // What its pending request is about (bot-kit uses it only while the shell names that request).
             pendingDetail: preview?.pending ?? null,
           },

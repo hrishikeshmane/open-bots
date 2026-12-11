@@ -139,8 +139,12 @@ describe("roster records", () => {
     const row = (intro: Parameters<typeof record>[0]) => toRosterRow(toRosterInput(record(intro), null));
     const pending = row({ status: "pending" });
     expect(pending.statusLine).toBe(triage.start);
-    expect(pending.status).not.toBe("waiting");
     expect(JSON.stringify(pending)).not.toMatch(/Has a question/);
+    // Not even the quiet "waiting on you" ring, though its line may read like a question.
+    expect(pending.waitingOnYou).toBe(false);
+    const asking = toRosterRow(toRosterInput({ ...record({ status: "pending" }), slug: "study-buddy", state: { ...record({ status: "pending" }).state, install: { ...(install as object), source: { kind: "template", uri: "template:study-buddy" } } as never } }, null));
+    expect(asking.statusLine).toBe("What are you learning right now?");
+    expect(asking.waitingOnYou).toBe(false);
     // Skipped, or an intro turn from before the hello: as any chat with no message.
     expect(row({ status: "skipped" }).statusLine).toBe("No messages yet");
     expect(row(undefined).statusLine).toBe("No messages yet");
