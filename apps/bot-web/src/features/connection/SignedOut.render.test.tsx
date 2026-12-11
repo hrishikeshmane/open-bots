@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+/**
+ * A browser signed out while it is open (qa-fresh Q-06): the moment its connection reads
+ * `unauthorized`, with no reload, the whole window says "This browser was signed out" and the app
+ * behind it is inert; once connected again it goes by itself. Over /connect it stays away (another
+ * server can be picked there). A signed-out browser shows no "Connect a browser?" either: it
+ * approves nobody. Health, the router and the launcher are stubbed.
+ */
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+
+const state = { health: "connected", pathname: "/bots/chief" };
+const listeners = new Set<() => void>();
+const setHealth = (next: string) => {
+  state.health = next;
+  for (const listener of listeners) listener();
+};
+
+vi.mock("./health", async () => {
+  const { useSyncExternalStore } = await import("react");
+  return {
+    useActiveServer: () => {
+      const health = useSyncExternalStore(
+        (listener) => {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        () => state.health,
+      );
+      return { environment: { environmentId: "env", label: "my-laptop", httpBaseUrl: "http://127.0.0.1:4773" }, health: { state: health, label: health, detail: null, rawDetail: null, retryAt: null } };
+    },
+    shortHostLabel: (label: string) => label,
+  };
+});
+vi.mock("@tanstack/react-router", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  Link: ({ to: _to, ...props }: Record<string, unknown>) => createElement("a", props),
+}));
+vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop", pathname: state.pathname }) }));
+vi.mock("./ConnectBrowser", () => ({
+  ConnectBrowser: () => createElement("div", { "data-testid": "connect-browser" }),
+  ownRequestId: () => null,
+  withdrawOwnRequest: async () => undefined,
+}));
+vi.mock("../../connection/client", () => ({ t3: { servers: {} } }));
+vi.mock("../../lib/reach", () => ({ appSavedHere: () => false, reachCopy: () => ({ title: "", body: "", command: null }), useAppReach: () => null, useServerRestarting: () => false }));
+vi.mock("../../connection/control", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLauncherControl: () => ({ environmentId: "env", url: "http://127.0.0.1:4779", token: "t", device: false }),
+  launcherControlClient: () => null,
+}));
+vi.mock("../../connection/launcherEvents", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLauncherTopic: () => ({ status: "ready", value: { requests: [{ id: "opr_0123456789abcdef", origin: "http://127.0.0.1:5174", agent: "Chrome on Linux", createdAt: "", expiresAt: "" }] } }),
+}));
+
+const { SignedOutScreen } = await import("./ConnectionNotice");
+const { BrowserRequests } = await import("./BrowserRequests");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root;
+let app: HTMLElement;
+beforeEach(() => {
+  Object.assign(state, { health: "connected", pathname: "/bots/chief" });
+  app = document.createElement("div");
+  app.id = "root";
+  document.body.append(app);
+  root = createRoot(app);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = "";
+});
+
+const screen = () => document.querySelector<HTMLElement>("[data-testid=signed-out]");
+
+describe("signed out while open", () => {
+  it("covers the window the moment the connection reads unauthorized, and goes once connected again", async () => {
+    await act(async () => root.render(createElement(SignedOutScreen)));
+    expect(screen()).toBeNull();
+    expect(app.hasAttribute("inert")).toBe(false);
+    await act(async () => setHealth("unauthorized"));
+    expect(screen()?.textContent).toContain("This browser was signed out");
+    expect(screen()?.querySelector("[data-testid=connection-notice]")?.getAttribute("data-state")).toBe("unauthorized");
+    expect(screen()?.querySelector("[data-testid=connect-browser]")).not.toBeNull();
+    expect(app.contains(screen())).toBe(false);
+    expect(app.hasAttribute("inert")).toBe(true);
+    await act(async () => setHealth("connected"));
+    expect(screen()).toBeNull();
+    expect(app.hasAttribute("inert")).toBe(false);
+  });
+
+  it("says nothing while the connection is only down or still connecting", async () => {
+    await act(async () => root.render(createElement(SignedOutScreen)));
+    for (const health of ["connecting", "server-down", "offline", "syncing"]) {
+      await act(async () => setHealth(health));
+      expect(screen()).toBeNull();
+    }
+  });
+
+  it("stays away from /connect, where another server can be picked", async () => {
+    state.pathname = "/connect";
+    state.health = "unauthorized";
+    await act(async () => root.render(createElement(SignedOutScreen)));
+    expect(screen()).toBeNull();
+    expect(app.hasAttribute("inert")).toBe(false);
+  });
+
+  it("a signed-out browser asks nobody to type a code: no Connect a browser?", async () => {
+    await act(async () => root.render(createElement(BrowserRequests)));
+    expect(document.querySelector("[data-testid=browser-request-dialog]")).not.toBeNull();
+    await act(async () => setHealth("unauthorized"));
+    expect(document.querySelector("[data-testid=browser-request-dialog]")).toBeNull();
+  });
+});

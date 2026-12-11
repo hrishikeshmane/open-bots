@@ -48,23 +48,23 @@ function exchange(id: string, hhmm: string, day = "2026-10-16") {
 }
 
 describe("time captions", () => {
-  it("opens the day with its time, and adds one after a quiet half hour, never mid-conversation", () => {
-    const parts = [exchange("m1", "09:00"), exchange("m2", "09:10"), exchange("m3", "10:15"), exchange("m4", "10:30")];
+  it("opens the day with its stamp, and adds one after more than an hour, never mid-conversation (shell design §3)", () => {
+    const parts = [exchange("m1", "09:00"), exchange("m2", "09:40"), exchange("m3", "10:45"), exchange("m4", "11:30")];
     const rows = derive(chat(parts.flatMap((part) => part.items), parts.map((part) => part.run)));
-    // Today's is the clock alone, as Grok's; the words are the cards' "Waiting since" ones (FLOW-WALK A12).
-    expect(captions(rows)).toEqual(["9:00 AM", "10:15 AM"]);
-    expect(shape(rows).slice(0, 6)).toEqual(["caption:9:00 AM", "user:m1", "assistant", "user:m2", "assistant", "caption:10:15 AM"]);
+    // The day and the time, always; 40 and 45 minutes apart stay one run, 65 minutes starts a new one.
+    expect(captions(rows)).toEqual(["Today 9:00 AM", "Today 10:45 AM"]);
+    expect(shape(rows).slice(0, 6)).toEqual(["caption:Today 9:00 AM", "user:m1", "assistant", "user:m2", "assistant", "caption:Today 10:45 AM"]);
   });
 
   it("names the day for an earlier one, and a new day gets its caption even after a short gap", () => {
     const late = exchange("m1", "23:55", "2026-10-15");
     const early = exchange("m2", "00:05");
     const rows = derive(chat([...late.items, ...early.items], [late.run, early.run]));
-    expect(captions(rows)).toEqual(["Yesterday, 11:55 PM", "12:05 AM"]);
+    expect(captions(rows)).toEqual(["Yesterday 11:55 PM", "Today 12:05 AM"]);
   });
 
   it("keeps a caption's key across updates, so the row is not remade", () => {
-    const parts = [exchange("m1", "09:00"), exchange("m2", "10:00")];
+    const parts = [exchange("m1", "09:00"), exchange("m2", "10:05")];
     const view = chat(parts.flatMap((part) => part.items), parts.map((part) => part.run));
     const deriver = createBotFeedDeriver();
     const options: FeedOptions = { expandedRunIds: new Set(), now: NOW, locale: "en-US", timeZone: "UTC" };
@@ -81,7 +81,7 @@ describe("Start fresh's boundary", () => {
     const at = "2026-10-16T09:05:00.000Z";
     const fresh = user("m2", at, { freshContext: true });
     const rows = derive(chat([...one.items, fresh, say("r-m2", at)], [one.run, run("m2", at)]));
-    expect(shape(rows)).toEqual(["caption:9:00 AM", "user:m1", "assistant", `boundary:${FRESH_BOUNDARY.started}`, "user:m2", "assistant"]);
+    expect(shape(rows)).toEqual(["caption:Today 9:00 AM", "user:m1", "assistant", `boundary:${FRESH_BOUNDARY.started}`, "user:m2", "assistant"]);
     expect(rows.find((row) => row.kind === "boundary")).toMatchObject({ key: "boundary:m2", next: false, note: FRESH_BOUNDARY.note });
   });
 

@@ -30,6 +30,7 @@ const control = {
     saveDownload: vi.fn(async () => ({ ok: true, value: { saved: "downloads/report.pdf" } })),
     deleteDownload: vi.fn(async () => ({ ok: true, value: { ok: true } })),
     setEnabled: vi.fn(async (_bot: string, enabled: boolean) => ({ ok: true, value: normalizeComputerInfo({ enabled }) })),
+    installBrowser: vi.fn(async (): Promise<Answer> => ({ ok: true, value: { phase: "downloading", receivedBytes: 0, totalBytes: 132_091_593, failure: null } })),
   },
 };
 const rules = { status: "ready", view: { status: "ok", problem: null, rules: [] as Array<unknown> }, error: null, refresh: vi.fn(), revoke: vi.fn(async () => null), resume: async () => null };
@@ -85,7 +86,7 @@ const view = () => $("computer-tab-view")!;
 beforeEach(() => {
   host = document.createElement("div");
   document.body.append(host);
-  for (const fn of [control.computer.input, control.computer.setEnabled, control.computer.signOut, refresh, toast, navigate]) fn.mockClear();
+  for (const fn of [control.computer.input, control.computer.setEnabled, control.computer.signOut, control.computer.installBrowser, refresh, toast, navigate]) fn.mockClear();
   inputAnswer = async () => ({ ok: true, value: { controller: "you" } });
   rules.view.rules = [];
   status = "ready";
@@ -145,13 +146,91 @@ describe("a state with no browser says why, with one next step", () => {
     expect($("computer-turn-on")).toBeNull();
   });
 
-  it("the browser tools aren't installed: the launcher's sentence, the command as code, Open a browser off", async () => {
-    info = normalizeComputerInfo({ enabled: true, unready: { code: "no_browser", message: "The browser isn't installed on this computer yet. Run `npx playwright@1.64.1 install chromium-headless-shell`, then try again." } });
+  it("the sandbox tools aren't there: the launcher's sentence, the command as code, Open a browser off", async () => {
+    info = normalizeComputerInfo({ enabled: true, unready: { code: "no_sandbox_tools", message: "This computer can't keep a Bot's browser apart yet. Run `openbots tools install`, then try again." } });
     await render();
     expect(view().dataset.state).toBe("unready");
     expect(($("computer-start") as HTMLButtonElement).disabled).toBe(true);
-    expect($("computer-idle-note")!.querySelector("code")!.textContent).toBe("npx playwright@1.64.1 install chromium-headless-shell");
+    expect($("computer-idle-note")!.querySelector("code")!.textContent).toBe("openbots tools install");
     expect($("computer-idle-note")!.getAttribute("role")).toBe("status");
+  });
+
+  const noBrowser = (install: Record<string, unknown> | undefined) =>
+    normalizeComputerInfo({ enabled: true, unready: { code: "no_browser", message: "The browser isn't installed on this computer yet. Run `openbots tools install`, then try again.", ...(install ? { install } : {}) } });
+
+  it("the browser isn't installed: one button, its size, no command", async () => {
+    info = noBrowser({ phase: "idle", receivedBytes: 0, totalBytes: 132_091_593, failure: null });
+    await render();
+    expect(view().dataset.state).toBe("install");
+    expect($("computer-install")!.dataset.phase).toBe("idle");
+    expect($("computer-install-browser")!.textContent).toBe("Install the browser");
+    expect($("computer-install-note")!.textContent).toBe("Bots need their own browser on this computer. It's a one-time download of 132 MB.");
+    expect(view().textContent).not.toMatch(/playwright|headless|npx|T3|openbots tools/i);
+    expect($("computer-start")).toBeNull();
+    await act(async () => $("computer-install-browser")!.click());
+    expect(control.computer.installBrowser).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("while it downloads: a bar that follows the bytes and how far it is, no button", async () => {
+    info = noBrowser({ phase: "downloading", receivedBytes: 48_000_000, totalBytes: 132_091_593, failure: null });
+    await render();
+    expect($("computer-install")!.dataset.phase).toBe("downloading");
+    expect($("computer-install-browser")).toBeNull();
+    expect(host.querySelector('[role="progressbar"]')!.getAttribute("aria-valuenow")).toBe("36");
+    expect($("computer-install-progress")!.textContent).toContain("48 of 132 MB");
+  });
+
+  it("while it unpacks: getting it ready", async () => {
+    info = noBrowser({ phase: "unpacking", receivedBytes: 132_091_593, totalBytes: 132_091_593, failure: null });
+    await render();
+    expect($("computer-install-note")!.textContent).toBe("Getting the browser ready…");
+    expect($("computer-install-note")!.getAttribute("role")).toBe("status");
+  });
+
+  it("a failed install says why and what to do, with Try again", async () => {
+    info = noBrowser({ phase: "failed", receivedBytes: 0, totalBytes: 132_091_593, failure: { reason: "network", message: "The browser couldn't be downloaded.", next: "Check this computer's internet connection, then try again." } });
+    await render();
+    expect($("computer-install")!.dataset.phase).toBe("failed");
+    expect($("computer-install-note")!.textContent).toBe("The browser couldn't be downloaded. Check this computer's internet connection, then try again.");
+    expect($("computer-install-browser")!.textContent).toBe("Try again");
+    await act(async () => $("computer-install-browser")!.click());
+    expect(control.computer.installBrowser).toHaveBeenCalledTimes(1);
+  });
+
+  it("the launcher refuses the install: a toast says so", async () => {
+    info = noBrowser({ phase: "idle", receivedBytes: 0, totalBytes: 132_091_593, failure: null });
+    control.computer.installBrowser.mockImplementationOnce(async () => ({ ok: false, status: 403, error: "Only from the computer OpenBots runs on.", code: "local_only" }));
+    await render();
+    await act(async () => $("computer-install-browser")!.click());
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title: "Couldn't install the browser" }));
+  });
+
+  it("installed: the next status has no missing part, and the tab is idle", async () => {
+    info = noBrowser({ phase: "ready", receivedBytes: 132_091_593, totalBytes: 132_091_593, failure: null });
+    await render();
+    expect($("computer-install-note")!.textContent).toBe("Getting the browser ready…");
+    info = normalizeComputerInfo({ enabled: true });
+    await render();
+    expect(view().dataset.state).toBe("idle");
+    expect(($("computer-start") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("on a phone the browser isn't installed: no button, install it from the computer", async () => {
+    phone = true;
+    scopes = ["read", "computer"];
+    info = noBrowser({ phase: "idle", receivedBytes: 0, totalBytes: 132_091_593, failure: null });
+    await render();
+    expect(view().dataset.state).toBe("unready");
+    expect($("computer-install-browser")).toBeNull();
+    expect($("computer-idle-note")!.textContent).toBe("The browser isn't installed on Scout's computer yet. Install it from that computer.");
+  });
+
+  it("an older launcher that installs nothing: its sentence, as before", async () => {
+    info = noBrowser(undefined);
+    await render();
+    expect(view().dataset.state).toBe("unready");
+    expect($("computer-install-browser")).toBeNull();
   });
 
   it("a phone without the computer scope watches only", async () => {

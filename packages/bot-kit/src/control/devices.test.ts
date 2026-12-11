@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { askToConnectBrowser, claimDevice, cleanClaimCode, collectBrowserLink, phoneLabel, redeemPairingTicket } from "./devices.ts";
+import { askToConnectBrowser, claimDevice, cleanClaimCode, collectBrowserLink, phoneLabel, redeemPairingTicket, withdrawBrowserRequest } from "./devices.ts";
 
 describe("phone pairing helpers", () => {
   it("cleans a typed code into ABCD-EFGH-JKLM, or refuses it", () => {
@@ -63,6 +63,11 @@ describe("phone pairing helpers", () => {
     expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({ id: "opr_1", secret: "oprs_x" });
     const declined = await collectBrowserLink("http://127.0.0.1:4779", { id: "opr_1", secret: "oprs_x" }, answer(403, { error: "OpenBots on this computer said no to this browser.", code: "request_declined" }));
     expect(declined).toEqual({ ok: false, status: 403, error: "OpenBots on this computer said no to this browser.", code: "request_declined" });
+    const withdrawn = await withdrawBrowserRequest("http://127.0.0.1:4779/", { id: "opr_1", secret: "oprs_x" }, answer(200, { withdrawn: true }));
+    expect(withdrawn).toEqual({ ok: true, value: { withdrawn: true } });
+    expect(calls[3]?.url).toBe("http://127.0.0.1:4779/v1/pairing/browser-requests/withdraw");
+    expect(calls[3]?.init?.headers).toEqual({ "content-type": "application/json" });
+    expect(JSON.parse(String(calls[3]?.init?.body))).toEqual({ id: "opr_1", secret: "oprs_x" });
     const down = await askToConnectBrowser("http://127.0.0.1:4779", async () => {
       throw new TypeError("fetch failed");
     });

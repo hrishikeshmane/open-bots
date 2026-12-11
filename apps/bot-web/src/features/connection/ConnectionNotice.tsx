@@ -2,12 +2,14 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, WifiOffIcon } from "lucide-react";
-import type { ReactNode } from "react";
+import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
+import { useEffect, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
+import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCopy, useAppReach } from "../../lib/reach";
+import { appSavedHere, reachCopy, useAppReach, useServerRestarting } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { StartOpenBots } from "./StartOpenBots";
@@ -36,12 +38,18 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   const { cli, pairCommand } = launcherCli();
   // The server is down: is the computer answering at all? (No: the service worker opened a saved copy.)
   const appReachable = useAppReach(health.state === "server-down");
+  // The launcher says it brings the server back: "Restarting…", and no command (qa-fresh Q-05).
+  const restarting = useServerRestarting(health.state === "server-down");
   if (health.state === "connected" || health.state === "connecting" || health.state === "syncing") return null;
   if (health.state === "none" && !props.showNone) return null;
   const pill = props.variant === "page" ? "rounded-full px-4" : "";
   const notice = ((): Notice | null => {
+    const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+    if (health.state === "server-down" && restarting && (appReachable !== false || loopback)) {
+      const copy = reachCopy("restarting", { local: loopback, waiting: null });
+      return { state: "restarting", icon: <RotateCwIcon />, title: copy.title, body: copy.body, line: copy.body, action: null };
+    }
     if (health.state === "server-down" && appReachable === false) {
-      const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
       const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli, startable: startFromDesktop !== null, mac: onMac });
       const text = <CodeText text={copy.body} />;
       // Start in the OpenBots app; else the command, with Copy. Either way the page reconnects by itself.
@@ -117,14 +125,19 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
           title: "This browser was signed out",
           body: (
             <>
-              The server no longer accepts this browser. Connect again with a new link.
+              OpenBots on your computer doesn't let this browser in any more. Connect it again with a new link.
               <CommandLine className="mt-2 max-w-md" command={pairCommand} />
             </>
           ),
-          line: "The server no longer accepts this browser. Connect it again.",
+          line: "OpenBots on your computer doesn't let this browser in any more. Connect it again.",
           action:
             props.variant === "page" ? (
-              <ConnectBrowser command={pairCommand} />
+              <>
+                <ConnectBrowser command={pairCommand} />
+                <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="ghost">
+                  Use another server
+                </Button>
+              </>
             ) : (
               <Button className={cn(PHONE_TAP, pill)} render={<Link to="/connect" />} size="sm" variant="outline">
                 Connect again
@@ -172,5 +185,31 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
         {notice.action ? <div className="flex flex-wrap items-center gap-2">{notice.action}</div> : null}
       </div>
     </div>
+  );
+}
+
+/**
+ * A browser the server stops accepting while it is open (signed out from another device, Settings ›
+ * Computer › Sign out others) says so at once, over the whole window, as a reload would (qa-fresh
+ * Q-06): the roster, the chat and their buttons go, the way to connect again stays. The app behind
+ * is inert, so nothing in it can be typed into or tapped. Not over /connect, where another server
+ * can be picked; gone by itself once the browser is connected again.
+ */
+export function SignedOutScreen() {
+  const { health } = useActiveServer();
+  const onConnectPage = useShell().pathname === "/connect";
+  const shown = health.state === "unauthorized" && !onConnectPage;
+  useEffect(() => {
+    if (!shown) return;
+    const app = document.getElementById("root");
+    app?.setAttribute("inert", "");
+    return () => app?.removeAttribute("inert");
+  }, [shown]);
+  if (!shown) return null;
+  return createPortal(
+    <div className="enter-fade fixed inset-0 z-[70] flex flex-col overflow-y-auto overscroll-contain bg-canvas pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]" data-testid="signed-out">
+      <ConnectionNotice className="flex-1" variant="page" />
+    </div>,
+    document.body,
   );
 }

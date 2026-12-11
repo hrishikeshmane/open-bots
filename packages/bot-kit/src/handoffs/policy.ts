@@ -9,12 +9,16 @@
  *   onRunFinished  the target's handoff run ended: stopped, done, or an answer that waits for the
  *                  owner (every answer does, Fable r1 change 3);
  *   expire         taps that never came, targets that stayed busy;
+ *   receiverBusy   whether a Bot is working on something else now (a card waiting on the owner isn't);
  *   handoffView    what a card says and offers (bot-web).
  *
  * Depth 1: a block from a run a handoff or an answer started is refused ("one Bot at a time for
  * now"), and so is one whose run nobody can attribute (fail closed). Routine-rooted chains always
  * ask; there is no `all` scope. Every refusal has a reason the owner sees.
  */
+import type { ThreadSummary } from "@open-bots/t3-adapter/types";
+
+import { chatWorks } from "../bots/chats.ts";
 import { dayKey, epochOf, isoAt } from "../chat/format.ts";
 import { modelUnavailable } from "../chat/providerErrors.ts";
 import { quietReply } from "../routines/outcome.ts";
@@ -222,6 +226,42 @@ export function onRunFinished(
     reason: null,
     answer: { text: answer.text, truncated: answer.truncated, itemId: input.reply!.itemId, runId: input.runId, usedApps: [...input.usedApps], at: input.nowIso, consent: null, delivery: null },
   };
+}
+
+/** A chat as T3's shell has it, as much as `receiverBusy` reads. */
+export interface ShellChat {
+  readonly id: string;
+  readonly projectId: string;
+  readonly activeRunId?: string | null;
+  readonly pendingRuntimeRequest?: ThreadSummary["pendingRuntimeRequest"] | null;
+}
+
+/**
+ * Whether the Bot a delivery goes to is working on something else, so the delivery waits ("<Bot>
+ * is busy; it's next"). A Bot works on one thing at a time (Fable side chats change 4, security
+ * L1): a chat of its project or its home chat working, a handoff run of its own (`handoffWorking`),
+ * or one started this tick. A run that only waits on the owner (a card: its questions, an approval)
+ * is not work: the Bot does nothing until the owner answers, and every step of a handoff run asks
+ * the owner first anyway, so the delivery starts in its own chat (qa-fresh Q-04: every template
+ * Bot opens with questions, and handoffs waited on them for good). The delivery's own chat (a
+ * retry) holds it while any run is there.
+ */
+export function receiverBusy(input: {
+  readonly chats: Iterable<ShellChat>;
+  readonly receiver: { readonly projectId: string; readonly homeThreadId: string | null } | undefined;
+  readonly ownThreadId: string | undefined;
+  readonly handoffWorking: boolean;
+  readonly startedThisTick: boolean;
+}): boolean {
+  if (input.handoffWorking || input.startedThisTick) return true;
+  const { receiver, ownThreadId } = input;
+  for (const chat of input.chats) {
+    if (chat.activeRunId == null) continue;
+    if (chat.id === ownThreadId) return true;
+    const theirs = receiver !== undefined && (chat.projectId === receiver.projectId || chat.id === receiver.homeThreadId);
+    if (theirs && chatWorks(chat)) return true;
+  }
+  return false;
 }
 
 /** Taps that never came and targets that stayed busy: the record's next state, or the same record. */
