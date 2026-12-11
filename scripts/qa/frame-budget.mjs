@@ -19,7 +19,8 @@
 //     (one row per scenario: before → after for the numbers that decide)
 //
 // Scenarios: load, reconnect, hover, switch, panel, settings, palette, scroll, stream, typing,
-// resize, idle, soak (soak only with --only soak: a 5-minute streamed reply, heap and DOM sampled),
+// resize, idle, stream-long (only with --only: a 5,000-character prose reply with lists, bold and
+// links, streamed word by word: the paced-streaming budget), soak (soak only with --only soak: a 5-minute streamed reply, heap and DOM sampled),
 // worst (only with --only worst, on a dev server: /dev/worst-case?only=<--surface>&data=huge mounted).
 // Profiles: desktop 1440x900 fine pointer; slow = desktop with CPU throttling x4; phone 390x844
 // touch at DPR 3. --lean turns off the CPU sampler and the render walk (timing without observers).
@@ -709,7 +710,14 @@ async function press(key, modifiers = 0) {
 const META = process.platform === "darwin" ? 4 : 2;
 
 async function appReady(selector = "[data-testid=composer-input], [data-testid=home], [data-testid=roster]") {
-  await page.waitFor(selector, { timeout: 60_000 });
+  // A busy host's first bot.json read can fail before the server connection is up, and the chat
+  // then says there is no such Bot until the window is focused again (qa-fresh L-01): focus it.
+  for (let tries = 0; tries < 30; tries += 1) {
+    if (await page.evaluate(`!!document.querySelector(${JSON.stringify(selector)})`)) return;
+    if (await page.evaluate(`!!document.querySelector("[data-testid=chat-missing]")`)) await page.evaluate(`window.dispatchEvent(new Event("focus")), "noop"`);
+    await sleep(1000);
+  }
+  await page.waitFor(selector, { timeout: 30_000 });
 }
 async function quiet(ms = 1000, max = 15_000) {
   // Until the main thread had no long animation frame for `ms`.
@@ -792,6 +800,19 @@ const CODE_REPLY = (marker) =>
     ]).flat(),
     `Done. ${marker}`,
   ].join("\n");
+/** About 5,000 characters of prose with the marks paced streaming must not split: bold, links, lists. */
+const LONG_REPLY = (marker) => {
+  const paragraph = (index) =>
+    `Paragraph ${index + 1} walks through the **plan for the week** with enough words to wrap several times, a [link to the notes](https://example.com/notes/${index}) and a short list of what matters most right now.`;
+  const parts = ["## A long reply"];
+  for (let index = 0; parts.join("\n\n").length < 4_900; index += 1) {
+    parts.push(paragraph(index));
+    if (index % 3 === 2) parts.push(`- first thing for step ${index}\n- second thing, with *a little emphasis*\n- third thing to check`);
+  }
+  parts.push(marker);
+  return parts.join("\n\n");
+};
+
 const scriptMessage = (text, chunkMs) => `/script ${JSON.stringify({ chunkMs, steps: [{ say: text }] })}`;
 
 async function send(text) {
@@ -1013,6 +1034,21 @@ for (const name of wanted) {
           await send(scriptMessage(CODE_REPLY(marker), 35));
           const done = await waitForText(marker, 120_000);
           return { streamMs: Date.now() - started, streamDone: done };
+        },
+        { settleMs: 1500 },
+      );
+    } else if (name === "stream-long") {
+      await page.goto(`${origin}${chatTarget}`);
+      await appReady("[data-testid=composer-input]");
+      await quiet(1500);
+      const marker = `long-${Date.now().toString(36)}-end`;
+      await scenario(
+        "stream-long",
+        async () => {
+          const started = Date.now();
+          await send(scriptMessage(LONG_REPLY(marker), 35));
+          const done = await waitForText(marker, 180_000);
+          return { streamMs: Date.now() - started, streamDone: done, chars: LONG_REPLY(marker).length };
         },
         { settleMs: 1500 },
       );

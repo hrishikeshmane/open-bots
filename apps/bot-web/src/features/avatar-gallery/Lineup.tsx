@@ -1,7 +1,7 @@
 /**
- * The lineup: the whole family side by side, the way it is judged. All twelve at 96px on dark and
- * on light, all twelve at 36px in a sidebar mock (the size they live at), and one hero per
- * character at 192px with its five states at 64px. The heroes take the gallery's reaction
+ * The lineup: the whole family side by side, the way it is judged. The shipped family at 96px on dark and
+ * on light, at 36px in a sidebar mock (the size they live at), and one hero per character at 192px
+ * with its states at 64px. The heroes take the gallery's reaction
  * buttons, so every face can be seen on every body.
  */
 import { AVATAR_SHAPES, BOT_COLORS, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
@@ -22,7 +22,7 @@ function Surface(props: { readonly dark: boolean; readonly className?: string; r
   );
 }
 
-/** The twelve in one row, always: a narrow window scrolls it rather than wrapping it. */
+/** The family in one row, always: a narrow window scrolls it rather than wrapping it. */
 function Family(props: { readonly size: number; readonly offset: number; readonly state: AvatarState | null | undefined }) {
   return (
     <div className="flex items-end gap-4 overflow-x-auto pb-1" data-testid={`lineup-${props.size}`}>
@@ -41,10 +41,10 @@ function SidebarMock(props: { readonly dark: boolean }) {
     <div className={cn("w-[260px] rounded-xl p-2", props.dark ? "bg-[#121212]" : "bg-[#f5f5f7]")} data-testid="lineup-sidebar">
       {AVATAR_SHAPES.map((shape, index) => (
         <div className={cn("flex items-center gap-2.5 rounded-lg px-2 py-1.5", index === 3 && (props.dark ? "bg-[#1f1f1f]" : "bg-white"))} key={shape}>
-          <BotAvatar color={hex(index + 5)} seed={`sidebar-${shape}`} shape={shape} size={36} state={ROW_STATES[index]} />
+          <BotAvatar color={hex(index + 5)} seed={`sidebar-${shape}`} shape={shape} size={36} state={ROW_STATES[index % ROW_STATES.length]} />
           <div className="min-w-0 text-[13px] leading-tight">
             <div className="truncate font-medium">{SHAPE_NAMES[shape]}</div>
-            <div className="truncate text-xs opacity-60">{ROW_STATES[index] === "needs-you" ? "Has a question" : ROW_STATES[index] === "working" ? "Working…" : ROW_STATES[index] === "failed" ? "Something went wrong" : "Approved. I saved the notes."}</div>
+            <div className="truncate text-xs opacity-60">{ROW_STATES[index % ROW_STATES.length] === "needs-you" ? "Has a question" : ROW_STATES[index % ROW_STATES.length] === "working" ? "Working…" : ROW_STATES[index % ROW_STATES.length] === "failed" ? "Something went wrong" : "Approved. I saved the notes."}</div>
           </div>
         </div>
       ))}

@@ -1,129 +1,152 @@
 // @vitest-environment jsdom
 /**
- * The avatar in a live page: a chat that re-renders on every streamed token must not restart its
- * motion, a state change morphs instead of snapping, a face changes behind shut eyes, and a big
- * avatar answers a click.
+ * The avatar in a live page: it shows its still drawing until the player has drawn a frame, makes
+ * a player only once it is in view, keeps it through re-renders (a chat re-renders on every
+ * streamed token), and drops it for reduced motion.
  */
 import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
-
-import { BotAvatar } from "./BotAvatar";
-import { MORPH } from "./motion";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-interface Played {
-  readonly layer: Element;
-  readonly keyframes: ReadonlyArray<Keyframe>;
-  readonly timing: KeyframeAnimationOptions;
-  readonly animation: EventTarget & { playState: AnimationPlayState; finish: () => void };
-}
+const made: Array<{ shape: string; tier: string; states: Array<readonly [string | null, boolean]>; reactions: Array<string>; visible: Array<boolean>; destroyed: boolean; ready: () => void }> = [];
+let seen: Array<(visible: boolean) => void> = [];
+let inView = true;
 
-let played: Array<Played> = [];
+vi.mock("./player", () => ({
+  avatarTime: (ms: number) => ms,
+  setAvatarSpeed: () => undefined,
+  watchVisibility: (_element: Element, notify: (visible: boolean) => void) => {
+    seen.push(notify);
+    if (inView) notify(true);
+    return () => undefined;
+  },
+  AvatarPlayer: class {
+    private readonly record;
+    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, onReady: () => void) {
+      this.record = { shape, tier, states: [] as Array<readonly [string | null, boolean]>, reactions: [] as Array<string>, visible: [] as Array<boolean>, destroyed: false, ready: onReady };
+      made.push(this.record);
+    }
+    setState(state: string | null, first: boolean) {
+      this.record.states.push([state, first]);
+    }
+    react(name: string) {
+      this.record.reactions.push(name);
+    }
+    setVisible(visible: boolean) {
+      this.record.visible.push(visible);
+    }
+    destroy() {
+      this.record.destroyed = true;
+    }
+  },
+}));
+
+import type { BotAvatarHandle } from "./BotAvatar";
+
+const { BotAvatar } = await import("./BotAvatar");
+
 let root: Root | null = null;
 let host: HTMLElement | null = null;
+let reduced = false;
 
 beforeEach(() => {
-  vi.useFakeTimers();
-  played = [];
-  Element.prototype.animate = function (this: Element, keyframes: Keyframe[], timing: KeyframeAnimationOptions) {
-    const animation = Object.assign(new EventTarget(), {
-      playState: "running" as AnimationPlayState,
-      currentTime: 0 as number | null,
-      playbackRate: 1,
-      effect: { getTiming: () => timing },
-      finish() {
-        if (animation.playState === "idle") return;
-        animation.playState = "finished";
-        animation.dispatchEvent(new Event("finish"));
-      },
-      cancel() {
-        animation.playState = "idle";
-      },
-      pause() {
-        animation.playState = "paused";
-      },
-      play() {
-        animation.playState = "running";
-      },
-    });
-    played.push({ layer: this, keyframes, timing, animation });
-    return animation as unknown as Animation;
-  } as Element["animate"];
+  made.length = 0;
+  seen = [];
+  inView = true;
+  reduced = false;
+  window.matchMedia = ((query: string) => ({ matches: reduced && query.includes("reduce"), addEventListener: () => undefined, removeEventListener: () => undefined })) as unknown as typeof window.matchMedia;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
 });
-
 afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   vi.useRealTimers();
-  Reflect.deleteProperty(Element.prototype, "animate");
 });
 
+/** The states a player was shown, in order, without repeats (showing the state it already shows does nothing). */
+const shownBy = (index: number) => made[index]!.states.map(([state]) => state).filter((state, at, all) => at === 0 || state !== all[at - 1]);
+
 const render = (props: ComponentProps<typeof BotAvatar>) => act(() => root!.render(createElement(BotAvatar, props)));
-const avatar = () => host!.querySelector<HTMLElement>("[data-avatar-state]")!;
-const eyes = () => avatar().querySelectorAll("path");
-const lids = () => avatar().firstElementChild!.firstElementChild!.firstElementChild!.lastElementChild!.firstElementChild!;
-const ana = { seed: "ana", shape: "kit", size: 36 } as const;
+const stills = () => host!.querySelectorAll("svg").length;
 
-describe("BotAvatar in a live page", () => {
-  it("never restarts its motion when the page re-renders with the same state", () => {
-    for (const state of ["idle", "working"] as const) {
-      render({ ...ana, state });
-      act(() => vi.advanceTimersByTime(20_000));
-      const before = played.length;
-      expect(before, "it moved meanwhile").toBeGreaterThan(0);
-      for (let token = 0; token < 50; token += 1) render({ ...ana, state, className: `token-${token}` });
-      expect(played.length, state).toBe(before);
-    }
+describe("BotAvatar in a page", () => {
+  it("shows its still drawing until the player has drawn, then hands over", () => {
+    render({ seed: "ana", shape: "kit", size: 36, state: "working" });
+    expect(made).toHaveLength(1);
+    expect(made[0]!.states[0]).toEqual(["working", true]);
+    expect(shownBy(0)).toEqual(["working"]);
+    expect(stills()).toBe(1);
+    act(() => made[0]!.ready());
+    expect(stills()).toBe(0);
   });
 
-  it("morphs to a new state over the morph time, with ease-out, and shuts its eyes for the new face", () => {
-    vi.spyOn(window, "getComputedStyle").mockReturnValue({ transform: "matrix(1, 0, 0, 1, 0, 1)" } as CSSStyleDeclaration);
-    render({ ...ana, state: "working" });
-    played = [];
-    render({ ...ana, state: "needs-you" });
-    const glides = played.filter((entry) => entry.layer !== lids());
-    expect(glides.length).toBeGreaterThan(0);
-    for (const glide of glides) {
-      expect(glide.timing.duration).toBe(MORPH);
-      expect(glide.timing.easing).toBe("cubic-bezier(0.23, 1, 0.32, 1)");
-    }
-    const shut = played.filter((entry) => entry.layer === lids());
-    expect(shut.map((entry) => entry.keyframes.at(-1)!.transform)).toEqual(["scaleY(0.1)"]);
+  it("makes no player for a resting row avatar, under 20px, or with reduced motion", () => {
+    render({ seed: "ana", shape: "kit", size: 36 });
+    render({ seed: "ana", shape: "kit", size: 16, state: "working" });
+    reduced = true;
+    render({ seed: "ana", shape: "kit", size: 72, state: "working" });
+    expect(made).toHaveLength(0);
+    expect(stills()).toBe(1);
+    // Reduced motion still wears the state: its still frame.
+    expect(host!.querySelector("[data-avatar-state]")!.getAttribute("data-avatar-state")).toBe("working");
   });
 
-  it("swaps the face only once the eyes are shut, then opens them on the new face", () => {
-    render({ ...ana, state: "idle" });
-    const resting = [...eyes()].map((path) => path.getAttribute("d")).join();
-    render({ ...ana, state: "working" });
-    expect([...eyes()].map((path) => path.getAttribute("d")).join(), "still the old face while they close").toBe(resting);
-    const close = played.findLast((entry) => entry.layer === lids())!;
-    act(() => close.animation.finish());
-    expect([...eyes()].map((path) => path.getAttribute("d")).join()).not.toBe(resting);
-    const open = played.findLast((entry) => entry.layer === lids())!;
-    expect(open.keyframes.map((frame) => frame.transform)).toEqual(["scaleY(0.1)", "scaleY(1.06)", "scaleY(1)"]);
+  it("makes its player only once it comes into view, then tells it when it leaves", () => {
+    inView = false;
+    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    expect(made).toHaveLength(0);
+    act(() => seen[0]!(true));
+    expect(made).toHaveLength(1);
+    act(() => seen[0]!(false));
+    expect(made[0]!.visible).toEqual([false]);
   });
 
-  it("hops when a run ends and settles back to idle", () => {
-    render({ ...ana, state: "working" });
-    render({ ...ana, state: "idle" });
-    expect(avatar().dataset.avatarState).toBe("done");
-    act(() => vi.advanceTimersByTime(2_000));
-    expect(avatar().dataset.avatarState).toBe("idle");
+  it("keeps one player through re-renders and state changes, and acts each change out", () => {
+    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    for (let token = 0; token < 5; token += 1) render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    render({ seed: "ana", shape: "kit", size: 36, state: "working" });
+    expect(made).toHaveLength(1);
+    expect(shownBy(0)).toEqual(["idle", "working"]);
+    // Only the first is worn at once; a change is acted out.
+    expect(made[0]!.states.filter(([, first]) => first)).toEqual([["idle", true]]);
   });
 
-  it("answers a click on a large avatar with a poke, and ignores one on a row avatar", () => {
-    render({ ...ana, size: 72 });
-    played = [];
-    act(() => avatar().click());
-    expect(played.some((entry) => entry.layer === avatar().firstElementChild)).toBe(true);
-    render({ ...ana, size: 36, state: "idle" });
-    played = [];
-    act(() => avatar().click());
-    expect(played.some((entry) => entry.layer === avatar().firstElementChild)).toBe(false);
+  it("celebrates a finished run, then rests", () => {
+    vi.useFakeTimers();
+    render({ seed: "ana", shape: "kit", size: 36, state: "working" });
+    render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
+    expect(made[0]!.states.at(-1)).toEqual(["done", false]);
+    act(() => vi.advanceTimersByTime(2000));
+    expect(made[0]!.states.at(-1)).toEqual(["idle", false]);
+  });
+
+  it("answers a click from 48px, in turn: a hop, a nod, a hop, a spin", () => {
+    render({ seed: "ana", shape: "kit", size: 72 });
+    const avatar = host!.querySelector<HTMLElement>("[data-avatar-shape]")!;
+    for (let click = 0; click < 4; click += 1) act(() => avatar.click());
+    expect(made[0]!.reactions).toEqual(["hop", "nod", "hop", "spin"]);
+  });
+
+  it("does not answer a click below 48px, but plays a reaction asked of it by ref, bringing a player in", () => {
+    const handle: { current: BotAvatarHandle | null } = { current: null };
+    render({ seed: "ana", shape: "kit", size: 44, ref: handle });
+    act(() => host!.querySelector<HTMLElement>("[data-avatar-shape]")!.click());
+    expect(made).toHaveLength(0);
+    act(() => handle.current!.react("hop"));
+    expect(made).toHaveLength(1);
+    expect(made[0]!.reactions).toEqual(["hop"]);
+  });
+
+  it("makes a new player for a new character, and destroys the old one", () => {
+    // Two characters of the shipped family, whichever it is.
+    const [first, second] = [AVATAR_SHAPES[0]!, AVATAR_SHAPES[1]!];
+    render({ seed: "ana", shape: first, size: 36, state: "idle" });
+    render({ seed: "ana", shape: second, size: 36, state: "idle" });
+    expect(made.map((player) => [player.shape, player.destroyed])).toEqual([[first, true], [second, false]]);
   });
 });

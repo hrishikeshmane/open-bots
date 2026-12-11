@@ -16,7 +16,7 @@ describe("which group chat rows rise in", () => {
 });
 
 describe("how a group chat row enters", () => {
-  const motion = (reduced: boolean): RowMotion => ({ reduced, rtl: false, enterMs: 200, revealMs: 150, easeOut: "ease-out", rise: 4, riseLg: 8, springMs: 440, spring: "ease-out", popFrom: 0.8 });
+  const motion = (reduced: boolean): RowMotion => ({ reduced, rtl: false, enterMs: 200, revealMs: 150, easeOut: "ease-out", rise: 4, riseLg: 8, springMs: 440, spring: "ease-out", popFrom: 0.8, arriveMs: 280, sendRise: 16, sendFrom: 0.9, replyFrom: 0.94 });
   const entrance = (kind: Parameters<typeof animateRoomRow>[1], reduced = false) => {
     const calls: Array<{ readonly frames: ReadonlyArray<Keyframe>; readonly timing: KeyframeAnimationOptions }> = [];
     animateRoomRow({ animate: (frames: ReadonlyArray<Keyframe>, timing: KeyframeAnimationOptions) => calls.push({ frames, timing }) } as unknown as HTMLElement, kind, motion(reduced));

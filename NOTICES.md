@@ -41,3 +41,11 @@ The font `packages/bot-ui/src/fonts/InterVariable.woff2`, https://github.com/rsm
 
 SIL Open Font License, Version 1.1. Copyright (c) 2016 The Inter Project Authors. The full licence
 is `packages/bot-ui/src/fonts/Inter-LICENSE.txt`.
+
+## lottie-web
+
+The animation player `packages/bot-ui/src/vendor/lottie-light.js` is the light SVG build of
+lottie-web 5.13.0 (`build/player/esm/lottie_light.min.js` of the npm package, unmodified),
+https://github.com/airbnb/lottie-web. It plays the Bot avatars.
+
+MIT License. Copyright (c) 2015 Bodymovin. The MIT permission notice above applies.
