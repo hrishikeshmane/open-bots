@@ -29,6 +29,47 @@ HTML, the router's parsing). `node scripts/qa/channels-telegram-e2e.ts [--t3-por
 agent (no bot-web bundle: `--no-web`). `node scripts/qa/channels-real.ts --surface telegram` is the
 real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 without it).
 
+## Speed (`scripts/qa/perf.ts`)
+
+`node scripts/ws.mjs build @open-bots/bot-web`, then
+`node scripts/qa/perf.ts --label NAME [--runs 5] [--profiles fast,slow] [--only bundle,load,open,scroll,stream,ws]`
+measures the built app on a private stack (its own state dir and ports, the fake agent) in headless
+Chrome over the DevTools protocol, at full speed (`fast`) and with 4x CPU throttling (`slow`). It
+prints each metric's median and range over `--runs`, an error count and a count of the work done
+(loads, chats opened, replies streamed, rows paged in), writes `<out>/NAME.json`, and exits
+non-zero on an error (a timeout, a page error, a missing or doubled reply after a reconnect).
+`node scripts/qa/perf.ts --ab before=DIR --ab after=apps/bot-web/dist` measures two builds in one
+run, interleaved (before, after, before, after …) on the same stack and data, and prints one row
+per metric, marking a change that sits inside either side's own range;
+`--compare before.json --compare after.json` prints the same table from two saved reports.
+
+What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
+
+- **bundle**: what `index.html` makes a cold load fetch (the entry, its modulepreloads, the CSS),
+  raw and gzip, per chunk, and what the largest chunks hold, from their source maps.
+- **load**, cold (empty HTTP cache) and warm: first contentful paint, a usable roster, the chat's
+  last message in view, interactive (no long task for 1 s after that), requests and bytes.
+- **open**: a tap on a roster row until that chat's last message is in view, the first time and on
+  a later switch, for chats of 6, 200 and 2,000 messages, in a roster of 60 Bots.
+- **scroll**: the 2,000-message chat, frame times and long tasks in the first window, paging to the
+  very top, then again with every row in the DOM.
+- **stream**: main-thread time per second of a streamed reply, frame times, React commits, how
+  many feed rows render per commit (one pass with a devtools-hook walk; the timed passes run
+  without it), send to first reply text, and typing in the composer during a stream.
+- **ws**: sockets, subscriptions and bytes on a load; a server restart and a network drop (time to
+  reconnect, duplicate subscriptions, a reply sent meanwhile shown exactly once).
+- **soak** (`--only soak --soak-ms 600000`): ten minutes of switching, scrolling and streaming, heap
+  and DOM nodes sampled each minute.
+
+The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
+takes several minutes, once), so a before and an after run read the same data. For a before side,
+build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
+every number, and only interleaved runs see the same noise. Loopback has no network cost: bundle
+bytes show up only as parse and compile time, so read `bundle` beside `load`. The report records
+the core count and load average. A wait that gives up saves a screenshot in `--out` and counts as
+an error; a page load that says "There's no Bot called …" for a Bot that exists is loaded again
+and counted under "work done" instead of timed.
+
 ## Unit tests
 
 Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
