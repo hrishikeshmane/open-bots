@@ -178,7 +178,7 @@ describe("a failed run never goes quiet (review g3 note 1)", () => {
   it("a lone 👍 then a run that failed with only the chat's last error: the pill and a plain failure card", () => {
     const rows = derive(failed([user("m1", "Send it."), say("👍")], RAW));
     expect(only(rows, "user")[0]?.reaction?.emoji).toBe("👍");
-    expect(errors(rows)).toMatchObject([{ key: "error:run:r1", runId: "r1", title: "Something went wrong", message: "The Bot stopped before it finished.", details: null, canRetry: true }]);
+    expect(errors(rows)).toMatchObject([{ key: "error:run:r1", runId: "r1", title: "Something went wrong", message: "It stopped before it finished. Trying again usually works.", details: null, canRetry: true, action: "retry" }]);
     // Plain words only: no stack, token or path from the raw error.
     expect(JSON.stringify(errors(rows))).not.toMatch(/ENOENT|sk-ant|\/home|node:internal|T3|thread/u);
     expect(rows.at(-1)?.kind).toBe("error");
@@ -188,7 +188,7 @@ describe("a failed run never goes quiet (review g3 note 1)", () => {
   it("without the 👍 too, and a sign-in failure says so", () => {
     expect(errors(derive(failed([user("m1", "Send it.")], RAW)))).toHaveLength(1);
     const signIn = errors(derive(failed([user("m1", "Send it.")], "Claude could not authenticate. For subscription login, run `claude auth login`."), { signInTo: "Amazon Bedrock" }));
-    expect(signIn).toMatchObject([{ title: "Sign in again", message: "Sign in to Amazon Bedrock again, then try again.", canRetry: false }]);
+    expect(signIn).toMatchObject([{ title: "Sign in again", message: "Sign in to Amazon Bedrock again, then try again.", canRetry: false, action: "sign-in" }]);
   });
 
   it("not when the run has its own error card, didn't fail, or there is no error", () => {

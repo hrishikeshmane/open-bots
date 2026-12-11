@@ -1,0 +1,53 @@
+/**
+ * A failed reply's card with the one thing to tap (bot-kit providerErrors `failureAction`, chat-feel
+ * item 3): Sign in (Settings › Usage & providers, where each provider's sign-in is), the model
+ * switch (`ModelUnavailableCard`), See usage (the plan's usage, which says when it resets), or Try
+ * again (also after a connection that dropped). After signing in, Try again stays one quiet tap
+ * away: the sentence says "then try again". Nothing to press when no action helps.
+ */
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { ErrorCard } from "@open-bots/bot-ui/chat/Cards";
+import { ChatCardButton } from "@open-bots/bot-ui/chat/ChatCard";
+import { Link } from "@tanstack/react-router";
+import { RotateCcwIcon } from "lucide-react";
+
+import { ModelUnavailableCard, type ModelSwitchAction } from "./ModelSwitch";
+
+type ErrorRow = Extract<BotFeedRow, { kind: "error" }>;
+
+export function FailureCard(props: { readonly row: ErrorRow; readonly modelSwitch: ModelSwitchAction | null | undefined; readonly onRetry: () => void }) {
+  const { row } = props;
+  if (row.action === "switch-model") return <ModelUnavailableCard action={props.modelSwitch} onRetry={props.onRetry} row={row} />;
+  const retry = (tone: "primary" | "ghost") =>
+    row.canRetry ? (
+      <ChatCardButton data-testid="error-retry" onClick={props.onRetry} tone={tone}>
+        <RotateCcwIcon className="size-3.5" />
+        Try again
+      </ChatCardButton>
+    ) : null;
+  const actions = (() => {
+    switch (row.action) {
+      case "sign-in":
+        return (
+          <>
+            {retry("ghost")}
+            <ChatCardButton data-testid="error-sign-in" render={<Link hash="providers" to="/settings" />} tone="primary">
+              Sign in
+            </ChatCardButton>
+          </>
+        );
+      case "see-usage":
+        return (
+          <ChatCardButton data-testid="error-see-usage" render={<Link hash="plan-usage" to="/settings" />} tone="primary">
+            See usage
+          </ChatCardButton>
+        );
+      case "retry":
+      case "check-connection":
+        return retry("primary");
+      default:
+        return null;
+    }
+  })();
+  return <ErrorCard actions={actions} row={row} />;
+}
