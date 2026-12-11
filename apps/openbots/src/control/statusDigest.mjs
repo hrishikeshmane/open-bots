@@ -139,7 +139,7 @@ export async function collectStatus({ paths, connect, limits = null, now = Date.
         slug: record.slug,
         name,
         chats,
-        routines: routines.filter((routine) => routine.projectId === record.project.id).map(({ id, title, enabled, nextRunAt, lastRunStatus }) => ({ id, title, enabled, nextRunAt, lastRunStatus })),
+        routines: routines.filter((routine) => routine.projectId === record.project.id).map(({ id, title, enabled, nextRunAt, lastRunStatus, lastRunAt }) => ({ id, title, enabled, nextRunAt, lastRunStatus, lastRunAt: lastRunAt ?? null })),
         runsToday,
         handoffsWaiting: owed(record.slug),
         heldMessages: held.get(record.slug) ?? 0,

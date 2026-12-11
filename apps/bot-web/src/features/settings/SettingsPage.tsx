@@ -32,6 +32,7 @@ import { useIsPhoneCredential } from "../../connection/control";
 import { ChannelsSettings } from "../channels/ChannelsSettings";
 import { DevicesSettings } from "./DevicesSettings";
 import { PlanUsageSection, ProvidersSettings } from "./ProvidersSettings";
+import { ProactiveSettings } from "./ProactiveSettings";
 import { PushSettings } from "./PushSettings";
 import { RoutineZoneSection } from "./RoutineZone";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -345,6 +346,7 @@ function NotificationsPage() {
   return (
     <>
       <PushSettings />
+      <ProactiveSettings />
       <ChannelsSettings />
     </>
   );
