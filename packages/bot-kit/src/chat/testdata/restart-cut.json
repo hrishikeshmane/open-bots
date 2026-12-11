@@ -1,0 +1,130 @@
+{
+ "threadId": "bb26ab0a-36e0-4802-b9e5-dde9f1e4b736",
+ "projectId": "64485c94-bbce-487b-894c-d3cff76d0294",
+ "helperOf": null,
+ "title": "Restart Check",
+ "model": {
+  "instanceId": "fake",
+  "model": "default"
+ },
+ "runtimeMode": "approval-required",
+ "interactionMode": "default",
+ "sync": {
+  "status": "live",
+  "error": null
+ },
+ "history": {
+  "hasMore": false,
+  "loading": false,
+  "error": null
+ },
+ "runs": [
+  {
+   "id": "run:thread:bb26ab0a-36e0-4802-b9e5-dde9f1e4b736:ordinal:1",
+   "ordinal": 1,
+   "status": "cancelled",
+   "userMessageId": "85b025fa-585b-4f1c-be89-4fbc86b45afe",
+   "requestedAt": "2026-12-11T22:15:16.178Z",
+   "startedAt": "2026-12-11T22:15:16.945Z",
+   "completedAt": "2026-12-11T22:15:37.882Z",
+   "workStartedAt": "2026-12-11T22:15:16.945Z",
+   "queueHeld": false,
+   "instanceId": "fake",
+   "model": "default",
+   "scheduledTaskId": null
+  }
+ ],
+ "activity": {
+  "working": false,
+  "workStartedAt": null,
+  "runStatus": "cancelled",
+  "activeRunId": null,
+  "interruptibleRunId": null,
+  "lastError": null,
+  "providerReportedAt": null
+ },
+ "items": [
+  {
+   "id": "turn-item:message:85b025fa-585b-4f1c-be89-4fbc86b45afe",
+   "type": "user_message",
+   "status": "completed",
+   "title": null,
+   "runId": "run:thread:bb26ab0a-36e0-4802-b9e5-dde9f1e4b736:ordinal:1",
+   "providerTurnId": null,
+   "nativeId": null,
+   "parentItemId": null,
+   "position": 0,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:15:16.178Z",
+   "completedAt": "2026-12-11T22:15:16.178Z",
+   "updatedAt": "2026-12-11T22:15:16.178Z",
+   "kind": "user",
+   "messageId": "85b025fa-585b-4f1c-be89-4fbc86b45afe",
+   "text": "/slow word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60",
+   "attachments": [],
+   "inputIntent": "turn_start",
+   "createdBy": "user",
+   "creationSource": "web",
+   "scheduledTaskId": null,
+   "senderThreadId": null
+  },
+  {
+   "id": "turn-item:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-4d2ef237-8fc9-42e3-b4fe-0c300c2a9245%3Aturn%3A1%3Aassistant%3Amessage%3Afake-4d2ef237-1-msg-1",
+   "type": "assistant_message",
+   "status": "cancelled",
+   "title": null,
+   "runId": "run:thread:bb26ab0a-36e0-4802-b9e5-dde9f1e4b736:ordinal:1",
+   "providerTurnId": "provider-turn:provider:acpRegistry:native-turn:provider-instance%3Afake%3Afake-session-4d2ef237-8fc9-42e3-b4fe-0c300c2a9245%3Aturn%3A1",
+   "nativeId": "fake-session-4d2ef237-8fc9-42e3-b4fe-0c300c2a9245:turn:1:assistant:message:fake-4d2ef237-1-msg-1",
+   "parentItemId": null,
+   "position": 1,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:15:16.996Z",
+   "completedAt": "2026-12-11T22:15:37.882Z",
+   "updatedAt": "2026-12-11T22:15:37.882Z",
+   "kind": "assistant",
+   "messageId": "message:provider:acpRegistry:native-item:provider-instance%3Afake%3Afake-session-4d2ef237-8fc9-42e3-b4fe-0c300c2a9245%3Aturn%3A1%3Aassistant%3Amessage%3Afake-4d2ef237-1-msg-1",
+   "text": "**Fake agent** here (no model was called). You said \"word1 word2 word3 word4 word5 word6 word7 word8 word9 word10 word11 word12 word13 word14 word15 word16 word17 word18 word19 word20 word21 word22 word23 word24 word25 word26 word27 word28 word29 word30 word31 word32 word33 word34 word35 word36 word37 word38 word39 word40 word41 word42 word43 word44 word45 word46 word47 word48 word49 word50 word51 word52 word53 word54 word55 word56 word57 word58 word59 word60\".\n\n",
+   "streaming": false,
+   "attachments": []
+  },
+  {
+   "id": "turn-item:run:run%3Athread%3Abb26ab0a-36e0-4802-b9e5-dde9f1e4b736%3Aordinal%3A1:signal:server-recovery",
+   "type": "system_notice",
+   "status": "completed",
+   "title": "Server shut down",
+   "runId": "run:thread:bb26ab0a-36e0-4802-b9e5-dde9f1e4b736:ordinal:1",
+   "providerTurnId": null,
+   "nativeId": null,
+   "parentItemId": null,
+   "position": 2,
+   "visibility": "local",
+   "startedAt": "2026-12-11T22:15:37.882Z",
+   "completedAt": "2026-12-11T22:15:37.882Z",
+   "updatedAt": "2026-12-11T22:15:37.882Z",
+   "kind": "notice",
+   "message": "Cancelled because the server shut down before the provider work completed."
+  }
+ ],
+ "context": null,
+ "pending": {
+  "approvals": [],
+  "questions": []
+ },
+ "requests": [],
+ "queue": {
+  "messages": [],
+  "held": false,
+  "canPromoteToSteer": false
+ },
+ "capabilities": {
+  "steer": true,
+  "queue": true
+ },
+ "providerSession": {
+  "id": "provider-session:provider-instance:fake:thread:bb26ab0a-36e0-4802-b9e5-dde9f1e4b736:55ba89e2-b65e-4915-b274-9cea1b3bc9b8",
+  "instanceId": "fake",
+  "status": "stopped",
+  "createdAt": "2026-12-11T22:15:16.929Z"
+ }
+}

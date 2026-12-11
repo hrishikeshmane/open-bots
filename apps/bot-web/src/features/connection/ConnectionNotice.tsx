@@ -2,14 +2,14 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, WifiOffIcon } from "lucide-react";
+import { CloudOffIcon, KeyRoundIcon, PlugZapIcon, RotateCwIcon, WifiOffIcon } from "lucide-react";
 import { useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
-import { appSavedHere, reachCopy, useAppReach } from "../../lib/reach";
+import { appSavedHere, reachCopy, useAppReach, useServerRestarting } from "../../lib/reach";
 import { ConnectBrowser } from "./ConnectBrowser";
 import { onMac, startFromDesktop } from "./desktopStart";
 import { StartOpenBots } from "./StartOpenBots";
@@ -38,12 +38,18 @@ export function ConnectionNotice(props: { readonly className?: string; readonly 
   const { cli, pairCommand } = launcherCli();
   // The server is down: is the computer answering at all? (No: the service worker opened a saved copy.)
   const appReachable = useAppReach(health.state === "server-down");
+  // The launcher says it brings the server back: "Restarting…", and no command (qa-fresh Q-05).
+  const restarting = useServerRestarting(health.state === "server-down");
   if (health.state === "connected" || health.state === "connecting" || health.state === "syncing") return null;
   if (health.state === "none" && !props.showNone) return null;
   const pill = props.variant === "page" ? "rounded-full px-4" : "";
   const notice = ((): Notice | null => {
+    const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
+    if (health.state === "server-down" && restarting && (appReachable !== false || loopback)) {
+      const copy = reachCopy("restarting", { local: loopback, waiting: null });
+      return { state: "restarting", icon: <RotateCwIcon />, title: copy.title, body: copy.body, line: copy.body, action: null };
+    }
     if (health.state === "server-down" && appReachable === false) {
-      const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(window.location.hostname);
       const copy = reachCopy("computer-unreachable", { local: loopback, waiting: null, saved: appSavedHere(), cli, startable: startFromDesktop !== null, mac: onMac });
       const text = <CodeText text={copy.body} />;
       // Start in the OpenBots app; else the command, with Copy. Either way the page reconnects by itself.

@@ -2,7 +2,7 @@
 // supervisor, for the writes bot-web cannot do through T3 because they live
 // outside project roots. Typed client: packages/bot-kit/src/control.
 //
-//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt }
+//   GET    /v1/health                                  { ok, api, launcher, t3Version, dev, t3StartedAt, stopping }
 //   GET    /v1/health/challenge?nonce=N                { proof, api }: HMAC of N under the token, bound to this
 //                                                     port; no bearer, no browsers (challenge.mjs: the CLI checks
 //                                                     a port is this install's without sending the token)
@@ -395,6 +395,12 @@ export async function startControlServer({
   defaultClickOrigin = null,
   notifyLookup,
   t3StartedAt = () => null,
+  /**
+   * Whether the launcher is stopping, and why: `{ for: "restart" | "stop", at }` (ISO), else null.
+   * In /v1/health, so a browser keeps it after the launcher is gone and says "Restarting…" only
+   * when it is (qa-fresh Q-05).
+   */
+  stopping = () => null,
   /** How often codex-bots' config is ensured again while the launcher runs (0: never). */
   codexEnsureEveryMs = CODEX_ENSURE_EVERY_MS,
   limits = null,
@@ -796,7 +802,7 @@ export async function startControlServer({
     ["POST", ["v1", "t3-guard"], async (request) => signVerdict(guardToken, request.headers[NONCE_HEADER], await t3Guard.handle(await readJson(request, MAX_HOOK_INPUT_BYTES)))],
     // t3StartedAt: when the supervisor last started T3 (ISO), so bot-web can tell requests a
     // restart cut off (T3 cancels them as its sessions close, just before) from other ends.
-    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null })],
+    ["GET", ["v1", "health"], () => ({ ok: true, api: CONTROL_API_VERSION, launcher: launcherVersion, t3Version: t3Version ?? null, dev: Boolean(dev), t3StartedAt: t3StartedAt() ?? null, stopping: stopping() ?? null })],
     ["GET", ["v1", "bots-provider"], async () => {
       // A failed check of T3's address is looked at again (readiness' Re-check): once T3 answers,
       // an ensure records it and the problem goes; while it still fails, nothing is rewritten.
@@ -1536,6 +1542,8 @@ export async function startControlServer({
   pruneTimer.unref();
   // At start: any device-labelled session or pairing no registered phone owns is revoked.
   if (typeof deviceSessions?.reconcile === "function") scheduleSweep(reconcileDevices, 3_000);
+  /** Every stream watching /v1/health reads it again now (the supervisor's last word before it stops). */
+  server.announceHealth = () => launcherStream.invalidate(["v1", "health"]);
   const close = server.close.bind(server);
   server.close = (callback) => {
     closing.abort();

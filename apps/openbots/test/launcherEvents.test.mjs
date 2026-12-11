@@ -301,6 +301,28 @@ describe("GET /v1/stream", () => {
     }
   });
 
+  it("tells every stream why the launcher stops, before it goes: a restart is not a stop (qa-fresh Q-05)", async () => {
+    const box2 = machine();
+    const token = ensureControlToken(box2.paths.controlDir);
+    let stopping = null;
+    const other = await startControlServer({ port: 0, paths: box2.paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, stopping: () => stopping });
+    const stream = openStream(other.address().port, ["/v1/health"], { authorization: `Bearer ${token}` });
+    try {
+      const snapshot = await stream.next((event) => event.event === "snapshot");
+      assert.equal(snapshot.topics["/v1/health"].value.stopping, null);
+      stopping = { for: "restart", at: "2026-12-11T22:00:00.000Z" };
+      const started = Date.now();
+      other.announceHealth();
+      const change = await stream.next((event) => event.event === "change" && event.topic === "/v1/health");
+      assert.deepEqual(change.result.value.stopping, stopping);
+      assert.ok(Date.now() - started < 400, "within the supervisor's announce window (supervisor.mjs ANNOUNCE_MS)");
+    } finally {
+      stream.close();
+      other.close();
+      box2.cleanup();
+    }
+  });
+
   it("refuses a stream without topics or a bearer", async () => {
     assert.equal((await request(port, { url: "/v1/stream", headers: auth() })).status, 400);
     assert.equal((await request(port, { url: "/v1/stream?topic=/v1/health" })).status, 401);
