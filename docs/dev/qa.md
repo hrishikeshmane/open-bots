@@ -239,6 +239,18 @@ with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-
 (Haiku, 2 owner turns through the built web app: three writes asked at once through three parallel subagents show
 as ONE `batch-card`, Deny all; "How much have you used today?" carries the `<openbots-budget>` line and the reply names it).
 
+## Chat feel (paced replies, arrivals, the typing hold)
+
+`node scripts/qa/chat-feel-e2e.ts [--t3-port N --control-port N --web-port N] [--out DIR] [--only pacing,arrival] [--cases light-1440,dark-390,…]`
+(a private stack and one Bot on the fake agent, against the built bundle; `--existing` uses the stack this
+shell's env names). `pacing` sends one 600-character chunk and samples the reply's visible text every
+frame: it must take about 0.7 s in steps at least 40 ms apart, and show at once under reduced motion.
+`arrival` records a screencast (every frame the compositor makes) of a fast reply (the sent bubble, the
+typing hold, the reply growing in) and a slow one (the pending row: its mark, then its words) at 1440 and
+390 wide, light and dark, and reduced motion: frames, `frames.json` and an `index.html` filmstrip per case.
+The pacing budget is `node scripts/qa/frame-budget.mjs --only stream-long` (a 5,000-character reply with
+bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/motion/PLANS/012-chat-feel.md`.
+
 ## Fake provider
 
 `packages/fake-agent` is registered on the isolated server as instance
@@ -250,7 +262,11 @@ reply markers; `intro` plays by itself for bot-web's creation intro, a message w
 `[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
 or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
-`/think …` emits reasoning first, `/fail` fails the turn, `/persona` replies with the instruction
+`/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,
+`/fail network` fail it the way a real provider words that cause, for each failure card's one action:
+Sign in, Switch to, See usage, Try again after a dropped connection; plain `/fail` is Try again;
+`node scripts/qa/failure-cards-e2e.ts --web-port N --t3-port N --control-port N --out DIR` checks
+each card on a private stack and shoots it), `/persona` replies with the instruction
 files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a
 session never reads them again). Format, mappings and limits:
 `packages/fake-agent/README.md`. Launch threads with

@@ -137,7 +137,14 @@ failed with an `api_error[_<status>]` code and nothing came after the reply), a 
 card, and Try again shows only where it can help (`retryCanHelp`: never after a 4xx but 401/403/408/409/429,
 a too-long prompt, a bad image or a spent budget; those say "The provider refused this message"; a
 401 or 403 is an expired sign-in, "Sign in to <provider> again, then try again." with Try again kept,
-`signInProblem`, `signInName`, feed option `signInTo`; QA-2 B4). T3's own text generation (thread titles, title regeneration, git texts)
+`signInProblem`, `signInName`, feed option `signInTo`; QA-2 B4). Every failure card asks for ONE thing,
+the error row's `action` (bot-kit chat `failureAction`, an ordered table: a model this account can't
+use, a usage or plan limit, a sign-in (a 401/403, ACP's `auth_required` -32000, the words), the
+connection (T3's `transport_error`, the network's words), else Try again where `retryCanHelp`), in one
+sentence of ours (`failureWords`; a limit says when it resets) with the provider's words under
+Details. bot-web's `FailureCard` gives it one primary button: Sign in (Settings › Usage & providers,
+`#providers`, with Try again as a quiet second), the model switch, See usage (`#plan-usage`) or Try
+again; the card carries `data-action`. `/fail auth|model|usage|network` on the fake agent produces each. T3's own text generation (thread titles, title regeneration, git texts)
 runs on `claude-bots` with the host's own default Haiku (`ANTHROPIC_DEFAULT_HAIKU_MODEL`, `models.hostHaiku`)
 when it resolves, else the newest cheapest model that does (Haiku 5.5 before Haiku 4.5): the
 launcher pins `textGenerationModelSelection` in its T3's settings.json at every start
