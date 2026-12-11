@@ -19,7 +19,8 @@ import { useShell } from "../../app/shell/ShellContext";
 import { useBotFiles, type FilesList } from "../../lib/files";
 import { useMinuteNow } from "../details/ui";
 import { BotPageHeader } from "../details/BotPageHeader";
-import { useDetailsBot } from "../details/useDetailsBot";
+import { unshownBotLine, useDetailsBot } from "../details/useDetailsBot";
+import { RetryBotRead } from "../details/useSelectedBot";
 import { FileRows, type FileMessageLink } from "./FileRows";
 import { filterPagesByTitle, PagesSection, useBotPages } from "./PagesSection";
 import { useFileMessages } from "./useFileMessages";
@@ -164,7 +165,10 @@ export function FilesPage() {
             <Spinner className="size-4" /> Loading
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's files." : state.status === "unpaired" ? "Connect this browser again to open this Bot's files." : `There is no Bot called “${slug}” on this server.`}</p>
+          <div className="grid justify-items-start gap-2">
+            <p className="text-sm text-muted-foreground">{unshownBotLine(state, slug, "files")}</p>
+            {state.status === "unreadable" ? <RetryBotRead /> : null}
+          </div>
         )}
       </PageBody>
     </>

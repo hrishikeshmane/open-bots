@@ -92,6 +92,7 @@ A dev launcher only (QA):
 - `OPEN_BOTS_DEV_EVENTS_INTERVAL_MS`: how often event triggers look, 2 s to 10 min ([Routines](routines.md)).
 - `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW`: how many room turns in a row may carry no token counts before the room pauses. The fake agent's ACP turns report none ([Bots](bots.md), Rooms).
 - `OPEN_BOTS_DEV_TAILNET_ADDRESS`, `OPEN_BOTS_DEV_TAILNET_CA`: where remote access's self-test resolves the tailnet name, and a PEM file it trusts (remoteCli.mjs; remote-e2e's fake Serve).
+- `OPEN_BOTS_TEST_IMPORT_HOME`: an absolute folder that Bring in from Claude Code and Codex reads as the home instead of the owner's, ignoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (control/importReader.mjs `importHomes`). Tests and QA point it at a fixture home (`node scripts/lib/importFixtures.mjs <dir>`, outside the state dir: a home inside it is refused). A prod launcher ignores it.
 - `OPEN_BOTS_COMPUTER_TEST_ALLOW`: lets a test's fixture servers on loopback through a Bot computer's proxy (computer/proxy.mjs `effectiveTestAllow`).
 
 Processes the launcher starts:
