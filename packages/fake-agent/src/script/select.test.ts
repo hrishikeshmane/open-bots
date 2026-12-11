@@ -37,6 +37,7 @@ describe("bundled scripts", () => {
       "plan",
       "plan-limit",
       "question",
+      "question-other",
       "quiet",
       "room-injected",
       "room-reply",

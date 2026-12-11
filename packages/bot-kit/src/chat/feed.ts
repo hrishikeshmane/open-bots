@@ -66,9 +66,9 @@ import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, retryCanHelp, type FailureAction } from "./providerErrors.ts";
+import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, RESTART_CUT_WORDS, retryCanHelp, type FailureAction } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
-import { sinceText } from "./waiting.ts";
+import { dayCaption, isoAt } from "./format.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
 
 /** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
@@ -79,17 +79,15 @@ export function modelNameKey(instanceId: string | null | undefined, slug: string
 
 export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
 
-/** A quiet spell this long between messages gets its own time caption (Grok's "3:42 PM"). */
-export const TIME_GAP_MS = 30 * 60_000;
+/** Messages more than this far apart start a new run under its own time stamp (shell design §3). */
+export const TIME_GAP_MS = 60 * 60_000;
 
 /**
- * The caption over a new day or after a gap: a card's "Waiting since" words, capitalised (one
- * formatter, FLOW-WALK A12): "3:42 PM" today, as Grok's; "Yesterday, 9:10 PM"; "Mon, 9:10 PM";
- * "Oct 12, 8:05 AM".
+ * The stamp over a run of messages (shell design §3), the day and the time always: "Today 3:38 PM",
+ * "Yesterday 9:10 PM", "Monday 9:10 PM", "Oct 12 8:05 AM", "Oct 12, 2025 8:05 AM".
  */
-function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
-  const text = sinceText(epoch, options.now, { ...(options.locale ? { locale: options.locale } : {}), ...(options.timeZone ? { timeZone: options.timeZone } : {}) });
-  return `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
+export function timeCaption(epoch: number, options: Pick<FeedOptions, "now" | "locale" | "timeZone">): string {
+  return `${dayCaption(epoch, options.now, options.locale, options.timeZone)} ${formatClock(isoAt(epoch), options.locale, options.timeZone) ?? ""}`.trim();
 }
 
 const TERMINAL_RUN = new Set(["completed", "interrupted", "failed", "cancelled", "rolled_back"]);
@@ -758,6 +756,48 @@ export function cardRefusal(kind: "proposal" | "app-request", origin: RunOrigin)
 /** How long before the server's start a session close still counts as that restart's. */
 const RESTART_WINDOW_MS = 60_000;
 
+/**
+ * The note T3 leaves in a run a shutdown or a restart cut (ProviderRuntimeRecoveryService: a
+ * `system_notice` with the run's `server-recovery` signal id, "Cancelled because the server shut
+ * down before the provider work completed."). It survives a reload (it is in the thread's record),
+ * so the cut reply's mark does too (qa-fresh Q-05).
+ */
+export function isServerCutNotice(item: Pick<ChatItem, "id" | "kind">): boolean {
+  return item.kind === "notice" && item.id.endsWith(":signal:server-recovery");
+}
+
+
+/**
+ * How soon after a steer a reply that was still being written must end for the steer to have cut
+ * it (the fake agent: ~0.1 s). Longer, and the reply ran to its own end with the steer waiting.
+ */
+const STEER_CUT_MS = 2_000;
+
+/**
+ * The replies a message sent while they were still being written cut short (qa-fresh Q-03): the
+ * assistant message just before a steer in its run, written before the steer and ended within
+ * `STEER_CUT_MS` after it. Assistant item id → the steer's item id.
+ */
+export function steerCutReplies(items: ReadonlyArray<ChatItem>): ReadonlyMap<string, string> {
+  const cut = new Map<string, string>();
+  for (let index = 0; index < items.length; index += 1) {
+    const steer = items[index]!;
+    if (steer.kind !== "user" || (steer.inputIntent !== "steer" && steer.inputIntent !== "promoted_queued_to_steer")) continue;
+    const at = epochOf(steer.startedAt ?? steer.updatedAt);
+    if (at === null) continue;
+    for (let back = index - 1; back >= 0; back -= 1) {
+      const reply = items[back]!;
+      if (reply.kind === "user") break;
+      if (reply.kind !== "assistant" || reply.runId !== steer.runId) continue;
+      const started = epochOf(reply.startedAt);
+      const ended = epochOf(reply.completedAt);
+      if (reply.text.trim() !== "" && started !== null && ended !== null && started < at && ended >= at && ended - at <= STEER_CUT_MS) cut.set(reply.id, steer.id);
+      break;
+    }
+  }
+  return cut;
+}
+
 /** A centered chip from outside the thread's items (see `FeedOptions.events`). */
 export interface FeedEvent {
   /** Unique among events; the row key is `event:<key>`. */
@@ -967,6 +1007,8 @@ export function createBotFeedDeriver() {
       else itemsByRun.set(item.runId, [item]);
     }
     const requestById = new Map(chat.requests.map((request) => [request.id, request]));
+    // Steer item id → the reply it cut (`steerCutReplies` is keyed the other way round).
+    const steerCuts = new Set(steerCutReplies(items).values());
     const editKeys = new Set<string>();
     for (const item of items) {
       const key = item.kind === "user" ? draftEditKeyOfMessageId(item.messageId) : null;
@@ -1375,6 +1417,8 @@ export function createBotFeedDeriver() {
       switch (item.kind) {
         case "user": {
           if (item.messageId.startsWith("async-answer:") || item.id.startsWith("async-answer:")) break;
+          // The reply this message cut while it was being written: the mark a Stop leaves, under its words.
+          if (steerCuts.has(item.id)) center(item, { kind: "chip", key: `chip:cut:${item.id}`, icon: "stopped", text: "Stopped", strong: null, detail: null, tone: "default", more: null });
           // A message the ledger names as a handoff's delivery: a peer bubble (or, for an attempt that
           // never started, a quiet chip). Only the ledger decides: text that looks like an envelope stays the owner's.
           const delivered = options.handoffs?.delivered.get(item.messageId);
@@ -1911,9 +1955,29 @@ export function createBotFeedDeriver() {
           });
           break;
         }
-        case "notice":
+        case "notice": {
+          if (isServerCutNotice(item)) {
+            // A reply a restart cut: its words stay, this card says so, and Try again (on the newest
+            // run only, once nothing runs) sends the message again. The server's own sentence is under Details.
+            const newest = chat.runs.reduce<(typeof chat.runs)[number] | null>((latest, run) => (latest === null || run.ordinal >= latest.ordinal ? run : latest), null);
+            const canRetry = newest !== null && newest.id === item.runId && TERMINAL_RUN.has(newest.status) && !chat.activity.working && introAttemptOf(chat.threadId, newest.userMessageId) === null;
+            bot(item, item.runId, {
+              kind: "error",
+              key: `error:cut:${item.id}`,
+              runId: item.runId,
+              ...RESTART_CUT_WORDS,
+              failureClass: "server_restart",
+              resetAt: null,
+              canRetry,
+              details: item.message || null,
+              action: canRetry ? "retry" : null,
+              model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? null,
+            });
+            break;
+          }
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "notice", text: item.message, strong: null, detail: null, tone: "warn", more: null });
           break;
+        }
         case "interrupt_result":
           center(item, {
             kind: "chip",

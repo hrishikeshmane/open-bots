@@ -46,6 +46,7 @@ import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.m
 import { offlineArchive } from "../src/serverFetch.mjs";
 import { createServerGuard } from "../src/serverGuard.mjs";
 import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src/t3Settings.mjs";
+import { clearRestartIntent, markRestartIntent } from "../src/restartIntent.mjs";
 import { createControlCall } from "../src/controlCall.mjs";
 import { failureText, wordOf } from "../src/statusWords.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
@@ -1745,6 +1746,10 @@ switch (command) {
     if (recordedPorts === null && !supervisorAlive(readPid())) {
       die(`this install (${layout.root}) was never started, so there is nothing to restart: use \`openbots start\` (with --port, --web-port and --control-port to pick its ports).`, "NOTHING_TO_RESTART");
     }
+    // It says it will come back: the supervisor's last /v1/health says "restart", so open chats
+    // say "Restarting…" (restartIntent.mjs). Removed once it started again or failed.
+    markRestartIntent(layout.runDir);
+    process.on("exit", () => clearRestartIntent(layout.runDir));
     if (managedService()) {
       // The phone URL goes with the stop and comes back after the start, as below.
       await remoteCli().releaseForStop();
