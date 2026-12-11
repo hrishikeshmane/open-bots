@@ -6,6 +6,7 @@ import { describe, expect, it } from "vite-plus/test";
 import type { Command } from "../../app/registry/types";
 import { browserReserved, shortcutSheetGroups } from "../../app/shell/shortcutSheet";
 import { rowKey, stopNotice, toRosterInput, unreadRows } from "./model";
+import { avatarBadge } from "./rowView";
 
 const command = (id: string, title: string, shortcut: string | undefined, group = "Navigation"): Command => ({ id, title, group, ...(shortcut ? { shortcut } : {}), run: () => {} });
 
@@ -114,6 +115,12 @@ describe("roster records", () => {
     const cut = (shown: string, full: string) => shown === full || (shown.endsWith("…") && full.startsWith(shown.slice(0, -1)));
     // The card's question is the last thing the chat shows; while the facts are read, the hello.
     expect(line(FIRST_RUN_START, null)).toBe(FIRST_RUN_COPY.question);
+    // A brand-new install's only Bot is calm: its card's question is no "waiting on you" ring.
+    const firstRow = toRosterRow(toRosterInput(record(FIRST_RUN_START), null, null, true, nothing));
+    expect(firstRow.waitingOnYou).toBe(false);
+    expect(avatarBadge(firstRow)).toBe("primary");
+    // Once the person has sent something the chat's own last message counts again, as for any Bot.
+    expect(toRosterRow(toRosterInput(record(FIRST_RUN_START), { messageId: "m1", role: "assistant", text: "Which inbox should I look at first?", fromUser: false } as never, null, true, nothing)).waitingOnYou).toBe(true);
     expect(cut(line(FIRST_RUN_START, null, null), FIRST_RUN_COPY.hello("OpenBot"))).toBe(true);
     // An install half-way through the old script previews the new one.
     expect(line({ script: "openbot", step: "bot-name", ownerName: "Ada" }, null)).toBe(FIRST_RUN_COPY.question);

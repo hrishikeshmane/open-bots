@@ -35,7 +35,9 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
   const placement = record.state?.placement;
   const thread = record.homeThread;
   const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun, { botName: record.spec?.name, facts: firstRunFacts }) : null;
-  // A new Bot's hello asked nothing: never "waiting on you" (Q-32).
+  // OpenBots' own first words, OpenBot's first run and any new Bot's hello: never "waiting on you"
+  // before the person has sent anything (a brand-new install reads calm; Q-32). Once a message is
+  // in the chat, the preview is T3's own and these lines are gone.
   const helloLine = preview === null && firstRunLine === null ? helloLastLine(record) : null;
   if (record.spec) rememberName(record.slug, record.spec.name);
   return {
@@ -57,7 +59,7 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
                 : preview
                   ? { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser }
                   : firstRunLine !== null
-                    ? { role: "assistant", text: firstRunLine, fromUser: false }
+                    ? { role: "assistant", text: firstRunLine, fromUser: false, scripted: true }
                     : helloLine !== null
                       ? { role: "assistant", text: helloLine, fromUser: false, scripted: true }
                       : null,

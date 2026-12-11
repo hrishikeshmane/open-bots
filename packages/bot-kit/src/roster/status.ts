@@ -64,7 +64,7 @@ export interface RosterThread extends AttentionInput {
     readonly text: string;
     /** Written by the person; user-role messages from routines and wakes are not. Default: role "user". */
     readonly fromUser?: boolean;
-    /** OpenBots' own words in the Bot's place (a new Bot's hello, bots/intro.ts): it hands nothing back. */
+    /** OpenBots' own words in the Bot's place (OpenBot's first run, a new Bot's hello): it hands nothing back. */
     readonly scripted?: boolean;
   } | null | undefined;
   /**
