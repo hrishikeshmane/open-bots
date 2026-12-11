@@ -266,10 +266,10 @@ Already signed in to Claude Code yourself? The Bots use that sign-in, and there'
 sign-in made from this screen is kept for the Bots only, in `~/.openbots/claude-bots/`, readable by
 you and never by a Bot. It is used only while you have no Claude Code sign-in of your own.
 
-Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup` again: it
-keeps the variables for the service (`~/.openbots/config/service.env`, readable only by you, never
-by Bots; an API key only after a yes). Without a service, set them in the shell you run
-`openbots start` from, then restart:
+Using an API key or Amazon Bedrock instead? Set it in the shell you run `openbots start` from, then
+restart. With the always-on service, run `openbots setup --service` in that shell: it keeps the
+variables for the service (`~/.openbots/config/service.env`, readable only by you, never by Bots;
+an API key only after a yes):
 
 ```sh
 export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
