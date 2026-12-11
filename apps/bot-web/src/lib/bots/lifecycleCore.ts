@@ -406,7 +406,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     if (refused !== null) return failed(`Not switched here. ${refused.replace(/: check every field.*$/, "")}: pick the model in Edit, where you can review it.`);
     let plan: EditPlan;
     try {
-      const full = planEdit({ spec: record.spec, state: record.state, draft: { ...draftFromBot(record.spec, record.state, model), model }, driver: input.driver });
+      const full = planEdit({ spec: record.spec, state: record.state, draft: { ...draftFromBot(record.spec, record.state, model), model }, driver: input.driver, current: modelOf(record) });
       // The model always (a partial move before left the routines behind), and bot.json alone.
       plan = { ...full, files: { [BOT_SPEC_FILE]: full.files[BOT_SPEC_FILE]! }, model };
     } catch (cause) {
@@ -849,8 +849,13 @@ export interface DeleteReport {
 
 /** The model a record runs on (state, else the project's default). */
 export function modelOf(record: BotRecord): ModelRef | null {
-  if (record.state?.providerInstanceId && record.state.model) return { instanceId: record.state.providerInstanceId, model: record.state.model };
-  return record.project?.defaultModel ?? null;
+  const project = record.project?.defaultModel ?? null;
+  if (record.state?.providerInstanceId && record.state.model) {
+    // BotState names the model; T3's project default keeps its options (the effort) with it.
+    const same = project !== null && project.instanceId === record.state.providerInstanceId && project.model === record.state.model;
+    return same ? project : { instanceId: record.state.providerInstanceId, model: record.state.model };
+  }
+  return project;
 }
 
 /**

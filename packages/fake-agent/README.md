@@ -18,6 +18,10 @@ fixtures/*.json        recorded T3 event streams, one per script run
 
 ## Picking a script
 
+Its session options are a model (`default`, `fake-slow`) and a reasoning level (`thought_level`: low, medium,
+high), which T3 offers as the model's effort. A level set by T3 is traced (`OPEN_BOTS_FAKE_TRACE_DIR`, an
+`event: "config"` line); replies never change with it.
+
 | Message | Runs |
 | --- | --- |
 | `/script demo` | `scripts/demo.json`. Text after the name is `{{input}}`. |
