@@ -225,43 +225,49 @@ ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <hos
 
 ### Set up, only if something needs you
 
-<img src="../showcase/setup-1440-dark.png" width="620" alt="Set up OpenBots: three steps, Connect, Sign Bots in and First Bot, on Connect with one row offering Set up, and the checks that passed folded into one line">
+<img src="../showcase/setup-1440-dark.png" width="620" alt="Set up OpenBots: one card, Connect Claude, with one button and a line saying OpenBots gets Claude Code for your Bots, then you sign in">
 
-When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
-**Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step is
-done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
-**Settings › Usage & providers**; the other checks are in **Settings › Advanced › Diagnostics**. After
-`openbots setup` the first two are done already.
+When something keeps Bots from running, the app opens one screen that shows only that one thing,
+with one button. When nothing does, you never see it: the first Bot's chat opens. **Not now**
+closes it; **Details** opens every check (**Settings › Advanced › Diagnostics**).
 
-1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
-   with their rules. Your `~/.claude` is never touched. The sandbox must work here too; if it
-   doesn't, see [Troubleshooting](troubleshooting.md).
-2. **Sign Bots in.** There's nothing of the Bots' own to sign in: they use your Claude Code
-   sign-in, the one T3 Code uses. If Claude Code isn't signed in on this computer yet, sign in
-   once from T3 Code, or in a terminal:
+**Connect Claude.** Your Bots think with Claude Code. One button does what is left, in order, with
+no terminal:
 
-   ```sh
-   claude
-   ```
+1. It sets up the Bots' own Claude settings, `~/.openbots/claude-bots/`. Your `~/.claude` is never
+   touched.
+2. No Claude Code on this computer? It downloads Claude Code from its publisher, shows the
+   progress, checks the download against the publisher's published checksum before running it, and
+   keeps it in OpenBots' own folder, `~/.openbots/cli/bin/`. Nothing goes into `~/.local` or your
+   `PATH`. A Claude Code you installed yourself is always used first.
+3. It signs in: Claude's own sign-in page opens in your browser. If the page shows a code, paste it
+   into the box under the button. **Copy link** gives you the page's address for another browser on
+   this computer, **Cancel** stops, and **Try another way** shows the terminal route (`claude`, then
+   `/login`).
+4. It says **Connected** and opens your first Bot.
 
-   Type `/login`, finish signing in, and quit. Set up notices on its own. Claude Code not
-   installed yet? Install it; OpenBots picks it up within a minute, with no restart.
+Already signed in to Claude Code yourself? The Bots use that sign-in, and there's nothing to do. A
+sign-in made from this screen is kept for the Bots only, in `~/.openbots/claude-bots/`, readable by
+you and never by a Bot. It is used only while you have no Claude Code sign-in of your own.
 
-   Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup`
-   again: it keeps the variables for the service (`~/.openbots/config/service.env`, readable only
-   by you, never by Bots; an API key only after a yes). Without a service, set them in the shell
-   you run `openbots start` from, then restart:
+Using an API key or Amazon Bedrock instead? Set it in your shell and run `openbots setup` again: it
+keeps the variables for the service (`~/.openbots/config/service.env`, readable only by you, never
+by Bots; an API key only after a yes). Without a service, set them in the shell you run
+`openbots start` from, then restart:
 
-   ```sh
-   export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
-   export CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-east-1 AWS_PROFILE=<profile>   # Bedrock
-   openbots setup && openbots restart
-   ```
+```sh
+export ANTHROPIC_API_KEY=sk-ant-…                                         # an API key, or:
+export CLAUDE_CODE_USE_BEDROCK=1 AWS_REGION=us-east-1 AWS_PROFILE=<profile>   # Bedrock
+openbots setup && openbots restart
+```
 
-   The Bots see your real `~/.aws/config` and `~/.aws/credentials` (see
-   [The server's own `HOME`](#the-servers-own-home)). Profiles from those files work; an AWS SSO
-   sign-in is untested.
-3. **First Bot.** OpenBot is made for you (below).
+The Bots see your real `~/.aws/config` and `~/.aws/credentials` (see
+[The server's own `HOME`](#the-servers-own-home)). Profiles from those files work; an AWS SSO
+sign-in is untested.
+
+**Something else.** If the app can't reach OpenBots on your computer, or the Bots' commands can't
+run safely there yet, the same screen says that one thing and its one fix
+([Troubleshooting](troubleshooting.md)).
 
 Codex Bots ([Codex Bots](codex-bots.md)) and pushes ([Your phone](remote-access.md)) are optional
 and wait until you want them. Apps are on from the start: connect one when you want it
