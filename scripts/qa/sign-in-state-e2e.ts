@@ -9,12 +9,14 @@
 //        [--pairings 16] [--hold-ms 2500] [--state DIR] [--shots DIR] [--keep]
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
-//   links    `--pairings` fresh browsers in a row, each paired by a printed link: none of them, and
-//            not the computer's browser that stays open beside them, shows "Connect a browser?",
-//            and no code request is left waiting on the launcher afterwards. Every ask a page makes
-//            is logged with the page it was on. `--hold-ms`: the launcher's answer to an ask is held
-//            that long (an init script wraps fetch), so an ask made on the way in is still open
-//            when the link pairing completes, the race the QA run hit 7 times in 16.
+//   links    `--pairings` fresh browsers in a row, each paired by a printed link: none of them shows
+//            "Connect a browser?" (asking it to approve itself), the computer's browser open beside
+//            them is not asked about a code no screen shows, and no request is left waiting on the
+//            launcher afterwards. A third open the link cold; a third first open unpaired and get the
+//            link while their ask is still open (`--hold-ms`: an init script holds the launcher's
+//            answer that long), the race behind the QA run's 7 in 16; a third show their code first,
+//            so the computer IS asked while it shows, and must stop asking once the link signs them in.
+//            Every ask a page makes is logged with the page it was on.
 //   gone     a browser that asked and then closed its tab: its request leaves the computer's list.
 //   others   a browser cannot withdraw a request it did not make (the id without its secret, or
 //            from another origin): the request stays.
@@ -202,10 +204,12 @@ try {
       // Watch both browsers for the whole landing: a prompt that comes and goes still counts.
       let sawSelf = false;
       let sawDesk = false;
+      let deskUp = false;
       const deadline = Date.now() + 12_000;
       while (Date.now() < deadline) {
         sawSelf ||= await dialogUp(page).catch(() => false);
-        sawDesk ||= await dialogUp(desk).catch(() => false);
+        deskUp = await dialogUp(desk).catch(() => false);
+        sawDesk ||= deskUp;
         await sleep(250);
       }
       const where = (await page.evaluate("location.pathname")) as string;
@@ -214,9 +218,10 @@ try {
       const left = await waitingCount(desk);
       if (opened.length > 0) asked += 1;
       if (sawSelf) selfPrompt += 1;
-      if (sawDesk) deskPrompt += 1;
+      // A code that showed was rightly asked about; any other prompt, or one still up once the link signed the page in, is not.
+      if (mode === "shown" ? deskUp : sawDesk) deskPrompt += 1;
       if (left !== 0) leftWaiting += 1;
-      say(`     pairing ${run} (${mode}): landed ${where}; asks ${JSON.stringify(asks.map((entry) => `${entry.method} ${entry.path.replace("/v1/pairing/browser-requests", "") || "/"} on ${entry.page}`))}; self prompt ${sawSelf}; desk prompt ${sawDesk}; waiting after ${left}`);
+      say(`     pairing ${run} (${mode}): landed ${where}; asks ${JSON.stringify(asks.map((entry) => `${entry.method} ${entry.path.replace("/v1/pairing/browser-requests", "") || "/"} on ${entry.page}`))}; self prompt ${sawSelf}; desk prompt ${sawDesk}${mode === "shown" ? ` (still up at the end: ${deskUp})` : ""}; waiting after ${left}`);
       if (shots && (sawSelf || sawDesk)) await page.screenshot(path.join(shots, `links-${run}.png`));
       fresh.close();
       chromes.splice(chromes.indexOf(fresh), 1);
@@ -225,8 +230,9 @@ try {
       await until("the desk prompt closes", () => dialogUp(desk), (up) => !up, 5_000).catch(() => undefined);
       if (await dialogUp(desk)) await desk.evaluate(`document.querySelector("[data-testid=browser-request-dialog] button[aria-label=Close]")?.click()`);
     }
-    say(`     ${total} link pairings: ${asked} asked for a code on the way in, ${selfPrompt} asked to approve themselves, ${deskPrompt} prompted the computer's browser, ${leftWaiting} left a request waiting`);
-    check(`${total} link pairings in a row: none shows "Connect a browser?" (to itself or the computer's browser)`, selfPrompt === 0 && deskPrompt === 0, { selfPrompt, deskPrompt });
+    say(`     ${total} link pairings: ${asked} asked for a code on the way in, ${selfPrompt} asked to approve themselves, ${deskPrompt} prompted the computer's browser about a code no screen showed, ${leftWaiting} left a request waiting`);
+    check(`${total} link pairings in a row: none shows "Connect a browser?" to itself`, selfPrompt === 0, { selfPrompt });
+    check(`…and the computer's browser is never asked about a code no screen shows`, deskPrompt === 0, { deskPrompt });
     check(`…and none leaves a code request waiting on the launcher`, leftWaiting === 0, { leftWaiting });
   }
 
@@ -300,7 +306,16 @@ try {
       (value) => value,
       15_000,
     ).then(() => Date.now() - signedOutAt, () => null);
-    if (shots) await desk.screenshot(path.join(shots, "signout-A.png"));
+    if (shots) {
+      await sleep(800);
+      await desk.screenshot(path.join(shots, "signout-A-1440-light.png"));
+      await desk.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+      await desk.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
+      await sleep(800);
+      await desk.screenshot(path.join(shots, "signout-A-390-dark.png"));
+      await desk.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+      await desk.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
+    }
     say(`     A: unauthorized after ${firstUnauthorized ?? "never"} ms, the signed-out screen after ${shown ?? "never (15 s)"} ms`);
     check("B signs out others: A shows \"This browser was signed out\" within 5 s, no reload", shown !== null && shown <= 5_000, { firstUnauthorized, shown });
     const covered = (await desk.evaluate(`(() => { const r = document.querySelector("[data-testid=signed-out]")?.getBoundingClientRect(); return !!r && r.width >= innerWidth - 1 && r.height >= innerHeight - 1; })()`)) as boolean;

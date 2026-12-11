@@ -340,6 +340,19 @@ computer (a wrong one refused), Settings › Computer's honest remote access row
 missing and Add a phone's way there, and a stopped OpenBots: the copyable command, Start in the
 app's window (a stand-in for the desktop preload's bridge), and the page reconnecting by itself.
 
+## Signed in or not (qa-fresh Q-06, Q-07)
+
+`node scripts/qa/sign-in-state-e2e.ts [--t3-port 5283 --control-port 5289 --web-port 5294] [--pairings 16] [--hold-ms 2500] [--only links,gone,others,signout] [--shots DIR]`
+on the built app and a private stack (fake agent; about 6 minutes for 16 pairings). A computer's
+browser stays open on a chat while fresh browsers pair by printed link one after another: cold,
+with an unpaired ask still in flight (`--hold-ms`: an init script holds the launcher's answer), or
+after showing their code. None is asked to approve itself, the computer's browser is never asked
+about a code no screen shows, and no request is left waiting. A browser that asked and closed leaves
+the computer's list within 20 s; nobody withdraws a request without its secret and Origin; and
+"Sign out others" in a second browser puts "This browser was signed out" over the whole of the first,
+open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.test.mjs`, bot-web
+`ConnectBrowser.render.test.tsx` and `SignedOut.render.test.tsx`.
+
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 
 Build bot-web, then
