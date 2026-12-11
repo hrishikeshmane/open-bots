@@ -17,12 +17,9 @@ import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf } from "../chat/format.ts";
 import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
-import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/providerErrors.ts";
+import { failureAction, failureWords, modelUnavailable, providerErrorReply } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
-
-/** A failed reply whose reason has no plain words of ours: never the provider's error (QA Q-08). */
-export const FAILED_LINE = "Couldn't reply. Open the chat to retry.";
 
 /** A computer confirm (preview_confirm) on the sidebar and in pushes: never its summary or token. */
 const BROWSER_ASK = "Wants to use the browser";
@@ -245,11 +242,13 @@ export function statusLine(
     // error is the generic "Claude gave up…", the reason is in Claude's API-error reply.
     const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
     if (modelUnavailable(thread.lastError, errorReply)) return "Model not available";
-    // The server's signed-out error names `claude auth login` whatever the Bots sign in with.
-    if (signedOutMessage(thread.lastError)) return `Couldn't reply: sign in to ${signInTo ?? "your provider"} again`;
-    // Anything else is the provider's or the server's own words ("Fake agent: scripted failure",
-    // "check the provider setup and server logs"): the row says it plainly, the chat's card says why.
-    return FAILED_LINE;
+    // Anything else in the chat card's plain words (chat providerErrors `failureWords`), never the
+    // provider's or the server's own ("Fake agent: scripted failure", "check the server logs", or
+    // `claude auth login` whatever the Bots sign in with): QA Q-08. A sign-in names who to sign in to.
+    const action = failureAction({ failureClass: "unknown", code: null, message: thread.lastError ?? null, retryable: null, words: errorReply });
+    if (action === null) return "Couldn't reply";
+    const says = failureWords(action, { provider: signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
+    return action === "sign-in" ? says.message : says.title;
   }
   // While it works the line comes from the shell: a message fetched earlier would be stale.
   if (attention.state === "working" || attention.state === "thinking") return attention.label;

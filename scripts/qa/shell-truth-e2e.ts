@@ -240,7 +240,7 @@ try {
   type Row = { status: string | null; unread: boolean; dot: string | null; text: string | null };
   const alphaRow = seen.get("alpha") as Row | undefined;
   check("Q-08 a failed turn while you were elsewhere marks the row (failed and unread)", alphaRow?.status === "error" && alphaRow.unread === true, alphaRow);
-  check("Q-08 …in plain words, never the provider's error", /Couldn't reply/.test(alphaRow?.text ?? "") && !/Fake agent|scripted failure/i.test(alphaRow?.text ?? ""), alphaRow);
+  check("Q-08 …in plain words, never the provider's error", /Something went wrong|Couldn't reply/.test(alphaRow?.text ?? "") && !/Fake agent|scripted failure/i.test(alphaRow?.text ?? ""), alphaRow);
   const betaRow = seen.get("beta") as Row | undefined;
   check("Q-22 the open Bot's row says its reply once the run is over, not \"Waiting on results\"", betaRow?.status === "idle" && /Hello Beta/.test(betaRow?.text ?? "") && !/Waiting on results/.test(betaRow?.text ?? ""), betaRow);
   const samples = (seen.get("beta-samples") as Array<{ t: number; row: string | null; status: string | null; replied: boolean }> | undefined) ?? [];

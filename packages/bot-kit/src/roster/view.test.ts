@@ -76,23 +76,23 @@ describe("attention for the roster", () => {
     for (const lastError of ["Fake agent: scripted failure", "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs."]) {
       const failed = thread({ status: "failed", lastError, latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") });
       expect(rosterStatus(deriveAttention(failed))).toBe("error");
-      expect(statusLine(failed)).toBe("Couldn't reply. Open the chat to retry.");
+      expect(statusLine(failed)).toBe("Something went wrong");
     }
   });
 
   it("shows a failure as an error until it is seen, then as idle with the reason kept", () => {
     const failed = thread({ status: "failed", lastError: "Provider crashed\nstack…", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") });
     expect(rosterStatus(deriveAttention(failed))).toBe("error");
-    expect(statusLine(failed)).toBe("Couldn't reply. Open the chat to retry.");
+    expect(statusLine(failed)).toBe("Something went wrong");
     const seen = { ...failed, lastVisitedAt: at("10:00") };
     expect(rosterStatus(deriveAttention(seen))).toBe("idle");
-    expect(statusLine(seen)).toBe("Couldn't reply. Open the chat to retry.");
+    expect(statusLine(seen)).toBe("Something went wrong");
   });
 
   it("never suggests `claude auth login` for a signed-out Bot: it names the provider the Bots sign in with (QA v0.4 bug 11)", () => {
     const failed = thread({ status: "failed", lastError: "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.", latestRunCompletedAt: at("09:00") });
-    expect(statusLine(failed, deriveAttention(failed), null, "Amazon Bedrock")).toBe("Couldn't reply: sign in to Amazon Bedrock again");
-    expect(statusLine(failed)).toBe("Couldn't reply: sign in to your provider again");
+    expect(statusLine(failed, deriveAttention(failed), null, "Amazon Bedrock")).toBe("Sign in to Amazon Bedrock again, then try again.");
+    expect(statusLine(failed)).toBe("Sign in to your provider again, then try again.");
   });
 
   it("says 'Model not available' for a model this account can't use, as the chat's card does (FI-12)", () => {
@@ -106,8 +106,8 @@ describe("attention for the roster", () => {
     // T3's own message can say it too (Codex's model_not_found).
     expect(statusLine({ ...failed, lastMessage: null, lastError: "unexpected status 404 Not Found: model_not_found" })).toBe("Model not available");
     // Any other API error, or a reply that only talks about one, is a plain failure (never T3's line, Q-08).
-    expect(statusLine({ ...failed, lastMessage: { role: "assistant", text: "API Error: 500 Internal server error" } })).toBe("Couldn't reply. Open the chat to retry.");
-    expect(statusLine({ ...failed, lastMessage: { role: "user", text: "The provided model identifier is invalid, why?" } })).toBe("Couldn't reply. Open the chat to retry.");
+    expect(statusLine({ ...failed, lastMessage: { role: "assistant", text: "API Error: 500 Internal server error" } })).toBe("Something went wrong");
+    expect(statusLine({ ...failed, lastMessage: { role: "user", text: "The provided model identifier is invalid, why?" } })).toBe("Something went wrong");
   });
 
   it("names a readiness blocker instead of T3's start error while it stands, on the bots instance only (QA-045)", () => {
@@ -118,12 +118,12 @@ describe("attention for the roster", () => {
     // An older failure, or one that isn't login-shaped, keeps its own line (R3-013).
     const older = { ...failed, latestRunCompletedAt: "2026-10-07T10:00:00.000Z" };
     // (the server's signed-out text names `claude auth login`, so it reads as a sign-in: QA v0.4 bug 11)
-    expect(statusLine(older, deriveAttention(older), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
+    expect(statusLine(older, deriveAttention(older), { blocker, botsInstanceId: "claude-bots" })).toBe("Sign in to your provider again, then try again.");
     const crashed = { ...failed, lastError: "Provider crashed" };
-    expect(statusLine(crashed, deriveAttention(crashed), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply. Open the chat to retry.");
-    expect(statusLine(failed, deriveAttention(failed), { blocker: null, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
+    expect(statusLine(crashed, deriveAttention(crashed), { blocker, botsInstanceId: "claude-bots" })).toBe("Something went wrong");
+    expect(statusLine(failed, deriveAttention(failed), { blocker: null, botsInstanceId: "claude-bots" })).toBe("Sign in to your provider again, then try again.");
     const onFake = { ...failed, model: { instanceId: "fake" } };
-    expect(statusLine(onFake, deriveAttention(onFake), { blocker, botsInstanceId: "claude-bots" })).toBe("Couldn't reply: sign in to your provider again");
+    expect(statusLine(onFake, deriveAttention(onFake), { blocker, botsInstanceId: "claude-bots" })).toBe("Sign in to your provider again, then try again.");
   });
 });
 
@@ -579,7 +579,7 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     const unread = thread({ latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00"), lastMessage: { role: "assistant", text: "Done." } });
     expect(toRosterRow(bot("a", { handoffs: awaiting, thread: unread })).statusLine).toBe("Done.");
     const seenFailure = thread({ status: "failed", lastError: "boom", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("10:00") });
-    expect(toRosterRow(bot("a", { handoffs: awaiting, thread: seenFailure })).statusLine).toBe("Couldn't reply. Open the chat to retry.");
+    expect(toRosterRow(bot("a", { handoffs: awaiting, thread: seenFailure })).statusLine).toBe("Something went wrong");
   });
 
   it("counts a waiting handoff in the needs-you count, lists it first for the palette, and badges the More tile", () => {
