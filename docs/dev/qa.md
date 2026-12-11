@@ -74,6 +74,16 @@ slug with no Bot still says so, and an unreadable bot.json (mode 000) says it ca
 Retry, which opens the chat once it reads. `--plain N` adds N plain reloads and N fresh tabs.
 Unit: `features/chat/useBot.test.tsx` (the directory and `useBotBySlug` while the connection comes up).
 
+## Automatic work behind a card (qa-fresh Q-04, Q-21)
+
+`node scripts/qa/work-behind-card-e2e.ts [--t3-port 5255 --control-port 5256 --web-port 5257] [--out DIR]
+[--keep]` on the built app and a private stack (two Bots, fake agent; about 2 min): Chief of Staff's chat
+opens on the template intro's questions, unanswered. Its routine's Run now (from the dialog) waits behind the
+card: the note says "Sent", the queue strip "waits for your answer, then runs", the row Needs you, the
+dialog never "Ran"; a handoff to it starts in its own chat within 10 s; once answered the routine runs and
+the dialog says "Ran once". Units: bot-kit handoffs `receiverBusy`, routines `waitsOn` and `lastRunLine`,
+roster `rosterHandoffs` (both Bots' rows when an answer waits), `QueueTray.render.test.tsx`.
+
 ## Settings, setup and New Bot (v0.4 M5 part B)
 
 Settings' seven sections, its rows and its addresses are in [bot-web features](bot-web-features.md),
