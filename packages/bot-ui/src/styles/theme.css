@@ -238,6 +238,21 @@
   --duration-highlight: 1200ms;
   /* The amber ring on a card you jumped to: held, then faded ([data-attention]). */
   --duration-attention: 1600ms;
+  /* Chat feel (docs/design/motion/PLANS/012-chat-feel.md). A streamed reply is paced (bot-kit
+     chat/reveal): a step at most every stream-step (stream-step-long in a reply past 1,500
+     characters), a backlog cleared in stream-catch-up; each new word fades in over word-fade. Your
+     sent bubble and a reply's first bubble arrive over arrive. A new reply waits behind the pending
+     row at least typing-hold; the pending row shows its mark alone, its words after typing-words,
+     and keeps each phrase at least typing-dwell, swapping them over typing-swap. */
+  --duration-stream-step: 48ms;
+  --duration-stream-step-long: 144ms;
+  --duration-stream-catch-up: 700ms;
+  --duration-word-fade: 240ms;
+  --duration-arrive: 280ms;
+  --duration-typing-hold: 500ms;
+  --duration-typing-words: 2000ms;
+  --duration-typing-dwell: 2400ms;
+  --duration-typing-swap: 360ms;
   --motion-rise: 4px;
   --motion-rise-lg: 8px;
   --motion-press: 0.97;
@@ -245,6 +260,11 @@
   --motion-pop-from: 0.8;
   --motion-popup-from: 0.98;
   --motion-dialog-from: 0.985;
+  /* Your sent bubble rises from the composer (send-rise, from send-from, at its bottom-end corner);
+     a reply's first bubble grows from reply-from at its top-start corner. */
+  --motion-send-rise: 16px;
+  --motion-send-from: 0.9;
+  --motion-reply-from: 0.94;
 
   /* Reduced motion: fewer and gentler, not none. Fades stay; travel and scale go. */
   @media (prefers-reduced-motion: reduce) {
@@ -255,6 +275,9 @@
     --motion-pop-from: 1;
     --motion-popup-from: 1;
     --motion-dialog-from: 1;
+    --motion-send-rise: 0px;
+    --motion-send-from: 1;
+    --motion-reply-from: 1;
   }
 
   /* Phone: the chat's header is the safe area, 10px, and the 44px pill and back button. */
