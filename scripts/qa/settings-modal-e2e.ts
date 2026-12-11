@@ -616,7 +616,7 @@ try {
     const afterGrant = await mark();
     // A --dev stack serves no service worker, so this browser can't get pushes at all and earns no
     // mark (the device row says why); the rule itself is pushAttention.test.ts.
-    const noWorker = before === null && /service worker/.test(String(await page.evaluate(`document.getElementById("this-device")?.innerText ?? ""`).catch(() => "")));
+    const noWorker = before === null && (await page.evaluate(`!navigator.serviceWorker?.controller`)) === true;
     if (noWorker) say("SKIP 1440: the Notifications mark (no service worker on this stack; no mark, as it should be)");
     else check("1440: the Notifications mark shows while this browser isn't allowed, and goes once it is (no reload)", (before === "Not allowed here" || before === "Blocked here") && afterGrant === null, { before, afterGrant });
     await browser.send("Browser.resetPermissions", {}).catch(() => undefined);
