@@ -43,7 +43,7 @@ import { archiveBotChat, canTidyUp, deleteBotChat, renameBotChat, tidyUpChat, us
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { armFresh } from "../chat/freshArms";
 import { useBotHandoffs } from "../../lib/handoffs";
-import { useHandoffBots } from "../chat/handoffChat";
+import { useHandoffBots } from "../chat/handoffBots";
 import { useLongPress } from "../../lib/hold";
 import { botChatOfPath } from "../../lib/presence";
 import { runHeadings } from "./runWhen";
