@@ -32,7 +32,7 @@ export function dedicatedHomeEnabled(env = process.env) {
 
 /**
  * The longest `<CLAUDE_CODE_TMPDIR>/claude-<uid>` Claude Code keeps a sandboxed shell's temp in
- * (2.1.319: `HNr = 44`, for its sockets). Past it the shell's `$TMPDIR` falls back to
+ * (2.1.319: `HNr = 44`, for its sockets; 2.1.335 the same). Past it the shell's `$TMPDIR` falls back to
  * `/tmp/claude-<uid>`, which the macOS sandbox does not let it write: every Bash command then ends
  * "Exit code 1 … operation not permitted: /tmp/claude-<uid>/cwd-<id>" after it ran (measured).
  */
@@ -43,13 +43,15 @@ const uidTmpBytes = (dir, uid) => Buffer.byteLength(path.join(canonicalPath(dir)
 /**
  * Every Bot session's temp root: `<root>/bot-tmp`; on macOS, where that is too long for Claude
  * (CLAUDE_UID_TMP_MAX_BYTES; a home or user name past a dozen letters), a short owner-only folder
- * `/private/tmp/o<uid>-<root hash>` instead (ensureBotTmp checks it is this user's own).
+ * `/private/tmp/o<id>` instead, `<id>` 10 hex of a hash of the uid and the state root: one per user
+ * and root, and no uid in the name, so `/private/tmp/o<id>/claude-<uid>` is 32 bytes plus the
+ * uid's digits, 42 for the longest (a 32-bit uid has 10). ensureBotTmp checks it is this user's own.
  * `$OPEN_BOTS_SHORT_TMP_DIR` puts those in another (short) folder: the tests' own scratch.
  */
 export function botTmpRoot(root, { platform = process.platform, uid = process.getuid?.() ?? 0, parent = shortTmpParent() } = {}) {
   const inRoot = path.join(root, "bot-tmp");
   if (platform !== "darwin" || uidTmpBytes(inRoot, uid) <= CLAUDE_UID_TMP_MAX_BYTES) return inRoot;
-  return path.join(parent, `o${uid}-${crypto.createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 6)}`);
+  return path.join(parent, `o${crypto.createHash("sha256").update(`${uid}\0${path.resolve(root)}`).digest("hex").slice(0, 10)}`);
 }
 
 const shortTmpParent = () => process.env.OPEN_BOTS_SHORT_TMP_DIR || "/private/tmp";
@@ -70,7 +72,8 @@ export function sweepShortBotTmps({ parent = shortTmpParent(), uid = process.get
     return removed;
   }
   for (const name of names) {
-    if (!new RegExp(`^o${uid}-[0-9a-f]{6}$`).test(name)) continue;
+    // `o<uid>-<6 hex>` is the older name (too long for a uid of 8 digits or more): still swept.
+    if (!/^o[0-9a-f]{10}$/.test(name) && !new RegExp(`^o${uid}-[0-9a-f]{6}$`).test(name)) continue;
     const dir = path.join(parent, name);
     const root = shortTmpOwner(dir, uid);
     if (root === null || fs.existsSync(root)) continue;
@@ -105,9 +108,9 @@ export function ownShortBotTmp(layout) {
  * $OPEN_BOTS_SERVER_HOME (its older name $OPEN_BOTS_T3_HOME, env.mjs ENV_ALIASES) overrides the T3
  * home, the server's data, in both; the two set to different paths throw. `serverHome` is the
  * `$HOME` T3 runs with: `<root>/home` (`dedicatedHome`), or the user's own when that is off
- * (`dedicatedHomeEnabled`).
+ * (`dedicatedHomeEnabled`). `uid` (the process's by default) shapes the macOS temp root (botTmpRoot).
  */
-export function resolveLayout({ dev, env = process.env, home = os.homedir(), platform = process.platform }) {
+export function resolveLayout({ dev, env = process.env, home = os.homedir(), platform = process.platform, uid = process.getuid?.() ?? 0 }) {
   const root = path.resolve(
     // An empty variable is unset (path.resolve("") would be the working directory).
     dev ? (env.OPEN_BOTS_DEV_DIR || path.join(home, "opne-bots-dev")) : (env.OPEN_BOTS_HOME || path.join(home, ".openbots")),
@@ -118,6 +121,8 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     dev,
     root,
     dedicatedHome,
+    /** The user it is laid out for (the Bots' temp root has `claude-<uid>` in it). */
+    uid,
     /** The user's own home (the launcher's), whatever T3 runs with. */
     userHome: path.resolve(home),
     serverHome: dedicatedHome ? path.join(root, "home") : path.resolve(home),
@@ -131,7 +136,7 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
     /** Room seats' folders, `<room>/<bot>/` (rooms phase 1, handoffs-rooms.md R2): beside the projects dir. */
     roomsDir: path.join(root, "rooms"),
     /** Every Bot session's temp root (`TMPDIR`/`CLAUDE_CODE_TMPDIR`, never the user's `/tmp/claude-<uid>`), FOUNDATION §11j. */
-    botTmpDir: botTmpRoot(root, { platform }),
+    botTmpDir: botTmpRoot(root, { platform, uid }),
     /** The codex-bots instance's `TMPDIR` (Codex Bots' temp files, never `/tmp`), FOUNDATION §11j. */
     codexTmpDir: path.join(root, "codex-bots-tmp"),
   };

@@ -111,7 +111,7 @@ confusing), **polish** (looks unfinished next to Grok). Items are grouped by roo
 ### A8. Memory, Files and Chats: five doors, three looks
 - **What happened.** The doors are the panel's Library tab, Bot settings › Memory/Files/Chats, the title menu, the slash menu, and the pages `/bots/x/memory` and
   `/bots/x/files`. The Memory page is a raw `MEMORY.md` code editor with line numbers, an `<!-- … -->` comment and the absolute path
-  `/Users/ihrishi/opne-bots-dev/projects/level-check` in its header. The Files page shows `out/` and `inbox/` and the same path. There is also a
+  `~/opne-bots-dev/projects/level-check` in its header. The Files page shows `out/` and `inbox/` and the same path. There is also a
   separate `/bots/search` page beside ⌘K, and a `/bots/pinned` page. Shots: `d1440-memory-page.png`, `d1440-files-page.png`, `d1440-panel-library.png`.
 - **Fix.** Subtract. Library rows open the full pages. Drop the Memory, Files and Chats sections from Bot settings. The Memory page lists entries,
   with "Edit as text" behind a button. Paths go behind "Show in Finder".

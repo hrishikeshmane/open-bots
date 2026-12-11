@@ -159,13 +159,16 @@ describe("openbots --help, errors and reset (fresh-install QA FI-06, FI-08)", ()
     if (fs.existsSync(web)) assert.equal(JSON.parse(fs.readFileSync(web, "utf8")).version, launcher);
   });
 
-  it("is one release: the README's Status line says the launcher's version (QA v0.5 bug 1)", () => {
+  it("is one release: the README names the launcher's version, once (QA v0.5 bug 1)", () => {
     const launcher = JSON.parse(fs.readFileSync(path.join(path.dirname(BIN), "..", "package.json"), "utf8")).version;
     const readme = path.join(path.dirname(BIN), "..", "..", "..", "README.md");
     // The packed launcher (package-e2e's suite) has no checkout above it; a checkout always has its README.
+    if (PACKAGED) return;
+    // Every release the README names, as "OpenBots <version>": one, so two can't disagree.
+    const named = [...fs.readFileSync(readme, "utf8").matchAll(/\bOpenBots v?(\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?)/g)].map((match) => match[1]);
+    assert.equal(named.length, 1, `the README names a release ${named.length} times (${named.join(", ")}): say it once, as "OpenBots ${launcher}"`);
     // A prerelease (0.6.0-mvp.1) is its release's (0.6.0) until it ships (QA MVP).
-    const release = launcher.replace(/-.*$/, "");
-    if (!PACKAGED) assert.match(fs.readFileSync(readme, "utf8"), new RegExp(`^Status: (${launcher.replaceAll(".", "\\.")}|${release.replaceAll(".", "\\.")}),`, "m"));
+    assert.ok([launcher, launcher.replace(/-.*$/, "")].includes(named[0]), `the README says OpenBots ${named[0]}; apps/openbots/package.json says ${launcher}`);
   });
 
   it("reset deletes this install's T3 home only after its path is typed back, in prod too", () => {
