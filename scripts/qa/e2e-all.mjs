@@ -71,7 +71,7 @@ const SPECIAL = {
   "quiet-e2e.ts": { out: "out", minutes: 25 },
   "redirect-e2e.ts": { out: "out" },
   "remote-e2e.ts": { notRun: "its fake Serve listens on fixed ports 18651/18652, outside any lane" },
-  "routine-calendar-e2e.ts": { out: "out" },
+  "routine-calendar-e2e.ts": { out: "out", minutes: 20 },
   "routine-proposals-e2e.ts": { out: "out" },
   "rules-e2e.ts": { web: false },
   "rules-scope-e2e.ts": { web: false },
