@@ -1,4 +1,4 @@
-// Copied from T3 Code apps/web/src/components/ui/preview-card.tsx @ 295a0a7332 by scripts/sync-ui.mjs.
+// Copied from T3 Code apps/web/src/components/ui/preview-card.tsx @ 4a68c84103 by scripts/sync-ui.mjs.
 // Do not edit: run `npm run sync-ui -- update` after a T3 bump. See ../../SYNC.md.
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
 
@@ -25,7 +25,7 @@ function PreviewCardPopup({
     <PreviewCardPrimitive.Portal>
       <PreviewCardPrimitive.Positioner
         align={align}
-        className="z-[140] max-w-(--available-width)"
+        className="z-[140] max-w-(--available-width) data-anchor-hidden:pointer-events-none data-anchor-hidden:opacity-0"
         data-slot="preview-card-positioner"
         side={side}
         sideOffset={sideOffset}

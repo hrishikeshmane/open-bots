@@ -14,6 +14,21 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../components/tooltip";
 import { observeResize } from "../lib/observeResize";
 import { HtmlRenderDocument } from "./HtmlRenderDocument";
 
+const MAX_MEASURED_CONTENT_HEIGHTS = 200;
+
+// The height each render's page last reported, so a remounted frame opens at it before its page
+// loads and switching back to a chat does not jump through its renders (upstream #38458).
+const measuredContentHeights = new Map<string, number>();
+
+function rememberContentHeight(attachmentId: string, height: number) {
+  measuredContentHeights.delete(attachmentId);
+  measuredContentHeights.set(attachmentId, height);
+  if (measuredContentHeights.size > MAX_MEASURED_CONTENT_HEIGHTS) {
+    const oldest = measuredContentHeights.keys().next().value;
+    if (oldest !== undefined) measuredContentHeights.delete(oldest);
+  }
+}
+
 /** What an `html_render` tool result carries (T3's HtmlRenderReference, as a plain shape). */
 export interface HtmlRenderFrameReference {
   readonly attachmentId: string;
@@ -49,7 +64,7 @@ export interface HtmlRenderFrameProps {
  * it moves.
  */
 export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
-  const { title } = props.htmlRender;
+  const { attachmentId, title } = props.htmlRender;
   // The frame takes the page's measured height at its own width, read before
   // first paint so the reserved box is already the right size.
   const boxRef = useRef<HTMLDivElement>(null);
@@ -64,7 +79,7 @@ export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
   }, []);
   // Client fonts can wrap a page taller than the server measured it; a frame
   // left short would scroll inside the thread and take the reader's scroll.
-  const [contentHeight, setContentHeight] = useState<number>();
+  const [contentHeight, setContentHeight] = useState(() => measuredContentHeights.get(attachmentId));
   const height = htmlRenderFrameHeight(props.htmlRender, width, contentHeight);
   // The page keeps its first URL: a re-minted one would reload it.
   const [src, setSrc] = useState(props.src);
@@ -85,7 +100,11 @@ export function HtmlRenderFrame(props: HtmlRenderFrameProps) {
             title={title}
             theme={props.theme}
             className="block size-full"
-            onContentHeight={setContentHeight}
+            containScroll
+            onContentHeight={(measured) => {
+              rememberContentHeight(attachmentId, measured);
+              setContentHeight(measured);
+            }}
           />
           {onOpen ? (
             <div className="absolute end-2 top-2 opacity-0 transition-opacity duration-(--duration-color) focus-within:opacity-100 group-hover/html-render:opacity-100 pointer-coarse:opacity-100">

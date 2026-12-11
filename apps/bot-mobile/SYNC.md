@@ -7,11 +7,11 @@ copied or adapted by hand. After a T3 bump, diff each upstream file against the 
 over what applies; bump the versions in `package.json` to the ones `vendor/t3code/apps/mobile/package.json`
 pins.
 
-**T3 pin:** `9e09926d97824179d97311d1a810c6b5bb60d2d1` (v0.1.4-nightly.20261028.3841, `t3-pin.json`).
+**T3 pin:** `4a68c84103da3859d8b363a009216590b1b795ed` (v0.1.15, `t3-pin.json`). The versions in `package.json` are that pin's; the hand-ported files below were last walked against `9e09926d97` (v0.1.4-nightly.20261028.3841).
 
 | Local file | Upstream (vendor/t3code/apps/mobile) | Mode | Note
 | --- | --- | --- | ---
-| `package.json` (dependencies) | `package.json` | copy | Same versions for every library both use (expo 58.0.23, react-native 0.88.1, React Navigation 7, reanimated 4.7.1, worklets 0.13.1, gesture-handler ~3.5.0, safe-area-context ~5.11.1, svg 15.16.1, the expo-* modules including expo-blur 58.0.5 and expo-splash-screen ~58.0.13, effect and @effect/atom-react from the catalog). `react-native-screens` and `react-native-enriched-markdown` are T3's own patched tarballs, read from `../mobile/deps/` through the overlay mount (the lockfile key is T3's, so nothing new is resolved). The `expo.install.exclude` and `expo.autolinking.buildFromSource` entries are T3's, cut to those packages.
+| `package.json` (dependencies) | `package.json` | copy | Same versions for every library both use (expo 58.0.26, react-native 0.88.1, React Navigation 7, reanimated 4.8.0, worklets 0.14.0, gesture-handler ~3.5.0, safe-area-context ~5.11.1, svg 15.16.1, the expo-* modules including expo-blur 58.0.6 and expo-splash-screen ~58.0.14, effect and @effect/atom-react from the catalog). `react-native-screens` and `react-native-enriched-markdown` are T3's own patched tarballs, read from `../mobile/deps/` through the overlay mount (the lockfile key is T3's, so nothing new is resolved). The `expo.install.exclude` and `expo.autolinking.buildFromSource` entries are T3's, cut to those packages.
 | `babel.config.js` | `babel.config.js` | copy |
 | `metro.config.js` | `metro.config.js` | adapted | Expo's default config with a watch folder over the workspace (ours is the OpenBots checkout, whose `node_modules` live under `vendor/t3code`), and a block list of what never needs crawling. T3's license and stream-script generation and uniwind are dropped.
 | `tsconfig.json` | `tsconfig.json` | copy | Plus `skipLibCheck` and the include list.

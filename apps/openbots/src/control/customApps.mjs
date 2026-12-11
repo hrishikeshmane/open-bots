@@ -30,7 +30,7 @@ export const CUSTOM_APPS_FILE = "custom-apps.json";
  * exactly that version; any other is installed from npm at build time. `npm run executor:bump`
  * rewrites APPS_FRAMEWORK from the runtime it downloads.
  */
-export const APPS_FRAMEWORK = "0.0.1-beta.138";
+export const APPS_FRAMEWORK = "0.0.1-beta.151";
 export const MCP_SDK = "1.32.1";
 /** The one account requirement a keyed custom app declares, and its key method. */
 export const REQUIREMENT = "service";
