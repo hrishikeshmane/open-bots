@@ -11,7 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 const toastSpy = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/toast", () => ({ toast: toastSpy }));
-const { DecisionDock, DOCK_SETTLE_MS } = await import("./DecisionDock");
+const { DecisionDock, DOCK_SETTLE_MS, forwardTyping } = await import("./DecisionDock");
 const { DOCK_LEFT_EVENT } = await import("./Feed");
 
 class Observer {
@@ -217,5 +217,29 @@ describe("the decisions dock", () => {
     const line = element.querySelector("[data-testid=dock-also-waiting]")!;
     expect(note!.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(element.querySelector("[data-dock-item]")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe("typing while a card has the focus (QA Q-10)", () => {
+  it("hands a printable key on a card's button to the composer; a card's own key, a space on a button or a field keeps it", () => {
+    const frame = document.createElement("div");
+    frame.innerHTML = `<div data-testid="decision-dock"><button data-testid="question-option">A</button><input data-testid="question-custom" /></div><textarea data-testid="composer-input"></textarea>`;
+    document.body.append(frame);
+    const dock = frame.querySelector<HTMLElement>("[data-testid=decision-dock]")!;
+    const option = frame.querySelector<HTMLElement>("[data-testid=question-option]")!;
+    const field = frame.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]")!;
+    const press = (target: HTMLElement, key: string, prevented = false) => {
+      target.focus();
+      const native = new KeyboardEvent("keydown", { key });
+      forwardTyping({ key, target, defaultPrevented: prevented, metaKey: false, ctrlKey: false, altKey: false, nativeEvent: native } as never, dock);
+      return document.activeElement;
+    };
+    expect(press(option, "h")).toBe(field);
+    expect(press(option, "b", true)).toBe(option);
+    expect(press(option, " ")).toBe(option);
+    expect(press(option, "Enter")).toBe(option);
+    const custom = frame.querySelector<HTMLElement>("[data-testid=question-custom]")!;
+    expect(press(custom, "h")).toBe(custom);
+    frame.remove();
   });
 });

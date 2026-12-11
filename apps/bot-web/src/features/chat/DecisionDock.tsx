@@ -365,6 +365,9 @@ export function DecisionDock(props: {
   leaving.keep(body);
   return (
     <div
+      // A key a card doesn't take (not one of its letters, not in a field) is the start of a message:
+      // the composer gets it, so nothing typed while a card holds the focus is lost (QA Q-10).
+      onKeyDown={(event) => forwardTyping(event, root.current)}
       // Cards, as "1 of N" counts them (a batch is one decision; review WP4 r1); `data-count` stays the rows.
       aria-label={ordered.length === 1 ? "Waiting on you" : `${ordered.length} decisions waiting on you`}
       // One entrance: the card frame rises in (DockFrame), the dock around it doesn't.
@@ -379,6 +382,20 @@ export function DecisionDock(props: {
       {body}
     </div>
   );
+}
+
+/** A printable key typed on a card's button goes to the composer under the dock (focus moves before the key lands). */
+export function forwardTyping(event: React.KeyboardEvent, dock: HTMLElement | null): void {
+  if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.key.length !== 1 || event.nativeEvent.isComposing) return;
+  const target = event.target as HTMLElement;
+  if (target.closest("input, textarea, [contenteditable=true]") !== null) return;
+  // A space presses the focused button, as a click would.
+  if (event.key === " " && target.closest("button") !== null) return;
+  // The composer the dock sits on: the nearest one around it.
+  let field: HTMLTextAreaElement | null = null;
+  for (let node = dock?.parentElement ?? null; node !== null && field === null; node = node.parentElement) field = node.querySelector<HTMLTextAreaElement>("[data-testid=composer-input]");
+  if (field === null || field.disabled || field.readOnly) return;
+  field.focus({ preventScroll: true });
 }
 
 /**

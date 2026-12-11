@@ -229,6 +229,26 @@ describe("the docked question", () => {
   });
 });
 
+describe("the docked question takes the keys when nothing is typed (QA Q-10)", () => {
+  it("takes the focus from an empty composer, so B picks; a draft in the composer keeps it", async () => {
+    const composer = document.createElement("textarea");
+    document.body.append(composer);
+    composer.focus();
+    const { host: one } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Notes", [])]));
+    expect(document.activeElement).toBe(options(one)[0]);
+    await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true })));
+    expect(options(one).map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    await act(async () => root?.unmount());
+    one.remove();
+
+    composer.value = "Actually";
+    composer.focus();
+    await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
+    expect(document.activeElement).toBe(composer);
+    composer.remove();
+  });
+});
+
 describe("the question in the feed", () => {
   it("sends the same answer the docked card sends", async () => {
     const venue = () => rowOf([question("Venue", ["Lisbon", "Porto"], { allowCustomAnswer: false })]);

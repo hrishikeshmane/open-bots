@@ -110,8 +110,9 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
   const [direction, setDirection] = useState<1 | -1>(1);
   // The person moved through the card (not a new card arriving): a text step may take the focus.
   const [touched, setTouched] = useState(false);
-  // Docked, it never takes the focus from what you are typing (the composer stays yours).
-  const form = useQuestionForm({ row: props.row, onAnswer: props.onAnswer, autoFocus: false, activeIndex: step });
+  // Docked, it takes the focus when it comes only if nothing is being typed (an empty composer, or
+  // nothing focused), so A, B, C… pick at once (QA Q-10); a draft in the composer keeps it.
+  const form = useQuestionForm({ row: props.row, onAnswer: props.onAnswer, activeIndex: step });
   const { request, disabled, drafts, busy, run, titleId } = form;
   const [collapsed, setCollapsed] = useState(false);
   // Folding is the person's move too, so it glides even before they moved through the steps.
