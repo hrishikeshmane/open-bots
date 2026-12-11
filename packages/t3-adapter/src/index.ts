@@ -40,6 +40,8 @@ export {
   stripPairingSecretsFromUrl,
 } from "./servers.ts";
 export { EMPTY_SHELL } from "./shell.ts";
+export { DEFAULT_EFFORT_ID, effortValue, withEffort } from "./modelSelection.ts";
+export { rankModelPickerSearch, type ModelPickerSearchableModel } from "./client-runtime/modelSearch.ts";
 export { sortAccessClients, toAccessClient, type AccessClientView, type AccessDeviceKind, type AccessView } from "./access.ts";
 export { TERMINAL_RUN_STATUSES, type ThreadItemView, type ThreadQuestionView, type ThreadView } from "./threadView.ts";
 export { withCodexRunFailure, type CodexRunFailure } from "./codexTurnFailure.ts";

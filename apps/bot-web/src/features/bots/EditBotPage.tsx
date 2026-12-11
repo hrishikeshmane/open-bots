@@ -377,7 +377,7 @@ function EditForm(props: {
     setSaving(true);
     setError(null);
     try {
-      const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId) });
+      const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId), current: storedModel });
       ownWrite.current = integrityOf(plan.files["bot.json"] ?? "");
       const result = await saveBot({ environmentId: directory.environmentId, control, record, plan, reviewed, driftedFiles: drift, voice });
       if (result.ok) {

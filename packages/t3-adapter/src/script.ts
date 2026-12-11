@@ -74,6 +74,7 @@ import {
   type WebhookDeliveryView,
   type WebhookRoutineInput,
 } from "./types.ts";
+import { toModelSelection } from "./modelSelection.ts";
 import { reservedServerReason } from "./reservedHosts.ts";
 import { newId } from "./uuid.ts";
 
@@ -276,7 +277,7 @@ function makeClient(options: ScriptOptions) {
             threadId,
             projectId: ProjectId.make(input.projectId),
             title: input.title,
-            modelSelection: { instanceId: ProviderInstanceId.make(input.model.instanceId), model: input.model.model },
+            modelSelection: toModelSelection(input.model),
             runtimeMode,
             interactionMode: "default",
             workspaceStrategy: { type: "root" },
@@ -310,7 +311,7 @@ function makeClient(options: ScriptOptions) {
       setAutoSettle: (threadId: string, enabled: boolean) => dispatch({ type: "thread.auto-settle.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), enabled }),
       /** Moves a thread to another model (QA: a chat's earlier turn on the fake agent, the next on a real one). */
       setThreadModel: (threadId: string, model: ModelRef) =>
-        dispatch({ type: "thread.model-selection.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection: { instanceId: ProviderInstanceId.make(model.instanceId), model: model.model } }),
+        dispatch({ type: "thread.model-selection.set", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId), modelSelection: toModelSelection(model) }),
       /** Archives a thread (the handoff worker's: a closed handoff's chat, out of the way). */
       archiveThread: (threadId: string) => dispatch({ type: "thread.archive", commandId: CommandId.make(newId()), threadId: ThreadId.make(threadId) }),
       /** Deletes one thread (QA cleanup: a smoke or test thread left behind). Its project stays. */
