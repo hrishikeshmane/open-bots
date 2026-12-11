@@ -1,5 +1,5 @@
 /** The readiness report in words: the verdict sentence and the "N of M ready" line. */
-import { isProviderCheck, setupWizard, wizardTitle, type ReadinessCheck, type ReadinessReport } from "@open-bots/bot-kit/readiness";
+import { isProviderCheck, setupScreen, wizardTitle, type ReadinessCheck, type ReadinessReport } from "@open-bots/bot-kit/readiness";
 
 const titles = (items: ReadonlyArray<ReadinessCheck>) => items.map((item) => item.title).join(", ");
 
@@ -11,19 +11,15 @@ export function readinessVerdict(report: Pick<ReadinessReport, "blocked" | "unve
 }
 
 /**
- * Home's line while something keeps Bots from running (QA v0.4 B8), in the setup wizard's words:
- * the first thing to do as the wizard titles it ("Next: Sign your Bots in to Claude"), or
- * "Checking…" while that is still being answered. No counts and no check names from Diagnostics.
+ * Home's line while something keeps Bots from running (QA v0.4 B8), in the setup screen's words:
+ * "Next: Connect Claude", the one other thing it shows, or "Checking…" while that is still being
+ * answered. No counts and no check names from Diagnostics.
  */
 export function setupNextLine(report: Pick<ReadinessReport, "checks" | "blocked" | "unverified">): string {
-  const wizard = setupWizard(report);
-  const step = wizard.steps[wizard.current];
-  if (step !== undefined && step.id !== "first-bot" && step.rows.length > 0) {
-    if (step.state === "checking") return "Checking…";
-    const row = step.rows.find((check) => check.status === "error" || check.status === "todo") ?? step.rows[0]!;
-    return `Next: ${wizardTitle(row)}`;
-  }
-  // What the wizard leaves to Diagnostics (the server's own checks).
+  const screen = setupScreen(report);
+  if (screen.kind === "claude") return "Next: Connect Claude";
+  if (screen.kind === "fix") return `Next: ${wizardTitle(screen.check)}`;
+  // What the setup screen leaves to Diagnostics (the server's own checks).
   const first = report.blocked[0];
   return first === undefined ? "Checking…" : `Next: ${wizardTitle(first)}`;
 }

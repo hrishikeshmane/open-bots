@@ -17,7 +17,8 @@
 //   lifecycle the packed launcher installed like `npm i` would: --version, start, status,
 //             `pair --json` (what `openbots connect` reads, checked by its own parser), stop, and
 //             `tools install` taking the package's own prebuilt sandbox tools (Linux x64)
-//   setup     `openbots setup --yes` twice (no service, no apps, no first Bot): the second run changes nothing
+//   setup     `openbots setup --yes` twice (no apps; a service and a phone URL are off unless asked for):
+//             the second run changes nothing
 //   run       `openbots run` in the foreground: up, SIGTERM stops it and exits 0; a killed
 //             supervisor makes it exit non-zero (what a service manager restarts)
 //   cron      the cron fallback for real: a crontab entry tagged with a throwaway name, the
@@ -253,9 +254,9 @@ if (only.has("server") && openbots) {
     fs.writeFileSync(damagedArchive, fs.readFileSync(serverArchive).subarray(0, 1_000_000));
     const early = openbots(["start"], { env: NO_NETWORK });
     check("start before setup refuses and names setup (it never downloads)", early.status !== 0 && /isn't installed for this OpenBots yet: run `openbots setup`/.test(early.stderr) && runtimes().length === 0 && cachedServer().length === 0, `${early.stderr}`.trim().split("\n").at(-1));
-    const flags = ["setup", ...SETUP_FLAGS];
+    const flags = ["setup", "--yes", "--no-apps"];
     const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
-    check("setup with a truncated archive installs no server", damaged.status !== 0 && /Chat server\s+not installed: .*(a truncated download|has sha256 \S+, not the pinned)/.test(damaged.stdout) && runtimes().length === 0 && cachedServer().length === 0, damaged.stdout.split("\n").find((line) => /Chat server/.test(line))?.trim() ?? `${damaged.stdout}${damaged.stderr}`.slice(-300));
+    check("setup with a truncated archive installs no server", damaged.status !== 0 && /^\[openbots\] error: The server couldn't be installed: .*a truncated download[^\n]*\n\[openbots\] SETUP_FAILED: /m.test(damaged.stderr) && runtimes().length === 0 && cachedServer().length === 0, damaged.stderr.trim().split("\n")[0]?.slice(0, 200) ?? `${damaged.stdout}`.slice(-300));
     const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
     fs.writeFileSync(path.join(scratch, "server-setup.log"), `${installed.stdout}\n${installed.stderr}`);
     const stamp = (() => {
@@ -265,10 +266,10 @@ if (only.has("server") && openbots) {
         return null;
       }
     })();
-    check("setup --server-archive installs the pinned server with no download", installed.status === 0 && /✓ Chat server\s+\S+/.test(installed.stdout) && stamp?.sha256 === want.sha256, installed.status === 0 ? `${runtimes().join(", ")}` : `${installed.stdout}${installed.stderr}`.slice(-600));
+    check("setup --server-archive installs the pinned server with no download", installed.status === 0 && /✓ Server\s+\S+/.test(installed.stdout) && stamp?.sha256 === want.sha256, installed.status === 0 ? `${runtimes().join(", ")}` : `${installed.stdout}${installed.stderr}`.slice(-600));
     check("the archive is in the cache by its sha256", cachedServer().includes(`${want.sha256}.tar.gz`));
     const checkOnly = openbots(["setup", "--check"], { env: NO_NETWORK });
-    check("setup --check sees the chat server", /✓ Chat server/.test(checkOnly.stdout));
+    check("setup --check sees the server", /✓ Server\s/.test(checkOnly.stdout));
     openbots(["stop"]);
   }
   if (!sourceOk || runtimes().length === 0) for (const stage of ["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"]) only.delete(stage);
@@ -338,17 +339,23 @@ if (only.has("lifecycle") && openbots && process.platform === "linux" && process
 }
 
 if (only.has("setup") && openbots) {
-  const flags = ["setup", ...SETUP_FLAGS];
+  const flags = ["setup", "--yes", "--no-apps"];
   const first = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-1.log"), `${first.stdout}\n${first.stderr}`);
   check("setup --yes (first run)", first.status === 0, first.status === 0 ? "" : `${first.stdout}${first.stderr}`.slice(-800));
   const current = path.join(home, "app", "current");
   check("setup installed a version and the command", fs.existsSync(path.join(current, "bin", "openbots.mjs")) && fs.existsSync(path.join(bin, "openbots")));
-  // A host without a working sandbox (no root, no package) gets the carried prebuilt tools from the "[Y/n]".
-  check("setup ends with a sandbox that passed its check", /✓ Sandbox\s+bubblewrap and socat passed/.test(first.stdout), first.stdout.split("\n").filter((line) => /Sandbox|sandbox/.test(line)).join(" | ").slice(0, 300));
-  check("setup's Next names no sandbox step", !/^\s+- the sandbox/m.test(first.stdout));
-  // --no-apps: the apps step says they are off and turns nothing on (on an older glibc they run on OpenBots' own, so no host is skipped).
-  check("with --no-apps setup leaves apps off and turns nothing on", /- Apps\s+off \(--no-apps\)/.test(first.stdout) && !fs.existsSync(path.join(home, "control", "executor.json")), first.stdout.split("\n").find((line) => /Apps/.test(line))?.trim() ?? "");
+  // A host without a working sandbox (no root, no package) gets the carried prebuilt tools, with no question.
+  check("setup ends with a sandbox that passed its check", /✓ Sandbox\s+bubblewrap and socat passed/.test(first.stdout), first.stdout.split("\n").filter((line) => /Sandbox|sandbox|Bots' commands/.test(line)).join(" | ").slice(0, 300));
+  check("setup says nothing is left for the sandbox", !/^\s+! Bots' commands/m.test(first.stdout));
+  check("setup asks nothing and names no internals a newcomer can't act on", !/\[(Y\/n|y\/N)\]/.test(first.stdout) && !/supervisor pid|glibc-bookworm|patchelf \d/.test(first.stdout), first.stdout.split("\n").find((line) => /\[(Y\/n|y\/N)\]|supervisor pid/.test(line))?.slice(0, 160) ?? "");
+  // Executor's workerd needs glibc 2.35: on an older host the apps step says so and turns nothing on.
+  const glibc = process.report?.getReport?.().header?.glibcVersionRuntime ?? null;
+  const [major, minor] = String(glibc ?? "9.99").split(".").map(Number);
+  if (major === 2 && minor < 35) {
+    // --no-apps here: apps are off and nothing was set up for them (on such a host they would run with OpenBots' own system libraries).
+    check("with --no-apps setup says apps are off and sets nothing up for them", /- Apps\s+off \(--no-apps\)/.test(first.stdout) && !fs.existsSync(path.join(home, "control", "executor.json")), first.stdout.split("\n").find((line) => /Apps/.test(line))?.trim() ?? "no Apps row");
+  }
   const second = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-2.log"), `${second.stdout}\n${second.stderr}`);
   check("setup --yes (second run)", second.status === 0, second.status === 0 ? "" : `${second.stdout}${second.stderr}`.slice(-800));

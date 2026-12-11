@@ -218,7 +218,7 @@ async function runSetupScreen(plan) {
   const serverBundled = serverArchive !== null;
   const args = setupArgs({ serverArchive });
   const title = plan === "upgrade" ? "Updating OpenBots" : plan === "repair" ? "Repairing OpenBots" : "Setting up OpenBots";
-  const line = plan === "install" ? (serverBundled ? "The first time takes about a minute." : "The first time takes a minute or two: it downloads the chat server once.") : "This takes a moment.";
+  const line = plan === "install" ? (serverBundled ? "The first time takes about a minute." : "The first time takes a minute or two: it downloads the server once.") : "This takes a moment.";
   let shown = "";
   const render = (lines, finished = false) => {
     const steps = setupProgress(lines, { finished, serverBundled });

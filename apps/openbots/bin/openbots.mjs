@@ -84,17 +84,17 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--yes] [--check] [--no-service] [--cron] [--url none|tailscale] [--no-apps]
+  setup [--check] [--verbose] [--service | --cron] [--url tailscale] [--no-apps] [--yes]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
-                        install this copy and set it up, asking before anything that needs sudo:
-                        the chat server (downloaded once, checked against this release's sha256),
-                        the sandbox, the Bots' Claude Code and Codex, always on, your phone, and end on
-                        its URL and QR code (no browser needed; run it again to repair; --check only
-                        reports; --cron keeps it running with your crontab; --url tailscale turns
-                        the phone URL on without a terminal; --tools-from: another copy of
-                        OpenBots' prebuilt sandbox tools than the one this package carries;
-                        --forget-env drops a variable the service kept; --server-archive: the chat
-                        server's release archive from a file instead of a download)
+                        install this copy, set it up and open it in your browser, signed in. It
+                        asks nothing: the server is downloaded once (checked against this release's
+                        sha256), the sandbox and Claude Code are found, and what is missing is
+                        offered on the first screen. Run it again to repair; --check only reports;
+                        --verbose says every step. Off unless asked for: --service keeps OpenBots
+                        running after a restart (--cron: with your crontab), --url tailscale turns
+                        on your phone URL. --tools-from: another copy of OpenBots' prebuilt sandbox
+                        tools than the package's; --forget-env drops a variable the service kept;
+                        --server-archive: the server's release archive from a file, not a download
   start                 start the server, the web app and the launcher API, then print a pairing link
                         (through the service when one is installed)
   stop                  stop them (and a managed Executor); with a service, it stays stopped
@@ -195,7 +195,9 @@ install is refused. Docs: docs/guide/install.md in the OpenBots repository.`;
 
 /** Set once the options are read: a `--json` command keeps stdout for its JSON, so progress lines go to stderr. */
 let progressToStderr = false;
-const say = (message) => (progressToStderr ? process.stderr : process.stdout).write(`[openbots] ${message}\n`);
+/** Set while `setup` runs a start or a service install for a person at a terminal: setup says its own few lines. */
+let hushed = false;
+const say = (message) => void (hushed || (progressToStderr ? process.stderr : process.stdout).write(`[openbots] ${message}\n`));
 /**
  * Run once before an error exits, newest first: a start puts back the ports it recorded, a restart
  * adds that the install it stopped is stopped. A hook may return the message to print instead.
@@ -950,6 +952,19 @@ async function deliverPairing({ explicit = false } = {}) {
 }
 
 /**
+ * Setup's ending (setup.mjs): a fresh signed-in link opened in this computer's browser when there
+ * is one and a person is at the terminal (`{ opened: true }`), else handed back for setup to print
+ * with its own words (`{ opened: false, link, reason }`).
+ */
+async function setupPairing() {
+  const launcher = values.print || values["no-browser"] ? { command: null, reason: null } : browserLauncher();
+  await verifyPairTargets();
+  const { link } = await mintPairingLink();
+  if (launcher.command !== null && process.stdout.isTTY && (await openInBrowser(link, launcher.command))) return { opened: true };
+  return { opened: false, link, reason: launcher.reason ?? null };
+}
+
+/**
  * Whether the web app may register its service worker: `--no-service-worker` wins, then
  * `--service-worker`, then OPEN_BOTS_SERVICE_WORKER=0|1; by default on, except for a dev stack.
  */
@@ -1620,14 +1635,15 @@ switch (command) {
     refuseConflictingPorts({ keys: ["t3", "web", "control"] });
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
-    const decide = async (question, yes) => (interactive && !values.yes ? askYes(`  ${question} ${yes ? "[Y/n]" : "[y/N]"} `, yes) : yes);
+    // Setup says in its own rows what started; the launcher's start lines (pids, folders) are for `--verbose`.
+    const calm = !values.verbose;
     // npx's (or npm's) copy installs itself, then the installed one runs the rest: what runs from
-    // here on (the server, the service) is the install's, never a cache that can go away.
+    // here on (the server, the service) is the install's, never a cache that can go away. An older
+    // copy never replaces a newer install by itself (`openbots update` moves versions).
     if (PACKAGED && !values.check && !runningFromInstall(layout)) {
-      say(`installing OpenBots ${VERSION} into ${appPaths(layout).appRoot} …`);
       let installed;
       try {
-        installed = await installSelf({ layout, version: VERSION, binDir, decide });
+        installed = await installSelf({ layout, version: VERSION, binDir, decide: async () => false });
       } catch (error) {
         // One plain line, never a stack: what is wrong and what to do (QA v0.5 bug 4).
         die(error.message, wordOf(error, "SETUP_FAILED"));
@@ -1669,14 +1685,29 @@ switch (command) {
         return busy.length > 0 ? busyPortsMessage(busy) : null;
       },
       startServer: async () => {
-        if (managedService()) return void (await serviceCli().through("start"));
-        markStopped(layout.runDir, false);
-        await locked(startUnlocked);
+        hushed = calm;
+        try {
+          if (managedService()) return void (await serviceCli().through("start"));
+          markStopped(layout.runDir, false);
+          await locked(startUnlocked);
+        } finally {
+          hushed = false;
+        }
       },
       verifyTargets: verifyPairTargets,
       t3Cli,
-      printPairing: () => deliverPairing(),
-      service: serviceCli(),
+      pairing: setupPairing,
+      service: {
+        status: () => serviceCli().status(),
+        install: async (options) => {
+          hushed = calm;
+          try {
+            return await serviceCli().install(options);
+          } finally {
+            hushed = false;
+          }
+        },
+      },
       tailscaleFound: () => findOnPath("tailscale", process.env.PATH ?? "") !== null || Boolean(process.env.OPEN_BOTS_TAILSCALE),
       // `openbots url` as one function (remoteCli.mjs): the URL, a terminal QR code and the code.
       // Its errors come back to setup (which says them and goes on) instead of ending the process.
@@ -1695,6 +1726,8 @@ switch (command) {
           options,
         ),
     });
+    // What stopped it, as every failure: one sentence, then its status word and the one next step.
+    if (result.failure) die(result.failure.message, result.failure.word);
     if (!result.ok) process.exitCode = 1;
     break;
   }

@@ -60,9 +60,10 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
 
 ## Install
 
-You need Linux (x64 or arm64) or an Apple-silicon Mac, and [Claude Code](https://code.claude.com/),
-signed in once, with a plan that includes it (or an Anthropic API key, or Amazon Bedrock). OpenBots
-doesn't install Claude Code, and picks it up within a minute whenever you install it.
+You need Linux (x64 or arm64) or an Apple-silicon Mac, and a Claude plan that includes
+[Claude Code](https://code.claude.com/) (or an Anthropic API key, or Amazon Bedrock). If you
+already use Claude Code, OpenBots finds it and uses its sign-in. If you don't, the first screen
+installs it and signs you in (**Connect Claude**).
 
 Download the desktop app from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
 and open it ([which file, and what a Mac asks](guide/install.md#the-desktop-app)). Or, in a terminal:
@@ -74,7 +75,7 @@ curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/insta
 It checks the download's sha256 before anything runs and brings its own Node when yours is missing
 or old.
 
-Setup asks a few questions, each with a safe default, and takes about a minute. It ends by opening
+Setup asks nothing and takes about a minute. It ends by opening
 OpenBots in your browser, signed in (over SSH it prints a link instead: open it from your laptop
 with `openbots connect`, [From your laptop](guide/install.md#from-your-laptop)). The first Bot,
 OpenBot, says hi. Details and every option: [Install in detail](guide/install.md).

@@ -56,6 +56,21 @@ export const CLI_INSTALL_DIRS = Object.freeze([
   ".asdf/shims",
   ".local/share/mise/shims",
 ]);
+
+/**
+ * The folders under OpenBots' own state dir that it keeps for the owner: `<root>/cli/bin`, where
+ * the app's "Connect Claude" installs Claude Code (providerInstall.mjs), and `<root>/claude-bots`,
+ * where a sign-in made from the app is kept when the owner has none of their own (ownerLoginStore).
+ * Set once per process from the layout (config.mjs controlPaths); unset, neither is looked in.
+ */
+let owned = { cliBin: null, loginStore: null };
+export function useOwnedStateRoot(root) {
+  owned = root === null ? { cliBin: null, loginStore: null } : { cliBin: path.join(path.resolve(root), "cli", "bin"), loginStore: path.join(path.resolve(root), "claude-bots") };
+}
+/** `<root>/cli/bin` (null before useOwnedStateRoot). */
+export const ownedCliBin = () => owned.cliBin;
+/** CLI_INSTALL_DIRS, then OpenBots' own `<root>/cli/bin` last: a Claude Code the owner installed themselves wins. */
+export const cliInstallDirs = () => (owned.cliBin === null ? CLI_INSTALL_DIRS : [...CLI_INSTALL_DIRS, owned.cliBin]);
 const TRIAL_TIMEOUT_MS = 5000;
 const MAX_TRIALS = 16;
 const MAX_MANIFEST_BYTES = 64 * 1024;
@@ -245,7 +260,7 @@ const realOr = (dir) => {
  * can write it. Everything else on `env.PATH` is dropped. `{ value, toolsBin,
  * entries: [{ dir, kind }], problems, toolsProblems }`; `kind`: tools | system | node | claude.
  */
-export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = CLI_INSTALL_DIRS } = {}) {
+export function botsPath({ env = process.env, toolsBin = null, nodeBin = defaultNodeBin(), systemDirs = SYSTEM_PATH_DIRS, claude = "claude", home = os.homedir(), installDirs = cliInstallDirs() } = {}) {
   const entries = [];
   const problems = [];
   const seen = new Set();
@@ -315,11 +330,25 @@ export const SUBPROCESS_SCRUB_ENV = "CLAUDE_CODE_SUBPROCESS_ENV_SCRUB";
  */
 export const OWNER_LOGIN_ENV = "CLAUDE_SECURESTORAGE_CONFIG_DIR";
 
-/** The owner's Claude login store as `OWNER_LOGIN_ENV`'s value (see there). */
-export function ownerLoginStore({ env = process.env, home = os.homedir(), platform = process.platform } = {}) {
-  const own = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
-  if (own !== "" && path.isAbsolute(own)) return own;
-  return platform === "darwin" ? "" : path.join(home, ".claude");
+/** What the launcher writes beside a sign-in made from the app (claudeSignIn.mjs): on macOS the keychain item can't be looked at cheaply, so this says it is there. */
+export const APP_SIGN_IN_MARKER = ".openbots-sign-in.json";
+
+/**
+ * The owner's Claude login store as `OWNER_LOGIN_ENV`'s value (see there). A person signed in to
+ * their own Claude Code keeps that one. One who never was and signed in from the app
+ * (claudeSignIn.mjs) gets OpenBots' own store, `<root>/claude-bots` (`appStore`): on Linux while
+ * its `.credentials.json` is there and the owner's isn't; on macOS while the app's marker is there
+ * (the owner's keychain item isn't looked at). OpenBots never writes the owner's store.
+ */
+export function ownerLoginStore({ env = process.env, home = os.homedir(), platform = process.platform, appStore = owned.loginStore } = {}) {
+  const configured = typeof env.CLAUDE_CONFIG_DIR === "string" ? env.CLAUDE_CONFIG_DIR.trim() : "";
+  const owner = configured !== "" && path.isAbsolute(configured) ? configured : platform === "darwin" ? "" : path.join(home, ".claude");
+  return appStore !== null && appSignInUsable(appStore, owner, platform) ? appStore : owner;
+}
+
+function appSignInUsable(appStore, owner, platform) {
+  if (platform === "darwin") return fs.existsSync(path.join(appStore, APP_SIGN_IN_MARKER));
+  return fs.existsSync(path.join(appStore, ".credentials.json")) && (owner === "" || !fs.existsSync(path.join(owner, ".credentials.json")));
 }
 
 /**
@@ -560,7 +589,7 @@ function expandVersions(dir) {
 }
 
 /** `pathValue`, then `installDirs` (relative ones under `home`): where a CLI is looked for. */
-export function cliSearchPath(pathValue, home = os.homedir(), installDirs = CLI_INSTALL_DIRS) {
+export function cliSearchPath(pathValue, home = os.homedir(), installDirs = cliInstallDirs()) {
   const dirs = installDirs.flatMap((dir) => expandVersions(path.isAbsolute(dir) ? dir : path.join(home, dir)));
   return [...String(pathValue ?? "").split(path.delimiter).filter(Boolean), ...dirs].join(path.delimiter);
 }

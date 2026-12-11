@@ -45,11 +45,11 @@ const states = (lines, options) => Object.fromEntries(setupProgress(lines, optio
 
 test("the progress screen follows setup's lines step by step", () => {
   assert.deepEqual(states([]), { install: "active", server: "pending", sandbox: "pending", claude: "pending", apps: "pending" });
-  const installed = ["OpenBots 0.7.0 setup.", row("✓", "This computer", "macOS arm64"), row("✓", "Installed", "~/.openbots/app/versions/0.7.0")];
+  const installed = ["OpenBots 0.7.0", row("✓", "This computer", "macOS arm64"), row("✓", "Ports", "server 4783"), row("✓", "Installed", "the openbots command is in ~/.local/bin")];
   assert.deepEqual(states(installed), { install: "done", server: "active", sandbox: "pending", claude: "pending", apps: "pending" }, "the download runs next");
-  const claude = [...installed, row("✓", "Chat server", "v0.1.8"), row("✓", "Ports", "server 4783"), row("✓", "Sandbox", "passed"), row("✓", "Secrets", "none"), row("✓", "Claude Code", "2.1 at ~/.nvm/…")];
+  const claude = [...installed, row("✓", "Server", "downloaded (149 MB)"), row("✓", "Sandbox", "passed"), row("✓", "Bots set up", "dir")];
   assert.deepEqual(states(claude), { install: "done", server: "done", sandbox: "done", claude: "active", apps: "pending" });
-  assert.deepEqual(states([...claude, row("✓", "Bots set up", "dir"), row("✓", "Signed in", "yes"), row("✓", "Apps", "on")], { finished: true }), {
+  assert.deepEqual(states([...claude, row("✓", "Claude Code", "2.1.0 found, signed in"), row("✓", "Apps", "on"), row("✓", "Running", "http://127.0.0.1:5174")], { finished: true }), {
     install: "done",
     server: "done",
     sandbox: "done",
@@ -58,19 +58,19 @@ test("the progress screen follows setup's lines step by step", () => {
   });
 });
 
-test("a warning stays on its step with the line that says it, and the Bots' missing sign-in is one", () => {
-  const steps = setupProgress([row("!", "Sandbox", "not ready: sandbox-exec fails"), row("✓", "Claude Code", "2.1"), row("-", "Signed in", "not yet")], { finished: true });
+test("a warning stays on its step with the line that says it, and a Claude Code that isn't found or signed in is one", () => {
+  const steps = setupProgress([row("!", "Bots' commands", "can't run safely here"), row("✓", "Bots set up", "dir"), row("-", "Claude Code", "2.1.0 found, not signed in yet: the first screen signs you in")], { finished: true });
   const byId = Object.fromEntries(steps.map((step) => [step.id, step]));
-  assert.deepEqual([byId.sandbox.state, byId.sandbox.detail], ["warn", "Sandbox: not ready: sandbox-exec fails"]);
-  assert.deepEqual([byId.claude.state, byId.claude.detail], ["warn", "Signed in: not yet"]);
+  assert.deepEqual([byId.sandbox.state, byId.sandbox.detail], ["warn", "Bots' commands: can't run safely here"]);
+  assert.deepEqual([byId.claude.state, byId.claude.detail], ["warn", "Claude Code: 2.1.0 found, not signed in yet: the first screen signs you in"]);
   assert.equal(byId.install.state, "done");
-  const hint = Object.fromEntries(setupProgress([row("✓", "Sandbox", "passed"), row("!", "Secrets", "~/.x looks like credentials; add it to OPEN_BOTS_SECRET_DIRS")]).map((step) => [step.id, step.state]));
+  const hint = Object.fromEntries(setupProgress([row("✓", "Sandbox", "passed"), row("-", "Secrets", "~/.x looks like credentials; add it to OPEN_BOTS_SECRET_DIRS")]).map((step) => [step.id, step.state]));
   assert.equal(hint.sandbox, "done", "a credential-folder hint is no warning on setup's screen");
 });
 
 test("the app's own pages show setup's steps and a failure's words", () => {
-  const page = decodeURIComponent(progressPage({ appName: "OpenBots", dark: false, title: "Setting up OpenBots", line: "It downloads the chat server once.", steps: setupProgress([]) }));
-  for (const title of ["Installing OpenBots", "Downloading the chat server", "Checking the sandbox", "Finding Claude Code", "Getting apps ready"]) assert.ok(page.includes(title), title);
+  const page = decodeURIComponent(progressPage({ appName: "OpenBots", dark: false, title: "Setting up OpenBots", line: "It downloads the server once.", steps: setupProgress([]) }));
+  for (const title of ["Installing OpenBots", "Downloading the server", "Checking the sandbox", "Finding Claude Code", "Getting apps ready"]) assert.ok(page.includes(title), title);
   assert.ok(page.includes('data-state="active"'));
   const failed = decodeURIComponent(statusPage({ appName: "OpenBots", dark: true, title: "OpenBots couldn't start", detail: "<b>x</b>", retry: true }));
   assert.ok(failed.includes("&lt;b&gt;x&lt;/b&gt;") && failed.includes("Try again"));

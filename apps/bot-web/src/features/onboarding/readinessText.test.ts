@@ -77,10 +77,11 @@ describe("setupNextLine (QA v0.4 B8)", () => {
     unverified: checks.filter((item) => item.blocking && (item.status === "pending" || item.status === "unknown")),
   });
 
-  it("names the first thing to do as the setup wizard titles it", () => {
-    expect(setupNextLine(report([check("server", "Server", "ok"), check("bots-instance", "Bots provider instance", "todo"), check("bots-login", "Bots login", "unknown")]))).toBe("Next: Set up your Bots' own Claude");
-    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "todo")]))).toBe("Next: Sign your Bots in to Claude");
+  it("names the one thing the setup screen shows: reaching the computer, then a failed safety check, then Claude", () => {
+    expect(setupNextLine(report([check("server", "Server", "ok"), check("bots-instance", "Bots provider instance", "todo"), check("bots-login", "Bots login", "unknown")]))).toBe("Next: Connect Claude");
+    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("bots-login", "Bots login", "todo")]))).toBe("Next: Connect Claude");
     expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "todo"), check("sandbox", "Sandbox", "error")]))).toBe("Next: Sandbox for Bots' commands");
+    expect(setupNextLine(report([check("bots-instance", "Bots provider instance", "ok"), check("sandbox", "Sandbox", "error")]))).toBe("Next: Sandbox for Bots' commands");
   });
 
   it("says Checking… while the step is only waiting on an answer", () => {
