@@ -6,6 +6,8 @@ import * as path from "node:path";
 import { describe, it } from "node:test";
 
 import { assertIsolated, botTmpRoot, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, sweepShortBotTmps, wrappedNativeBinary } from "../src/paths.mjs";
+import { controlPaths } from "../src/control/config.mjs";
+import { botTmpTooLong } from "../src/control/sandbox.mjs";
 
 /** A fake machine: /real/home is the user's home and /link-home is a symlink to it. */
 function fakeHome() {
@@ -139,30 +141,42 @@ describe("the dedicated $HOME OpenBots' T3 runs with (FOUNDATION §11h)", () => 
 
   it("on macOS keeps the Bots temp root in the state root while Claude's 44 bytes allow, else a short one per root in /private/tmp", () => {
     assert.equal(botTmpRoot("/Users/someone/.openbots", { platform: "darwin", uid: 501 }), "/Users/someone/.openbots/bot-tmp");
-    const long = botTmpRoot("/Users/hrishikeshmane/.openbots", { platform: "darwin", uid: 501, parent: "/private/tmp" });
-    assert.match(long, /^\/private\/tmp\/o501-[0-9a-f]{6}$/);
-    assert.ok(Buffer.byteLength(`${long}/claude-501`) <= 44);
-    assert.notEqual(long, botTmpRoot("/Users/hrishikeshmane/other", { platform: "darwin", uid: 501, parent: "/private/tmp" }), "one per state root");
-    assert.equal(botTmpRoot("/Users/hrishikeshmane/.openbots", { platform: "linux", uid: 501 }), "/Users/hrishikeshmane/.openbots/bot-tmp");
+    const long = botTmpRoot("/Users/a-long-user-name/.openbots", { platform: "darwin", uid: 501, parent: "/private/tmp" });
+    assert.match(long, /^\/private\/tmp\/o[0-9a-f]{10}$/);
+    assert.notEqual(long, botTmpRoot("/Users/a-long-user-name/other", { platform: "darwin", uid: 501, parent: "/private/tmp" }), "one per state root");
+    assert.notEqual(long, botTmpRoot("/Users/a-long-user-name/.openbots", { platform: "darwin", uid: 502, parent: "/private/tmp" }), "one per user");
+    assert.equal(botTmpRoot("/Users/a-long-user-name/.openbots", { platform: "linux", uid: 501 }), "/Users/a-long-user-name/.openbots/bot-tmp");
+  });
+
+  it("fits Claude's 44 bytes on macOS for every uid, up to a 32-bit uid's 10 digits", () => {
+    for (const uid of [0, 501, 1234, 12345678, 4294967295]) {
+      const short = botTmpRoot("/Users/a-long-user-name/.openbots", { platform: "darwin", uid, parent: "/private/tmp" });
+      assert.ok(Buffer.byteLength(`${short}/claude-${uid}`) <= 44, `${short}/claude-${uid}`);
+      assert.equal(botTmpTooLong(short, { platform: "darwin", uid }), null, `uid ${uid}`);
+      const layout = resolveLayout({ dev: false, env: { OPEN_BOTS_HOME: "/Users/a-long-user-name/.openbots" }, platform: "darwin", uid });
+      assert.deepEqual([layout.uid, controlPaths(layout).uid], [uid, uid]);
+    }
+    assert.equal(Buffer.byteLength(`${botTmpRoot("/Users/a-long-user-name/.openbots", { platform: "darwin", uid: 4294967295, parent: "/private/tmp" })}/claude-4294967295`), 42);
   });
 
   it("sweeps only this user's marked short temp roots whose state root is gone", () => {
     const parent = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-sweep-")));
     try {
       const uid = process.getuid();
-      const make = (hex, root) => {
-        const dir = path.join(parent, `o${uid}-${hex}`);
+      const make = (name, root) => {
+        const dir = path.join(parent, name);
         fs.mkdirSync(path.join(dir, `claude-${uid}`), { recursive: true });
         if (root !== null) fs.writeFileSync(path.join(dir, ".openbots-root"), `${root}\n`);
         return dir;
       };
-      const gone = make("aaaaaa", path.join(parent, "removed-root"));
-      const live = make("bbbbbb", parent);
-      const unmarked = make("cccccc", null);
-      fs.symlinkSync(gone, path.join(parent, `o${uid}-dddddd`));
+      const gone = make("oaaaaaaaaaa", path.join(parent, "removed-root"));
+      const goneOlder = make(`o${uid}-aaaaaa`, path.join(parent, "removed-root"));
+      const live = make("obbbbbbbbbb", parent);
+      const unmarked = make("occcccccccc", null);
+      fs.symlinkSync(gone, path.join(parent, "odddddddddd"));
       fs.mkdirSync(path.join(parent, "oother-eeeeee"));
-      assert.deepEqual(sweepShortBotTmps({ parent, uid }), [gone]);
-      assert.deepEqual(fs.readdirSync(parent).sort(), [path.basename(live), path.basename(unmarked), `o${uid}-dddddd`, "oother-eeeeee"].sort());
+      assert.deepEqual(sweepShortBotTmps({ parent, uid }).sort(), [gone, goneOlder].sort());
+      assert.deepEqual(fs.readdirSync(parent).sort(), [path.basename(live), path.basename(unmarked), "odddddddddd", "oother-eeeeee"].sort());
     } finally {
       fs.rmSync(parent, { recursive: true, force: true });
     }

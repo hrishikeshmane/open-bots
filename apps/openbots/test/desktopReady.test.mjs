@@ -16,6 +16,20 @@ import { withManagedEnvironment } from "../src/t3Settings.mjs";
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-desktop-ready-"));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
 const BIN = path.resolve(import.meta.dirname, "..", "bin", "openbots.mjs");
+/**
+ * The executable this Node really is. A version manager may start Node through a wrapper script that
+ * finds its binary beside itself (`exec "$(dirname "$0")/node_real"`), which a link or a copy breaks;
+ * the kernel's own record of the running image does not (Linux). Elsewhere, execPath.
+ */
+const NODE_BINARY = (() => {
+  try {
+    return fs.realpathSync("/proc/self/exe");
+  } catch {
+    return fs.realpathSync(process.execPath);
+  }
+})();
+/** What such a wrapper gave that binary to start (its own libraries' folder), and nothing else. */
+const NODE_BINARY_ENV = NODE_BINARY !== fs.realpathSync(process.execPath) && process.env.LD_LIBRARY_PATH ? { LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH } : {};
 
 describe("a first start on a machine whose usual ports are taken", () => {
   const defaults = () => resolvePorts({ flags: {}, env: {}, recorded: null });
@@ -69,20 +83,24 @@ describe("the command an install made from the desktop app", () => {
     const runtime = runtimeNode(layout, { electron: true });
     assert.deepEqual(runtime, { nodePath: path.join(layout.root, "app", "node"), electron: true });
     assert.deepEqual(runtimeNode(layout, { electron: false, execPath: "/usr/bin/node" }), { nodePath: "/usr/bin/node", electron: false });
-    assert.equal(linkRuntime(layout, process.execPath), true);
-    assert.equal(linkRuntime(layout, process.execPath), false, "already pointed there");
-    assert.equal(fs.readlinkSync(runtime.nodePath), process.execPath);
+    // The app's binary, as an install has it: a real executable of its own (this Node's, copied).
+    const app = path.join(scratch, "app-node");
+    fs.copyFileSync(NODE_BINARY, app);
+    fs.chmodSync(app, 0o755);
+    assert.equal(linkRuntime(layout, app), true);
+    assert.equal(linkRuntime(layout, app), false, "already pointed there");
+    assert.equal(fs.readlinkSync(runtime.nodePath), app);
 
     const launcher = path.join(scratch, "echo.mjs");
     fs.writeFileSync(launcher, "process.stdout.write(JSON.stringify({ electron: process.env.ELECTRON_RUN_AS_NODE ?? null, home: process.env.OPEN_BOTS_HOME }));\n");
     const { file } = writeShim(path.join(scratch, "bin"), { ...runtime, launcher, root: layout.root });
-    const run = () => JSON.parse(execFileSync(file, [], { encoding: "utf8", env: { PATH: "/usr/bin:/bin" } }));
+    const run = () => JSON.parse(execFileSync(file, [], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", ...NODE_BINARY_ENV }, stdio: ["ignore", "pipe", "pipe"] }));
     assert.deepEqual(run(), { electron: "1", home: layout.root });
 
-    // The app moved: its next launch points the link at the new place, and the command follows.
+    // The app moved: the command breaks until the app's next launch points the link at the new place, then follows it.
     const moved = path.join(scratch, "moved-node");
-    fs.copyFileSync(process.execPath, moved);
-    fs.chmodSync(moved, 0o755);
+    fs.renameSync(app, moved);
+    assert.throws(run);
     assert.equal(linkRuntime(layout, moved), true);
     assert.deepEqual(run(), { electron: "1", home: layout.root });
   });
