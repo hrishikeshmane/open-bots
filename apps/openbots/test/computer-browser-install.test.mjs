@@ -10,7 +10,7 @@ import { describe, it } from "node:test";
 import * as zlib from "node:zlib";
 
 import { findHeadlessShell, PLAYWRIGHT_VERSION } from "../src/computer/box.mjs";
-import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
+import { BROWSER_FAILURES, BROWSER_PIN, BROWSER_PIN_DRIVER, BrowserInstallError, browserInstallRoot, browserPlatform, browserRelease, createBrowserInstaller, installBrowser, installBrowserForCli, installedBrowser, readZipDirectory } from "../src/computer/browserInstall.mjs";
 import { REPO_ROOT } from "../src/paths.mjs";
 import { scratchDir } from "./scratch.mjs";
 
@@ -299,6 +299,42 @@ describe("the browser installer (one at a time, its state for the app)", () => {
       await installer.settled();
       assert.equal(installer.state().phase, "ready");
     } finally {
+      box.cleanup();
+    }
+  });
+});
+
+describe("openbots tools install's browser step", () => {
+  it("says what it fetches and how big before it does, then that it is in place; again, that it is there", async () => {
+    const box = machine();
+    const code = process.exitCode;
+    try {
+      const { release, fetchImpl } = served(zip(GOOD));
+      const lines = [];
+      const say = (line) => lines.push(line);
+      await installBrowserForCli(box.paths, { say, release: { ...release, bytes: release.bytes }, install: (options) => installBrowser({ ...options, fetchImpl }) });
+      assert.deepEqual(lines, [`browser for Bots: downloading 0 MB from storage.googleapis.com…`, "browser for Bots: installed 1.0.0.0 (checked against its pinned size and sha256)"]);
+      lines.length = 0;
+      await installBrowserForCli(box.paths, { say, release });
+      assert.deepEqual(lines, ["browser for Bots: installed already (1.0.0.0)"]);
+      assert.equal(process.exitCode, code);
+    } finally {
+      process.exitCode = code;
+      box.cleanup();
+    }
+  });
+  it("a refused download is the failure's sentence and next step, and exit 1", async () => {
+    const box = machine();
+    const code = process.exitCode;
+    try {
+      const { release, fetchImpl } = served(zip(GOOD), { sha256: "0".repeat(64) });
+      const lines = [];
+      await installBrowserForCli(box.paths, { say: (line) => lines.push(line), release, install: (options) => installBrowser({ ...options, fetchImpl }) });
+      assert.equal(lines[1], `browser for Bots: ${BROWSER_FAILURES.checksum.message} ${BROWSER_FAILURES.checksum.next}`);
+      assert.equal(process.exitCode, 1);
+      assertNothingInstalled(box);
+    } finally {
+      process.exitCode = code;
       box.cleanup();
     }
   });

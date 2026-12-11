@@ -383,3 +383,21 @@ export function createBrowserInstaller({ paths, release = browserRelease(), fetc
 
 /** `"132 MB"`: the pinned download's size as a person reads it. */
 export const browserDownloadSize = (release = browserRelease()) => (release ? `${Math.round(release.bytes / 1_000_000)} MB` : null);
+
+/**
+ * `openbots tools install`'s browser step (Linux, where a Bot's computer runs): one line before the
+ * download (what and how big, from where), one after. Sets the exit code on a failure.
+ */
+export async function installBrowserForCli(paths, { say, install = installBrowser, release = browserRelease() } = {}) {
+  if (release === null) return say("browser for Bots: there is none for this kind of computer");
+  if (installedBrowser(paths, release) !== null) return say(`browser for Bots: installed already (${release.version})`);
+  say(`browser for Bots: downloading ${browserDownloadSize(release)} from ${new URL(release.url).host}…`);
+  try {
+    const result = await install({ paths, release });
+    say(`browser for Bots: installed ${result.version} (checked against its pinned size and sha256)`);
+  } catch (error) {
+    const reason = error instanceof BrowserInstallError ? error.reason : "disk";
+    say(`browser for Bots: ${BROWSER_FAILURES[reason].message} ${BROWSER_FAILURES[reason].next}`);
+    process.exitCode = 1;
+  }
+}

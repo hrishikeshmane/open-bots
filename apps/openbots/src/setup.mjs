@@ -41,6 +41,9 @@ import { offlineArchive } from "./serverFetch.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
 import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
+import { findHeadlessShell, computerRunsHere } from "./computer/box.mjs";
+import { BROWSER_FAILURES, browserDownloadSize, browserRelease, installBrowser } from "./computer/browserInstall.mjs";
+import { anyComputerOn } from "./computer/enable.mjs";
 import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
@@ -282,6 +285,37 @@ export async function runSetup(ctx) {
     else {
       const command = sandboxPackagesCommand(release);
       warn(SAFETY, `can't run safely here yet: ${command === null ? "see docs/guide/sandbox-without-root.md" : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
+    }
+  }
+
+  // The browser a Bot's computer runs (computer/browserInstall.mjs). Fetched here only when a Bot
+  // already has its computer on (computer use is off until the owner turns it on, and the Computer
+  // tab then installs it on one tap); otherwise one line, and only in the full report.
+  if (computerRunsHere() && tooLong === null && (ctx.hasBrowser ?? (() => {
+    try {
+      return Boolean(findHeadlessShell(paths));
+    } catch {
+      return false;
+    }
+  }))() === false) {
+    const release = browserRelease();
+    const size = browserDownloadSize(release);
+    if (release === null) note("Browser", "there is no browser for Bots for this kind of computer", false);
+    else if (check || !(ctx.computerOn ?? anyComputerOn)(paths)) note("Browser", `the Computer tab installs it when a Bot needs one (a ${size} download)`, false);
+    else {
+      live("Browser", `downloading ${size}`);
+      try {
+        await (ctx.installBrowser ?? installBrowser)({
+          paths,
+          release,
+          onProgress: (progress) => live("Browser", progress.phase === "downloading" ? `downloading ${downloadWords({ received: progress.receivedBytes, total: progress.totalBytes })}` : "getting it ready"),
+        });
+        changes.push("browser");
+        ok("Browser", `downloaded (${size}) for the Bots' computers`);
+      } catch (error) {
+        const failure = BROWSER_FAILURES[error?.reason] ?? BROWSER_FAILURES.disk;
+        warn("Browser", `${failure.message} ${failure.next}${full ? ` (${error?.message ?? error})` : ""}`);
+      }
     }
   }
 
