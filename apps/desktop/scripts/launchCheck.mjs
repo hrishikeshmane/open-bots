@@ -67,14 +67,53 @@ let output = "";
 const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), "--remote-debugging-port=0"];
 say(`${executable} ${args.join(" ")} (state ${state})`);
 // Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
-const child = NodeChildProcess.spawn(executable, args, { env, stdio: ["ignore", "pipe", "pipe"], detached: true });
-const signalApp = (signal) => {
+// Run from the scratch folder, so nothing the app leaves in its working directory lands in a checkout.
+const child = NodeChildProcess.spawn(executable, args, { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
+const signalGroup = (signal) => {
   try {
     process.kill(-child.pid, signal);
   } catch {
     // gone already
   }
 };
+/**
+ * The app's main process. On Linux: the process of its group that is neither one of Chromium's
+ * helpers (`--type=gpu-process`, `--type=zygote`, the crash handler; a helper the zygote forked
+ * has its whole command line as ONE string, so this looks in the text, not at each argument) nor
+ * the AppImage's own runtime, which only waits for the app. Elsewhere: the process this script started.
+ */
+function mainProcesses() {
+  if (process.platform !== "linux") return [child.pid];
+  const pids = [];
+  for (const name of NodeFS.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))) {
+    try {
+      // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces, so read after the last ")".
+      const stat = NodeFS.readFileSync(`/proc/${name}/stat`, "utf8");
+      const pgrp = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
+      if (pgrp !== child.pid) continue;
+      const commandLine = NodeFS.readFileSync(`/proc/${name}/cmdline`, "utf8");
+      if (commandLine.includes("--type=") || commandLine.includes("crashpad")) continue;
+      if (executable.endsWith(".AppImage") && NodeFS.readlinkSync(`/proc/${name}/exe`) === executable) continue;
+      pids.push(Number(name));
+    } catch {
+      // ended meanwhile
+    }
+  }
+  return pids;
+}
+/**
+ * Quits the app as a person does: SIGTERM to its main process only, which closes its own helpers.
+ * A SIGTERM to the whole group ends the GPU process first, and the main process then aborts.
+ */
+function quitApp() {
+  for (const pid of mainProcesses()) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // gone already
+    }
+  }
+}
 let exited = null;
 child.on("exit", (code, signal) => (exited = { code, signal }));
 child.on("error", (error) => (exited = { code: null, signal: null, error: error.message }));
@@ -159,10 +198,13 @@ try {
 
   // "Quit, Keep Bots Running": the app goes, the launcher stays up and still answers.
   step = "quitting the app";
-  signalApp("SIGTERM");
+  quitApp();
   const quitBy = Date.now() + 30_000;
   while (exited === null && Date.now() < quitBy) await NodeTimers.setTimeout(250);
-  signalApp("SIGKILL");
+  // Ended by its own exit, never by a crash (Chromium's fatal errors end in SIGTRAP or SIGABRT).
+  const crashed = exited !== null && ["SIGTRAP", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGILL"].includes(exited.signal);
+  check("the app quit by itself when asked, without crashing", exited !== null && !crashed && !/FATAL:/.test(output), exited === null ? "still running after 30 s" : `${JSON.stringify(exited)}${/FATAL:/.exec(output) ? `: ${/.*FATAL:.*/.exec(output)[0].slice(-120)}` : ""}`);
+  signalGroup("SIGKILL");
   const status = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["status", "--json"], { env, encoding: "utf8", timeout: 60_000 });
   let running = null;
   try {
@@ -175,7 +217,7 @@ try {
   failure = `${error.message} (while ${step})`;
   check("the app opened and connected", false, failure);
 } finally {
-  signalApp("SIGKILL");
+  signalGroup("SIGKILL");
   if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
     const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env, encoding: "utf8", timeout: 120_000 });
     say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
