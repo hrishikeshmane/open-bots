@@ -11,12 +11,13 @@
 //   2. Warm visit: open both chats live; the IndexedDB cache fills.
 //   3. Reload numbers with the server up (median of --runs): navigation to the roster row and to the
 //      last message, with the cache and with the database deleted first.
-//   4. Stop the stack; reload each chat: the roster row and keeper's last message paint from the
-//      cache; gate's chat shows NO approval card and no Allow/Deny to tap.
+//   4. Stop the stack; reload each chat: the roster rows (by name, from the kept Bot directory) and
+//      keeper's last message paint from the cache, /bots/keeper too; gate's chat shows NO approval
+//      card and no Allow/Deny to tap.
 //   5. Start the stack, send keeper a turn while the page is still cut off from the server, then let
 //      it reconnect: the first subscribe frames carry a non-zero cursor, the new turn appears, no row
 //      is doubled, and gate's card is back (live).
-//   6. Disconnect this browser: the cache database is empty.
+//   6. Disconnect this browser: the cache database is empty and no Bot directory is kept.
 //
 //   node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]
 import { execFileSync } from "node:child_process";
@@ -298,10 +299,16 @@ try {
   const rosterPainted = await page.waitFor("[data-testid=roster-row]", { timeout: 5_000 }).catch(() => false);
   await page.screenshot(path.join(out, "down-keeper.png"));
   check("server down: keeper's last message paints from the cache", keeperPainted === true, await page.evaluate(feedText).catch(() => null));
-  // Not a check yet: the roster joins the cached shell with the launcher's Bot listing and each
-  // bot.json, which bot-web keeps in memory only (lib/bots/directory.ts), so with the computer
-  // down the sidebar has no rows. Make it a check when the directory keeps its last listing.
-  observe("server down: the roster row paints from the cache (known gap: the Bot directory is memory-only)", rosterPainted === true);
+  // The Bot directory keeps its last listing and each bot.json (lib/bots/directorySnapshot.ts):
+  // with the computer down the sidebar still shows both Bots, by name.
+  const rosterNames = String(await page.evaluate(`[...document.querySelectorAll('[data-testid=roster-row]')].map((row) => row.textContent).join(' | ')`).catch(() => ""));
+  check("server down: the roster rows paint from the kept directory, by name", rosterPainted === true && rosterNames.includes("Keeper") && rosterNames.includes("Gate"), rosterNames);
+  // The Bot's own page too (it resolves through the directory), never "There's no Bot called".
+  await page.goto(`${web}/bots/keeper`);
+  const botPagePainted = await until(page, `${feedText}.includes(${JSON.stringify(lastReply)})`, 15_000);
+  const saysMissing = await page.evaluate(`/There's no Bot called/.test(document.body.textContent)`);
+  await page.screenshot(path.join(out, "down-keeper-bot-page.png"));
+  check("server down: /bots/keeper shows its chat from the cache, never \"There's no Bot called\"", botPagePainted === true && saysMissing === false);
   await page.goto(`${web}${gatePath}`);
   const gatePainted = await until(page, `${feedText}.includes(${JSON.stringify(APPROVE)})`, 15_000);
   await sleep(2_000);
@@ -361,6 +368,8 @@ try {
     if (db.kinds.length === 0 && db.meta === 0) break;
   }
   check("disconnect: the cache database is empty", db.kinds.length === 0 && db.meta === 0, db);
+  const keptDirectories = JSON.parse(await page.evaluate(`JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith("openbots:bot-directory:")))`)) as Array<string>;
+  check("disconnect: no Bot directory is kept", keptDirectories.length === 0, keptDirectories);
   check("no page errors", page.consoleErrors.filter((text) => !/ERR_BLOCKED_BY_CLIENT|ERR_CONNECTION_REFUSED|Failed to load resource|WebSocket/i.test(text)).length === 0, page.consoleErrors.slice(0, 8));
   fs.writeFileSync(path.join(out, "observed.json"), JSON.stringify(observed, null, 2));
   say(`screenshots and observed.json in ${out}`);

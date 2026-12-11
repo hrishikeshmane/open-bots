@@ -314,13 +314,14 @@ runs a private stack (scratch state, the fake agent, the built bot-web) and one 
 profile. Two Bots: `keeper` with three echo turns, `gate` with an open `/approve` card. It measures
 reloads with the server up (navigation to the roster row and to the last message, with the cache and
 with the database deleted first), then stops the stack and serves the page itself on the same
-origin: keeper's last message must paint from the cache and gate must show no card to tap. It starts
+origin: keeper's last message must paint from the cache, the roster must show both Bots by name
+(the kept Bot directory, `docs/dev/bots.md`), `/bots/keeper` must show its chat and never "There's
+no Bot called", and gate must show no card to tap. It starts
 the stack again, sends keeper a turn while the page is still cut off (`Network.setBlockedURLs`), lets
 it reconnect and checks the first shell and thread subscribe frames carry a non-zero
 `afterSequence`, the turn appears once and gate's card comes back. Last, Disconnect this browser
-must leave the cache database empty. Check lines, `observed.json` and shots go to `--out`. One
-line is an observation, not a check: with the computer down the roster has no rows, because the
-Bot directory (the launcher's listing and each bot.json) is kept in memory only.
+must leave the cache database empty and no kept Bot directory. Check lines, `observed.json` and
+shots go to `--out`.
 
 ## Phone loop QA (the installable app and Web Push)
 

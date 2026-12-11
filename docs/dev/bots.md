@@ -93,6 +93,25 @@ chat's Retry). A Bot missing from the listing or the shell is `missing` only onc
 `spec?.name ?? slug`. `scripts/qa/bot-load-e2e.ts` holds the server's socket on every load to
 check it.
 
+## The directory an earlier page load kept
+
+`lib/bots/directorySnapshot.ts` keeps, per server, the launcher's last listing (without the
+install's destination salt) and each bot.json text this browser read, in localStorage
+(`openbots:bot-directory:v1:<environmentId>`, 2 MB at most), written a second after the launcher or
+the server last answered. A page load starts from it: the listing atom's first value is the kept
+listing and the spec cache holds the kept texts, so the roster and a Bot's header paint in the
+first render, before the launcher and the server answer or while they are out of reach.
+
+A kept listing shows its Bots and settles nothing. Until the launcher answers in this page load
+the directory stays `loading` and `confirmed` stays false, so no Bot reads as `missing`, and
+nothing that acts on "the directory is ready" (OpenBot's first run, Bring in) runs on a count that
+may be old. Each kept bot.json is read again once when the server's connection is up. A folder the
+server said has no bot.json is never kept: "none" always comes from this page load. The copy goes
+with the launcher token (`setLauncherControl(environmentId, null)`: Forget, Disconnect this
+browser, a phone's Sign out) and when the launcher refuses the token; an answer that is neither a
+listing nor "out of reach" stops showing it. Tests: `lib/bots/directorySnapshot.test.tsx`; end to
+end, `scripts/qa/cold-cache-e2e.ts` with the computer stopped.
+
 ## Routes (feature `bots`)
 
 `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
