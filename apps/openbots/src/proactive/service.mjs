@@ -171,7 +171,8 @@ export function createProactiveService({
     const nowMs = at ?? now();
     let store = await load();
     const iso = new Date(nowMs).toISOString();
-    if (!store.settings.brief && !store.settings.checkIns && store.routines === null) {
+    // Both off: nothing to read or send (the routines stay paused; turning one on moves them if the star moved).
+    if (!store.settings.brief && !store.settings.checkIns) {
       writeProactive(paths, { ...store, last: { at: iso, wait: "off", sent: null, error: null } });
       return { wait: "off", sent: null };
     }
