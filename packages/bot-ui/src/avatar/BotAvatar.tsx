@@ -182,11 +182,16 @@ function LiveAvatar(props: BotAvatarProps) {
     player.current?.setState(shown, false);
   }, [shown]);
 
-  const react = useCallback((reaction: AvatarReaction) => {
-    if (player.current !== null) return player.current.react(reaction);
-    waiting.current = reaction;
-    setPoked(true);
-  }, []);
+  const react = useCallback(
+    (reaction: AvatarReaction) => {
+      // Reduced motion: a reaction is movement and nothing else, so there is nothing to show.
+      if (reduced) return;
+      if (player.current !== null) return player.current.react(reaction);
+      waiting.current = reaction;
+      setPoked(true);
+    },
+    [reduced],
+  );
   useImperativeHandle(props.ref, () => ({ react }), [react]);
   const pokes = useRef(0);
   const poke = tier === "full" ? () => react(POKES[pokes.current++ % POKES.length]!) : undefined;

@@ -6,6 +6,7 @@
 //   node packages/bot-ui/src/avatar/sheet.mjs --out /tmp/sheet.html                 every character and state, light and dark
 //   node packages/bot-ui/src/avatar/sheet.mjs --view families --out /tmp/fam.html   the two families side by side
 //   node packages/bot-ui/src/avatar/sheet.mjs --view live --out /tmp/live.html      the generated Lottie files, playing
+//   node packages/bot-ui/src/avatar/sheet.mjs --view strips --out /tmp/strips.html  every clip frame by frame (--shapes kit,squircle)
 //
 // Needs Node 23+ (it strips the types of the .ts modules it imports).
 import * as fs from "node:fs";
@@ -82,10 +83,9 @@ function families() {
   return themes.map((theme) => `<section class="${theme} split">${block("pixel")}${block("flat")}</section>`).join("");
 }
 
-/** The generated Lottie files themselves, played by the vendored player: what the app plays. */
-function live() {
+/** A page's stages (`.stage[data-shape]`) drawn from the generated Lottie files by the vendored player: what the app plays. */
+function withPlayer(shapes, stages) {
   const player = fs.readFileSync(path.join(here, "../vendor/lottie-light.js"), "utf8").replace(/export \{ lottie as default \};\s*$/, "window.lottie = lottie;");
-  const shapes = values.shapes ? values.shapes.split(",") : [...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat];
   const data = Object.fromEntries(shapes.map((shape) => [shape, JSON.parse(fs.readFileSync(path.join(here, "generated", `${shape}.json`), "utf8"))]));
   const meta = Object.fromEntries(
     shapes.map((shape) => {
@@ -93,14 +93,6 @@ function live() {
       return [shape, { box: character.box, canvas: canvasOf(character), margin: MOTION[character.family].margin, family: character.family, segments: segmentsOf(MOTION[character.family]) }];
     }),
   );
-  const stages = themes
-    .map(
-      (theme) =>
-        `<section class="${theme}">${["pixel", "flat"]
-          .map((family) => `<h2>${family}: the Lottie files, playing</h2><div class="row">${AVATAR_FAMILIES[family].filter((shape) => shapes.includes(shape)).map((shape, index) => cell(`<div class="stage" data-shape="${shape}" style="color:${hex(index)}"></div>`, shape)).join("")}</div>`)
-          .join("")}</section>`,
-    )
-    .join("");
   return `${stages}<script>${player}</script><script>
 const DATA = ${JSON.stringify(data)};
 const META = ${JSON.stringify(meta)};
@@ -123,6 +115,8 @@ for (const stage of document.querySelectorAll(".stage")) {
   if (meta.family === "pixel") art.setAttribute("shape-rendering", "crispEdges");
   for (const body of inner.querySelectorAll(".bot-avatar-body")) body.style.fill = "currentColor";
   for (const edge of inner.querySelectorAll(".bot-avatar-edge")) edge.style.stroke = "currentColor";
+  // A stage with a frame of its own holds it (the film strips); the others play.
+  if (stage.dataset.frame !== undefined) { animation.goToAndStop(Number(stage.dataset.frame), true); continue; }
   const segments = wanted ? meta.segments.filter((segment) => segment.name === wanted) : meta.segments.filter((segment) => !segment.name.includes("/!"));
   window.avatars.push({ shape, animation, meta, segments });
 }
@@ -147,7 +141,43 @@ else { const start = performance.now(); const loop = () => { window.showAt(perfo
 </script>`;
 }
 
-const body = values.view === "families" ? families() : values.view === "live" ? live() : sheet();
+
+/** The generated Lottie files, playing: every clip of every state in turn. */
+function live() {
+  const shapes = values.shapes ? values.shapes.split(",") : [...AVATAR_FAMILIES.pixel, ...AVATAR_FAMILIES.flat];
+  const stages = themes
+    .map(
+      (theme) =>
+        `<section class="${theme}">${["pixel", "flat"]
+          .map((family) => `<h2>${family}: the Lottie files, playing</h2><div class="row">${AVATAR_FAMILIES[family].filter((shape) => shapes.includes(shape)).map((shape, index) => cell(`<div class="stage" data-shape="${shape}" style="color:${hex(index)}"></div>`, shape)).join("")}</div>`)
+          .join("")}</section>`,
+    )
+    .join("");
+  return withPlayer(shapes, stages);
+}
+
+/** Every clip of a character as a film strip: one Lottie frame per cell (a long clip shows every nth). */
+function strips() {
+  const shapes = values.shapes ? values.shapes.split(",") : ["kit", "squircle"];
+  const block = (shape, index) => {
+    const character = CHARACTER[shape];
+    const motion = MOTION[character.family];
+    const rows = segmentsOf(motion)
+      .filter((segment) => !segment.name.includes("/!") || segment.name.startsWith("idle/!"))
+      .map((segment) => {
+        const step = Math.max(1, Math.ceil(segment.frames / 14));
+        const frames = [];
+        for (let frame = 0; frame < segment.frames; frame += step) frames.push(frame);
+        frames.push(segment.frames);
+        const title = `${segment.name} · ${Math.round((segment.frames / motion.fps) * 1000)} ms${step > 1 ? ` · every ${step}th frame` : ""}`;
+        return row(title, frames.map((frame) => cell(`<div class="stage" data-shape="${shape}" data-frame="${segment.from + frame}" style="color:${hex(index * 3)}"></div>`, String(frame))));
+      });
+    return `<h2>${shape} (${character.family}): every clip, frame by frame (reactions shown over idle)</h2>${rows.join("")}`;
+  };
+  return withPlayer(shapes, themes.map((theme) => `<section class="${theme}">${shapes.map(block).join("")}</section>`).join(""));
+}
+
+const body = values.view === "families" ? families() : values.view === "live" ? live() : values.view === "strips" ? strips() : sheet();
 const html = `<!doctype html><meta charset="utf-8"><title>OpenBots characters</title><style>
 *{box-sizing:border-box}body{margin:0;font:12px/1.4 ui-sans-serif,system-ui,sans-serif}
 section{padding:20px 24px 28px}section.dark{background:${THEMES.dark.canvas};color:${THEMES.dark.ink}}section.light{background:${THEMES.light.canvas};color:${THEMES.light.ink}}

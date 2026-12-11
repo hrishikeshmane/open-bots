@@ -38,9 +38,13 @@ After changing it, run the tests: nothing else needs editing.
    `node apps/bot-mobile/scripts/sync-avatar-art.mjs` (the phone's still copy).
 3. Look at it: `node packages/bot-ui/src/avatar/sheet.mjs --out /tmp/sheet.html`, then
    `node scripts/qa/browser.mjs --url file:///tmp/sheet.html --screenshot /tmp/sheet.png`.
-   `--view families` puts both families side by side; `--view live` plays the generated Lottie
-   files with the vendored player (`?segment=done/cheer&frame=3` holds one frame). In a dev build,
-   `/dev/avatars` shows every state at every size in the app itself.
+   `--view families` puts both families side by side; `--view strips --shapes kit,squircle` lays
+   every clip out frame by frame; `--view live` plays the generated Lottie files with the vendored
+   player (`?segment=done/cheer&frame=3` holds one frame). In a dev build, `/dev/avatars` shows
+   every state at every size in the app itself.
+4. Measure it when the motion or the player changed: `node scripts/qa/avatar-perf.mjs --slug <bot>`
+   against the production build, after `scripts/qa/bots-scale.ts` has made a roster. It compares
+   the animation on and off in alternating runs.
 
 `npm run check` fails when either generated output is stale (`scripts/check-avatars.mjs`), and a
 bot-ui test compares the files on disk with what the generator writes.
