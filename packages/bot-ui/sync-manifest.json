@@ -412,8 +412,8 @@
       "upstream": "components/ui/sidebar.tsx",
       "local": "src/components/sidebar.tsx",
       "mode": "adapted",
-      "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)"
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "SidebarHeader, SidebarFooter, SidebarGroup, SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)"
     },
     {
       "upstream": "components/sidebar/SidebarThreadHeader.tsx",

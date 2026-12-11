@@ -1,14 +1,35 @@
 // Adapted from T3 Code apps/web/src/components/ui/sidebar.tsx @ 9e09926d97 (see ../../SYNC.md).
 // Only the parts the shell design names (research 29 skips the whole file as coding chrome):
-// SidebarInput and SidebarMenuButton with sidebarMenuButtonVariants, markup and classes as
-// upstream. Dropped: the provider, the resizable rail, the sheet and the menu-button tooltip that
-// shows only while collapsed (it reads the provider's state; callers wrap a Tooltip themselves).
+// SidebarHeader, SidebarFooter, SidebarGroup, SidebarInput and SidebarMenuButton with
+// sidebarMenuButtonVariants, markup and classes as upstream. Dropped: the provider, the resizable
+// rail, the sheet and the menu-button tooltip that shows only while collapsed (it reads the
+// provider's state; callers wrap a Tooltip themselves).
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
+import type * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "../lib/utils";
 import { Input, type InputProps } from "./input";
+
+function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("flex flex-col gap-2 p-2", className)} data-sidebar="header" data-slot="sidebar-header" {...props} />;
+}
+
+function SidebarFooter({ className, ...props }: React.ComponentProps<"div">) {
+  return (
+    <div
+      className={cn("flex flex-col gap-2 px-[var(--sidebar-content-inset)] pt-1 pb-[var(--sidebar-content-inset)]", className)}
+      data-sidebar="footer"
+      data-slot="sidebar-footer"
+      {...props}
+    />
+  );
+}
+
+function SidebarGroup({ className, ...props }: React.ComponentProps<"div">) {
+  return <div className={cn("relative flex w-full min-w-0 flex-col p-[var(--sidebar-content-inset)]", className)} data-sidebar="group" data-slot="sidebar-group" {...props} />;
+}
 
 function SidebarInput({ className, ...props }: Omit<InputProps, "unstyled" | "variant">) {
   return (
@@ -73,4 +94,4 @@ function SidebarMenuButton({
   });
 }
 
-export { SidebarInput, SidebarMenuButton, sidebarMenuButtonVariants };
+export { SidebarFooter, SidebarGroup, SidebarHeader, SidebarInput, SidebarMenuButton, sidebarMenuButtonVariants };

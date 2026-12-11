@@ -1,141 +1,219 @@
 /**
- * OpenBot's first run (first-run UX; Grok Bot's first run is the reference): OpenBots' own
- * scripted messages in OpenBot's chat, never model output and never a model turn. It says hello,
- * asks what to call the owner (the answer goes to USER.md), then what to call the Bot (a new name
- * renames it; leaving it keeps OpenBot), says what it can do and offers Gmail and Google Calendar. Its progress is
- * BotState.firstRun (`name` → `bot-name` → `done`), so a reload resumes where it was and a finished
- * one never plays again. The composer stays live: a message the owner sends first ends the script
- * (`skipFirstRun`), and that message is the first real turn.
+ * OpenBot's first run: OpenBots' own scripted rows in OpenBot's home chat, never model output and
+ * never a model turn. Its goal is the shortest path to a first useful reply. The Bot speaks first
+ * in two short bubbles (who it is, then what it sees on this install), then one card of starter
+ * jobs. Picking a job sends that job's message as the owner's first message; the last choice
+ * hands the owner the composer. Typing anything first ends the script too. It asks no names:
+ * renaming lives in the Bot's settings.
  *
- * Pure: the chat (bot-web) shows `firstRunBubbles` as feed rows, paced `FIRST_RUN_PACE_MS` apart.
+ * Progress is BotState.firstRun, so a reload resumes without replaying and a finished script never
+ * plays again. Pure: the chat (bot-web FirstRun.tsx) shows `firstRunBubbles` as feed rows, paced
+ * by `FIRST_RUN_PACE`.
  */
 import type { BotFirstRun } from "../domain/index.ts";
 import { stripHiddenChars } from "./hidden.ts";
 import { escapeImports } from "./persona.ts";
 
-/** Grok's pacing: each bubble after the one before is answered, or this long after it shows. */
-export const FIRST_RUN_PACE_MS = 600;
-/** The Bot's name in the script, and the rename field's starting value. */
-export const OPENBOT_NAME = "OpenBot";
-/** The longest name either field takes. */
-export const FIRST_RUN_NAME_MAX = 60;
-/** The apps the last bubble offers (Executor slugs). */
-export const FIRST_RUN_APPS: ReadonlyArray<string> = ["gmail", "google-calendar"];
-
-export type FirstRunBubbleId = "hello" | "ask-name" | "ask-bot-name" | "about" | "connect" | "apps";
-
-export interface FirstRunField {
-  /** What the owner answered, or null while it waits. */
-  readonly answer: string | null;
-  /** The field's value to start from ("" for the owner's name, "OpenBot" for the Bot's). */
-  readonly initial: string;
-  /** Its accessible name and placeholder. */
-  readonly label: string;
-}
-
-export interface FirstRunBubble {
-  readonly id: FirstRunBubbleId;
-  /** The bubble's words ("" for the apps row). */
-  readonly text: string;
-  readonly bullets?: ReadonlyArray<string>;
-  /** An inline field (Enter saves). */
-  readonly field?: FirstRunField;
-  /** App cards (Executor slugs). */
-  readonly apps?: ReadonlyArray<string>;
-}
-
-/** The script's words, exactly. */
-export const FIRST_RUN_COPY = {
-  hello: "Hi! I'm OpenBot, your assistant. I run on your own computer and keep working while you're away.",
-  askName: "What should I call you?",
-  askBotName: (name: string) => `Nice to meet you, ${name}. What would you like to call me?`,
-  about: "A little about me:",
-  aboutBullets: ["I keep working while you're away, on your own computer.", "I connect to your apps, like email and calendar, and use them like you do."],
-  connect: "Connect your email and I'll find something I can take care of right away. Or tell me what you need help with.",
-  /** The connect line when email can't be connected here, but other apps can. */
-  connectOther: "Connect an app you use and I'll find something I can take care of right away. Or tell me what you need help with.",
-  /** The connect line when no app can be connected here yet. */
-  connectNone: "Tell me what you need help with, and I'll take it from there.",
-  appsElsewhere: "Apps need another computer: this one can't run them.",
-} as const;
-
-/** How many app cards the first run offers at most. */
-export const FIRST_RUN_APP_MAX = 2;
-
-/** What the first run's last two bubbles say and show: the connect line and the app cards (slugs). */
-export interface FirstRunOffer {
-  readonly apps: ReadonlyArray<string>;
-  readonly connect: string;
-}
-
 /**
- * What the first run's last bubbles offer, from the apps this install can connect now (`available`:
- * slugs, best first; v0.7 §0 "the first thing we promise must work"): Gmail and Google Calendar
- * when they are there, else the first ones that are (with words that don't promise email), else
- * no cards and only the invitation to ask.
+ * Where the script is. `fresh`: nothing shown yet (it plays from the top). `open`: the card has
+ * been shown and waits (a reload shows everything at once). `done`: a job was picked or the owner
+ * wrote first; it never plays again.
+ *
+ * Stored as BotState.firstRun.step in the old name script's spellings, because the launcher's
+ * BotState check accepts only those: `name` is fresh, `bot-name` is open. An install stopped
+ * half-way through the old script loads as the same phases.
  */
-export function firstRunAppOffer(available: ReadonlyArray<string>): FirstRunOffer {
-  const here = new Set(available);
-  const preferred = FIRST_RUN_APPS.filter((slug) => here.has(slug));
-  if (preferred.includes("gmail")) return { apps: preferred, connect: FIRST_RUN_COPY.connect };
-  const apps = [...preferred, ...available.filter((slug) => !preferred.includes(slug))].slice(0, FIRST_RUN_APP_MAX);
-  return { apps, connect: apps.length === 0 ? FIRST_RUN_COPY.connectNone : FIRST_RUN_COPY.connectOther };
-}
+export type FirstRunPhase = "fresh" | "open" | "done";
+
+const PHASE_OF_STEP: Readonly<Record<BotFirstRun["step"], FirstRunPhase>> = { name: "fresh", "bot-name": "open", done: "done" };
 
 /** The first run a new OpenBot starts with. */
 export const FIRST_RUN_START: BotFirstRun = { script: "openbot", step: "name" };
 
-/** The question it waits on, or null (done, or none). */
-export function firstRunWaiting(firstRun: BotFirstRun | undefined | null): "name" | "bot-name" | null {
-  return firstRun === undefined || firstRun === null || firstRun.step === "done" ? null : firstRun.step;
+/** The script's phase, or null when the Bot has none (any Bot but OpenBot). */
+export function firstRunPhase(firstRun: BotFirstRun | undefined | null): FirstRunPhase | null {
+  return firstRun === undefined || firstRun === null ? null : PHASE_OF_STEP[firstRun.step];
+}
+
+/** The card has been shown: from here a reload shows the script at once. Unchanged past that. */
+export function firstRunSeen(firstRun: BotFirstRun): BotFirstRun {
+  return firstRun.step === "name" ? { ...firstRun, step: "bot-name" } : firstRun;
+}
+
+/** The script ends for good: a job was picked, or the owner wrote first (`typed`, kept as `skipped`). */
+export function finishFirstRun(firstRun: BotFirstRun, now: string, how: "picked" | "typed"): BotFirstRun {
+  if (firstRun.step === "done") return firstRun;
+  return { ...firstRun, step: "done", at: now, ...(how === "typed" ? { skipped: true } : {}) };
+}
+
+/** Milliseconds before each bubble: the first after the chat opens, the next ones after the one before. */
+export const FIRST_RUN_PACE = { first: 300, next: 700, imported: 500 } as const;
+
+/** The Bot's name in the script when the chat doesn't know it. */
+export const OPENBOT_NAME = "OpenBot";
+
+/** An app as the script names it. */
+export interface FirstRunApp {
+  readonly slug: string;
+  readonly name: string;
+}
+
+/** Plain facts the chat already reads about this install. The script says only what these say. */
+export interface FirstRunFacts {
+  /** Apps that are connected, best first. */
+  readonly connected: ReadonlyArray<FirstRunApp>;
+  /** Apps that can be connected here now and are not yet, best first. */
+  readonly connectable: ReadonlyArray<FirstRunApp>;
+  /** Whether this computer can run apps at all. */
+  readonly appsHere: boolean;
+  /** How many Bots there are besides this one. */
+  readonly otherBots: number;
+}
+
+/** A starter job on the card. */
+export interface FirstRunJob {
+  readonly id: "inbox" | "today" | "research" | "plan" | "watch";
+  /** The row's words. */
+  readonly label: string;
+  /** What picking it sends, as the owner's first message. */
+  readonly message: string;
+  /** It needs this app, which is not connected yet: picking it opens Connect apps there and sends nothing. */
+  readonly needs: FirstRunApp | null;
+}
+
+/** A summary of what was brought in from another tool, as one more Bot bubble (bot-web firstRunImport.ts). */
+export interface FirstRunImported {
+  readonly title: string;
+  readonly bullets: ReadonlyArray<string>;
+}
+
+export type FirstRunBubble =
+  | { readonly id: "hello"; readonly text: string }
+  | { readonly id: "noticed"; readonly text: string }
+  | { readonly id: "jobs"; readonly question: string; readonly jobs: ReadonlyArray<FirstRunJob>; readonly other: string }
+  /** The offer to bring in what the owner had in Claude Code and Codex (bot-web mounts the import unit's card). */
+  | { readonly id: "bring-in" }
+  | { readonly id: "imported"; readonly text: string; readonly bullets: ReadonlyArray<string> };
+
+/** The script's own words, apart from the ones built from facts below. */
+export const FIRST_RUN_COPY = {
+  hello: (name: string) => `Hi, I'm ${name}, an assistant that runs on your own computer.`,
+  question: "What should I take on first?",
+  other: "I'll type my own",
+  needs: (app: string) => `Connect ${app} first`,
+} as const;
+
+const GMAIL = "gmail";
+const CALENDAR = "google-calendar";
+
+/** The starter jobs, in the order they fill the card. */
+const JOBS: ReadonlyArray<Omit<FirstRunJob, "needs"> & { readonly app?: string }> = [
+  { id: "inbox", app: GMAIL, label: "Sort out my inbox", message: "Go through my inbox and tell me what needs a reply from me, most urgent first." },
+  { id: "today", app: CALENDAR, label: "Walk me through today", message: "Look at my calendar for today and give me a short rundown: what's on, what to prepare for, and when I'm free." },
+  { id: "research", label: "Look into something for me", message: "I'd like you to research something for me. Ask me what it is, then come back with a short summary and your sources." },
+  { id: "plan", label: "Map out my week", message: "Help me map out my week. Ask me what's on my plate, then turn it into a simple day-by-day plan." },
+  { id: "watch", label: "Keep an eye on something", message: "I'd like you to check on something for me regularly. Ask me what to watch and how often, then set it up." },
+];
+
+/** How many jobs the card offers, before its last choice. */
+export const FIRST_RUN_JOB_COUNT = 3;
+
+/**
+ * The card's jobs for these facts: an inbox job when email is connected, a today job when the
+ * calendar is, else one of them marked as needing its app when it can be connected here, then
+ * general ones (research, planning, a regular check) to make three.
+ */
+export function firstRunJobs(facts: FirstRunFacts): ReadonlyArray<FirstRunJob> {
+  const connected = new Set(facts.connected.map((app) => app.slug));
+  const picked: Array<FirstRunJob> = [];
+  for (const job of JOBS) {
+    if (job.app !== undefined && connected.has(job.app)) picked.push({ id: job.id, label: job.label, message: job.message, needs: null });
+  }
+  if (picked.length === 0 && facts.appsHere) {
+    const job = JOBS.find((candidate) => candidate.app !== undefined && facts.connectable.some((app) => app.slug === candidate.app));
+    const app = job === undefined ? undefined : facts.connectable.find((candidate) => candidate.slug === job.app);
+    if (job !== undefined && app !== undefined) picked.push({ id: job.id, label: job.label, message: job.message, needs: app });
+  }
+  for (const job of JOBS) {
+    if (picked.length >= FIRST_RUN_JOB_COUNT) break;
+    if (job.app === undefined) picked.push({ id: job.id, label: job.label, message: job.message, needs: null });
+  }
+  return picked.slice(0, FIRST_RUN_JOB_COUNT);
+}
+
+function listed(names: ReadonlyArray<string>): string {
+  if (names.length <= 1) return names[0] ?? "";
+  if (names.length === 2) return `${names[0]} and ${names[1]}`;
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** How many connected apps the second bubble names before it counts the rest. */
+const NAMED_APPS = 3;
+
+/**
+ * The second bubble: what the Bot sees on this install, in at most two sentences, from the facts
+ * only (how many other Bots, what is connected, what could be, whether apps run here at all).
+ */
+export function firstRunNoticed(facts: FirstRunFacts): string {
+  const others = Math.max(0, Math.floor(facts.otherBots));
+  const bots = others === 0 ? "I'm your only Bot so far" : others === 1 ? "You have one other Bot" : `You have ${others} other Bots`;
+  const names = facts.connected.map((app) => app.name);
+  const shown = names.length > NAMED_APPS ? [...names.slice(0, NAMED_APPS - 1), `${names.length - NAMED_APPS + 1} more apps`] : names;
+  if (!facts.appsHere) return `${bots}, and apps can't be connected on this computer. I can still research, plan and write with you.`;
+  if (names.length > 0) return `${bots}, and I can already use ${listed(shown)}.`;
+  if (facts.connectable.length > 0) return `${bots}, and no apps are connected yet. Connect one whenever you like, and I can do more for you.`;
+  return `${bots}, and no apps are connected yet.`;
 }
 
 /**
- * The bubbles to show, in order. Until the owner says their name: hello and that question. Then
- * the rest: the Bot's name (its field stays open until Enter, or until the owner writes to it,
- * which keeps "OpenBot"), what it can do and the apps. An owner who wrote before saying their name
- * keeps only the hello (the open question goes, and nothing more is offered).
+ * The bubbles to show, in order. `facts` null: still being read, so only the hello shows (the
+ * rest waits for them). A finished script keeps the hello and what it saw; its card is gone, and
+ * the owner's first message stands where it was.
  */
-export function firstRunBubbles(firstRun: BotFirstRun | undefined | null): ReadonlyArray<FirstRunBubble> {
-  if (firstRun === undefined || firstRun === null) return [];
-  const bubbles: Array<FirstRunBubble> = [{ id: "hello", text: FIRST_RUN_COPY.hello }];
-  if (firstRun.step === "name") {
-    bubbles.push({ id: "ask-name", text: FIRST_RUN_COPY.askName, field: { answer: null, initial: "", label: "Your name" } });
-    return bubbles;
-  }
-  const ownerName = firstRun.ownerName;
-  if (ownerName === undefined) return bubbles;
-  bubbles.push({ id: "ask-name", text: FIRST_RUN_COPY.askName, field: { answer: ownerName, initial: "", label: "Your name" } });
-  bubbles.push({
-    id: "ask-bot-name",
-    text: FIRST_RUN_COPY.askBotName(ownerName),
-    field: { answer: firstRun.step === "done" ? (firstRun.botName ?? OPENBOT_NAME) : null, initial: OPENBOT_NAME, label: "My name" },
-  });
-  bubbles.push({ id: "about", text: FIRST_RUN_COPY.about, bullets: FIRST_RUN_COPY.aboutBullets });
-  bubbles.push({ id: "connect", text: FIRST_RUN_COPY.connect });
-  bubbles.push({ id: "apps", text: "", apps: FIRST_RUN_APPS });
+export function firstRunBubbles(
+  firstRun: BotFirstRun | undefined | null,
+  input: {
+    readonly botName?: string | null | undefined;
+    readonly facts: FirstRunFacts | null;
+    readonly imported?: FirstRunImported | null | undefined;
+    /** The bring-in offer may show under the card: on the computer, not yet answered. */
+    readonly bringIn?: boolean | undefined;
+  },
+): ReadonlyArray<FirstRunBubble> {
+  const phase = firstRunPhase(firstRun);
+  if (phase === null) return [];
+  const name = input.botName?.trim() || OPENBOT_NAME;
+  const bubbles: Array<FirstRunBubble> = [{ id: "hello", text: FIRST_RUN_COPY.hello(name) }];
+  if (input.facts === null) return bubbles;
+  bubbles.push({ id: "noticed", text: firstRunNoticed(input.facts) });
+  if (phase !== "done") bubbles.push({ id: "jobs", question: FIRST_RUN_COPY.question, jobs: firstRunJobs(input.facts), other: FIRST_RUN_COPY.other });
+  const imported = input.imported ?? null;
+  const cameOver = imported !== null && imported.title.trim() !== "";
+  // The offer waits with the card: once a job is picked or something came over, it is gone.
+  if (phase !== "done" && input.bringIn === true && !cameOver) bubbles.push({ id: "bring-in" });
+  if (cameOver) bubbles.push({ id: "imported", text: imported.title, bullets: imported.bullets });
   return bubbles;
 }
 
-/**
- * The connect bubble's words as the chat shows them, from what can be connected here: the offer's
- * line, the script's own with no offer (undefined: a computer that can't run apps, or a caller
- * that doesn't read them), or null while the list is still read (the bubble waits for its cards).
- */
-export function firstRunConnectLine(offer: FirstRunOffer | null | undefined): string | null {
-  return offer === undefined ? FIRST_RUN_COPY.connect : offer === null ? null : offer.connect;
+/** A bubble's words as one line (the roster row's preview reads the last one). */
+export function firstRunBubbleLine(bubble: FirstRunBubble): string {
+  return bubble.id === "jobs" ? bubble.question : bubble.id === "bring-in" ? "" : bubble.text;
 }
 
 /**
  * The script's last line so far, for the roster row's preview (a chat whose only messages are the
- * script's), or null with no first run. `offer` as the chat has it, so the row says what the chat says.
+ * script's), or null with no first run. Same inputs as the chat, so the row says what the chat says.
  */
-export function firstRunLastLine(firstRun: BotFirstRun | undefined | null, offer?: FirstRunOffer | null): string | null {
-  const lines = firstRunBubbles(firstRun).map((bubble) => (bubble.id === "connect" ? firstRunConnectLine(offer) : bubble.text));
-  return lines.findLast((line): line is string => line !== null && line !== "") ?? null;
+export function firstRunLastLine(firstRun: BotFirstRun | undefined | null, input: Parameters<typeof firstRunBubbles>[1]): string | null {
+  // The offer has no words of the Bot's: the row reads the line before it.
+  const last = firstRunBubbles(firstRun, input).findLast((bubble) => bubble.id !== "bring-in");
+  return last === undefined ? null : firstRunBubbleLine(last);
 }
 
-/** A name as either field saves it (one line, no invisible characters, at most 60), or null when there is none. */
+/** The longest name `withOwnerName` writes. */
+export const FIRST_RUN_NAME_MAX = 60;
+
+/** A name as USER.md takes it (one line, no invisible characters, at most 60), or null when there is none. */
 export function cleanFirstRunName(raw: string): string | null {
   const name = stripHiddenChars(raw)
     .replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, " ")
@@ -143,28 +221,6 @@ export function cleanFirstRunName(raw: string): string | null {
     .trim();
   if (name === "") return null;
   return [...name].slice(0, FIRST_RUN_NAME_MAX).join("").trim();
-}
-
-export type FirstRunStep = { readonly ok: true; readonly firstRun: BotFirstRun } | { readonly ok: false; readonly error: string };
-
-/** The owner answered "What should I call you?": the script asks the Bot's name next. */
-export function answerOwnerName(firstRun: BotFirstRun, raw: string): FirstRunStep {
-  if (firstRun.step !== "name") return { ok: false, error: "That question was already answered." };
-  const ownerName = cleanFirstRunName(raw);
-  if (ownerName === null) return { ok: false, error: "Type a name first." };
-  return { ok: true, firstRun: { ...firstRun, step: "bot-name", ownerName } };
-}
-
-/** The owner kept or changed the Bot's name (Enter): the script is done, nothing waits. */
-export function answerBotName(firstRun: BotFirstRun, raw: string, now: string): FirstRunStep {
-  if (firstRun.step !== "bot-name") return { ok: false, error: "That question was already answered." };
-  const botName = cleanFirstRunName(raw) ?? OPENBOT_NAME;
-  return { ok: true, firstRun: { ...firstRun, step: "done", botName, at: now } };
-}
-
-/** The owner wrote to the Bot before the script was done: it stops where it is, for good (the Bot's name stays). */
-export function skipFirstRun(firstRun: BotFirstRun, now: string): BotFirstRun {
-  return firstRun.step === "done" ? firstRun : { ...firstRun, step: "done", skipped: true, at: now };
 }
 
 /**

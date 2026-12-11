@@ -27,8 +27,9 @@ export function rowSpacing(row: BotFeedRow, previous: BotFeedRow | null): string
     case "assistant":
       return previous.kind === "assistant" ? "mt-1" : previous.kind === "outcome" || previous.kind === "steps" ? "mt-2.5" : "mt-3";
     case "first-run":
-      // OpenBot's first-run lines stack as a turn's replies; its app cards follow them as cards do.
-      return previous.kind === "first-run" && !row.bubble.apps ? "mt-1" : "mt-3";
+      // OpenBot's first-run lines stack as a turn's replies; its card, and the bubble after it, stand a little apart.
+      if (previous.kind !== "first-run") return "mt-3";
+      return row.bubble.id === "jobs" || row.bubble.id === "imported" ? "mt-2.5" : "mt-1";
     default:
       return "mt-3";
   }

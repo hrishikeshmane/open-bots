@@ -116,8 +116,8 @@ try {
     check("desktop sections in the user's order", `[...document.querySelectorAll("[data-testid=roster-section]")].map((s) => s.dataset.section).filter((s) => ["Daily", "Projects", "Personal"].includes(s))`, ["Daily", "Projects", "Personal"]),
     check("pinned first in Daily, in pin order", `mine(document.querySelectorAll('[data-section="Daily"] [data-testid=roster-row]')).map((r) => r.dataset.slug)`, [chief, slug("inbox-triage"), slug("expense-manager")]),
     check("rows keep their height while a status line loads", `(() => { const heights = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => Math.round(r.getBoundingClientRect().height)); return heights.every((h) => h === heights[0]) && heights[0] >= 52; })()`, true),
-    // Grok's one rhythm (its stylesheet: 54px rows 4px apart): no extra gap between sections or before the rooms.
-    check("one 58px pitch down the roster, across sections", `(() => { const tops = [...document.querySelectorAll("[data-testid=roster-row], [data-testid=room-row]")].map((r) => r.getBoundingClientRect().top); const pitches = tops.slice(1).map((top, at) => Math.round(top - tops[at])); return pitches.every((pitch) => pitch === 58) || pitches; })()`, true),
+    // Shell design §2: 56px rows with no gap inside a group (a section, the rooms); a heading between groups.
+    check("one 56px pitch inside every section and the rooms", `(() => { const groups = [...document.querySelectorAll("[data-testid=roster-section], [data-testid=rooms-section]")]; const pitches = groups.flatMap((group) => { const tops = [...group.querySelectorAll("[data-testid=roster-row], [data-testid=room-row]")].map((r) => r.getBoundingClientRect().top); return tops.slice(1).map((top, at) => Math.round(top - tops[at])); }); return (pitches.length > 0 && pitches.every((pitch) => pitch === 56)) || pitches; })()`, true),
     check("needs you / working / idle states", `await until(() => row("${chief}").dataset.status === "needs-you" && row("${slug("talent-scout")}").dataset.status === "working" && row("${slug("meal-planner")}").dataset.status === "idle") && [row("${chief}").dataset.status, row("${slug("talent-scout")}").dataset.status, row("${slug("meal-planner")}").dataset.status]`, ["needs-you", "working", "idle"]),
     // calm-ui §1.1: no status word or time at rest; the state is a badge on the face (needs you,
     // working), unread Grok's dot at the row's end, and the word stays in the row's tooltip and accessible name.
@@ -149,10 +149,16 @@ try {
     sleep(600),
     check("⌥↓ and ⌘1 do nothing while typing in the composer", `path() === "/bots/${slug("expense-manager")}" && document.querySelector("[data-testid=main-pane] textarea").value === "a draft"`, true),
     { eval: `(() => { const box = document.querySelector("[data-testid=main-pane] textarea"); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set; set.call(box, ""); box.dispatchEvent(new Event("input", { bubbles: true })); return "cleared"; })()` },
+    // With a chat open a typed key starts a message ("gh…" never goes Home mid-word:
+    // useGlobalShortcuts), so G then H is tried from a page with no composer. Home on a desktop
+    // opens a Bot's chat (there is no picker page).
+    { goto: `${web}/bots/search` },
+    { waitFor: "[data-testid=roster-row]" },
+    sleep(400),
     { eval: "(document.activeElement?.blur(), 'blurred')" },
     press("g"),
     press("h"),
-    check("G then H goes home", `await until(() => path() === "/")`, true),
+    check("G then H goes home", `await until(() => path() === "/" || (path().startsWith("/bots/") && path() !== "/bots/search"))`, true),
     press("/", "Mod"),
     check("⌘/ opens the shortcut sheet", `!!(await until(() => document.querySelector("[data-testid=shortcut-sheet]")))`, true),
     check("the sheet lists G then H and the Go to Bot 1–9 series", `(() => { const text = document.querySelector("[data-testid=shortcut-sheet]").textContent; return text.includes("then") && text.includes("Go to Bot") && text.includes("1–9"); })()`, true),
@@ -276,12 +282,13 @@ try {
     { goto: `${web}/` },
     { waitFor: "[data-testid=roster]" },
     check("and removes it", `await until(() => document.querySelector("[data-testid=threads-section]") === null)`, true),
-    // Tablet: the rail and main (layout.ts), details as a drawer.
+    // Tablet (layout.ts): at 820px the sidebar has room (716px at the default widths), so it stays
+    // open beside main; details is a drawer, never a column.
     { viewport: [820, 1180] },
     { goto: `${web}/bots/${chief}` },
-    { waitFor: "[data-testid=rail-row]" },
+    { waitFor: "[data-testid=sidebar] [data-testid=roster-row], [data-testid=sidebar] [data-testid=rail-row]" },
     sleep(600),
-    check("tablet shows the rail and main, no details column", `document.querySelector("[data-testid=app-shell]").dataset.layout === "tablet" && !!document.querySelector("[data-testid=sidebar] [data-testid=rail]") && !document.querySelector("[data-testid=details-pane]")`, true),
+    check("tablet shows the sidebar and main, no details column", `document.querySelector("[data-testid=app-shell]").dataset.layout === "tablet" && !!document.querySelector("[data-testid=sidebar] [data-testid=roster-row], [data-testid=sidebar] [data-testid=rail]") && !document.querySelector("[data-testid=details-pane]")`, true),
     press("\\", "Mod"),
     check("⌘\\ opens the details drawer on tablet", `!!(await until(() => document.querySelector("[data-testid=details-drawer]")))`, true),
     press("Escape"),
