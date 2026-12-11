@@ -17,8 +17,10 @@
 //
 // DIR/<script>.log is the script's output, DIR/<script>/ its screenshots, DIR/results.json and
 // DIR/results.md the table: pass (exit 0), fail (its FAIL lines), skip (exit 2: something the
-// script needs is missing on this host) or timeout. A lane whose ports a timed-out script left
-// busy stops the listeners it finds there (their PIDs, never a name).
+// script needs is missing on this host) or timeout. A script that leaves its private stack up is
+// followed by `openbots stop` on the state dirs its own log names; a lane whose ports are still
+// busy after that (or are held by something this run did not start) is retired, never freed by
+// stopping whatever listens there.
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
@@ -62,7 +64,7 @@ const SPECIAL = {
   "fresh-install-app-e2e.ts": { out: "out", serve: "dev" },
   "fresh-start-e2e.ts": { out: "out" },
   "honest-routines-e2e.ts": { out: "out" },
-  "missed-run-e2e.ts": { out: "out" },
+  "missed-run-e2e.ts": { out: "out", minutes: 20 },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
   "primary-e2e.ts": { out: "out" },
   "push-e2e.ts": { web: false },
@@ -143,37 +145,54 @@ const portBusy = (port) =>
     socket.once("error", () => resolve(false));
   });
 
-/** Stops whatever still listens on the lane's ports (a script that died before its own cleanup). */
-async function freeLane(lane) {
-  const stopped = [];
-  for (const port of lane.ports) {
-    if (!(await portBusy(port))) continue;
-    let listing = "";
+const busyPorts = async (lane) => {
+  const busy = [];
+  for (const port of lane.ports) if (await portBusy(port)) busy.push(port);
+  return busy;
+};
+
+/**
+ * A script that timed out or crashed can leave its private stack up. Its own log names that
+ * stack's state dir: each one (a directory with the launcher's `.openbots-state` marker) is
+ * stopped with `openbots stop`, which stops the supervisor that state dir recorded. Never a
+ * process found by its port or its name: a port something else holds retires the lane instead.
+ */
+async function stopStacksOf(logFile, env, lane) {
+  let text = "";
+  try {
+    text = fs.readFileSync(logFile, "utf8");
+  } catch {
+    return [];
+  }
+  // Only a stack recorded on this lane's own ports: a log can name a state dir the script never
+  // started (the lane's own dev dir, the shared dev root), and that one is not ours to stop.
+  const onThisLane = (dir) => {
+    if (path.resolve(dir) === lane.devDir || !fs.existsSync(path.join(dir, ".openbots-state"))) return false;
     try {
-      listing = execFileSync("ss", ["-ltnpH", `sport = :${port}`], { encoding: "utf8" });
+      const ports = JSON.parse(fs.readFileSync(path.join(dir, "run", "ports.json"), "utf8"));
+      return Number.isInteger(ports.t3) && lane.ports.includes(ports.t3);
     } catch {
-      continue;
+      return false;
     }
-    for (const match of listing.matchAll(/pid=(\d+)/g)) {
-      const pid = Number(match[1]);
-      // Its supervisor first, or the server comes straight back.
-      let parent = 0;
-      try {
-        parent = Number(/^PPid:\s+(\d+)/m.exec(fs.readFileSync(`/proc/${pid}/status`, "utf8"))?.[1] ?? 0);
-        if (parent > 1 && /openbots/.test(fs.readFileSync(`/proc/${parent}/cmdline`, "utf8"))) process.kill(parent, "SIGTERM");
-      } catch {
-        // gone already
-      }
-      try {
-        process.kill(pid, "SIGTERM");
-        stopped.push(pid);
-      } catch {
-        // gone already
-      }
+  };
+  const dirs = [...new Set([...text.matchAll(/\/[^\s"'()]+/g)].map((match) => match[0].replace(/[.,;:]+$/, "")))].filter(onThisLane);
+  for (const dir of dirs) {
+    try {
+      execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env: { ...env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: dir }, stdio: "ignore", timeout: 60_000 });
+    } catch {
+      // already stopped
     }
   }
-  if (stopped.length > 0) await sleep(2000);
-  return stopped;
+  return dirs;
+}
+
+/** The lane's ports that are still busy after up to `ms`. */
+async function settled(lane, ms = 20_000) {
+  for (let waited = 0; waited < ms; waited += 1000) {
+    if ((await busyPorts(lane)).length === 0) return [];
+    await sleep(1000);
+  }
+  return busyPorts(lane);
 }
 
 const results = [];
@@ -213,7 +232,8 @@ async function runOne(script, lane) {
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
   if (special.web === false || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);
-  const stale = await freeLane(lane);
+  const held = await settled(lane, 5000);
+  if (held.length > 0) return { script, retry: true, why: `port ${held.join(", ")} is in use by something this run did not start` };
   let server = null;
   if (special.serve) {
     const serveLog = fs.openSync(path.join(out, `${name}.web.log`), "w");
@@ -229,14 +249,16 @@ async function runOne(script, lane) {
       // gone already
     }
   }
-  const left = await freeLane(lane);
+  let stopped = [];
+  if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane);
+  const left = await settled(lane);
   const text = fs.readFileSync(logFile, "utf8");
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";
   const tail = text.trim().split("\n").slice(-3).join(" / ").slice(-400);
   const why = status === "pass" ? "" : fails.length > 0 ? fails.slice(0, 6).map((line) => line.trim().slice(0, 260)).join(" ;; ") : tail;
-  return { script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, ...(stale.length + left.length > 0 ? { stoppedListeners: [...stale, ...left] } : {}) };
+  return { script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}) };
 }
 
 const queue = [];
@@ -261,19 +283,29 @@ await new Promise((resolve) => {
       runOne(pick, lane)
         .catch((error) => ({ script: pick, status: "fail", why: `runner: ${String(error?.message ?? error)}` }))
         .then((result) => {
+          if (result.retry) {
+            // The lane stays out of the run; the script goes back for another lane.
+            lane.retired = result.why;
+            queue.unshift(pick);
+            process.stdout.write(`lane ${lane.ports.join(",")} retired: ${result.why}\n`);
+            pump();
+            return;
+          }
           results.push(result);
           writeResults();
           process.stdout.write(`${result.status.padEnd(7)} ${pick} ${result.seconds ?? ""}s ${result.failed ? `(${result.failed} failed)` : ""}\n`);
-          lane.busy = false;
+          if (result.laneLeftBusy) lane.retired = `port ${result.laneLeftBusy.join(", ")} stayed busy after ${pick}`;
+          else lane.busy = false;
           pump();
         });
     }
-    if (lanes.every((lane) => !lane.busy) && (queue.length === 0 || !queue.some((script) => lanes.some((lane) => lane.ports.length >= needs(script))))) resolve();
+    const live = lanes.filter((lane) => lane.retired === undefined);
+    if (live.every((lane) => !lane.busy) && (queue.length === 0 || !queue.some((script) => live.some((lane) => lane.ports.length >= needs(script))))) resolve();
   };
   pump();
 });
 
-for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports; no lane had that many` });
+for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports; no lane left had that many${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
 const count = (status) => results.filter((row) => row.status === status).length;
 process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"), timeout: count("timeout"), skip: count("skip"), notRun: count("not run") })}\n`);

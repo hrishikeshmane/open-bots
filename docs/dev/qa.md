@@ -261,7 +261,7 @@ Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`
 after another on private port lanes (one script per lane at a time; a lane is a state dir with the
 sandbox tools installed, `openbots tools install`, and the ports it may use) and writes
 `DIR/results.md` and `results.json`: pass, fail with its FAIL lines, skip (exit 2: the host lacks
-something), timeout, or not run with the reason. Each script's output is `DIR/<script>.log`, its
+something), timeout, or not run with the reason. A stack a script leaves up is stopped with `openbots stop` on the state dirs its own log names, and only one recorded on that lane's ports; a lane whose ports stay busy is retired, never freed by stopping what listens there. Each script's output is `DIR/<script>.log`, its
 screenshots `DIR/<script>/`. A line added to `DIR/lanes.txt` joins a run as one more lane. Its
 `SPECIAL` table holds what a script takes beyond `--t3-port --control-port --web-port`: add a new
 script there when it needs an out dir, more ports or a bot-web started first.
