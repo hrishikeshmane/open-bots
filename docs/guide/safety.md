@@ -152,6 +152,7 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 | The `HOME` Bot sessions run with | `~/.openbots/home/` |
 | The sandbox tools you recorded | `~/.openbots/tools/` |
 | Old-glibc downloads | `~/.cache/openbots/` |
+| The browser Bots' computers run (installed on your tap) | `~/.openbots/t3/tools/chrome-headless-shell/` |
 
 A Bot you share exports as an `.openbots.json` file without memory or secrets.
 
@@ -171,7 +172,12 @@ Once:
 
 - `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
 - the pinned Executor release (checked by sha256) the first time OpenBots starts (unless you turned apps off), then the app catalog and its icons from Executor's feed (catalog.executor.sh);
-- on an old-glibc host, Debian's glibc packages and patchelf.
+- on an old-glibc host, Debian's glibc packages and patchelf;
+- the browser a Bot's computer runs, only when you press **Install the browser** in the Computer
+  tab, run `openbots tools install`, or run `openbots setup` while a Bot's computer is on: one https
+  download (about 132 MB) of the build OpenBots pins, from Google's Chrome for Testing site
+  (storage.googleapis.com). Its size and SHA-256 are checked against the ones written into OpenBots
+  before it is unpacked.
 
 When you import a signed Bot file that names a GitHub account: one request to GitHub for that
 account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept

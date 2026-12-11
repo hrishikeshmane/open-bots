@@ -23,7 +23,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots logs [lines] [--raw] [--service]` | The last lines of the launcher's and the server's logs, secrets removed. `--raw` shows the server's lines exactly as it wrote them (still without secrets); `--service` adds the service's log. Logs rotate at 10 MB. |
 | `openbots sessions` | List paired browsers; `--revoke <id>` signs one out. |
 | `openbots executor setup \| start \| stop \| status \| off` | The vault for connected apps, for scripts and retries: OpenBots sets it up by itself as it starts (`off` turns apps off and removes OpenBots' Executor setup, keeping its data). |
-| `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy); `tools record --bwrap F --socat F` adds your own builds. |
+| `openbots tools status` | What the sandbox uses and whether it works. `tools install` adds OpenBots' prebuilt tools (Linux x64, in the package, sha256-pinned; `--from DIR` another copy), then the browser Bots' computers run (a pinned 132 MB download, checked by sha256); `tools record --bwrap F --socat F` adds your own builds. |
 | `openbots url` | Your phone's address over Tailscale Serve (it sets it up if it's off), a QR code and a one-time pairing code. `url --plain` prints only the address; `url status \| check \| off` show, re-test or turn it off. |
 | `openbots pair --phone` | A new pairing code and QR code for another phone (the address must be on). |
 | `openbots remote enable \| status \| check \| off` | The same phone address as `url`, without a pairing code: turn it on, show it, re-test it or turn it off. |

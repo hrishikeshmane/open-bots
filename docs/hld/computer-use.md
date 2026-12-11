@@ -58,8 +58,16 @@ labels apply.
   - At most one browser per profile, enforced by a `run.json` lock.
   - A 5 s launch watchdog with one retry: the spike saw 3 silent hangs in 48 launches.
   - Each process group is killed by the PID the host captured.
-- **The browser is the headless shell T3's release already fetches.** Version 154 runs on AL2 glibc.
-  Later it moves to `openbots tools`, pinned by sha256.
+- **The browser is T3's pinned headless shell** (Chrome for Testing, `browserInstall.mjs`
+  `BROWSER_PIN`, equal to T3's `PreviewBrowser.ts` pin: version, size and sha256 per platform; a test
+  keeps them equal and ties the pin to `PLAYWRIGHT_VERSION`). The launcher installs it on the owner's
+  tap (Computer tab, `POST /v1/computer/browser/install`), `openbots tools install`, or `openbots
+  setup` when a Bot's computer is on, into T3's own layout in this install's T3 home
+  (`<t3Home>/tools/chrome-headless-shell/<platform>/<version>/`), where `findHeadlessShell` looks
+  first and T3's preview browser finds it too. Size and sha256 are checked before the archive is
+  read; the unpacker refuses anything outside its one top folder, links, devices and bad CRCs, and
+  renames the result into place only when whole. Playwright's cache is the fallback. 158 runs on AL2
+  glibc 2.26.
 - **The bwrap command**, using the static bwrap and socat from `sandbox-tools/linux-x64`, flags as
   measured in spike (c):
   - `--unshare-user --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try --unshare-net`
