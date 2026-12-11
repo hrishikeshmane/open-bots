@@ -2,8 +2,9 @@
  * The roster as every surface shows it (docs/hld/mockup.html), from plain per-Bot facts:
  *
  *   sections  desktop/tablet sidebar: the user's sections (their order, then alphabetical),
- *             then the default "Bots"; inside each, pinned Bots first (pin order), then by
- *             recency (working Bots first, then latest activity), then name
+ *             then the default "Bots"; inside each, pinned Bots first (pin order), then by the
+ *             sidebar order: "recent" (working Bots first, then latest activity, then name) or
+ *             "yours" (the owner's own list, then name: a row never moves for news)
  *   pinned    every pinned Bot in pin order (⌘1…9 index it, never capped)
  *   pinnedShown / pinnedMore
  *             the phone home's grid with `phonePinLimit` cells: past the limit the last cell is
@@ -66,6 +67,8 @@ export interface RosterBotInput {
   readonly handoffs?: RosterHandoffs | null;
   /** The owner's primary Bot (BotState.primary, one at a time: bots/primary.ts `primaryBotSlug`). */
   readonly primary?: boolean;
+  /** Its bot.json is still being read (or failed) and no name for it is known yet: `name` is only its slug. */
+  readonly nameLoading?: boolean;
 }
 
 export interface RosterRow {
@@ -98,6 +101,8 @@ export interface RosterRow {
   readonly handoffWaiting: boolean;
   /** The primary Bot: the star by its name, and Remove primary in its menu. */
   readonly primary: boolean;
+  /** No name to show yet (its bot.json unread, never seen named): rows draw a placeholder, never `name` (the slug). */
+  readonly nameLoading: boolean;
   /**
    * Its last reply hands the next step back to you (`asksYou`: a closing question, "your call",
    * "shall I"…) while no card, failure or work says more: a quiet mark on the row.
@@ -156,7 +161,15 @@ export interface RosterViewOptions {
   readonly defaultSectionTitle?: string;
   /** Cells of the phone pin grid (6: two rows of three); past it the last cell is the More tile. No cap without it. */
   readonly phonePinLimit?: number;
+  /** How unpinned rows sort inside a section (Settings › General › Sidebar order, per device): "recent" by default. */
+  readonly sidebarOrder?: SidebarOrder;
+  /** The owner's own order (slugs) for "yours"; Bots not in it follow by name. */
+  readonly ownOrder?: ReadonlyArray<string>;
 }
+
+/** Sidebar order: news moves a Bot up ("recent"), or the owner's order holds ("yours"). Pins come first in both. */
+export type SidebarOrder = "recent" | "yours";
+export const SIDEBAR_ORDERS: ReadonlyArray<SidebarOrder> = ["recent", "yours"];
 
 /** The phone home's pin grid: two rows of three. */
 export const PHONE_PIN_LIMIT = 6;
@@ -221,6 +234,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
     handoffWaiting: waiting !== null,
     primary: bot.primary === true,
+    nameLoading: bot.nameLoading === true,
     waitingOnYou: (status === "idle" || status === "unread") && repliesAskYou(bot.thread),
   };
 }
@@ -246,10 +260,12 @@ function byList<T>(items: ReadonlyArray<T>, list: ReadonlyArray<string>, key: (i
 }
 
 /**
- * Section headings show once the user has made a section (docs/design/simplify-v04.md change 4,
- * as T3 shows its labels only when they sort something): one default "Bots" section needs no title.
+ * Section headings show once the sidebar holds more than one group (shell design §2, as T3 shows its
+ * labels only when they sort something): a section of the user's (or an import's), or Rooms below
+ * the Bots. One default "Bots" list alone needs no title.
  */
-export const showsSectionHeadings = (view: Pick<RosterView, "sectionNames">): boolean => view.sectionNames.length > 0;
+export const showsSectionHeadings = (view: Pick<RosterView, "sectionNames">, others: { readonly rooms?: boolean } = {}): boolean =>
+  view.sectionNames.length > 0 || others.rooms === true;
 
 export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: RosterViewOptions = {}): RosterView {
   const visible = bots.filter((bot) => !bot.placement.hidden).map((bot) => toRosterRow(bot, options));
@@ -261,10 +277,13 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
     byName,
   );
   const pinRank = new Map(pinned.map((row, position) => [row.slug, position] as const));
+  const ownRank = new Map((options.ownOrder ?? []).map((slug, position) => [slug, position] as const));
+  const byOwn = (a: RosterRow, b: RosterRow) => (ownRank.get(a.slug) ?? Number.MAX_SAFE_INTEGER) - (ownRank.get(b.slug) ?? Number.MAX_SAFE_INTEGER) || byName(a, b);
+  const unpinned = options.sidebarOrder === "yours" ? byOwn : byActivity;
   const inSection = (a: RosterRow, b: RosterRow) => {
     if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
     if (a.pinned && b.pinned) return (pinRank.get(a.slug) ?? 0) - (pinRank.get(b.slug) ?? 0);
-    return byActivity(a, b);
+    return unpinned(a, b);
   };
 
   const named = new Map<string, Array<RosterRow>>();

@@ -1,7 +1,8 @@
 /**
- * The group chats in the sidebar (rooms phase 1, R10; grok-visual-gap §10): rows like the Bots'
- * (the members' faces as a cluster with the room's badge, the name, who works or what happened
- * last, the time in the tooltip), after the Bots, and only once a room exists: nothing at rest.
+ * The group chats in the sidebar (rooms phase 1, R10; shell design §2): rows like the Bots' (the
+ * members' faces as a cluster with the room's badge, the name, who works or what happened last,
+ * the time in the tooltip), after the Bots under their own "Rooms" heading on the desktop, and only
+ * once a room exists: nothing at rest. A member is named as its row names it, never by its id.
  */
 import { rowTime } from "@open-bots/bot-kit/roster";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
@@ -9,6 +10,9 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { SidebarGroup } from "@open-bots/bot-ui/components/sidebar";
+
+import { SidebarSectionHeading } from "../../app/shell/SidebarSectionHeading";
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
 import { botName } from "../../lib/bots/knownNames";
@@ -37,7 +41,14 @@ export function RoomsSection() {
   if (!botsListed && (directory.status === "ready" || directory.status === "error")) setBotsListed(true);
   if (!botsListed || rooms.length === 0 || (searching && !phone && !rail)) return null;
   const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
-  const nameOf = (slug: string) => botName(directory.records.find((record) => record.slug === slug) ?? null, slug);
+  // As its own row names it (bot-load `botName`); a Bot this browser never saw named takes the
+  // room's own record of its name, never its folder's id.
+  const memberNames = new Map(rooms.flatMap((room) => room.members.map((member) => [member.slug, member.name] as const)));
+  const nameOf = (slug: string) => {
+    const record = directory.records.find((candidate) => candidate.slug === slug) ?? null;
+    const name = botName(record, slug);
+    return record?.spec || name !== slug ? name : memberNames.get(slug) || "A Bot";
+  };
   const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
     room.members.map((member) => {
       const spec = specOf(member.slug);
@@ -93,7 +104,8 @@ export function RoomsSection() {
   return (
     // On a phone the Bots' list sits at -mx-2 (PhoneHome): the same here, so names line up (QA v0.5: 8 px in).
     // On the desktop the rooms follow the Bots at the rows' own pitch (one 4px gap, Grok's 58px).
-    <div className={cn("flex flex-col", phone ? "-mx-2" : cn("mt-1", ROW_GAP))} data-testid="rooms-section">
+    <SidebarGroup className={cn("p-0", phone ? "-mx-2 w-auto" : ROW_GAP)} data-testid="rooms-section">
+      {phone ? null : <SidebarSectionHeading>Rooms</SidebarSectionHeading>}
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
         const view = roomRowView(room, nameOf, timeOf(room));
@@ -107,7 +119,7 @@ export function RoomsSection() {
               phone
                 ? "grid w-full touch-manipulation grid-cols-[48px_minmax(0,1fr)] items-center gap-3.5 px-5 py-2.5 text-start select-none [-webkit-touch-callout:none] active:bg-row-hover focus-visible:bg-row-hover focus-visible:outline-none"
                 : // A Bot row's grid and face size (RowBody), so a room's name lines up with the Bots' (review R3).
-                  cn(ROW_GRID, "group/row outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? ROW_ACTIVE : ROW_IDLE),
+                  cn(ROW_GRID, "group/row outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset", active ? ROW_ACTIVE : ROW_IDLE),
             )}
             data-slug={room.slug}
             data-testid="room-row"
@@ -133,6 +145,6 @@ export function RoomsSection() {
           </Link>
         );
       })}
-    </div>
+    </SidebarGroup>
   );
 }
