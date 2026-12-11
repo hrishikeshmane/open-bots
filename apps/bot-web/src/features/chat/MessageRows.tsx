@@ -31,7 +31,7 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { AttachmentStrip } from "./Attachments";
 import { OutFileCards, useUserFiles } from "./FileCards";
 import { messageTime } from "./messageTime";
-import { usePacedText, useWordFade } from "./pacedReply";
+import { usePacedText, useWordFade, WORD_FADE } from "./pacedReply";
 import { takeFreshReaction, toggleMessageReaction, useReaction } from "./reactions";
 import { arrivedLive } from "./typingHold";
 import { useLongPress } from "../../lib/hold";
@@ -362,8 +362,8 @@ export function ReplyMessage(props: {
   const bubble = useRef<HTMLDivElement>(null);
   const veils = useRef<HTMLSpanElement>(null);
   // Only a reply that mounts streaming has the layer (kept after, so its last words finish fading).
-  const [layered] = useState(() => row.streaming);
-  useWordFade(bubble, veils, shown, row.streaming, live);
+  const [layered] = useState(() => WORD_FADE && row.streaming);
+  useWordFade(bubble, veils, shown, layered, live);
   return (
     // Grok's soft bubble, as wide as its words, up to 40rem. Where the column has room (a container
     // 42rem or wider) it leaves 12rem beside it for the toolbar (184px), centred on its end edge; in
