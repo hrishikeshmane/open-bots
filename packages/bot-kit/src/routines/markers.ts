@@ -141,14 +141,16 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
   // Cards the launcher declined while nobody was there (away.ts): the run says what it skipped.
   const quiet = `${outcome?.kind === "quiet" ? ": nothing new" : ""}${outcome?.declinedAway ? ` · ${outcome.declinedAway}` : ""}`;
   const last = epochOf(routine.lastRunAt);
+  // Cut short by a Stop or a restart: it started, it didn't finish.
+  const ran = (at: string) => (outcome?.kind === "stopped" ? `Its run ${relativeAt(at, options)} didn't finish` : `Ran ${relativeAt(at, options)}${quiet}`);
   if (last !== null && dayKey(last, options.timeZone) === dayKey(options.nowMs, options.timeZone)) {
-    return { kind: "today", label: "Today", tone: "ok", title: `Ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };
+    return { kind: "today", label: "Today", tone: outcome?.kind === "stopped" ? "muted" : "ok", title: ran(routine.lastRunAt!) };
   }
   if (routine.runCount === 0 || last === null) {
     return { kind: "new", label: "New", tone: "muted", title: routine.nextRunAt ? `Hasn't run yet · first run ${relativeAt(routine.nextRunAt, options)}` : "Hasn't run yet" };
   }
   const day = relativeDay(last, options);
-  return { kind: "last", label: day === "yesterday" ? "Yesterday" : day, tone: "muted", title: `Last ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };
+  return { kind: "last", label: day === "yesterday" ? "Yesterday" : day, tone: "muted", title: outcome?.kind === "stopped" ? ran(routine.lastRunAt!) : `Last ran ${relativeAt(routine.lastRunAt!, options)}${quiet}` };
 }
 
 /** "Next run Fri at 5:00 PM", or why there is none. */
@@ -162,18 +164,22 @@ export function nextRunLine(routine: Pick<RoutineView, "enabled" | "nextRunAt" |
 /**
  * "Ran 4 times · last today at 7:30 AM", "Never ran", "Ran once · a run waits for your answer in
  * the chat". T3's `runCount` counts the fires it sent to the chat; the runs that haven't finished
- * yet (the chat's latest run of the routine and the fires queued behind it, `outcome`) are not
- * counted as ran (qa-fresh Q-04: "Ran once" for a run that never started).
+ * yet (the chat's latest run of the routine and the fires queued behind it, `outcome`), and a
+ * latest run a Stop or a restart cut short, are not counted as ran (qa-fresh Q-04: "Ran once" for
+ * a run that never started).
  */
 export function lastRunLine(routine: Pick<RoutineView, "runCount" | "lastRunAt" | "lastRunStatus">, options: Pick<MarkerOptions, "nowMs" | "timeZone" | "locale" | "outcome">): string {
   const outcome = options.outcome ?? null;
   const unfinished = (outcome?.kind === "active" ? 1 : 0) + (outcome?.queuedRuns ?? 0);
-  const ran = Math.max(0, routine.runCount - unfinished);
+  // A run a Stop or a restart cut short ended without finishing: not "ran" either.
+  const cut = outcome?.kind === "stopped" ? 1 : 0;
+  const ran = Math.max(0, routine.runCount - unfinished - cut);
   const times = ran === 0 || !routine.lastRunAt ? "Never ran" : ran === 1 ? "Ran once" : `Ran ${ran} times`;
   if (unfinished > 0) {
     const now = outcome?.waitsOn === "you" ? "a run waits for your answer in the chat" : outcome?.waitsOn === "work" ? "a run is queued" : "a run is working";
     return `${times} · ${now}`;
   }
+  if (cut > 0) return `${times} · its last run didn't finish`;
   if (times === "Never ran") return times;
   const failed = routine.lastRunStatus === "failed" ? " (failed)" : "";
   return `${times} · last ${relativeAt(routine.lastRunAt!, options)}${failed}`;

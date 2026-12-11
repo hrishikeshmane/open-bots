@@ -534,6 +534,12 @@ describe("a routine fired behind a card nobody has answered (qa-fresh Q-04)", ()
     const done = routineRunOutcomes({ ...busy, runs: [{ ...intro, status: "completed" }, run("r1", 2, "completed", "task-1", "2026-10-14T15:24:00.000Z")] } as typeof chat).get("task-1")!;
     expect(done.waitsOn).toBeNull();
     expect(lastRunLine(fired, { ...LA, outcome: done })).toBe("Ran once · last today at 8:24 AM");
+    // Cut short by a Stop or a restart (T3: interrupted): ended, but it didn't run to the end.
+    const cut = routineRunOutcomes({ ...busy, runs: [{ ...intro, status: "completed" }, run("r1", 2, "interrupted", "task-1", "2026-10-14T15:24:00.000Z")] } as typeof chat).get("task-1")!;
+    expect(cut.kind).toBe("stopped");
+    expect(lastRunLine(fired, { ...LA, outcome: cut })).toBe("Never ran · its last run didn't finish");
+    expect(lastRunLine(routine({ runCount: 3 }), { ...LA, outcome: cut })).toBe("Ran 2 times · its last run didn't finish");
+    expect(routineMarker(fired, { ...LA, outcome: { ...cut, at: fired.lastRunAt } })).toMatchObject({ kind: "today", title: "Its run today at 8:24 AM didn't finish" });
     // Without the chat (no outcome), T3's count as before.
     expect(lastRunLine(fired, LA)).toBe("Ran once · last today at 8:24 AM");
   });
