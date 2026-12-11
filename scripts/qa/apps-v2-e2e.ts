@@ -388,28 +388,15 @@ try {
   const runtime = (await text(page, "[data-testid=apps-runtime]")) ?? "";
   check("settings: Apps runtime shows where it runs (only here)", runtimeShown && (runtime.includes(fake.url.replace("http://", "")) || runtime.includes(fake.url)), runtimeShown ? runtime : ((await page.evaluate(`location.href + " " + document.body.innerText.slice(0, 300)`)) as string));
 
-  // ---- OpenBot's first run: Grok's connect cards (the catalog's logo, verified, Manage and the accounts, the caption)
+  // ---- OpenBot's first run: with Gmail connected, what it sees names it and the card leads with an inbox job
   await page.goto(`${web}/bots/openbot`);
-  const answerField = async (bubble: string, value: string | null) => {
-    const field = `[data-testid=first-run][data-bubble=${bubble}] [data-testid=first-run-field]`;
-    if (!(await until(page, `document.querySelector(${JSON.stringify(field)})`, 30_000))) return;
-    await sleep(500);
-    await page.evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
-    if (value !== null) await page.send("Input.insertText", { text: value });
-    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
-  };
-  await answerField("ask-name", "Alex");
-  await answerField("ask-bot-name", null);
-  const cardsShown = await until(page, `document.querySelectorAll("[data-testid=first-run-app]").length >= 2`, 30_000);
-  check("first run: the Gmail and Google Calendar cards", cardsShown);
-  if (cardsShown) {
-    const gmailCard = (await page.evaluate(`(() => { const el = document.querySelector("[data-testid=first-run-app][data-app=gmail]"); return el ? { state: el.dataset.state, own: !!el.querySelector("[data-icon=own] img"), verified: !!el.querySelector("[data-testid=app-verified]"), chips: el.querySelectorAll("[data-testid=app-account-chip]").length, manage: el.querySelector("[data-testid=first-run-app-manage]")?.textContent ?? null, subtitle: el.querySelector("[data-testid=app-card-subtitle]")?.textContent ?? "" } : null; })()`)) as { state: string; own: boolean; verified: boolean; chips: number; manage: string | null; subtitle: string } | null;
-    check("first run: Gmail, connected, shows its logo, the verified mark, Manage and a chip per account", gmailCard !== null && gmailCard.state === "connected" && gmailCard.own && gmailCard.verified && gmailCard.chips >= 1 && gmailCard.manage === "Manage" && /^Connected · \d+ accounts?$/.test(gmailCard.subtitle), gmailCard);
-    const calendar = (await text(page, "[data-testid=first-run-app][data-app=google-calendar]")) ?? "";
-    check("first run: Google Calendar offers Connect: Let OpenBot use Google Calendar", /Let OpenBot use Google Calendar/.test(calendar) && /Connect/.test(calendar), calendar);
-    await until(page, `document.querySelector("[data-testid=app-connect-caption]")`);
-    const caption = (await page.evaluate(`[...document.querySelectorAll("[data-testid=app-connect-caption]")].map((el) => el.textContent)`)) as Array<string>;
-    check("first run: one caption under the cards, in the Bot's permission level's words", caption.length === 1 && /^OpenBot (asks before making changes|asks before sending or deleting anything|acts without asking, except payments)\. Disconnect at any time\.$/.test(caption[0] ?? ""), caption);
+  const cardShown = await until(page, `document.querySelector("[data-testid=first-run][data-bubble=jobs]")`, 30_000);
+  check("first run: the card of starter jobs", cardShown);
+  if (cardShown) {
+    const noticed = (await text(page, "[data-testid=first-run][data-bubble=noticed]")) ?? "";
+    check("first run: what it sees names Gmail as connected", /I can already use [^.]*Gmail/.test(noticed), noticed);
+    const jobs = (await page.evaluate(`[...document.querySelectorAll("[data-testid=first-run-job]")].map((el) => el.dataset.job + ":" + el.innerText.replace(/\\s+/g, " ").trim())`)) as Array<string>;
+    check("first run: an inbox job first, ready to send (no Connect)", jobs[0]?.startsWith("inbox:") === true && !/Connect/.test(jobs[0] ?? ""), jobs);
   }
 
   check("console: no page errors", page.consoleErrors.filter((line: string) => !/favicon|ERR_|401|404|net::/.test(line)).length === 0, page.consoleErrors.slice(0, 5));
@@ -428,10 +415,9 @@ try {
     else await p.goto(`${web}/apps`);
     await p.waitFor("[data-testid=app-card]");
   });
-  await shoot("first-run-cards", async (p) => {
+  await shoot("first-run-jobs", async (p) => {
     await p.goto(`${web}/bots/openbot`);
-    await p.waitFor("[data-testid=first-run-app][data-app=gmail]");
-    await p.evaluate(`document.querySelector("[data-testid=first-run-app][data-app=gmail]").scrollIntoView({ block: "center" }), true`);
+    await p.waitFor("[data-testid=first-run][data-bubble=jobs]");
   });
   await shoot("category", async (p) => {
     await p.goto(`${web}/apps`);

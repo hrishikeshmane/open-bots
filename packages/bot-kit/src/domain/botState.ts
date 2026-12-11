@@ -222,16 +222,18 @@ export type BotVoiceChoice = typeof BotVoiceChoice.Type;
 export const FIRST_RUN_STEPS = ["name", "bot-name", "done"] as const;
 
 /**
- * OpenBot's first run: OpenBots' own scripted messages (no model turn) that ask the owner's name
- * and the Bot's, then show what it can do. `name` and `bot-name` wait on an answer; `done` never
- * plays again. `skipped`: the owner wrote to the Bot before answering. Only on OpenBot.
+ * OpenBot's first run (bots/firstRun.ts): OpenBots' own scripted rows (no model turn), a hello, what
+ * the Bot sees on this install and a card of starter jobs. The steps keep the old name script's
+ * spellings, which the launcher's check accepts: `name` = nothing shown yet, `bot-name` = the card
+ * was shown, `done` = a job was picked or the owner wrote first (`skipped`); it never plays again.
+ * `ownerName` and `botName` are only on installs that answered the old script. Only on OpenBot.
  */
 export const BotFirstRun = Schema.Struct({
   script: Schema.Literal("openbot"),
   step: Schema.Literals(FIRST_RUN_STEPS),
-  /** The owner's answer to "What should I call you?" (also saved to USER.md). */
+  /** The old script's answer to the owner's name. */
   ownerName: Schema.optional(Line(80)),
-  /** The Bot's name the owner kept or chose. */
+  /** The old script's answer to the Bot's name. */
   botName: Schema.optional(Line(80)),
   skipped: Schema.optional(Schema.Boolean),
   /** When it finished. */

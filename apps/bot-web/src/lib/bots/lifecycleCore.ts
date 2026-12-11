@@ -685,33 +685,6 @@ export function makeLifecycle(deps: LifecycleDeps) {
   }
 
   /**
-   * Renames a Bot (OpenBot's first run: "What would you like to call me?"): the edit page's save
-   * with only the name changed (`planEdit` from the Bot as it is, `saveBot`), so bot.json, the
-   * persona files that name it, the project's title and BotState move together.
-   */
-  async function renameBot(input: {
-    readonly environmentId: EnvironmentId;
-    readonly control: ControlClient;
-    readonly record: BotRecord;
-    readonly name: string;
-    readonly driver: string | null;
-  }): Promise<ActionResult> {
-    const { record } = input;
-    if (record.spec === null) return failed("This Bot's bot.json can't be read: rename it in Edit.");
-    if (record.spec.name === input.name) return { ok: true, value: undefined };
-    const model = modelOf(record);
-    if (model === null) return failed("This Bot's model isn't known yet: rename it in Edit.");
-    let plan: EditPlan;
-    try {
-      plan = planEdit({ spec: record.spec, state: record.state, draft: { ...draftFromBot(record.spec, record.state, model), name: input.name }, driver: input.driver, current: model });
-    } catch (cause) {
-      return failed(errorSentence(cause));
-    }
-    const saved = await saveBot({ environmentId: input.environmentId, control: input.control, record, plan });
-    return saved.ok ? { ok: true, value: undefined } : saved;
-  }
-
-  /**
    * What Connect apps can offer here, read from the same launcher answers Connect apps draws
    * (`/v1/executor`, its feed and its apps; bot-kit `appsListedHere`), so the intro names only
    * apps the owner can find there and, where apps can't run, none. Null when unknown.
@@ -856,7 +829,7 @@ export function makeLifecycle(deps: LifecycleDeps) {
     return { ok: true, value: undefined };
   }
 
-  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun, renameBot };
+  return { createBot, duplicateBot, saveBot, switchBotModel, moveBotProvider, placeBot, setPlacementBySlug, setHiddenBySlug, setPrimaryBySlug, markOfferBySlug, deleteBot, rememberDestinationsBySlug, sendIntro, restartIntro, storeFirstRun };
 }
 
 /** What sendIntro did: sent it, recorded it as skipped (the chat had started), or nothing was due. */

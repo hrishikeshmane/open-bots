@@ -2,7 +2,8 @@
 
 If you already use Claude Code or Codex, OpenBots can bring in what you built there. Open
 **Settings › General › Bring in from Claude Code and Codex** (or search for "bring in" in the
-command palette) and tap **Look for them**.
+command palette) and tap **Look for them**. OpenBot's first run offers the same thing once, under
+its card of starter jobs.
 
 OpenBots looks on this computer once, when you tap, and shows you what it found before anything
 is made. Nothing in Claude Code or Codex changes.

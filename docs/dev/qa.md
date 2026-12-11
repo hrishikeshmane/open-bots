@@ -315,6 +315,28 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## A newcomer's first run, measured
+
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun]`
+types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
+launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
+headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
+`transcript-timed.txt` (every line with its second), `summary.json` (commands, questions, lines,
+words, seconds, bytes that landed in the download cache, how it ended, each screen and the seconds
+to the first reply) and `screens/` at 1440 and 390 wide, light and dark. Run it on two tarballs to
+compare a change the same way on the same machine.
+
+- Claude Code is this machine's native binary pointed at a local stub model
+  (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
+- `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
+  service, package or browser of the machine is touched, and "opened in the browser" is observed.
+- `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
+  once without it to see the real download.
+- On a setup screen it stops and records the one button the screen offers. It never presses a
+  button that installs a program or signs in (`scripts/qa/connect-claude-e2e.ts` covers that with
+  a stand-in CLI and release host).
+- A pairing link is a credential: transcripts keep only its address up to `/pair`.
+
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
 Build bot-web, then

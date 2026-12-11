@@ -296,7 +296,7 @@ describe("control API over remote access", () => {
     assert.equal((await request(port, { url: "/v1/devices/self", headers: bearer })).status, 401, "a device token on a local request");
     assert.equal((await request(port, { url: "/v1/devices/self", headers: { ...remote({ origin: "https://other.tail1234.ts.net" }), ...bearer } })).status, 403);
     assert.equal((await request(port, { url: "/v1/bots", headers: { ...remote(), ...bearer } })).status, 200);
-    for (const [method, url] of [["POST", "/v1/bots-provider/ensure"], ["GET", "/v1/executor"], ["GET", "/v1/devices"], ["POST", "/v1/devices/codes"], ["POST", "/v1/notifications/test"], ["PUT", "/v1/limits"], ["POST", "/v1/remote/off"], ["DELETE", "/v1/connectors/scout"]]) {
+    for (const [method, url] of [["POST", "/v1/bots-provider/ensure"], ["GET", "/v1/executor"], ["GET", "/v1/devices"], ["POST", "/v1/devices/codes"], ["POST", "/v1/notifications/test"], ["PUT", "/v1/limits"], ["POST", "/v1/remote/off"], ["DELETE", "/v1/connectors/scout"], ["GET", "/v1/providers/claude"], ["POST", "/v1/providers/claude/install"], ["POST", "/v1/providers/claude/sign-in"], ["POST", "/v1/providers/claude/sign-in/code"], ["POST", "/v1/providers/claude/sign-in/cancel"]]) {
       const answer = await request(port, { method, url, headers: { ...remote(), ...bearer, ...(method === "GET" ? {} : json) }, ...(method === "GET" ? {} : { body: {} }) }).catch((error) => {
         throw new Error(`${method} ${url}: ${error.message}`);
       });

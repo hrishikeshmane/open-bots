@@ -5,7 +5,7 @@
  *   avatar               BOT_COLORS, SHAPE_NAMES, lookFor (a look from the id), currentShape, suggestAvatar
  *   persona              renderPersonaFiles, renderMemoryFiles, renderBotFolder, OPEN_BOTS_RULES
  *   plan                 BotDraft, validateDraft, planNewBot, planDuplicate, planEdit, newBotState, withPlacement, withIntro, withVoice
- *   firstRun             OpenBot's scripted first run: firstRunBubbles, answerOwnerName/answerBotName/skipFirstRun, withOwnerName
+ *   firstRun             OpenBot's scripted first run: firstRunBubbles (hello, what it sees, a card of starter jobs), firstRunPhase/firstRunSeen/finishFirstRun, withOwnerName
  *   primary              the primary Bot (the roster's star): primaryBotSlug, withPrimary, the Look ahead offer and its ledger
  *   starter              the starter routine offer: starterOffer (a template Bot's paused suggestEnable routine), STARTER_OFFER_COPY
  *   intro                the creation intro turn: introMessage, isIntroMessage/introBody (the chat's chip), introIds
