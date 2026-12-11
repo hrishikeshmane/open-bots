@@ -56,7 +56,7 @@ report.
 | `AMBIGUOUS_CARD` | Name the card by its id (`openbots status --bots --json` lists them). |
 | `NEEDS_USER_APPROVAL` | Ask the owner about this card; only after their yes for it pass `--user-approved` (or answer it in the app). |
 | `REDIRECT_NOT_DELIVERED` | A card was declined while you were away but its note didn't reach the run: open the Bot's chat and tell it to skip that step. |
-| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Notifications › Channels), then try again. |
+| `CHANNEL_NOT_PAIRED` | Pair it in the app (Settings › Channels), then try again. |
 | `PRIVATE_WORDS_MISSING` | Put your private terms (names, logins, hosts) in <dev root>/config/private-words.txt, one per line. |
 | `PRIVATE_WORDS_FOUND` | Generalise or remove each private term the scan names, then run it again. |
 | `PRIVATE_WORDS_BAD_RULE` | Fix the /regex/flags line the scan names in your private-word list. |
@@ -112,10 +112,13 @@ wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is not
 start OpenBots from a plain Terminal or its service, not from inside another sandbox
 ([On a Mac](install.md#on-a-mac)).
 
-**Connect Claude says Claude Code couldn't be downloaded, or the download didn't match its checksum.**
+**Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, or it isn't signed by its publisher.**
 Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads
-Claude Code from `downloads.claude.ai` over https and checks it against the checksum Claude Code's
-publisher lists for that file before running it. "Couldn't be downloaded": this computer can't
+Claude Code from `downloads.claude.ai` over https, checks the publisher's signature on the release's
+manifest, and checks the file against the size and checksum that manifest lists before running it
+([what is checked](safety.md#the-claude-code-connect-claude-installs)). "Isn't signed by its
+publisher": the release host served a manifest without a valid signature by Claude Code's release
+key; try again later, or install Claude Code yourself from code.claude.com. "Couldn't be downloaded": this computer can't
 reach that address (a proxy or firewall, or no network), so fix that and press **Try again**.
 "Didn't match its checksum": something between you and the publisher changed the file; try again
 on another network. "Didn't start on this computer": install Claude Code yourself from

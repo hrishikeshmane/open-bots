@@ -64,6 +64,8 @@ export interface RosterThread extends AttentionInput {
     readonly text: string;
     /** Written by the person; user-role messages from routines and wakes are not. Default: role "user". */
     readonly fromUser?: boolean;
+    /** OpenBots' own words in the Bot's place (OpenBot's first run, a new Bot's hello): it hands nothing back. */
+    readonly scripted?: boolean;
   } | null | undefined;
   /**
    * What the pending request is about, read from the thread (`fetchPreview` with the request's

@@ -88,7 +88,8 @@ The launcher:
 
 A dev launcher only (QA):
 
-- `OPEN_BOTS_DEV_CLAUDE_RELEASES=http://127.0.0.1:<port>`: a dev launcher's Connect Claude downloads from this stand-in release host (Claude Code's layout: `/stable`, `/<version>/manifest.json`, `/<version>/<platform>/claude`) instead of `downloads.claude.ai`. Only on 127.0.0.1; a release launcher ignores it (`scripts/qa/connect-claude-e2e.ts`).
+- `OPEN_BOTS_DEV_CLAUDE_RELEASES=http://127.0.0.1:<port>`: a dev launcher's Connect Claude downloads from this stand-in release host (Claude Code's layout: `/stable`, `/<version>/manifest.json`, its signature `manifest.json.sig`, `/<version>/<platform>/claude`) instead of `downloads.claude.ai`. Only on 127.0.0.1; a release launcher ignores it (`scripts/qa/connect-claude-e2e.ts`).
+- `OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY=<file>`: the armored OpenPGP public key that stand-in host's manifests are signed with (`providerInstall.mjs` `releaseKey`). Only for a host on 127.0.0.1; Claude Code's own host always uses the key pinned in the source.
 - `OPEN_BOTS_DEV_EXECUTOR=fake|unsupported` and `OPEN_BOTS_DEV_EXECUTOR_SETUP_MS` (default 2400): Turn on apps sets up the fake Executor, or answers as an old glibc ([Connectors](connectors.md)).
 - `OPEN_BOTS_DEV_APP_ICONS_URL`: app icons from a local stand-in (`scripts/qa/fake-executor-http.mjs` `iconsUrl`) instead of the catalog's host.
 - `OPEN_BOTS_DEV_EVENTS_INTERVAL_MS`: how often event triggers look, 2 s to 10 min ([Routines](routines.md)).

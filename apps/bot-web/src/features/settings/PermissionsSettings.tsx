@@ -10,6 +10,7 @@ import { useMemo } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { useBotDirectory } from "../../lib/bots/directory";
+import { botName } from "../../lib/bots/knownNames";
 import { usePermissions } from "../../lib/permissions";
 import { Row, SELECT, Section } from "./rows";
 
@@ -55,7 +56,7 @@ export function PermissionsSettings() {
   const phone = useIsPhoneCredential();
   const directory = useBotDirectory();
   const bots = useMemo(
-    () => directory.records.filter((record) => record.state !== null).map((record) => ({ slug: record.slug, name: typeof record.spec?.name === "string" && record.spec.name.trim() !== "" ? record.spec.name : record.slug })),
+    () => directory.records.filter((record) => record.state !== null).map((record) => ({ slug: record.slug, name: botName(record) })),
     [directory.records],
   );
   const { view, error, save } = usePermissions();

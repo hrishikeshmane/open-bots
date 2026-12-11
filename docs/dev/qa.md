@@ -90,7 +90,7 @@ Settings' seven sections, its rows and its addresses are in [bot-web features](b
 Settings (`features/settings/sections.ts`: `/settings#<section>`, `/settings?row=<row>#<section>`
 and the older `/settings#<row>`, such as `#handoffs`, `#this-device`, `#devices`, `#claude`,
 `#codex` and `#diagnostics`, all read by `settingsTarget`); a command may
-`navigate("/settings#diagnostics")`. Usage & providers' Providers (`ProvidersSettings.tsx`, after
+`navigate("/settings#diagnostics")`. Models and usage's Providers (`ProvidersSettings.tsx`, after
 T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
 readiness `providerRows`: "Signed in · Amazon Bedrock", the one action), opening to its readiness checks
 (`provider-<id>`, `provider-<id>-checks`; they are not in Diagnostics, `isProviderCheck`), with the plan
@@ -227,8 +227,8 @@ bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/mot
 (`demo` walks the mockup; `inbox-draft`, `approval`, `memory-edit`, `question`, `question-other` (a choice that takes your own words), `secret`, `plan`, `tools`,
 `slow`, `fail`, `routine`, `markdown` cover one card each; `stale-approval` leaves a card pending
 on a finished run, as real Claude does after a Stop; `quiet`, `routine-failure`, `plan-limit` the
-reply markers; `intro` plays by itself for bot-web's creation intro, a message whose first line is
-`[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
+reply markers; `intro` plays by itself for an older Bot's restarted intro turn (new Bots open on
+OpenBots' own hello and send none), a message whose first line is `[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
 or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
 `/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,

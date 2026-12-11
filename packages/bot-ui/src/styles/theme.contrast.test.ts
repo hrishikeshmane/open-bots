@@ -57,7 +57,7 @@ const contrast = (a: [number, number, number], b: [number, number, number]) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-const SURFACES = ["canvas", "surface", "sidebar", "row-active", "row-hover", "control", "user-bubble", "bot-bubble", "group", "pill", "pill-hover", "popover"];
+const SURFACES = ["canvas", "surface", "sidebar", "row-active", "row-hover", "control", "user-bubble", "bot-bubble", "group", "pill", "pill-hover", "popover", "dialog"];
 const TEXT = ["text", "strong", "muted-text", "faint"];
 const STATUS = ["success-foreground", "error-foreground", "warning-foreground", "info-foreground", "diff-addition-foreground", "diff-deletion-foreground"];
 /**

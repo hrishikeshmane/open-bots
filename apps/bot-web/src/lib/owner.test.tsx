@@ -115,11 +115,10 @@ describe("the name while the launcher can't answer", () => {
 });
 
 describe("ownerDisplayName", () => {
-  it("is the name, else the computer's short label, else You", () => {
+  it("is the name, else You: the computer is never the person (shell design §6)", () => {
     expect(ownerDisplayName("Ada Lovelace", "my-laptop.tail1234.ts.net")).toBe("Ada Lovelace");
-    expect(ownerDisplayName("  ", "my-laptop.tail1234.ts.net")).toBe("my-laptop");
-    expect(ownerDisplayName(null, "home-vm")).toBe("home-vm");
-    expect(ownerDisplayName(null, "127.0.0.1:4773")).toBe("127.0.0.1:4773");
+    expect(ownerDisplayName("  ", "my-laptop.tail1234.ts.net")).toBe("You");
+    expect(ownerDisplayName(null, "home-vm")).toBe("You");
     expect(ownerDisplayName(null, null)).toBe("You");
     expect(ownerDisplayName(null, undefined)).toBe("You");
   });

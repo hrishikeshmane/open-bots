@@ -47,13 +47,13 @@ describe("the delete dialog's account of the conversation (RC-09)", () => {
     expect(slackDeleteLines({ bound: false, hasChat: false })).toEqual({ goes: null, kept: null });
     expect(slackDeleteLines({ bound: true, hasChat: true })).toEqual({
       goes: "Its Slack chat, and this computer's copy of what you sent it from Slack",
-      kept: "Your DM in Slack (Slack keeps its copy) and the Slack connection: it waits until you pick another Bot in Settings › Notifications › Channels",
+      kept: "Your DM in Slack (Slack keeps its copy) and the Slack connection: it waits until you pick another Bot in Settings › Channels",
     });
     expect(slackDeleteLines({ bound: false, hasChat: true }).kept).toBe("Your DM in Slack: Slack keeps its copy");
     // Telegram's the same way (M2).
     expect(channelDeleteLines("telegram", { bound: true, hasChat: true })).toEqual({
       goes: "Its Telegram chat, and this computer's copy of what you sent it from Telegram",
-      kept: "Your chat in Telegram (Telegram keeps its copy) and the Telegram connection: it waits until you pick another Bot in Settings › Notifications › Channels",
+      kept: "Your chat in Telegram (Telegram keeps its copy) and the Telegram connection: it waits until you pick another Bot in Settings › Channels",
     });
     expect(channelDeleteLines("telegram", { bound: false, hasChat: false })).toEqual({ goes: null, kept: null });
   });

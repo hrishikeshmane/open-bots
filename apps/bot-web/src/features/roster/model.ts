@@ -1,6 +1,6 @@
 /** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, ~/lib/bots knownNames.ts). */
-import { firstRunLastLine, type FirstRunFacts } from "@open-bots/bot-kit/bots";
-import type { BotFirstRun } from "@open-bots/bot-kit/domain";
+import { firstRunLastLine, introHello, type FirstRunFacts } from "@open-bots/bot-kit/bots";
+import type { BotFirstRun, BotState } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
 import { withCodexRunFailure, type ProjectSummary, type ThreadPreview, type ThreadSummary } from "@open-bots/t3-adapter";
@@ -16,6 +16,8 @@ export interface RosterRecord {
   readonly state: {
     readonly placement: { readonly section: string | null; readonly pinned: boolean; readonly hidden: boolean; readonly label?: string | null | undefined };
     readonly firstRun?: BotFirstRun | undefined;
+    readonly intro?: BotState["intro"] | undefined;
+    readonly install?: BotState["install"] | undefined;
   } | null;
 }
 
@@ -24,7 +26,8 @@ export interface RosterRecord {
  * `t3.thread.previewsAtom` (T3's shell carries none): undefined while unknown, null for none.
  * `handoffs`: its lines from the launcher's ledger (bot-kit handoffs `rosterHandoffs`), if any.
  * A chat with no message but OpenBot's first run previews the script's last line (its feed rows are ours, not T3's),
- * from `firstRunFacts` (FirstRun.tsx `useFirstRunFacts`) as the chat reads them, so the row says what the chat says.
+ * from `firstRunFacts` (FirstRun.tsx `useFirstRunFacts`) as the chat reads them, so the row says what the chat says;
+ * another new Bot's, its hello's last line (bot-kit `introHello`).
  * `primary`: it is the one primary Bot (`~/lib/bots` primarySlugOf: the star).
  * Until its bot.json is read, a Bot goes by the name this browser last showed for it, else its slug.
  */
@@ -32,6 +35,10 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
   const placement = record.state?.placement;
   const thread = record.homeThread;
   const firstRunLine = preview === null ? firstRunLastLine(record.state?.firstRun, { botName: record.spec?.name, facts: firstRunFacts }) : null;
+  // OpenBots' own first words, OpenBot's first run and any new Bot's hello: never "waiting on you"
+  // before the person has sent anything (a brand-new install reads calm; Q-32). Once a message is
+  // in the chat, the preview is T3's own and these lines are gone.
+  const helloLine = preview === null && firstRunLine === null ? helloLastLine(record) : null;
   if (record.spec) rememberName(record.slug, record.spec.name);
   return {
     slug: record.slug,
@@ -51,9 +58,11 @@ export function toRosterInput(record: RosterRecord, preview?: ThreadPreview | nu
                 ? undefined
                 : preview
                   ? { messageId: preview.messageId, role: preview.role, text: preview.text, fromUser: preview.fromUser }
-                  : firstRunLine === null
-                    ? null
-                    : { role: "assistant", text: firstRunLine, fromUser: false },
+                  : firstRunLine !== null
+                    ? { role: "assistant", text: firstRunLine, fromUser: false, scripted: true }
+                    : helloLine !== null
+                      ? { role: "assistant", text: helloLine, fromUser: false, scripted: true }
+                      : null,
             // What its pending request is about (bot-kit uses it only while the shell names that request).
             pendingDetail: preview?.pending ?? null,
           },
@@ -124,4 +133,11 @@ export function rowKey(
   if (event.key === "ArrowLeft") return at > 0 ? { focus: at - 1 } : null;
   if (event.key === "Escape") return at > 0 ? { focus: 0 } : null;
   return null;
+}
+
+/** A new Bot's hello, its last line (the chat shows the same rows), or null. */
+function helloLastLine(record: RosterRecord): string | null {
+  const install = record.state?.install;
+  if (install === undefined) return null;
+  return introHello({ intro: record.state?.intro, install }, record.spec?.name).at(-1)?.text ?? null;
 }
