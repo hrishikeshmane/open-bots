@@ -4,8 +4,10 @@
  *   usePacedText  the Markdown to render: bot-kit chat/reveal's prefix, stepped on animation frames
  *                 (a render per step, at most one every --duration-stream-step), on top of the
  *                 chat's frame batching (useFrameAtomValue); the whole text once the stream ends
- *   useWordFade   each newly shown word fades in over --duration-word-fade, painted through CSS
- *                 highlights: no element per word, nothing in the layout, colour only
+ *   useWordFade   each newly shown word fades in over --duration-word-fade: a veil in the bubble's
+ *                 colour lies over the words a step added and fades out (opacity, on the
+ *                 compositor); a few boxes per step at most, gone when they finish, outside the
+ *                 text and its layout
  *
  * Under reduced motion neither runs: the text shows as it comes, a frame at a time.
  */
@@ -29,6 +31,18 @@ function readPace(): RevealPace {
 }
 
 /**
+ * How much slower than the pace this device steps (1: at the pace, up to 8). A frame that runs long
+ * (over 50 ms) right after a step doubles it; each step whose frame keeps time eases it back.
+ * Measured: at 4x CPU a step's render and style pass on a long chat is itself a long task, and
+ * stepping at the pace there added two long tasks a second.
+ */
+let slowdown = 1;
+const LONG_FRAME_MS = 50;
+/** The device is behind: steps are spread out, and new words skip their fade (its rects cost a layout). */
+export const pacingStrained = () => slowdown > 1;
+const slowed = (pace: RevealPace): RevealPace => (slowdown === 1 ? pace : { ...pace, stepMs: pace.stepMs * slowdown, longStepMs: pace.longStepMs * slowdown });
+
+/**
  * The reply's Markdown to render now. Decided when it mounts: a reply that is streaming then is
  * paced (from its first word when `live`, it arrived while you watched; else from what it already
  * says), and one that mounts finished never is.
@@ -46,23 +60,30 @@ export function usePacedText(text: string, streaming: boolean, live: boolean): s
   });
   const latest = useRef(text);
   latest.current = text;
+  /** The last frame this reply's loop ran, and whether it stepped then. */
+  const lastFrame = useRef<{ readonly at: number; readonly stepped: boolean } | null>(null);
   useEffect(() => {
     if (!active) return;
-    const steps = readPace();
     let frame = 0;
     const tick = (now: number) => {
+      const before = lastFrame.current;
+      if (before?.stepped) slowdown = now - before.at > LONG_FRAME_MS ? Math.min(8, slowdown * 2) : Math.max(1, slowdown * 0.9);
+      const steps = slowed(readPace());
       const current = state.current ?? startReveal(latest.current, now, false, steps);
       const next = stepReveal(latest.current, current, now, false, steps);
       state.current = next;
-      if (next.shown !== current.shown) {
+      const stepped = next.shown !== current.shown;
+      lastFrame.current = { at: now, stepped };
+      if (stepped) {
         const value = revealedText(latest.current, next);
         // A transition, as the chat's frames are: a long reply's render yields to a scroll or typing.
         startTransition(() => setShown(value));
       }
       // Waiting on the next word to arrive: the next text wakes this up again.
       const interval = latest.current.length > steps.longAfter ? steps.longStepMs : steps.stepMs;
-      const stuck = next.shown === current.shown && now - current.at >= interval;
+      const stuck = !stepped && now - current.at >= interval;
       if (!stuck) frame = window.requestAnimationFrame(tick);
+      else lastFrame.current = null;
     };
     frame = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frame);
@@ -71,113 +92,41 @@ export function usePacedText(text: string, streaming: boolean, live: boolean): s
 }
 
 // ---- the word fade -------------------------------------------------------------------------------
+//
+// Not CSS highlights: changing `CSS.highlights` every frame forced a full-document style pass per
+// frame (about 45 ms at 1x CPU on a long chat, measured with frame-budget's stream-long), and a
+// highlight can't take a link's own colour. A veil only adds and removes a few boxes in its layer.
 
-/** Steps of the fade; each is one highlight per text colour. Enough that 240 ms reads as smooth. */
-const LEVELS = 8;
-
-interface Chunk {
-  readonly from: number;
-  readonly to: number;
-  readonly at: number;
-}
-
-interface Fader {
-  /** The reply's text nodes at the last commit, and where each starts in its text. */
-  nodes: ReadonlyArray<Text>;
-  starts: ReadonlyArray<number>;
-  length: number;
-  chunks: Array<Chunk>;
-  colors: WeakMap<Element, number>;
-}
-
-const faders = new Set<Fader>();
-/** Highlight per colour and level (`ob-word-<colour>-<level>`), with its rule in one sheet. */
-const highlights: Array<Array<Highlight>> = [];
-const colorIndex = new Map<string, number>();
-let sheet: CSSStyleSheet | null = null;
-let frame = 0;
-let fadeMs = 240;
-
-const supported = () => typeof CSS !== "undefined" && "highlights" in CSS && typeof Highlight === "function" && typeof CSSStyleSheet === "function";
-
-/** The highlights for one computed colour: each level a step of its opacity (color-mix: any colour space). */
-function colorSlot(color: string): number {
-  let index = colorIndex.get(color);
-  if (index !== undefined) return index;
-  index = colorIndex.size;
-  colorIndex.set(color, index);
-  if (sheet === null) {
-    sheet = new CSSStyleSheet();
-    document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+/** Words on their own background (code, a table, a mention's face) show at once: a veil would show as a box there. */
+const OWN_BACKGROUND = "pre, code, table, button, [data-mention], [data-find-skip]";
+const plain = new WeakMap<Element, boolean>();
+const veilable = (parent: Element) => {
+  let yes = plain.get(parent);
+  if (yes === undefined) {
+    yes = parent.closest(OWN_BACKGROUND) === null;
+    plain.set(parent, yes);
   }
-  const levels: Array<Highlight> = [];
-  for (let level = 0; level < LEVELS; level += 1) {
-    const name = `ob-word-${index}-${level}`;
-    const highlight = new Highlight();
-    CSS.highlights.set(name, highlight);
-    levels.push(highlight);
-    sheet.insertRule(`::highlight(${name}) { color: color-mix(in srgb, ${color} ${Math.round((level / LEVELS) * 100)}%, transparent); }`, sheet.cssRules.length);
-  }
-  highlights[index] = levels;
-  return index;
-}
+  return yes;
+};
 
-/** --ease-out's shape (cubic-bezier(0.23, 1, 0.32, 1)), closely enough for eight steps. */
-const easeOut = (progress: number) => 1 - (1 - progress) ** 4;
-
-function paint(now: number) {
-  frame = 0;
-  for (const levels of highlights) for (const highlight of levels) highlight.clear();
-  let running = false;
-  for (const fader of faders) {
-    fader.chunks = fader.chunks.filter((chunk) => now - chunk.at < fadeMs);
-    for (const chunk of fader.chunks) {
-      const level = Math.min(LEVELS - 1, Math.floor(easeOut(Math.max(0, now - chunk.at) / fadeMs) * LEVELS));
-      addRanges(fader, chunk, level);
-      running = true;
-    }
-  }
-  if (running) frame = window.requestAnimationFrame(paint);
-}
-
-function addRanges(fader: Fader, chunk: Chunk, level: number) {
-  const { nodes, starts } = fader;
-  // The first node the chunk touches (binary search on where each starts).
-  let low = 0;
-  let high = nodes.length - 1;
-  while (low < high) {
-    const middle = (low + high + 1) >> 1;
-    if (starts[middle]! <= chunk.from) low = middle;
-    else high = middle - 1;
-  }
-  for (let index = low; index < nodes.length && starts[index]! < chunk.to; index += 1) {
-    const node = nodes[index]!;
-    const start = Math.max(0, chunk.from - starts[index]!);
-    const end = Math.min(node.length, chunk.to - starts[index]!);
-    const parent = node.parentElement;
-    if (end <= start || parent === null) continue;
-    let slot = fader.colors.get(parent);
-    if (slot === undefined) {
-      slot = colorSlot(getComputedStyle(parent).color);
-      fader.colors.set(parent, slot);
-    }
-    const range = new Range();
-    range.setStart(node, start);
-    range.setEnd(node, end);
-    highlights[slot]![level]!.add(range);
-  }
-}
+let timing: { readonly fadeMs: number; readonly easing: string } | null = null;
 
 /**
- * Fades in what each commit adds to the reply under `ref` (its `[data-find-text]`). `live`: the
- * first commit's text fades too (a reply arriving), else it is already there.
+ * Fades in what each commit adds to the reply: `ref` is the bubble, `layer` an empty, absolutely
+ * placed layer over it that only this hook writes. `live`: the first commit's words fade too (a
+ * reply arriving), else they are already there.
  */
-export function useWordFade(ref: RefObject<HTMLElement | null>, text: string, enabled: boolean, live: boolean): void {
-  const fader = useRef<Fader | null>(null);
-  const [on] = useState(() => enabled && supported() && !reducedMotion());
+export function useWordFade(ref: RefObject<HTMLElement | null>, layer: RefObject<HTMLElement | null>, text: string, enabled: boolean, live: boolean): void {
+  const shown = useRef<number | null>(null);
+  /** The bubble's own fill, read once when its first words fade: the veil is the bubble, whatever its class. */
+  const fill = useRef<string | null>(null);
+  const turn = useRef(0);
+  const [on] = useState(() => enabled && !reducedMotion());
   useLayoutEffect(() => {
     const host = ref.current?.querySelector<HTMLElement>("[data-find-text]") ?? null;
-    if (!on || host === null) return;
+    const veils = layer.current;
+    if (!on || host === null || veils === null || typeof veils.animate !== "function") return;
+    // Where the text stood after the last commit, in characters of its rendered text.
     const nodes: Array<Text> = [];
     const starts: Array<number> = [];
     let length = 0;
@@ -187,31 +136,40 @@ export function useWordFade(ref: RefObject<HTMLElement | null>, text: string, en
       starts.push(length);
       length += node.length;
     }
-    const now = performance.now();
-    let current = fader.current;
-    if (current === null) {
-      fadeMs = readCssDuration("--duration-word-fade", fadeMs);
-      current = { nodes, starts, length: live ? 0 : length, chunks: [], colors: new WeakMap() };
-      fader.current = current;
-      faders.add(current);
+    const from = shown.current ?? (live ? 0 : length);
+    shown.current = length;
+    if (length <= from || pacingStrained()) return;
+    timing ??= { fadeMs: readCssDuration("--duration-word-fade", 240), easing: getComputedStyle(document.documentElement).getPropertyValue("--ease-out").trim() || "ease-out" };
+    if (fill.current === null) {
+      const styles = getComputedStyle(ref.current!);
+      fill.current = `${styles.backgroundColor}|${styles.direction}`;
     }
-    if (length > current.length) current.chunks.push({ from: current.length, to: length, at: now });
-    else if (length < current.length) current.chunks = current.chunks.filter((chunk) => chunk.from < length).map((chunk) => ({ ...chunk, to: Math.min(chunk.to, length) }));
-    current.nodes = nodes;
-    current.starts = starts;
-    current.length = length;
-    current.colors = new WeakMap();
-    // Before this commit paints: the new words start invisible, never a frame at full colour.
-    if (frame !== 0) window.cancelAnimationFrame(frame);
-    paint(now);
-  }, [ref, text, on, live]);
-  useEffect(
-    () => () => {
-      if (fader.current === null) return;
-      faders.delete(fader.current);
-      fader.current = null;
-      if (frame === 0) frame = window.requestAnimationFrame(paint);
-    },
-    [],
-  );
+    const [background, direction] = fill.current.split("|") as [string, string];
+    const box = veils.getBoundingClientRect();
+    const rtl = direction === "rtl";
+    // Every read first, then every write: a box appended between two reads made the next read a
+    // full style pass (measured: seconds per step at 4x CPU).
+    const rects: Array<DOMRect> = [];
+    for (let index = nodes.length - 1; index >= 0 && starts[index]! + nodes[index]!.length > from; index -= 1) {
+      const node = nodes[index]!;
+      if (node.parentElement === null || !veilable(node.parentElement)) continue;
+      const range = document.createRange();
+      range.setStart(node, Math.max(0, from - starts[index]!));
+      range.setEnd(node, node.length);
+      for (const rect of range.getClientRects()) if (rect.width >= 0.5 && rect.height >= 0.5) rects.push(rect);
+    }
+    if (rects.length === 0) return;
+    // One of the layer's few veils, in turn (never a new element: an element added or removed in a
+    // long chat costs a style pass of the whole page, from the app's many :has() rules), painted as
+    // one box per line of the step's new words and faded out on the compositor.
+    const veil = veils.children[turn.current % veils.children.length] as HTMLElement | undefined;
+    turn.current += 1;
+    if (veil === undefined) return;
+    const left = (rect: DOMRect) => (rtl ? box.right - rect.right : rect.left - box.left);
+    veil.style.backgroundImage = rects.map(() => `linear-gradient(${background}, ${background})`).join(",");
+    veil.style.backgroundSize = rects.map((rect) => `${rect.width + 1}px ${rect.height}px`).join(",");
+    veil.style.backgroundPosition = rects.map((rect) => `${rtl ? "right" : "left"} ${left(rect)}px top ${rect.top - box.top}px`).join(",");
+    veil.getAnimations().forEach((animation) => animation.cancel());
+    veil.animate([{ opacity: 1 }, { opacity: 0 }], { duration: timing.fadeMs, easing: timing.easing, fill: "forwards" });
+  }, [ref, layer, text, on, live]);
 }

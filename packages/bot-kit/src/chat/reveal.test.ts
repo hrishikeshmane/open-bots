@@ -42,7 +42,7 @@ describe("stepReveal: pacing", () => {
     expect(steps.at(-1)!.at).toBeLessThanOrEqual(400);
   });
 
-  it("past 1,500 characters a step comes at most every 96 ms", () => {
+  it("past 1,500 characters a step comes at most every 144 ms", () => {
     const text = `${words(400)} `;
     const start = { ...startReveal(text, 0, false), shown: 1_000 };
     const { steps } = play(text, start, 0);

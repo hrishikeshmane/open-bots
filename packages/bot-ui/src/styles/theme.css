@@ -236,7 +236,7 @@
      row at least typing-hold; the pending row shows its mark alone, its words after typing-words,
      and keeps each phrase at least typing-dwell, swapping them over typing-swap. */
   --duration-stream-step: 48ms;
-  --duration-stream-step-long: 96ms;
+  --duration-stream-step-long: 144ms;
   --duration-stream-catch-up: 700ms;
   --duration-word-fade: 240ms;
   --duration-arrive: 280ms;

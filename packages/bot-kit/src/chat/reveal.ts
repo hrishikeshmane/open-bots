@@ -23,7 +23,7 @@ export interface RevealPace {
 }
 
 /** The defaults; bot-web reads the durations from theme.css (`--duration-stream-*`). */
-export const REVEAL_PACE: RevealPace = { stepMs: 48, longStepMs: 96, longAfter: 1_500, floorCps: 70, catchUpMs: 700 };
+export const REVEAL_PACE: RevealPace = { stepMs: 48, longStepMs: 144, longAfter: 1_500, floorCps: 70, catchUpMs: 700 };
 
 export interface Reveal {
   /** Characters of the text shown. */

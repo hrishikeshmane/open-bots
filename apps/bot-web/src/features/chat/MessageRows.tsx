@@ -325,6 +325,8 @@ export function UserMessage(props: {
   );
 }
 
+const VEILS = [0, 1, 2, 3, 4] as const;
+
 /** The Bot's reply: text (folded when long and not the newest), file cards, reaction and actions. */
 export function ReplyMessage(props: {
   readonly row: AssistantRow;
@@ -358,7 +360,10 @@ export function ReplyMessage(props: {
   const [live] = useState(() => arrivedLive(row.key));
   const shown = usePacedText(row.text, row.streaming, live);
   const bubble = useRef<HTMLDivElement>(null);
-  useWordFade(bubble, shown, row.streaming, live);
+  const veils = useRef<HTMLSpanElement>(null);
+  // Only a reply that mounts streaming has the layer (kept after, so its last words finish fading).
+  const [layered] = useState(() => row.streaming);
+  useWordFade(bubble, veils, shown, row.streaming, live);
   return (
     // Grok's soft bubble, as wide as its words, up to 40rem. Where the column has room (a container
     // 42rem or wider) it leaves 12rem beside it for the toolbar (184px), centred on its end edge; in
@@ -372,6 +377,15 @@ export function ReplyMessage(props: {
         ref={bubble}
       >
         <AssistantBody collapsible={collapsible} mentions={props.mentions} streaming={row.streaming} text={shown} />
+        {/* The word fade's veils (pacedReply useWordFade) lie here, over the words, outside the text. */}
+        {layered ? (
+          <span aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" ref={veils}>
+            {/* Five veils in turn: a step's fade (240 ms) outlasts four steps (48 ms each). */}
+            {VEILS.map((index) => (
+              <span className="absolute inset-0 bg-no-repeat opacity-0" key={index} />
+            ))}
+          </span>
+        ) : null}
         {reaction ? <YourReaction align="start" emoji={reaction} reactionKey={key} /> : null}
         {actions && tray && armed ? (
         <MessageToolbar
