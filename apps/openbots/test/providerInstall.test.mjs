@@ -17,21 +17,103 @@ import { ROUTE_SCOPES } from "../src/control/scopes.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
-import { CLAUDE_RELEASES, claudePlatform, createClaudeInstaller, findProviderCliIn, installClaude, InstallError, releaseBase } from "../src/providerInstall.mjs";
+import { CLAUDE_RELEASE_FINGERPRINT, CLAUDE_RELEASES, claudePlatform, createClaudeInstaller, DEV_RELEASE_KEY_ENV, findProviderCliIn, installClaude as realInstallClaude, InstallError, readSigningKey, releaseBase, releaseKey, verifyReleaseSignature } from "../src/providerInstall.mjs";
 
 const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connect-")));
 const binary = (version) => Buffer.from(`#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version} (Claude Code)"; exit 0; fi\nexit 3\n`);
 const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 
-/** A release host as Claude Code's: /stable, /<v>/manifest.json, /<v>/<platform>/claude. */
-async function releaseHost({ version = "9.9.9", platform = "linux-x64", body = binary(version), manifestSha = sha(body), manifestSize = body.length, cutAt = null, slowMs = 0 } = {}) {
+// OpenPGP as Claude Code's release host writes it (RFC 4880): a v4 RSA key, a v4 binary signature.
+const u16 = (n) => Buffer.from([n >> 8, n & 0xff]);
+const u32 = (n) => {
+  const out = Buffer.alloc(4);
+  out.writeUInt32BE(n);
+  return out;
+};
+const pgpPacket = (tag, body) => Buffer.concat([Buffer.from([0xc0 | tag, 255]), u32(body.length), body]);
+const mpi = (raw) => {
+  let first = 0;
+  while (first < raw.length - 1 && raw[first] === 0) first++;
+  const value = raw.subarray(first);
+  return Buffer.concat([u16((value.length - 1) * 8 + (32 - Math.clz32(value[0]))), value]);
+};
+const armor = (kind, bytes) => `-----BEGIN PGP ${kind}-----\n\n${bytes.toString("base64").match(/.{1,64}/g).join("\n")}\n-----END PGP ${kind}-----\n`;
+const sub = (type, body) => Buffer.concat([Buffer.from([body.length + 1, type]), body]);
+
+/** A signing key of the test's own: `{ armored, fingerprint, key (readSigningKey), sign(data) }`. */
+function testSigningKey() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const jwk = publicKey.export({ format: "jwk" });
+  const body = Buffer.concat([Buffer.from([4]), u32(Math.floor(Date.now() / 1000)), Buffer.from([1]), mpi(Buffer.from(jwk.n, "base64url")), mpi(Buffer.from(jwk.e, "base64url"))]);
+  const fingerprint = crypto.createHash("sha1").update(Buffer.from([0x99])).update(u16(body.length)).update(body).digest("hex").toUpperCase();
+  const armored = armor("PUBLIC KEY BLOCK", pgpPacket(6, body));
+  const sign = (data) => {
+    const hashed = Buffer.concat([sub(2, u32(Math.floor(Date.now() / 1000))), sub(33, Buffer.concat([Buffer.from([4]), Buffer.from(fingerprint, "hex")]))]);
+    const head = Buffer.concat([Buffer.from([4, 0x00, 1, 10]), u16(hashed.length), hashed]);
+    const signed = Buffer.concat([data, head, Buffer.from([4, 0xff]), u32(head.length)]);
+    const unhashed = sub(16, Buffer.from(fingerprint.slice(-16), "hex"));
+    const digest = crypto.createHash("sha512").update(signed).digest();
+    return armor("SIGNATURE", pgpPacket(2, Buffer.concat([head, u16(unhashed.length), unhashed, digest.subarray(0, 2), mpi(crypto.sign("sha512", signed, privateKey))])));
+  };
+  return { armored, fingerprint, key: readSigningKey(armored), sign };
+}
+const KEY = testSigningKey();
+const OTHER_KEY = testSigningKey();
+/**
+ * Claude Code 2.1.332's manifest.json and manifest.json.sig exactly as
+ * https://downloads.claude.ai/claude-code-releases/2.1.332/ served them (the manifest is this
+ * object as `JSON.stringify(manifest, null, 2)` and a newline, byte for byte).
+ */
+const REAL_MANIFEST = Buffer.from(
+  `${JSON.stringify(
+    {
+      version: "2.1.332",
+      manifestSignatureEnforcement: "flag",
+      commit: "f2426755e0f17a3e021ff027d3c7af1ed42aedc2",
+      buildDate: "2026-11-24T21:00:12Z",
+      platforms: {"darwin-arm64": {"binary": "claude", "checksum": "5b8214f8f082f3187420b27b4063b9b4f4d9412cd66ea436d6d1966ad582700f", "size": 383795280}, "darwin-x64": {"binary": "claude", "checksum": "3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa", "size": 397278064}, "linux-arm64": {"binary": "claude", "checksum": "50c305fcb8912851ce774429131d94ed6f84edbe3d8d0ed7a59dade5d893acc0", "size": 385475840}, "linux-x64": {"binary": "claude", "checksum": "a2df1f41bb00250992926420d0063f89b127cb81abdd284dbefb80c50ff1d026", "size": 402325736}, "linux-arm64-musl": {"binary": "claude", "checksum": "122dd3751257a9e769d8c08b19d16e45f3e86c43a09e18d7182fc01c81143246", "size": 373170864}, "linux-x64-musl": {"binary": "claude", "checksum": "81f466623d672aed9504ad29b8bb2f240b24f3cc05c255054649250720a1900f", "size": 386855640}, "win32-x64": {"binary": "claude.exe", "checksum": "e6652f9170a07df45f1db3e0520f1df0f7b385181ff74f70f49398a67b5fd320", "size": 403083424}, "win32-arm64": {"binary": "claude.exe", "checksum": "3e5f5a60279364592f2be7b35a7812f8474e5c8ac809203ceb0a4b12bcd02f32", "size": 389167264}},
+      sdkCompat: { testedWrapperVersions: Array.from({ length: 32 }, (_, i) => 300 + i).filter((n) => n !== 313 && n !== 320).map((n) => `0.3.${n}`), harnessSchema: 1 },
+    },
+    null,
+    2,
+  )}\n`,
+);
+const REAL_SIGNATURE = `-----BEGIN PGP SIGNATURE-----
+
+iQIzBAABCgAdFiEEMd3eJN36tnn0LXvSuqkp/xp+ys4FAmsGALAACgkQuqkp/xp+
+ys4J+g//QU0OLDj7By0mhP4qYUVxZ6QE0xym84AE4s2SoPN06pD6DTxfqI4+JHmr
+p5FM5TVGqFm4Dj860ZFUiY7g19hkhAVg/SqU2D5v6axxsHTBzCzgJEE0l/k64OfW
+6Xe3hAnXWWza9S6Qk/5Hp088crHd+vGRNuXdJ9IpzGoIXVhgYFtjEfxf3DE8bNiV
+78pI+ZzWBd6iixe8lqbsvDLa1mvbTZEHEcHQgrmOIQNXurAkQdY5081L4nZRmCAA
+JWrT9pRte+yFI/L4Yh+girwLDACb+ZelPPzRyox0jHBSGe1Jgc2EVvbZG/inY6bo
+f33haxOsQfAMAMkC5FxI0AaemPfuGg1ycodaZObkcnMmgccF+uL83lBagKMKUnBy
+dRlngmVJv6YFh/K61eQ17cSl4Gl5UmbT6RrDj6w79iOXofwlwVcwZywjTEDEtT8C
+oMYvJt+aWefpb7AZBiioZvailQ1SEnTQJnDeYMHm5NGeF9FElg+E2aOFRpn7opEQ
+OK0/lCYNYFskWWxRfSYCc3Xh4XnDFjIHDealRDml84Ewb9KDNmqs0xJP4Tg4PAm5
+X0Cb6nceBOk+sBLZKByMDSKUqdul27nU5B3KAnkeaeIL/KeYhWuBbABORH4VV54L
+1XUjNetNsFKC2F4GjtC/aVn6vrgILq2Su0m6QURO4AEE5zEQ+jA=
+=jfbE
+-----END PGP SIGNATURE-----
+`;
+/** The stand-in hosts here sign with KEY. */
+const installClaude = (options) => realInstallClaude({ signingKey: KEY.key, ...options });
+
+/**
+ * A release host as Claude Code's: /stable, /<v>/manifest.json (+ .sig), /<v>/<platform>/claude.
+ * `signature`: the .sig's text, a function of the manifest's bytes, or null for none (404).
+ * `contentLength`: the manifest's size ("manifest") or the body's ("body").
+ */
+async function releaseHost({ version = "9.9.9", platform = "linux-x64", body = binary(version), manifestSha = sha(body), manifestSize = body.length, manifestVersion = version, signature = (bytes) => KEY.sign(bytes), contentLength = "manifest", cutAt = null, slowMs = 0 } = {}) {
   const hits = [];
+  const manifest = Buffer.from(JSON.stringify({ version: manifestVersion, platforms: { [platform]: { binary: "claude", checksum: manifestSha, size: manifestSize } } }, null, 2) + "\n");
+  const sig = typeof signature === "function" ? signature(manifest) : signature;
   const server = http.createServer((request, response) => {
     hits.push(request.url);
     if (request.url === "/stable") return response.end(`${version}\n`);
-    if (request.url === `/${version}/manifest.json`) return response.end(JSON.stringify({ version, platforms: { [platform]: { binary: "claude", checksum: manifestSha, size: manifestSize } } }));
+    if (request.url === `/${version}/manifest.json`) return response.end(manifest);
+    if (request.url === `/${version}/manifest.json.sig` && sig !== null) return response.end(sig);
     if (request.url === `/${version}/${platform}/claude`) {
-      response.writeHead(200, { "content-length": String(manifestSize) });
+      response.writeHead(200, { "content-length": String(contentLength === "manifest" ? manifestSize : body.length) });
       if (cutAt !== null) {
         response.write(body.subarray(0, cutAt));
         setTimeout(() => request.socket.destroy(), 20);
@@ -116,6 +198,85 @@ describe("installing Claude Code into OpenBots' own folder", () => {
     }
   });
 
+  /** A release `host` that serves `body` (a marker-touching script): refused for `reason`, nothing in bin/ or tmp/, nothing run. */
+  async function refusedWithNothingInstalled({ reason, detail, ...options }) {
+    const dir = scratch();
+    const ran = path.join(dir, "ran");
+    const body = Buffer.from(`#!/bin/sh\ntouch ${ran}\necho "9.9.9 (Claude Code)"\n`);
+    const host = await releaseHost({ body, ...options });
+    try {
+      const cliDir = path.join(dir, "cli");
+      await assert.rejects(installClaude({ cliDir, base: host.base, platform: "linux-x64" }), (error) => error instanceof InstallError && error.reason === reason && detail.test(error.message));
+      assert.deepEqual(left(path.join(cliDir, "bin")), [], "nothing in bin/");
+      assert.deepEqual(left(path.join(cliDir, "tmp")), [], "no temp folder left");
+      assert.equal(fs.existsSync(ran), false, "nothing ran the file");
+      return host.hits;
+    } finally {
+      host.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  it("a download larger than the manifest says is stopped mid-stream and installs nothing", async () => {
+    await refusedWithNothingInstalled({ manifestSize: 8, contentLength: "body", reason: "checksum", detail: /larger than the manifest says/ });
+  });
+
+  it("a download that ends short of the manifest's size installs nothing", async () => {
+    await refusedWithNothingInstalled({ manifestSize: 4096, contentLength: "body", reason: "checksum", detail: /of 4096 bytes/ });
+  });
+
+  it("a manifest with no signature installs nothing, and the binary isn't even fetched", async () => {
+    const hits = await refusedWithNothingInstalled({ signature: null, reason: "signature", detail: /no manifest signature/ });
+    assert.equal(hits.some((url) => url.endsWith("/claude")), false);
+  });
+
+  it("a manifest signed by another key installs nothing", async () => {
+    const hits = await refusedWithNothingInstalled({ signature: (bytes) => OTHER_KEY.sign(bytes), reason: "signature", detail: /signed by another key/ });
+    assert.equal(hits.some((url) => url.endsWith("/claude")), false);
+  });
+
+  it("a manifest changed after it was signed installs nothing", async () => {
+    // The signature is the one for a manifest naming another sha256.
+    const hits = await refusedWithNothingInstalled({ signature: (bytes) => KEY.sign(Buffer.from(bytes.toString().replace(/"checksum": "[a-f0-9]{8}/, '"checksum": "00000000'))), reason: "signature", detail: /doesn't match the manifest/ });
+    assert.equal(hits.some((url) => url.endsWith("/claude")), false);
+  });
+
+  it("a signature that isn't OpenPGP, and a signed manifest of another version, install nothing", async () => {
+    await refusedWithNothingInstalled({ signature: "<html>not found</html>", reason: "signature", detail: /unreadable signature/ });
+    await refusedWithNothingInstalled({ manifestVersion: "9.9.8", reason: "signature", detail: /9\.9\.8's, not 9\.9\.9's/ });
+  });
+
+  it("a release host with no signing key installs nothing; a dev stand-in's key comes from its file, on 127.0.0.1 only", async () => {
+    const dir = scratch();
+    const host = await releaseHost();
+    try {
+      assert.equal(releaseKey({ base: CLAUDE_RELEASES }).fingerprint, CLAUDE_RELEASE_FINGERPRINT);
+      assert.equal(releaseKey({ base: host.base, env: {} }), null);
+      assert.equal(releaseKey({ base: "https://mirror.example/releases", env: { [DEV_RELEASE_KEY_ENV]: "/nonexistent" } }), null);
+      const cliDir = path.join(dir, "cli");
+      await assert.rejects(realInstallClaude({ cliDir, base: host.base, platform: "linux-x64" }), (error) => error.reason === "signature" && /no signing key/.test(error.message));
+      assert.deepEqual(left(path.join(cliDir, "bin")), []);
+      const keyFile = path.join(dir, "stand-in.asc");
+      fs.writeFileSync(keyFile, KEY.armored);
+      assert.equal(releaseKey({ base: host.base, env: { [DEV_RELEASE_KEY_ENV]: keyFile } }).fingerprint, KEY.fingerprint);
+      const result = await realInstallClaude({ cliDir, base: host.base, platform: "linux-x64", signingKey: releaseKey({ base: host.base, env: { [DEV_RELEASE_KEY_ENV]: keyFile } }) });
+      assert.equal(result.version, "9.9.9");
+    } finally {
+      host.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("the pinned key checks Claude Code's own signature: 2.1.332's manifest as published, and refuses it one byte changed", () => {
+    const key = releaseKey({ base: CLAUDE_RELEASES });
+    verifyReleaseSignature(REAL_MANIFEST, REAL_SIGNATURE, key);
+    const changed = Buffer.from(REAL_MANIFEST);
+    changed[changed.indexOf("a2df1f41")] = "b".charCodeAt(0);
+    assert.throws(() => verifyReleaseSignature(changed, REAL_SIGNATURE, key), (error) => error.reason === "signature");
+    assert.throws(() => verifyReleaseSignature(REAL_MANIFEST, REAL_SIGNATURE, KEY.key), (error) => error.reason === "signature" && /another key/.test(error.message));
+    assert.throws(() => readSigningKey(KEY.armored, { fingerprint: CLAUDE_RELEASE_FINGERPRINT }), /not 31DD/);
+  });
+
   it("a binary that doesn't say the release's version, or a download cut off, installs nothing; a retry then works", async () => {
     const dir = scratch();
     const wrong = binary("1.0.0");
@@ -156,7 +317,7 @@ describe("installing Claude Code into OpenBots' own folder", () => {
     const host = await releaseHost({ slowMs: 150 });
     const ready = [];
     try {
-      const installer = createClaudeInstaller({ cliDir: path.join(dir, "cli"), base: host.base, platform: "linux-x64", onReady: (result) => ready.push(result.version) });
+      const installer = createClaudeInstaller({ cliDir: path.join(dir, "cli"), base: host.base, platform: "linux-x64", signingKey: KEY.key, onReady: (result) => ready.push(result.version) });
       assert.equal(installer.start().phase, "downloading");
       installer.start();
       await installer.settled();
@@ -373,7 +534,7 @@ describe("the Connect Claude routes", () => {
     fs.mkdirSync(layout.root, { recursive: true });
     const paths = controlPaths(layout, { home: path.join(dir, "home") });
     token = ensureControlToken(paths.controlDir);
-    const installer = createClaudeInstaller({ cliDir: paths.cliDir, base: host.base, platform: "linux-x64" });
+    const installer = createClaudeInstaller({ cliDir: paths.cliDir, base: host.base, platform: "linux-x64", signingKey: KEY.key });
     const signIn = createClaudeSignIn({ configDir: paths.claudeBotsDir, home: path.join(dir, "home"), claudePath: () => signInStandIn(dir) });
     server = await startControlServer({ port: 0, paths, launcherVersion: "0.0.1", t3Version: "test", dev: true, ensureOnStart: false, claudeInstaller: installer, claudeSignIn: signIn });
     port = server.address().port;
