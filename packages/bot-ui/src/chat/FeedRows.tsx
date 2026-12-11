@@ -289,7 +289,7 @@ export const UserBubble = memo(function UserBubble(props: {
         {...props.holdProps}
         {...(props.focusable ? ROW_FOCUS : null)}
         className={cn(
-          "relative max-w-[75%] rounded-[18px] bubble-accent px-3.5 py-[7px] text-[15px] leading-[22px] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
+          "relative max-w-[75%] rounded-bubble bubble-accent px-3.5 py-2.5 text-[15px] leading-[22px] break-words whitespace-pre-wrap max-md:max-w-[82%] max-md:text-base",
           ROW_RING,
           // Dimmed only once a send is slow, as "Sending…" shows (a quick one never flickers,
           // MOTION-REVIEW-2 N8): mounted at full, it dims after 600 ms and brightens back at once
@@ -498,10 +498,10 @@ export function ContextBoundary(props: { readonly text: string; readonly note: s
   );
 }
 
-/** "Today" (mockup `.caption`). */
+/** The time stamp at the top of a run of messages, "Today 3:38 PM" (shell design §3: 12px faint, centred). */
 export function DayCaption(props: { readonly text: string }) {
   return (
-    <div className="self-center text-xs text-faint max-md:text-[13px]" role="separator">
+    <div className="self-center text-center text-xs leading-4 text-faint tabular-nums" data-testid="time-stamp" role="separator">
       {props.text}
     </div>
   );

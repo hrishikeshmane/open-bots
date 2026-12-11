@@ -34,7 +34,6 @@ import {
   KeyRoundIcon,
   ListChecksIcon,
   MailIcon,
-  MessageCircleQuestionIcon,
   RotateCcwIcon,
   PowerIcon,
   SearchIcon,
@@ -529,7 +528,7 @@ export const ApprovalCard = memo(function ApprovalCard(props: {
   const secondary = actions.filter((action) => action.tone !== "primary").reverse();
   const shown = row.detail ? shownApprovalTarget(row.detail) : null;
   return (
-    <ChatCard aria-labelledby={titleId} data-request-id={row.approval.requestId} data-testid="approval-card">
+    <ChatCard aria-labelledby={titleId} className="rounded-card max-md:rounded-card" data-request-id={row.approval.requestId} data-testid="approval-card">
       <ChatCardHeader end={row.app ? <AppChip app={row.app} /> : null} icon={<Icon />} subtitle={row.subtitle} title={row.title} titleId={titleId} />
       {row.detail || row.meta || row.reason || row.fullAccess ? (
         <ChatCardBody>
@@ -722,9 +721,14 @@ export function useQuestionForm(props: {
     if (ready) void run("answer", () => props.onAnswer(ready));
   };
   const cardRef = useRef<HTMLElement>(null);
+  // "Something else" opened (its field shows): per question; one seeded with a typed answer is open.
+  const [others, setOthers] = useState<ReadonlySet<string>>(() => new Set(request.questions.filter((question) => (drafts[question.id]?.custom ?? "") !== "").map((question) => question.id)));
+  const openOther = (questionId: string) => setOthers((current) => (current.has(questionId) ? current : new Set(current).add(questionId)));
   const pick = (questionIndex: number, optionIndex: number) => {
     const question = request.questions[questionIndex];
     if (!question) return;
+    // The letter after the options is "Something else": it opens the field.
+    if (optionIndex === question.options.length) return openOther(question.id);
     const value = question.options[optionIndex]!.value;
     // One question at a time, the picked single choice again means "that one" (it moves on), not "none".
     if (props.activeIndex !== undefined && !question.multiSelect && latest.current[question.id]?.selected.includes(value)) return;
@@ -754,12 +758,12 @@ export function useQuestionForm(props: {
       if (!current.answerable) return;
       const questionIndex = current.activeIndex ?? current.questions.findIndex((question) => question.options.length > 0);
       const question = current.questions[questionIndex];
-      const index = question ? optionIndexForKey(event.key, question.options.length) : -1;
+      const index = question ? optionIndexForKey(event.key, keyCount(question)) : -1;
       if (index < 0) return;
       event.preventDefault();
       current.pick(questionIndex, index);
-      // Focus the picked option, so Enter answers from here.
-      cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${current.activeIndex === undefined ? questionIndex + 1 : 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
+      // Focus the picked option, so Enter answers from here ("Something else" focuses its field itself).
+      if (index < question!.options.length) cardRef.current?.querySelectorAll<HTMLElement>(`fieldset:nth-of-type(${current.activeIndex === undefined ? questionIndex + 1 : 1}) [data-testid=question-option]`)[index]?.focus({ preventScroll: true });
     };
     window.addEventListener("keydown", onKey);
     return () => {
@@ -778,8 +782,11 @@ export function useQuestionForm(props: {
     }
     const question = request.questions.find((candidate) => candidate.id === questionId);
     if (!question) return;
-    const index = optionIndexForKey(event.key, question.options.length);
-    if (index >= 0) {
+    const index = optionIndexForKey(event.key, keyCount(question));
+    if (index === question.options.length) {
+      event.preventDefault();
+      openOther(question.id);
+    } else if (index >= 0) {
       event.preventDefault();
       setDrafts((current) => ({ ...current, [question.id]: toggleOption(question, current[question.id], question.options[index]!.value) }));
     } else if (event.key === "Enter" && answers) {
@@ -787,7 +794,43 @@ export function useQuestionForm(props: {
       submit();
     }
   };
-  return { request, drafts, setDrafts, answers, disabled, single, submit, cardRef, onKeyDown, busy, error, run, titleId };
+  return { request, drafts, setDrafts, answers, disabled, single, submit, cardRef, onKeyDown, busy, error, run, titleId, others, openOther };
+}
+
+/** Whether a question ends with a "Something else" row (options to pick, and free text allowed). */
+const hasOther = (question: QuestionRow["request"]["questions"][number]): boolean => question.allowCustomAnswer && question.options.length > 0;
+/** How many rows its letters reach: the options, then "Something else". */
+const keyCount = (question: QuestionRow["request"]["questions"][number]): number => question.options.length + (hasOther(question) ? 1 : 0);
+
+/**
+ * The question card's look (shell design §3), shared by the docked card, the feed's card and the
+ * first run's starter card: 44px option rows (wrapping, the key top-aligned), a 26px key chip, the
+ * fill on hover and keyboard focus.
+ */
+export const QUESTION_ROW =
+  "group/option grid min-h-11 w-full items-start gap-3 rounded-row px-2 py-[9px] text-start text-[15px] leading-[22px] text-foreground transition-colors duration-(--duration-color) outline-none hover:bg-pill-hover focus-visible:bg-pill-hover focus-visible:ring-1 focus-visible:ring-ring/40 focus-visible:ring-inset dark:hover:bg-row-hover dark:focus-visible:bg-row-hover";
+export const QUESTION_KEY = "size-[26px] shrink-0 rounded-lg text-xs font-semibold transition-colors duration-(--duration-color)";
+const QUESTION_KEY_IDLE = "bg-border text-muted-foreground dark:bg-control";
+const QUESTION_KEY_PICKED = "bg-primary text-primary-foreground";
+
+/**
+ * The card's head: the question as its title (15/22 semibold), then one faint line with what used
+ * to be its small header ("Offsite venue · 1/2 · Waiting since 7:15 PM"). `meta` items are joined by dots.
+ */
+export function QuestionHead(props: { readonly title: ReactNode; readonly titleId: string; readonly meta: ReactNode; readonly truncate?: boolean; readonly className?: string }) {
+  return (
+    <span className={cn("grid min-w-0 gap-0.5", props.className)}>
+      <span className={cn("text-[15px] leading-[22px] font-semibold text-strong", props.truncate ? "truncate" : "wrap-anywhere")} dir="auto" id={props.titleId}>
+        {props.title}
+      </span>
+      <span
+        className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-xs leading-4 text-faint tabular-nums empty:hidden [&>*:not(:first-child)]:before:me-1.5 [&>*:not(:first-child)]:before:content-['·'] [&_[data-testid=card-waiting]]:text-xs [&_[data-testid=card-waiting]]:text-faint [&_[data-testid=card-waiting]_svg]:hidden"
+        data-testid="question-meta"
+      >
+        {props.meta}
+      </span>
+    </span>
+  );
 }
 
 /**
@@ -815,25 +858,24 @@ export function QuestionFields(props: {
         const draft = drafts[question.id];
         const groupId = `${titleId}-${question.id}`;
         return (
-          <fieldset className="grid gap-1.5" disabled={disabled} key={question.id} onKeyDown={(event) => form.onKeyDown(event, question.id)}>
+          <fieldset className="grid gap-0.5" disabled={disabled} key={question.id} onKeyDown={(event) => form.onKeyDown(event, question.id)}>
             {single ? null : (
-              <legend className="mb-1 text-[13px] text-foreground">
-                <span className="font-medium text-strong">{question.header}</span>
-                <span className="text-muted-foreground"> · {question.question}</span>
+              <legend className="mb-1 px-2 text-[15px] leading-[22px] font-semibold text-strong" dir="auto">
+                {question.question}
+                {question.header && question.header !== question.question ? <span className="ms-1.5 text-xs font-normal text-faint">{question.header}</span> : null}
               </legend>
             )}
             {question.options.length > 0 ? (
-              <div aria-label={question.question} className="-ms-2 grid gap-0.5" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
+              <div aria-label={question.question} className="grid" id={groupId} role={question.multiSelect ? "group" : "radiogroup"}>
                 {question.options.map((option, index) => {
                   const selected = draft?.selected.includes(option.value) === true;
                   return (
                     <button
                       aria-checked={selected}
-                      // The key first, as the option's mark, then the label (and a checkbox when several can be picked); unpicked rows dimmed.
+                      // The key first, as the option's mark, then the label (and a checkbox when several can be picked).
                       className={cn(
-                        "group/option grid w-full items-center gap-3 rounded-xl px-2 py-1.5 text-start transition-colors duration-(--duration-color) outline-none focus-visible:ring-1 focus-visible:ring-primary/25 focus-visible:ring-inset min-h-10 max-md:min-h-11",
-                        question.multiSelect ? "grid-cols-[24px_1fr_auto]" : "grid-cols-[24px_1fr]",
-                        selected ? "text-foreground" : "text-foreground/70 hover:bg-row-hover",
+                        QUESTION_ROW,
+                        question.multiSelect ? "grid-cols-[26px_1fr_auto]" : "grid-cols-[26px_1fr]",
                         disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer",
                       )}
                       data-testid="question-option"
@@ -848,21 +890,13 @@ export function QuestionFields(props: {
                       type="button"
                     >
                       {/* Letters, not digits (digits are the composer's). Hidden from a screen reader: it reads the option, not "Tea A". */}
-                      <span aria-hidden="true" className="flex size-6 items-center justify-center" data-testid="question-mark">
-                        <Kbd
-                          className={cn(
-                            "size-6 rounded-[6px] text-[13px] font-medium transition-colors duration-(--duration-color)",
-                            selected ? "bg-primary text-primary-foreground" : "bg-control text-muted-foreground ring-1 ring-border-soft ring-inset dark:ring-0",
-                          )}
-                          data-testid="question-key"
-                        >
+                      <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center" data-testid="question-mark">
+                        <Kbd className={cn(QUESTION_KEY, selected ? QUESTION_KEY_PICKED : QUESTION_KEY_IDLE)} data-testid="question-key">
                           {index < 26 ? optionLetter(index) : "·"}
                         </Kbd>
                       </span>
-                      <span className="flex min-w-0 flex-col gap-0.5">
-                        <span className="text-[15px] leading-snug" dir="auto">
-                          {option.label}
-                        </span>
+                      <span className="flex min-w-0 flex-col gap-0.5 [overflow-wrap:anywhere]">
+                        <span dir="auto">{option.label}</span>
                         {option.description && option.description !== option.label ? (
                           <span className="text-xs text-muted-foreground max-md:text-[13px]" dir="auto">
                             {option.description}
@@ -870,30 +904,47 @@ export function QuestionFields(props: {
                         ) : null}
                       </span>
                       {question.multiSelect ? (
-                        <span className="pointer-events-none flex items-center" data-testid="question-check">
+                        <span className="pointer-events-none flex h-[22px] items-center" data-testid="question-check">
                           <CheckboxMark checked={selected} variant="contrast" />
                         </span>
                       ) : null}
                     </button>
                   );
                 })}
+                {/* The last row, faint: "Something else" opens a field for your own answer (its key follows the options'). */}
+                {hasOther(question) && !form.others.has(question.id) ? (
+                  <button
+                    className={cn(QUESTION_ROW, "grid-cols-[26px_1fr] text-faint", disabled ? "cursor-not-allowed opacity-50" : "cursor-pointer")}
+                    data-testid="question-other"
+                    onClick={() => form.openOther(question.id)}
+                    type="button"
+                  >
+                    <span aria-hidden="true" className="-my-0.5 flex size-[26px] items-center justify-center">
+                      <Kbd className={cn(QUESTION_KEY, QUESTION_KEY_IDLE)} data-testid="question-key">
+                        {question.options.length < 26 ? optionLetter(question.options.length) : "·"}
+                      </Kbd>
+                    </span>
+                    <span>Something else</span>
+                  </button>
+                ) : null}
               </div>
             ) : null}
-            {question.allowCustomAnswer ? (
+            {question.allowCustomAnswer && (!hasOther(question) || form.others.has(question.id)) ? (
               <Input
                 aria-label={question.options.length > 0 ? `${question.header}: something else` : question.question}
-                autoFocus={props.focusText === true && question.options.length === 0}
-                className="max-md:[&_input]:h-11 max-md:[&_input]:text-base"
+                // A field "Something else" opened takes the focus; a free-text question's, once you reached it.
+                autoFocus={hasOther(question) ? (draft?.custom ?? "") === "" : props.focusText === true}
+                className="mt-1 max-md:[&_input]:h-11 max-md:[&_input]:text-base"
                 data-testid="question-custom"
                 onChange={(event) => {
                   const value = event.currentTarget.value;
                   form.setDrafts((current) => ({ ...current, [question.id]: setCustomAnswer(question, current[question.id], value) }));
                 }}
-                placeholder={question.options.length > 0 ? "Something else…" : "Type your answer"}
+                placeholder={question.options.length > 0 ? "Your answer" : "Type your answer"}
                 value={draft?.custom ?? ""}
               />
             ) : null}
-            {props.only === undefined && !question.required && !isQuestionAnswered(question, draft) ? <span className="text-[11.5px] text-faint">Optional</span> : null}
+            {props.only === undefined && !question.required && !isQuestionAnswered(question, draft) ? <span className="px-2 text-xs text-faint">Optional</span> : null}
           </fieldset>
         );
       })}
@@ -901,7 +952,11 @@ export function QuestionFields(props: {
   );
 }
 
-/** Lettered options (A, B, C…), free text when allowed, multi-select when the provider asks. */
+/**
+ * The question in the feed (shell design §3): the docked card's look, full column width, lettered
+ * options (A, B, C…), "Something else" for your own words, multi-select when the provider asks.
+ * Its answer is the dock's: the same drafts, the same `buildAnswers`.
+ */
 export const QuestionCard = memo(function QuestionCard(props: {
   readonly row: QuestionRow;
   readonly onAnswer: CardCommand<[ChatAnswers]>;
@@ -911,17 +966,17 @@ export const QuestionCard = memo(function QuestionCard(props: {
   const { request, single, disabled, answers, busy, run, titleId } = form;
   const slow = useLater(busy === "answer", 600);
   return (
-    <ChatCard aria-labelledby={titleId} data-testid="question-card" ref={form.cardRef}>
-      <ChatCardHeader
-        icon={<MessageCircleQuestionIcon />}
-        subtitle={single ? single.question : "Answer to continue"}
-        title={single ? single.header : `${request.questions.length} questions`}
+    <ChatCard aria-labelledby={titleId} className={QUESTION_CARD} data-testid="question-card" ref={form.cardRef}>
+      <QuestionHead
+        className="px-2 pb-2.5"
+        meta={single ? (single.header && single.header !== single.question ? <span>{single.header}</span> : null) : <span>{request.questions.length} questions</span>}
+        title={single ? single.question : "Answer to continue"}
         titleId={titleId}
       />
-      <ChatCardBody className="grid gap-4">
+      <div className="grid gap-4">
         <QuestionFields form={form} />
-      </ChatCardBody>
-      <ChatCardFooter note={props.row.answerable ? null : "Answer it in the chat that asked"}>
+      </div>
+      <ChatCardFooter className="px-0 pt-2 pb-0" note={props.row.answerable ? null : "Answer it in the chat that asked"}>
         {request.dismissible && props.onDismiss ? (
           <ChatCardButton disabled={disabled} onClick={() => void run("dismiss", props.onDismiss!)} tone="ghost">
             Skip
@@ -935,6 +990,9 @@ export const QuestionCard = memo(function QuestionCard(props: {
     </ChatCard>
   );
 });
+
+/** The question card's own box in the feed: `--radius-card`, the bubble's tint in light, the surface in dark. */
+export const QUESTION_CARD = "w-full rounded-card bg-bot-bubble px-3 pt-[18px] pb-2.5 shadow-none ring-1 ring-group-border max-md:rounded-card dark:bg-surface";
 
 type SecretRow = Extract<BotFeedRow, { kind: "secret" }>;
 

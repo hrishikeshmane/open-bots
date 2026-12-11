@@ -103,7 +103,8 @@ describe("feed: recorded approvals (adapter fixture)", () => {
     const opened = derive(chat, { expandedRunIds: new Set([chat.runs[0]!.id]) });
     expect(kinds(opened).slice(0, 6)).toEqual(["caption", "user", "worked", "steps", "outcome", "assistant"]);
     expect(only(opened, "outcome")[0]).toMatchObject({ icon: "allowed", text: "Allowed once", app: null, continues: true });
-    expect(rows[0]).toMatchObject({ kind: "caption", text: expect.stringMatching(/^\d{1,2}:\d{2} [AP]M$/) });
+    // The stamp over the run: the day, then the time (shell design §3).
+    expect(rows[0]).toMatchObject({ kind: "caption", text: expect.stringMatching(/^\S.* \d{1,2}:\d{2}\s?[AP]M$/) });
     const [first, second] = only(rows, "worked");
     expect(first!.label).toMatch(/^Worked for (<1s|\d)/);
     // The allowed approval is that line now, not a second step under the tool's.

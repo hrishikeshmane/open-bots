@@ -5,6 +5,7 @@
  * last step sends them all; one question with one choice answers on a tap; free text answers.
  */
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { QuestionCard } from "@open-bots/bot-ui/chat/Cards";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -150,11 +151,14 @@ describe("the docked question", () => {
     await tap(options(host)[0]!);
     const snacks = host.querySelector("fieldset")!;
     expect(snacks.querySelectorAll("[data-testid=question-option] [data-slot=checkbox]")).toHaveLength(3);
+    // The options' keys, then "Something else"'s (free text is allowed here).
     expect([...snacks.querySelectorAll("[data-testid=question-key]")].map((key) => [key.tagName, key.textContent])).toEqual([
       ["KBD", "A"],
       ["KBD", "B"],
       ["KBD", "C"],
+      ["KBD", "D"],
     ]);
+    expect(snacks.querySelector("[data-testid=question-other]")!.textContent).toBe("DSomething else");
     // A screen reader reads the option, not its key ("Tea", never "Tea A").
     expect(snacks.querySelector("[data-testid=question-key]")!.closest("[aria-hidden=true]")).not.toBeNull();
     // The key leads the row, the label follows, the checkbox ends it.
@@ -164,15 +168,18 @@ describe("the docked question", () => {
     expect(option.lastElementChild!.querySelector("[data-slot=checkbox]")).not.toBeNull();
   });
 
-  it("checks what you pick: the picked row at full contrast, the others dimmed; several choices need Send", async () => {
+  it("checks what you pick: the picked row's key fills; several choices need Send", async () => {
     const { host, onAnswer } = await render(rowOf([question("Snacks", ["Tea", "Cake"], { multiSelect: true, allowCustomAnswer: false })]));
     const tea = options(host)[0]!;
+    const key = () => tea.querySelector("[data-testid=question-key]")!.className;
     expect(tea.getAttribute("aria-checked")).toBe("false");
-    expect(tea.className).toContain("text-foreground/70");
+    expect(key()).not.toContain("bg-primary");
     expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-unchecked")).toBe(true);
+    // No "Something else" row where free text isn't allowed.
+    expect(host.querySelector("[data-testid=question-other]")).toBeNull();
     await tap(tea);
     expect(tea.getAttribute("aria-checked")).toBe("true");
-    expect(tea.className).not.toContain("text-foreground/70");
+    expect(key()).toContain("bg-primary");
     expect(tea.querySelector("[data-slot=checkbox]")!.hasAttribute("data-checked")).toBe(true);
     // Picking many never sends by itself.
     expect(onAnswer).not.toHaveBeenCalled();
@@ -180,12 +187,70 @@ describe("the docked question", () => {
     expect(onAnswer).toHaveBeenCalledWith({ Snacks: ["Tea"] });
   });
 
-  it("folded, the header reads title · question", async () => {
-    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
-    await act(async () => host.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!.click());
-    const toggle = host.querySelector("[data-pending-user-input-toggle]")!;
+  it("titles the card with the question, its small header one faint line under it; a press on the title folds it", async () => {
+    const { host } = await render(rowOf([question("Venue", ["Lisbon", "Porto"]), question("Notes", [])]));
+    const toggle = host.querySelector<HTMLElement>("[data-pending-user-input-toggle]")!;
+    expect(toggle.textContent).toBe("Venue?");
+    expect(host.querySelector("[data-testid=question-meta]")!.textContent).toBe("Venue1/2");
+    await act(async () => toggle.click());
     expect(toggle.getAttribute("data-pending-user-input-toggle")).toBe("collapsed");
-    expect(toggle.querySelector("[data-slot=composer-banner-separator]")).not.toBeNull();
-    expect(toggle.textContent).toContain("Venue·Venue?");
+    expect(options(host)).toHaveLength(0);
+    // Folded, the title and its line stay.
+    expect(host.querySelector("[data-testid=question-meta]")!.textContent).toBe("Venue1/2");
+  });
+
+  it("opens a field from the last row, Something else, and sends what you type", async () => {
+    const { host, onAnswer } = await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
+    expect(host.querySelector("[data-testid=question-custom]")).toBeNull();
+    await act(async () => host.querySelector<HTMLElement>("[data-testid=question-other]")!.click());
+    expect(host.querySelector("[data-testid=question-other]")).toBeNull();
+    const input = host.querySelector<HTMLInputElement>("[data-testid=question-custom] input, input[data-testid=question-custom]")!;
+    expect(document.activeElement).toBe(input);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "Somewhere sunny");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(submit(host)!.textContent).toBe("Answer");
+    await act(async () => submit(host)!.click());
+    expect(onAnswer).toHaveBeenCalledWith({ Venue: "Somewhere sunny" });
+  });
+
+  it("picks with the letter keys while nothing is focused, and its last letter opens Something else", async () => {
+    const { host, onAnswer } = await render(rowOf([question("Venue", ["Lisbon", "Porto", "Remote"])]));
+    const press = async (key: string) => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      await act(async () => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    };
+    await press("d");
+    expect(host.querySelector("[data-testid=question-custom]")).not.toBeNull();
+    await press("b");
+    await act(async () => vi.advanceTimersByTime(400));
+    expect(onAnswer).toHaveBeenCalledWith({ Venue: "Porto" });
+  });
+});
+
+describe("the question in the feed", () => {
+  it("sends the same answer the docked card sends", async () => {
+    const venue = () => rowOf([question("Venue", ["Lisbon", "Porto"], { allowCustomAnswer: false })]);
+    vi.useFakeTimers();
+    const docked = await render(venue());
+    await act(async () => options(docked.host)[1]!.click());
+    await act(async () => vi.advanceTimersByTime(400));
+    vi.useRealTimers();
+    await act(async () => root?.unmount());
+    host?.remove();
+
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const onAnswer = vi.fn(async () => null);
+    await act(async () => root!.render(createElement(QuestionCard, { row: venue(), onAnswer })));
+    const card = host.querySelector<HTMLElement>("[data-testid=question-card]")!;
+    expect(card.className).toContain("rounded-card");
+    expect(host.querySelector("[data-testid=question-meta]")!.textContent).toBe("Venue");
+    await act(async () => options(host!)[1]!.click());
+    await act(async () => submit(host!)!.click());
+    expect(onAnswer).toHaveBeenCalledWith(docked.onAnswer.mock.calls[0]![0]);
+    expect(onAnswer).toHaveBeenCalledWith({ Venue: "Porto" });
   });
 });

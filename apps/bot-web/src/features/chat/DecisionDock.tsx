@@ -105,10 +105,14 @@ export function useArrivedBehind(items: ReadonlyArray<{ readonly key: string; re
   return arrived !== null && arrived.front === frontKey && arrived.key !== frontKey && items.some((item) => item.key === arrived.key) ? arrived.label : null;
 }
 
-/** The banner as a card of its own: no overlap under the composer, all four corners round, no seam mask. */
-const DETACHED = "[--chat-composer-attachment-overlap:0px] before:rounded-2xl before:mask-none";
-/** A question sits like a Bot's bubble (grok-visual-gap §5): a 20px radius, roomier, no hairline in dark. */
-const BUBBLE = "px-2 [--composer-banner-padding-block:--spacing(2)] before:rounded-[20px] dark:before:border-transparent";
+/** The banner as a card of its own: no overlap under the composer, all four corners round (`--radius-card`), no seam mask. */
+const DETACHED = "[--chat-composer-attachment-overlap:0px] before:rounded-card before:mask-none";
+/**
+ * A question sits like a Bot's bubble (shell design §3): the bubble's tint in light, the surface in
+ * dark with the group hairline, 12px in from the sides so its rows' fill lines up with the title.
+ */
+const BUBBLE =
+  "px-1.5 [--composer-banner-padding-block:--spacing(2)] [--chat-composer-glass-surface:var(--bot-bubble)] [--chat-composer-outline:var(--group-border)] dark:[--chat-composer-glass-surface:var(--surface)]";
 
 /**
  * The one docked card's frame: T3's attached banner (as its composer's question drawer, ChatComposer
