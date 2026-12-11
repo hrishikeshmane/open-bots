@@ -169,5 +169,6 @@
  "POST /v1/import/notes/remove",
  "GET /v1/proactive",
  "PUT /v1/proactive",
- "POST /v1/proactive/look"
+ "POST /v1/proactive/look",
+ "POST /v1/computer/browser/install"
 ]

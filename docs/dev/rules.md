@@ -93,7 +93,10 @@ mtime only, no model call).
 supervisor refuses a config without every one), and `t3Settings.mjs` writes
 `enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
 your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
-(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump.
+(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. The browser a Bot's
+computer runs (`computer/browserInstall.mjs`) is one https GET of a pinned archive, made only on the
+owner's tap (`POST /v1/computer/browser/install`) or command (`openbots tools install`, or `openbots
+setup` while a Bot's computer is on); the launcher never fetches it by itself.
 
 ## Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`
 
