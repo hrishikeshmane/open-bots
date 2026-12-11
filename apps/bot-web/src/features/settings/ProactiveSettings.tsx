@@ -40,6 +40,8 @@ export function ProactiveRows() {
   const noPrimary = primary === null;
   const by = primary === null ? "" : `${primary}: `;
   const runs = view.today.runsAtMost;
+  // run-copy-ok: check-ins are a routine; its runs count against the daily cap on automatic work.
+  const capLine = ` About ${runs} run${runs === 1 ? "" : "s"} a day of its 48.`;
   return (
     <>
       {error ? (
@@ -62,7 +64,7 @@ export function ProactiveRows() {
         description={
           noPrimary && !view.settings.checkIns
             ? PROACTIVE_COPY.noPrimary
-            : `${by}${PROACTIVE_COPY.checkInsDetail}${view.settings.checkIns ? ` About ${runs} run${runs === 1 ? "" : "s"} a day of its 48.` : ""}`
+            : `${by}${PROACTIVE_COPY.checkInsDetail}${view.settings.checkIns ? capLine : ""}`
         }
         disabled={(phone || noPrimary) && !view.settings.checkIns}
         icon={BellRingIcon}
