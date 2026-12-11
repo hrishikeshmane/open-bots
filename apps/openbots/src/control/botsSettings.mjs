@@ -766,6 +766,9 @@ export function managedRules(
       paths.toolsDir,
       // The installed releases: the launcher's own code (install-v04 §3.5).
       paths.appDir,
+      // Claude Code as "Connect Claude" installs it (providerInstall.mjs): the Bots run it, and its
+      // tmp/ holds a download before it is checked, so nothing may be planted in either.
+      paths.cliDir,
       // The T3 guard's hook script (outside the sandbox, every T3 call): its folder, wherever the launcher runs from.
       t3Guard.hook === null ? null : path.dirname(HOOK_SCRIPT),
       ...(paths.liveT3Dirs ?? []),

@@ -2,125 +2,220 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { decodeBotState } from "../domain/index.ts";
 import {
-  answerBotName,
-  answerOwnerName,
   cleanFirstRunName,
+  finishFirstRun,
   FIRST_RUN_COPY,
   FIRST_RUN_START,
-  firstRunAppOffer,
   firstRunBubbles,
-  firstRunConnectLine,
+  firstRunJobs,
   firstRunLastLine,
-  firstRunWaiting,
-  OPENBOT_NAME,
-  skipFirstRun,
+  firstRunNoticed,
+  firstRunPhase,
+  firstRunSeen,
   withOwnerName,
+  type FirstRunBubble,
+  type FirstRunFacts,
 } from "./firstRun.ts";
 import { renderMemoryFiles } from "./persona.ts";
 import { draftFromTemplate, planNewBot } from "./plan.ts";
 import { OPENBOT_TEMPLATE } from "./templates.ts";
 
 const NOW = "2026-10-20T08:00:00.000Z";
-const ids = (firstRun: Parameters<typeof firstRunBubbles>[0]) => firstRunBubbles(firstRun).map((bubble) => bubble.id);
-const step = (result: ReturnType<typeof answerOwnerName>) => {
-  if (!result.ok) throw new Error(result.error);
-  return result.firstRun;
-};
+const GMAIL = { slug: "gmail", name: "Gmail" };
+const CALENDAR = { slug: "google-calendar", name: "Google Calendar" };
+const NOTION = { slug: "notion", name: "Notion" };
+const NOTHING: FirstRunFacts = { connected: [], connectable: [], appsHere: true, otherBots: 0 };
+const facts = (change: Partial<FirstRunFacts> = {}): FirstRunFacts => ({ ...NOTHING, ...change });
+const ids = (bubbles: ReadonlyArray<FirstRunBubble>) => bubbles.map((bubble) => bubble.id);
+const jobsOf = (bubbles: ReadonlyArray<FirstRunBubble>) => bubbles.find((bubble) => bubble.id === "jobs");
+const sentences = (text: string) => text.split(/(?<=\.)\s+/).filter((part) => part.length > 0);
 
-describe("OpenBot's first run, as a state machine", () => {
-  it("says hello and asks the owner's name first", () => {
-    expect(firstRunWaiting(FIRST_RUN_START)).toBe("name");
-    const [hello, ask] = firstRunBubbles(FIRST_RUN_START);
-    expect(hello).toEqual({ id: "hello", text: "Hi! I'm OpenBot, your assistant. I run on your own computer and keep working while you're away." });
-    expect(ask).toEqual({ id: "ask-name", text: "What should I call you?", field: { answer: null, initial: "", label: "Your name" } });
-    expect(firstRunBubbles(FIRST_RUN_START)).toHaveLength(2);
+describe("OpenBot's first run", () => {
+  it("speaks first: a hello, what it sees, then the card of jobs", () => {
+    const bubbles = firstRunBubbles(FIRST_RUN_START, { botName: "OpenBot", facts: NOTHING });
+    expect(ids(bubbles)).toEqual(["hello", "noticed", "jobs"]);
+    expect(bubbles[0]).toEqual({ id: "hello", text: FIRST_RUN_COPY.hello("OpenBot") });
+    const card = jobsOf(bubbles);
+    expect(card?.id === "jobs" && card.jobs).toHaveLength(3);
+    expect(card?.id === "jobs" && card.other).toBe(FIRST_RUN_COPY.other);
   });
 
-  it("then asks the Bot's name, prefilled OpenBot, by the owner's name, and goes on without waiting for it", () => {
-    const named = step(answerOwnerName(FIRST_RUN_START, "  Ada  "));
-    expect(named).toEqual({ script: "openbot", step: "bot-name", ownerName: "Ada" });
-    expect(firstRunWaiting(named)).toBe("bot-name");
-    const bubbles = firstRunBubbles(named);
-    expect(bubbles.map((bubble) => bubble.id)).toEqual(["hello", "ask-name", "ask-bot-name", "about", "connect", "apps"]);
-    expect(bubbles[1]!.field?.answer).toBe("Ada");
-    expect(bubbles[2]).toEqual({ id: "ask-bot-name", text: "Nice to meet you, Ada. What would you like to call me?", field: { answer: null, initial: "OpenBot", label: "My name" } });
-    expect(bubbles[3]).toEqual({ id: "about", text: "A little about me:", bullets: ["I keep working while you're away, on your own computer.", "I connect to your apps, like email and calendar, and use them like you do."] });
-    expect(bubbles[4]!.text).toBe("Connect your email and I'll find something I can take care of right away. Or tell me what you need help with.");
-    expect(bubbles[5]!.apps).toEqual(["gmail", "google-calendar"]);
+  it("says the Bot's own name, or OpenBot when it has none", () => {
+    expect(firstRunBubbles(FIRST_RUN_START, { botName: "Penny", facts: null })[0]).toEqual({ id: "hello", text: FIRST_RUN_COPY.hello("Penny") });
+    expect(firstRunBubbles(FIRST_RUN_START, { botName: "  ", facts: null })[0]).toEqual({ id: "hello", text: FIRST_RUN_COPY.hello("OpenBot") });
   });
 
-  it("is done once the Bot's name is kept or changed, and waits on nothing", () => {
-    const named = step(answerOwnerName(FIRST_RUN_START, "Ada"));
-    const done = step(answerBotName(named, "Penny", NOW));
-    expect(done).toEqual({ script: "openbot", step: "done", ownerName: "Ada", botName: "Penny", at: NOW });
-    expect(firstRunWaiting(done)).toBeNull();
-    const bubbles = firstRunBubbles(done);
-    expect(bubbles.map((bubble) => bubble.id)).toEqual(["hello", "ask-name", "ask-bot-name", "about", "connect", "apps"]);
-    expect(bubbles[2]!.field?.answer).toBe("Penny");
-    // Leaving the name as it is keeps OpenBot.
-    expect(step(answerBotName(named, "   ", NOW)).botName).toBe(OPENBOT_NAME);
+  it("asks no names anywhere", () => {
+    for (const firstRun of [FIRST_RUN_START, firstRunSeen(FIRST_RUN_START), finishFirstRun(FIRST_RUN_START, NOW, "picked")]) {
+      const words = JSON.stringify(firstRunBubbles(firstRun, { facts: NOTHING }));
+      expect(words).not.toMatch(/call you|call me|your name|my name/i);
+    }
   });
 
-  it("answers each question once, and needs a name", () => {
-    expect(answerOwnerName(FIRST_RUN_START, " \u200b ")).toEqual({ ok: false, error: "Type a name first." });
-    const named = step(answerOwnerName(FIRST_RUN_START, "Ada"));
-    expect(answerOwnerName(named, "Bob").ok).toBe(false);
-    expect(answerBotName(FIRST_RUN_START, "Penny", NOW).ok).toBe(false);
-    const done = step(answerBotName(named, "Penny", NOW));
-    expect(answerBotName(done, "Other", NOW).ok).toBe(false);
+  it("waits with only the hello while the facts are read", () => {
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: null }))).toEqual(["hello"]);
   });
 
-  it("stops for good when the owner writes first", () => {
-    // Before saying their name: only the hello stays.
-    const early = skipFirstRun(FIRST_RUN_START, NOW);
-    expect(early).toEqual({ script: "openbot", step: "done", skipped: true, at: NOW });
-    expect(ids(early)).toEqual(["hello"]);
-    // After: all of it, the Bot's name kept as OpenBot.
-    const named = step(answerOwnerName(FIRST_RUN_START, "Ada"));
-    const later = skipFirstRun(named, NOW);
-    expect(ids(later)).toEqual(["hello", "ask-name", "ask-bot-name", "about", "connect", "apps"]);
-    expect(firstRunBubbles(later)[2]!.field?.answer).toBe("OpenBot");
-    expect(firstRunWaiting(later)).toBeNull();
-    // A finished one stays as it is.
-    const done = step(answerBotName(named, "Penny", NOW));
-    expect(skipFirstRun(done, "2026-10-21T00:00:00.000Z")).toBe(done);
-    expect(ids(undefined)).toEqual([]);
+  it("shows nothing for a Bot without a first run", () => {
+    expect(firstRunBubbles(undefined, { facts: NOTHING })).toEqual([]);
+    expect(firstRunPhase(null)).toBeNull();
   });
 
-  it("every step is a valid BotState.firstRun", () => {
+  it("moves fresh → open → done, and a finished one stays finished", () => {
+    expect(firstRunPhase(FIRST_RUN_START)).toBe("fresh");
+    const seen = firstRunSeen(FIRST_RUN_START);
+    expect(firstRunPhase(seen)).toBe("open");
+    expect(firstRunSeen(seen)).toBe(seen);
+    const picked = finishFirstRun(seen, NOW, "picked");
+    expect(picked).toEqual({ script: "openbot", step: "done", at: NOW });
+    const typed = finishFirstRun(seen, NOW, "typed");
+    expect(typed).toEqual({ script: "openbot", step: "done", at: NOW, skipped: true });
+    expect(finishFirstRun(picked, "2026-10-21T00:00:00.000Z", "typed")).toBe(picked);
+    expect(firstRunSeen(picked)).toBe(picked);
+  });
+
+  it("drops the card once done, keeping the hello and what it saw", () => {
+    expect(ids(firstRunBubbles(finishFirstRun(FIRST_RUN_START, NOW, "typed"), { facts: NOTHING }))).toEqual(["hello", "noticed"]);
+  });
+
+  it("loads an install stopped half-way through the old name script", () => {
     const state = (firstRun: unknown) => decodeBotState({ ...baseState, firstRun }).firstRun;
-    const named = step(answerOwnerName(FIRST_RUN_START, "Ada Lovelace-King"));
-    for (const firstRun of [FIRST_RUN_START, named, step(answerBotName(named, "Penny", NOW)), skipFirstRun(named, NOW)]) expect(state(firstRun)).toEqual(firstRun);
+    const askingName = state({ script: "openbot", step: "name" });
+    expect(firstRunPhase(askingName)).toBe("fresh");
+    const askingBotName = state({ script: "openbot", step: "bot-name", ownerName: "Ada" });
+    expect(firstRunPhase(askingBotName)).toBe("open");
+    expect(ids(firstRunBubbles(askingBotName, { facts: NOTHING }))).toEqual(["hello", "noticed", "jobs"]);
+    const done = finishFirstRun(askingBotName!, NOW, "picked");
+    expect(done.ownerName).toBe("Ada");
+    expect(state(done)).toEqual(done);
+  });
+
+  it("every step it writes is a valid BotState.firstRun", () => {
+    const state = (firstRun: unknown) => decodeBotState({ ...baseState, firstRun }).firstRun;
+    const seen = firstRunSeen(FIRST_RUN_START);
+    for (const firstRun of [FIRST_RUN_START, seen, finishFirstRun(seen, NOW, "picked"), finishFirstRun(FIRST_RUN_START, NOW, "typed")]) expect(state(firstRun)).toEqual(firstRun);
+  });
+
+  it("shows what was brought in after the card, only with a title", () => {
+    const imported = { title: "I brought in what you had before:", bullets: ["3 Bots", "Your notes"] };
+    const bubbles = firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported });
+    expect(ids(bubbles)).toEqual(["hello", "noticed", "jobs", "imported"]);
+    expect(bubbles[3]).toEqual({ id: "imported", text: imported.title, bullets: imported.bullets });
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: { title: " ", bullets: [] } }))).toEqual(["hello", "noticed", "jobs"]);
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: null }))).toEqual(["hello", "noticed", "jobs"]);
+    // The bring-in offer waits under the card, and goes once something came over or the script is done.
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed", "jobs", "bring-in"]);
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true, imported }))).toEqual(["hello", "noticed", "jobs", "imported"]);
+    expect(ids(firstRunBubbles({ ...FIRST_RUN_START, step: "done" }, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed"]);
+    expect(firstRunLastLine(FIRST_RUN_START, { facts: NOTHING, bringIn: true })).toBe(FIRST_RUN_COPY.question);
+  });
+
+  it("the roster row reads the last line the chat shows", () => {
+    expect(firstRunLastLine(FIRST_RUN_START, { facts: null })).toBe(FIRST_RUN_COPY.hello("OpenBot"));
+    expect(firstRunLastLine(FIRST_RUN_START, { facts: NOTHING })).toBe(FIRST_RUN_COPY.question);
+    expect(firstRunLastLine(finishFirstRun(FIRST_RUN_START, NOW, "typed"), { facts: NOTHING })).toBe(firstRunNoticed(NOTHING));
+    expect(firstRunLastLine(undefined, { facts: NOTHING })).toBeNull();
   });
 });
 
-describe("names", () => {
-  it("are one line, without invisible characters, at most 60", () => {
+describe("what it sees", () => {
+  it("reads well when everything is nothing yet", () => {
+    expect(firstRunNoticed(NOTHING)).toBe("I'm your only Bot so far, and no apps are connected yet.");
+    expect(firstRunNoticed(facts({ connectable: [GMAIL] }))).toBe("I'm your only Bot so far, and no apps are connected yet. Connect one whenever you like, and I can do more for you.");
+  });
+
+  it("counts the other Bots", () => {
+    expect(firstRunNoticed(facts({ otherBots: 1 }))).toMatch(/^You have one other Bot, /);
+    expect(firstRunNoticed(facts({ otherBots: 4 }))).toMatch(/^You have 4 other Bots, /);
+  });
+
+  it("names what is connected", () => {
+    expect(firstRunNoticed(facts({ connected: [GMAIL] }))).toBe("I'm your only Bot so far, and I can already use Gmail.");
+    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR] }))).toBe("I'm your only Bot so far, and I can already use Gmail and Google Calendar.");
+    expect(firstRunNoticed(facts({ connected: [GMAIL, CALENDAR, NOTION, { slug: "linear", name: "Linear" }] }))).toBe("I'm your only Bot so far, and I can already use Gmail, Google Calendar and 2 more apps.");
+  });
+
+  it("says so when this computer can't run apps, and offers no app", () => {
+    expect(firstRunNoticed(facts({ appsHere: false, connectable: [GMAIL] }))).toBe("I'm your only Bot so far, and apps can't be connected on this computer. I can still research, plan and write with you.");
+  });
+
+  it("is at most two sentences, whatever the facts", () => {
+    for (const appsHere of [true, false])
+      for (const otherBots of [0, 1, 7])
+        for (const connected of [[], [GMAIL], [GMAIL, CALENDAR, NOTION, NOTION]])
+          for (const connectable of [[], [GMAIL]]) expect(sentences(firstRunNoticed({ appsHere, otherBots, connected, connectable })).length).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("the starter jobs", () => {
+  const jobIds = (input: FirstRunFacts) => firstRunJobs(input).map((job) => job.id);
+
+  it("with nothing connected: research, planning and a regular check", () => {
+    expect(jobIds(NOTHING)).toEqual(["research", "plan", "watch"]);
+    expect(firstRunJobs(NOTHING).every((job) => job.needs === null)).toBe(true);
+  });
+
+  it("email connected: an inbox job first; calendar too: a today job", () => {
+    expect(jobIds(facts({ connected: [GMAIL] }))).toEqual(["inbox", "research", "plan"]);
+    expect(jobIds(facts({ connected: [CALENDAR] }))).toEqual(["today", "research", "plan"]);
+    expect(jobIds(facts({ connected: [CALENDAR, GMAIL] }))).toEqual(["inbox", "today", "research"]);
+    expect(firstRunJobs(facts({ connected: [GMAIL] }))[0]!.needs).toBeNull();
+  });
+
+  it("an app that can be connected but isn't: its job says it needs it", () => {
+    const jobs = firstRunJobs(facts({ connectable: [CALENDAR, GMAIL] }));
+    expect(jobs.map((job) => job.id)).toEqual(["inbox", "research", "plan"]);
+    expect(jobs[0]!.needs).toEqual(GMAIL);
+    expect(firstRunJobs(facts({ connectable: [CALENDAR] }))[0]!.needs).toEqual(CALENDAR);
+    // Not where apps can't run, and not for other apps.
+    expect(jobIds(facts({ connectable: [GMAIL], appsHere: false }))).toEqual(["research", "plan", "watch"]);
+    expect(jobIds(facts({ connectable: [NOTION] }))).toEqual(["research", "plan", "watch"]);
+  });
+
+  it("each has a short label and a whole message, all different", () => {
+    const all = [...firstRunJobs(NOTHING), ...firstRunJobs(facts({ connected: [GMAIL, CALENDAR] }))];
+    for (const job of all) {
+      expect(job.label.length).toBeLessThanOrEqual(30);
+      expect(job.message.length).toBeGreaterThan(job.label.length);
+      expect(job.message).toMatch(/[.?]$/);
+    }
+    expect(new Set(all.map((job) => job.message)).size).toBe(new Set(all.map((job) => job.id)).size);
+  });
+});
+
+describe("the words", () => {
+  it("say no internal words and shout nowhere", () => {
+    const shown = [
+      FIRST_RUN_COPY.hello("OpenBot"),
+      FIRST_RUN_COPY.question,
+      FIRST_RUN_COPY.other,
+      FIRST_RUN_COPY.needs("Gmail"),
+      ...[NOTHING, facts({ appsHere: false }), facts({ connectable: [GMAIL] }), facts({ connected: [GMAIL], otherBots: 2 })].map(firstRunNoticed),
+      ...firstRunJobs(facts({ connected: [GMAIL, CALENDAR] })).flatMap((job) => [job.label, job.message]),
+      ...firstRunJobs(NOTHING).flatMap((job) => [job.label, job.message]),
+    ].join("\n");
+    for (const banned of [/\bT3\b/, /thread/i, /seat/i, /Executor/, /script/i, /provider/i, /instance/i, /sandbox/i, /!/]) expect(shown).not.toMatch(banned);
+  });
+});
+
+describe("the owner's name in USER.md", () => {
+  it("is one line, without invisible characters, at most 60", () => {
     expect(cleanFirstRunName(" Ada\n Lovelace ")).toBe("Ada Lovelace");
     expect(cleanFirstRunName("A\u202eda")).toBe("Ada");
     expect(cleanFirstRunName("x".repeat(80))).toHaveLength(60);
     expect(cleanFirstRunName("\t")).toBeNull();
   });
 
-  it("go into USER.md's Name line, escaped", () => {
+  it("goes into USER.md's Name line, escaped", () => {
     const seed = renderMemoryFiles(planNewBot({ draft: draftFromTemplate(OPENBOT_TEMPLATE, { model: { instanceId: "claude-bots", model: "haiku" }, avatar: OPENBOT_TEMPLATE.avatar }), template: OPENBOT_TEMPLATE, context: context() }).spec)["USER.md"]!;
     expect(seed).toContain("- Name:\n");
     const filled = withOwnerName(seed, "Ada");
     expect(filled).toContain("- Name: Ada\n");
     expect(filled.replace("- Name: Ada", "- Name:")).toBe(seed);
-    // Again: the line is replaced, not added.
-    expect(withOwnerName(filled, "Ada L")).toContain("- Name: Ada L\n");
     expect(withOwnerName(filled, "Ada L").match(/- Name:/g)).toHaveLength(1);
-    // Claude would load an @path: escaped.
     expect(withOwnerName(seed, "a @notes/x.md")).toContain("- Name: a \\@notes/x.md");
-    // No Name line: one under the heading.
     expect(withOwnerName("# About you\n\n- Time zone:\n", "Ada")).toBe("# About you\n\n- Name: Ada\n\n- Time zone:\n");
     expect(withOwnerName(seed, "  ")).toBe(seed);
-  });
-
-  it("the copy says no internal words", () => {
-    const words = JSON.stringify(FIRST_RUN_COPY);
-    for (const banned of [/\bT3\b/, /thread/i, /seat/i, /Executor/]) expect(words).not.toMatch(banned);
   });
 });
 
@@ -144,27 +239,3 @@ const baseState = {
 function context() {
   return { root: "/home/u/.openbots/projects", taken: new Set<string>(), now: NOW, createdWith: "OpenBots@0.0.0", driver: "claudeAgent" };
 }
-
-describe("the apps the first run offers", () => {
-  it("offers Gmail and Calendar only where they can be connected, else what can, else none", () => {
-    expect(firstRunAppOffer(["notion", "gmail", "google-calendar", "linear"])).toEqual({ apps: ["gmail", "google-calendar"], connect: FIRST_RUN_COPY.connect });
-    expect(firstRunAppOffer(["notion", "linear", "atlassian"])).toEqual({ apps: ["notion", "linear"], connect: FIRST_RUN_COPY.connectOther });
-    expect(firstRunAppOffer(["google-calendar", "notion"])).toEqual({ apps: ["google-calendar", "notion"], connect: FIRST_RUN_COPY.connectOther });
-    expect(firstRunAppOffer([])).toEqual({ apps: [], connect: FIRST_RUN_COPY.connectNone });
-  });
-
-  it("gives the roster's preview the line the chat shows over the same cards (no email promised beside Notion)", () => {
-    const done = { script: "openbot", step: "done", ownerName: "Ada", botName: "OpenBot", at: NOW } as const;
-    const notion = firstRunAppOffer(["notion", "linear"]);
-    expect(firstRunConnectLine(notion)).toBe(FIRST_RUN_COPY.connectOther);
-    expect(firstRunLastLine(done, notion)).toBe(FIRST_RUN_COPY.connectOther);
-    expect(firstRunLastLine(done, firstRunAppOffer([]))).toBe(FIRST_RUN_COPY.connectNone);
-    expect(firstRunLastLine(done, firstRunAppOffer(["gmail"]))).toBe(FIRST_RUN_COPY.connect);
-    // Still reading what can be connected: the chat holds the line back, so the preview says the one before it.
-    expect(firstRunConnectLine(null)).toBeNull();
-    expect(firstRunLastLine(done, null)).toBe(FIRST_RUN_COPY.about);
-    // No offer at all (a computer that can't run apps): the script's own words, in both places.
-    expect(firstRunLastLine(done)).toBe(FIRST_RUN_COPY.connect);
-    expect(firstRunLastLine(FIRST_RUN_START, notion)).toBe(FIRST_RUN_COPY.askName);
-  });
-});

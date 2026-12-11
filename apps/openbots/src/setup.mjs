@@ -1,27 +1,28 @@
-// `openbots setup` (docs/design/install-v04.md §3.2, §3.4): one command and a few Y/n questions,
-// with no browser needed. Each step checks before it changes anything, so running it again repairs
-// instead of duplicating; `--check` only reports. `--yes` answers every question with its default;
-// without a terminal it never runs sudo (that becomes a "next" line).
+// `openbots setup` (docs/design/install-v04.md §3.2, §3.4; the takeover's install-ux unit): one
+// command, no question on a healthy computer, a few calm lines. Each step checks before it changes
+// anything, so running it again repairs instead of duplicating, and a second run that changes
+// nothing says so in one line. `--check` only reports, every row; `--verbose` prints every row too.
+// It never runs sudo and never installs a service, a phone URL or a provider CLI by itself.
 //
 // Reused from T3 as they are: the pinned server, its CLI for the setup's short session, and its provider
 // probe (through the adapter's script client: `providers`, `refreshProvider`, and the instance
-// upsert T3 validates). OpenBots never installs Claude Code or Codex and has no sign-in of its own:
-// the owner installs the CLIs and signs in to Claude Code as for T3, and the launcher picks both up
-// while it runs (control/providerPickup.mjs).
+// upsert T3 validates). The owner's Claude Code and Codex are found, never installed here: the web
+// app's first screen installs Claude Code into OpenBots' own folder and signs the Bots in
+// (providerInstall.mjs, control/claudeSignIn.mjs), and the launcher picks both up while it runs
+// (control/providerPickup.mjs).
 //
-//   1. This computer, the installed copy (install.mjs) and the command, the chat server (the
-//      pinned release archive: downloaded once or --server-archive, runtime.mjs installServerRuntime), the ports
-//   2. Sandbox: the existing bwrap/socat trial; the distro's packages after a yes (sudo). macOS:
-//      the Seatbelt trial only (nothing to install)
-//   3. Claude for your Bots: Claude Code and Codex found (never installed), the provider variables
-//      the service keeps (service.env), the server started, the Bots' config dir and instance set
-//      up, whether the owner's Claude Code sign-in reaches them
-//  3b. Connected apps: no question, on by default (`appsStep`): the launcher gets Executor ready in
-//      the background as it starts; `--no-apps` records "apps off" first
-//   4. Always on: the service (serviceCli.mjs)
-//   5. Your phone: remoteCli.mjs `phoneUrl` (`openbots url`: the one-origin URL, a terminal QR, the code)
-//   6. A first Bot: no question (QA v0.4 bug 12: a "Y" that made nothing); the web app's first
-//      visit makes OpenBot (bot-web OpenBotStarter.tsx), and the last lines say so
+//   1. This computer, the ports (first: a taken one stops setup before any download), the installed
+//      copy (install.mjs) and the command, the server (the pinned release archive: downloaded once
+//      with a live line, or --server-archive; runtime.mjs installServerRuntime)
+//   2. The sandbox: the existing bwrap/socat trial, else OpenBots' own pinned copies from the
+//      package (no question, no sudo). macOS: the Seatbelt trial only (nothing to install)
+//   3. Claude Code and Codex found, the provider variables a service keeps (service.env), the server
+//      started, the Bots' config dir and instance set up, whether the sign-in already reaches them
+//  3b. Connected apps: on by default (`appsStep`): the launcher gets Executor ready in the
+//      background as it starts; `--no-apps` records "apps off" first
+//   4. Always on: only with `--service` or `--cron`, or to repair an installed one (serviceCli.mjs)
+//   5. Your phone: only with `--url tailscale` (remoteCli.mjs `phoneUrl`)
+//   6. The ending: OpenBots opened in this computer's browser, signed in, on the first Bot
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -29,7 +30,7 @@ import * as path from "node:path";
 
 import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "./control/config.mjs";
 import { compatLine, executorCompat, executorHostProblem, readAppsOff, readExecutorConfig, writeAppsOff } from "./control/executor.mjs";
-import { botsSandboxSupport, botTmpTooLong, cliSearchPath, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
+import { botsSandboxSupport, botTmpTooLong, findOnPath, ownerProviderEnvironment } from "./control/sandbox.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, newerVersion, onPath, pruneVersions, readInstall, runtimeNode, switchCurrent, writeInstall, writeShim } from "./install.mjs";
 import { importKit, PACKAGED } from "./kit.mjs";
@@ -40,6 +41,8 @@ import { offlineArchive } from "./serverFetch.mjs";
 import { parseIssuedSession } from "./scriptToken.mjs";
 import { readRemote, remoteState, remoteUrls } from "./remote/config.mjs";
 import { ensureSandboxTools, UNSUPPORTED } from "./toolsCli.mjs";
+import { findProviderCliIn } from "./providerInstall.mjs";
+import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
 import { detectKind, serviceWords } from "./service.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
@@ -49,14 +52,13 @@ import { readT3Settings } from "./t3Settings.mjs";
 /** The CLIs the Bots run on, by command: what setup and `status` call them. */
 export const PROVIDER_CLIS = Object.freeze({ claude: "Claude Code", codex: "Codex" });
 
-/** A provider CLI as setup looks for it: PATH, then the installers' dirs (sandbox.mjs cliSearchPath), the way the launcher picks it up later. */
-export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir() } = {}) => findOnPath(command, cliSearchPath(pathValue, home));
+/**
+ * A provider CLI as setup looks for it: PATH, then the installers' dirs, then (with `root`, the
+ * state dir) the folder the app's Connect Claude installs Claude Code into: the way the launcher
+ * picks it up later (providerInstall.mjs findProviderCliIn).
+ */
+export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir(), root = null } = {}) => findProviderCliIn(command, { root, pathValue, home });
 
-/** The "next" line for a CLI that isn't installed: OpenBots never installs one, and picks it up once it is. */
-export const installNext = (command) => `${PROVIDER_CLIS[command]}: install it, then OpenBots picks it up by itself (no setup again)`;
-
-/** The "next" line while the Bots aren't signed in: they use the owner's own Claude Code sign-in. */
-export const SIGN_IN_NEXT = "sign in to Claude Code once (run `claude` and type /login): your Bots use that sign-in";
 /** The scopes of setup's short server session: register the Bots' instance and read its probe. */
 export const SETUP_SCOPES = Object.freeze(["orchestration:read", "orchestration:operate", "providers:manage"]);
 export const SETUP_LABEL = "openbots-setup";
@@ -96,233 +98,253 @@ export function sandboxPackagesCommand(release, has = (tool) => findOnPath(tool,
 
 export { newerVersion };
 
-/** Setup's last line. "All set up already" only when nothing is left under Next (a stranger read it as done while the sandbox was red). */
-export function setupSummary({ seconds, check, changes, nexts }) {
-  const took = seconds >= 60 ? `${Math.floor(seconds / 60)} min ${seconds % 60} s` : `${seconds} s`;
-  const left = nexts.length === 0 ? "" : ` ${nexts.length === 1 ? "One thing still needs" : `${nexts.length} things still need`} you (Next, below).`;
-  if (check) return `Done in ${took}. Checked only: nothing changed.${left}`;
-  if (changes.length > 0) return `Done in ${took}. Changed: ${changes.join(", ")}.${left}`;
-  return nexts.length === 0 ? `Done in ${took}. Nothing changed: it was all set up already.` : `Done in ${took}. Nothing changed.${left}`;
-}
+/** Megabytes, as the download line says them. */
+const megabytes = (bytes) => `${Math.max(1, Math.round(bytes / 1_048_576))} MB`;
 
+/** The download line: "92 of 183 MB", or "92 MB" while the size isn't known. */
+export const downloadWords = ({ received, total }) => (total ? `${megabytes(received).replace(" MB", "")} of ${megabytes(total)}` : megabytes(received));
 
 /**
- * `ctx` (from the launcher's CLI): `layout`, `version`, `pin` (the server package), `values` (the
- * flags), `interactive` (stdin and stdout are a terminal), `askYes(question, yes)`, `ports`,
- * `webUrl`, `t3Url`, `running()`, `portsProblem()`, `startServer()`, `verifyTargets()` (before the
- * launcher's token goes anywhere), `t3Cli(args)`, `printPairing()`, `service` (serviceCli),
- * `out(line)`.
+ * The one line about the CLIs the Bots run on: `{ mark, text }`. Found: its version, whether it is
+ * signed in when the server already said so, and Codex beside it. Not found: that the first screen
+ * installs it (the app's Connect Claude), never a command to go and find.
+ */
+export function providerLine({ claudeVersion = null, claude = false, codex = false, signedIn = null }) {
+  if (!claude) return { mark: "-", text: `not on this computer yet${codex ? " (Codex is)" : ""}: the first screen installs it for you` };
+  const found = `${claudeVersion ? `${claudeVersion} ` : ""}found${codex ? ", and Codex" : ""}`;
+  if (signedIn === true) return { mark: "✓", text: `${found}, signed in` };
+  if (signedIn === false) return { mark: "-", text: `${found}, not signed in yet: the first screen signs you in` };
+  return { mark: "✓", text: found };
+}
+
+/** A busy port as one sentence (ports.mjs busyPortsMessage without its second sentence: the status word's line is the next step). */
+export const busyPortSentence = (message) => String(message).replace(/\s*Pick free ports with .*$/su, "").trim();
+
+/** Setup's closing line when it changed nothing (a second run, or `--check`). */
+export function setupSummary({ check, changes, problems }) {
+  if (check) return `Checked only: nothing changed.${problems > 0 ? ` ${problems === 1 ? "One thing needs" : `${problems} things need`} you (above).` : ""}`;
+  if (changes.length > 0) return null;
+  return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
+}
+
+/**
+ * `ctx` (from the launcher's CLI): `layout`, `version`, `values` (the flags), `interactive` (stdin
+ * and stdout are a terminal), `askYes(question, yes)`, `ports`, `webUrl`, `t3Url`, `running()`,
+ * `portsProblem()`, `startServer()`, `verifyTargets()` (before the launcher's token goes anywhere),
+ * `t3Cli(args)`, `pairing()` (`{ opened: true }` or `{ opened: false, link, reason }`), `service` (serviceCli),
+ * `out(line)`. Returns `{ ok, changes }`, or `{ ok: false, failure: { message, word } }` for what
+ * stops it: the CLI says that as every failure (statusWords.mjs: one sentence, one next step).
+ *
+ * What it prints at a terminal: a row per thing it did or that needs the owner, nothing for what
+ * was fine already. `--check`, `--verbose` and a run without a terminal print every row. No question
+ * on a healthy computer: the two that survive are asked only with `--service` (or an installed
+ * service) at a terminal (a secret kept for the service; `sudo` for lingering).
  */
 export async function runSetup(ctx) {
   const { layout, values, version } = ctx;
   const out = ctx.out ?? ((line = "") => process.stdout.write(`${line}\n`));
   const check = values.check === true;
+  // Every row where nobody is waiting on it (a script, CI, the desktop app's progress screen reads
+  // them) or it was asked for; a person at a terminal reads only what changed or needs them.
+  const full = check || values.verbose === true || ctx.interactive !== true;
   const startedAt = Date.now();
   const changes = [];
   const nexts = [];
+  let problems = 0;
+  let printed = 0;
   const home = os.homedir();
   const short = (target) => (target && (target === home || target.startsWith(`${home}${path.sep}`)) ? `~${target.slice(home.length)}` : target);
-  const ok = (label, text) => out(`  ✓ ${label.padEnd(15)} ${text}`);
-  const warn = (label, text) => out(`  ! ${label.padEnd(15)} ${text}`);
-  const skip = (label, text) => out(`  - ${label.padEnd(15)} ${text}`);
-  /**
-   * A question: asked on a terminal (`--yes`: its default); without one its default, except a
-   * `tty` question (sudo, a sign-in), which needs a terminal and is a "no" there. Never in --check.
-   */
-  const decide = async (question, defaultYes, { tty = false } = {}) => {
-    if (check) return false;
-    if (ctx.interactive) return values.yes ? defaultYes : ctx.askYes(`  ${question} ${defaultYes ? "[Y/n]" : "[y/N]"} `, defaultYes);
-    return tty ? false : defaultYes;
+  // One line redrawn in place while something takes time (a terminal only): the next row replaces it.
+  const tty = ctx.out === undefined && Boolean(process.stdout.isTTY);
+  let liveShown = false;
+  const live = (label, text) => {
+    if (!tty) return;
+    process.stdout.write(`\r\x1b[2K  … ${label.padEnd(15)} ${text}`);
+    liveShown = true;
+  };
+  const print = (line = "") => {
+    if (liveShown) process.stdout.write("\r\x1b[2K");
+    liveShown = false;
+    out(line);
+  };
+  const row = (mark, label, text) => {
+    printed += 1;
+    print(`  ${mark} ${label.padEnd(15)} ${text}`);
+  };
+  /** Done or fine: shown when it is news (`news`), else only in the full report. */
+  const ok = (label, text, news = true) => void ((news || full) && row("✓", label, text));
+  /** Needs the owner: always shown, with its one next step. */
+  const warn = (label, text) => {
+    problems += 1;
+    row("!", label, text);
+  };
+  const note = (label, text, news = true) => void ((news || full) && row("-", label, text));
+  const stop = (message, word = "SETUP_FAILED") => {
+    if (liveShown) process.stdout.write("\r\x1b[2K");
+    liveShown = false;
+    return { changes, ok: false, failure: { message, word } };
+  };
+  /** A question, only at a terminal and never with `--yes` or `--check`: else `fallback`. */
+  const ask = async (question, defaultYes, fallback) => {
+    if (check || !ctx.interactive || values.yes) return fallback;
+    if (liveShown) process.stdout.write("\r\x1b[2K");
+    liveShown = false;
+    return ctx.askYes(`  ${question} ${defaultYes ? "[Y/n]" : "[y/N]"} `, defaultYes);
   };
 
-  out(`OpenBots ${version} setup. It asks before anything that needs sudo or signs in.${check ? " (--check: it only reports.)" : ""}`);
-  out();
+  print(`OpenBots ${version}${check ? " (checking only: nothing changes)" : ""}`);
 
-  // 1. This computer, the install, the ports.
+  // 1. This computer, the ports, the install, the server.
   const release = osRelease();
-  let free = "";
-  try {
-    let probe = layout.root;
-    while (!fs.existsSync(probe)) probe = path.dirname(probe);
-    const stat = fs.statfsSync(probe);
-    free = `, ${Math.floor((stat.bavail * stat.bsize) / 1e9)} GB free`;
-  } catch {
-    // no statfs: say nothing
-  }
-  if (!["linux", "darwin"].includes(process.platform)) {
-    warn("This computer", `${process.platform} isn't supported (Linux x64 and macOS on Apple silicon are)`);
-    return { changes, ok: false };
-  }
+  if (!["linux", "darwin"].includes(process.platform)) return stop(`OpenBots runs on Linux and macOS, not ${process.platform}.`);
   // The chat server brings its own runtime; the launcher itself is tested on Node 24.
-  if (newerVersion(MIN_NODE, process.versions.node)) {
-    warn("This computer", `Node ${process.versions.node} is too old: OpenBots needs Node ${MIN_NODE} or newer`);
-    return { changes, ok: false };
-  }
-  ok("This computer", `${release.PRETTY_NAME ?? `${os.type()} ${os.release()}`} ${process.arch}, Node ${process.versions.node}${free}`);
+  if (newerVersion(MIN_NODE, process.versions.node)) return stop(`OpenBots needs Node ${MIN_NODE} or newer, and this is Node ${process.versions.node}.`);
+  ok("This computer", `${release.PRETTY_NAME ?? `${os.type()} ${os.release()}`} ${process.arch}, Node ${process.versions.node}`, false);
+
+  // The ports first: a taken one stops setup before anything is downloaded.
+  const portsProblem = await ctx.portsProblem();
+  if (portsProblem) return stop(busyPortSentence(portsProblem), "PORT_BUSY");
+  ok("Ports", `server ${ctx.ports.t3}, web app ${ctx.ports.web}, launcher ${ctx.ports.control} (this computer only)`, false);
 
   const binDir = path.resolve(values["bin-dir"] ?? defaultBinDir());
   if (!PACKAGED) {
-    ok("Installed", `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`);
+    ok("Installed", `runs from this checkout (${short(REPO_ROOT)}); \`npm run install-cli\` puts openbots on your PATH`, false);
   } else if (check) {
     const installed = currentVersion(layout);
     if (installed === null) warn("Installed", "not yet (`openbots setup` installs this copy)");
     else ok("Installed", `${short(path.join(appPaths(layout).versionsDir, installed))}`);
   } else {
     // npx's copy installed itself and handed over to the installed one (the launcher's CLI): its changes come along.
-    changes.push(...(ctx.inheritedChanges ?? []));
-    const { changes: installed, active, shim } = await installSelf({ layout, version, binDir, decide });
+    const inherited = ctx.inheritedChanges ?? [];
+    changes.push(...inherited);
+    const { changes: installed, active, shim } = await (ctx.installSelf ?? installSelf)({ layout, version, binDir, decide: async () => false });
     changes.push(...installed);
-    if (shim.conflict) warn("Command", `${short(shim.file)} is ${shim.conflict === "checkout" ? "a checkout's (npm run install-cli)" : "not OpenBots'"}: left as it is. \`${process.execPath} ${appPaths(layout).launcher}\` runs this install.`);
-    ok("Installed", `${short(path.join(appPaths(layout).versionsDir, active))}, command: ${short(shim.file)}`);
-    if (!onPath(binDir)) nexts.push(`add ${short(binDir)} to your PATH: export PATH="${binDir}:$PATH" (in ~/.bashrc or ~/.zshrc), then open a new shell`);
+    const news = inherited.length + installed.length > 0;
+    if (shim.conflict) note("Command", `${short(shim.file)} is ${shim.conflict === "checkout" ? "a checkout's" : "not OpenBots'"} and stays: \`${process.execPath} ${appPaths(layout).launcher}\` runs this install`);
+    if (active !== version) note("Installed", `OpenBots ${active} is newer than this ${version} and stays`);
+    else ok("Installed", `the openbots command is in ${short(binDir)}`, news);
+    if (!onPath(binDir)) nexts.push(`Add it to your PATH: export PATH="${binDir}:$PATH" (in ~/.bashrc or ~/.zshrc), then open a new terminal.`);
   }
-  // The chat server: what start runs, so the steps below (and every start) never download it.
+
+  // The server: what start runs, so nothing below (and no later start) downloads it.
   if (check) {
     const server = serverRuntimeStatus(layout);
-    if (server.installed) ok("Chat server", `${server.version}, ${short(server.dir)}`);
-    else warn("Chat server", `${server.version} isn't installed yet (\`openbots setup\` downloads it once)`);
+    if (server.installed) ok("Server", `${server.version}, ${short(server.dir)}`);
+    else warn("Server", `${server.version} isn't installed yet (\`openbots setup\` downloads it once)`);
   } else {
+    let downloaded = null;
     try {
-      const server = await (ctx.installServer ?? ((options) => installServerRuntime(layout, options)))({ offline: offlineArchive(values["server-archive"]), log: (line) => out(`    ${line}`) });
-      if (server.installed) changes.push(`chat server ${server.version}`);
-      ok("Chat server", `${server.version}, ${short(server.dir)}`);
+      const server = await (ctx.installServer ?? ((options) => installServerRuntime(layout, options)))({
+        offline: offlineArchive(values["server-archive"]),
+        quiet: !full,
+        log: (line) => (full ? print(`    ${line}`) : live("Server", "getting it ready")),
+        onProgress: (progress) => {
+          downloaded = progress;
+          live("Server", `downloading ${downloadWords(progress)}`);
+        },
+      });
+      if (server.installed) changes.push(`server ${server.version}`);
+      ok("Server", `${downloaded ? `downloaded (${megabytes(downloaded.received)})` : "ready"}${full ? `, ${server.version} in ${short(server.dir)}` : ""}`, server.installed);
     } catch (error) {
-      warn("Chat server", `not installed: ${error.message}`);
-      out("  Offline: openbots setup --server-archive <the release archive> (it is checked against this release's sha256).");
-      return { changes, ok: false };
+      return stop(`The server couldn't be installed: ${String(error?.message ?? error).split("\n")[0]}`, wordOf(error, "SETUP_FAILED"));
     }
   }
-  const portsProblem = await ctx.portsProblem();
-  if (portsProblem) {
-    warn("Ports", portsProblem);
-    out("  Pick free ones: openbots setup --port N --web-port N --control-port N (they're remembered).");
-    return { changes, ok: false };
-  }
-  ok("Ports", `server ${ctx.ports.t3}, web app ${ctx.ports.web}, launcher ${ctx.ports.control} (this computer only)`);
 
-  // 2. Sandbox.
-  out();
-  out(`Sandbox: Bots run their commands inside ${process.platform === "darwin" ? "macOS's own sandbox (Seatbelt)" : "bubblewrap"}.`);
+  // 2. The sandbox Bots' commands run in. Nothing is asked: OpenBots' own pinned copies of the two
+  // tools come inside the package and are tried here before they are used; setup never runs sudo.
   const paths = controlPaths(layout);
-  const tooLong = botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true });
-  if (process.platform === "darwin") {
-    // Part of macOS: nothing to install or ask, only the trial (sandbox.mjs seatbeltTrial).
+  const tooLong = botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, uid: paths.uid });
+  const SAFETY = "Bots' commands";
+  if (tooLong !== null) {
+    // No tool fixes a path that is too long.
+    warn(SAFETY, `can't run safely from a folder this deep: set OPEN_BOTS_HOME to a shorter one, then run \`openbots setup\` again${full ? ` (${tooLong})` : ""}`);
+  } else if (process.platform === "darwin") {
+    // Part of macOS: nothing to install, only the trial (sandbox.mjs seatbeltTrial).
     const support = botsSandboxSupport(paths);
-    if (support.available) ok("Sandbox", "macOS's sandbox passed the sandbox check");
-    else {
-      warn("Sandbox", `not ready: ${support.missing.join(", ")}`);
-      nexts.push(tooLong !== null ? "the sandbox: set OPEN_BOTS_HOME to a shorter folder, then run `openbots setup` again" : "the sandbox: run OpenBots from a plain Terminal or its service, not from inside another sandbox, then `openbots setup` again");
-    }
-  } else if (tooLong !== null) {
-    // No tool fixes a path that is too long: say so first, offer nothing.
-    warn("Sandbox", `not ready: ${tooLong}`);
-    nexts.push("the sandbox: set OPEN_BOTS_HOME to a shorter folder, then run `openbots setup` again");
+    if (support.available) ok("Sandbox", "macOS's sandbox passed its check", false);
+    else warn(SAFETY, `can't run safely here: start OpenBots from a plain Terminal, not from inside another app's sandbox, then run \`openbots setup\` again${full ? ` (${support.missing.join(", ")})` : ""}`);
   } else {
     let support = botsSandboxSupport(paths);
-    if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check (${short(path.dirname(support.binaries.bwrap ?? ""))})`);
+    let why = null;
+    if (!support.available && !check) {
+      live(SAFETY, "getting the tools they run with");
+      try {
+        const result = await ensureSandboxTools(layout, { from: values["tools-from"] ?? null });
+        if (result.action === "installed") changes.push("sandbox tools");
+        if (result.action === "trial-failed") why = result.problem;
+        if (result.action === "unsupported") why = UNSUPPORTED();
+      } catch (error) {
+        why = String(error?.message ?? error);
+      }
+      support = botsSandboxSupport(paths);
+    }
+    if (support.available) ok("Sandbox", `bubblewrap and socat passed the sandbox check${support.binaries?.bwrap ? ` (${short(path.dirname(support.binaries.bwrap))})` : ""}`, false);
     else {
       const command = sandboxPackagesCommand(release);
-      const missing = support.missing.join(", ");
-      // The distro's packages first (sudo, asked first)…
-      if (command !== null && (await decide(`${missing.includes("fails") ? missing : "bubblewrap and socat aren't installed"}. Install them now?\n    ${command.join(" ")}\n `, true, { tty: true }))) {
-        spawnSync(command[0], command.slice(1), { stdio: "inherit" });
-        support = botsSandboxSupport(paths);
-        if (support.available) changes.push("sandbox packages");
-      }
-      // …else OpenBots' prebuilt ones (no sudo): pinned by sha256 in this release and tried here
-      // before they are used (toolsCli.mjs ensureSandboxTools, the same as `openbots tools install`).
-      let toolsNext = null;
-      if (!support.available && (await decide("Use OpenBots' prebuilt bubblewrap and socat? They're checked against this release's sha256 and tried here first; no sudo.", true))) {
-        try {
-          const result = await ensureSandboxTools(layout, { from: values["tools-from"] ?? null });
-          if (result.action === "installed") changes.push("sandbox tools");
-          if (result.action === "needs-source") toolsNext = "the sandbox: this copy doesn't carry the prebuilt tools; `openbots setup --tools-from <dir or https URL>` (or `openbots tools install --from …`) installs them from a copy you have";
-          if (result.action === "unsupported") toolsNext = `the sandbox: ${UNSUPPORTED()}`;
-          if (result.action === "trial-failed") toolsNext = `the sandbox: OpenBots' prebuilt tools don't run here (${result.problem}); see docs/guide/sandbox-without-root.md`;
-        } catch (error) {
-          toolsNext = `the sandbox: the prebuilt tools weren't installed (${error?.message ?? error})`;
-        }
-        support = botsSandboxSupport(paths);
-      }
-      if (support.available) ok("Sandbox", "bubblewrap and socat passed the sandbox check");
-      else {
-        warn("Sandbox", `not ready: ${support.missing.join(", ")}`);
-        nexts.push(toolsNext ?? (command === null ? "the sandbox: `openbots tools install` (OpenBots' prebuilt tools, no sudo), or build them once (docs/guide/sandbox-without-root.md)" : `the sandbox: ${command.join(" ")} (or \`openbots tools install\`: OpenBots' prebuilt tools, no sudo)`));
-      }
+      warn(SAFETY, `can't run safely here yet: ${command === null ? "see docs/guide/sandbox-without-root.md" : `run \`${command.join(" ")}\``}, then \`openbots setup\` again${full ? ` (${why ?? support.missing.join(", ")})` : ""}`);
     }
   }
 
-  // Credential-looking folders Bots may still read: a hint, OPEN_BOTS_SECRET_DIRS denies them.
+  // Credential-looking folders Bots may still read: a hint (`openbots status` lists each one).
   const credentialDirs = credentialLookingDirs({ home, skip: [layout.root] });
-  if (credentialDirs.length === 0) ok("Secrets", "no other credential-looking folders in your home");
-  for (const found of credentialDirs) warn("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
+  if (full) for (const found of credentialDirs) note("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
+  else if (credentialDirs.length > 0 && changes.length > 0) note("Secrets", `${credentialDirs.length === 1 ? "a folder in your home looks" : `${credentialDirs.length} folders in your home look`} like sign-ins Bots could read: \`openbots status\` says which`);
 
-  // 3. Claude for your Bots.
-  out();
-  out("Claude for your Bots. They use your Claude Code sign-in and provider, never its hooks, tools or other settings.");
-  const claude = findProviderCli("claude", { home });
-  if (claude === null) {
-    warn("Claude Code", "not installed");
-    nexts.push(installNext("claude"));
-  } else {
+  // 3. Claude Code and Codex: found, never asked about; the app's first screen installs Claude Code.
+  const claude = findProviderCli("claude", { home, root: layout.root });
+  const codex = findProviderCli("codex", { home, root: layout.root });
+  let claudeVersion = null;
+  if (claude !== null) {
     const probed = spawnSync(claude, ["--version"], { encoding: "utf8", timeout: 15_000 });
-    const claudeVersion = probed.status === 0 ? /\d+\.\d+\.\d+/.exec(probed.stdout)?.[0] : null;
-    ok("Claude Code", `${claudeVersion ? `${claudeVersion} at ` : ""}${short(claude)}`);
+    claudeVersion = probed.status === 0 ? (/\d+\.\d+\.\d+/.exec(probed.stdout)?.[0] ?? null) : null;
   }
-  const codex = findProviderCli("codex", { home });
-  if (codex === null) skip("Codex", "not installed (optional: install it any time and Bots (Codex) sets itself up)");
-  else ok("Codex", `${short(codex)}: Bots (Codex) sets itself up`);
 
-  // What the service keeps from this shell (it doesn't inherit one): names only on screen. What is
-  // saved stays (another shell may lack AWS_PROFILE or the API key); a new or changed value is
-  // asked about; only `--forget-env NAME` removes one. PATH is rebuilt every time. The owner's Claude
-  // Code settings' provider variables are not kept here: the launcher reads them live (sandbox.mjs
-  // ownerProviderEnvironment), so a rotated token keeps working.
+  // What an always-on service runs with (it inherits no shell): this shell's provider variables by
+  // name, never a secret unless the owner says so, and that is asked only where a service is.
+  const service = ctx.service.status();
+  const wantService = !values["no-service"] && (values.service === true || values.cron === true || (service.kind !== null && service.installed));
   const saved = readServiceEnv(layout) ?? {};
   const forget = values["forget-env"] ?? [];
-  for (const name of forget) out(`  - ${name} ${name in saved ? "is no longer kept" : "wasn't kept"} for the service`);
+  for (const name of forget) note("Service", `${name} ${name in saved ? "is no longer kept" : "wasn't kept"} for it`);
   const asked = serviceEnvChanges(saved);
   const set = {};
-  if (asked.provider.length > 0 && (await decide(`The service will use this shell's ${asked.provider.join(", ")} (saved in ${short(serviceEnvFile(layout))}; no secrets). Save ${asked.provider.length === 1 ? "it" : "them"}?`, true))) {
-    for (const name of asked.provider) set[name] = process.env[name];
+  for (const name of asked.provider) set[name] = process.env[name];
+  if (wantService) {
+    for (const name of asked.secrets) {
+      if (await ask(`${name} is set in this terminal. Keep it for the always-on service too? It stays in a file only you can read, and Bots can't.`, false, false)) set[name] = process.env[name];
+    }
   }
-  for (const name of asked.secrets) {
-    if (await decide(`${name} is set here. Save it for the service too? It stays in a file only you can read, and Bots can't.`, false)) set[name] = process.env[name];
-  }
-  if (!check) {
-    if (writeServiceEnv(layout, { PATH: servicePath({ binDir }), ...mergeServiceEnv(saved, { set, forget }) })) changes.push("service environment");
-  }
+  if (!check && writeServiceEnv(layout, { PATH: servicePath({ binDir }), ...mergeServiceEnv(saved, { set, forget }) })) changes.push("service environment");
 
   // `--no-apps` before the server starts: a launcher that starts gets apps ready unless they're off.
   appsBeforeStart(paths, { dev: ctx.layout.dev, check, noApps: values["no-apps"] === true, port: values["executor-port"] });
 
-  // The server: Set up needs it (no browser: the launcher's own API and the server's CLI).
+  // The server, started: the rest needs it (the launcher's own API and the server's CLI, no browser).
+  let started = false;
   if (!(await ctx.running())) {
-    if (check) warn("Server", "not running (setup starts it)");
+    if (check) warn("Running", "not running (`openbots start`)");
     else {
-      out("  Starting OpenBots (the first start prepares the server; it can take a minute) …");
+      live("Running", "starting");
       try {
         await ctx.startServer();
       } catch (error) {
-        warn("Server", `didn't start: ${error?.message ?? error}`);
-        out("  Run `openbots setup` again once that's fixed (`openbots logs` has the details).");
-        return { changes, ok: false };
+        return stop(`OpenBots didn't start: ${String(error?.message ?? error).split("\n")[0]}`, "SERVER_UNHEALTHY");
       }
+      started = true;
       changes.push("started");
     }
   }
-  const bots = check ? botsReport(ctx, paths) : await setUpBots(ctx, paths, { changes });
-  if (bots.configDir) ok("Bots set up", short(bots.configDir));
-  else warn("Bots set up", bots.problem ?? "not yet");
-  if (bots.authenticated) ok("Signed in", bots.authLabel ?? "yes");
-  else if (!check && bots.configDir) {
-    skip("Signed in", "not yet");
-    nexts.push(SIGN_IN_NEXT);
-  } else if (check) skip("Signed in", "not yet, as far as the server last checked");
+  if (claude !== null) live("Claude Code", "checking");
+  const bots = check ? botsReport(ctx, paths) : await setUpBots(ctx, paths, { changes, probe: claude !== null });
+  if (bots.configDir) ok("Bots set up", short(bots.configDir), false);
+  else if (check) note("Bots set up", bots.problem ?? "not yet");
+  else warn("Bots set up", `not yet: the first screen does it${full && bots.problem ? ` (${bots.problem})` : ""}`);
+  const provider = providerLine({ claude: claude !== null, claudeVersion, codex: codex !== null, signedIn: claude === null ? null : (bots.signedIn ?? null) });
+  if (provider.mark === "✓") ok("Claude Code", `${provider.text}${full && bots.authLabel ? ` (${bots.authLabel})` : ""}`, changes.length > 0);
+  else note("Claude Code", provider.text);
 
-  // 3b. Connected apps: no question (`appsStep`). The launcher began getting them ready as it
-  // started; setup goes on and says at the end whether that worked.
-  out();
+  // Connected apps: on, with no question (`appsStep`). The launcher began getting them ready as it
+  // started; only what went wrong is said.
   const apps = await appsStep(paths, {
     dev: ctx.layout.dev,
     check,
@@ -334,96 +356,77 @@ export async function runSetup(ctx) {
     read: async () => (await controlGet(ctx, paths, "/v1/executor")).turnOn ?? null,
   });
   const printApps = (rows) => {
-    for (const row of rows) (row.mark === "note" ? out(`    ${row.text}`) : { ok, warn, skip }[row.mark]("Apps", row.text));
+    for (const each of rows) {
+      if (each.mark === "warn") note("Apps", each.text);
+      else if (full) (each.mark === "note" ? print(`    ${each.text}`) : { ok, skip: note }[each.mark]("Apps", each.text));
+    }
   };
   printApps(apps.rows);
   changes.push(...apps.changes);
-  nexts.push(...apps.nexts);
+  const appNexts = [...apps.nexts];
 
-  // 4. Always on.
-  out();
-  const service = ctx.service.status();
-  if (values["no-service"]) skip("Always on", service.kind ? serviceWords(service.kind) : "skipped (--no-service); `openbots service install` later");
-  else if (service.kind && service.installed && !check) {
-    const repaired = await ctx.service.install({ interactive: ctx.interactive && !values.yes, ask: ctx.askYes, quietIfCurrent: true });
-    if (repaired.changed) changes.push("service repaired");
-    ok("Always on", serviceWords(service.kind));
-  } else if (check) {
+  // 4. Always on: off unless asked for (`--service`, `--cron`) or installed already (then repaired).
+  let serviceKind = null;
+  if (check) {
     if (service.kind) ok("Always on", `${serviceWords(service.kind)}${service.problems.length ? ` (${service.problems.join(", ")})` : ""}`);
-    else skip("Always on", "off");
-  } else {
-    const kind = values.cron ? "cron" : detectKind();
-    const question =
-      kind === "systemd-user"
-        ? "Keep OpenBots running when you log out and after a restart?\n  It installs a user service (systemd) and turns on lingering for your user."
-        : kind === "launchd"
-          ? "Keep OpenBots running while you're logged in at this Mac, and after a restart?\n  It installs a login item (launchd) that keeps the Mac from idle sleep."
-          : kind === "cron"
-            ? "Keep OpenBots running after a restart?\n  This computer has no per-user services, so it adds two lines to your crontab: one at boot, one that starts OpenBots again if it stops."
-            : null;
-    if (question === null) skip("Always on", "this computer has no service manager OpenBots knows; `openbots start` after each restart");
-    else if (await decide(question, true)) {
+    else note("Always on", "off (`openbots service install`)");
+  } else if (wantService) {
+    const kind = service.kind ?? (values.cron ? "cron" : detectKind());
+    if (kind === null) note("Always on", "this computer has no service manager OpenBots knows: `openbots start` after each restart");
+    else {
+      live("Always on", "setting it up");
       const installed = await ctx.service.install({ interactive: ctx.interactive && !values.yes, ask: ctx.askYes, quietIfCurrent: true });
-      if (installed.changed) changes.push("always on");
-      ok("Always on", serviceWords(installed.kind));
-    } else skip("Always on", "off; `openbots service install` later");
-  }
-
-  // 5. Your phone: `openbots url` (remoteCli.mjs phoneUrl) at the end, after a yes. It changes
-  // how this computer is reached, so without a terminal it needs `--url tailscale` to say yes.
-  out();
-  const remote = readRemote(paths.controlDir);
-  const phoneOn = remoteState(remote) === "on";
-  let wantPhone = false;
-  if (values.url === "none") skip("Phone URL", "skipped (--url none); `openbots url` turns it on later");
-  else if (check) phoneOn ? ok("Phone URL", remoteUrls(remote).web) : skip("Phone URL", "off (`openbots url` turns it on)");
-  else if (!phoneOn && !ctx.tailscaleFound()) {
-    skip("Phone URL", "Tailscale isn't on this computer");
-    nexts.push("your phone: install Tailscale on this computer and your phone (https://tailscale.com/download), then `openbots url`");
-  } else {
-    const question = phoneOn ? `Your phone URL is ${remoteUrls(remote).web}. Show a QR code that pairs a phone, at the end?` : "Turn on your phone URL? It's private to your tailnet (one Tailscale Serve mapping, no Funnel).";
-    wantPhone = values.url === "tailscale" || (await decide(question, true, { tty: true }));
-    if (!wantPhone) {
-      skip("Phone URL", phoneOn ? remoteUrls(remote).web : "off");
-      nexts.push("your phone: `openbots url` prints the URL, a QR code and a pairing code");
+      if (installed.changed) changes.push(service.installed ? "service repaired" : "always on");
+      serviceKind = installed.kind;
     }
   }
 
+  // 5. Your phone: on only when asked for (`--url tailscale`): it changes how this computer is reached.
+  const remote = readRemote(paths.controlDir);
+  const phoneOn = remoteState(remote) === "on";
+  const wantPhone = !check && values.url === "tailscale";
+  if (check) phoneOn ? ok("Phone URL", remoteUrls(remote).web) : note("Phone URL", "off (`openbots url` turns it on)");
+
   // Where getting apps ready got to while the rest ran (a slow download never held setup up).
   const settled = await apps.settle();
-  if (settled.rows.length > 0) {
-    out();
-    printApps(settled.rows);
-  }
-  nexts.push(...settled.nexts);
+  printApps(settled.rows);
+  appNexts.push(...settled.nexts);
+  if (full) nexts.push(...appNexts);
 
-  out();
-  const seconds = Math.round((Date.now() - startedAt) / 1000);
-  out(setupSummary({ seconds, check, changes, nexts }));
-  if (nexts.length > 0) {
-    out("");
-    out("Next:");
-    for (const line of nexts) out(`  - ${line}`);
-  }
   const up = !check && (await ctx.running());
+  if (up) ok("Running", `${ctx.webUrl}, on this computer only${serviceKind ? ", and it starts by itself after a restart" : ""}`, started || serviceKind !== null);
+
+  const cli = PACKAGED ? "openbots" : "npm run openbots --";
+  const summary = setupSummary({ check, changes, problems });
+  if (summary !== null) print(`  ${problems === 0 && !check ? "✓" : "-"} ${summary}`);
+  if (full && changes.length > 0) print(`  Changed: ${changes.join(", ")} (${Math.round((Date.now() - startedAt) / 1000)} s).`);
+  for (const line of nexts) print(line);
+  if (check) return { changes, ok: true };
+
+  // The ending: a first setup opens OpenBots in this computer's browser, signed in. A second run
+  // that changed nothing opens nothing and says how. `--quiet` (the desktop app pairs itself): neither.
   if (up && !values.quiet) {
-    out("");
-    // Opened in this computer's browser when there is one (a desktop, a person at the terminal), else printed.
-    out("On this computer:");
-    await ctx.printPairing();
-    out("Then: the first visit opens OpenBot, your first Bot. Say hello; it asks before it sends, deletes or pays.");
+    if (changes.length === 0) print(`Open it: ${cli} open`);
+    else {
+      const pairing = await ctx.pairing();
+      print("");
+      if (pairing.opened) print(`OpenBots is open in your browser, signed in.${problems === 0 && provider.mark === "✓" ? " Say hello to your first Bot." : " It shows what's left."}`);
+      else {
+        print("Open this link in a browser on this computer within a minute to sign in (it works once):");
+        print(`  ${pairing.link}`);
+        if (pairing.reason === "this terminal is an SSH session") print(`From your own computer instead: ${cli} connect <this computer> (it opens the link there).`);
+      }
+      print(`Next time: ${cli} open${serviceKind === null && service.kind === null ? `. It runs until this computer restarts: ${cli} service install keeps it on.` : ""}`);
+    }
   }
-  out("");
-  out("Later: openbots status · openbots url (a new phone code) · openbots open (a new link in your browser) · openbots help");
-  // The flow ends on the phone: its URL, a terminal QR code and the pairing code.
+  // `--url tailscale`: the flow ends on the phone's URL, a terminal QR code and the pairing code.
   if (wantPhone && up) {
-    out("");
+    print("");
     try {
       const shown = await ctx.phoneUrl({ label: "setup" });
-      if (shown === null) out("  The Tailscale line above wasn't run; `openbots url` runs it and pairs a phone.");
+      if (shown === null) note("Phone URL", `not on yet: \`${cli} url\` turns it on`);
     } catch (error) {
-      warn("Phone URL", `not on: ${error?.message ?? error}`);
-      out("  `openbots url` tries again once that's fixed.");
+      note("Phone URL", `not on: ${String(error?.message ?? error).split("\n")[0]} (\`${cli} url\` tries again)`);
     }
   }
   return { changes, ok: true };
@@ -436,7 +439,8 @@ function botsReport(ctx, paths) {
   // Set up only while the server has them on (QA v0.5): off, nothing runs.
   if (instance.enabled === false) return { configDir: null, problem: "turned off on the server; `openbots setup` turns them on" };
   // The server's own last probe, read from its cache (no session in a check).
-  return { configDir: instance.config.homePath, authenticated: serverBotsAuth(ctx.layout) === "authenticated", authLabel: null };
+  const auth = serverBotsAuth(ctx.layout);
+  return { configDir: instance.config.homePath, signedIn: auth === null ? null : auth === "authenticated", authLabel: null };
 }
 
 /** A POST to this install's launcher API with its token (verifyTargets ran first). */
@@ -539,7 +543,7 @@ export async function appsStep(paths, { dev = false, check = false, noApps = fal
  * skipped when the server's settings already hold exactly it), then the server's own probe says
  * whether the Bots are signed in. `{ configDir, authenticated, authLabel, problem }`.
  */
-async function setUpBots(ctx, paths, { changes, refresh = false }) {
+async function setUpBots(ctx, paths, { changes, refresh = false, probe = true, waitMs = ctx.probeWaitMs ?? PROBE_WAIT_MS }) {
   try {
     await ctx.verifyTargets();
     const info = await controlPost(ctx, paths, "/v1/bots-provider/ensure");
@@ -568,22 +572,33 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
       // A server that just started answers with its cached last probe first (QA MVP: "not yet" for a
       // Bedrock login that worked): signed in settles it; anything else waits for a probe that
       // finished after this asked (or 45 s).
+      // An install that was set up before and whose last probe said signed in: nothing to wait for.
+      if (configured && !refresh && serverBotsAuth(ctx.layout) === "authenticated") return { configDir: info.configDir, signedIn: true, authLabel: null, problem: null };
+      // No CLI to probe: the app's first screen installs it, and says so.
+      if (!probe) return { configDir: info.configDir, signedIn: null, authLabel: null, problem: null };
       const asked = Date.now();
       let probing = refresh || !configured;
       if (probing) await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
       let status = null;
-      const deadline = asked + 45_000;
+      let settled = false;
+      const deadline = asked + waitMs;
       while (Date.now() < deadline) {
         const providers = await withT3Script(options, (t3) => t3.providers);
         status = kit.botsProviderStatus({ providers }, kit.BOTS_PROVIDER_INSTANCE_ID);
-        if (probeSettled(status, providers.find((provider) => provider.instanceId === kit.BOTS_PROVIDER_INSTANCE_ID)?.checkedAt, asked)) break;
+        if (probeSettled(status, providers.find((provider) => provider.instanceId === kit.BOTS_PROVIDER_INSTANCE_ID)?.checkedAt, asked)) {
+          settled = true;
+          break;
+        }
         if (!probing && status.configured) {
           probing = true;
           await withT3Script(options, (t3) => t3.refreshProvider(kit.BOTS_PROVIDER_INSTANCE_ID)).catch(() => {});
         }
-        await new Promise((resolve) => setTimeout(resolve, 1_500));
+        await new Promise((resolve) => setTimeout(resolve, 500));
       }
-      return { configDir: info.configDir, authenticated: status?.authenticated === true, authLabel: status?.authLabel ?? status?.authType ?? null, problem: null };
+      // Signed in is said at once; "not signed in" only from a probe that finished after this asked
+      // (else nothing is said: the app shows it live, and setup doesn't wait on a slow check).
+      const signedIn = status?.authenticated === true ? true : settled ? false : null;
+      return { configDir: info.configDir, signedIn, authLabel: status?.authLabel ?? status?.authType ?? null, problem: null };
     } finally {
       try {
         ctx.t3Cli(["auth", "session", "revoke", session.sessionId]);
@@ -592,9 +607,12 @@ async function setUpBots(ctx, paths, { changes, refresh = false }) {
       }
     }
   } catch (error) {
-    return { configDir: null, authenticated: false, problem: `couldn't set them up (${error?.message ?? error}); Set up in the web app's setup wizard (or Settings › Advanced › Diagnostics) does the same` };
+    return { configDir: null, signedIn: null, problem: String(error?.message ?? error).split("\n")[0] };
   }
 }
+
+/** How long setup waits for the server's sign-in check: the app shows the answer live, so a slow check isn't waited out. */
+export const PROBE_WAIT_MS = 8_000;
 
 /**
  * Setup's wait on the server's sign-in probe is over: it says signed in, or it answered from a probe
