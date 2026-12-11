@@ -41,12 +41,14 @@ export function detectComposerTrigger(text: string, caret: number, options: { re
   return null;
 }
 
-function scoreItem(item: ComposerMenuItem, query: string): number | null {
-  const primary = (item.type === "prompt" ? item.name : item.type === "mention" ? item.mention : item.label).toLowerCase();
+function scoreItem(item: ComposerMenuItem, rawQuery: string): number | null {
+  // Names and descriptions can arrive decomposed (NFD accents); compose both sides (upstream #48611).
+  const query = rawQuery.normalize("NFC");
+  const primary = (item.type === "prompt" ? item.name : item.type === "mention" ? item.mention : item.label).normalize("NFC").toLowerCase();
   const scores = [
     scoreQueryMatch({ value: primary, query, exactBase: 0, prefixBase: 2, boundaryBase: 4, includesBase: 6, fuzzyBase: 100, boundaryMarkers: [" ", "-", "_", "/"] }),
-    item.type === "prompt" || item.type === "mention" ? scoreQueryMatch({ value: item.label.toLowerCase(), query, exactBase: 1, prefixBase: 3, boundaryBase: 5, includesBase: 7 }) : null,
-    scoreQueryMatch({ value: item.description.toLowerCase(), query, exactBase: 20, prefixBase: 22, boundaryBase: 24, includesBase: 26 }),
+    item.type === "prompt" || item.type === "mention" ? scoreQueryMatch({ value: item.label.normalize("NFC").toLowerCase(), query, exactBase: 1, prefixBase: 3, boundaryBase: 5, includesBase: 7 }) : null,
+    scoreQueryMatch({ value: item.description.normalize("NFC").toLowerCase(), query, exactBase: 20, prefixBase: 22, boundaryBase: 24, includesBase: 26 }),
     ...(item.type === "action" ? (item.keywords ?? []).map((keyword) => scoreQueryMatch({ value: keyword.toLowerCase(), query, exactBase: 10, prefixBase: 12 })) : []),
   ].filter((score): score is number => score !== null);
   return scores.length === 0 ? null : Math.min(...scores);

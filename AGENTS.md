@@ -90,8 +90,8 @@ depend on T3's workspace packages with `workspace:*`. Their `node_modules` live 
 
 ## Commands
 
-Run them from the repo root. A checkout needs Node 26.13.1, T3's development Node (`.nvmrc` and
-`.node-version` name it), and corepack for pnpm 12.14.0. Node 26 ships without corepack, so run
+Run them from the repo root. A checkout needs Node 26.14.0, T3's development Node (`.nvmrc` and
+`.node-version` name it), and corepack for pnpm 12.26.0. Node 26 ships without corepack, so run
 `npm install -g corepack` once. The README's "Develop" section has the first-run steps for macOS.
 
 | Command | What it does |

@@ -11,7 +11,7 @@ import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Input } from "@open-bots/bot-ui/components/input";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Textarea } from "@open-bots/bot-ui/components/textarea";
-import { useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
+import { namedClipboardTarget, useCopyToClipboard } from "@open-bots/bot-ui/hooks/useCopyToClipboard";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useParams } from "@tanstack/react-router";
 import { FileTextIcon, SearchIcon } from "lucide-react";
@@ -26,7 +26,8 @@ import { BotPageHeader } from "./BotPageHeader";
 import { refreshMemory, saveMemoryFile, useMemory, type MemoryFile, type MemorySnapshot, type MemoryTarget } from "./memoryStore";
 import { useMemoryTarget, useMemoryWrites } from "./MemorySection";
 import { PILL } from "../settings/rows";
-import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { unshownBotLine, useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { RetryBotRead } from "./useSelectedBot";
 import { browserZone, useMinuteNow } from "./ui";
 
 /** "Saved", what the save kept as text, and when the Bot sees it (a USER.md/MEMORY.md save restarts its sessions). */
@@ -218,7 +219,7 @@ function FileView(props: { readonly target: MemoryTarget; readonly botName: stri
   const [message, setMessage] = useState<{ readonly tone: "ok" | "error"; readonly text: string } | null>(null);
   // "Copy mine" confirms: "Copied" for 1.5 s (T3's clipboard hook).
   const [copiedOnce, setCopiedOnce] = useState(false);
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: "your edits", onCopy: () => setCopiedOnce(true) });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ timeout: 1_500, target: namedClipboardTarget("your edits"), onCopy: () => setCopiedOnce(true) });
   // Cancel with unsaved edits asks first, in place (QA-019).
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const entryRefs = useRef(new Map<number, HTMLElement>());
@@ -634,7 +635,10 @@ export function MemoryPage() {
             <Spinner className="size-4" /> Loading
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's memory." : state.status === "unpaired" ? "Connect this browser again to open this Bot's memory." : `There is no Bot called “${slug}” on this server.`}</p>
+          <div className="grid justify-items-start gap-2">
+            <p className="text-sm text-muted-foreground">{unshownBotLine(state, slug, "memory")}</p>
+            {state.status === "unreadable" ? <RetryBotRead /> : null}
+          </div>
         )}
       </PageBody>
     </>

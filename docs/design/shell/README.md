@@ -2,6 +2,8 @@
 
 Status: design, 2026-12-11. Mockup: [mockup.html](mockup.html) (open it in a browser; every screen
 in dark and light, desktop and phone). Screenshots of the mockup: `sh docs/design/shell/shots.sh OUT`.
+Addendum for Settings (themes, chat width, motion, search, the quiet-hours day line, voice, usage):
+[settings-plus.md](settings-plus.md), with its own mockup [settings-plus.html](settings-plus.html).
 
 **Goal.** The owner asked for an app that feels tasteful and delightful, and sent a reference
 desktop app as the bar. This note turns that bar into one shell for OpenBots, built from T3 Code's
@@ -215,7 +217,8 @@ Phone: full screen, the nav becomes chips. Opens from `--motion-dialog-from` ove
 | Group | Page | Holds (today's rows, `settings/sections.ts`) |
 |---|---|---|
 | You | General | Import from Claude Code (the `import` unit's entry; first while the install is new, near the end after), your name, Theme (Light/Dark/System segmented), Your messages (Bot colour / Gray, today's Accent), **Sidebar order** (Recent / Yours; new behaviour, S: `packages/bot-kit/src/roster/view.ts` sorts by it, pinned first, per device), Check spelling, Starting model (today's Default model), Intro chat, Time zone |
-| | Notifications | push on this device, what gets pushed, per Bot, your own ntfy server, limits |
+| | Notifications | push on this device, what gets pushed, per Bot, your own ntfy server, limits (settings-plus §1 adds the day line, brief, check-ins and the banner) |
+| | Voice | reading voice, speed, dictation language, microphone, dictation key (new page, settings-plus §1.8) |
 | Your Bots | Models and usage | providers (Claude, Codex, built-in), plan usage |
 | | Permissions | default level, each Bot's level, Allow without asking, handoffs and their limits |
 | | Channels | Slack, Telegram (moved out of Notifications) |
@@ -301,6 +304,10 @@ input go in beside the Bot's ("together"), next to today's Take over. Accept: `c
 back work as on today's page; the unavailable state names its reason.
 
 Order: S1, then S2–S6 together; S3 merges last because it mounts S4 and S6.
+
+Settings additions: S5 also builds the pages in [settings-plus.md](settings-plus.md) §1, mounting four
+more units' exports (SP1 appearance, SP2 notification settings, SP3 voice settings, SP4 usage and the
+desktop rows); their briefs and file ownership are in its §5.
 
 Not in these six, sized for later (from the screens research, D15): a Talking style setting (M, our
 own three guides as one system-prompt section the owner's instructions override), a Sessions page

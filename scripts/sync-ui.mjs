@@ -24,6 +24,9 @@
 //   adapted  hand-written port of an upstream file (e.g. lib/utils.ts without app-store
 //            imports). `check` shows upstream diffs; merge by hand, then `accept`.
 //
+// A copy's import of `gt-react` (T3's translation library) is rewritten to bot-ui's English
+// stand-in, src/lib/gt.ts (PACKAGE_STAND_INS).
+//
 // An entry recorded at a commit newer than the pin (copied ahead of a bump, `add --at`) is
 // "post-pin": `check` verifies the copy against its own commit, never reports it removed or
 // changed, and `update` leaves it until a bump reaches it.
@@ -115,6 +118,10 @@ const ADAPTER_SHARED_DIR = path.join(repoRoot, "packages", "t3-adapter", "src", 
 const T3_CLIENT_RUNTIME_PREFIX = "@t3tools/client-runtime/";
 const ADAPTER_CLIENT_RUNTIME_PREFIX = "@open-bots/t3-adapter/client-runtime/";
 const ADAPTER_CLIENT_RUNTIME_DIR = path.join(repoRoot, "packages", "t3-adapter", "src", "client-runtime");
+// Packages T3's web app depends on and bot-ui does not: a copy's import goes to bot-ui's own
+// stand-in instead. `gt-react` is T3's translation library (#37893); OpenBots is English only, so
+// src/lib/gt.ts returns the English text the copy already carries.
+const PACKAGE_STAND_INS = new Map([["gt-react", "src/lib/gt.ts"]]);
 
 /** Rewrites `~/…` and relative imports of an upstream file to point at our local copies. */
 function transform(source, entry, manifest, sha) {
@@ -125,6 +132,11 @@ function transform(source, entry, manifest, sha) {
   const t3Missing = [];
   const rewrite = (specifier) => {
     let target;
+    const standIn = PACKAGE_STAND_INS.get(specifier);
+    if (standIn) {
+      const rel = path.posix.relative(localDir, standIn).replace(/\.(tsx?)$/, "");
+      return rel.startsWith(".") ? rel : `./${rel}`;
+    }
     // T3 packages go through the adapter, the only importer of @t3tools/* (scripts/check-t3-imports.mjs).
     if (specifier.startsWith(T3_SHARED_PREFIX)) {
       const name = specifier.slice(T3_SHARED_PREFIX.length);
@@ -325,6 +337,8 @@ We never import from T3's \`apps/web\`. The UI primitives we reuse are copied he
 their \`~/…\` imports rewritten to relative paths, and \`@t3tools/shared/<x>\` and
 \`@t3tools/client-runtime/<x>\` rewritten to \`@open-bots/t3-adapter/shared/<x>\` and
 \`@open-bots/t3-adapter/client-runtime/<x>\` (the adapter is the only importer of T3 packages).
+\`gt-react\`, T3's translation library, is rewritten to \`src/lib/gt.ts\`: OpenBots is English only,
+and that file returns the English text each copy already carries.
 
 - **copy**: verbatim copy plus the import rewrite. Never edit these files. To change
   behavior, wrap the component in a new file next to it.

@@ -72,6 +72,8 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
   const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
   const zoomableImageRef = useRef<ZoomableImageHandle>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  // Only a press that starts and ends on the empty area closes; a drag across it does not (upstream #45051).
+  const emptyAreaPressRef = useRef(false);
   const popupRef = useRef<HTMLDivElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -280,8 +282,16 @@ export function ExpandedImageDialog({ images, index: startIndex, origin = null, 
             data-testid="lightbox"
             finalFocus={() => returnFocus.target}
             initialFocus={closeButtonRef}
+            onPointerDown={(event) => {
+              emptyAreaPressRef.current = event.target === event.currentTarget;
+            }}
+            // A press released on the image still clicks the popup, their common ancestor.
+            onPointerUp={(event) => {
+              if (event.target !== event.currentTarget) emptyAreaPressRef.current = false;
+            }}
             onClick={(event) => {
-              if (event.target === event.currentTarget) close();
+              if (emptyAreaPressRef.current && event.target === event.currentTarget) close();
+              emptyAreaPressRef.current = false;
             }}
             onKeyDown={onKeyDown}
             ref={attachPopup}

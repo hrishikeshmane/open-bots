@@ -37,7 +37,7 @@ import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
-import { SidebarSectionHeading } from "../../app/shell/Sidebar";
+import { SidebarSectionHeading } from "../../app/shell/SidebarSectionHeading";
 import { useShell } from "../../app/shell/ShellContext";
 import { LAUNCHER_UNREACHABLE } from "../../lib/bots";
 import { useBotAccess } from "../../lib/connectors";
@@ -53,13 +53,15 @@ import { BADGE, RosterAvatar, useDotMotion } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
 import { NoBotsPage } from "../bots/FirstBotOffer";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
+import { SidebarGroup } from "@open-bots/bot-ui/components/sidebar";
 import { RailRoster } from "./RailRow";
-import { RowBody, ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, SurfaceMark } from "./RowBody";
+import { RowBody, ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_HEIGHT, ROW_IDLE, rowLoading, SurfaceMark } from "./RowBody";
 import { rowLabel, rowTooltip, sameRow } from "./rowView";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
 import { useRoster, type Roster } from "./useRoster";
 import { useSidebarQuery } from "../search/sidebarSearchState";
+import { useRooms } from "../../lib/rooms";
 
 export function RosterSection() {
   const { mode, sidebarForm, selection } = useShell();
@@ -145,6 +147,7 @@ function RosterNote(props: { readonly roster: Roster; readonly phone?: boolean }
 export function DesktopRoster({ roster, ready }: { readonly roster: Roster; readonly ready: boolean }) {
   const { selection } = useShell();
   const { view } = roster;
+  const hasRooms = useRooms().rooms.length > 0;
   const now = useMinute();
   // The touch action sheet (long-press a row), as on the phone home.
   const [sheetFor, setSheetFor] = useState<string | null>(null);
@@ -168,16 +171,17 @@ export function DesktopRoster({ roster, ready }: { readonly roster: Roster; read
     );
   }
   const current = selection.kind === "bot" ? selection.slug : null;
-  // Headings only once the user made a section (simplify-v04 change 4).
-  const headings = showsSectionHeadings(view);
+  // Headings once the sidebar holds more than one group: a section of the user's, or Rooms below.
+  const headings = showsSectionHeadings(view, { rooms: hasRooms });
   return (
     <div data-roster-ready={ready || undefined} data-testid="roster" onPointerEnter={hold} onPointerLeave={() => setHeld(null)}>
       <HandoffsPausedNote />
       {view.sections.map((section, index) => (
-        <div data-section={section.title} data-testid="roster-section" key={section.id}>
+        // Sections are data (the user's, an import's, the default): one group each, T3's SidebarGroup.
+        <SidebarGroup className="p-0" data-section={section.title} data-testid="roster-section" key={section.id}>
           {headings ? <SectionHeading first={index === 0} last={index === view.sectionNames.length - 1} section={section} /> : null}
           <SectionRows current={current} environmentId={roster.environmentId} now={now} onLongPress={setSheetFor} rows={rowsOf(section)} sections={view.sectionNames} />
-        </div>
+        </SidebarGroup>
       ))}
       <RowSheet onClose={() => setSheetFor(null)} row={sheetRow} sections={view.sectionNames} />
     </div>
@@ -230,6 +234,9 @@ function SectionHeading(props: { readonly section: RosterSectionView; readonly f
   );
 }
 
+/** A row's box while off screen: its real height, so the scrollbar never jumps as rows render. */
+const ROW_CELL = { containIntrinsicSize: `auto ${ROW_HEIGHT}px` } as const;
+
 /** The row's controls in tab-and-arrow order: its link, then Pin and More. */
 const ROW_CONTROLS = "[data-row-control]";
 
@@ -270,7 +277,9 @@ const DesktopRow = memo(function DesktopRow(props: DesktopRowProps) {
   return (
     <ContextMenu>
       <ContextMenuTrigger
-        className="group/row relative touch-manipulation select-none [-webkit-touch-callout:none]"
+        // Off-screen rows skip layout and paint (T3's sidebar rows): forty Bots cost what the visible ten do.
+        className="group/row relative touch-manipulation select-none [content-visibility:auto] [-webkit-touch-callout:none]"
+        style={ROW_CELL}
         ref={previewRef as React.Ref<HTMLDivElement>}
         data-active={active || undefined}
         data-pinned={row.pinned || undefined}
@@ -289,7 +298,7 @@ const DesktopRow = memo(function DesktopRow(props: DesktopRowProps) {
             // Grok's row in T3's colours (calm-ui §1.1): a big face, the name and one line, nothing
             // else at rest. The state is the badge on the face (named by the line and the label).
             ROW_GRID,
-            "outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:pe-11",
+            "outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:pe-11",
             active ? ROW_ACTIVE : ROW_IDLE,
           )}
           data-access={access?.state}
@@ -300,13 +309,13 @@ const DesktopRow = memo(function DesktopRow(props: DesktopRowProps) {
           title={rowTooltip(row, time, access?.line ?? null)}
           to={botPath(row.slug)}
         >
-          <RowBody row={row} />
+          <RowBody row={row} time={time} />
         </Link>
         <span
           className={cn(
             // Pin and More show at the name line's end, at once (T3 #22303 #25251), over a fade of
             // the row's colour; nothing moves.
-            "pointer-events-none absolute end-2 top-1.5 hidden h-6 items-center gap-0.5 rounded-e-md ps-4 group-hover/row:flex group-focus-within/row:flex group-has-[[data-popup-open]]/row:flex",
+            "pointer-events-none absolute end-2 top-[7px] hidden h-6 items-center gap-0.5 rounded-e-md ps-4 group-hover/row:flex group-focus-within/row:flex group-has-[[data-popup-open]]/row:flex",
             "bg-linear-to-l from-70% to-transparent",
             active ? "from-row-active" : "from-row-hover",
             // Touch has no hover: "…" always shows, beside the dot (the link keeps room for it).
@@ -549,9 +558,14 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
         {/* The name, its time on the right, and one line (Grok; shell design §8): no tag or word;
             every name one weight and colour, unread shows in its time and line. */}
         <span className="flex min-w-0 items-center gap-1 text-[16px] leading-normal">
-          <span className="min-w-0 truncate font-normal text-strong" data-testid="roster-name" dir="auto">
-            {row.name}
-          </span>
+          {rowLoading(row) ? (
+            // Its name is on its way: a quiet bar in the name's place, never the slug.
+            <span aria-hidden="true" className="my-[6px] block h-3 w-[40%] rounded-full bg-control" data-testid="roster-row-loading" />
+          ) : (
+            <span className="min-w-0 truncate font-normal text-strong" data-testid="roster-name" dir="auto">
+              {row.name}
+            </span>
+          )}
           <SurfaceMark slug={row.slug} />
           <time className={cn("ms-auto shrink-0 ps-2 text-[13px] whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
             {time}

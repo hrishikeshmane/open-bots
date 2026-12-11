@@ -17,7 +17,7 @@ import { registry } from "..";
 import { closeAppModal } from "../../app/shell/appModal";
 import type { ShellSelection } from "../../app/shell/selection";
 import { useComputerAvailable } from "../../connection/launcherComputer";
-import { useBotRecord } from "../../lib/bots";
+import { botName, useBotRecord } from "../../lib/bots";
 import { requestPanelTab } from "../details/intents";
 import { PageTitleContext } from "../details/ui";
 import { SettingsModalFrame, type FrameLinkProps, type FrameTestIds } from "../settings/SettingsNav";
@@ -73,7 +73,7 @@ function BotSettingsModal(props: { readonly intent: EditIntent | undefined; read
   // The page on screen trails the address (../settings/SettingsNav): the old page stays until the next has rendered.
   const shown = useDeferredValue(section);
   const { record } = useBotRecord(slug);
-  const name = record?.spec?.name ?? slug;
+  const name = botName(record, slug);
   const link = useMemo(() => (id: string, linkProps: FrameLinkProps) => <Link {...linkProps} params={{ slug }} replace search={{ section: id }} to="/bots/$slug/edit" />, [slug]);
   return (
     <Suspense fallback={null}>
