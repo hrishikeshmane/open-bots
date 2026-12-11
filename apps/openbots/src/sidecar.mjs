@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 
 import { cleanEnv } from "./env.mjs";
+import { writeWhole } from "./pidFile.mjs";
 
 const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const MIN_BACKOFF_MS = 1_000;
@@ -31,17 +32,6 @@ let lastExit = null;
 
 function note(message) {
   process.stdout.write(`[${new Date().toISOString()}] ${config.name}: ${message}\n`);
-}
-
-/**
- * Replaces `file` in one step: a temp file renamed over it. The launcher reads the pid and state
- * files at any time (executorSidecar.mjs `livePid`); a plain write truncates first, and a read in
- * between saw no sidecar, so a second start began another one.
- */
-function writeWhole(file, text) {
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, text, { mode: 0o600 });
-  fs.renameSync(tmp, file);
 }
 
 function writeState(extra = {}) {
