@@ -55,7 +55,7 @@ import { NoBotsPage } from "../bots/FirstBotOffer";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { SidebarGroup } from "@open-bots/bot-ui/components/sidebar";
 import { RailRoster } from "./RailRow";
-import { RowBody, ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_HEIGHT, ROW_IDLE, SurfaceMark } from "./RowBody";
+import { RowBody, ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_HEIGHT, ROW_IDLE, rowLoading, SurfaceMark } from "./RowBody";
 import { rowLabel, rowTooltip, sameRow } from "./rowView";
 import { RowSheet } from "./RowSheet";
 import { usePreviewRequest, usePreviewScope } from "./previews";
@@ -558,9 +558,14 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
         {/* The name, its time on the right, and one line (Grok; shell design §8): no tag or word;
             every name one weight and colour, unread shows in its time and line. */}
         <span className="flex min-w-0 items-center gap-1 text-[16px] leading-normal">
-          <span className="min-w-0 truncate font-normal text-strong" data-testid="roster-name" dir="auto">
-            {row.name}
-          </span>
+          {rowLoading(row) ? (
+            // Its name is on its way: a quiet bar in the name's place, never the slug.
+            <span aria-hidden="true" className="my-[6px] block h-3 w-[40%] rounded-full bg-control" data-testid="roster-row-loading" />
+          ) : (
+            <span className="min-w-0 truncate font-normal text-strong" data-testid="roster-name" dir="auto">
+              {row.name}
+            </span>
+          )}
           <SurfaceMark slug={row.slug} />
           <time className={cn("ms-auto shrink-0 ps-2 text-[13px] whitespace-nowrap tabular-nums", row.unread ? "text-strong" : "text-faint")} data-testid="roster-time">
             {time}

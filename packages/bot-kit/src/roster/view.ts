@@ -67,6 +67,8 @@ export interface RosterBotInput {
   readonly handoffs?: RosterHandoffs | null;
   /** The owner's primary Bot (BotState.primary, one at a time: bots/primary.ts `primaryBotSlug`). */
   readonly primary?: boolean;
+  /** Its bot.json is still being read (or failed) and no name for it is known yet: `name` is only its slug. */
+  readonly nameLoading?: boolean;
 }
 
 export interface RosterRow {
@@ -99,6 +101,8 @@ export interface RosterRow {
   readonly handoffWaiting: boolean;
   /** The primary Bot: the star by its name, and Remove primary in its menu. */
   readonly primary: boolean;
+  /** No name to show yet (its bot.json unread, never seen named): rows draw a placeholder, never `name` (the slug). */
+  readonly nameLoading: boolean;
   /**
    * Its last reply hands the next step back to you (`asksYou`: a closing question, "your call",
    * "shall I"…) while no card, failure or work says more: a quiet mark on the row.
@@ -230,6 +234,7 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
     handoffWaiting: waiting !== null,
     primary: bot.primary === true,
+    nameLoading: bot.nameLoading === true,
     waitingOnYou: (status === "idle" || status === "unread") && repliesAskYou(bot.thread),
   };
 }

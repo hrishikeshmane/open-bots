@@ -36,11 +36,11 @@ export const ROW_NAME = "text-[14px] leading-[18px]";
 export const ROW_LINE = "text-[13px] leading-[18px]";
 
 /**
- * A row whose Bot's bot.json hasn't been read and whose name this browser never saw: the directory
- * fell back to the slug and has no look yet. The row draws a calm bar for the name instead of the
- * id; its badge and line stay (the state is honest while the name loads).
+ * A row with no name to show yet (bot-load's directory: its bot.json is being read, or failed, and
+ * this browser never saw it named; bot-kit `nameLoading`). The row draws a calm bar for the name
+ * instead of the slug; its badge and line stay (the state is honest while the name loads).
  */
-export const rowLoading = (row: Pick<RosterRow, "avatar" | "name" | "slug">): boolean => row.avatar === null && row.name === row.slug;
+export const rowLoading = (row: Pick<RosterRow, "nameLoading">): boolean => row.nameLoading;
 
 /**
  * Every name in one weight and colour; unread is the time at the name's end, the 8px dot at the

@@ -69,9 +69,15 @@ describe("RowBody", () => {
     expect(view.querySelector("[data-testid=roster-status-line]")?.className).toContain("text-foreground");
   });
 
-  it("a Bot whose bot.json hasn't loaded: a placeholder, never the slug", () => {
-    const view = render(bot({ name: "inbox-triage", avatar: null }));
+  it("a Bot whose bot.json is still being read and was never seen named: a placeholder, never the slug; the line stays", () => {
+    const view = render(bot({ name: "inbox-triage", avatar: null, nameLoading: true }));
     expect(view.querySelector("[data-testid=roster-row-loading]")).not.toBeNull();
     expect(view.textContent).not.toContain("inbox-triage");
+    expect(view.querySelector("[data-testid=roster-status-line]")?.textContent).toBe("Sorted 14 emails. Two need a reply.");
+  });
+
+  it("a Bot named after its folder, once read, shows that name", () => {
+    const view = render(bot({ name: "inbox-triage" }));
+    expect(view.querySelector("[data-testid=roster-name]")?.textContent).toBe("inbox-triage");
   });
 });

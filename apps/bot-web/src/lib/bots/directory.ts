@@ -24,7 +24,7 @@ import { launcherControlClient, readLauncherControl, useLauncherControl, type La
 import { useActiveEnvironment } from "../../connection/hooks";
 import { launcherCli } from "../../connection/launcherCli";
 import { appAtomRegistry } from "../atomRegistry";
-import { readBotJson } from "./botJson";
+import { botJsonOutcome, botJsonReadable, readBotJson } from "./botJson";
 import { makeSpecCache, type SpecRead } from "./specCache";
 
 type ListingState =
@@ -133,18 +133,35 @@ function refreshIfStale(control: ControlClient, environmentId: string): void {
 }
 
 // ---- bot.json, through T3, cached per folder ------------------------------------------------
+//
+// A folder's bot.json is in one of four states, and only one of them says a Bot isn't there
+// (qa-fresh L-01: a read made before the server connected failed at once, was kept as "no
+// bot.json", and the chat said "There's no Bot called …" until a focus event):
+//   - read: the cache holds its text, or that the server said the folder has none;
+//   - waiting: wanted while the server's connection isn't up (botJsonReadable): read the moment it is;
+//   - reading: asked, or failed once and asked again shortly;
+//   - failed: failed twice while connected; shown as such (one sentence, Retry) and still retried.
+// A failed read never stands for "none", and never replaces a copy the cache holds.
 
 /** See specCache.ts: a copy only stands for the project and state it was read for. */
 const specCache = makeSpecCache();
 const specInflight = new Set<string>();
-/** Bumped when the cache changes, so the directory re-joins. */
+/** Bumped when the cache (or a failure) changes, so the directory re-joins. */
 const specVersionAtom = Atom.make(0).pipe(Atom.keepAlive);
 const specKey = (environmentId: string, workspaceRoot: string) => `${environmentId}\u0000${workspaceRoot}`;
 /** T3's error for a file that isn't there (a folder with no bot.json). */
-export const MISSING_FILE = /not found|no such file|enoent|does not exist/i;
+export { MISSING_FILE } from "./botJson";
 /** Focus and visibility re-read every copy, at most this often. */
 const REVALIDATE_MS = 5_000;
 const revalidatedAt = new Map<string, number>();
+
+/** Reads wanted while their server wasn't connected, read when it is (by folder key). */
+const waiting = new Map<string, { readonly environmentId: EnvironmentId; readonly read: SpecRead }>();
+/** Reads that failed while connected, and their next try (1 s, 2 s, 4 s… up to 30 s). */
+const failures = new Map<string, { readonly environmentId: EnvironmentId; readonly read: SpecRead; readonly error: string; readonly attempts: number; timer: ReturnType<typeof setTimeout> | null }>();
+/** A read that failed this many times in a row is shown as failed (one quick retry is silent). */
+const SHOWN_AFTER = 2;
+const SPEC_RETRY_MAX_MS = 30_000;
 
 const bumpSpecs = () => appAtomRegistry.set(specVersionAtom, appAtomRegistry.get(specVersionAtom) + 1);
 /** Reads that land together (a page load reads every Bot's) re-join once, not once each. */
@@ -158,6 +175,37 @@ function bumpSpecsSoon(): void {
   }, 16);
 }
 
+const sameRead = (a: SpecRead, b: SpecRead) => a.workspaceRoot === b.workspaceRoot && a.projectId === b.projectId && a.expected === b.expected;
+
+function clearFailure(key: string): void {
+  const failure = failures.get(key);
+  if (failure === undefined) return;
+  if (failure.timer !== null) clearTimeout(failure.timer);
+  failures.delete(key);
+  if (failure.attempts >= SHOWN_AFTER) bumpSpecsSoon();
+}
+
+/** A read that got no answer: waits for the connection if that is why, else is tried again with backoff. */
+function noteFailure(environmentId: EnvironmentId, read: SpecRead, error: string): void {
+  const key = specKey(environmentId, read.workspaceRoot);
+  if (!botJsonReadable(environmentId)) {
+    // The connection went (or never came): not a failure of this file, read again when it is up.
+    waiting.set(key, { environmentId, read });
+    return;
+  }
+  const previous = failures.get(key);
+  if (previous?.timer) clearTimeout(previous.timer);
+  const attempts = (previous && sameRead(previous.read, read) ? previous.attempts : 0) + 1;
+  const entry = { environmentId, read, error, attempts, timer: null as ReturnType<typeof setTimeout> | null };
+  entry.timer = setTimeout(() => {
+    entry.timer = null;
+    // Nobody reads the directory now: the next reader's driver tries it (readWhenConnected).
+    if (driver !== null) loadBotJson(environmentId, read);
+  }, Math.min(SPEC_RETRY_MAX_MS, 1000 * 2 ** (attempts - 1)));
+  failures.set(key, entry);
+  if (attempts === SHOWN_AFTER || (attempts > SHOWN_AFTER && previous?.error !== error)) bumpSpecsSoon();
+}
+
 /**
  * Reads a Bot's bot.json for the project and state it is read for (once at a time per folder).
  * `revalidate`: a re-read of a copy that is still in use, which a failed read leaves as it was.
@@ -165,13 +213,47 @@ function bumpSpecsSoon(): void {
 function loadBotJson(environmentId: EnvironmentId, read: SpecRead, { revalidate = false } = {}) {
   const key = specKey(environmentId, read.workspaceRoot);
   if (specInflight.has(key)) return;
+  if (!botJsonReadable(environmentId)) {
+    // Not connected yet: a read now fails without asking anything. Read when the connection is up.
+    if (!revalidate) waiting.set(key, { environmentId, read });
+    return;
+  }
+  waiting.delete(key);
+  // Already failed and due again shortly: the timer reads it (an explicit retry clears it first).
+  const failure = failures.get(key);
+  if (!revalidate && failure?.timer && sameRead(failure.read, read)) return;
   specInflight.add(key);
   void readBotJson({ environmentId, workspaceRoot: read.workspaceRoot }).then((result) => {
     specInflight.delete(key);
-    if (!result.ok && revalidate && !MISSING_FILE.test(result.error)) return;
-    specCache.store(environmentId, read, result.ok ? result.value.contents : null);
+    const outcome = botJsonOutcome(result);
+    if (outcome.kind === "failed") {
+      if (!revalidate) noteFailure(environmentId, read, outcome.error);
+      return;
+    }
+    clearFailure(key);
+    specCache.store(environmentId, read, outcome.kind === "found" ? outcome.contents : null);
     bumpSpecsSoon();
   });
+}
+
+/** The server's connection is up: every read that waited for it, and every failed one, goes now. */
+function readWhenConnected(environmentId: EnvironmentId): void {
+  for (const [key, entry] of [...waiting]) {
+    if (entry.environmentId !== environmentId) continue;
+    waiting.delete(key);
+    loadBotJson(environmentId, entry.read);
+  }
+  retryBotJsons(environmentId);
+}
+
+/** Tries every failed bot.json read of a server again now (the chat's Retry; a reconnect). */
+export function retryBotJsons(environmentId: EnvironmentId): void {
+  for (const failure of [...failures.values()]) {
+    if (failure.environmentId !== environmentId) continue;
+    if (failure.timer !== null) clearTimeout(failure.timer);
+    failure.timer = null;
+    loadBotJson(environmentId, failure.read);
+  }
 }
 
 /** Re-reads every bot.json this tab holds for a server (focus, visibility; at most every 5 s). */
@@ -185,6 +267,8 @@ function revalidateBotJsons(environmentId: EnvironmentId): void {
 /** Forget a cached bot.json (the Bot was deleted here). */
 export function invalidateBotJson(environmentId: string, workspaceRoot: string): void {
   specCache.invalidate(environmentId, workspaceRoot);
+  waiting.delete(specKey(environmentId, workspaceRoot));
+  clearFailure(specKey(environmentId, workspaceRoot));
   bumpSpecs();
 }
 
@@ -196,8 +280,15 @@ export function primeBotJson(environmentId: string, workspaceRoot: string, conte
 
 // ---- the directory ----------------------------------------------------------------------------
 
+/** A Bot whose bot.json the directory has no copy of yet: being read (or waiting for the connection), or failed. */
+export type SpecReadStatus = { readonly status: "reading" } | { readonly status: "failed"; readonly error: string };
+
 export interface BotDirectory {
-  /** no-server: pair first. no-control: this browser has no launcher token (pair again). */
+  /**
+   * no-server: pair first. no-control: this browser has no launcher token (pair again).
+   * loading: the listing, the shell or some Bot's bot.json isn't read yet. ready: every Bot is
+   * read (or failed: `unread`).
+   */
   readonly status: "no-server" | "no-control" | "loading" | "ready" | "error";
   readonly error: string | null;
   readonly environmentId: EnvironmentId | null;
@@ -209,6 +300,17 @@ export interface BotDirectory {
   readonly taken: ReadonlySet<string>;
   readonly records: ReadonlyArray<BotRecord>;
   /**
+   * The Bots (by slug) whose bot.json isn't read: their record's `spec` is null for that reason,
+   * not because the folder has none. A slug not here with a null spec and no `specProblem` has no
+   * bot.json (the server said so).
+   */
+  readonly unread: ReadonlyMap<string, SpecReadStatus>;
+  /**
+   * The server answered: the shell is live, not this browser's cached copy, so a Bot that isn't in
+   * `records` (or has no project) isn't on this server. Until then, an absence proves nothing.
+   */
+  readonly confirmed: boolean;
+  /**
    * This install's salt for known-destination ids (chat `knownDestinationId`), from the launcher's
    * listing; null until known, or from a launcher that predates it (then no history is kept).
    */
@@ -216,6 +318,8 @@ export interface BotDirectory {
 }
 
 const EMPTY: ReadonlyArray<BotRecord> = [];
+const NONE_UNREAD: ReadonlyMap<string, SpecReadStatus> = new Map();
+const READING: SpecReadStatus = { status: "reading" };
 const NO_ROOTS: ReadonlyArray<string> = [];
 const NOTHING_TAKEN: ReadonlySet<string> = new Set();
 
@@ -246,7 +350,21 @@ const NO_READS: ReadonlyArray<SpecRead> = [];
 const sameReads = (a: ReadonlyArray<SpecRead>, b: ReadonlyArray<SpecRead>) =>
   a.length === b.length && a.every((read, index) => read.workspaceRoot === b[index]!.workspaceRoot && read.projectId === b[index]!.projectId && read.expected === b[index]!.expected);
 const sameDirectory = (a: BotDirectory, b: BotDirectory) =>
-  a.status === b.status && a.error === b.error && a.environmentId === b.environmentId && a.root === b.root && a.roots === b.roots && a.taken === b.taken && a.records === b.records && a.destinationSalt === b.destinationSalt;
+  a.status === b.status &&
+  a.error === b.error &&
+  a.environmentId === b.environmentId &&
+  a.root === b.root &&
+  a.roots === b.roots &&
+  a.taken === b.taken &&
+  a.records === b.records &&
+  a.unread === b.unread &&
+  a.confirmed === b.confirmed &&
+  a.destinationSalt === b.destinationSalt;
+const sameUnread = (a: ReadonlyMap<string, SpecReadStatus>, b: ReadonlyMap<string, SpecReadStatus>) =>
+  a.size === b.size && [...a].every(([slug, read]) => {
+    const other = b.get(slug);
+    return other !== undefined && other.status === read.status && (read.status !== "failed" || (other.status === "failed" && other.error === read.error));
+  });
 
 /**
  * The directory of one server, derived from the listing, the shell and the bot.json cache. The
@@ -260,14 +378,24 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
   let roots: { listing: BotsListing | null; value: ReadonlyArray<string> } = { listing: null, value: NO_ROOTS };
   let folderKey: { listing: BotsListing | null; projects: ShellView["projects"] | null; value: string | null } = { listing: null, projects: null, value: null };
   let pending: ReadonlyArray<SpecRead> = NO_READS;
+  let unread: ReadonlyMap<string, SpecReadStatus> = NONE_UNREAD;
   let previous: DirectoryCore | null = null;
-  // What this join found no usable copy for (filled by specFor while joining).
+  // What this join found no usable copy for (filled by specFor while joining): to read, and why
+  // each Bot's spec is missing.
   let toRead: Array<SpecRead> = [];
-  const specFor = ({ project, state }: { readonly project: ProjectSummary; readonly state: BotState | null }) => {
+  let unreadNow = new Map<string, SpecReadStatus>();
+  const specFor = ({ slug, project, state }: { readonly slug: string; readonly project: ProjectSummary; readonly state: BotState | null }) => {
     const read = { workspaceRoot: project.workspaceRoot, projectId: project.id, expected: state?.generated["bot.json"] ?? null };
     const copy = specCache.lookup(environmentId, read);
-    if (copy === null) toRead.push(read);
-    return copy?.contents ?? null;
+    if (copy !== null) return copy.contents;
+    const failure = failures.get(specKey(environmentId, read.workspaceRoot));
+    if (failure !== undefined && failure.attempts >= SHOWN_AFTER && sameRead(failure.read, read)) {
+      unreadNow.set(slug, { status: "failed", error: failure.error });
+    } else {
+      toRead.push(read);
+      unreadNow.set(slug, READING);
+    }
+    return null;
   };
 
   return Atom.make((get): DirectoryCore => {
@@ -297,6 +425,8 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
           roots: NO_ROOTS,
           taken: taken.value,
           records: EMPTY,
+          unread: NONE_UNREAD,
+          confirmed: false,
           destinationSalt: null,
         },
         pendingRoots: NO_READS,
@@ -308,13 +438,15 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
       // read for another project or state has no spec until it is re-read (never an old persona
       // or a false drift warning).
       toRead = [];
+      unreadNow = new Map();
       const joined = joinBotRecords({ listing, projects: shell.projects, threads: shell.threads, specFor });
       records = reuseRecords(records, dropVanished(joined, withProjectFor(listing)));
       if (folderKey.listing !== listing || folderKey.projects !== shell.projects) {
         folderKey = { listing, projects: shell.projects, value: botFolderProjectKey(shell.projects, roots.value) };
       }
-      const waiting = toRead.toSorted((a, b) => a.workspaceRoot.localeCompare(b.workspaceRoot));
-      if (!sameReads(waiting, pending)) pending = waiting;
+      const sorted = toRead.toSorted((a, b) => a.workspaceRoot.localeCompare(b.workspaceRoot));
+      if (!sameReads(sorted, pending)) pending = sorted;
+      if (!sameUnread(unreadNow, unread)) unread = unreadNow.size === 0 ? NONE_UNREAD : unreadNow;
       latest = { environmentId, records };
       next = {
         directory: {
@@ -325,6 +457,8 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
           roots: roots.value,
           taken: taken.value,
           records,
+          unread,
+          confirmed: shell.status === "live",
           destinationSalt: typeof listing.destinationSalt === "string" ? listing.destinationSalt : null,
         },
         pendingRoots: pending,
@@ -339,7 +473,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
 
 const directoryFamily = Atom.family(makeDirectoryAtom);
 const NO_SERVER: DirectoryCore = {
-  directory: { status: "no-server", error: null, environmentId: null, root: null, roots: NO_ROOTS, taken: NOTHING_TAKEN, records: EMPTY, destinationSalt: null },
+  directory: { status: "no-server", error: null, environmentId: null, root: null, roots: NO_ROOTS, taken: NOTHING_TAKEN, records: EMPTY, unread: NONE_UNREAD, confirmed: false, destinationSalt: null },
   pendingRoots: NO_READS,
   folderKey: null,
 };
@@ -350,7 +484,7 @@ const noControl = new WeakMap<DirectoryCore, BotDirectory>();
 function noControlFor(core: DirectoryCore): BotDirectory {
   let directory = noControl.get(core);
   if (directory === undefined) {
-    directory = { status: "no-control", error: null, environmentId: core.directory.environmentId, root: null, roots: NO_ROOTS, taken: core.directory.taken, records: EMPTY, destinationSalt: null };
+    directory = { status: "no-control", error: null, environmentId: core.directory.environmentId, root: null, roots: NO_ROOTS, taken: core.directory.taken, records: EMPTY, unread: NONE_UNREAD, confirmed: false, destinationSalt: null };
     noControl.set(core, directory);
   }
   return directory;
@@ -379,18 +513,24 @@ function acquireDriver(control: LauncherControl): () => void {
       if (document.visibilityState === "visible") onFocus();
     };
     // Back online, or the server's connection is up again (it shares the launcher's computer): a
-    // listing that failed is read at once, not at the next focus change (QA pass 2, B6).
+    // listing that failed is read at once, not at the next focus change (QA pass 2, B6), and so is
+    // every bot.json that waited for the connection or failed (qa-fresh L-01).
     const onOnline = () => recover(client, environmentId);
     const connection = t3.servers.connectionAtom(environmentId);
     let wasReady = appAtomRegistry.get(connection)?.ready === true;
     const releaseConnection = appAtomRegistry.subscribe(connection, () => {
       const ready = appAtomRegistry.get(connection)?.ready === true;
-      if (ready && !wasReady) recover(client, environmentId);
+      if (ready && !wasReady) {
+        recover(client, environmentId);
+        readWhenConnected(environmentId);
+      }
       wasReady = ready;
     });
     window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisible);
     window.addEventListener("online", onOnline);
+    // Reads left from before (no reader then, or another server's driver): go now if they can.
+    if (wasReady) queueMicrotask(() => readWhenConnected(environmentId));
     driver = {
       control,
       users: 0,
@@ -483,6 +623,27 @@ export function lastBotRecord(slug: string): { readonly environmentId: Environme
   return latest && record ? { environmentId: latest.environmentId, record } : null;
 }
 
+/**
+ * What a record's spec is, from the four facts a null spec can mean (qa-fresh L-01): read
+ * (`ready`), read but not a BotSpec (`invalid`), not read yet (`reading`: being read or waiting
+ * for the connection), a read that keeps failing (`failed`), or a folder the server says has no
+ * bot.json (`none`). Only `none` says the Bot isn't there.
+ */
+export type BotSpecState =
+  | { readonly status: "ready"; readonly spec: NonNullable<BotRecord["spec"]> }
+  | { readonly status: "invalid"; readonly problem: string }
+  | { readonly status: "reading" }
+  | { readonly status: "failed"; readonly error: string }
+  | { readonly status: "none" };
+
+export function botSpecState(directory: Pick<BotDirectory, "unread">, record: BotRecord): BotSpecState {
+  if (record.spec !== null) return { status: "ready", spec: record.spec };
+  if (record.specProblem !== null) return { status: "invalid", problem: record.specProblem };
+  const unread = directory.unread.get(record.slug);
+  if (unread !== undefined) return unread.status === "failed" ? { status: "failed", error: unread.error } : { status: "reading" };
+  return { status: "none" };
+}
+
 // ---- hooks -----------------------------------------------------------------------------------
 
 /** Every Bot of the active server. The same object for every reader until something in it changes. */
@@ -516,7 +677,7 @@ export function useBotDirectory(): BotDirectory {
 export function useBotRecord(slug: string): { readonly directory: BotDirectory; readonly record: BotRecord | null } {
   const directory = useBotDirectory();
   const record = useMemo(() => directory.records.find((candidate) => candidate.slug === slug) ?? null, [directory.records, slug]);
-  const missing = directory.status === "ready" && (record === null || record.project === null);
+  const missing = directory.status === "ready" && directory.confirmed && (record === null || record.project === null);
   useEffect(() => {
     if (!missing) return;
     const now = Date.now();

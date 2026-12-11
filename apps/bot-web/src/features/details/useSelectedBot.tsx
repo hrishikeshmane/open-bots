@@ -1,9 +1,12 @@
 /** The Bot of the current selection, for every details section (and its loading/missing states). */
+import { Button } from "@open-bots/bot-ui/components/button";
 import { Skeleton } from "@open-bots/bot-ui/components/skeleton";
 import { Link } from "@tanstack/react-router";
 
 import type { ShellSelection } from "../../app/shell/selection";
-import { useDetailsBot, type DetailsBotState } from "./useDetailsBot";
+import { useActiveEnvironment } from "../../connection/hooks";
+import { retryBotJsons } from "../../lib/bots";
+import { UNREADABLE_LINE, useDetailsBot, type DetailsBotState } from "./useDetailsBot";
 
 export function useSelectedBot(selection: ShellSelection): DetailsBotState {
   return useDetailsBot(selection.kind === "bot" ? selection.slug : "");
@@ -21,6 +24,14 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
     );
   }
   if (props.state.status === "missing") return <p className="px-3 text-sm text-muted-foreground sm:px-4">This Bot isn't on this server.</p>;
+  if (props.state.status === "unreadable") {
+    return (
+      <div className="grid justify-items-start gap-2 px-3 text-sm text-muted-foreground sm:px-4" data-testid="details-unreadable">
+        <p>{UNREADABLE_LINE}</p>
+        <RetryBotRead />
+      </div>
+    );
+  }
   if (props.state.status === "invalid") {
     return (
       <div className="grid gap-1.5 px-3 text-sm sm:px-4" data-testid="details-invalid">
@@ -37,4 +48,14 @@ export function DetailsLoading(props: { readonly state: DetailsBotState }) {
   if (props.state.status === "no-server") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect a server to see this Bot.</p>;
   if (props.state.status === "unpaired") return <p className="px-3 text-sm text-muted-foreground sm:px-4">Connect this browser again to see this Bot's details.</p>;
   return null;
+}
+
+/** Reads every bot.json that failed again now (they are also retried by themselves, up to every 30 s). */
+export function RetryBotRead(props: { readonly className?: string }) {
+  const environmentId = useActiveEnvironment()?.environmentId ?? null;
+  return (
+    <Button className={props.className} data-testid="bot-read-retry" disabled={environmentId === null} onClick={() => environmentId !== null && retryBotJsons(environmentId)} size="sm" variant="outline">
+      Retry
+    </Button>
+  );
 }
