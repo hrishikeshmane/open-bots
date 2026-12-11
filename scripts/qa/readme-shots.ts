@@ -742,34 +742,15 @@ try {
   await makeControlClient({ url: `http://127.0.0.1:${firstPorts.control}`, token: fs.readFileSync(path.join(firstPaths.controlDir, "token"), "utf8").trim() }).ensureBotsProvider();
   const hello = await newPage({ width: 1440, height: 900, dark: true });
   await hello.goto(pairLink(first("pair", "--web-port", firstPorts.web))!);
-  /** Types into the first run's open field and presses Enter, as a person does. */
-  const answer = async (bubble: string, text: string | null) => {
-    const field = `[data-testid=first-run][data-bubble=${bubble}] [data-testid=first-run-field]`;
-    await hello.waitFor(field, { timeout: 60_000 });
-    await sleep(800);
-    await hello.evaluate(`document.querySelector(${JSON.stringify(field)}).focus()`);
-    if (text !== null) await hello.send("Input.insertText", { text });
-    for (const type of ["keyDown", "keyUp"]) await hello.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
-  };
   await until("OpenBot's chat opens", () => hello.evaluate("location.pathname") as Promise<string>, (where) => where === "/bots/openbot", 60_000);
-  await answer("ask-name", "Alex");
-  await answer("ask-bot-name", null);
-  await until("the Gmail and Calendar cards", () => hello.evaluate("document.querySelectorAll('[data-testid=first-run-app]').length") as Promise<number>, (count) => count >= 2, 30_000);
-  await sleep(2500);
+  await until("the card of starter jobs", () => hello.evaluate("!!document.querySelector('[data-testid=first-run][data-bubble=jobs]')") as Promise<boolean>, (shown) => shown, 30_000);
+  await sleep(1500);
   await hello.evaluate("document.activeElement?.blur()");
-  // Tall enough for the whole script (the primary-Bot offer comes after the apps), then cropped from
-  // its first bubble down to the app cards.
-  const scrolled = (await hello.evaluate("Math.max(0, ...[...document.querySelectorAll('*')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)).map((el) => el.scrollHeight - el.clientHeight))")) as number;
-  if (scrolled > 0) {
-    await hello.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1800, 900 + scrolled + 24), deviceScaleFactor: 1, mobile: false });
-    await sleep(1500);
-  }
+  // The chat pane: the hello, what OpenBot sees, the card, and the message box ready underneath.
   const helloFull = path.join(out, "openbot-first-run-full-1440-dark.png");
   await hello.screenshot(helloFull);
   const helloPane = await rectOf(hello, "[data-testid=main-pane]");
-  const lastApp = (await hello.evaluate("(() => { const apps = [...document.querySelectorAll('[data-testid=first-run-app]')]; const r = apps.at(-1)?.getBoundingClientRect(); return r ? r.bottom : null; })()")) as number | null;
-  if (helloPane) crop(helloFull, path.join(out, "openbot-first-run-1440-dark.png"), { ...helloPane, height: lastApp === null ? helloPane.height : Math.min(helloPane.height, lastApp - helloPane.y + 12) });
-  await hello.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  if (helloPane) crop(helloFull, path.join(out, "openbot-first-run-1440-dark.png"), helloPane);
   say(`first run: ${JSON.stringify(await hello.evaluate("[...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble)"))}`);
 
   // Connect apps as the sidebar's plug opens it: Recommended, then every app A–Z, with their own icons;

@@ -52,6 +52,9 @@ local custody, "no one-for-one Grok matching") and `v06-plan.md` wherever they c
       > **2026-11-09 (owner):** apps are on by default (CONNECTORS.md, "On by default"). Claude Bots
       > use the owner's own Claude Code login, so there is no Claude sign-in step
       > (docs/dev/provider-instances.md).
+      > **2026-12-11:** an owner with no Claude Code gets one "Connect Claude" card on the one setup
+      > screen: OpenBots installs Claude Code into its own folder and runs Claude Code's own sign-in,
+      > kept for the Bots only while the owner has none (docs/dev/control-api.md).
 - [ ] Server/client: a host's clients pair with T3's pairing links (QR) from Settings › Devices.
 
 ### 2. Chat quality from T3's UI (copy, don't rewrite)

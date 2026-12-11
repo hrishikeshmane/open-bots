@@ -65,10 +65,11 @@ describe("feed spacing", () => {
     expect(rowSpacing(row("user"), row("user"))).toBe("mt-1");
   });
 
-  it("stacks OpenBot's first-run lines like a turn's replies, and its app cards as cards", () => {
-    const line = (id: string, apps?: ReadonlyArray<string>) => ({ kind: "first-run", key: `first-run:${id}`, header: null, continues: id !== "hello", bubble: { id, text: "", ...(apps ? { apps } : {}) } }) as never;
-    expect(rowSpacing(line("ask-name"), line("hello"))).toBe("mt-1");
-    expect(rowSpacing(line("apps", ["gmail"]), line("connect"))).toBe("mt-3");
+  it("stacks OpenBot's first-run lines like a turn's replies, its card a little apart", () => {
+    const line = (id: string) => ({ kind: "first-run", key: `first-run:${id}`, entrance: true, header: null, continues: id !== "hello", bubble: { id, text: "" } }) as never;
+    expect(rowSpacing(line("noticed"), line("hello"))).toBe("mt-1");
+    expect(rowSpacing(line("jobs"), line("noticed"))).toBe("mt-2.5");
+    expect(rowSpacing(line("imported"), line("jobs"))).toBe("mt-2.5");
   });
 });
 
