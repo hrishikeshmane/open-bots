@@ -779,7 +779,28 @@ function formatTimer(elapsedMs: number): string {
   return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
-/** The single live row (mockup `.pending`): the bobbing avatar, what the Bot is doing, a timer. */
+/**
+ * The label to show, held at least `dwellMs` once shown so each phrase can be read (a run can go
+ * through "Thinking", "Reading 3 files" and "Running a command" in a second); the newest one
+ * takes over when the current one's time is up. The first one's time starts when the words show.
+ */
+function useDwellLabel(label: string, dwellMs: number, firstAfterMs: number): { readonly current: string; readonly previous: string | null } {
+  const [shown, setShown] = useState<{ readonly current: string; readonly previous: string | null; readonly at: number }>(() => ({ current: label, previous: null, at: Date.now() + firstAfterMs }));
+  useEffect(() => {
+    if (label === shown.current) return;
+    const wait = Math.max(0, shown.at + dwellMs - Date.now());
+    const timer = window.setTimeout(() => setShown((was) => (was.current === label ? was : { current: label, previous: was.current, at: Date.now() })), wait);
+    return () => window.clearTimeout(timer);
+  }, [label, shown, dwellMs]);
+  return shown;
+}
+
+/**
+ * The single live row (mockup `.pending`): the bobbing avatar, what the Bot is doing, a timer. It
+ * stages itself when it arrives while you watch (docs/design/motion/PLANS/012-chat-feel.md): the
+ * mark alone, the words after --duration-typing-words; a new label cross-fades over the old one
+ * (--duration-typing-swap, opacity only) once the old one has been up `dwellMs`.
+ */
 export const PendingRow = memo(function PendingRow(props: {
   readonly bot: BotIdentity;
   readonly label: string;
@@ -792,32 +813,38 @@ export const PendingRow = memo(function PendingRow(props: {
   readonly expanded?: boolean | undefined;
   readonly stepCount?: number | undefined;
   readonly onToggle?: (() => void) | undefined;
+  /** How long a label stays before the next replaces it (--duration-typing-dwell); 0: at once. */
+  readonly dwellMs?: number | undefined;
+  /** When its words show after it arrives (--duration-typing-words), for the first label's dwell. */
+  readonly wordsAfterMs?: number | undefined;
 }) {
   const now = useNowSecond(true);
   const start = props.startedAt ? Date.parse(props.startedAt) : (props.fallbackStartMs ?? null);
   // The same number the fold will show: the run's work time, minus waiting on you.
   const elapsed = start !== null && Number.isFinite(start) ? now - start - (props.waitedMs ?? 0) : null;
   const canToggle = props.onToggle !== undefined && (props.stepCount ?? 0) > 0;
-  // Once it has changed ("Thinking" to "Running a command"), each new label fades in in place
-  // (opacity only: it changes several times a run, and a blur isn't composited); the first one
-  // arrives with the row (rowMotion), and the timer never moves.
-  const [firstLabel] = useState(props.label);
-  const [relabelled, setRelabelled] = useState(false);
-  if (!relabelled && props.label !== firstLabel) setRelabelled(true);
+  const label = useDwellLabel(props.label, props.dwellMs ?? 0, props.wordsAfterMs ?? 0);
   const content = (
-    <>
-      <span
-        className={cn(relabelled && "inline-block transition-opacity duration-(--duration-reveal) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0")}
-        key={props.label}
-      >
-        {props.label}
+    // The words wait --duration-typing-words after the row arrives in a live chat, then fade in:
+    // the mark first, alone (a row there when the chat opens shows its words at once).
+    <span className="transition-opacity delay-(--duration-typing-words) duration-(--duration-enter) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0" data-pending-words="">
+      {/* The old label fades out where it was while the new one fades in; only the new one takes room. */}
+      <span className="relative inline-block">
+        {label.previous !== null ? (
+          <span aria-hidden="true" className="absolute inset-y-0 start-0 whitespace-nowrap opacity-0 transition-opacity duration-(--duration-typing-swap) ease-(--ease-out)" key={label.previous}>
+            {label.previous}
+          </span>
+        ) : null}
+        <span className="inline-block transition-opacity duration-(--duration-typing-swap) ease-(--ease-out) in-data-[chat-ready]:starting:opacity-0" key={label.current}>
+          {label.current}
+        </span>
       </span>
       {props.progress ? <span className="ms-1.5 text-faint tabular-nums">{props.progress}</span> : null}
       {elapsed !== null ? <time className="ms-1.5 text-xs text-faint tabular-nums">{formatTimer(elapsed)}</time> : null}
       {canToggle ? (
         <ChevronRightIcon aria-hidden="true" className={cn("ms-0.5 inline size-3 text-faint transition-transform motion-reduce:transition-none group-data-[input=keyboard]/pending:transition-none", props.expanded && "rotate-90")} strokeWidth={2.25} />
       ) : null}
-    </>
+    </span>
   );
   return (
     <div className="grid grid-cols-[28px_1fr] items-center gap-3 text-[13px] text-muted-foreground max-md:grid-cols-[20px_1fr] max-md:gap-2.5 max-md:text-[14.5px]" data-testid="pending-row">

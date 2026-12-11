@@ -53,7 +53,7 @@ import { codexCommandResult, withCodexCall } from "./codexCalls.ts";
 import type { CodexCallResult } from "../control/codexBots.ts";
 import { draftEditable, type DraftEditable } from "./draftEdit.ts";
 import { displayRecipient, draftEditKey, draftEditKeyOfMessageId, draftNeedsFullInput, presentOutboundDraft, type OutboundDraft } from "./drafts.ts";
-import { baseName, dayKey, epochOf, formatClock, formatDuration } from "./format.ts";
+import { baseName, dayKey, epochOf, formatClock, formatDuration, formatResetTime } from "./format.ts";
 import { relativeAt } from "../routines/markers.ts";
 import { failureReply, mayBecomeQuiet, planLimitLabel, planLimitReply, quietReply, withoutClosingQuietStart, withoutClosingToken } from "../routines/outcome.ts";
 import { ownerAttended, runOrigin, type RunOrigin } from "../handoffs/origin.ts";
@@ -66,7 +66,7 @@ import { routineTitle } from "../routines/titles.ts";
 import { answerPreview } from "./questions.ts";
 import { describeSchedule, withScheduleZone } from "./schedule.ts";
 import { explainRunFailure, type RunBlocker } from "../readiness/runFailure.ts";
-import { apiFailure, liveSignInRetry, modelUnavailable, providerErrorReply, retryCanHelp, signedOutMessage, signInProblem } from "./providerErrors.ts";
+import { apiFailure, failureAction, failureWords, liveSignInRetry, providerErrorReply, retryCanHelp, type FailureAction } from "./providerErrors.ts";
 import { derivePendingStatus, isLiveItem, stepFor, todoProgress, WORKING, type StepRow } from "./steps.ts";
 import { sinceText } from "./waiting.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
@@ -466,8 +466,12 @@ export type BotFeedRow =
        * reply, or T3's message when the card says it plainly), or null (fresh-install QA FI-12).
        */
       readonly details: string | null;
-      /** "model-unavailable": the model isn't offered to this account here (`modelUnavailable`, FI-02). */
-      readonly cause: "model-unavailable" | null;
+      /**
+       * The one thing the card asks for (providerErrors `failureAction`): sign in, switch model (the
+       * model isn't offered to this account here, FI-02), see usage, check the connection, try
+       * again; null when nothing helps (the card only says why).
+       */
+      readonly action: FailureAction | null;
       /** The model the run ran on (its slug), when known. */
       readonly model: string | null;
     } & BotRowLayout)
@@ -1609,7 +1613,7 @@ export function createBotFeedDeriver() {
               resetAt: null,
               canRetry: false,
               details: null,
-              cause: null,
+              action: null,
               model: null,
             });
             break;
@@ -1900,50 +1904,50 @@ export function createBotFeedDeriver() {
             options.runBlocker ?? null,
             options.botsInstanceId ?? "",
           );
-          // The raw error Claude recorded as the reply, and whether it (or T3's message) says the
-          // model isn't offered here: then the card says so plainly and the UI offers a switch.
+          // The raw error Claude recorded as the reply: the provider's own words, read with T3's
+          // message for the one thing the card asks for (providerErrors `failureAction`).
           const raw = item.runId !== null ? (errorReplies.get(item.runId)?.text.trim() ?? null) : null;
-          // A 404 from the API is the model (Claude's own sentence for it blames the model too).
-          const unavailable = cause === null && (modelUnavailable(raw, item.message) || apiFailure(item.code)?.status === 404);
+          // A readiness blocker keeps its own words; one that is the Bots' login asks for a sign-in.
+          const classified = cause !== null ? (cause.checkId === "bots-login" ? "sign-in" : null) : failureAction({ ...item, words: raw });
+          const unavailable = classified === "switch-model";
           // The intro's own turn: Restart intro (the chat's banner) starts it again with the intro's
           // ids; Try again would send its text as a plain message (FI-12).
           const introRun = item.runId !== null && introAttemptOf(chat.threadId, runsById.get(item.runId)?.userMessageId) !== null;
-          // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another one.
-          const canRetry = !signingIn && !introRun && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          // Try again only where it can help (QA-2 B4); on the model's card, once the chat runs on another
+          // one; never against a usage limit, which the same message meets again.
+          const canRetry = !signingIn && !introRun && classified !== "see-usage" && (unavailable ? item.failureClass !== "usage_limit" : retryCanHelp(item));
+          // A retry that can't be offered here (the intro's turn) leaves the card with nothing to press.
+          const action = classified === "retry" && !canRetry ? null : (classified ?? (cause !== null && canRetry ? "retry" : null));
           // An API refusal the same message meets again (a 4xx): said plainly, the provider's words folded.
-          const refused = cause === null && !unavailable && apiFailure(item.code) !== null && !retryCanHelp(item);
-          // A 401 or 403: the sign-in expired (an expired Bedrock token is a 403); Try again works once renewed.
-          const signIn = cause === null && !unavailable && (signInProblem(item.code) || signedOutMessage(item.message));
-          const details = raw ?? ((unavailable || refused || signIn) && item.message ? item.message : null);
+          const refused = action === null && cause === null && apiFailure(item.code) !== null && !retryCanHelp(item);
+          const says =
+            cause !== null || action === null
+              ? null
+              : failureWords(action, {
+                  provider: options.signInTo ?? "your provider",
+                  resetsAt: formatResetTime(item.resetAt, options.now, options.locale, options.timeZone),
+                  retries,
+                  stillRetrying: signingIn,
+                });
+          // The card's sentence is ours; what the provider said folds under Details.
+          const details = raw ?? ((says !== null || refused) && item.message ? item.message : null);
           bot(item, item.runId, {
             kind: "error",
             key: `error:${item.id}`,
             runId: item.runId,
             title: cause
               ? cause.title
-              : unavailable
-                ? "This model isn't available on your account"
-                : signIn
-                  ? "Sign in again"
-                  : refused
-                    ? "The provider refused this message"
-                    : `${item.failureClass === "usage_limit" ? "Usage limit reached" : item.failureClass === "permission_error" ? "Not allowed" : "Something went wrong"}${retries}`,
-            message: cause
-              ? cause.message
-              : unavailable
-                ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
-                : signIn
-                  ? signingIn
-                    ? `Sign in to ${options.signInTo ?? "your provider"} again. It keeps retrying until you do or press Stop.`
-                    : `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
-                  : refused
-                    ? `Trying it again won't help.${details ? " What it said is under Details." : ""}`
-                    : item.message,
+              : says
+                ? says.title
+                : refused
+                  ? "The provider refused this message"
+                  : `${item.failureClass === "permission_error" ? "Not allowed" : "Something went wrong"}${retries}`,
+            message: cause ? cause.message : says ? says.message : refused ? `Trying it again won't help.${details ? " What it said is under Details." : ""}` : item.message,
             failureClass: item.failureClass,
             resetAt: item.resetAt,
             canRetry,
             details,
-            cause: unavailable ? "model-unavailable" : null,
+            action,
             model: (item.runId !== null ? runsById.get(item.runId)?.model : undefined) ?? chat.model.model ?? null,
           });
           break;
@@ -2019,25 +2023,22 @@ export function createBotFeedDeriver() {
     if (latestRun !== null && latestRun.status === "failed" && lastError !== "" && !chat.activity.working && !failedCards.has(latestRun.id) && !foldedQuiet.has(latestRun.id) && !errorReplies.has(latestRun.id)) {
       const instanceId = latestRun.instanceId ?? chat.model.instanceId;
       const cause = explainRunFailure({ instanceId, failureClass: null, message: lastError, at: latestRun.completedAt }, options.runBlocker ?? null, options.botsInstanceId ?? "");
-      const unavailable = cause === null && modelUnavailable(lastError);
-      const signIn = cause === null && !unavailable && signedOutMessage(lastError);
+      const classified = cause !== null ? (cause.checkId === "bots-login" ? "sign-in" : null) : failureAction({ failureClass: "unknown", code: null, message: lastError, retryable: null });
+      const canRetry = (classified === "retry" || classified === "check-connection") && introAttemptOf(chat.threadId, latestRun.userMessageId) === null;
+      const action = classified === "retry" && !canRetry ? null : classified;
+      const says = cause !== null || action === null ? null : failureWords(action, { provider: options.signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
       const row: DistributiveOmit<BotRowOf, "header" | "continues"> = {
         kind: "error",
         key: `error:run:${latestRun.id}`,
         runId: latestRun.id,
-        title: cause ? cause.title : unavailable ? "This model isn't available on your account" : signIn ? "Sign in again" : "Something went wrong",
-        message: cause
-          ? cause.message
-          : unavailable
-            ? "It couldn't reply on this model: your provider doesn't offer it here. Pick another one."
-            : signIn
-              ? `Sign in to ${options.signInTo ?? "your provider"} again, then try again.`
-              : "The Bot stopped before it finished.",
+        title: cause ? cause.title : (says?.title ?? "Something went wrong"),
+        message: cause ? cause.message : (says?.message ?? "The Bot stopped before it finished."),
         failureClass: "unknown",
         resetAt: null,
-        canRetry: !unavailable && !signIn && cause === null && introAttemptOf(chat.threadId, latestRun.userMessageId) === null,
+        canRetry,
+        // The server's own text is never shown as it is (it may name a login the Bots don't use).
         details: null,
-        cause: unavailable ? "model-unavailable" : null,
+        action,
         model: latestRun.model ?? chat.model.model ?? null,
       };
       const last = pre.findLastIndex((entry) => entry.runId === latestRun.id);
