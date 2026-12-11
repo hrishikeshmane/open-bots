@@ -53,7 +53,7 @@ vi.mock("./mounts", () => ({
 vi.mock("./panelPages", () => {
   const page = (id: string) => (props: { back: () => void }) => createElement("button", { "data-testid": `page-${id}`, onClick: props.back }, id);
   const ids = ["profile", "instructions", "memory", "skills", "helpers", "pages", "permissions", "rules", "folder", "computer", "notifications", "voice", "sidebar", "model", "apps", "chats", "files"];
-  return { PANEL_PAGE_COMPONENTS: Object.fromEntries(ids.map((id) => [id, page(id)])) };
+  return { PANEL_PAGE_COMPONENTS: Object.fromEntries(ids.map((id) => [id, page(id)])), PANEL_PAGE_TITLES: Object.fromEntries(ids.map((id) => [id, id])) };
 });
 vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => createElement("section", { "data-testid": "details-routines" }) }));
 vi.mock("./panelParts", () => ({ NeedsYouSection: () => null }));

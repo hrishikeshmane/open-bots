@@ -95,18 +95,18 @@ Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.
 defaults (`template-preview-create`, `bots/TemplateTiles.tsx` `useOneTapCreate`) and Customize opens the short
 form (`template-preview-customize`; `BotForm fold`: the rest under More options). Where an install has no
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
-a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
+a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
 
-## Bot settings pages
+## The Bot panel (shell design §4)
 
-`node scripts/qa/bot-settings-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969
---web-port 5361] [--keep]` on the built app and a private stack with the app's offline copy on (two Bots: one
-on the fake agent, one whose BotState says Claude Bots, never sent a turn; about 4 min): at 1440 and 390, every
-"{Name} settings" page (nothing wider than the screen, "Apps" said once), the Routines, Helpers, Pages and Skills
-cards closed and open, Permissions' level menu (each level described) and a change saved in place that the
-Helpers card follows, Notifications on an iPhone in Safari (why, and a link to This device, whose copy says
-what to do) and on the computer (the switch runs this browser's push set-up in place), and Settings ›
-Advanced › Diagnostics opened by its link (its label in view, nothing cut under the title).
+`node scripts/qa/bot-panel-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969
+--web-port 5361] [--keep]` on the built app and a private stack (two Bots on the fake agent's server;
+about 5 min): at 1440 and 390, the panel opens on Details; every row of §4's table opens its editor in two
+taps, titled, nothing wider than the panel, Back landing on its tab; Esc pops a sub-page; the permission
+level's radio rows save through the launcher; Profile saves a role through the form's Save and the head
+follows; a tap in the head's avatar picker saves; Actions › Delete opens its confirmation; every old
+`/bots/$slug/edit?section=` link and `/bots/$slug/duplicate` land on the same editor or dialog in the
+panel; light, and a long name (worst case). Shots: `details-*`, `advanced-*`, `subpage-*`, `avatar-*`.
 
 ## Settings modal (research 29 WP6)
 
@@ -239,7 +239,7 @@ Useful test ids: `app-shell` (has `data-layout`), `sidebar`, `main-pane`, `detai
 `wizard-passed`, `wizard-passed-list`, `wizard-skip`, `setup-checking`, New Bot `template-tiles` (has
 `data-instance`: the instance a tap creates on), `template-create-<id>`, `template-preview` (`template-preview-create`,
 `template-preview-customize`), `template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
-Edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), Settings
+the Bot panel's Actions rows (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete`), Settings
 `settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
 `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
 `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has

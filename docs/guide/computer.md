@@ -1,7 +1,7 @@
 # A Bot's own browser
 
 A Bot can have its own web browser, where it opens pages, reads them, clicks and types.
-It's off until you turn it on: open the Bot's panel (the button at the top right of its chat), press **<Bot> settings**, then **Computer**. It works on Linux only.
+It's off until you turn it on: open the Bot's panel (the button at the top right of its chat), open **Advanced › Computer**. It works on Linux only.
 
 - The first time a Bot opens a new site, sends a form or posts something, it asks you. **Allow for this site** lets it open that site from then on without asking. The Computer page lists those sites, each with **Remove**.
 - For sign-ins, codes and payments, press **Take over**, do it yourself, then **Give back**. The Bot waits and sees nothing while you have it. You can also take over before the Bot opens anything, to type an address and sign in first.

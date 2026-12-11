@@ -53,10 +53,10 @@ import {
   type PanelPlace,
   type PanelTab,
 } from "./panelNav";
-import { PANEL_PAGE_COMPONENTS } from "./panelPages";
+import { PANEL_PAGE_COMPONENTS, PANEL_PAGE_TITLES } from "./panelPages";
 import { NeedsYouSection } from "./panelParts";
 import { RoutinesSection } from "./RoutinesSection";
-import { PanelGroup, PanelValueRow } from "./ui";
+import { PageTitleContext, PanelGroup, PanelValueRow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 
@@ -194,7 +194,7 @@ function Head(props: { readonly bot: DetailsBot }) {
   const color = shown?.color ?? bot.color;
   const face = <BotAvatar color={color} seed={bot.slug} shape={shape} size={80} state={HERO_STATE[status]} />;
   return (
-    <div className="flex flex-col items-center px-3 pt-6 pb-5 text-center" data-testid="bot-panel-hero">
+    <div className="flex flex-col items-center px-3 pt-1 pb-5 text-center" data-testid="bot-panel-hero">
       {phone ? (
         <span data-testid="bot-panel-face">{face}</span>
       ) : (
@@ -255,8 +255,9 @@ function PanelTabs(props: { readonly tab: PanelTab; readonly label: string; read
     <div className="sticky top-0 z-10 mb-4 bg-(--panel-bg) px-2 py-1.5">
       <ToggleGroup
         aria-label={props.label}
-        className="relative mx-auto grid w-full max-w-[19rem] grid-cols-3 gap-0 rtl:[--tab-dir:-1]"
+        className="relative mx-auto grid w-full max-w-[16.5rem] grid-cols-3 gap-0 rtl:[--tab-dir:-1]"
         data-testid="bot-panel-tabs"
+        variant="default"
         onValueChange={(value) => {
           const next = PANEL_TABS.find((entry) => entry.id === value[0]);
           if (next) leavePanel(() => props.onPick(next.id));
@@ -302,19 +303,30 @@ function SubPage(props: { readonly bot: DetailsBot | null; readonly place: Panel
   const Page = PANEL_PAGE_COMPONENTS[page];
   const back = () => leavePanel(() => setPanelPlace({ ...place, page: null }));
   const fallback: DetailsBot | null = props.bot;
+  // The row that opened it is hidden now: the focus moves into the page, so Esc and Tab start here.
+  const element = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body || element.current?.closest("[data-testid=bot-panel]")?.contains(active)) element.current?.focus({ preventScroll: true });
+  }, [page]);
   return (
     <div
-      className="flex flex-col gap-6 px-2 pt-2 pb-6 transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) starting:translate-x-6 starting:opacity-0 motion-reduce:transition-opacity rtl:starting:-translate-x-6 [&_[data-settings-scroll-target]_h2]:text-[12px] [&_[data-settings-scroll-target]_h2]:font-medium [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-group [&_[data-slot=settings-group]]:border-group-border [&_[data-slot=settings-group]]:bg-group [&_[data-slot=settings-group]]:shadow-none"
+      ref={element}
+      tabIndex={-1}
+      className="flex flex-col gap-6 px-2 pt-2 pb-6 outline-none transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) starting:translate-x-6 starting:opacity-0 motion-reduce:transition-opacity rtl:starting:-translate-x-6 [&_[data-settings-scroll-target]_h2]:text-[12px] [&_[data-settings-scroll-target]_h2]:font-medium [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-group [&_[data-slot=settings-group]]:border-group-border [&_[data-slot=settings-group]]:bg-group [&_[data-slot=settings-group]]:shadow-none [&_[data-testid=bot-voice-select]]:min-w-0 [&_[data-testid=bot-voice-select]]:flex-1"
       data-page={page}
       data-pointer-motion=""
       data-testid="bot-panel-subpage"
       key={page}
     >
-      {fallback === null ? (
-        PANEL_PAGE_COMPONENTS.profile === Page ? <ProfileRepair back={back} slug={props.slug} /> : null
-      ) : (
-        <Page back={back} bot={fallback} selection={props.selection} />
-      )}
+      {/* The header says the title: a section of the same name doesn't say it again (./ui PaneSection). */}
+      <PageTitleContext value={PANEL_PAGE_TITLES[page]}>
+        {fallback === null ? (
+          PANEL_PAGE_COMPONENTS.profile === Page ? <ProfileRepair back={back} slug={props.slug} /> : null
+        ) : (
+          <Page back={back} bot={fallback} selection={props.selection} />
+        )}
+      </PageTitleContext>
     </div>
   );
 }
@@ -424,7 +436,7 @@ function AdvancedTab(props: { readonly bot: DetailsBot }) {
   const Fallback = BotFallbackPicker;
   return (
     <>
-      <PanelGroup label="This Bot" testId="advanced-this-bot">
+      <PanelGroup label="This Bot" testId="advanced-group-this-bot">
         <PageRow label="Profile" page="profile" slug={slug} />
         <PageRow label="Instructions" page="instructions" slug={slug} />
         <PageRow label="Memory" page="memory" slug={slug} />
@@ -432,19 +444,19 @@ function AdvancedTab(props: { readonly bot: DetailsBot }) {
         <PageRow label="Helpers" page="helpers" slug={slug} />
         <PageRow label="Pages" page="pages" slug={slug} />
       </PanelGroup>
-      <PanelGroup label="Access" testId="advanced-access">
+      <PanelGroup label="Access" testId="advanced-group-access">
         <PageRow label="Permissions" page="permissions" slug={slug} value={level === null ? null : PERMISSION_LEVEL_COPY[level].line} />
         <PageRow label="Saved rules" page="rules" slug={slug} value={activeRules === null ? null : activeRules === 0 ? "None" : <span className="tabular-nums">{activeRules}</span>} />
         <PageRow label="Its folder" page="folder" slug={slug} value="Its own folder" />
         {Fallback === null ? null : <PanelValueRow control={<Fallback bot={bot} scope="bot" />} label="Fallback models" testId="advanced-fallback" />}
         {computerAvailable ? <ComputerRow slug={slug} /> : null}
       </PanelGroup>
-      <PanelGroup label="Reach it from" testId="advanced-reach">
+      <PanelGroup label="Reach it from" testId="advanced-group-reach">
         <ChannelRows slug={slug} />
         <PageRow label="Notifications" page="notifications" slug={slug} />
         <PageRow label="Read replies aloud" page="voice" slug={slug} value={voice === null ? "Default voice" : voiceLabel(voice)} />
       </PanelGroup>
-      <PanelGroup label="In the sidebar" testId="advanced-sidebar">
+      <PanelGroup label="In the sidebar" testId="advanced-group-sidebar">
         <PageRow label="Section, tag and pin" page="sidebar" slug={slug} value={sidebarValue} />
       </PanelGroup>
       {phone ? null : <Actions bot={bot} />}
@@ -480,7 +492,7 @@ function Actions(props: { readonly bot: DetailsBot }) {
   const hidden = useToggleHidden(directory, record);
   const dialog = (which: "duplicate" | "delete") => setPanelPlace({ slug: bot.slug, tab: "advanced", page: null, dialog: which });
   return (
-    <PanelGroup label="Actions" testId="advanced-actions">
+    <PanelGroup label="Actions" testId="advanced-group-actions">
       <PanelValueRow chevron={false} label="Duplicate…" onClick={() => dialog("duplicate")} testId="open-duplicate" />
       <PanelValueRow chevron={false} label="Export…" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: bot.slug } })} testId="open-export" />
       <PanelValueRow chevron={false} label={hidden.hidden ? "Show in the sidebar" : "Hide from the sidebar"} onClick={() => void hidden.toggle()} testId="toggle-hidden" />

@@ -486,7 +486,7 @@ function EditForm(props: {
       />
       {/* Read aloud's voice on this device: one row (calm-ui), saved with Save. */}
       {props.part === "voice" ? (
-        <FormSection title="Voice">
+        <FormSection hideTitle title="Voice">
           <VoiceRow
             botName={draft.name || spec.name}
             onChange={(next) => {

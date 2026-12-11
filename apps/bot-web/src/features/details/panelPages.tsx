@@ -61,7 +61,6 @@ const part = (which: ProfilePart): ComponentType<PanelPageProps> =>
 /** The three levels as radio rows, then the saved rules: what runs without asking, in one place. */
 function PermissionsPage(props: PanelPageProps) {
   const choice = useLevelChoice(props.bot.slug);
-  const { line } = useBotSafetyLine(props.bot.slug);
   const { level } = choice;
   return (
     <>
@@ -76,9 +75,6 @@ function PermissionsPage(props: PanelPageProps) {
         </p>
       ) : null}
       {!choice.editable ? <p className="px-3.5 text-[13px] text-muted-foreground" data-testid="bot-settings-level-phone">Change this on your computer.</p> : null}
-      <p className="px-3.5 text-[13px] text-muted-foreground" data-asks-first={line.asksFirst ? "" : undefined} data-testid="bot-settings-asks-first">
-        {line.label} · {line.detail}
-      </p>
       <RulesPage {...props} />
     </>
   );

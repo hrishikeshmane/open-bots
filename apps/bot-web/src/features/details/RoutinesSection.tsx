@@ -457,9 +457,20 @@ function Routines(props: { readonly bot: DetailsBot; readonly panel: boolean }) 
     </>
   );
   if (panel) {
-    // Grok's panel: no Routines group until there is one (Suggested offers "Create a routine"). The
-    // dialogs stay mounted either way: the palette's "New routine…" opens them here.
-    if (routines.length === 0 && digest === null && list.status !== "error") return dialogs;
+    // With none yet, one muted sentence (shell design §4). The dialogs stay mounted either way: the
+    // palette's "New routine…" opens them here.
+    if (routines.length === 0 && digest === null && list.status !== "error") {
+      return (
+        <>
+          <PanelGroup action={newRoutine} label="Routines" testId="details-routines">
+            <p className="px-3.5 py-2.5 text-[13px] text-muted-foreground" data-testid="routines-empty">
+              None yet. Ask {bot.name} to do something on a schedule.
+            </p>
+          </PanelGroup>
+          {dialogs}
+        </>
+      );
+    }
     return (
       <>
         <PanelGroup action={newRoutine} label="Routines" testId="details-routines">

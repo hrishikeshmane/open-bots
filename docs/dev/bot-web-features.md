@@ -106,36 +106,45 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 **Details sections** (the panel, shell design §5): rendered in the right column (desktop), T3's right sheet
 (tablet) or a bottom sheet (phone: `{Name}` and Done), each with `variant="panel"`; `when(selection)`
 filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
-Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, Grok's agent panel): the face
-and name, then two tabs. Activity is what it does now and next: Needs you (`details-needs-you`, from
-the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer's
-screen (`details-screen`, `screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only
-while seen, on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page;
-phones never stream), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
-and Chats. A room's (`rooms.panel`): Members and the foot (`details-safety`).
+Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, shell design §4): the face
+(on the computer it opens the avatar picker under the name, `bot-panel-avatar`; a tap saves through the edit
+form's path, `useAvatarSave`), name and role, then three tabs (`bot-panel-tab-details|computer|advanced`).
+Details: Waiting for you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx`
+`useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`, Fallback once
+unit S4 lands, Apps `works-with-apps`) and Library (Chats from two chats, `library-chats`; Files `library-files`).
+Computer: unit S6's tab (`features/details/mounts.tsx` `ComputerTab`; until it lands, today's screen
+preview, `details-screen`, and the computer switch). Advanced: This Bot, Access, Reach it from, In the
+sidebar and Actions (`advanced-<page>` rows; `open-duplicate`, `open-export`, `toggle-hidden`, `open-delete`).
+A row opens its editor as a sub-page (`bot-panel-subpage`, `data-page`; `features/details/panelPages.tsx`),
+with Back (`panel-back`) and its title (`panel-page-title`) in the panel's header row
+(`app/shell/DetailsPane` `DetailsPanelLead`, `DetailsPanelTools`: Share, `panel-share`). Esc pops a sub-page,
+then closes the panel. Where the panel is (tab, sub-page, Duplicate or Delete open) is one store,
+`features/details/panelNav.ts`: `setPanelPlace`, `requestPanelPlace` (opens the panel once the Bot's
+chat is on screen, `PanelOpener`), `placeOfSection` (an old `?section=` id to its sub-page). Unsaved
+edits in a form part hold Back, Esc and a tab switch (`registerPanelLeaveGuard`, UnsavedGuard `ask`).
+What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (stand-ins until they land).
+A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
-in (150 ms), and pages without one have no toggle. Its header holds only Close (`details-close`); the
-panel's last row opens the Bot's settings (`bot-panel-settings-row`; a room's `room-panel-settings`).
+in (150 ms), and pages without one have no toggle. Its header holds Close (`details-close`), and on a Bot
+Share or a sub-page's Back and title; a room's settings open from `room-panel-settings`.
 Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
 `[aria-label="Toggle details"]`, or ⌘\).
 
 ## Bot settings
 
-**Bot settings** (`botSettings`, shell design §5): "{Name} settings" is the route modal at
-`/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `SettingsModalFrame`; a cold link closes to
-the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
-`{ id, order, title, icon, component }`: profile 10, rules 20 (titled Permissions), apps 30, computer 40
-(only where Bots have one, `requires: "computer"`), routines 50, helpers 55, pages 60, skills 65, usage 90
-(titled Notifications). Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
+**Bot settings are the panel's** (shell design §4). `/bots/$slug/edit?section=<id>`,
+`/bots/$slug/duplicate` and `/delete` stay routes (`features/bots/BotSettingsPage.tsx`): each asks the panel
+for the same editor or dialog (`placeOfSection`: profile, rules → Permissions, apps, computer, routines →
+Details, helpers, pages, skills, usage → Notifications, memory, files, chats; none → Advanced) and closes over
+the Bot's chat. The edit form (`features/bots/EditBotPage.tsx`) is split by `part` (Profile, Instructions,
+Model, In the sidebar, Read replies aloud: `BotForm` `part`), each saving the whole form through planEdit and
+saveBot. Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
 (`features/details/abilityPages.tsx`): what the ability is, whether this Bot has it (Claude Bots only, while the
 launcher's `t3Guard` is `ok`; skills never), and whether its permission level makes it ask first, with a link to
-Permissions; no per-Bot switch exists for any of them. A section titled like its page doesn't say it again
-(`PageTitleContext`, details `ui.tsx` `PaneSection`; beside a header action it reads "Its routines"). Memory,
-Files and Chats are the panel's Library: an old `?section=memory` or `files` link goes to
-`/bots/$slug/memory` or `/files`, and `?section=chats` opens the Library tab. `revealDetailsSection(navigate, slug, id)`
-(lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
-`bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
+Permissions; no per-Bot switch exists for any of them. A section titled like its sub-page doesn't say it again
+(`PageTitleContext`, details `ui.tsx` `PaneSection`). `revealDetailsSection(navigate, slug, id)` (lib/connectors)
+still opens the panel at a page through the route. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
 
 ## Commands
