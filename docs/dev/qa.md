@@ -80,7 +80,7 @@ Settings' seven sections, its rows and its addresses are in [bot-web features](b
 Settings (`features/settings/sections.ts`: `/settings#<section>`, `/settings?row=<row>#<section>`
 and the older `/settings#<row>`, such as `#handoffs`, `#this-device`, `#devices`, `#claude`,
 `#codex` and `#diagnostics`, all read by `settingsTarget`); a command may
-`navigate("/settings#diagnostics")`. Usage & providers' Providers (`ProvidersSettings.tsx`, after
+`navigate("/settings#diagnostics")`. Models and usage's Providers (`ProvidersSettings.tsx`, after
 T3's Providers settings) is one bot-ui `ProviderRow` per provider (bot-kit
 readiness `providerRows`: "Signed in · Amazon Bedrock", the one action), opening to its readiness checks
 (`provider-<id>`, `provider-<id>-checks`; they are not in Diagnostics, `isProviderCheck`), with the plan

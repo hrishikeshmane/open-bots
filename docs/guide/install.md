@@ -230,7 +230,7 @@ ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <hos
 When something keeps Bots from running, the app opens **Set up**: three steps, **Connect** →
 **Sign Bots in** → **First Bot**. It shows only what's left and moves on by itself once a step is
 done. **Skip for now** closes it. Claude's and Codex's status and sign-in are in
-**Settings › Usage & providers**; the other checks are in **Settings › Advanced › Diagnostics**. After
+**Settings › Models and usage**; the other checks are in **Settings › Advanced › Diagnostics**. After
 `openbots setup` the first two are done already.
 
 1. **Connect.** **Set up** creates the Bots' own Claude config dir, `~/.openbots/claude-bots/`,
