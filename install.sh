@@ -29,14 +29,14 @@
 set -eu
 
 REPO="hrishikeshmane/open-bots"
-NODE_VERSION="26.13.1"
+NODE_VERSION="26.14.0"
 NODE_MIN="24.13.1"
-# sha256 of each Node tarball, from nodejs.org/dist/v26.13.1/SHASUMS256.txt and, for the glibc 2.17
+# sha256 of each Node tarball, from nodejs.org/dist/v26.14.0/SHASUMS256.txt and, for the glibc 2.17
 # build (Linux x64 with a glibc older than 2.28), unofficial-builds.nodejs.org's.
-NODE_SHA256_linux_x64="518674de2b621728a5e4486f5fb3b7d2900bb3cc4aa97969edaa463db99f9778"
-NODE_SHA256_linux_arm64="80a330b35415382878df18d41afbd106ea89bfb3be0087d6608e289a14c5cc7d"
-NODE_SHA256_darwin_arm64="aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735"
-NODE_SHA256_linux_x64_glibc_217="b02b85cec428e5363f9ad1d9d9401ba290029bb01e417fe31b0de6c731c38b28"
+NODE_SHA256_linux_x64="a7fa9204c3f21869de0e3e6658ad8fbd119ade99de373d5791c3b72a7f34341c"
+NODE_SHA256_linux_arm64="206121672327663b8b41d73a3a72bd412f4e5d336aad55cbdb3abe4af06787c7"
+NODE_SHA256_darwin_arm64="1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe"
+NODE_SHA256_linux_x64_glibc_217="7246f95a8b7c15169886b10be73125aec216449e885afdb59e5fbc7ef052231c"
 
 fail() {
   printf 'openbots install: %s\n' "$1" >&2
@@ -485,7 +485,13 @@ main() {
     mkdir "$staging/node"
     tar -xzf "$staging/$node_file.tar.gz" -C "$staging/node" || fail "couldn't unpack $node_file.tar.gz"
     rm -f "$staging/$node_file.tar.gz"
-    node_ok "$staging/node/$node_file/bin/node" || fail "the downloaded Node $NODE_VERSION doesn't run on this computer: install Node $NODE_MIN or newer yourself, then run this again"
+    if ! node_ok "$staging/node/$node_file/bin/node"; then
+      # A minimal Linux (a container, a fresh server image) often lacks the one library Node needs beyond libc.
+      if [ "$os" = linux ] && "$staging/node/$node_file/bin/node" --version 2>&1 | grep -q libatomic; then
+        fail "Node needs the libatomic library, which this computer doesn't have: install it (Debian and Ubuntu: apt install libatomic1; Fedora: dnf install libatomic), then run this again"
+      fi
+      fail "the downloaded Node $NODE_VERSION doesn't run on this computer: install Node $NODE_MIN or newer yourself, then run this again"
+    fi
     mkdir -p "$state/node-runtime"
     rm -rf "$node_dir"
     mv "$staging/node/$node_file" "$node_dir"

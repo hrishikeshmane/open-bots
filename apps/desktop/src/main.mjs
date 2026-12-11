@@ -21,7 +21,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { appImageFile, ensureRuntime, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
+import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
 import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
@@ -183,10 +183,19 @@ function shellEnvironment({ wait = false } = {}) {
  * the launcher. `{ ok, message }`; every other build is ready as it is.
  */
 async function prepareRuntime() {
-  if (APP_IMAGE === null || stableRuntime === null || runtimeReady(stableRuntime)) return { ok: true };
-  showPage(statusPage("Getting OpenBots ready…", null));
-  const result = await ensureRuntime({ appImage: APP_IMAGE, paths: stableRuntime });
-  log(result.ok ? `unpacked the launcher's runtime into ${stableRuntime.dir}` : `runtime: ${result.message}`);
+  if (APP_IMAGE === null || stableRuntime === null) return { ok: true };
+  let result = { ok: true };
+  if (!runtimeReady(stableRuntime)) {
+    showPage(statusPage("Getting OpenBots ready…", null));
+    result = await ensureRuntime({ appImage: APP_IMAGE, paths: stableRuntime });
+    log(result.ok ? `unpacked the launcher's runtime into ${stableRuntime.dir}` : `runtime: ${result.message}`);
+  }
+  try {
+    const removed = pruneRuntimes(stableRuntime);
+    if (removed.length > 0) log("removed older runtime copies:", removed.join(", "));
+  } catch (error) {
+    log("runtime copies:", error?.message ?? error);
+  }
   return result;
 }
 

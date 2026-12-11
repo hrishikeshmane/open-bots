@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { COMPLETE_FILE, MENU_MARKER, appImageFile, dataHome, execArgument, menuEntry, runtimePaths, runtimeReady, writeMenuEntry } from "../src/appImage.mjs";
+import { COMPLETE_FILE, MENU_MARKER, appImageFile, dataHome, execArgument, menuEntry, pruneRuntimes, runtimePaths, runtimeReady, runtimesInUse, writeMenuEntry } from "../src/appImage.mjs";
 
 test("only a Linux app started from an AppImage counts as one", () => {
   assert.equal(appImageFile({ APPIMAGE: "/home/ana/Apps/OpenBots.AppImage" }, "linux"), "/home/ana/Apps/OpenBots.AppImage");
@@ -60,5 +60,29 @@ test("the app writes its menu entry once, again when it moved, and never over an
     assert.equal(fs.readFileSync(first.file, "utf8"), "[Desktop Entry]\nName=Something else\n");
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("older runtime copies go, except one a running process is still on", () => {
+  const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-runtime-"));
+  try {
+    const root = path.join(scratch, "runtime");
+    for (const name of ["0.6.0", "0.7.0", "0.8.0", ".staging-abc"]) fs.mkdirSync(path.join(root, name), { recursive: true });
+    // A stand-in /proc: one process whose binary is in the 0.6.0 copy, one elsewhere, one unreadable.
+    const proc = path.join(scratch, "proc");
+    for (const [pid, exe] of [["41", path.join(root, "0.6.0", "openbots-desktop")], ["42", "/usr/bin/bash"]]) {
+      fs.mkdirSync(path.join(proc, pid), { recursive: true });
+      fs.symlinkSync(exe, path.join(proc, pid, "exe"));
+    }
+    fs.mkdirSync(path.join(proc, "43"));
+    fs.mkdirSync(path.join(proc, "self"));
+    const inUse = runtimesInUse(root, { procDir: proc });
+    assert.deepEqual([...inUse], ["0.6.0"]);
+    const removed = pruneRuntimes({ root, dir: path.join(root, "0.8.0") }, { inUse });
+    assert.deepEqual(removed.sort(), [".staging-abc", "0.7.0"]);
+    assert.deepEqual(fs.readdirSync(root).sort(), ["0.6.0", "0.8.0"]);
+    assert.deepEqual(pruneRuntimes({ root: path.join(scratch, "none"), dir: path.join(scratch, "none", "1") }), [], "nothing unpacked yet");
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
   }
 });

@@ -60,10 +60,9 @@ function run(command, args, options) {
  * Unpacks the AppImage into `paths.dir` unless this version is there already. Into a staging
  * folder beside it first, renamed into place when whole, so a run that was cut off leaves nothing
  * half-made. The bundled chat server archive is dropped from the copy (setup takes it from the
- * mount; the copy is only the launcher's runtime), and other versions' copies are removed.
- * `{ ok, message, unpacked }`.
+ * mount; the copy is only the launcher's runtime). `{ ok, message, unpacked }`.
  */
-export async function ensureRuntime({ appImage, paths, keep = [] }) {
+export async function ensureRuntime({ appImage, paths }) {
   if (runtimeReady(paths)) return { ok: true, unpacked: false };
   fs.mkdirSync(paths.root, { recursive: true, mode: 0o700 });
   const staging = fs.mkdtempSync(path.join(paths.root, ".staging-"));
@@ -77,16 +76,53 @@ export async function ensureRuntime({ appImage, paths, keep = [] }) {
     fs.renameSync(unpacked, paths.dir);
     if (!fs.existsSync(paths.execPath)) return { ok: false, message: "OpenBots unpacked itself, but its runtime isn't where it should be", unpacked: false };
     fs.writeFileSync(path.join(paths.dir, COMPLETE_FILE), "");
-    for (const name of fs.readdirSync(paths.root)) {
-      if (name === path.basename(paths.dir) || name === path.basename(staging) || keep.includes(name)) continue;
-      fs.rmSync(path.join(paths.root, name), { recursive: true, force: true });
-    }
     return { ok: true, unpacked: true };
   } catch (error) {
     return { ok: false, message: `OpenBots couldn't unpack itself (${error?.message ?? error})`, unpacked: false };
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }
+}
+
+/** The copies under `root` that a running process's binary is in (Linux: each `/proc/<pid>/exe`). */
+export function runtimesInUse(root, { procDir = "/proc" } = {}) {
+  const used = new Set();
+  let pids = [];
+  try {
+    pids = fs.readdirSync(procDir).filter((name) => /^\d+$/.test(name));
+  } catch {
+    return used;
+  }
+  for (const pid of pids) {
+    try {
+      const exe = fs.readlinkSync(path.join(procDir, pid, "exe"));
+      if (exe.startsWith(`${root}${path.sep}`)) used.add(exe.slice(root.length + 1).split(path.sep)[0]);
+    } catch {
+      // another user's process, or one that just ended
+    }
+  }
+  return used;
+}
+
+/**
+ * Removes the unpacked copies of other versions, and what a cut-off unpack left, except a copy
+ * something still runs from: Bots keep running after the app quits, on the version that started
+ * them, until OpenBots restarts. Returns the names removed.
+ */
+export function pruneRuntimes(paths, { inUse = runtimesInUse(paths.root) } = {}) {
+  const removed = [];
+  let names = [];
+  try {
+    names = fs.readdirSync(paths.root);
+  } catch {
+    return removed;
+  }
+  for (const name of names) {
+    if (name === path.basename(paths.dir) || inUse.has(name)) continue;
+    fs.rmSync(path.join(paths.root, name), { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
 }
 
 const escapeEntryString = (value) => value.replaceAll("\\", "\\\\").replaceAll("\n", "\\n").replaceAll("\r", "\\r").replaceAll("\t", "\\t");
