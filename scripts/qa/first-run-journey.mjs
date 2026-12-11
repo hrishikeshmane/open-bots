@@ -229,7 +229,7 @@ const STATE = `(() => {
     replies: document.querySelectorAll('[data-testid=assistant-message]').length,
     heading: (document.querySelector('h1, h2')?.innerText ?? '').slice(0, 80),
     // The one thing a setup screen offers (its primary button), or a command it tells the person to copy.
-    action: (document.querySelector('[data-testid=connect-claude-start], [data-testid=connect-claude-retry], [data-testid=setup-fix] button, [data-testid=setup-fix]')?.innerText ?? '').split('\n')[0].slice(0, 60),
+    action: (document.querySelector('[data-testid=connect-claude-start], [data-testid=connect-claude-retry], [data-testid=setup-fix] button, [data-testid=setup-fix]')?.innerText ?? '').split('\\n')[0].slice(0, 60),
     command: (document.querySelector('[data-testid=setup-wizard] code, [data-testid=setup-wizard] pre')?.innerText ?? '').slice(0, 80),
   };
 })()`;
