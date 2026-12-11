@@ -133,7 +133,11 @@ with its reasons and checks, is in [docs/dev/rules.md](docs/dev/rules.md).
   cheap model (`npm run openbots -- restart --with-claude`, then restart without it).
 - **OpenBots never modifies `~/.claude`, `~/.codex` or `~/.mcp.json`.** Start every T3 through
   the launcher, never `t3 serve` by hand. Bot sessions get a dedicated `HOME` and their own temp
-  dirs under the state dir, and an idle OpenBots sends nothing.
+  dirs under the state dir, and an idle OpenBots sends nothing. One read is allowed: on the
+  owner's tap, Bring in (`control/importReader.mjs`) reads the places `docs/design/import.md`
+  lists, read-only, never a credential file, session or transcript, never through a link out of
+  the home. Bots never read those homes. Tests and QA point it at a fixture
+  (`OPEN_BOTS_TEST_IMPORT_HOME`), never the real one.
 - **No credential goes to the server's port unless this install's server holds it**
   (`apps/openbots/src/serverGuard.mjs`).
 - **bot-web code**: colors and durations come from the tokens in
