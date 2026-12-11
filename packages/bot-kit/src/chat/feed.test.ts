@@ -1193,6 +1193,7 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
   const recorded = (name: string) => JSON.parse(fs.readFileSync(path.join(here, "testdata", `${name}.json`), "utf8")) as ThreadChatView;
   const errors = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error");
   const chips = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "chip" }> => row.kind === "chip");
+  const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
   it("marks a reply a restart cut, under its words, with Try again, never the server's sentence as the mark", () => {
     const chat = recorded("restart-cut");
@@ -1228,7 +1229,7 @@ describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
     const chat = recorded("steer-cut");
     const steer = chat.items.find((item) => item.kind === "user" && item.inputIntent === "steer")!;
     const steerAt = Date.parse(steer.startedAt!);
-    const endedAt = (ms: number) => ({ ...chat, items: chat.items.map((item) => (item.kind === "assistant" && item.startedAt! < steer.startedAt! ? { ...item, completedAt: new Date(steerAt + ms).toISOString() } : item)) });
+    const endedAt = (ms: number) => ({ ...chat, items: chat.items.map((item) => (item.kind === "assistant" && item.startedAt! < steer.startedAt! ? { ...item, completedAt: isoAt(steerAt + ms) } : item)) });
     expect(steerCutReplies(endedAt(-500).items).size).toBe(0);
     expect(steerCutReplies(endedAt(10_000).items).size).toBe(0);
     expect(steerCutReplies(endedAt(90).items).size).toBe(1);

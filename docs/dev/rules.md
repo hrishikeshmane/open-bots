@@ -95,6 +95,16 @@ supervisor refuses a config without every one), and `t3Settings.mjs` writes
 your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
 (a logging proxy and a socket sampler, with controls); rerun it after a T3 bump.
 
+## A restart starts no turn by itself
+
+**A restart starts no turn by itself.** `t3Settings.mjs` writes `continueThreadsAfterServerUpdate:
+false` (and off in every project override): with it on, T3 answers a reply a restart cut with a new
+run on its own "Continue where you left off" prompt, a paid turn nobody sent, on a model that can't
+know which words of the cut reply reached the screen (qa-fresh Q-05). The cut reply keeps its words
+and a "Cut short by a restart" card with Try again (bot-kit `chat/feed.ts`, from T3's
+`server-recovery` note, so it survives a reload). `node scripts/qa/restart-mid-reply-e2e.ts --root
+<state>/projects` checks it on the fake agent (`--real`: one Haiku turn); rerun it after a T3 bump.
+
 ## Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`
 
 **Bot sessions keep their temp files under `<state>/bot-tmp`, never the user's `/tmp/claude-<uid>`**
