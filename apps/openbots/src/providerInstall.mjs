@@ -6,12 +6,24 @@
 // The source is the one Claude Code's own installer (claude.ai/install.sh) reads, over https only:
 //   <base>/stable                              the version, `1.2.3`
 //   <base>/<version>/manifest.json             `platforms[<platform>].checksum` (sha256) and `size`
+//   <base>/<version>/manifest.json.sig         an OpenPGP signature over manifest.json's exact bytes
 //   <base>/<version>/<platform>/claude         the binary
-// The binary streams into `<state>/cli/tmp/<random>/` (0700, created exclusively), hashed as it
-// arrives; it is checked against the manifest's size and sha256 BEFORE anything runs it, then run
-// once as `claude --version` (a scratch HOME and config dir, no auto-update) and must say that
-// version, and only then renamed into `bin/`. A failure or an interrupted run leaves `bin/` as it
-// was and removes its own temp folder (a crash's is swept on the next install), so it can be retried.
+// What is checked, in order, and nothing runs before all of it passes:
+//   1. Every address is https (a redirect may not leave it) on the publisher's host.
+//   2. manifest.json is signed by Claude Code's release signing key, pinned below (not fetched): a
+//      missing or bad signature, another key, or a manifest naming another version installs nothing.
+//      This is the check Claude Code's docs give for its releases ("Binary integrity and code
+//      signing"); its install.sh does not make it (it checks the sha256 against the same-host
+//      manifest only). The signature covers the manifest, and through it every binary it lists.
+//   3. The binary streams into `<state>/cli/tmp/<random>/` (0700, created exclusively), hashed as it
+//      arrives, and must have exactly the signed manifest's size and sha256.
+//   4. It is run once as `claude --version` (a scratch HOME and config dir, no auto-update) and must
+//      say that version, and only then renamed into `<state>/cli/bin/`.
+// Not checked: which version `stable` names (that file is unsigned, so a host that lies could
+// offer an older signed release), and the key's revocation (it is pinned until this file changes).
+// The binary's own macOS code signature isn't checked here either (the manifest signature is).
+// A failure or an interrupted run leaves `bin/` as it was and removes its own temp folder (a
+// crash's is swept on the next install), so it can be retried.
 // Unlike the vendor's installer it never runs `claude install` (that writes ~/.local and the shell).
 import { execFile } from "node:child_process";
 import * as crypto from "node:crypto";
@@ -27,6 +39,48 @@ export const CLAUDE_RELEASES = "https://downloads.claude.ai/claude-code-releases
 export const CLAUDE_CHANNEL = "stable";
 /** A dev launcher's stand-in release host (QA): honoured only by a dev launcher, and only on loopback. */
 export const DEV_RELEASES_ENV = "OPEN_BOTS_DEV_CLAUDE_RELEASES";
+/** The stand-in host's signing key (a file holding an armored OpenPGP public key): only for a host on 127.0.0.1. */
+export const DEV_RELEASE_KEY_ENV = "OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY";
+
+/**
+ * Claude Code's release signing key, pinned. "Anthropic Claude Code Release Signing
+ * <security@anthropic.com>", RSA 4096, made 2026-03-30, no expiry, no subkeys. Copied on 2026-12-11
+ * from https://downloads.claude.ai/keys/claude-code.asc (that file's sha256: bd70a5e4a268002704024ceba7f8446024114e94f3f0bdd11c23a9e592be81c6).
+ * Its fingerprint, CLAUDE_RELEASE_FINGERPRINT, is the one Claude Code's docs publish
+ * (https://code.claude.com/docs/en/setup, "Verify the manifest signature") and is checked when
+ * this file loads. To update: fetch the key again, compare the fingerprint with the docs, paste.
+ */
+export const CLAUDE_RELEASE_KEY = `-----BEGIN PGP PUBLIC KEY BLOCK-----
+
+mQINBGnK73ABEACnbytJXkjweYrwIr0aLEFRlH+C0nF44KxFc7gQmJ6PjSPMGZAD
+dxZcaixU7zZl8WxEpVO0wLmIH8cf2zGOdyuZg1Yaugk1vHb2b8WBhAGCQJdPgB8W
+XquedepEYtk56uP/gCoTjJDUZluEGBHnlnuujSJ4orxEdhSykEoAUfJZGEILPpMd
+bphFt/Sn+Eb/TxM5jpKPdwnv8AShNF/1mZU1fWTQq9tRKJUakZj04gdaDFElQXak
+CtTij+GT6yoYCARSHwGO+PC/Pr6q4tc+D7LRjxSBvUWDoFSmlqb/PJ1hj9D/7I2O
+e4XXniAPWMR56KvxHlzOzrNQdJujbJdSkCwh1ZijkSd3y8ayW5WYUTGdRab99NUw
+agzlabe/VVF6kzJ0Scn5q3PihB2Y9Bwo0CKnkYk7a7KT77EWv0Kkq+VHmOtqX3a2
+hhX+b6a6ve9rzJ1qZYGj+obv/C3Sx1LzUjAfqVy7RJDf2uAoP5t2g8u/TkSpUxhM
+VEjZBkSxYZhMyzQM6t8IgkUfnSrIPTHixbDWARZ4beMOBjxyPZK1nP7OOrNR3TkK
+JtwLMQAabURCDnL0PjS0iwBTU4jtumBD1XSULyWuoTvMljrpQr1nV1oDyOt0OLqa
+KA2McWtd9PdXhC8y2EIg7TmrTlJLfHYbdmkiCYj4J49Q8HWkN/6WE+RTUwARAQAB
+tD5BbnRocm9waWMgQ2xhdWRlIENvZGUgUmVsZWFzZSBTaWduaW5nIDxzZWN1cml0
+eUBhbnRocm9waWMuY29tPokCUQQTAQoAOxYhBDHd3iTd+rZ59C170rqpKf8afsrO
+BQJpyu9wAhsPBQsJCAcCAiICBhUKCQgLAgQWAgMBAh4HAheAAAoJELqpKf8afsrO
+l5IP/2I8X1dFy5xYczWB/coIxGjuzS/V6ByZGZZEJsbr04pmuHiFUykJqPGWGQ6q
+U0YF5iEwvEkaagS5m7DzhSEf3FM3Cgafax/6d70tar9Vr1D+w6uPfxetu7u/WYJp
+aolIsdh5fTrBh9zSM1Njl8FM8wG8CwZQjS33Oa7d8cwRkgdUWbt6LXgz+cTQNuBn
+BgW6Ks7oZFI25dfu0ojDR+aDFJg4+4wZoyDLPvJz1SIrJ5WFGs67zsx9SfS3yZnf
+XKmBe+f0dUy+GJ2nFZrXFf99+c0dPEHYO8DCeAHZizjkFrdYtUHdDU0YDYEGkLJa
+bE+pgcpkHf5EvsZzHsyDbl95W/eh7pcXMbwkN+W4CBYUE9X4uHhqzWaC5yAVRWUA
+1BJ9V4LjZfHPLEJt0I3TxzXiEg9/BVeaTYq9RjaxIFo9Nfk158HqJY6SA5jslBlx
+Gv/No8u+xVcze2UJyGVfEIUfm92+0UAIkny3+5cuVV0ICzJxXlXj0CnLM9Lt50wE
+p3suVwuBEviCbZ08eAH1Ht8gbBdSsiOkIU8CX3v/scwHHx5q0+NBL6xLrQObg13a
+tRXBlKObfElkPN3lTUbUnJOW4U8uSjH8VRP+AujKWMDFe7x0zCs+iYY1mTOvbrTS
+9n3CmZUmbynZ+E/QWNENpW/pDNZdWFy43PASmML5FHu4m9Sn
+=oqMI
+-----END PGP PUBLIC KEY BLOCK-----
+`;
+export const CLAUDE_RELEASE_FINGERPRINT = "31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE";
 
 const VERSION = /^\d+\.\d+\.\d+$/;
 const SHA256 = /^[a-f0-9]{64}$/;
@@ -42,6 +96,7 @@ const STALE_TMP_MS = 60 * 60_000;
 export const INSTALL_FAILURES = Object.freeze({
   network: { message: "Claude Code couldn't be downloaded.", next: "Check this computer's internet connection, then try again." },
   checksum: { message: "The download didn't match its published checksum, so nothing was installed.", next: "Try again. If it keeps happening, something on your network is changing downloads." },
+  signature: { message: "The download isn't signed by Claude Code's publisher, so nothing was installed.", next: "Try again later. If it keeps happening, install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
   platform: { message: "Claude Code doesn't run on this kind of computer.", next: "Install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
   probe: { message: "Claude Code downloaded but didn't start on this computer.", next: "Install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
   disk: { message: "Claude Code couldn't be saved on this computer.", next: "Free some disk space, then try again." },
@@ -53,6 +108,214 @@ export class InstallError extends Error {
     this.name = "InstallError";
     this.reason = reason;
     this.word = "CLAUDE_INSTALL_FAILED";
+  }
+}
+
+// ---- The manifest's signature: OpenPGP (RFC 4880), only what the publisher uses ----------------
+// A v4 RSA key and a v4 binary-document signature (type 0x00) with SHA-256/384/512, checked with
+// node's crypto. Anything else is refused, never skipped.
+
+const SIGNATURE_HASHES = Object.freeze({ 8: "sha256", 9: "sha384", 10: "sha512" });
+const MIN_RSA_BITS = 2048;
+
+/** The bytes inside an ASCII-armored block of `kind` (`SIGNATURE`, `PUBLIC KEY BLOCK`). */
+function dearmor(text, kind) {
+  const lines = String(text).replace(/\r/g, "").split("\n").map((line) => line.trimEnd());
+  const begin = lines.indexOf(`-----BEGIN PGP ${kind}-----`);
+  const end = lines.indexOf(`-----END PGP ${kind}-----`, begin + 1);
+  if (begin < 0 || end < 0) throw new Error("not an armored OpenPGP block");
+  const blank = lines.indexOf("", begin + 1);
+  if (blank < 0 || blank > end) throw new Error("an armored block without its blank line");
+  const body = lines.slice(blank + 1, end);
+  if (/^=[A-Za-z0-9+/]{4}$/.test(body.at(-1) ?? "")) body.pop();
+  const base64 = body.join("");
+  if (base64 === "" || !/^[A-Za-z0-9+/]+={0,2}$/.test(base64)) throw new Error("an armored block that isn't base64");
+  return Buffer.from(base64, "base64");
+}
+
+/** A reader over `bytes` that throws on any read past the end. */
+function reader(bytes) {
+  let at = 0;
+  const need = (n) => {
+    if (at + n > bytes.length) throw new Error("cut short");
+  };
+  return {
+    get at() {
+      return at;
+    },
+    done: () => at === bytes.length,
+    u8() {
+      need(1);
+      return bytes[at++];
+    },
+    u16() {
+      need(2);
+      at += 2;
+      return bytes.readUInt16BE(at - 2);
+    },
+    u32() {
+      need(4);
+      at += 4;
+      return bytes.readUInt32BE(at - 4);
+    },
+    take(n) {
+      need(n);
+      at += n;
+      return bytes.subarray(at - n, at);
+    },
+    /** A multiprecision integer: its big-endian bytes, leading zeros dropped. */
+    mpi() {
+      const bits = this.u16();
+      const value = this.take(Math.ceil(bits / 8));
+      let first = 0;
+      while (first < value.length - 1 && value[first] === 0) first++;
+      return value.subarray(first);
+    },
+  };
+}
+
+/** The packets of `bytes`: `[{ tag, body }]`. Partial and indeterminate lengths are refused. */
+function packets(bytes) {
+  const read = reader(bytes);
+  const out = [];
+  while (!read.done()) {
+    const head = read.u8();
+    if ((head & 0x80) === 0) throw new Error("not an OpenPGP packet");
+    let tag;
+    let length;
+    if (head & 0x40) {
+      tag = head & 0x3f;
+      const first = read.u8();
+      if (first < 192) length = first;
+      else if (first < 224) length = ((first - 192) << 8) + read.u8() + 192;
+      else if (first === 255) length = read.u32();
+      else throw new Error("a partial-length packet");
+    } else {
+      tag = (head >> 2) & 0x0f;
+      const type = head & 3;
+      if (type === 3) throw new Error("an indeterminate-length packet");
+      length = type === 0 ? read.u8() : type === 1 ? read.u16() : read.u32();
+    }
+    out.push({ tag, body: read.take(length) });
+  }
+  return out;
+}
+
+/** Signature subpackets: `[{ type, critical, body }]`. */
+function subpackets(bytes) {
+  const read = reader(bytes);
+  const out = [];
+  while (!read.done()) {
+    const first = read.u8();
+    const length = first < 192 ? first : first < 255 ? ((first - 192) << 8) + read.u8() + 192 : read.u32();
+    if (length < 1) throw new Error("an empty subpacket");
+    const body = read.take(length);
+    out.push({ type: body[0] & 0x7f, critical: (body[0] & 0x80) !== 0, body: body.subarray(1) });
+  }
+  return out;
+}
+
+/**
+ * An armored OpenPGP public key as a signing key: its primary key, which must be v4 RSA of at least
+ * 2048 bits, and (when `fingerprint` is given) have that fingerprint. `{ key, fingerprint, keyId, bytes }`.
+ */
+export function readSigningKey(armored, { fingerprint } = {}) {
+  const primary = packets(dearmor(armored, "PUBLIC KEY BLOCK")).find((packet) => packet.tag === 6);
+  if (primary === undefined) throw new Error("no public key in the block");
+  const read = reader(primary.body);
+  if (read.u8() !== 4) throw new Error("not a version 4 key");
+  read.u32();
+  if (read.u8() !== 1) throw new Error("not an RSA key");
+  const n = read.mpi();
+  const e = read.mpi();
+  if (n.length * 8 < MIN_RSA_BITS) throw new Error("an RSA key under 2048 bits");
+  const length = Buffer.alloc(3);
+  length[0] = 0x99;
+  length.writeUInt16BE(primary.body.length, 1);
+  const actual = crypto.createHash("sha1").update(length).update(primary.body).digest("hex").toUpperCase();
+  if (fingerprint !== undefined && actual !== fingerprint) throw new Error(`the key is ${actual}, not ${fingerprint}`);
+  const key = crypto.createPublicKey({ key: { kty: "RSA", n: n.toString("base64url"), e: e.toString("base64url") }, format: "jwk" });
+  return { key, fingerprint: actual, keyId: actual.slice(-16), bytes: n.length };
+}
+
+/** Claude Code's pinned release key, read once; a wrong paste above fails at load, not at install. */
+const CLAUDE_SIGNING_KEY = readSigningKey(CLAUDE_RELEASE_KEY, { fingerprint: CLAUDE_RELEASE_FINGERPRINT });
+
+/**
+ * Throws an InstallError("signature") unless `armoredSignature` is a valid signature by
+ * `signingKey` (readSigningKey) over exactly `data`.
+ */
+export function verifyReleaseSignature(data, armoredSignature, signingKey, { now = Date.now() } = {}) {
+  const refuse = (detail) => new InstallError("signature", detail);
+  let list;
+  try {
+    list = packets(dearmor(armoredSignature, "SIGNATURE"));
+  } catch (error) {
+    throw refuse(`unreadable signature: ${error.message}`);
+  }
+  if (list.length !== 1 || list[0].tag !== 2) throw refuse("not one signature");
+  const body = list[0].body;
+  let hashedEnd;
+  let hashName;
+  let value;
+  let hashed;
+  let unhashed;
+  try {
+    const read = reader(body);
+    if (read.u8() !== 4) throw new Error("not a version 4 signature");
+    if (read.u8() !== 0x00) throw new Error("not a signature over a file");
+    if (read.u8() !== 1) throw new Error("not an RSA signature");
+    hashName = SIGNATURE_HASHES[read.u8()];
+    if (hashName === undefined) throw new Error("a hash other than SHA-256, SHA-384 or SHA-512");
+    hashed = subpackets(read.take(read.u16()));
+    hashedEnd = read.at;
+    unhashed = subpackets(read.take(read.u16()));
+    read.take(2);
+    value = read.mpi();
+    if (!read.done()) throw new Error("bytes after the signature");
+  } catch (error) {
+    throw refuse(error.message);
+  }
+  const madeAt = hashed.find((sub) => sub.type === 2 && sub.body.length === 4)?.body.readUInt32BE(0) ?? null;
+  for (const sub of hashed) {
+    if (sub.type === 3 && sub.body.length === 4) {
+      const lasts = sub.body.readUInt32BE(0);
+      if (lasts !== 0 && (madeAt === null || (madeAt + lasts) * 1000 < now)) throw refuse("the signature has expired");
+    } else if (sub.critical && ![2, 16, 33].includes(sub.type)) throw refuse(`a critical subpacket ${sub.type} this can't check`);
+  }
+  for (const sub of [...hashed, ...unhashed]) {
+    if (sub.type === 33 && (sub.body[0] !== 4 || sub.body.subarray(1).toString("hex").toUpperCase() !== signingKey.fingerprint)) throw refuse("signed by another key");
+    if (sub.type === 16 && sub.body.toString("hex").toUpperCase() !== signingKey.keyId) throw refuse("signed by another key");
+  }
+  if (value.length > signingKey.bytes) throw refuse("the signature is longer than the key");
+  const trailer = Buffer.alloc(6);
+  trailer[0] = 0x04;
+  trailer[1] = 0xff;
+  trailer.writeUInt32BE(hashedEnd, 2);
+  const signed = Buffer.concat([data, body.subarray(0, hashedEnd), trailer]);
+  const padded = Buffer.concat([Buffer.alloc(signingKey.bytes - value.length), value]);
+  let ok = false;
+  try {
+    ok = crypto.verify(hashName, signed, { key: signingKey.key, padding: crypto.constants.RSA_PKCS1_PADDING }, padded);
+  } catch {
+    ok = false;
+  }
+  if (!ok) throw refuse("the signature doesn't match the manifest");
+}
+
+/**
+ * The key a release host's manifests must be signed with: Claude Code's pinned key for Claude
+ * Code's host; for a stand-in on 127.0.0.1 (a dev launcher's QA host, see releaseBase), the key in
+ * the file `$OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY`; for any other host none, so nothing installs.
+ */
+export function releaseKey({ base = CLAUDE_RELEASES, env = process.env } = {}) {
+  if (base === CLAUDE_RELEASES) return CLAUDE_SIGNING_KEY;
+  const file = (env[DEV_RELEASE_KEY_ENV] ?? "").trim();
+  if (new URL(base).hostname !== "127.0.0.1" || file === "") return null;
+  try {
+    return readSigningKey(fs.readFileSync(file, "utf8"));
+  } catch (error) {
+    throw new InstallError("signature", `${DEV_RELEASE_KEY_ENV}: ${error.message}`);
   }
 }
 
@@ -88,7 +351,7 @@ function allowedUrl(raw, base) {
   return url.protocol === "http:" && url.hostname === "127.0.0.1" && raw.startsWith(`${base}/`) && new URL(base).protocol === "http:";
 }
 
-async function get(url, { base, fetchImpl, signal }) {
+async function get(url, { base, fetchImpl, signal, notFound }) {
   if (!allowedUrl(url, base)) throw new InstallError("network", `refused address ${url}`);
   let response;
   try {
@@ -99,30 +362,43 @@ async function get(url, { base, fetchImpl, signal }) {
   }
   // A redirect may not leave https.
   if (response.url && !allowedUrl(response.url, base)) throw new InstallError("network", `redirected to ${new URL(response.url).protocol}`);
+  if (response.status === 404 && notFound) throw notFound();
   if (!response.ok) throw new InstallError("network", `HTTP ${response.status} from ${new URL(url).host}`);
   return response;
 }
 
-async function getText(url, options) {
+/** A small answer's exact bytes (a signature is checked over the bytes as sent, not as decoded). */
+async function getBytes(url, options) {
   const response = await get(url, options);
   const declared = Number(response.headers.get("content-length") ?? 0);
   if (declared > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
-  const text = await response.text();
-  if (Buffer.byteLength(text) > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
-  return text;
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
+  return bytes;
 }
 
-/** The newest release on the channel and its manifest entry for `platform`: `{ version, sha256, size, url }`. */
-export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = globalThis.fetch, signal } = {}) {
+const getText = async (url, options) => (await getBytes(url, options)).toString("utf8");
+
+/**
+ * The newest release on the channel and its manifest entry for `platform`: `{ version, sha256,
+ * size, url }`. The manifest is used only once its signature by `signingKey` (releaseKey) checks out.
+ */
+export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = globalThis.fetch, signal, signingKey } = {}) {
   const version = (await getText(`${base}/${channel}`, { base, fetchImpl, signal })).trim();
   if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version");
+  const key = signingKey === undefined ? releaseKey({ base }) : signingKey;
+  if (key === null) throw new InstallError("signature", `no signing key for ${new URL(base).host}`);
+  const manifestBytes = await getBytes(`${base}/${version}/manifest.json`, { base, fetchImpl, signal });
+  const signature = await getText(`${base}/${version}/manifest.json.sig`, { base, fetchImpl, signal, notFound: () => new InstallError("signature", `${version} has no manifest signature`) });
+  verifyReleaseSignature(manifestBytes, signature, key);
   let manifest;
   try {
-    manifest = JSON.parse(await getText(`${base}/${version}/manifest.json`, { base, fetchImpl, signal }));
-  } catch (error) {
-    if (error instanceof InstallError) throw error;
+    manifest = JSON.parse(manifestBytes.toString("utf8"));
+  } catch {
     throw new InstallError("network", "the release's manifest isn't JSON");
   }
+  // A signed manifest of another release, served under this one's name, is refused (it would be a downgrade).
+  if (manifest?.version !== version) throw new InstallError("signature", `the signed manifest is ${String(manifest?.version)}'s, not ${version}'s`);
   const entry = manifest?.platforms?.[platform];
   if (entry === undefined || entry === null) throw new InstallError("platform", `no ${platform} build of ${version}`);
   const sha256 = typeof entry.checksum === "string" ? entry.checksum.toLowerCase() : "";
@@ -176,14 +452,14 @@ export function probeVersion(file, scratch, { timeoutMs = PROBE_TIMEOUT_MS } = {
  * receivedBytes, totalBytes, version })`: `downloading` with bytes, then `checking`. Resolves
  * `{ path, version, bytes, ms }`; throws an InstallError (its `reason` a key of INSTALL_FAILURES).
  */
-export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl = globalThis.fetch, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now } = {}) {
+export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform = claudePlatform(), fetchImpl = globalThis.fetch, onProgress = () => {}, signal, stallMs = STALL_MS, probe = probeVersion, now = Date.now, signingKey } = {}) {
   const started = now();
   if (platform === null) throw new InstallError("platform", `${process.platform}-${process.arch}`);
   ownedDir(cliDir);
   const binDir = ownedDir(path.join(cliDir, "bin"));
   const tmpDir = ownedDir(path.join(cliDir, "tmp"));
   sweepStale(tmpDir);
-  const release = await resolveRelease({ base, platform, fetchImpl, signal });
+  const release = await resolveRelease({ base, platform, fetchImpl, signal, ...(signingKey === undefined ? {} : { signingKey }) });
   onProgress({ phase: "downloading", receivedBytes: 0, totalBytes: release.size, version: release.version });
   let staging;
   try {
@@ -255,7 +531,7 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
  * `{ reason, message, next }`. A start while one runs joins it. `onReady(result)` after a success
  * (the launcher looks for the new CLI at once).
  */
-export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl = globalThis.fetch, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude }) {
+export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImpl = globalThis.fetch, platform = claudePlatform(), onReady = () => {}, log = () => {}, install = installClaude, signingKey }) {
   let state = { phase: "idle", receivedBytes: 0, totalBytes: null, version: null, failure: null };
   let running = null;
   const set = (next) => {
@@ -267,7 +543,7 @@ export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImp
     start() {
       if (running !== null) return state;
       set({ phase: "downloading", receivedBytes: 0, totalBytes: null, version: null, failure: null });
-      running = install({ cliDir, base, fetchImpl, platform, onProgress: (progress) => set(progress) })
+      running = install({ cliDir, base, fetchImpl, platform, onProgress: (progress) => set(progress), ...(signingKey === undefined ? {} : { signingKey }) })
         .then(
           (result) => {
             set({ phase: "ready", failure: null, version: result.version });
