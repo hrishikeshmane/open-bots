@@ -109,6 +109,13 @@ export interface RowMotion {
   readonly springMs: number;
   readonly spring: string;
   readonly popFrom: number;
+  /** Your sent bubble and a reply's first bubble (--duration-arrive). */
+  readonly arriveMs: number;
+  /** px and scale your sent bubble rises from (--motion-send-rise, --motion-send-from). */
+  readonly sendRise: number;
+  readonly sendFrom: number;
+  /** The scale a reply's first bubble grows from (--motion-reply-from). */
+  readonly replyFrom: number;
 }
 
 /**
@@ -146,6 +153,10 @@ function readTokens(): Omit<RowMotion, "reduced" | "rtl"> {
     // linear() springs need a recent browser; elsewhere the pop just eases out.
     spring: CSS.supports("transition-timing-function", "linear(0, 1)") ? token("--ease-spring", easeOut) : easeOut,
     popFrom: number("--motion-pop-from", 0.8),
+    arriveMs: readCssDuration("--duration-arrive", 280, styles),
+    sendRise: number("--motion-send-rise", 16),
+    sendFrom: number("--motion-send-from", 0.9),
+    replyFrom: number("--motion-reply-from", 0.94),
   };
 }
 
@@ -166,9 +177,6 @@ function openedFromKeyboard(node: HTMLElement, runId: string | null): boolean {
 /** One row's entrance (see the table in PLANS/003). `node` is the row's `data-row-key` wrapper. */
 export function animateRowEntrance(node: HTMLElement, row: BotFeedRow, motion: RowMotion): void {
   if (typeof node.animate !== "function") return; // jsdom (tests) has no WAAPI
-  // A reply that arrives streaming fades in as a whole (opacity only): BotMarkdown fades the
-  // blocks that come after its first commit, never the ones it mounted with.
-  const streaming = row.kind === "assistant" && row.streaming;
   const timing = { duration: motion.enterMs, easing: motion.easeOut };
   if (row.kind === "steps") {
     if (openedFromKeyboard(node, row.runId)) return; // keyboard actions never animate
@@ -180,8 +188,27 @@ export function animateRowEntrance(node: HTMLElement, row: BotFeedRow, motion: R
     list.animate(motion.reduced ? [{ opacity: 0 }, { opacity: 1 }] : [{ opacity: 0, transform: `translateY(${-motion.rise}px)` }, { opacity: 1, transform: "translateY(0)" }], drop);
     return;
   }
-  if (motion.reduced || streaming || FADE_ONLY.has(row.kind)) {
+  if (motion.reduced || FADE_ONLY.has(row.kind)) {
     node.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+    return;
+  }
+  const arrive = { duration: motion.arriveMs, easing: motion.easeOut };
+  // Your message, sent from this window: it leaves the composer as an object, rising and growing
+  // from its bottom-end corner (the composer's side). From elsewhere it rises like any row.
+  if (row.kind === "user" && row.local === "sending") {
+    node.style.transformOrigin = motion.rtl ? "bottom left" : "bottom right";
+    node.animate([{ opacity: 0, transform: `translateY(${motion.sendRise}px) scale(${motion.sendFrom})` }, { opacity: 1, transform: "translateY(0) scale(1)" }], arrive);
+    return;
+  }
+  // A reply's first bubble grows from its top-start corner (the Bot's side), streaming or not;
+  // its words then type in (pacedReply). A bubble that continues the turn just fades in.
+  if (row.kind === "assistant") {
+    if (row.header === null) {
+      node.animate([{ opacity: 0 }, { opacity: 1 }], timing);
+      return;
+    }
+    node.style.transformOrigin = motion.rtl ? "top right" : "top left";
+    node.animate([{ opacity: 0, transform: `scale(${motion.replyFrom})` }, { opacity: 1, transform: "scale(1)" }], arrive);
     return;
   }
   const card = CARDS.has(row.kind);

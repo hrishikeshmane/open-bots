@@ -23,7 +23,7 @@ fixtures/*.json        recorded T3 event streams, one per script run
 | `/script demo` | `scripts/demo.json`. Text after the name is `{{input}}`. |
 | `/script {"steps":[…]}` | An inline script, handy for one-off QA. |
 | `/script` or `/script list` | Replies with the catalogue. |
-| `/approve <action>`, `/slow …`, `/think …`, `/fail` | Built-in scripts: a permission request for `<action>` that then reports the decision, a reply streamed over about 10 s (to test Stop and steering), a reasoning chunk before the reply, a failed turn. |
+| `/approve <action>`, `/slow …`, `/think …`, `/fail [auth\|model\|usage\|network]` | Built-in scripts: a permission request for `<action>` that then reports the decision, a reply streamed over about 10 s (to test Stop and steering), a reasoning chunk before the reply, a failed turn (with a cause, the ACP error a real provider's agent sends for it: `auth_required` -32000, Bedrock's invalid model, Claude's usage limit, Claude's connection error; `select.ts` `FAILURES`). |
 | `/persona` | Replies with the instruction files this session read when it started: `CLAUDE.md` and the files it `@`-imports, and theirs, up to five hops inside the folder, or `AGENTS.md` alone. Like Claude and Codex, a session never reads them again, so this shows whether a persona or memory edit reached the session (`src/instructions.ts`; bot-web restarts a Bot's sessions after such an edit). |
 | `/recall` | Replies with this conversation's earlier messages, one line each. With `--resume` they are kept in `$OPEN_BOTS_FAKE_STATE_DIR` (else the temp dir) `/openbots-fake-sessions/` and read back when T3 resumes the session, like Claude's transcript: a test can see what carried over into a run. |
 | first line exactly `[open-bots intro]` | `scripts/intro.json`: bot-web's creation intro (bot-kit `bots/intro.ts`), whatever the default script. |
@@ -76,7 +76,7 @@ exactly one *kind* key, plus options for that kind. Any step may carry a `"note"
 | `slow: label` | `ms` (default 10000), `as: think/tool/plan` | a visible reasoning line, a running tool or a running plan entry, then a cancellable wait | the pending-row label for Stop tests |
 | `compact: summary` | `ms` | `compaction_update` and `compaction_summary_chunk` | `compaction` |
 | `usage: { used, size }` | | `usage_update` (`size` 0: window unknown) | the chat's context usage (the composer's ring) |
-| `fail: message` | | the prompt fails with an ACP internal error | `error`, run `failed` |
+| `fail: message` | `code` | the prompt fails with an ACP error (`code`, its JSON-RPC code; an internal error, -32603, by default) | `error`, run `failed` |
 | `end: stopReason` | | ends the turn now (`end_turn`, `cancelled`, `max_tokens`, `max_turn_requests`, `refusal`) | |
 
 **Options on every tool step** (`run`, `edit`, `read`, `search`, `web`, `fetch`, `tool`, `mcp`):

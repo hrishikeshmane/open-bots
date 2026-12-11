@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { apiFailure, claudeSessionMayBeStale, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
+import { apiFailure, claudeSessionMayBeStale, failureAction, failureWords, modelUnavailable, providerErrorReply, retryCanHelp, signInName, signInProblem } from "./providerErrors.ts";
 
 describe("provider errors as text", () => {
   it("knows a model this account can't use, from each provider's wording", () => {
@@ -67,5 +67,66 @@ describe("claudeSessionMayBeStale (CP-05)", () => {
     expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "claude-bots" }], true), "claude-bots")).toBe(false);
     expect(claudeSessionMayBeStale(chat([{ status: "failed", instanceId: "codex-bots" }]), "claude-bots")).toBe(false);
     expect(claudeSessionMayBeStale(chat([]), "claude-bots")).toBe(false);
+  });
+});
+
+describe("failureAction: the one thing a failed reply asks for (chat-feel item 3)", () => {
+  const failure = (extra: Partial<Parameters<typeof failureAction>[0]> = {}) => failureAction({ failureClass: "provider_error", code: null, message: "Provider turn failed.", retryable: null, ...extra });
+
+  it("a model this account can't use: switch model, before the 403 that refuses it and before a usage limit", () => {
+    expect(failure({ words: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid.." })).toBe("switch-model");
+    expect(failure({ code: "api_error_403", message: 'API Error: 403 {"message":"You don\'t have access to the model with the specified model ID."}' })).toBe("switch-model");
+    expect(failure({ code: "api_error_404" })).toBe("switch-model");
+    expect(failure({ failureClass: "usage_limit", message: "model_not_found" })).toBe("switch-model");
+  });
+
+  it("a usage or plan limit: see usage, never a retry", () => {
+    expect(failure({ failureClass: "usage_limit", retryable: true })).toBe("see-usage");
+    expect(failure({ code: "api_error_429" })).toBe("see-usage");
+    for (const message of ["Claude AI usage limit reached. Your limit resets at 3pm.", "You've hit your usage limit.", "Weekly limit reached", "rate_limit_error", "Your credit balance is too low to access the Anthropic API."]) {
+      expect(failure({ message }), message).toBe("see-usage");
+    }
+    // A limit beats a sign-in's code: the same message meets the limit after signing in.
+    expect(failure({ code: "api_error_401", message: "usage limit reached" })).toBe("see-usage");
+  });
+
+  it("a sign-in that ended: sign in, from the API's status, ACP's auth_required, or the words", () => {
+    for (const code of ["api_error_401", "api_error_403", "-32000"]) expect(failure({ code }), code).toBe("sign-in");
+    for (const message of ["Claude could not authenticate. For subscription login, run `claude auth login` …", "Authentication required", "Invalid API key · Please run /login", "OAuth token has expired."]) {
+      expect(failure({ message }), message).toBe("sign-in");
+    }
+  });
+
+  it("the provider couldn't be reached: check the connection, before a plain retry", () => {
+    expect(failure({ failureClass: "transport_error" })).toBe("check-connection");
+    for (const words of ["API Error: Connection error.", "fetch failed", "getaddrinfo ENOTFOUND api.anthropic.com", "connect ECONNREFUSED 127.0.0.1:443", "socket hang up"]) {
+      expect(failure({ code: "api_error", words }), words).toBe("check-connection");
+    }
+  });
+
+  it("anything else a retry can get past is Try again; a refusal the same message meets again offers nothing", () => {
+    for (const code of [null, "api_error_500", "api_error_529", "api_error_408", "-32603"]) expect(failure({ code }), String(code)).toBe("retry");
+    expect(failure({ message: "Claude API is overloaded (529). Try again shortly." })).toBe("retry");
+    for (const code of ["api_error_400", "api_error_422", "prompt_too_long", "budget_exhausted"]) expect(failure({ code }), code).toBeNull();
+    expect(failure({ retryable: false })).toBeNull();
+  });
+});
+
+describe("failureWords: one plain sentence per action", () => {
+  const words = { provider: "Claude", resetsAt: null, retries: "", stillRetrying: false };
+  it("says what to do, and when a limit resets if that is known", () => {
+    expect(failureWords("sign-in", words)).toEqual({ title: "Sign in again", message: "Sign in to Claude again, then try again." });
+    expect(failureWords("sign-in", { ...words, stillRetrying: true }).message).toBe("Sign in to Claude again. It keeps retrying until you do or press Stop.");
+    expect(failureWords("see-usage", { ...words, resetsAt: "Thu 9:00 AM" })).toEqual({ title: "Usage limit reached", message: "Your plan's limit is used up until Thu 9:00 AM." });
+    expect(failureWords("see-usage", words).message).toBe("Your plan's limit is used up for now. Your usage shows when it resets.");
+    expect(failureWords("check-connection", words).title).toBe("Couldn't reach Claude");
+    expect(failureWords("retry", { ...words, retries: " after 5/5 retries" }).title).toBe("Something went wrong after 5/5 retries");
+    for (const action of ["sign-in", "switch-model", "see-usage", "check-connection", "retry"] as const) expect(failureWords(action, words).message, action).toMatch(/^[A-Z][^\n]*\.$/);
+  });
+});
+
+describe("failureAction: T3's own refusals", () => {
+  it("a failed sign-in command or an empty compaction keeps its own words, nothing to press", () => {
+    for (const failureClass of ["permission_error", "validation_error"]) expect(failureAction({ failureClass, code: null, message: "Start a conversation before compacting this thread.", retryable: null }), failureClass).toBeNull();
   });
 });

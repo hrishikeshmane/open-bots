@@ -524,8 +524,8 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     // Failed before the blocker was reported: a sign-in card (the server's signed-out text names
     // `claude auth login` whatever the Bots sign in with: QA v0.4 bug 11), its words under Details.
     expect(card(withMessage(AUTH), after)).toMatchObject({ title: "Sign in again", details: AUTH });
-    // During the blocker but not its signature (the fake's scripted failure): its text.
-    expect(card(withMessage("Fake agent: scripted failure"), before).message).toBe("Fake agent: scripted failure");
+    // During the blocker but not its signature (the fake's scripted failure): Try again, its text under Details.
+    expect(card(withMessage("Fake agent: scripted failure"), before)).toMatchObject({ action: "retry", details: "Fake agent: scripted failure" });
     // The run's own instance decides, not the thread's current model.
     const ranOnFake: ThreadChatView = { ...withMessage(AUTH), runs: recorded.runs.map((run) => ({ ...run, instanceId: "fake" })) };
     expect(card(ranOnFake, before).title).toBe("Sign in again");
@@ -1073,7 +1073,7 @@ describe("a real Codex run on a model Bedrock refuses", () => {
     expect(errors).toEqual([
       expect.objectContaining({
         title: "This model isn't available on your account",
-        cause: "model-unavailable",
+        action: "switch-model",
         model: "openai.gpt-6-luna",
         details: expect.stringContaining("The model 'openai.gpt-6-luna' does not exist"),
       }),
@@ -1093,7 +1093,7 @@ describe("a Codex 0.165 run on a refused model, stopped by the launcher", () => 
   it("shows the model card for the run's model, never a Stop", () => {
     const rows = derive(replayThreadChat((JSON.parse(text) as { stream: unknown[] }).stream)!);
     expect(rows.filter((row) => row.kind === "error")).toEqual([
-      expect.objectContaining({ cause: "model-unavailable", model: "gpt-6.1-sol", canRetry: true, details: expect.stringContaining("does not exist") }),
+      expect.objectContaining({ action: "switch-model", model: "gpt-6.1-sol", canRetry: true, details: expect.stringContaining("does not exist") }),
     ]);
     expect(JSON.stringify(rows)).not.toMatch(/"Stopped"|You stopped/);
   });
