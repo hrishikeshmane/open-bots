@@ -1,0 +1,423 @@
+#!/usr/bin/env node
+// A newcomer's whole first run, measured: the README's install command typed into a real terminal
+// in a throwaway HOME, then the app it produced walked in headless Chrome to the first reply.
+// It prints what a person would count: commands, questions, lines, seconds per phase, bytes
+// downloaded, screens before the first chat, seconds to the first reply. Run it on two tarballs to
+// compare a change the same way on the same machine.
+//
+//   node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports 4883,4894,4889 \
+//     --executor-port 4896 --stub-port 4897 [--scenario healthy|no-cli|busy-port|no-tools|ssh] \
+//     [--seed-cache] [--rerun] [--keep]
+//
+// Scenarios (each a fresh HOME):
+//   healthy    Claude Code installed and able to answer; a desktop session (the link is opened)
+//   no-cli     neither `claude` nor `codex` anywhere
+//   busy-port  another program holds the server's port
+//   no-tools   the sandbox tools can't be had (the package's own copy is replaced by a broken one)
+//   ssh        healthy, but over SSH: no browser to open here
+// --seed-cache copies this machine's download cache into the throwaway HOME, so nothing large is
+// downloaded (the first measured run should go without it once, to see the real download).
+// --rerun runs setup a second time on the finished install and measures that too.
+//
+// Safe here: the throwaway HOME holds everything; the ports are the ones given (never 3773/3774,
+// never the dev stack's); `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins
+// first on PATH, so no service, package or browser of this machine is touched. No model is called:
+// Claude Code talks to a local stub that answers every turn with one line.
+import { spawn, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { parseArgs } from "node:util";
+
+import { findNativeClaude } from "../lib/nativeClaude.mjs";
+import { launchChrome } from "./cdp.mjs";
+
+const { values } = parseArgs({
+  options: {
+    tarball: { type: "string" },
+    out: { type: "string" },
+    ports: { type: "string" },
+    "executor-port": { type: "string" },
+    "stub-port": { type: "string" },
+    scenario: { type: "string", default: "healthy" },
+    "seed-cache": { type: "boolean", default: false },
+    rerun: { type: "boolean", default: false },
+    keep: { type: "boolean", default: false },
+    claude: { type: "string" },
+  },
+});
+const SCENARIOS = ["healthy", "no-cli", "busy-port", "no-tools", "ssh"];
+if (!SCENARIOS.includes(values.scenario)) throw new Error(`--scenario is one of ${SCENARIOS.join(", ")}`);
+for (const name of ["tarball", "out", "ports", "executor-port", "stub-port"]) if (!values[name]) throw new Error(`--${name} is required`);
+const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
+const executorPort = Number(values["executor-port"]);
+const stubPort = Number(values["stub-port"]);
+for (const port of [serverPort, webPort, controlPort, executorPort, stubPort]) {
+  if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174, 4312].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
+}
+const scenario = values.scenario;
+const tarball = path.resolve(values.tarball);
+const out = path.resolve(values.out);
+fs.mkdirSync(path.join(out, "screens"), { recursive: true });
+const say = (line) => process.stdout.write(`[journey] ${line}\n`);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// ---- the throwaway machine ---------------------------------------------------------------------
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "obj-"));
+const home = path.join(scratch, "home");
+const downloads = path.join(home, "Downloads");
+const stubBin = path.join(scratch, "bin");
+const opened = path.join(scratch, "opened-url");
+const crontabFile = path.join(scratch, "crontab");
+fs.mkdirSync(downloads, { recursive: true });
+fs.mkdirSync(stubBin, { recursive: true });
+fs.copyFileSync(tarball, path.join(downloads, path.basename(tarball)));
+const standIn = (name, body) => fs.writeFileSync(path.join(stubBin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+// The crontab of this run only (a file), with crontab(1)'s answers.
+standIn("crontab", `f=${JSON.stringify(crontabFile)}\ncase "$1" in\n  -l) if [ -f "$f" ]; then cat "$f"; else echo "no crontab for $(id -un)" >&2; exit 1; fi ;;\n  -r) rm -f "$f" ;;\n  -) cat > "$f" ;;\n  *) exit 2 ;;\nesac`);
+for (const name of ["sudo", "systemctl", "loginctl"]) standIn(name, `echo "${name}: not available in this run" >&2\nexit 1`);
+// A desktop's "open this link": the link is kept for the headless browser instead.
+standIn("xdg-open", `printf '%s' "$1" > ${JSON.stringify(opened)}`);
+const withClaude = scenario !== "no-cli";
+if (withClaude) {
+  const native = findNativeClaude(values.claude);
+  if (!native.path) throw new Error(`this scenario needs a native Claude Code binary: ${native.error}`);
+  fs.symlinkSync(native.path, path.join(stubBin, "claude"));
+  say(`Claude Code ${native.version} stands in for the newcomer's own (its model is a local stub)`);
+}
+if (values["seed-cache"]) {
+  const real = path.join(os.homedir(), ".cache", "openbots");
+  const cache = path.join(home, ".cache", "openbots");
+  fs.mkdirSync(cache, { recursive: true, mode: 0o700 });
+  fs.chmodSync(path.join(home, ".cache"), 0o700);
+  for (const dir of ["server", "debs", "patchelf", "executor"]) if (fs.existsSync(path.join(real, dir))) fs.cpSync(path.join(real, dir), path.join(cache, dir), { recursive: true });
+}
+const desktop = scenario !== "ssh";
+const env = {
+  HOME: home,
+  USER: os.userInfo().username,
+  LOGNAME: os.userInfo().username,
+  SHELL: "/bin/bash",
+  TERM: "xterm-256color",
+  LANG: "C.UTF-8",
+  PATH: [stubBin, path.join(home, ".local", "bin"), path.dirname(process.execPath), "/usr/bin", "/bin"].join(":"),
+  ...(desktop ? { DISPLAY: ":0" } : { SSH_CONNECTION: "192.0.2.1 50000 192.0.2.2 22", SSH_TTY: "/dev/pts/0" }),
+  OPEN_BOTS_SERVER_PORT: String(serverPort),
+  OPEN_BOTS_WEB_PORT: String(webPort),
+  OPEN_BOTS_CONTROL_PORT: String(controlPort),
+  // The newcomer's Claude Code, pointed at the stub: every Bot session starts with these.
+  ...(withClaude
+    ? {
+        OPEN_BOTS_PROVIDER_ENV: [
+          `ANTHROPIC_BASE_URL=http://127.0.0.1:${stubPort}`,
+          "ANTHROPIC_API_KEY=sk-ant-first-run-journey-not-a-key",
+          "CLAUDE_CODE_USE_BEDROCK=0",
+          "CLAUDE_CODE_USE_VERTEX=0",
+          "CLAUDE_CODE_MAX_RETRIES=0",
+          "DISABLE_TELEMETRY=1",
+          "DISABLE_AUTOUPDATER=1",
+          "DISABLE_ERROR_REPORTING=1",
+          "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1",
+        ].join(","),
+      }
+    : {}),
+};
+
+// ---- the stub model ----------------------------------------------------------------------------
+const REPLY = "Here's a first pass. Tell me what to change and I'll keep going.";
+let modelRequests = 0;
+const stub = http.createServer((req, res) => {
+  req.on("data", () => {});
+  req.on("end", () => {
+    if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 10 }));
+      return;
+    }
+    modelRequests += 1;
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const send = (event, data) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    const usage = { input_tokens: 10, output_tokens: 12, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+    send("message_start", { type: "message_start", message: { id: `msg_journey_${modelRequests}`, type: "message", role: "assistant", model: "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
+    send("content_block_start", { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+    send("content_block_delta", { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: REPLY } });
+    send("content_block_stop", { type: "content_block_stop", index: 0 });
+    send("message_delta", { type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null }, usage: { output_tokens: 12 } });
+    send("message_stop", { type: "message_stop" });
+    res.end();
+  });
+});
+await new Promise((resolve, reject) => stub.once("error", reject).listen(stubPort, "127.0.0.1", resolve));
+
+// ---- a terminal a person types into -------------------------------------------------------------
+const strip = (text) => text.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/\x1b\][^\x07]*\x07/g, "");
+/**
+ * Runs `command` in a pseudo-terminal (so the launcher sees a person), answering every [Y/n] with
+ * Enter (its default) unless `answers` has a pattern for it. `{ lines: [{ t, text }], questions,
+ * status, seconds }`; `t` is seconds since the command was typed.
+ */
+function typeCommand(command, { cwd, answers = [] }) {
+  return new Promise((resolve) => {
+    const t0 = Date.now();
+    const child = spawn("script", ["-qfec", command, "/dev/null"], { cwd, env, stdio: ["pipe", "pipe", "pipe"] });
+    const lines = [];
+    const questions = [];
+    let partial = "";
+    let answeredAt = -1;
+    let seen = 0;
+    const at = () => Math.round((Date.now() - t0) / 100) / 10;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => {
+      seen += chunk.length;
+      partial += strip(chunk).replaceAll("\r\n", "\n");
+      // A progress line redrawn in place counts once: only what follows the last carriage return stays.
+      const parts = partial.split("\n");
+      partial = parts.pop();
+      for (const part of parts) lines.push({ t: at(), text: part.split("\r").pop() });
+      const waiting = partial.split("\r").pop();
+      if (/\[(Y\/n|y\/N)\]\s*$/.test(waiting) && answeredAt !== lines.length) {
+        answeredAt = lines.length;
+        const before = [];
+        for (let index = lines.length - 1; index >= 0 && lines[index].text.trim() !== "" && before.length < 3; index -= 1) before.unshift(lines[index].text.trim());
+        const question = [...before.filter((text) => !/^[✓!-] /.test(text)), waiting.trim()].join(" ");
+        const override = answers.find(([pattern]) => pattern.test(question));
+        const answer = override ? override[1] : "";
+        questions.push({ t: at(), question, answer: answer === "" ? "(Enter: the default)" : answer });
+        child.stdin.write(`${answer}\n`);
+      }
+    });
+    child.stderr.on("data", () => {});
+    const timer = setTimeout(() => child.kill("SIGKILL"), 20 * 60_000);
+    child.on("close", (status) => {
+      clearTimeout(timer);
+      if (partial.trim() !== "") lines.push({ t: at(), text: partial.split("\r").pop() });
+      resolve({ lines, questions, status, seconds: at(), rawBytes: seen });
+    });
+  });
+}
+const dirBytes = (dir) => {
+  let total = 0;
+  try {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) total += dirBytes(file);
+      else if (entry.isFile()) total += fs.statSync(file).size;
+    }
+  } catch {
+    // not there
+  }
+  return total;
+};
+const cacheBytes = () => Object.fromEntries(["server", "debs", "patchelf", "executor"].map((dir) => [dir, dirBytes(path.join(home, ".cache", "openbots", dir))]));
+
+// ---- the app, walked -----------------------------------------------------------------------------
+const STATE = `(() => {
+  const has = (id) => !!document.querySelector('[data-testid=' + id + ']');
+  const composer = document.querySelector('[data-testid=composer-input]');
+  const screen = has('connect-browser') ? 'connect-browser' : has('setup-wizard') ? 'setup' : has('setup-checking') ? 'checking' : has('chat-feed') ? 'chat' : has('home') ? 'home' : location.pathname.startsWith('/pair') ? 'pairing' : has('app-shell') ? 'shell' : 'blank';
+  return {
+    screen,
+    path: location.pathname,
+    bubbles: [...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble).join(','),
+    field: !!document.querySelector('[data-testid=first-run-field]'),
+    choices: document.querySelectorAll('[data-testid=first-run-choice]').length,
+    composer: !!composer && !composer.disabled,
+    sent: document.querySelectorAll('[data-testid=user-message]').length,
+    replies: document.querySelectorAll('[data-testid=assistant-message]').length,
+    heading: (document.querySelector('h1, h2')?.innerText ?? '').slice(0, 80),
+  };
+})()`;
+const VIEWS = [
+  ["1440-light", 1440, 900, false],
+  ["1440-dark", 1440, 900, true],
+  ["390-light", 390, 844, false],
+  ["390-dark", 390, 844, true],
+];
+async function walk(link) {
+  const chrome = await launchChrome();
+  const walked = { screens: [], questions: [], secondsToChat: null, secondsToComposer: null, secondsToReply: null, consoleErrors: [], end: null };
+  try {
+    const page = await chrome.newPage({ width: 1440, height: 900 });
+    let paused = 0;
+    const t0 = Date.now();
+    const at = () => Math.round((Date.now() - t0 - paused) / 100) / 10;
+    const view = async ([, width, height, dark]) => {
+      await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: width < 768 ? 2 : 1, mobile: width < 768 });
+      await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
+    };
+    /** Every view of the screen as it is now; the clock stops meanwhile. */
+    const shoot = async (label) => {
+      const began = Date.now();
+      const index = String(walked.screens.length + 1).padStart(2, "0");
+      for (const each of VIEWS) {
+        await view(each);
+        await sleep(450);
+        await page.screenshot(path.join(out, "screens", `${index}-${label}-${each[0]}.png`));
+      }
+      await view(VIEWS[0]);
+      await sleep(250);
+      paused += Date.now() - began;
+    };
+    const key = async (name) => {
+      for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: name, code: name, ...(name === "Enter" ? { windowsVirtualKeyCode: 13, text: type === "keyDown" ? "\r" : undefined } : {}) });
+    };
+    const typeInto = async (selector, text) => {
+      await page.evaluate(`document.querySelector(${JSON.stringify(selector)}).focus()`);
+      await page.send("Input.insertText", { text });
+    };
+    await page.goto(link, { wait: false });
+    let last = "";
+    let stableSince = Date.now();
+    let acted = "";
+    const deadline = Date.now() + 150_000;
+    while (Date.now() < deadline) {
+      let state;
+      try {
+        state = await page.evaluate(STATE);
+      } catch {
+        await sleep(200);
+        continue;
+      }
+      const signature = `${state.screen}|${state.bubbles}|${state.field}|${state.choices}|${state.sent}|${state.replies}`;
+      if (signature !== last) {
+        last = signature;
+        stableSince = Date.now();
+        if (state.screen === "chat" && walked.secondsToChat === null) walked.secondsToChat = at();
+        if (state.screen === "chat" && state.composer && walked.secondsToComposer === null) walked.secondsToComposer = at();
+      }
+      // A screen is recorded once it has stood still for a moment (motion settled).
+      const label = `${state.screen}${state.bubbles ? `-${state.bubbles.split(",").at(-1)}` : ""}${state.sent ? "-sent" : ""}${state.replies ? "-reply" : ""}`;
+      const settled = Date.now() - stableSince > 900;
+      if (settled && walked.screens.at(-1)?.signature !== signature && !["blank", "pairing", "shell"].includes(state.screen)) {
+        walked.screens.push({ t: at(), label, signature, ...state });
+        await shoot(label);
+        stableSince = Date.now() - 900;
+      }
+      if (state.replies > 0 && walked.secondsToReply === null) walked.secondsToReply = at();
+      if (state.replies > 0 && walked.screens.at(-1)?.signature === signature) {
+        walked.end = "reply";
+        break;
+      }
+      // What a person does next, once the screen stands still: answer what is asked, else pick or type.
+      if (settled && acted !== signature && state.screen === "chat" && state.sent === 0) {
+        acted = signature;
+        if (state.field) {
+          // The question is the bubble that holds the field; a person gives their name, and keeps the Bot's.
+          const asked = await page.evaluate(`document.querySelector('[data-testid=first-run-field]').closest('[data-testid=first-run]')?.innerText.split('\\n')[0] ?? ''`);
+          walked.questions.push({ t: at(), question: asked });
+          if (/call you/.test(asked)) await typeInto("[data-testid=first-run-field]", "Sam");
+          else await page.evaluate(`document.querySelector('[data-testid=first-run-field]').focus()`);
+          await key("Enter");
+        } else if (state.choices > 0) {
+          await page.click("[data-testid=first-run-choice]");
+        } else if (state.composer) {
+          await typeInto("[data-testid=composer-input]", "What can you help me with first?");
+          await key("Enter");
+        }
+      }
+      // Nothing a person can do here moves it on: a dead end (or a wait this run doesn't outlast).
+      if (Date.now() - stableSince > 25_000 && state.screen !== "chat") {
+        walked.end = `stuck on ${state.screen}${state.heading ? ` ("${state.heading}")` : ""}`;
+        break;
+      }
+      if (Date.now() - stableSince > 60_000) {
+        walked.end = `no reply within a minute on ${state.screen}`;
+        break;
+      }
+      await sleep(150);
+    }
+    walked.end ??= "timed out";
+    walked.screenText = (await page.evaluate("document.body.innerText").catch(() => "")).slice(0, 3000);
+    walked.consoleErrors = page.consoleErrors.slice(0, 20);
+  } finally {
+    await chrome.close();
+  }
+  return walked;
+}
+
+// ---- the run ----------------------------------------------------------------------------------
+const summary = { scenario, tarball: path.basename(tarball), seededCache: values["seed-cache"], node: process.version, ports: { server: serverPort, web: webPort, control: controlPort, executor: executorPort } };
+let blocker = null;
+let failed = false;
+const installed = path.join(home, ".local", "bin", "openbots");
+try {
+  if (scenario === "busy-port") {
+    blocker = net.createServer();
+    await new Promise((resolve, reject) => blocker.once("error", reject).listen(serverPort, "127.0.0.1", resolve));
+  }
+  let extra = `--executor-port ${executorPort}`;
+  if (scenario === "no-tools") {
+    const broken = path.join(scratch, "broken-tools");
+    fs.mkdirSync(broken);
+    for (const name of ["bwrap", "socat"]) fs.writeFileSync(path.join(broken, name), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    extra += ` --tools-from ${broken}`;
+  }
+  // The README's line, typed in the folder the release file was saved to.
+  const command = `npx --yes --package=./${path.basename(tarball)} openbots ${extra}`;
+  say(`$ ${command}`);
+  const before = cacheBytes();
+  const setup = await typeCommand(command, { cwd: downloads });
+  const after = cacheBytes();
+  fs.writeFileSync(path.join(out, "transcript.txt"), `$ ${command}\n${setup.lines.map((line) => line.text).join("\n")}\n`);
+  fs.writeFileSync(path.join(out, "transcript-timed.txt"), `$ ${command}\n${setup.lines.map((line) => `${String(line.t).padStart(6)}s  ${line.text}`).join("\n")}\n`);
+  const printed = setup.lines.filter((line) => line.text.trim() !== "");
+  summary.setup = {
+    command,
+    status: setup.status,
+    seconds: setup.seconds,
+    linesPrinted: printed.length,
+    words: printed.reduce((total, line) => total + line.text.trim().split(/\s+/).length, 0),
+    questions: setup.questions,
+    downloadedBytes: Object.fromEntries(Object.keys(after).map((dir) => [dir, after[dir] - before[dir]])),
+    firstLineAt: printed[0]?.t ?? null,
+    lastLineAt: printed.at(-1)?.t ?? null,
+  };
+  say(`setup: exit ${setup.status}, ${setup.seconds} s, ${printed.length} lines, ${setup.questions.length} question(s)`);
+
+  // Where it ended: a link opened in "the browser" (the stand-in kept it), or one printed.
+  const openedLink = fs.existsSync(opened) ? fs.readFileSync(opened, "utf8") : null;
+  const printedLink = setup.lines.map((line) => /open: (http\S+)/.exec(line.text)?.[1]).find(Boolean) ?? null;
+  summary.ending = openedLink ? "opened in the browser" : printedLink ? "a link printed to copy" : "no link";
+  // A link is a credential: never written to the report.
+  for (const file of ["transcript.txt", "transcript-timed.txt"]) fs.writeFileSync(path.join(out, file), fs.readFileSync(path.join(out, file), "utf8").replace(/(open: http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…"));
+  const link = openedLink ?? printedLink;
+  if (link) {
+    summary.app = await walk(link);
+    say(`app: ${summary.app.screens.length} screen(s), ended: ${summary.app.end}, first reply at ${summary.app.secondsToReply ?? "-"} s`);
+  }
+  summary.modelRequests = modelRequests;
+
+  if (values.rerun && fs.existsSync(installed)) {
+    fs.rmSync(opened, { force: true });
+    say("$ openbots setup   (again, on the working install)");
+    const again = await typeCommand(`${installed} setup`, { cwd: home });
+    const text = again.lines.map((line) => line.text).join("\n").replace(/(open: http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…");
+    fs.writeFileSync(path.join(out, "transcript-rerun.txt"), `$ openbots setup\n${text}\n`);
+    const lines = again.lines.filter((line) => line.text.trim() !== "");
+    summary.rerun = { status: again.status, seconds: again.seconds, linesPrinted: lines.length, questions: again.questions, openedABrowserAgain: fs.existsSync(opened) };
+    say(`rerun: exit ${again.status}, ${again.seconds} s, ${lines.length} lines, ${again.questions.length} question(s)`);
+  }
+} catch (error) {
+  failed = true;
+  summary.error = String(error?.stack ?? error);
+  say(`FAILED: ${error?.message ?? error}`);
+} finally {
+  blocker?.close();
+  // Stop what this run started, through the install's own command (it knows its own pids).
+  for (const launcher of [installed, path.join(home, ".openbots", "app", "current", "bin", "openbots.mjs")]) {
+    if (!fs.existsSync(launcher)) continue;
+    const stopped = launcher.endsWith(".mjs") ? spawnSync(process.execPath, [launcher, "stop"], { env, encoding: "utf8", timeout: 120_000 }) : spawnSync(launcher, ["stop"], { env, encoding: "utf8", timeout: 120_000 });
+    summary.stopped = (stopped.stdout ?? "").trim().split("\n").at(-1) ?? "";
+    break;
+  }
+  stub.close();
+  fs.writeFileSync(path.join(out, "summary.json"), `${JSON.stringify(summary, null, 2)}\n`);
+  if (values.keep || failed) say(`scratch kept: ${scratch}`);
+  else {
+    spawnSync("chmod", ["-R", "u+w", scratch]);
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+say(`report: ${path.join(out, "summary.json")}`);
+process.exit(failed ? 1 : 0);
