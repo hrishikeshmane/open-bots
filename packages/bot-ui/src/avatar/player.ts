@@ -8,7 +8,8 @@
  *   middle of a clip. A resting avatar has a timer for its next beat and nothing else.
  * - A frame is drawn only when it differs from the one shown, so a frame-stepped character updates
  *   12 times a second at most, and the player touches only the attributes that changed.
- * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers.
+ * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers. One that
+ *   has never been in view has no player at all (BotAvatar makes it when it first comes into view).
  */
 import { AVATAR_FAMILIES, type AvatarFamily, type AvatarShapeId } from "@open-bots/bot-kit/domain";
 
@@ -205,9 +206,15 @@ const notifyAll = () => {
   for (const watcher of watchers.values()) watcher.notify(watcher.intersecting && shownTab());
 };
 
-/** Calls `notify` whenever the element comes into or leaves view (on screen and in a shown tab). */
+/**
+ * Calls `notify` with whether the element is in view (on screen and in a shown tab): once when that
+ * is first known, then on every change. Where the browser cannot tell, it is in view.
+ */
 export function watchVisibility(element: Element, notify: Watcher): () => void {
-  if (typeof IntersectionObserver === "undefined") return () => undefined;
+  if (typeof IntersectionObserver === "undefined") {
+    notify(true);
+    return () => undefined;
+  }
   if (observer === null) {
     document.addEventListener("visibilitychange", notifyAll);
     observer = new IntersectionObserver((entries) => {
@@ -219,7 +226,8 @@ export function watchVisibility(element: Element, notify: Watcher): () => void {
       }
     });
   }
-  watchers.set(element, { notify, intersecting: true });
+  // Not in view until the observer says so: its first report comes within a frame.
+  watchers.set(element, { notify, intersecting: false });
   observer.observe(element);
   return () => {
     watchers.delete(element);

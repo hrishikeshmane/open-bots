@@ -158,16 +158,22 @@ function LiveAvatar(props: BotAvatarProps) {
   latest.current = shown;
 
   useEffect(() => {
-    if (!plays || stage.current === null) return;
-    const made = new AvatarPlayer(stage.current, name, tier, seed, () => setReady(true));
-    made.setState(latest.current, true);
-    if (waiting.current !== null) made.react(waiting.current);
-    waiting.current = null;
-    player.current = made;
-    const unwatch = root.current === null ? undefined : watchVisibility(root.current, (visible) => made.setVisible(visible));
+    const [frame, canvas] = [root.current, stage.current];
+    if (!plays || frame === null || canvas === null) return;
+    let made: AvatarPlayer | null = null;
+    // The player is made when the avatar first comes into view: a long roster pays only for the rows on screen.
+    const unwatch = watchVisibility(frame, (visible) => {
+      if (made !== null) return made.setVisible(visible);
+      if (!visible) return;
+      made = new AvatarPlayer(canvas, name, tier, seed, () => setReady(true));
+      made.setState(latest.current, true);
+      if (waiting.current !== null) made.react(waiting.current);
+      waiting.current = null;
+      player.current = made;
+    });
     return () => {
-      unwatch?.();
-      made.destroy();
+      unwatch();
+      made?.destroy();
       player.current = null;
       setReady(false);
     };

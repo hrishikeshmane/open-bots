@@ -1,4 +1,6 @@
 // @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as NodeCrypto from "node:crypto";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodeFs from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodePath from "node:path";
@@ -101,5 +103,12 @@ describe("an SVG path as Lottie beziers", () => {
       // On the 40-unit grid, give or take the cloud's right lobe (its arc reaches 41.3).
       for (const [x, y] of beziers[0]!.v) expect(x >= 0 && x <= 42 && y >= 0 && y <= 40, `${id} ${x},${y}`).toBe(true);
     }
+  });
+});
+
+describe("the vendored player", () => {
+  it("is lottie-web 5.13.0's light SVG build, unmodified (FOUNDATION.md decision 2)", () => {
+    const file = NodeFs.readFileSync(NodePath.join(import.meta.dirname, "../vendor/lottie-light.js"));
+    expect(NodeCrypto.createHash("sha256").update(file).digest("hex")).toBe("f25f2342b7d307ed8b59907db43328b55f2b504780c6744b023d9249a0bc1a81");
   });
 });
