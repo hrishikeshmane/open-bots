@@ -62,6 +62,18 @@ minute, private stack, real CDP touches at 390×844) checks taps against the bui
 on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
 the actions sheet, and a message opens its sheet on a long press only.
 
+## A Bot's chat on every load (qa-fresh L-01)
+
+`node scripts/qa/bot-load-e2e.ts [--runs 10] [--delay-ms 2500] [--plain 0] [--t3-port 5063
+--control-port 5069 --web-port 5074] [--out DIR] [--keep]` on the built app and a private stack (one
+Bot, fake agent; about 2 min for 10 runs): an init script holds the server socket's events for
+`--delay-ms` on every reload, so the page reads before the connection is up, and swallows focus and
+visibility events, so nothing but the connection can wake it. Each load must show the chat by
+itself, never "There's no Bot called …", with the Bot's name (not its slug) in the sidebar. Then a
+slug with no Bot still says so, and an unreadable bot.json (mode 000) says it can't be read with
+Retry, which opens the chat once it reads. `--plain N` adds N plain reloads and N fresh tabs.
+Unit: `features/chat/useBot.test.tsx` (the directory and `useBotBySlug` while the connection comes up).
+
 ## Settings, setup and New Bot (v0.4 M5 part B)
 
 Settings' seven sections, its rows and its addresses are in [bot-web features](bot-web-features.md),

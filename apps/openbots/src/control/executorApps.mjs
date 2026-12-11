@@ -1,5 +1,5 @@
 // Adding apps to Executor from OpenBots, through Executor's own API as its dashboard
-// uses it (read from executor@2.0.0-beta.37's bundled dashboard; checked against a real beta.54):
+// uses it (read from executor@2.0.0-beta.37's bundled dashboard; checked against a real beta.87):
 //   GET  /dashboard/api/catalog            Executor's catalog: { apps: [{ id, package, name,
 //                                          description, category?, auth: [{ method, kind, label? }],
 //                                          icons }], feed: { status } } (the array alone before

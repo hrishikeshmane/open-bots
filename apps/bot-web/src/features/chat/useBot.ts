@@ -16,9 +16,10 @@ import type { BotSpec } from "@open-bots/bot-kit/domain";
 import type { EnvironmentId, ProjectSummary, ShellView, ThreadId, ThreadSummary } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { useActiveEnvironment, useShellState } from "../../connection/hooks";
-import { knownBotRoots, useBotDirectory, useBotRecord } from "../../lib/bots";
-import { readBotJson } from "../../lib/bots/botJson";
+import { useActiveEnvironment, useConnectionState, useShellState } from "../../connection/hooks";
+import { isPhoneCredential } from "../../connection/control";
+import { botSpecState, knownBotRoots, useBotDirectory, useBotRecord } from "../../lib/bots";
+import { botJsonOutcome, readBotJson } from "../../lib/bots/botJson";
 
 export interface ChatIdentity {
   readonly name: string;
@@ -35,10 +36,17 @@ export interface ResolvedBot {
   readonly identity: ChatIdentity;
 }
 
+/**
+ * `loading` while anything that decides is unread (the listing, the shell, bot.json, or the
+ * server's connection: a cached shell proves no absence). `missing` only once the server answered
+ * that there is no such Bot. `unreadable`: it is there but its bot.json keeps failing to read
+ * (`error`); it is retried by itself, and `retryBotJsons` tries now.
+ */
 export type BotResolution =
   | { readonly status: "no-server" }
   | { readonly status: "loading" }
   | { readonly status: "missing" }
+  | { readonly status: "unreadable"; readonly error: string }
   /** No launcher token, and the fallback can't tell this is a Bot: pair with the launcher. */
   | { readonly status: "unpaired" }
   /** The Bot is there (folder, project, state) but its bot.json doesn't decode: `problem` names the field (B12). */
@@ -101,11 +109,11 @@ export function identityFromBotJson(raw: string | null): ChatIdentity | null {
 /** bot.json by folder; shown at once on revisit, then re-read (names and colors change). */
 const identityCache = new Map<string, string | null>();
 
-const MISSING_FILE = /not found|no such file|enoent|does not exist/i;
-
 /**
- * bot.json of a project folder: `raw` null when the folder has none (not a Bot). Re-read on mount,
- * when the tab regains focus and when `revision` (the project's updatedAt) changes, so edits show.
+ * bot.json of a project folder: `raw` null when the folder has none (not a Bot). Read once the
+ * server's connection is up (a read before that fails without asking), re-read on mount, when the
+ * tab regains focus, when the connection comes back and when `revision` (the project's updatedAt)
+ * changes, so edits show. A failed read keeps what was shown, or stays loading: never "none".
  */
 export function useBotJson(environmentId: EnvironmentId | null, workspaceRoot: string | null, revision?: string | null): { readonly loaded: boolean; readonly raw: string | null } {
   const key = environmentId && workspaceRoot ? `${environmentId}\u0000${workspaceRoot}` : null;
@@ -113,6 +121,7 @@ export function useBotJson(environmentId: EnvironmentId | null, workspaceRoot: s
     key && identityCache.has(key) ? { key, raw: identityCache.get(key) ?? null, loaded: true } : { key, raw: null, loaded: false },
   );
   const [focusCount, setFocusCount] = useState(0);
+  const connected = useConnectionState(environmentId)?.ready === true || isPhoneCredential();
   useEffect(() => {
     const onFocus = () => setFocusCount((count) => count + 1);
     window.addEventListener("focus", onFocus);
@@ -121,18 +130,19 @@ export function useBotJson(environmentId: EnvironmentId | null, workspaceRoot: s
   useEffect(() => {
     if (!key || !environmentId || !workspaceRoot) return;
     if (identityCache.has(key)) setState({ key, raw: identityCache.get(key) ?? null, loaded: true });
+    if (!connected) return; // read when the connection is up (this effect runs again then)
     let cancelled = false;
     void readBotJson({ environmentId, workspaceRoot }).then((result) => {
-      if (!result.ok && !MISSING_FILE.test(result.error) && identityCache.has(key)) return; // offline: keep what we had
-      if (!result.ok && !MISSING_FILE.test(result.error)) return; // unknown failure: stay loading, retry on focus
-      const raw = result.ok ? result.value.contents : null;
+      const outcome = botJsonOutcome(result);
+      if (outcome.kind === "failed") return; // keep what was shown, or stay loading: read again on focus or a reconnect
+      const raw = outcome.kind === "found" ? outcome.contents : null;
       identityCache.set(key, raw);
       if (!cancelled) setState({ key, raw, loaded: true });
     });
     return () => {
       cancelled = true;
     };
-  }, [key, environmentId, workspaceRoot, revision, focusCount]);
+  }, [key, environmentId, workspaceRoot, revision, focusCount, connected]);
   return state.key === key ? { loaded: state.loaded, raw: state.raw } : { loaded: false, raw: null };
 }
 
@@ -156,12 +166,14 @@ export function useBotBySlug(slug: string): BotResolution {
 
   if (viaDirectory) {
     if (directory.status === "no-server" || directory.environmentId === null) return { status: "no-server" };
-    if (record === null) return directory.status === "loading" ? { status: "loading" } : { status: "missing" };
-    if (record.project === null) return { status: "missing" };
-    if (recordIdentity === null) {
-      if (record.specProblem !== null) return { status: "invalid", problem: record.specProblem };
-      return directory.status === "loading" ? { status: "loading" } : { status: "missing" };
-    }
+    // Not in the listing, or no project in the shell: gone only once both are read and the shell is the server's, not a cache.
+    if (record === null || record.project === null) return directory.status === "ready" && directory.confirmed ? { status: "missing" } : { status: "loading" };
+    const spec = botSpecState(directory, record);
+    if (spec.status === "invalid") return { status: "invalid", problem: spec.problem };
+    if (spec.status === "reading") return { status: "loading" };
+    if (spec.status === "failed") return { status: "unreadable", error: spec.error };
+    // The server says the folder has no bot.json: not a Bot.
+    if (spec.status === "none" || recordIdentity === null) return { status: "missing" };
     return { status: "ready", bot: { environmentId: directory.environmentId, project: record.project, homeThread: record.homeThread, identity: recordIdentity } };
   }
   if (environmentId === null) return { status: "no-server" };

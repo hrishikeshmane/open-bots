@@ -9,7 +9,7 @@
 import { integrityOf } from "@open-bots/bot-kit/domain";
 
 export interface SpecEntry {
-  /** The text, or null when the folder has no bot.json (or it couldn't be read). */
+  /** The text, or null when the server said the folder has no bot.json (a failed read is never stored). */
   readonly contents: string | null;
   readonly integrity: string | null;
   /** The T3 project the folder belonged to when it was read. */
@@ -46,7 +46,7 @@ export function makeSpecCache() {
       }
       return null;
     },
-    /** Stores what a read found (`contents` null: no bot.json there). */
+    /** Stores what a read found (`contents` null: the server said there is no bot.json). Never a failure. */
     store(environmentId: string, read: SpecRead, contents: string | null): void {
       entries.set(key(environmentId, read.workspaceRoot), { contents, integrity: contents === null ? null : integrityOf(contents), projectId: read.projectId, expected: read.expected });
     },

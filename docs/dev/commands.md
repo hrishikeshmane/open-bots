@@ -2,11 +2,11 @@
 
 Every root `npm run` command and its options, run from the repo root. The offline and real-model checks are in [verify-suites.md](verify-suites.md).
 
-All from the repo root. A checkout needs Node 26.13.1, T3's development Node (pnpm 12.14.0 comes via
-corepack; Node 26 ships without it: `npm install -g corepack`). With mise: `mise install node@26.13.1`, then
-`mise exec node@26.13.1 -- npm run …` (don't change the global default). The installed package
+All from the repo root. A checkout needs Node 26.14.0, T3's development Node (pnpm 12.26.0 comes via
+corepack; Node 26 ships without it: `npm install -g corepack`). With mise: `mise install node@26.14.0`, then
+`mise exec node@26.14.0 -- npm run …` (don't change the global default). The installed package
 (from the release file) still needs only Node 24.13.1 (`setup.mjs` `MIN_NODE`): the server archive brings its own runtime.
-`.nvmrc` and `.node-version` name 26.13.1, so `nvm use` and `fnm use` pick it up.
+`.nvmrc` and `.node-version` name 26.14.0, so `nvm use` and `fnm use` pick it up.
 
 ## Commands
 

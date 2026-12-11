@@ -5,8 +5,14 @@
 // the host (HtmlRender.ts `LOCAL_IMAGE_PATTERN`, `inlineLocalImages`). So every path that pattern
 // finds must be a regular file inside the Bot's own folder once every link is followed, with one
 // name, and no `..`. The pattern is mirrored here; test/t3GuardPages.test.mjs fails when T3's
-// changes. The paths are checked as T3 will read them (the raw text, no decoding). A page named by
-// `path` (T3 .4749 on) is a file T3 reads from anywhere on the host, so a call with one is denied.
+// changes. T3 v0.1.15 reads a path two more ways than as written: with its HTML entities decoded
+// when it sits in a tag (`decodeHtmlAttribute`), and percent-decoded when the written path is no
+// file (`filePathCandidatesFor`). So a path with `&` or `%` is denied: what T3 would read is then
+// not what was checked. Everything else is checked as written. From v0.1.15 T3 also refuses every
+// local image path for a thread that is not full-access, and a Bot's thread never is (Supervised):
+// it tells the Bot to embed the image as a data: URI. This check stays, for the day that changes.
+// A page named by `path` (T3 .4749 on) is a file T3 reads from anywhere on the host, so a call with
+// one is denied.
 //
 // Pages are made in the owner's chat and in routine runs (a routine refreshes its Page). A
 // channel or room chat has no viewer, and a handoff or unknown run is another Bot's words, so
@@ -20,8 +26,8 @@ const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "b
 const ABSOLUTE_PATH = String.raw`(?:/(?!/)|[a-z]:[\\/])`;
 /** T3's LOCAL_IMAGE_PATTERN (HtmlRender.ts), character for character. */
 export const LOCAL_IMAGE_PATTERN = new RegExp(
-  String.raw`(["'\x60])(${ABSOLUTE_PATH}(?:(?!\1)[^\r\n]){0,2048}?\.(?:${IMAGE_EXTENSIONS}))\1` +
-    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\s"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))\s*\)`,
+  String.raw`(["'\x60])(${ABSOLUTE_PATH}(?:(?!\1)[^\r\n]){0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#(?:(?!\1)[^\r\n]){0,2048})?\1` +
+    String.raw`|url\(\s*(${ABSOLUTE_PATH}[^\s"'\x60()]{0,2048}?\.(?:${IMAGE_EXTENSIONS}))(?:(?<=\.svg)#[^\s"'\x60()]{0,2048})?\s*\)`,
   "gid",
 );
 
@@ -37,6 +43,7 @@ const within = (child, parent) => child === parent || child.startsWith(`${parent
 export function imageProblem(reference, folder) {
   const quoted = `“${reference.length > 120 ? `${reference.slice(0, 117)}...` : reference}”`;
   if (!reference.startsWith("/")) return `the image ${quoted} isn't a path on this computer`;
+  if (/[&%]/.test(reference)) return `the image ${quoted} has “&” or “%” in its path: rename the file, or embed the image as a data: URI`;
   if (reference.split("/").includes("..")) return `the image ${quoted} uses “..”: name it by its full path inside your folder`;
   let real;
   let stat;
