@@ -552,7 +552,7 @@ export function ChatView(props: {
   // A run that failed because its model isn't offered on this account (FI-02): the error card's
   // one-click switch (prefs `switchTargetModel`: a model that ran here first). Which models ran
   // here comes from T3's usage summary, a transcript scan: read only while such a card shows.
-  const unavailableRow = useMemo(() => rows.findLast((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error" && row.cause === "model-unavailable") ?? null, [rows]);
+  const unavailableRow = useMemo(() => rows.findLast((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error" && row.action === "switch-model") ?? null, [rows]);
   const unavailableModel = unavailableRow?.model ?? (modelBlocked ? modelSlug : null);
   // The Bot's model as BotState stores it (a move writes it last, after the routines).
   const storedModel = props.isBot && botRecord?.state ? (botRecord.state.model ?? null) : null;
@@ -757,7 +757,7 @@ export function ChatView(props: {
   const introFailure = useMemo((): IntroFailure => {
     if (introCut === null || !introCut.failed) return null;
     const card = rows.find((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error" && row.runId !== null && row.runId === introCut.runId);
-    if (card?.cause === "model-unavailable") return { kind: "model", stillOn: card.model !== null && (card.model === modelSlug || card.model === storedModel), model: modelName };
+    if (card?.action === "switch-model") return { kind: "model", stillOn: card.model !== null && (card.model === modelSlug || card.model === storedModel), model: modelName };
     return { kind: "error", stillOn: false, model: modelName };
   }, [introCut, rows, modelSlug, modelName, storedModel]);
   // One status slot (StatusSlot.tsx, v0.7 §0): the most important line shows, the rest wait behind

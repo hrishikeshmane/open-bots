@@ -75,6 +75,13 @@ describe("selectScript", () => {
       ops: [{ op: "say", text: '**Fake agent** here (no model was called). You said "hello".' }],
     });
     expect(selectScript("/fail", { dirs: bundled }).ops).toEqual([{ op: "fail", message: "Fake agent: scripted failure" }]);
+    // Each cause as a real provider's agent words it (FAILURES), for the chat's classifier.
+    expect(selectScript("/fail auth", { dirs: bundled }).ops).toEqual([{ op: "fail", message: "Authentication required", code: -32000 }]);
+    expect(["model", "usage", "network"].map((cause) => selectScript(`/fail ${cause}`, { dirs: bundled }).ops)).toEqual([
+      [{ op: "fail", message: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid." }],
+      [{ op: "fail", message: "Claude AI usage limit reached." }],
+      [{ op: "fail", message: "API Error: Connection error." }],
+    ]);
     expect(selectScript("/think hi", { dirs: bundled }).ops.map((op) => op.op)).toEqual(["think", "say"]);
     expect(selectScript("/slow hi", { dirs: bundled }).ops).toMatchObject([{ op: "say", chunkMs: 300 }]);
     expect(selectScript("/approve send it", { dirs: bundled }).ops).toMatchObject([
