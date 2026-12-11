@@ -14,6 +14,8 @@
 //   no-cli     neither `claude` nor `codex` anywhere
 //   busy-port  another program holds the server's port
 //   no-tools   the sandbox tools can't be had (the package's own copy is replaced by a broken one)
+//   A setup screen is where a run stops: it records the one button the screen offers and never
+//   presses one that installs a program or signs in.
 //   ssh        healthy, but over SSH: no browser to open here
 // --seed-cache copies this machine's download cache into the throwaway HOME, so nothing large is
 // downloaded (the first measured run should go without it once, to see the real download).
@@ -226,6 +228,9 @@ const STATE = `(() => {
     sent: document.querySelectorAll('[data-testid=user-message]').length,
     replies: document.querySelectorAll('[data-testid=assistant-message]').length,
     heading: (document.querySelector('h1, h2')?.innerText ?? '').slice(0, 80),
+    // The one thing a setup screen offers (its primary button), or a command it tells the person to copy.
+    action: (document.querySelector('[data-testid=connect-claude-start], [data-testid=connect-claude-retry], [data-testid=setup-fix] button, [data-testid=setup-fix]')?.innerText ?? '').split('\n')[0].slice(0, 60),
+    command: (document.querySelector('[data-testid=setup-wizard] code, [data-testid=setup-wizard] pre')?.innerText ?? '').slice(0, 80),
   };
 })()`;
 const VIEWS = [
@@ -316,9 +321,10 @@ async function walk(link) {
           await key("Enter");
         }
       }
-      // Nothing a person can do here moves it on: a dead end (or a wait this run doesn't outlast).
-      if (Date.now() - stableSince > 25_000 && state.screen !== "chat") {
-        walked.end = `stuck on ${state.screen}${state.heading ? ` ("${state.heading}")` : ""}`;
+      // A setup screen that stood still: what it offers is where this run stops (it never presses a
+      // button that installs a program or signs in). No button at all is a dead end.
+      if (Date.now() - stableSince > 12_000 && state.screen !== "chat") {
+        walked.end = state.action ? `needs you: one button, "${state.action}"` : `dead end on ${state.screen}${state.heading ? ` ("${state.heading}")` : ""}${state.command ? `: a command to copy into a terminal (${state.command})` : ": nothing to press"}`;
         break;
       }
       if (Date.now() - stableSince > 60_000) {
@@ -377,10 +383,10 @@ try {
 
   // Where it ended: a link opened in "the browser" (the stand-in kept it), or one printed.
   const openedLink = fs.existsSync(opened) ? fs.readFileSync(opened, "utf8") : null;
-  const printedLink = setup.lines.map((line) => /open: (http\S+)/.exec(line.text)?.[1]).find(Boolean) ?? null;
+  const printedLink = setup.lines.map((line) => /(?:open: |^\s+)(http\S+\/pair\S+)/.exec(line.text)?.[1]).find(Boolean) ?? null;
   summary.ending = openedLink ? "opened in the browser" : printedLink ? "a link printed to copy" : "no link";
   // A link is a credential: never written to the report.
-  for (const file of ["transcript.txt", "transcript-timed.txt"]) fs.writeFileSync(path.join(out, file), fs.readFileSync(path.join(out, file), "utf8").replace(/(open: http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…"));
+  for (const file of ["transcript.txt", "transcript-timed.txt"]) fs.writeFileSync(path.join(out, file), fs.readFileSync(path.join(out, file), "utf8").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…"));
   const link = openedLink ?? printedLink;
   if (link) {
     summary.app = await walk(link);
@@ -392,7 +398,7 @@ try {
     fs.rmSync(opened, { force: true });
     say("$ openbots setup   (again, on the working install)");
     const again = await typeCommand(`${installed} setup`, { cwd: home });
-    const text = again.lines.map((line) => line.text).join("\n").replace(/(open: http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…");
+    const text = again.lines.map((line) => line.text).join("\n").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…");
     fs.writeFileSync(path.join(out, "transcript-rerun.txt"), `$ openbots setup\n${text}\n`);
     const lines = again.lines.filter((line) => line.text.trim() !== "");
     summary.rerun = { status: again.status, seconds: again.seconds, linesPrinted: lines.length, questions: again.questions, openedABrowserAgain: fs.existsSync(opened) };
