@@ -1,23 +1,26 @@
 // @vitest-environment jsdom
 /**
- * OpenBot's first-run bubbles (FirstRun.tsx): the script's words, a field that saves on Enter and
- * then shows the answer, and the app cards: Connect opens the apps dialog, a connected app says so,
- * and a computer that can't run apps says so in one line with no button.
+ * OpenBot's first run (FirstRun.tsx): the Bot's two bubbles, the card of starter jobs (a labelled
+ * group of real buttons; a tap or a key A to D picks; a job that needs an app says so), and the
+ * import seam (firstRunImport.ts): no bubble while it returns null, one more bubble when it
+ * returns a summary.
  */
-import { FIRST_RUN_COPY, FIRST_RUN_START, answerOwnerName, firstRunBubbles, type FirstRunBubble } from "@open-bots/bot-kit/bots";
-import type { AppCard } from "@open-bots/bot-kit/connectors";
+import { FIRST_RUN_COPY, FIRST_RUN_START, firstRunBubbles, firstRunNoticed, type FirstRunBubble, type FirstRunFacts, type FirstRunImported, type FirstRunJob } from "@open-bots/bot-kit/bots";
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-vi.mock("../../lib/bots", () => ({ renameBot: async () => ({ ok: true }), restartSessionsForEdit: async () => null, storeFirstRun: async () => ({ ok: true }) }));
-vi.mock("../../lib/connectors", () => ({ useExecutor: () => ({ status: "loading" }), useConnectorCatalog: () => ({ status: "loading" }) }));
+const imports = vi.hoisted(() => ({ summary: null as FirstRunImported | null }));
+vi.mock("./firstRunImport", () => ({ firstRunImportSummary: async () => imports.summary }));
+vi.mock("../../lib/bots", () => ({ storeFirstRun: async () => ({ ok: true }), useBotDirectory: () => ({ status: "ready", records: [{ slug: "openbot" }] }) }));
+vi.mock("../../lib/connectors", () => ({ useExecutor: () => ({ status: "ready", value: { configured: false, reachable: false } }), useConnectorCatalog: () => ({ status: "loading" }) }));
+vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: [], error: null, apps: [] }) }));
+vi.mock("../connectors/AppCard", () => ({ connectCard: async () => undefined }));
+vi.mock("../connectors/dialogStore", () => ({ openConnectApps: () => undefined }));
 vi.mock("../../connection/control", () => ({ launcherControlClient: () => null }));
-vi.mock("../../app/shell/ShellContext", () => ({ useShell: () => ({ mode: "desktop" }) }));
-vi.mock("../connectors/parts", () => ({ AppMark: (props: { readonly slug: string }) => createElement("span", { "data-mark": props.slug }) }));
-vi.mock("../connectors/ConnectAppsPage", () => ({ ConnectAppsDialog: () => null }));
 
-const { FirstRunRow } = await import("./FirstRun");
+const { FirstRunRow, useFirstRun } = await import("./FirstRun");
 type Context = NonNullable<Parameters<typeof FirstRunRow>[0]["context"]>;
 
 let root: Root | null = null;
@@ -27,115 +30,123 @@ afterEach(() => {
   host?.remove();
   root = null;
   host = null;
+  imports.summary = null;
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const NOTHING: FirstRunFacts = { connected: [], connectable: [], appsHere: true, otherBots: 0 };
+const GMAIL = { slug: "gmail", name: "Gmail" };
 
 function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const full: Context = { answer: async () => null, appsElsewhere: false, connected: new Set(), openApps: () => undefined, autoFocus: false, bot: { slug: "openbot", name: "OpenBot" }, ...context };
-  act(() => root!.render(createElement(FirstRunRow, { bubble, context: full })));
+  const full: Context = { pick: () => undefined, other: () => undefined, sending: null, error: null, ...context };
+  // As the feed draws it: each row in its keyed wrapper.
+  act(() => root!.render(createElement("div", null, createElement("div", { "data-row-key": `first-run:${bubble.id}` }, createElement(FirstRunRow, { bubble, context: full })))));
   return host;
 }
-const bubble = (firstRun: Parameters<typeof firstRunBubbles>[0], id: FirstRunBubble["id"]) => firstRunBubbles(firstRun).find((entry) => entry.id === id)!;
+const bubble = (id: FirstRunBubble["id"], facts: FirstRunFacts = NOTHING) => firstRunBubbles(FIRST_RUN_START, { facts }).find((entry) => entry.id === id)!;
+const rows = (view: HTMLElement) => [...view.querySelectorAll<HTMLButtonElement>("[data-testid=first-run-job]")];
+const press = (key: string) => act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 
 describe("first-run bubbles", () => {
-  it("say the script's words", () => {
-    expect(render(bubble(FIRST_RUN_START, "hello")).textContent).toBe(FIRST_RUN_COPY.hello);
-  });
-
-  it("save a name on Enter, then show it", async () => {
-    const answers: Array<[string, string]> = [];
-    const view = render(bubble(FIRST_RUN_START, "ask-name"), { answer: async (id, text) => (answers.push([id, text]), null) });
-    const field = view.querySelector<HTMLInputElement>("[data-testid=first-run-field]")!;
-    expect(field.getAttribute("aria-label")).toBe("Your name");
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "Ada");
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(answers).toEqual([["ask-name", "Ada"]]);
-    const named = answerOwnerName(FIRST_RUN_START, "Ada");
-    if (!named.ok) throw new Error(named.error);
-    act(() => root!.unmount());
-    const answered = render(bubble(named.firstRun, "ask-name"));
-    expect(answered.querySelector("[data-testid=first-run-answer]")?.textContent).toBe("Ada");
-    expect(answered.querySelector("[data-testid=first-run-field]")).toBeNull();
-    // The Bot's name is offered as OpenBot: one tap keeps it, or a field takes something else.
-    act(() => root!.unmount());
-    const kept: Array<[string, string]> = [];
-    const askBot = render(bubble(named.firstRun, "ask-bot-name"), { answer: async (id, text) => (kept.push([id, text]), null) });
-    expect(askBot.querySelector("[data-testid=first-run-suggestion]")?.textContent).toContain("OpenBot");
-    expect(askBot.querySelector<HTMLInputElement>("[data-testid=first-run-field]")?.value).toBe("");
-    await act(async () => askBot.querySelector<HTMLButtonElement>("[data-testid=first-run-suggestion]")!.click());
-    expect(kept).toEqual([["ask-bot-name", "OpenBot"]]);
-  });
-
-  it("keep the offered name on Enter in an empty field", async () => {
-    const named = answerOwnerName(FIRST_RUN_START, "Ada");
-    if (!named.ok) throw new Error(named.error);
-    const kept: Array<[string, string]> = [];
-    const view = render(bubble(named.firstRun, "ask-bot-name"), { answer: async (id, text) => (kept.push([id, text]), null) });
-    await act(async () => {
-      view.querySelector("[data-testid=first-run-field]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(kept).toEqual([["ask-bot-name", "OpenBot"]]);
-  });
-
-  it("show an error the save returns", async () => {
-    const view = render(bubble(FIRST_RUN_START, "ask-name"), { answer: async () => "Type a name first." });
-    await act(async () => {
-      view.querySelector("[data-testid=first-run-field]")!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    expect(view.querySelector("[role=alert]")?.textContent).toBe("Type a name first.");
-  });
-
-  it("offer Gmail and Google Calendar: Connect opens the apps dialog, a connected one says so", () => {
-    const named = answerOwnerName(FIRST_RUN_START, "Ada");
-    if (!named.ok) throw new Error(named.error);
-    let opened = 0;
-    const view = render(bubble(named.firstRun, "apps"), { openApps: () => void (opened += 1), connected: new Set(["google-calendar"]) });
-    const cards = [...view.querySelectorAll<HTMLElement>("[data-testid=first-run-app]")];
-    expect(cards.map((card) => card.dataset.app)).toEqual(["gmail", "google-calendar"]);
-    expect(cards[0]!.textContent).toContain("Gmail");
-    act(() => cards[0]!.querySelector<HTMLButtonElement>("[data-testid=first-run-connect]")!.click());
-    expect(opened).toBe(1);
-    expect(cards[1]!.dataset.state).toBe("connected");
-    expect(cards[1]!.querySelector("[data-testid=first-run-app-manage]")?.textContent).toBe("Manage");
-    expect(cards[0]!.textContent).toContain("Let OpenBot use Gmail");
-  });
-
-  it("on a computer that can't run apps: one quiet line, no button and no command", () => {
-    const named = answerOwnerName(FIRST_RUN_START, "Ada");
-    if (!named.ok) throw new Error(named.error);
-    const view = render(bubble(named.firstRun, "apps"), { appsElsewhere: true });
-    expect(view.querySelectorAll("[data-testid=first-run-connect]")).toHaveLength(0);
-    const lines = [...view.querySelectorAll("[data-testid=first-run-apps-elsewhere]")].map((line) => line.textContent);
-    expect(lines).toEqual([FIRST_RUN_COPY.appsElsewhere, FIRST_RUN_COPY.appsElsewhere]);
-    expect(view.textContent).not.toMatch(/openbots |npm |\$ /);
-  });
-
-  it("offers only what can be connected here: no Gmail on this install, Notion instead, in words that don't promise email", () => {
-    const named = answerOwnerName(FIRST_RUN_START, "Ada");
-    if (!named.ok) throw new Error(named.error);
-    const notion = { key: "preset:notion", name: "Notion", description: "Pages and databases", tile: "notion", icons: [], state: "connect", app: null } as unknown as AppCard;
-    const offer = { apps: ["notion"], connect: FIRST_RUN_COPY.connectOther, cards: new Map([["notion", notion]]) };
-    const apps = render(bubble(named.firstRun, "apps"), { offer });
-    expect([...apps.querySelectorAll<HTMLElement>("[data-testid=first-run-app]")].map((card) => card.dataset.app)).toEqual(["notion"]);
-    expect(apps.textContent).toContain("use Notion");
-    expect(apps.textContent).not.toMatch(/email/i);
+  it("say who the Bot is, then what it sees", () => {
+    expect(render(bubble("hello")).textContent).toBe(FIRST_RUN_COPY.hello("OpenBot"));
     act(() => root?.unmount());
-    root = null;
-    host?.remove();
-    const connect = render(bubble(named.firstRun, "connect"), { offer });
-    expect(connect.textContent).toBe(FIRST_RUN_COPY.connectOther);
-    act(() => root?.unmount());
-    root = null;
-    host?.remove();
-    // Still reading the list: neither bubble shows yet.
-    expect(render(bubble(named.firstRun, "connect"), { offer: null }).textContent).toBe("");
+    expect(render(bubble("noticed")).textContent).toBe(firstRunNoticed(NOTHING));
+  });
+});
+
+describe("the card of starter jobs", () => {
+  it("is a group named by its question, with three jobs and a last choice, all buttons", () => {
+    const view = render(bubble("jobs"));
+    const group = view.querySelector("[role=group]")!;
+    expect(document.getElementById(group.getAttribute("aria-labelledby")!)?.textContent).toBe(FIRST_RUN_COPY.question);
+    const buttons = rows(view);
+    expect(buttons.map((button) => button.tagName)).toEqual(["BUTTON", "BUTTON", "BUTTON", "BUTTON"]);
+    expect(buttons.at(-1)!.textContent).toContain(FIRST_RUN_COPY.other);
+    // The keys are hints: a screen reader reads the job, not "A".
+    expect(buttons.map((button) => button.querySelector("[aria-hidden=true]")?.textContent)).toEqual(["A", "B", "C", "D"]);
+  });
+
+  it("a tap picks a job; the last choice hands over the composer", () => {
+    const picked: Array<FirstRunJob["id"]> = [];
+    let others = 0;
+    const view = render(bubble("jobs"), { pick: (job) => picked.push(job.id), other: () => (others += 1) });
+    act(() => rows(view)[1]!.click());
+    act(() => rows(view)[3]!.click());
+    expect(picked).toEqual(["plan"]);
+    expect(others).toBe(1);
+  });
+
+  it("keys A to D pick while nothing is being typed", () => {
+    const picked: Array<FirstRunJob["id"]> = [];
+    let others = 0;
+    render(bubble("jobs"), { pick: (job) => picked.push(job.id), other: () => (others += 1) });
+    press("a");
+    press("D");
+    expect(picked).toEqual(["research"]);
+    expect(others).toBe(1);
+    // Typing in a field is typing, not picking.
+    const field = document.createElement("textarea");
+    document.body.append(field);
+    field.focus();
+    press("b");
+    field.remove();
+    expect(picked).toEqual(["research"]);
+  });
+
+  it("keys do nothing once the chat has moved past the card", () => {
+    const picked: Array<FirstRunJob["id"]> = [];
+    const view = render(bubble("jobs"), { pick: (job) => picked.push(job.id) });
+    const later = document.createElement("div");
+    later.dataset.rowKey = "user:1";
+    view.firstElementChild!.append(later);
+    press("a");
+    expect(picked).toEqual([]);
+  });
+
+  it("says when a job needs an app first", () => {
+    const view = render(bubble("jobs", { ...NOTHING, connectable: [GMAIL] }));
+    expect(rows(view)[0]!.textContent).toContain(FIRST_RUN_COPY.needs("Gmail"));
+  });
+
+  it("holds while a pick is sent, and says why one wasn't", () => {
+    const view = render(bubble("jobs"), { sending: "research", error: "Couldn't send that. Try again, or type it below." });
+    expect(rows(view).every((button) => button.disabled)).toBe(true);
+    expect(view.querySelector("[role=alert]")?.textContent).toMatch(/^Couldn't send that/);
+  });
+});
+
+describe("the import seam", () => {
+  const record = { slug: "openbot", homeThread: { id: "t1" }, spec: { name: "OpenBot" }, state: { firstRun: { script: "openbot", step: "bot-name" } } } as never;
+  function Harness() {
+    const run = useFirstRun({ record, threadId: "t1", send: async () => true, focusComposer: () => undefined });
+    return createElement(
+      "div",
+      null,
+      run.rows.map((row: BotFeedRow) => (row.kind === "first-run" ? createElement("div", { "data-row-key": row.key, key: row.key }, createElement(FirstRunRow, { bubble: row.bubble, context: run.context })) : null)),
+    );
+  }
+  async function mount() {
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root!.render(createElement(Harness)));
+    await act(async () => undefined);
+    return [...host.querySelectorAll<HTMLElement>("[data-testid=first-run]")].map((element) => element.dataset.bubble);
+  }
+
+  it("shows no more bubbles while it returns null", async () => {
+    expect(await mount()).toEqual(["hello", "noticed", "jobs"]);
+  });
+
+  it("shows its summary as one more Bot bubble after the card", async () => {
+    imports.summary = { title: "Here's what I brought in:", bullets: ["2 Bots", "Your notes"] };
+    expect(await mount()).toEqual(["hello", "noticed", "jobs", "imported"]);
+    const shown = host!.querySelector<HTMLElement>("[data-bubble=imported]")!;
+    expect(shown.querySelector("p")?.textContent).toBe("Here's what I brought in:");
+    expect([...shown.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["2 Bots", "Your notes"]);
   });
 });
