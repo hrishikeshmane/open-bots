@@ -140,7 +140,7 @@ try {
       label: ${JSON.stringify(label)},
       replies: [...document.querySelectorAll('[data-testid=assistant-message]')].map((row) => row.textContent.replace(/\\s+/g, ' ').trim()),
       cards: [...document.querySelectorAll('[data-testid=error-card]')].map((card) => ({
-        cause: card.dataset.cause ?? null,
+        action: card.dataset.action ?? null,
         text: card.textContent.replace(/\\s+/g, ' ').trim(),
         details: card.querySelector('[data-testid=error-details]')?.textContent ?? null,
         retry: card.querySelector('[data-testid=model-retry]') !== null || [...card.querySelectorAll('button')].some((button) => button.textContent.includes('Try again')),
@@ -280,7 +280,7 @@ try {
   type Seen = {
     label: string;
     replies: Array<string>;
-    cards: Array<{ cause: string | null; text: string; details: string | null; retry: boolean; pick: string | null; switchTo: string | null }>;
+    cards: Array<{ action: string | null; text: string; details: string | null; retry: boolean; pick: string | null; switchTo: string | null }>;
     banner: { failure: string; text: string; restart: boolean } | null;
     hints: Array<string>;
     roster: string | null;
@@ -301,14 +301,14 @@ try {
   check("…the same at 390", firstPhone !== undefined && (firstPhone.wizard !== null) === (first?.wizard !== null), firstPhone);
   check("the raw API error is never the Bot's reply", failed !== undefined && !failed.replies.some((reply) => reply.includes("API Error")), failed?.replies);
   const card = failed?.cards[0];
-  check("one card: the model isn't available on your account", failed?.cards.length === 1 && card?.cause === "model-unavailable" && card.text.includes("This model isn't available on your account"), failed?.cards);
+  check("one card: the model isn't available on your account", failed?.cards.length === 1 && card?.action === "switch-model" && card.text.includes("This model isn't available on your account"), failed?.cards);
   check("…it says the Bot couldn't reply on the model, in plain words", card?.text.includes("couldn't reply on") === true && card.text.includes("your provider doesn't offer it on this account"), card?.text);
   check("…the raw error is folded (not shown until Details)", card?.details === null && card?.text.includes("model identifier is invalid") === false, card);
   check("…no Try again on the same model, and Pick another opens the edit page", card?.retry === false && card?.pick === `/bots/${slug}/edit`, card);
   check("Details shows the raw error as Claude gave it", at("intro-details-desktop")?.cards[0]?.details === RAW, at("intro-details-desktop")?.cards[0]?.details);
   const banner = failed?.banner;
   check("the intro banner says it couldn't start (not 'cut off'), points at the model, and keeps Restart intro", banner?.failure === "model" && banner.text.startsWith("The intro couldn't start: this model isn't available") && !banner.text.includes("cut off") && banner.restart, banner);
-  check("…the same at 390", at("intro-failed-phone")?.cards[0]?.cause === "model-unavailable" && at("intro-failed-phone")?.banner?.failure === "model", at("intro-failed-phone"));
+  check("…the same at 390", at("intro-failed-phone")?.cards[0]?.action === "switch-model" && at("intro-failed-phone")?.banner?.failure === "model", at("intro-failed-phone"));
 
   const switched = at("switched-desktop");
   // The intro's own card: no Try again (it would send the intro as a plain message); the banner restarts it.

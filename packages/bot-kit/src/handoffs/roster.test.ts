@@ -43,10 +43,10 @@ describe("rosterHandoffs", () => {
     expect(rosterHandoffs(records, B, nameOf)).toBeNull();
   });
 
-  it("says a waiting answer on the row of the Bot that wrote it (where the push opens), and the sender still waits for it", () => {
+  it("says a waiting answer on the row of the Bot that wrote it (where the push opens), and on the sender's, whose card holds Send back (qa-fresh Q-21)", () => {
     const records = [record("answer-awaiting-owner")];
     expect(rosterHandoffs(records, B, nameOf)).toEqual({ waiting: "Waits for you · Answer for Research Analyst", awaiting: null });
-    expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: null, awaiting: "Waiting for Inbox Concierge's answer" });
+    expect(rosterHandoffs(records, A, nameOf)).toEqual({ waiting: "Waits for you · Answer from Inbox Concierge", awaiting: null });
   });
 
   it("a card waiting in a handoff's own chat makes the receiver's row need you (v0.5 QA bug 7), and an answer's chat the sender's", () => {
@@ -64,10 +64,11 @@ describe("rosterHandoffs", () => {
   });
 
   it("waits for an answer only while one is still to come, and only when the handoff asked for one", () => {
-    for (const state of ["queued", "working", "answer-awaiting-owner", "answer-queued"] as const) {
+    for (const state of ["queued", "working", "answer-queued"] as const) {
       expect(rosterHandoffs([record(state)], A, nameOf)?.awaiting).toBe("Waiting for Inbox Concierge's answer");
     }
-    for (const state of ["awaiting-owner", "answer-delivered", "done", "kept", "declined", "refused", "stopped", "expired"] as const) {
+    // Arrived, it waits on the owner, not on the other Bot.
+    for (const state of ["awaiting-owner", "answer-awaiting-owner", "answer-delivered", "done", "kept", "declined", "refused", "stopped", "expired"] as const) {
       expect(rosterHandoffs([record(state)], A, nameOf)?.awaiting ?? null).toBeNull();
     }
     expect(rosterHandoffs([record("working", { reply: false })], A, nameOf)).toBeNull();
@@ -88,17 +89,19 @@ describe("rosterHandoffs", () => {
 describe("botsWaitingOnOwner", () => {
   it("is every Bot whose chat holds a tap the owner owes, each once", () => {
     const records = [record("awaiting-owner"), record("awaiting-owner"), record("answer-awaiting-owner", { from: A, to: C }), record("working", { from: B, to: C }), record("done", { from: C, to: B })];
+    // A's answer from C waits on both rows: C wrote it, A's card can send it back.
     expect([...botsWaitingOnOwner(records)].sort()).toEqual([A, C]);
+    expect([...botsWaitingOnOwner([record("answer-awaiting-owner", { from: B, to: C })])].sort()).toEqual([B, C]);
     expect(botsWaitingOnOwner([]).size).toBe(0);
   });
 });
 
 describe("handoffTapsOwedIn (the chat header's 'Needs you')", () => {
-  it("counts the taps a Bot's own chat holds: its handoffs waiting to go, the answers it wrote", () => {
+  it("counts the taps a Bot's own chat holds: its handoffs waiting to go, the answers it wrote, the answers back to it", () => {
     const records = [record("awaiting-owner"), record("awaiting-owner"), record("answer-awaiting-owner", { from: C, to: A }), record("working"), record("answer-awaiting-owner", { from: A, to: B })];
-    expect(handoffTapsOwedIn(records, A)).toBe(3);
+    expect(handoffTapsOwedIn(records, A)).toBe(4);
     expect(handoffTapsOwedIn(records, B)).toBe(1);
-    expect(handoffTapsOwedIn(records, C)).toBe(0);
+    expect(handoffTapsOwedIn(records, C)).toBe(1);
     expect(handoffTapsOwedIn([], A)).toBe(0);
   });
 });

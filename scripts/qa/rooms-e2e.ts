@@ -369,7 +369,7 @@ try {
         pressed: document.querySelector('[data-testid=room-pill-toggle]')?.getAttribute('aria-pressed') ?? null,
         members: [...(pane?.querySelectorAll('[data-testid=room-member-row]') ?? [])].map((row) => row.textContent),
         safety: pane?.querySelector('[data-testid=details-safety]')?.textContent ?? null,
-        botParts: ['details-needs-you', 'details-screen', 'details-routines'].filter((id) => pane?.querySelector('[data-testid=' + id + ']')),
+        botParts: ['details-needs-you', 'computer-tab-view', 'details-routines'].filter((id) => pane?.querySelector('[data-testid=' + id + ']')),
         gear: document.querySelector('[data-testid=room-panel-settings]')?.textContent?.trim() ?? null,
         headerShield: document.querySelector('[data-testid=room-header] [data-testid=chat-access], [data-testid=room-header] [data-asks-first]') !== null,
         composer: document.querySelectorAll('[data-testid=composer]').length,

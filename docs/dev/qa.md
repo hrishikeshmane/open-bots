@@ -74,6 +74,16 @@ slug with no Bot still says so, and an unreadable bot.json (mode 000) says it ca
 Retry, which opens the chat once it reads. `--plain N` adds N plain reloads and N fresh tabs.
 Unit: `features/chat/useBot.test.tsx` (the directory and `useBotBySlug` while the connection comes up).
 
+## Automatic work behind a card (qa-fresh Q-04, Q-21)
+
+`node scripts/qa/work-behind-card-e2e.ts [--t3-port 5255 --control-port 5256 --web-port 5257] [--out DIR]
+[--keep]` on the built app and a private stack (two Bots, fake agent; about 2 min): Chief of Staff's chat
+opens on the template intro's questions, unanswered. Its routine's Run now (from the dialog) waits behind the
+card: the note says "Sent", the queue strip "waits for your answer, then runs", the row Needs you, the
+dialog never "Ran"; a handoff to it starts in its own chat within 10 s; once answered the routine runs and
+the dialog says "Ran once". Units: bot-kit handoffs `receiverBusy`, routines `waitsOn` and `lastRunLine`,
+roster `rosterHandoffs` (both Bots' rows when an answer waits), `QueueTray.render.test.tsx`.
+
 ## Settings, setup and New Bot (v0.4 M5 part B)
 
 Settings' seven sections, its rows and its addresses are in [bot-web features](bot-web-features.md),
@@ -198,6 +208,18 @@ with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-
 (Haiku, 2 owner turns through the built web app: three writes asked at once through three parallel subagents show
 as ONE `batch-card`, Deny all; "How much have you used today?" carries the `<openbots-budget>` line and the reply names it).
 
+## Chat feel (paced replies, arrivals, the typing hold)
+
+`node scripts/qa/chat-feel-e2e.ts [--t3-port N --control-port N --web-port N] [--out DIR] [--only pacing,arrival] [--cases light-1440,dark-390,…]`
+(a private stack and one Bot on the fake agent, against the built bundle; `--existing` uses the stack this
+shell's env names). `pacing` sends one 600-character chunk and samples the reply's visible text every
+frame: it must take about 0.7 s in steps at least 40 ms apart, and show at once under reduced motion.
+`arrival` records a screencast (every frame the compositor makes) of a fast reply (the sent bubble, the
+typing hold, the reply growing in) and a slow one (the pending row: its mark, then its words) at 1440 and
+390 wide, light and dark, and reduced motion: frames, `frames.json` and an `index.html` filmstrip per case.
+The pacing budget is `node scripts/qa/frame-budget.mjs --only stream-long` (a 5,000-character reply with
+bold, links and lists; `--profile slow` is 4x CPU). The design: `docs/design/motion/PLANS/012-chat-feel.md`.
+
 ## Fake provider
 
 `packages/fake-agent` is registered on the isolated server as instance
@@ -209,7 +231,11 @@ reply markers; `intro` plays by itself for bot-web's creation intro, a message w
 `[open-bots intro]`, and `describe` for a first line `[open-bots describe]` (Describe a Bot's draft turn); `handoff`, `injected-page` write handoff blocks, and a delivered `<handoff-…>`
 or `<answer-…>` message plays `handoff-answer`/`handoff-result` by itself; `/script` lists them). Plain text
 echoes, `/approve <action>` asks for a tool permission, `/slow …` streams for ~10 s,
-`/think …` emits reasoning first, `/fail` fails the turn, `/persona` replies with the instruction
+`/think …` emits reasoning first, `/fail` fails the turn (`/fail auth`, `/fail model`, `/fail usage`,
+`/fail network` fail it the way a real provider words that cause, for each failure card's one action:
+Sign in, Switch to, See usage, Try again after a dropped connection; plain `/fail` is Try again;
+`node scripts/qa/failure-cards-e2e.ts --web-port N --t3-port N --control-port N --out DIR` checks
+each card on a private stack and shoots it), `/persona` replies with the instruction
 files the session read when it started (CLAUDE.md and its imports, or AGENTS.md: like Claude, a
 session never reads them again). Format, mappings and limits:
 `packages/fake-agent/README.md`. Launch threads with
@@ -260,7 +286,7 @@ complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usag
 `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
 `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
 `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
-`memory-message`, `memory-search`, `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
+`memory-message`, `memory-search`, `computer-tab-view` (the panel's Computer tab; has `data-state` loading/unavailable/off/unready/idle/live; inside: `computer-unavailable`, `computer-retry`, `computer-off`, `computer-turn-on`, `computer-idle`, `computer-start`, `computer-idle-note`, `computer-live` (has `data-controller`), `computer-status`, `computer-take`, `computer-release`, `computer-expand`, `computer-close`, `computer-close-ask`, `computer-close-confirm`, `computer-frame`, `computer-url`, `computer-screen`, `computer-its-browser`, `computer-row-<tabs|sites|signed-in|downloads>`, `computer-keep`), `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
 Push (Settings › Notifications, `#notifications`; its section `#push`, folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-push`, `push-enabled`, `push-status` (has
 `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
 `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
@@ -274,6 +300,29 @@ and `push-field-error` (have `data-code` and `data-reason`: the launcher's refus
 Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
+
+## Every e2e script in one run, and exploratory walks
+
+`node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …]
+[--only a,b] [--skip a,b] [--timeout-min 15] [--focus-pulse] [--list]` runs the `*-e2e` scripts one
+after another on private port lanes (one script per lane at a time; a lane is a state dir with the
+sandbox tools installed, `openbots tools install`, and the ports it may use) and writes
+`DIR/results.md` and `results.json`: pass, fail with its FAIL lines, skip (exit 2: the host lacks
+something), timeout, or not run with the reason. A script that runs past its timeout is stopped with its own children, one PID at a time, never as a process group. A stack a script leaves up is stopped with `openbots stop` on the state dirs its own log names, and only one recorded on that lane's ports; a lane whose ports stay busy is retired, never freed by stopping what listens there. Each script's output is `DIR/<script>.log`, its
+screenshots `DIR/<script>/`. A line added to `DIR/lanes.txt` joins a run as one more lane. Its
+`SPECIAL` table holds what a script takes beyond `--t3-port --control-port --web-port`: add a new
+script there when it needs an out dir, more ports or a bot-web started first.
+
+`--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
+window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
+load failed to read only on focus: a script that fails without the pulse and passes with it failed
+on that, not on its own checks. Off by default, so the defect still shows.
+
+`node scripts/qa/walk.mjs steps.json [browser.mjs flags]` runs a browser.mjs steps file on the stack
+the environment names, after pairing: `{"goto": "$PAIR"}` becomes a fresh one-time link (never
+printed) and `"$WEB/path"` this stack's web address. browser.mjs steps added for it:
+`{"network": {"latencyMs": 400}}`, `{"network": {"offline": true}}`, `{"network": "off"}`; a shifted
+character (`{"press": "?"}`) is typed with Shift held, as a keyboard does.
 
 ## Phone loop QA (the installable app and Web Push)
 
@@ -348,6 +397,19 @@ unpaired screen names the same command, that the new browser connects by a code 
 computer (a wrong one refused), Settings › Computer's honest remote access row with Tailscale
 missing and Add a phone's way there, and a stopped OpenBots: the copyable command, Start in the
 app's window (a stand-in for the desktop preload's bridge), and the page reconnecting by itself.
+
+## Signed in or not (qa-fresh Q-06, Q-07)
+
+`node scripts/qa/sign-in-state-e2e.ts [--t3-port 5283 --control-port 5289 --web-port 5294] [--pairings 16] [--hold-ms 2500] [--only links,gone,others,signout] [--shots DIR]`
+on the built app and a private stack (fake agent; about 6 minutes for 16 pairings). A computer's
+browser stays open on a chat while fresh browsers pair by printed link one after another: cold,
+with an unpaired ask still in flight (`--hold-ms`: an init script holds the launcher's answer), or
+after showing their code. None is asked to approve itself, the computer's browser is never asked
+about a code no screen shows, and no request is left waiting. A browser that asked and closed leaves
+the computer's list within 20 s; nobody withdraws a request without its secret and Origin; and
+"Sign out others" in a second browser puts "This browser was signed out" over the whole of the first,
+open on a chat, within 5 s and with no reload. Units: launcher `browserRequests.test.mjs`, bot-web
+`ConnectBrowser.render.test.tsx` and `SignedOut.render.test.tsx`.
 
 ## Remote access QA (phone loop phase C, v0.4's one origin)
 

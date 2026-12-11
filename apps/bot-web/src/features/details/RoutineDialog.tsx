@@ -434,7 +434,7 @@ export function RoutineDialog(props: {
                       .join(" · ")}
                   </span>
                 ) : null}
-                <span className="text-muted-foreground">{lastRunLine(routine, options)}</span>
+                <span className="text-muted-foreground">{lastRunLine(routine, { ...(props.markerOptions ?? {}), ...options })}</span>
                 {costTitle(props.cost ?? undefined) !== null ? (
                   <span className="text-faint" data-testid="routine-dialog-cost">
                     {costTitle(props.cost ?? undefined)}
@@ -782,7 +782,7 @@ export function RoutineDialog(props: {
                   className={PHONE_TAP}
                   data-testid="routine-run"
                   disabled={busy !== null}
-                  onClick={() => void act("run", () => runRoutineNowChecked({ environmentId: bot.environmentId, id: routine.id, model: routine.model, slug: bot.slug, models: hostModels }), `Ran ${routineTitle(routine.title)}: see the chat`)}
+                  onClick={() => void act("run", () => runRoutineNowChecked({ environmentId: bot.environmentId, id: routine.id, model: routine.model, slug: bot.slug, models: hostModels }), `Sent ${routineTitle(routine.title)} to the chat`)}
                   size="sm"
                   title="Send its prompt to the chat now"
                   variant="outline"

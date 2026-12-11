@@ -193,7 +193,7 @@ describe("real-provider shapes", () => {
         title: "This model isn't available on your account",
         message: "It couldn't reply on this model: your provider doesn't offer it here. Pick another one.",
         details: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid..",
-        cause: "model-unavailable",
+        action: "switch-model",
         model: "claude-haiku-4-5",
         runId: "r1",
       }),
@@ -204,12 +204,12 @@ describe("real-provider shapes", () => {
     const intro = introIds("t1").messageId;
     const view = failedRun(chat(bedrockModelError()));
     const rows = derive({ ...view, runs: [{ ...view.runs[0]!, userMessageId: intro }] });
-    expect(only(rows, "error")[0]).toMatchObject({ cause: "model-unavailable", canRetry: false });
+    expect(only(rows, "error")[0]).toMatchObject({ action: "switch-model", canRetry: false });
     // Any other run keeps it.
     expect(only(derive(view), "error")[0]).toMatchObject({ canRetry: true });
   });
 
-  it("any other API error: T3's message on the card, the raw reply folded under it (FI-12)", () => {
+  it("any other API error: Try again in plain words, the raw reply folded under it (FI-12)", () => {
     const items = [
       user("Hi"),
       say("API Error: 500 Internal server error"),
@@ -217,18 +217,38 @@ describe("real-provider shapes", () => {
     ];
     const rows = derive(failedRun(chat(items)));
     expect(only(rows, "assistant")).toEqual([]);
-    expect(only(rows, "error")[0]).toMatchObject({ title: "Something went wrong", message: "Claude gave up after repeated API errors.", details: "API Error: 500 Internal server error", cause: null, canRetry: true });
+    expect(only(rows, "error")[0]).toMatchObject({ title: "Something went wrong", message: "It stopped before it finished. Trying again usually works.", details: "API Error: 500 Internal server error", action: "retry", canRetry: true });
     // A real answer the run went on from (a tool after it) stays the Bot's, whatever it mentions.
     const answered = derive(failedRun(chat([user("Hi"), say("The API Error page says 500."), tool("Read"), items[2]!])));
     expect(only(answered, "assistant").map((row) => row.text)).toEqual(["The API Error page says 500."]);
-    expect(only(answered, "error")[0]).toMatchObject({ details: null, cause: null });
+    expect(only(answered, "error")[0]).toMatchObject({ details: "Claude gave up after repeated API errors.", action: "retry" });
     // No card for the run (it didn't fail): the reply shows as it came.
     expect(only(derive(chat([user("Hi"), say("API Error: 500 Internal server error")])), "assistant")).toHaveLength(1);
   });
 
   it("a usage limit is a card with its reset time and no retry", () => {
     const limit = item("error", { status: "failed", failureClass: "usage_limit", message: "Weekly limit", code: null, retryable: false, resetAt: at(3_600), retry: null });
-    expect(only(derive(chat([limit])), "error")[0]).toMatchObject({ title: "Usage limit reached", canRetry: false, resetAt: at(3_600) });
+    expect(only(derive(chat([limit])), "error")[0]).toMatchObject({
+      title: "Usage limit reached",
+      message: "Your plan's limit is used up until Wed 11:00 AM.",
+      details: "Weekly limit",
+      action: "see-usage",
+      canRetry: false,
+      resetAt: at(3_600),
+    });
+  });
+
+  it("each failure asks for one thing, in our words, the provider's under Details (chat-feel item 3)", () => {
+    const failed = (extra: Record<string, unknown>) =>
+      only(derive(chat([user("Hi"), item("error", { status: "failed", failureClass: "provider_error", message: "Provider turn failed.", code: "-32603", retryable: null, resetAt: null, retry: null, ...extra })]), { signInTo: "Claude" }), "error")[0];
+    // What the fake agent's /fail variants send through ACP, as the real providers word them.
+    expect(failed({ code: "-32000", message: "Authentication required" })).toMatchObject({ action: "sign-in", title: "Sign in again", canRetry: true, details: "Authentication required" });
+    expect(failed({ message: "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid." })).toMatchObject({ action: "switch-model" });
+    expect(failed({ message: "Claude AI usage limit reached." })).toMatchObject({ action: "see-usage", message: "Your plan's limit is used up for now. Your usage shows when it resets.", canRetry: false });
+    expect(failed({ message: "API Error: Connection error." })).toMatchObject({ action: "check-connection", title: "Couldn't reach Claude", canRetry: true });
+    expect(failed({ message: "Fake agent: scripted failure" })).toMatchObject({ action: "retry", title: "Something went wrong", details: "Fake agent: scripted failure", canRetry: true });
+    // Codex's dropped stream (T3's transport_error) is the connection too.
+    expect(failed({ failureClass: "transport_error", code: null })).toMatchObject({ action: "check-connection" });
   });
 
   it("subagents are log lines; notifications, notices and routine runs are chips", () => {
@@ -522,7 +542,7 @@ describe("a turn the provider fails (QA-2 B4)", () => {
       expect.objectContaining({
         title: "This model isn't available on your account",
         details: claude404,
-        cause: "model-unavailable",
+        action: "switch-model",
         model: "claude-nope-9",
         // Meant for once the chat runs on another model (ModelUnavailableCard): never on this one.
         canRetry: true,
@@ -531,7 +551,7 @@ describe("a turn the provider fails (QA-2 B4)", () => {
     // By the server's signal, not the wording: another sentence on the same 404 reads the same.
     const reworded = derive(failedRun(chat(notFound("Claude couldn't use that model."))));
     expect(only(reworded, "assistant")).toEqual([]);
-    expect(only(reworded, "error")[0]).toMatchObject({ cause: "model-unavailable", details: "Claude couldn't use that model." });
+    expect(only(reworded, "error")[0]).toMatchObject({ action: "switch-model", details: "Claude couldn't use that model." });
     // Still running: nothing is folded yet.
     const live = chat(notFound(claude404), { runs: [{ ...view.runs[0]!, status: "running", completedAt: null }] });
     expect(only(derive(live), "assistant")).toHaveLength(1);
@@ -547,7 +567,7 @@ describe("a turn the provider fails (QA-2 B4)", () => {
       message: "Trying it again won't help. What it said is under Details.",
       details: "API Error: 400 messages: text content blocks must be non-empty",
       canRetry: false,
-      cause: null,
+      action: null,
     });
     // No reply recorded: T3's own words go under Details.
     expect(card("api_error_422", null)).toMatchObject({ title: "The provider refused this message", details: "Claude gave up after repeated API errors.", canRetry: false });
@@ -558,13 +578,13 @@ describe("a turn the provider fails (QA-2 B4)", () => {
         message: "Sign in to your provider again, then try again.",
         details: "API Error: 403 The security token included in the request is expired",
         canRetry: true,
-        cause: null,
+        action: "sign-in",
       });
     }
     const bedrock = only(derive(failedRun(chat([user("Hi"), failure("api_error_403")])), { signInTo: "Amazon Bedrock" }), "error")[0];
     expect(bedrock).toMatchObject({ message: "Sign in to Amazon Bedrock again, then try again.", canRetry: true });
     // A 403 that says the account can't use the model is the model's card, not a sign-in.
-    expect(card("api_error_403", 'API Error: 403 {"message":"You don\'t have access to the model with the specified model ID."}')).toMatchObject({ cause: "model-unavailable" });
+    expect(card("api_error_403", 'API Error: 403 {"message":"You don\'t have access to the model with the specified model ID."}')).toMatchObject({ action: "switch-model" });
     // A timeout, a conflict, a 5xx, an overload, a network failure: worth another try.
     for (const code of ["api_error_408", "api_error_409", "api_error_500", "api_error_529", "api_error", null]) expect(card(code, null)?.canRetry, String(code)).toBe(true);
     // A prompt or image Claude can't take, or a spent budget: the same message fails again.
