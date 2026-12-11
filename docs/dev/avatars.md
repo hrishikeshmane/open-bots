@@ -63,5 +63,7 @@ bot-ui test compares the files on disk with what the generator writes.
   the avatar is the still drawing of the same pose, so the first paint never waits.
 - **Rest costs nothing:** between beats an avatar has one timer and no frame callback. Off screen
   or in a hidden tab it holds its pose. Reduced motion shows the state's still frame.
-- **Pixel art stays crisp:** `crispEdges`, and at sizes where it costs under 15% of the box the art
-  is drawn at a whole number of screen pixels per cell (28 px draws at 24).
+- **Pixel art stays crisp:** `shape-rendering: crispEdges` always, and where it costs under 15% of
+  the box the art is drawn at a whole number of device pixels per cell (28 px draws at 24).
+  To judge small sizes, screenshot at a true 1:1 scale: `scripts/qa/browser.mjs` emulates a phone
+  for windows under 768 px wide, which scales a page with no viewport meta and blurs the result.

@@ -3,9 +3,9 @@
  * reduced motion, and until the player has loaded), what the character sheet draws, and what the
  * Lottie generator animates. One place decides where an eye is, so the three always agree.
  */
-import type { AvatarShapeId } from "@open-bots/bot-kit/domain";
+import type { AvatarFamily, AvatarShapeId } from "@open-bots/bot-kit/domain";
 
-import { CHARACTER, type Character } from "./characters.ts";
+import { CHARACTER, PIXEL_BOX, type Character } from "./characters.ts";
 import { MOTION, poseOf, type AvatarState, type EyeBox, type EyeName, type Pose } from "./motion.ts";
 
 export interface Rect {
@@ -48,8 +48,7 @@ export const baseOf = (character: Character): readonly [number, number] => [char
 
 export interface Still {
   readonly box: number;
-  /** Pixel art snaps to the screen's pixels; a flat shape is smoothed. */
-  readonly crisp: boolean;
+  readonly family: AvatarFamily;
   readonly body: { readonly d: string; readonly round: number | null; readonly transform: string | null };
   /** The eyes sit inside the body's transform; this is theirs on top of it. */
   readonly eyes: { readonly transform: string | null; readonly rects: ReadonlyArray<Rect>; readonly happy: { readonly d: string; readonly stroke: number | null } | null };
@@ -67,7 +66,7 @@ export function stillOf(shape: AvatarShapeId, pose: Pose): Still {
   const eye: EyeName = pose.eye;
   return {
     box: character.box,
-    crisp: character.family === "pixel",
+    family: character.family,
     body: { d: character.d, round: character.round ?? null, transform: moves.length > 0 ? moves.join(" ") : null },
     eyes: {
       transform: looks.length > 0 ? looks.join(" ") : null,
@@ -90,4 +89,32 @@ export function stillMarkup(still: Still): string {
   const rects = eyes.rects.map((rect) => `<rect x="${rect.x}" y="${rect.y}" width="${rect.w}" height="${rect.h}"${rect.r > 0 ? ` rx="${rect.r}"` : ""} fill="${EYE_COLOR}"/>`).join("");
   const happy = eyes.happy === null ? "" : eyes.happy.stroke === null ? `<path d="${eyes.happy.d}" fill="${EYE_COLOR}"/>` : `<path d="${eyes.happy.d}" fill="none" stroke="${EYE_COLOR}" stroke-width="${eyes.happy.stroke}" stroke-linecap="round"/>`;
   return `<g${body.transform ? ` transform="${body.transform}"` : ""}><path d="${body.d}" fill="currentColor"${stroke}/><g${eyes.transform ? ` transform="${eyes.transform}"` : ""}>${rects}${happy}</g></g>`;
+}
+
+export interface ArtFit {
+  /** How much of its box the character fills. */
+  readonly scale: number;
+  /** Edges snapped to the screen's pixels (`crispEdges`), so pixel art is never blurred; a flat shape is smoothed. */
+  readonly crisp: boolean;
+}
+
+/**
+ * How a character sits in a box of `size` CSS pixels on a screen of `dpr` device pixels each.
+ * A flat shape fills the box. Pixel art is drawn at a whole number of device pixels per cell when
+ * that costs it no more than 15% of the box (28 px draws at 24, 40 at 36), so every cell is the
+ * same size; else it fills the box and the browser snaps each cell's edges, where cells differ by
+ * at most a pixel (measured at 14 to 46 px: both eyes stay, nothing blurs).
+ */
+export function artFit(family: AvatarFamily, size: number, dpr = 1): ArtFit {
+  if (family !== "pixel") return { scale: 1, crisp: false };
+  const device = size * dpr;
+  const snapped = (Math.floor(device / PIXEL_BOX) * PIXEL_BOX) / device;
+  return { scale: snapped >= 0.85 ? snapped : 1, crisp: true };
+}
+
+/** The viewBox that draws a `box`-unit grid at `scale` of its svg, centred. */
+export function viewBoxAt(box: number, scale: number): string {
+  // Rounded: a float error here (1.9999999999999996 for 2) puts every edge a hair off a pixel, and snapping then lands a pixel off.
+  const pad = +((box * (1 / scale - 1)) / 2).toFixed(4);
+  return pad === 0 ? `0 0 ${box} ${box}` : `${-pad} ${-pad} ${+(box + 2 * pad).toFixed(4)} ${+(box + 2 * pad).toFixed(4)}`;
 }

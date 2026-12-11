@@ -35,8 +35,7 @@ export interface Rect {
 export interface Still {
   /** The side of the square grid the art is drawn on: the viewBox. */
   readonly box: number;
-  /** Pixel art: drawn without smoothing. */
-  readonly crisp: boolean;
+  readonly family: "pixel" | "flat";
   readonly body: { readonly d: string; readonly round: number | null; readonly transform: string | null };
   readonly eyes: { readonly transform: string | null; readonly rects: ReadonlyArray<Rect>; readonly happy: { readonly d: string; readonly stroke: number | null } | null };
 }

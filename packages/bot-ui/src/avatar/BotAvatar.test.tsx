@@ -4,7 +4,8 @@ import { describe, expect, it } from "vite-plus/test";
 import { lookFor } from "@open-bots/bot-kit/bots";
 import { AVATAR_COUNTERPARTS, AVATAR_FAMILIES, AVATAR_FAMILY, AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 
-import { artScale, BotAvatar } from "./BotAvatar";
+import { BotAvatar } from "./BotAvatar";
+import { artFit, viewBoxAt } from "./still";
 
 const own = AVATAR_SHAPES[2]!;
 const other = AVATAR_FAMILIES[AVATAR_FAMILY === "pixel" ? "flat" : "pixel"][0]!;
@@ -64,13 +65,21 @@ describe("BotAvatar", () => {
     expect(renderToStaticMarkup(<BotAvatar shape={own} />)).toContain("color:var(--bot)");
   });
 
-  it("draws pixel art at a whole number of screen pixels per cell where that costs little, and fills the box otherwise", () => {
-    for (const size of [24, 36, 48, 72, 96, 192]) expect(artScale("pixel", size)).toBe(1);
-    expect(artScale("pixel", 28) * 28).toBe(24);
-    expect(artScale("pixel", 40) * 40).toBe(36);
-    expect(artScale("pixel", 52) * 52).toBe(48);
-    expect(artScale("pixel", 16)).toBe(1);
-    expect(artScale("pixel", 20)).toBe(1);
-    expect(artScale("flat", 28)).toBe(1);
+  it("draws pixel art at a whole number of device pixels per cell where that costs little, and fills the box otherwise", () => {
+    for (const size of [24, 36, 48, 72, 96, 192]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    for (const [size, drawn] of [[14, 12], [26, 24], [28, 24], [40, 36], [52, 48], [64, 60]] as const) expect(artFit("pixel", size).scale * size).toBeCloseTo(drawn, 9);
+    for (const size of [16, 18, 20, 22, 32, 44, 46]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    // A 2x screen has twice the pixels to land on.
+    expect(artFit("pixel", 18, 2)).toEqual({ scale: 1, crisp: true });
+    expect(artFit("pixel", 20, 2).scale * 40).toBeCloseTo(36, 9);
+    expect(artFit("flat", 28)).toEqual({ scale: 1, crisp: false });
+  });
+
+  it("lands the art on whole pixels exactly, and never smooths pixel art", () => {
+    // No float error in the viewBox (28 px: a 1-unit margin, not 1.0000000000000004).
+    expect(viewBoxAt(12, artFit("pixel", 28).scale)).toBe("-1 -1 14 14");
+    expect(viewBoxAt(12, artFit("pixel", 14).scale)).toBe("-1 -1 14 14");
+    expect(viewBoxAt(12, 1)).toBe("0 0 12 12");
+    for (const size of [16, 36, 72]) expect(renderToStaticMarkup(<BotAvatar shape={own} size={size} />).includes("crispEdges")).toBe(AVATAR_FAMILY === "pixel");
   });
 });

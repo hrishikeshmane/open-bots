@@ -13,15 +13,14 @@
  * the avatar is the still drawing of the same pose. `ref.react(name)` plays a one-shot.
  */
 import { currentColor, lookFor } from "@open-bots/bot-kit/bots";
-import type { AvatarFamily } from "@open-bots/bot-kit/domain";
 import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 
 import { cn } from "../lib/utils";
-import { CHARACTER, PIXEL_BOX } from "./characters";
+import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
 import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
 import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
-import { stillFor, type Still } from "./still";
+import { artFit, stillFor, viewBoxAt, type Still } from "./still";
 
 export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
 export { setAvatarSpeed } from "./player";
@@ -72,22 +71,8 @@ function lookOf(props: BotAvatarProps) {
   return { seed, name: look.shape, family: CHARACTER[look.shape].family, color, size: props.size ?? 28 };
 }
 
-/**
- * How much of its box a character fills. Pixel art is drawn at a whole number of screen pixels per
- * cell when that costs it no more than 15% of the box (28 → 24, 40 → 36, 64 → 60); else it fills
- * the box and the browser snaps each cell's edges (`crispEdges`), so it is never blurred.
- */
-export function artScale(family: AvatarFamily, size: number): number {
-  if (family !== "pixel") return 1;
-  const snapped = Math.floor(size / PIXEL_BOX) * PIXEL_BOX;
-  return snapped / size >= 0.85 ? snapped / size : 1;
-}
-
-/** The viewBox that draws a `box`-unit grid at `scale` of the svg, centred. */
-const viewBoxAt = (box: number, scale: number) => {
-  const pad = (box * (1 / scale - 1)) / 2;
-  return `${-pad} ${-pad} ${box + 2 * pad} ${box + 2 * pad}`;
-};
+/** The screen's device pixels per CSS pixel, where there is a screen. */
+const screenDpr = () => (typeof window === "undefined" ? 1 : window.devicePixelRatio || 1);
 
 const a11y = (label: string | undefined) => (label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const });
 
@@ -114,6 +99,7 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
 function StillAvatar(props: BotAvatarProps) {
   const { name, family, color, size } = lookOf(props);
   const still = stillFor(name, props.state ?? null);
+  const fit = artFit(family, size, screenDpr());
   return (
     <svg
       {...a11y(props.label)}
@@ -121,9 +107,8 @@ function StillAvatar(props: BotAvatarProps) {
       data-avatar-family={family}
       data-avatar-shape={name}
       data-avatar-state="still"
-      shapeRendering={still.crisp ? "crispEdges" : undefined}
-      style={{ color, "--avatar-size": `${size}px` } as CSSProperties}
-      viewBox={viewBoxAt(still.box, artScale(family, size))}
+      style={{ color, "--avatar-size": `${size}px`, shapeRendering: fit.crisp ? "crispEdges" : undefined } as CSSProperties}
+      viewBox={viewBoxAt(still.box, fit.scale)}
     >
       <StillArt still={still} />
     </svg>
@@ -197,9 +182,9 @@ function LiveAvatar(props: BotAvatarProps) {
   const poke = tier === "full" ? () => react(POKES[pokes.current++ % POKES.length]!) : undefined;
 
   const still = stillFor(name, shown);
-  const scale = artScale(family, size);
+  const fit = artFit(family, size, screenDpr());
   // The animation's canvas is the character's grid plus a margin for motion, so the stage reaches past the frame.
-  const reach = `${((1 - (scale * (still.box + 2 * MOTION[family].margin)) / still.box) / 2) * 100}%`;
+  const reach = `${((1 - (fit.scale * (still.box + 2 * MOTION[family].margin)) / still.box) / 2) * 100}%`;
   return (
     <span
       {...a11y(props.label)}
@@ -209,11 +194,11 @@ function LiveAvatar(props: BotAvatarProps) {
       data-avatar-state={shown ?? "still"}
       onClick={poke}
       ref={root}
-      style={{ color, "--avatar-size": `${size}px` } as CSSProperties}
+      style={{ color, "--avatar-size": `${size}px`, shapeRendering: fit.crisp ? "crispEdges" : undefined } as CSSProperties}
     >
       <span className="absolute inset-0 block">
         {plays && ready ? null : (
-          <svg aria-hidden="true" className="absolute inset-0 block size-full overflow-visible text-current" shapeRendering={still.crisp ? "crispEdges" : undefined} viewBox={viewBoxAt(still.box, scale)}>
+          <svg aria-hidden="true" className="absolute inset-0 block size-full overflow-visible text-current" viewBox={viewBoxAt(still.box, fit.scale)}>
             <StillArt still={still} />
           </svg>
         )}

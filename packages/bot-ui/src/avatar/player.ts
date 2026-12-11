@@ -100,8 +100,7 @@ export class AvatarPlayer {
     seed: string,
     onReady: () => void,
   ) {
-    const family = familyOf(shape);
-    this.performer = new Performer(family, tier, seed);
+    this.performer = new Performer(familyOf(shape), tier, seed);
     // Without a frame clock (a test, a server) nothing plays. A load that fails (offline, a stale
     // build) leaves the still drawing in place.
     if (typeof requestAnimationFrame !== "function") return;
@@ -119,11 +118,8 @@ export class AvatarPlayer {
             // size-full and text-current: lists that size and tint their icons leave the art alone.
             rendererSettings: { viewBoxOnly: true, className: "block size-full overflow-visible text-current" },
           });
-          const art = stage.querySelector("svg");
-          if (art) {
-            art.setAttribute("aria-hidden", "true");
-            if (family === "pixel") art.setAttribute("shape-rendering", "crispEdges");
-          }
+          // (Whether its edges snap to pixels is inherited from the avatar: BotAvatar sets `shape-rendering`.)
+          stage.querySelector("svg")?.setAttribute("aria-hidden", "true");
           // The body wears the Bot's colour: one animation serves every colour.
           for (const body of stage.querySelectorAll<SVGElement>(`.${BODY_CLASS}`)) body.style.fill = "currentColor";
           for (const edge of stage.querySelectorAll<SVGElement>(`.${EDGE_CLASS}`)) edge.style.stroke = "currentColor";

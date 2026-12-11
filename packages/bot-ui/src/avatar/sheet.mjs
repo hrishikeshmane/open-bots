@@ -20,7 +20,7 @@ import { CHARACTER } from "./characters.ts";
 import { canvasOf } from "./lottie.ts";
 import { AVATAR_STATES, MOTION } from "./motion.ts";
 import { segmentsOf } from "./segments.ts";
-import { stillFor, stillMarkup } from "./still.ts";
+import { artFit, stillFor, stillMarkup, viewBoxAt } from "./still.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({
@@ -38,10 +38,11 @@ const THEMES = { dark: { canvas: "#0e0e0e", ink: "#e8e8ea" }, light: { canvas: "
 const themes = values.theme === "both" ? ["dark", "light"] : [values.theme];
 const hex = (index) => BOT_COLORS[index % BOT_COLORS.length].hex;
 
-/** A still avatar, as BotAvatar draws it. */
+/** A still avatar, as BotAvatar draws it on a 1x screen. */
 export function still({ shape, state = null, color, size }) {
   const art = stillFor(shape, state);
-  return `<svg width="${size}" height="${size}" viewBox="0 0 ${art.box} ${art.box}" style="color:${color};overflow:visible"${art.crisp ? ' shape-rendering="crispEdges"' : ""}>${stillMarkup(art)}</svg>`;
+  const fit = artFit(art.family, size);
+  return `<svg width="${size}" height="${size}" viewBox="${viewBoxAt(art.box, fit.scale)}" style="color:${color};overflow:visible"${fit.crisp ? ' shape-rendering="crispEdges"' : ""}>${stillMarkup(art)}</svg>`;
 }
 
 const cell = (inner, label) => `<figure>${inner}${label ? `<figcaption>${label}</figcaption>` : ""}</figure>`;
