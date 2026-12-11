@@ -103,6 +103,11 @@ describe("OpenBot's first run", () => {
     expect(bubbles[3]).toEqual({ id: "imported", text: imported.title, bullets: imported.bullets });
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: { title: " ", bullets: [] } }))).toEqual(["hello", "noticed", "jobs"]);
     expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, imported: null }))).toEqual(["hello", "noticed", "jobs"]);
+    // The bring-in offer waits under the card, and goes once something came over or the script is done.
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed", "jobs", "bring-in"]);
+    expect(ids(firstRunBubbles(FIRST_RUN_START, { facts: NOTHING, bringIn: true, imported }))).toEqual(["hello", "noticed", "jobs", "imported"]);
+    expect(ids(firstRunBubbles({ ...FIRST_RUN_START, step: "done" }, { facts: NOTHING, bringIn: true }))).toEqual(["hello", "noticed"]);
+    expect(firstRunLastLine(FIRST_RUN_START, { facts: NOTHING, bringIn: true })).toBe(FIRST_RUN_COPY.question);
   });
 
   it("the roster row reads the last line the chat shows", () => {

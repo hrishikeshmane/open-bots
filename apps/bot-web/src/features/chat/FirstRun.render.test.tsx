@@ -11,14 +11,25 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const imports = vi.hoisted(() => ({ summary: null as FirstRunImported | null }));
-vi.mock("./firstRunImport", () => ({ firstRunImportSummary: async () => imports.summary }));
+const imports = vi.hoisted(() => ({ summary: null as FirstRunImported | null, answered: true, phone: false, kept: [] as Array<string>, dismissed: 0 }));
+vi.mock("./firstRunImport", () => ({
+  firstRunImportSummary: async () => imports.summary,
+  firstRunBringInAnswered: () => imports.answered,
+  dismissFirstRunBringIn: () => void (imports.dismissed += 1),
+  keepFirstRunImport: (_slug: string, markdown: string) => (imports.kept.push(markdown), { title: "Here's what came over from Claude Code:", bullets: ["1 new Bot: Reviewer"] }),
+}));
+// The import unit's card, as two buttons: what the first run does with its two answers is what is tested here.
+vi.mock("../bring-in/BringInOffer", () => ({
+  BringInOffer: (props: { onSummary?: (markdown: string) => void; onDismiss?: () => void }) =>
+    createElement("div", { "data-testid": "bring-in-offer" }, createElement("button", { "data-testid": "offer-done", onClick: () => props.onSummary?.("Here's what came over from Claude Code:\n\n- 1 new Bot: Reviewer\n\nAsk me about any of it.") }), createElement("button", { "data-testid": "offer-not-now", onClick: () => props.onDismiss?.() })),
+}));
 vi.mock("../../lib/bots", () => ({ storeFirstRun: async () => ({ ok: true }), useBotDirectory: () => ({ status: "ready", records: [{ slug: "openbot" }] }) }));
 vi.mock("../../lib/connectors", () => ({ useExecutor: () => ({ status: "ready", value: { configured: false, reachable: false } }), useConnectorCatalog: () => ({ status: "loading" }) }));
 vi.mock("../connectors/appsModel", () => ({ useAppCards: () => ({ cards: [], error: null, apps: [] }) }));
 vi.mock("../connectors/AppCard", () => ({ connectCard: async () => undefined }));
 vi.mock("../connectors/dialogStore", () => ({ openConnectApps: () => undefined }));
-vi.mock("../../connection/control", () => ({ launcherControlClient: () => null }));
+vi.mock("../../connection/control", () => ({ launcherControlClient: () => null, useIsPhoneCredential: () => imports.phone }));
+vi.mock("../../lib/bots/knownNames", () => ({ botName: (record: { slug: string; spec: { name: string } | null }) => record.spec?.name ?? record.slug }));
 
 const { FirstRunRow, useFirstRun } = await import("./FirstRun");
 type Context = NonNullable<Parameters<typeof FirstRunRow>[0]["context"]>;
@@ -31,6 +42,10 @@ afterEach(() => {
   root = null;
   host = null;
   imports.summary = null;
+  imports.answered = true;
+  imports.phone = false;
+  imports.kept = [];
+  imports.dismissed = 0;
 });
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -41,7 +56,7 @@ function render(bubble: FirstRunBubble, context: Partial<Context> = {}) {
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  const full: Context = { pick: () => undefined, other: () => undefined, sending: null, error: null, ...context };
+  const full: Context = { pick: () => undefined, other: () => undefined, sending: null, error: null, cameOver: () => undefined, notNow: () => undefined, ...context };
   // As the feed draws it: each row in its keyed wrapper.
   act(() => root!.render(createElement("div", null, createElement("div", { "data-row-key": `first-run:${bubble.id}` }, createElement(FirstRunRow, { bubble, context: full })))));
   return host;
@@ -148,5 +163,33 @@ describe("the import seam", () => {
     const shown = host!.querySelector<HTMLElement>("[data-bubble=imported]")!;
     expect(shown.querySelector("p")?.textContent).toBe("Here's what I brought in:");
     expect([...shown.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["2 Bots", "Your notes"]);
+  });
+
+  const shownRows = () => [...host!.querySelectorAll<HTMLElement>("[data-bubble]")].map((element) => element.dataset.bubble);
+  const tap = (testid: string) => act(async () => void host!.querySelector<HTMLButtonElement>(`[data-testid=${testid}]`)!.click());
+
+  it("offers to bring in what the owner had under the card, on the computer, until it is answered", async () => {
+    imports.answered = false;
+    await mount();
+    expect(shownRows()).toEqual(["hello", "noticed", "jobs", "bring-in"]);
+    await tap("offer-not-now");
+    expect(shownRows()).toEqual(["hello", "noticed", "jobs"]);
+    expect(imports.dismissed).toBe(1);
+  });
+
+  it("what came over replaces the offer as the Bot's next bubble, and is kept for a reload", async () => {
+    imports.answered = false;
+    await mount();
+    await tap("offer-done");
+    expect(shownRows()).toEqual(["hello", "noticed", "jobs", "imported"]);
+    expect(host!.querySelector("[data-bubble=imported] p")?.textContent).toBe("Here's what came over from Claude Code:");
+    expect(imports.kept).toHaveLength(1);
+  });
+
+  it("never offers it on a phone", async () => {
+    imports.answered = false;
+    imports.phone = true;
+    await mount();
+    expect(shownRows()).toEqual(["hello", "noticed", "jobs"]);
   });
 });

@@ -221,9 +221,9 @@ const STATE = `(() => {
   return {
     screen,
     path: location.pathname,
-    bubbles: [...document.querySelectorAll('[data-testid=first-run]')].map((el) => el.dataset.bubble).join(','),
+    bubbles: [...document.querySelectorAll('[data-testid=first-run], [data-testid=first-run-bring-in]')].map((el) => el.dataset.bubble).join(','),
     field: !!document.querySelector('[data-testid=first-run-field]'),
-    choices: document.querySelectorAll('[data-testid=first-run-choice]').length,
+    choices: document.querySelectorAll('[data-testid=first-run-job]').length,
     composer: !!composer && !composer.disabled,
     sent: document.querySelectorAll('[data-testid=user-message]').length,
     replies: document.querySelectorAll('[data-testid=assistant-message]').length,
@@ -315,7 +315,8 @@ async function walk(link) {
           else await page.evaluate(`document.querySelector('[data-testid=first-run-field]').focus()`);
           await key("Enter");
         } else if (state.choices > 0) {
-          await page.click("[data-testid=first-run-choice]");
+          // One tap on a starter job that needs nothing connected first.
+          await page.click("[data-testid=first-run-job]:not([data-job=inbox]):not([data-job=today]):not([data-job=other])");
         } else if (state.composer) {
           await typeInto("[data-testid=composer-input]", "What can you help me with first?");
           await key("Enter");

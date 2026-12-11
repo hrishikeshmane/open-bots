@@ -31,13 +31,15 @@ import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { launcherControlClient } from "../../connection/control";
+import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { storeFirstRun, useBotDirectory } from "../../lib/bots";
+import { botName as knownBotName } from "../../lib/bots/knownNames";
 import { useConnectorCatalog, useExecutor } from "../../lib/connectors";
 import { connectCard } from "../connectors/AppCard";
 import { useAppCards } from "../connectors/appsModel";
 import { openConnectApps } from "../connectors/dialogStore";
-import { firstRunImportSummary } from "./firstRunImport";
+import { BringInOffer } from "../bring-in/BringInOffer";
+import { dismissFirstRunBringIn, firstRunBringInAnswered, firstRunImportSummary, keepFirstRunImport } from "./firstRunImport";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
 const isConnected = (card: AppCard, catalogConnected: ReadonlySet<string>) =>
@@ -97,6 +99,9 @@ export interface FirstRunContext {
   readonly sending: FirstRunJob["id"] | null;
   /** Why the last pick wasn't sent, or null. */
   readonly error: string | null;
+  /** The bring-in offer's answers: what came over (Markdown), or "Not now". */
+  readonly cameOver: (markdown: string) => void;
+  readonly notNow: () => void;
 }
 
 export function useFirstRun(input: {
@@ -133,12 +138,28 @@ export function useFirstRun(input: {
     };
   }, [slug, phase, imported?.slug]);
   const summary = imported?.slug === slug ? imported.summary : null;
+  // The offer shows on the computer (a phone can't read the computer's other tools), until answered here.
+  const phone = useIsPhoneCredential();
+  const [answered, setAnswered] = useState<string | null>(null);
+  const bringIn = slug !== null && !phone && imported?.slug === slug && answered !== slug && !firstRunBringInAnswered(slug);
+  const cameOver = useCallback(
+    (markdown: string) => {
+      if (slug !== null) setImported({ slug, summary: keepFirstRunImport(slug, markdown) });
+    },
+    [slug],
+  );
+  const notNow = useCallback(() => {
+    if (slug === null) return;
+    dismissFirstRunBringIn(slug);
+    setAnswered(slug);
+  }, [slug]);
 
-  const botName = record?.spec?.name ?? null;
+  // The spec's name, else the last one this browser showed (lib/bots/knownNames.ts), never a bare slug mid-load.
+  const botName = record === null ? null : knownBotName(record);
   // Playing, the hello may show while the facts are read; shown at once, it all waits for them and lands together.
   const bubbles = useMemo(
-    () => (phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary })),
-    [phase, current, botName, facts, summary],
+    () => (phase !== "fresh" && facts === null ? [] : firstRunBubbles(current, { botName, facts, imported: summary, bringIn })),
+    [phase, current, botName, facts, summary, bringIn],
   );
   // A script at its start plays from the top, one bubble at a time; one whose card has shown (or
   // that is done) shows at once, without motion.
@@ -148,7 +169,7 @@ export function useFirstRun(input: {
   useEffect(() => {
     if (!playing || played >= bubbles.length) return;
     const next = bubbles[played]!;
-    const delay = played === 0 ? FIRST_RUN_PACE.first : next.id === "imported" ? FIRST_RUN_PACE.imported : FIRST_RUN_PACE.next;
+    const delay = played === 0 ? FIRST_RUN_PACE.first : next.id === "imported" || next.id === "bring-in" ? FIRST_RUN_PACE.imported : FIRST_RUN_PACE.next;
     const timer = window.setTimeout(() => setPlayed((count) => count + 1), delay);
     return () => window.clearTimeout(timer);
   }, [playing, played, bubbles]);
@@ -224,7 +245,7 @@ export function useFirstRun(input: {
     store((saved) => finishFirstRun(saved, at, how));
   }, [store]);
 
-  const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error }), [current, pick, other, sending, error]);
+  const context = useMemo((): FirstRunContext | null => (current === null ? null : { pick, other, sending, error, cameOver, notNow }), [current, pick, other, sending, error, cameOver, notNow]);
   return { rows, active: current !== null && bubbles.length > 0, end, context };
 }
 
@@ -245,6 +266,14 @@ function Bubble(props: { readonly children: ReactNode; readonly id: string }) {
 export function FirstRunRow(props: { readonly bubble: FirstRunBubble; readonly context: FirstRunContext | null }) {
   const { bubble } = props;
   if (bubble.id === "jobs") return <JobsCard bubble={bubble} context={props.context} />;
+  // The import unit's own card, as wide as the card of jobs above it. Its summary comes back as the next bubble.
+  if (bubble.id === "bring-in") {
+    return (
+      <div className="w-full max-w-[min(80%,35rem)] max-md:max-w-full" data-bubble="bring-in" data-testid="first-run-bring-in">
+        <BringInOffer {...(props.context ? { onDismiss: props.context.notNow, onSummary: props.context.cameOver } : {})} />
+      </div>
+    );
+  }
   return (
     <Bubble id={bubble.id}>
       <p dir="auto">{bubble.text}</p>

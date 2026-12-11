@@ -91,6 +91,8 @@ export type FirstRunBubble =
   | { readonly id: "hello"; readonly text: string }
   | { readonly id: "noticed"; readonly text: string }
   | { readonly id: "jobs"; readonly question: string; readonly jobs: ReadonlyArray<FirstRunJob>; readonly other: string }
+  /** The offer to bring in what the owner had in Claude Code and Codex (bot-web mounts the import unit's card). */
+  | { readonly id: "bring-in" }
   | { readonly id: "imported"; readonly text: string; readonly bullets: ReadonlyArray<string> };
 
 /** The script's own words, apart from the ones built from facts below. */
@@ -170,7 +172,13 @@ export function firstRunNoticed(facts: FirstRunFacts): string {
  */
 export function firstRunBubbles(
   firstRun: BotFirstRun | undefined | null,
-  input: { readonly botName?: string | null | undefined; readonly facts: FirstRunFacts | null; readonly imported?: FirstRunImported | null | undefined },
+  input: {
+    readonly botName?: string | null | undefined;
+    readonly facts: FirstRunFacts | null;
+    readonly imported?: FirstRunImported | null | undefined;
+    /** The bring-in offer may show under the card: on the computer, not yet answered. */
+    readonly bringIn?: boolean | undefined;
+  },
 ): ReadonlyArray<FirstRunBubble> {
   const phase = firstRunPhase(firstRun);
   if (phase === null) return [];
@@ -180,13 +188,16 @@ export function firstRunBubbles(
   bubbles.push({ id: "noticed", text: firstRunNoticed(input.facts) });
   if (phase !== "done") bubbles.push({ id: "jobs", question: FIRST_RUN_COPY.question, jobs: firstRunJobs(input.facts), other: FIRST_RUN_COPY.other });
   const imported = input.imported ?? null;
-  if (imported !== null && imported.title.trim() !== "") bubbles.push({ id: "imported", text: imported.title, bullets: imported.bullets });
+  const cameOver = imported !== null && imported.title.trim() !== "";
+  // The offer waits with the card: once a job is picked or something came over, it is gone.
+  if (phase !== "done" && input.bringIn === true && !cameOver) bubbles.push({ id: "bring-in" });
+  if (cameOver) bubbles.push({ id: "imported", text: imported.title, bullets: imported.bullets });
   return bubbles;
 }
 
 /** A bubble's words as one line (the roster row's preview reads the last one). */
 export function firstRunBubbleLine(bubble: FirstRunBubble): string {
-  return bubble.id === "jobs" ? bubble.question : bubble.text;
+  return bubble.id === "jobs" ? bubble.question : bubble.id === "bring-in" ? "" : bubble.text;
 }
 
 /**
@@ -194,7 +205,8 @@ export function firstRunBubbleLine(bubble: FirstRunBubble): string {
  * script's), or null with no first run. Same inputs as the chat, so the row says what the chat says.
  */
 export function firstRunLastLine(firstRun: BotFirstRun | undefined | null, input: Parameters<typeof firstRunBubbles>[1]): string | null {
-  const last = firstRunBubbles(firstRun, input).at(-1);
+  // The offer has no words of the Bot's: the row reads the line before it.
+  const last = firstRunBubbles(firstRun, input).findLast((bubble) => bubble.id !== "bring-in");
   return last === undefined ? null : firstRunBubbleLine(last);
 }
 
