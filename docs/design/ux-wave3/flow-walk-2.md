@@ -13,7 +13,7 @@ these changed.
 
 **Two limits of the harness.** The `click` step calls `element.click()`, so no pointer event fires and `data-modality` never turns
 to `pointer`. Focus-ring verdicts after a click are therefore not proof. The shared server runs the fake agent from
-`/Users/ihrishi/code/openbots` (the main checkout, pid 12582 and others), not from the integration tree. So a new Bot's intro still
+`~/code/openbots` (the main checkout, pid 12582 and others), not from the integration tree. So a new Bot's intro still
 shows the old fake-agent sentence. That is the environment, not the tree (see A17).
 
 ---

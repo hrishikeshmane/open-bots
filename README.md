@@ -26,7 +26,7 @@ npx --yes --package=./openbots-<version>.tgz openbots
 It takes about a minute and opens OpenBots in your browser.
 Checking the sha256, building from source and other options are in [Install in detail](docs/guide/install.md).
 
-OpenBots is in private beta. Testing it? Start with [the beta guide](docs/beta.md).
+OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guide](docs/beta.md).
 
 ## What you can do
 
