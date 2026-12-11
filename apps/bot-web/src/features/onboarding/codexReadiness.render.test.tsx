@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * FI-04: the Codex readiness warnings (Allow once only until the offline checks pass, and the
- * T3-UI approvals notice) are shown under the Codex approvals row (Settings › Usage & providers › Codex).
+ * T3-UI approvals notice) are shown under the Codex approvals row (Settings › Models and usage › Codex).
  */
 import { normalizeCodexBotsInfo } from "@open-bots/bot-kit/control";
 import { CODEX_VERIFY_COMMAND, codexReadinessChecks, codexWarningsOf, codexReadinessWarnings, type ReadinessReport } from "@open-bots/bot-kit/readiness";
@@ -30,7 +30,7 @@ function report(verified: Record<string, unknown>): ReadinessReport {
   return { checks, warnings: codexReadinessWarnings(input), ready: true, blocked: [], unverified: [], done: 0, total: checks.length, attention: 0 };
 }
 
-/** The Codex approvals row as Settings › Usage & providers shows it under Codex. */
+/** The Codex approvals row as Settings › Models and usage shows it under Codex. */
 const approvalsRow = (shown: ReadinessReport) =>
   createElement("ul", null, createElement(CheckRow, { item: shown.checks.find((item) => item.id === "codex-approvals")!, info: null, environmentId: null, httpBaseUrl: null, codexWarnings: codexWarningsOf(shown.warnings) }));
 

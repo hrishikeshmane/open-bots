@@ -43,7 +43,7 @@ function attentionText(checks: ReadonlyArray<ReadinessCheck>, blocked: ReadonlyA
 /**
  * Diagnostics' line, "4 of 8 ready · 1 needs you": what its list shows, counted as the setup
  * wizard counts (QA MVP: "5 need you" beside one blocker). Optional checks stay out unless they
- * report a problem. The providers' checks are Settings › Usage & providers' (ReadinessChecklist
+ * report a problem. The providers' checks are Settings › Models and usage's (ReadinessChecklist
  * leaves them out), so they are counted there, and the line says so when one wants you.
  */
 export function readinessSummary(report: Pick<ReadinessReport, "checks" | "blocked">): string {
@@ -52,7 +52,7 @@ export function readinessSummary(report: Pick<ReadinessReport, "checks" | "block
   const providers = counted.filter(isProviderCheck);
   const here = attentionText(shown, report.blocked.filter((check) => !isProviderCheck(check)));
   const there = attentionText(providers, report.blocked.filter(isProviderCheck));
-  const tail = [here, there === "" ? "" : `${there} in Usage & providers`].filter((part) => part !== "");
+  const tail = [here, there === "" ? "" : `${there} in Models and usage`].filter((part) => part !== "");
   return [`${shown.filter((check) => check.status === "ok").length} of ${shown.length} ready`, ...tail].join(" · ");
 }
 

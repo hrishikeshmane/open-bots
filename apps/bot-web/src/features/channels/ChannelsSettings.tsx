@@ -1,5 +1,5 @@
 /**
- * Settings › Notifications › Channels (docs/hld/channels.md §5.1): one calm list, a row per surface. Slack and
+ * Settings › Channels (docs/hld/channels.md §5.1): one calm list, a row per surface. Slack and
  * Telegram: one status line each and, once paired, the on/off switch (off = Pause); the row opens
  * its detail (`/settings#slack`, `/settings#telegram`). WhatsApp is an honest no. Connect opens
  * the surface's guided sheet. A phone reads and continues a session; everything else is the

@@ -12,7 +12,7 @@
 //   node scripts/qa/codex-bots-real.ts --web-port 5221 [--t3-port 4821 --control-port 4822] [--setup-only] [--turns N] [--shots DIR] [--keep]
 //
 // Setup is free (no model): Set up both Bots instances in bot-web's readiness checklist (Settings ›
-// Usage & providers, codex-bots in the order the hardening needs), then wait for T3 to report codex-bots logged in. The host's own
+// Models and usage, codex-bots in the order the hardening needs), then wait for T3 to report codex-bots logged in. The host's own
 // Codex sign-in is used as configured: nothing is copied or read. --setup-only stops there. Then at most six Codex turns (--turns N for fewer):
 //   1. a blank Bot created on codex-bots in bot-web: its creation intro;
 //   2. the owner's answers saved to USER.md: the file-change card accepted in bot-web (gate: allowed);
@@ -350,7 +350,7 @@ try {
     "setup",
     [
       ...pairing(),
-      // The Bots\' providers and their checks are Settings › Usage & providers (#codex opens Codex; a Claude that needs you opens by itself).
+      // The Bots\' providers and their checks are Settings › Models and usage (#codex opens Codex; a Claude that needs you opens by itself).
       { goto: `${web}/settings#codex` },
       { waitFor: "[data-testid=provider-codex-checks]" },
       { sleep: 2000 },

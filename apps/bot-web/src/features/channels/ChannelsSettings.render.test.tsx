@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Settings › Notifications › Channels with Telegram (Channels M2): the real Telegram row (its status line, Connect),
+ * Settings › Channels with Telegram (Channels M2): the real Telegram row (its status line, Connect),
  * the connect sheet's BotFather step and its pairing step ("Open in Telegram", the /start
  * fallback, the confirm card), and the detail's router list and files switch writing `reachable`
  * and `files`.
@@ -129,7 +129,7 @@ const click = async (element: HTMLElement | null) => {
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
 };
 
-describe("Settings › Notifications › Channels: Telegram", () => {
+describe("Settings › Channels: Telegram", () => {
   it("is a real row: its line, then its switch once paired", async () => {
     await render();
     expect($("channels-telegram-status")?.textContent).toBe("On · Ana · paired with @the_owner");

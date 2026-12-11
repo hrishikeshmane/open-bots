@@ -48,13 +48,13 @@ describe("readinessSummary", () => {
     expect(summary([...many(8, "ok"), firstBot("warning"), push("error")])).toBe("8 of 10 ready · 2 to look at");
   });
 
-  it("counts what Diagnostics lists, and says where a provider's check that wants you is (Usage & providers)", () => {
+  it("counts what Diagnostics lists, and says where a provider's check that wants you is (Models and usage)", () => {
     const login = (status: ReadinessCheck["status"]) => check("bots-login", "Bots login", status);
     const codex = (status: ReadinessCheck["status"]) => ({ ...check("provider:codex", "Codex", status), group: "providers" as const, blocking: false });
     expect(summary([...many(5, "ok"), login("ok"), codex("ok")])).toBe("5 of 5 ready");
-    expect(summary([...many(5, "ok"), login("unknown")])).toBe("5 of 5 ready · 1 to look at in Usage & providers");
-    expect(summary([...many(5, "ok"), login("todo"), codex("warning")])).toBe("5 of 5 ready · 1 needs you in Usage & providers");
-    expect(summary([...many(4, "ok"), ...many(1, "warning", { blocking: false }), login("todo")])).toBe("4 of 5 ready · 1 to look at · 1 needs you in Usage & providers");
+    expect(summary([...many(5, "ok"), login("unknown")])).toBe("5 of 5 ready · 1 to look at in Models and usage");
+    expect(summary([...many(5, "ok"), login("todo"), codex("warning")])).toBe("5 of 5 ready · 1 needs you in Models and usage");
+    expect(summary([...many(4, "ok"), ...many(1, "warning", { blocking: false }), login("todo")])).toBe("4 of 5 ready · 1 to look at · 1 needs you in Models and usage");
   });
 });
 

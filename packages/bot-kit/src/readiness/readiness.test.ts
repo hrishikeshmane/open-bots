@@ -304,7 +304,7 @@ describe("readinessReport", () => {
       for (const id of ["bots-instance", "bots-login"]) expect(byId(report, id)?.summary).not.toMatch(/claude-bots|instance|CLAUDE_CONFIG_DIR/);
     }
     expect(byId(notRegistered, "bots-instance")?.summary).toBe("Your Bots aren't set up yet.");
-    // Settings › Usage & providers before setup: no jargon or paths in the row (QA alpha.13, shot 10).
+    // Settings › Models and usage before setup: no jargon or paths in the row (QA alpha.13, shot 10).
     for (const report of [noSettings, notRegistered]) {
       const row = byId(report, "bots-instance")!;
       expect(`${row.title} ${row.summary} ${row.hint ?? ""}`).not.toMatch(/instance|chat server|~\/|\/\./);
@@ -987,7 +987,7 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
   it("puts any other blocker of Bot sessions in the same words, the sandbox first", () => {
     const check = (id: string, title: string, summary: string) => ({ id, group: "bots" as const, title, status: "error" as const, summary, hint: null, commands: [], action: null, blocking: true });
     const login = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in.")] });
-    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Usage & providers." });
+    expect(login).toMatchObject({ checkId: "bots-login", message: "Bots login: Not logged in. See Settings › Models and usage." });
     const both = botRunBlocker({ blocked: [check("bots-login", "Bots login", "Not logged in."), check("sandbox", "Bash sandbox", "Bot sessions refuse to start")] });
     expect(both?.checkId).toBe("sandbox");
     // The server and launcher checks stop everything, not a run: not a run's cause.
