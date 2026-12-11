@@ -311,8 +311,11 @@ try {
   await openPanel(desk, inbox.slug);
   await desk.click("[data-testid=bot-panel-face]");
   await desk.waitFor("[data-testid=bot-panel-avatar]", { timeout: 5_000 });
+  await shot(desk, "avatar-open-again-1440-dark");
   const checked = await desk.evaluate(`document.querySelector("[data-testid=bot-panel-avatar] [aria-checked=true][data-testid^=avatar-shape-]")?.getAttribute("data-testid")?.slice(13) ?? null`);
   check("Avatar: a tap in the head's picker saves the new look", shape !== null && checked === shape, { shape, checked });
+  await desk.click("[data-testid=bot-panel-avatar-done]");
+  check("Avatar: Done puts the face back", await until("face back", () => visible(desk, "[data-testid=bot-panel-face]"), (ok) => ok, 5_000).catch(() => false));
 
   // Actions: Delete opens today's confirmation; the old routes open the same dialogs.
   await openPanel(desk, inbox.slug);

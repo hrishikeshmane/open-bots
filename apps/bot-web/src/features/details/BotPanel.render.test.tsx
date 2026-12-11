@@ -172,7 +172,7 @@ describe("the Bot panel", () => {
     expect(q("[data-testid=duplicate-dialog]")).not.toBeNull();
   });
 
-  it("opens the avatar picker from the face; a tap applies and saves", async () => {
+  it("opens the avatar picker in the face's place; a tap applies and saves, Done closes it", async () => {
     await mount();
     expect(q("[data-testid=bot-panel-avatar]")).toBeNull();
     act(() => q("[data-testid=bot-panel-face]")!.click());
@@ -180,8 +180,11 @@ describe("the Bot panel", () => {
     expect(q("[data-testid=bot-panel-avatar]")).not.toBeNull();
     act(() => q("[data-testid=avatar-shape-moon]")!.click());
     expect(saveAvatar).toHaveBeenCalledWith({ shape: "moon", color: "#7c6cf2" });
-    // The picker stays open for another tap.
+    // The picker stays open for another tap; Done closes it.
     expect(q("[data-testid=bot-panel-avatar]")).not.toBeNull();
+    act(() => q("[data-testid=bot-panel-avatar-done]")!.click());
+    expect(q("[data-testid=bot-panel-avatar]")).toBeNull();
+    expect(q("[data-testid=bot-panel-face]")).not.toBeNull();
   });
 
   it("opens on Details again after it closes", async () => {

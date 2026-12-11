@@ -180,7 +180,7 @@ function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-/** The face, its name and its role. On the computer the face opens the avatar picker under the name; a tap applies. */
+/** The face, its name and its role. On the computer the face opens the avatar picker card in its place; a tap applies, Done or Esc closes it. */
 function Head(props: { readonly bot: DetailsBot }) {
   const { bot } = props;
   const phone = useIsPhoneCredential();
@@ -193,33 +193,65 @@ function Head(props: { readonly bot: DetailsBot }) {
   const shape = shown?.shape ?? bot.shape;
   const color = shown?.color ?? bot.color;
   const face = <BotAvatar color={color} seed={bot.slug} shape={shape} size={80} state={HERO_STATE[status]} />;
+  const done = () => {
+    setPicking(false);
+    // Back on the face it came from (the card's own controls are gone).
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=bot-panel-face]")?.focus({ preventScroll: true }));
+  };
+  // The picker card (the avatars unit's) takes the face's place: its avatar on top is the preview.
+  const card =
+    picking && record?.spec ? (
+      <div
+        className="enter-rise w-full rounded-card border border-group-border bg-group p-4"
+        data-testid="bot-panel-avatar"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          done();
+        }}
+      >
+        <AvatarPicker
+          color={color ?? record.spec.avatar.color}
+          onChange={(avatar) => {
+            setShown(avatar);
+            save({ ...record.spec!.avatar, ...avatar });
+          }}
+          shape={(shape ?? record.spec.avatar.shape) as Parameters<typeof AvatarPicker>[0]["shape"]}
+        />
+        <button
+          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-[13px] font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+          data-testid="bot-panel-avatar-done"
+          onClick={done}
+          type="button"
+        >
+          Done
+        </button>
+      </div>
+    ) : null;
   return (
     <div className="flex flex-col items-center px-3 pt-1 pb-5 text-center" data-testid="bot-panel-hero">
-      {phone ? (
+      {card ?? (phone ? (
         <span data-testid="bot-panel-face">{face}</span>
       ) : (
         <button
-          aria-expanded={picking}
+          aria-expanded={false}
           aria-label={`Change ${bot.name}'s look`}
           className="group/face press relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
           data-testid="bot-panel-face"
-          onClick={() => setPicking((open) => !open)}
+          onClick={() => setPicking(true)}
           title="Change its look"
           type="button"
         >
           {face}
-          {/* The pencil mark shows on hover and while the picker is open. */}
+          {/* The pencil mark shows on hover and on keyboard focus. */}
           <span
             aria-hidden="true"
-            className={cn(
-              "absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100",
-              picking && "opacity-100",
-            )}
+            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100"
           >
             <PencilIcon className="size-3.5" />
           </span>
         </button>
-      )}
+      ))}
       <h2 className="mt-3 w-full truncate text-[18px] leading-6 font-semibold text-strong" data-testid="bot-panel-name" title={bot.name}>
         {bot.name}
       </h2>
@@ -227,18 +259,6 @@ function Head(props: { readonly bot: DetailsBot }) {
         <p className="mt-0.5 w-full truncate text-[13px] text-muted-foreground" data-testid="bot-panel-role" title={bot.role}>
           {bot.role}
         </p>
-      ) : null}
-      {picking && record?.spec ? (
-        <div className="enter-rise mt-4 w-full rounded-card border border-group-border bg-group p-4" data-testid="bot-panel-avatar">
-          <AvatarPicker
-            color={color ?? record.spec.avatar.color}
-            onChange={(avatar) => {
-              setShown(avatar);
-              save({ ...record.spec!.avatar, ...avatar });
-            }}
-            shape={(shape ?? record.spec.avatar.shape) as Parameters<typeof AvatarPicker>[0]["shape"]}
-          />
-        </div>
       ) : null}
     </div>
   );
