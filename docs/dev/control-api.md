@@ -103,9 +103,11 @@ answer the same object.
 - **Install** (`../providerInstall.mjs`, one at a time: a second POST joins the first). It reads
   `https://downloads.claude.ai/claude-code-releases/stable` (the version),
   `…/<version>/manifest.json` (`platforms[<platform>].checksum` and `size`, the same host and files
-  Claude Code's own `install.sh` reads) and streams `…/<version>/<platform>/claude` into
+  Claude Code's own `install.sh` reads), checks `…/<version>/manifest.json.sig` (OpenPGP, by the
+  release key pinned in `providerInstall.mjs`, and the manifest must name that version) before it
+  uses the manifest, and streams `…/<version>/<platform>/claude` into
   `<state>/cli/tmp/<random>/` (0700, `O_EXCL|O_NOFOLLOW`), hashing as it arrives. The size and
-  sha256 are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
+  sha256 from the signed manifest are checked BEFORE anything runs the file; then `claude --version` runs once in a scratch
   `HOME` with auto-update off and must say that version; only then is it renamed to
   `<state>/cli/bin/claude`. A failure or an interrupted run leaves `bin/` as it was and removes its
   temp folder (a crash's is swept after an hour). It never runs `claude install` (that writes
