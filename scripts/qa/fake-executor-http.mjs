@@ -1,5 +1,6 @@
 // A fake Executor over HTTP (QA and the launcher's unit tests), speaking the routes of
-// executor@2.0.0-beta.54 that OpenBots uses (research 22 §2; the catalog as { apps, feed }), with a fake authorization server in
+// executor@2.0.0-beta.87 that OpenBots uses (research 22 §2; the catalog as { apps, feed }; the overview's
+// links split by scope, user ones in `links`, app ones in `appLinks`), with a fake authorization server in
 // the same process. The launcher runs against it in `external` mode, so the real code paths run:
 // the catalog, adding apps, the live overview (SSE), account connections with OAuth (setup, start,
 // find, complete) returning to OpenBots' own /apps/callback, keys (credential checks, submit),
@@ -185,7 +186,17 @@ export async function startFakeExecutorHttp({ key, port = 0, allowHttpOrigins = 
   let base = "";
   const iconNames = new Map(entries.flatMap((entry) => entry.icons.map((entryIcon) => [entryIcon.src.split("/").pop(), entry.id])));
 
-  const overview = () => ({ apps: state.apps.map(publicApp), links: state.links.map(({ app, account }) => ({ app, account })), accounts: state.accounts.map(publicAccount) });
+  // beta.87's overview: user-scoped links in `links`, app-scoped ones (with requirement, provider, label) in `appLinks`.
+  const scopeOf = (link) => appById(link.app)?.requirements?.accounts?.[link.requirement]?.scope ?? "user";
+  const overview = () => ({
+    apps: state.apps.map(publicApp),
+    links: state.links.filter((link) => scopeOf(link) !== "app").map(({ app, account }) => ({ app, account })),
+    appLinks: state.links.filter((link) => scopeOf(link) === "app").flatMap((link) => {
+      const account = state.accounts.find((candidate) => candidate.id === link.account);
+      return account ? [{ app: link.app, requirement: link.requirement, account: account.id, provider: account.provider, label: account.label }] : [];
+    }),
+    accounts: state.accounts.map(publicAccount),
+  });
   const changed = () => {
     state.revision += 1;
     const frame = `data: ${JSON.stringify({ type: "snapshot", revision: state.revision, value: overview() })}\n\n`;

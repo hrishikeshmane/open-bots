@@ -10,7 +10,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import * as composerControl from "./ComposerControl";
 import { ComposerControl, ComposerSelectControl } from "./ComposerControl";
-import { ComposerSurface } from "./ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "./ComposerSurface";
 
 const classOf = (html: string, slot: string) => {
   const match = new RegExp(`<[^>]*${slot}[^>]*>`).exec(html)?.[0] ?? "";
@@ -45,7 +45,8 @@ describe("ComposerSurface", () => {
   });
 
   it("rounds the main surface at 2xl and drops the model-strip transition", () => {
-    const main = classOf(renderToStaticMarkup(<ComposerSurface.Main />), "data-chat-composer-main-surface");
+    // T3 dropped ComposerSurface.Main for the class alone (the composer puts it on its own element).
+    const main = composerMainSurfaceClassName();
     expect(main).toContain("rounded-2xl");
     expect(main).not.toContain("model-strip-transition");
     expect(main).not.toContain("polygon(");

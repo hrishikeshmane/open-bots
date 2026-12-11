@@ -21,6 +21,7 @@ import { PAGE_ROUTE_SCOPES } from "./pages.mjs";
 import { STATUS_ROUTE_SCOPES } from "./statusDigest.mjs";
 import { HANDOFF_ROUTE_SCOPES } from "./handoffsApi.mjs";
 import { OWNER_ROUTE_SCOPES } from "./ownerApi.mjs";
+import { IMPORT_ROUTE_SCOPES } from "./importApi.mjs";
 import { ROOM_ROUTE_SCOPES } from "./roomsApi.mjs";
 import { EVENT_ROUTE_SCOPES } from "../events/api.mjs";
 import { CHANNEL_ROUTE_SCOPES } from "../channels/api.mjs";
@@ -175,6 +176,8 @@ export const ROUTE_SCOPES = Object.freeze({
   ...HANDOFF_ROUTE_SCOPES,
   // The owner's name (ownerApi.mjs): a phone shows it; changing it stays on the computer.
   ...OWNER_ROUTE_SCOPES,
+  // Bring in from Claude Code and Codex (importApi.mjs): reads the owner's agent homes, so the computer's only.
+  ...IMPORT_ROUTE_SCOPES,
   // A draft edited in place (draftEdits.mjs): handed over before its Allow, so a phone that may answer a card may edit it.
   ...DRAFT_EDIT_ROUTE_SCOPES,
   // Event triggers (../events/api.mjs): reading is `read`; making, changing or removing one binds

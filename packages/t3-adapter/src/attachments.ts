@@ -13,11 +13,16 @@
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { createAttachmentEnvironmentAtoms, deletePendingAttachmentUpload, fileAttachmentTooLargeMessage, runAttachmentUploadCycle } from "@t3tools/client-runtime/state/attachments";
 import { PROVIDER_SEND_TURN_MAX_FILE_BYTES, type EnvironmentId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { failure, type T3Command } from "./commands.ts";
 import type { T3Runtime } from "./runtime.ts";
 import type { ChatFileAttachmentRef } from "./types.ts";
+
+/** The bytes did not arrive: refused, failed, timed out or cancelled (`message` says which). */
+class AttachmentTransferError extends Schema.TaggedError<AttachmentTransferError>()("AttachmentTransferError", { message: Schema.String }) {}
 
 /** T3 web's attachmentUploadQueue timeout. */
 const UPLOAD_TIMEOUT_MS = 5 * 60_000;
@@ -66,20 +71,29 @@ export function makeAttachments(rt: T3Runtime) {
       const entry = registry.get(catalog.catalogValueAtom).entries.get(input.environmentId);
       const profile = entry ? Option.getOrNull(entry.profile) : null;
       const httpBaseUrl = profile && "httpBaseUrl" in profile ? String(profile.httpBaseUrl) : null;
-      const result = await runAttachmentUploadCycle({
+      const result = await Effect.runPromise(runAttachmentUploadCycle({
         registry,
         createUploadUrl: commands.createUploadUrl,
         remove: commands.remove,
         environmentId: input.environmentId,
         upload: { type: "file", name: file.name.slice(0, 255) || "file", mimeType: mimeType.slice(0, 100), sizeBytes: file.size },
         resolveUploadUrl: (relativeUrl) => (httpBaseUrl === null ? null : resolveAssetUrl(httpBaseUrl, relativeUrl)),
-        transport: (url) => uploadBytes(url, file, mimeType, input.onProgress),
-        ...(input.onAbortable ? { onTransferStart: input.onAbortable } : {}),
-      });
+        // T3's cycle takes the transfer as an Effect (#37743): its interruption aborts the bytes, as the caller's abort does.
+        transport: (url) =>
+          Effect.tryPromise({
+            try: (signal) => {
+              const transfer = uploadBytes(url, file, mimeType, input.onProgress);
+              signal.addEventListener("abort", transfer.abort, { once: true });
+              input.onAbortable?.(transfer.abort);
+              return transfer.done;
+            },
+            catch: (cause) => new AttachmentTransferError({ message: cause instanceof Error ? cause.message : String(cause) }),
+          }),
+      }));
       if (result.status === "uploaded") return { ok: true, value: { id: result.attachmentId, name: file.name.slice(0, 255) || "file", mimeType: mimeType.slice(0, 100), sizeBytes: file.size } };
       // A minted upload whose bytes never arrived is the caller's to drop; it goes now.
       if (result.attachmentId !== null) deletePendingAttachmentUpload({ registry, remove: commands.remove, environmentId: input.environmentId, attachmentId: result.attachmentId });
-      return failure(result.status === "cancelled" ? new Error("The upload was cancelled.") : result.error);
+      return failure(result.error);
     },
   };
 

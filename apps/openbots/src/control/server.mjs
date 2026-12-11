@@ -101,6 +101,12 @@
 //   GET|PUT /v1/routines/clock, POST /v1/routines/clock/claims[/release], PUT|DELETE /v1/routines/clock/:taskId
 //                                                     routines' zones and once reminders (../limits/clock.mjs)
 //   GET|PUT /v1/owner                                  the owner's name (ownerApi.mjs)
+//   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
+//                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
+//   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
+//                                                     what each bring-in run made, for "already" and Undo (importApi.mjs)
+//   POST   /v1/import/notes {slug,path,contents,line}, POST /v1/import/notes/remove {slug,path,integrity,line}
+//                                                     a brought-in memory note written into a Bot's folder / taken back (importApi.mjs)
 //   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room    rooms (roomsApi.mjs)
 //   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
 //   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)
@@ -192,6 +198,7 @@ import { draftsRoutes } from "./draftsApi.mjs";
 import { draftEditRoutes } from "./draftEdits.mjs";
 import { statusRoutes } from "./statusDigest.mjs";
 import { ownerRoutes } from "./ownerApi.mjs";
+import { importRoutes } from "./importApi.mjs";
 import { createLimitsService } from "../limits/service.mjs";
 import { MAX_NOTIFICATIONS_BODY, readNotificationsConfig } from "../notify/config.mjs";
 import { MAX_SUBSCRIBE_BODY, notificationsRoutes } from "../notify/control.mjs";
@@ -1030,6 +1037,8 @@ export async function startControlServer({
     ...handoffsRoutes({ worker: handoffWorker, readJson }),
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
+    // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
+    ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),
     // A Bot's computer (computerApi.mjs). Its frame long-poll ends when the client goes or this API closes.
     // Sign out's "Also forget the sites this Bot may use" (`?sites=forget`): every browser-site rule revoked, audited.

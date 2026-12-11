@@ -13,7 +13,7 @@ import { useMemo } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
-import { useBotDirectory } from "../../lib/bots";
+import { botName, useBotDirectory } from "../../lib/bots";
 import { useRoom, useRooms, type RoomView } from "../../lib/rooms";
 import { identityOf, type ChatIdentity } from "../chat/useBot";
 import { PanelGroup, PanelRow } from "../details/ui";
@@ -71,7 +71,7 @@ export function RoomPanelSection(props: DetailsSectionProps) {
   // A sheet (tablet, phone) is itself the dark surface: its cards go one step lighter (the Bot panel's rule).
   const sheet = useShell().mode !== "desktop";
   if (room === null) return null;
-  const nameOf = (member: string) => directory.records.find((record) => record.slug === member)?.spec?.name ?? member;
+  const nameOf = (member: string) => botName(directory.records.find((record) => record.slug === member) ?? null, member);
   const badge = roomRowView(room, nameOf, null).badge;
   return (
     <div className={cn("flex flex-col gap-6 px-1 pb-4 [--panel-bg:var(--canvas)]", sheet && "[--panel-bg:var(--surface)] dark:[--panel-card:var(--control)]")} data-testid="room-panel">

@@ -15,6 +15,7 @@ import type { RoutineClockEntry } from "../routines/clock.ts";
 import { parsePermissions, type PermissionLevel, type PermissionsView } from "../permissions/index.ts";
 import type { BotEvents, EventDelivery, EventDeliverySummary, EventRoutineInput, EventSources, SavedEventRoutine } from "../events/types.ts";
 import type { FileArea, FileEntry } from "../files/index.ts";
+import type { ImportLedger, ImportRun, ImportScan } from "../importer/types.ts";
 import { normalizeHandoffRecords, type HandoffRecord } from "../handoffs/record.ts";
 import { normalizeHandoffSettings, type HandoffSettings } from "../handoffs/policy.ts";
 import { normalizeRoomLines, normalizeRoomView, type RoomLine, type RoomView } from "./rooms.ts";
@@ -1424,6 +1425,22 @@ export function makeControlClient(options: ControlClientOptions) {
     owner: {
       get: async (): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("GET", "/v1/owner")),
       set: async (name: string | null): Promise<ControlResult<{ readonly name: string | null }>> => ownerResult(await call<unknown>("PUT", "/v1/owner", { json: { name } })),
+    },
+    /**
+     * Bring in from Claude Code and Codex (docs/design/import.md; the computer only). `scan` reads
+     * the agent homes once, on the owner's tap; the ledger records what each run made, for a second
+     * run and for Undo; notes are memory files the launcher writes into a Bot with their MEMORY.md line.
+     */
+    importer: {
+      scan: () => call<ImportScan>("POST", "/v1/import/scan", { json: {} }),
+      ledger: () => call<ImportLedger>("GET", "/v1/import/ledger"),
+      record: (run: ImportRun) => call<ImportLedger>("POST", "/v1/import/runs", { json: run }),
+      forget: (runId: string) => call<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}`),
+      forgetMade: (runId: string, keys: ReadonlyArray<string>) => call<ImportLedger>("DELETE", `/v1/import/runs/${segment(runId)}/made`, { json: { keys } }),
+      writeNote: (note: { readonly slug: string; readonly path: string; readonly contents: string; readonly line: string }) =>
+        call<{ readonly path: string; readonly integrity: string }>("POST", "/v1/import/notes", { json: note }),
+      removeNote: (note: { readonly slug: string; readonly path: string; readonly integrity: string; readonly line: string }) =>
+        call<{ readonly removed: boolean; readonly reason?: "changed" | "missing" }>("POST", "/v1/import/notes/remove", { json: note }),
     },
     /** Rooms (docs/hld/handoffs-rooms.md "Rooms phase 1 (v0.5)", R11). */
     rooms: {

@@ -336,6 +336,10 @@ export const T3_DENIED_TOOLS = [
   "t3_environment_link",
   "t3_environment_unlink",
   // Sends to any thread (optional threadId), with its upload pair.
+  // Moves this thread, with its code, to another machine (a card links one), and its receiving half:
+  // a thread made here from another machine's messages. Linked machines stay off (above).
+  "t3_thread_handoff",
+  "t3_thread_import",
   "t3_thread_send_attachments",
   "t3_attachment_prepare_upload",
   "t3_attachment_discard",
@@ -345,6 +349,15 @@ export const T3_DENIED_TOOLS = [
   // Its thread's provider, model or runtime mode (e.g. the user's ~/.claude instance), and preferences.
   "t3_thread_configure",
   "t3_environment_preferences_update",
+  // The MCP servers this server gives every agent: the list (commands, URLs, which secrets are
+  // stored) and add, replace or remove. A Bot's tools are its grants (connectors), never a server
+  // it adds for itself and every other Bot.
+  "t3_mcp_servers_read",
+  "t3_mcp_server_update",
+  // Sends text off this machine, to T3's team.
+  "t3_feedback",
+  // A turn's result as data, for the caller of a workflow or a delegated run: nothing of a Bot's asks for one.
+  "t3_submit_output",
   // T3's own look: its published themes and the server's default; set publishes CSS that T3's web
   // app and this machine's desktop app load. A Bot's look is bot-web's tokens, never the owner's T3.
   "t3_theme_read",
@@ -372,6 +385,8 @@ export const T3_DENIED_TOOLS = [
   "t3_thread_organize",
   "t3_thread_interrupt",
   "t3_workflow_stop",
+  // Durable workflow runs on this server: start one, list and read any run, answer its questions.
+  "t3_workflow",
   // Any thread's queued messages: list and read, and edit, cancel, reorder or steer with one.
   "t3_queue",
   // Pull requests (a Bot folder is never a git checkout).
@@ -384,6 +399,25 @@ export const T3_DENIED_TOOLS = [
   "unwatch_pull_request",
   "write_pull_request_guides",
   "read_pull_request_guide",
+  // T3 v0.1.15: the pull request itself (push a branch and open one, review, answer, merge), its
+  // checks, and a project's issue tracker. Coding work, and they act as the owner on a forge.
+  "pull_request_create",
+  "pull_request_list",
+  "pull_request_merge",
+  "pull_request_read",
+  "pull_request_respond",
+  "pull_request_review",
+  "pull_request_update",
+  "ci_logs",
+  "ci_rerun",
+  "create_issue",
+  "comment_on_issue",
+  "read_issue",
+  "list_issues",
+  "set_issue_state",
+  "link_issue",
+  "unlink_issue",
+  "list_thread_issues",
   // T3's SERVER reads host files these name, unsandboxed, past every read deny (security review of
   // fix/host-secrets-titles): `preview_act`'s `upload` (formerly `preview_upload`; it also clicks,
   // types, drags and scrolls in a tab) hands any absolute paths to a page (one approved card
