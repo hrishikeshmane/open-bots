@@ -43,18 +43,17 @@ describe("message results", () => {
     { id: "p-raw", title: "scratch repo" },
   ];
 
-  it("never lists the creation intro as the person's message: the Bot's hello in that chat is the result (Q-09)", () => {
+  it("never lists the creation intro as the person's message: a search for the hello's words is the Bot's hello (Q-09)", () => {
     const intro = introIds("t-chief").messageId;
-    const matches = [
-      match("t-chief", "p-chief", { messageId: intro, snippet: '…then end with exactly "Tell me what you need." Don\'t name any files…' }),
-      match("t-chief", "p-chief", { source: "assistant", messageId: "m-hello", snippet: "Hi, I'm Chief of Staff. Tell me what you need." }),
-      // A restarted intro has its own fixed id.
-      match("t-inbox", "p-inbox", { messageId: introIds("t-inbox", 2).messageId }),
-    ];
-    const results = messageResults(matches, bots, projects, { otherChats: false });
-    expect(results.map((result) => [result.key, result.source, result.messageId])).toEqual([["t-chief", "assistant", "m-hello"]]);
+    const brief = match("t-chief", "p-chief", { messageId: intro, snippet: '…then end with exactly "Tell me what you need." Don\'t name any files…' });
+    // T3 returns one match per chat, the person's first: the intro stands for the chat's hello.
+    const hello = messageResults([brief], bots, projects, { otherChats: false, query: "tell me what you need" });
+    expect(hello.map((result) => [result.key, result.source, result.snippet, result.messageId])).toEqual([["t-chief", "assistant", "Tell me what you need.", null]]);
+    // A word only in the brief is no result; a restarted intro has its own fixed id.
+    expect(messageResults([brief], bots, projects, { otherChats: false, query: "files" })).toEqual([]);
+    expect(messageResults([match("t-inbox", "p-inbox", { messageId: introIds("t-inbox", 2).messageId })], bots, projects, { otherChats: false, query: "quarterly" })).toEqual([]);
     // The person typing the same words is their message.
-    expect(messageResults([match("t-chief", "p-chief", { messageId: "m-typed" })], bots, projects, { otherChats: false }).map((result) => result.messageId)).toEqual(["m-typed"]);
+    expect(messageResults([match("t-chief", "p-chief", { messageId: "m-typed" })], bots, projects, { otherChats: false, query: "quarterly" }).map((result) => [result.source, result.messageId])).toEqual([["user", "m-typed"]]);
   });
 
   it("names each match's Bot, keeps T3's order, and leaves out other chats unless they are shown", () => {
