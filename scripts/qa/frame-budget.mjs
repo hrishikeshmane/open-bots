@@ -828,7 +828,9 @@ await quiet(1500);
 if (values.seed) {
   await page.goto(`${origin}/bots/${values.bot}`);
   await appReady("[data-testid=composer-input]");
-  await click(`button[aria-label$=" chats"]`);
+  // The chats menu is in the Bot's panel now (its header), which the pill in the chat's header opens.
+  if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel-chats]')`))) await click("[data-testid=chat-pill-toggle]");
+  await click("[data-testid=bot-panel-chats]");
   await click("[data-testid=title-menu-new]");
   await sleep(1500);
   for (let index = 0; index < 24; index += 1) {
