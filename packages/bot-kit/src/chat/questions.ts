@@ -25,6 +25,17 @@ export function optionLetter(index: number): string {
   return out;
 }
 
+const RECOMMENDED = /\s*\((?:recommended|recommend)\)\s*$/i;
+
+/**
+ * An option's label without the Bot's " (Recommended)" mark, and whether it had one (OPEN_BOTS_RULES:
+ * the option the Bot would pick ends its label with it). The answer still sends the option's value.
+ */
+export function recommendedOption(label: string): { readonly label: string; readonly recommended: boolean } {
+  const stripped = label.replace(RECOMMENDED, "");
+  return stripped === label || stripped.trim() === "" ? { label, recommended: false } : { label: stripped, recommended: true };
+}
+
 /** The option index a typed letter picks (case-insensitive), or -1. */
 export function optionIndexForKey(key: string, optionCount: number): number {
   if (key.length !== 1) return -1;

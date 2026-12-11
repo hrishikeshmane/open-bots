@@ -39,6 +39,8 @@ export interface DigestRoutine {
   readonly nextRunAt: string | null;
   /** "never" | "running" | "succeeded" | "failed" today. */
   readonly lastRunStatus: string;
+  /** When it last ran (the proactive brief's "ran since"); absent from older digests. */
+  readonly lastRunAt?: string | null;
 }
 
 export interface DigestBotInput {
