@@ -6,12 +6,16 @@
  *   reachState(input)          pure: the state from the browser, the probe and the server's health
  *   useAppReach(when)          probes this origin's /openbots.json?probe while `when` (every 10 s)
  *   launcherRestarting(word)   pure: whether a down server is a restart, by the launcher's own word
+ *   useServerRestarting(down)  that, on the active launcher's /v1/health (the banner and the notice)
  *   readLastOpen()             the notification that just opened the app (sw.ts wrote it): which Bot waits
  *
  * Nothing here makes a card answerable offline or queues anything: an answer sent late may approve
  * what you no longer mean.
  */
 import { useEffect, useState } from "react";
+
+import { useLauncherTopic } from "../connection/launcherEvents";
+import { healthTopic } from "../connection/launcherTopics";
 
 // The worker's names (src/sw/routes.ts; reach.test.ts checks they agree). Not imported from there:
 // a module the app and the worker both import becomes a shared chunk, and the worker must stay one file.
@@ -74,6 +78,17 @@ export function useLauncherRestarting(word: LauncherWord | null, down: boolean, 
     return () => clearTimeout(timer);
   }, [down, at, capMs]);
   return down && launcherRestarting(word, Math.max(now, Date.now()), capMs);
+}
+
+/**
+ * `useLauncherRestarting` on the active launcher's /v1/health as this page last heard it: what
+ * the chat banner and the connection notice both read (null word without a launcher token).
+ */
+export function useServerRestarting(down: boolean): boolean {
+  const health = useLauncherTopic(healthTopic, true);
+  const word: LauncherWord | null =
+    health.status === "ready" ? { live: true, stopping: health.value.stopping ?? null } : health.status === "error" && health.value !== null ? { live: false, stopping: health.value.stopping ?? null } : null;
+  return useLauncherRestarting(word, down);
 }
 
 /** This origin answers (its /openbots.json, past the worker's cache), probed while `when`. Null until known. */
