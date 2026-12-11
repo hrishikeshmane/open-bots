@@ -200,6 +200,14 @@ try {
   check("nothing downloaded the chat server", !/downloading the (chat )?server/i.test(output));
   check("the chat server was installed", NodeFS.existsSync(NodePath.join(state, "runtime")) && NodeFS.readdirSync(NodePath.join(state, "runtime")).some((name) => name.startsWith("t3-")), NodeFS.existsSync(NodePath.join(state, "runtime")) ? NodeFS.readdirSync(NodePath.join(state, "runtime")).join(", ") : "no runtime folder");
   check("the install's command was written", NodeFS.existsSync(NodePath.join(bin, "openbots")));
+  // What the app installed from the package it carries: the third-party notices and the avatars' animations.
+  const versionsDir = NodePath.join(state, "app", "versions");
+  const installedDirs = NodeFS.existsSync(versionsDir) ? NodeFS.readdirSync(versionsDir).map((name) => NodePath.join(versionsDir, name)) : [];
+  const notices = installedDirs.map((dir) => NodePath.join(dir, "src", "notices", "NOTICES.md")).find((file) => NodeFS.existsSync(file));
+  const assets = installedDirs.flatMap((dir) => (NodeFS.existsSync(NodePath.join(dir, "web", "assets")) ? NodeFS.readdirSync(NodePath.join(dir, "web", "assets")) : []));
+  const animations = NodeFS.readdirSync(NodePath.join(import.meta.dirname, "..", "..", "..", "packages", "bot-ui", "src", "avatar", "generated")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+  const absent = animations.filter((name) => !assets.some((file) => file.startsWith(`${name}-`) && file.endsWith(".js")));
+  check("the app installed NOTICES.md (it names the avatars' player) and every avatar animation", notices !== undefined && /lottie-web/.test(NodeFS.readFileSync(notices, "utf8")) && animations.length > 0 && absent.length === 0, `${animations.length} animations${absent.length ? `, missing: ${absent.slice(0, 5).join(", ")}` : ""}${notices === undefined ? ", no NOTICES.md" : ""}`);
   if (process.platform === "linux" && executable.endsWith(".AppImage")) {
     const entry = NodePath.join(env.XDG_DATA_HOME, "applications", "openbots.desktop");
     const text = NodeFS.existsSync(entry) ? NodeFS.readFileSync(entry, "utf8") : "";

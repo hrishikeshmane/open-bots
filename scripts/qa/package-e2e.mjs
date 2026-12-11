@@ -133,6 +133,10 @@ if (only.has("sums")) {
   const kitCheck = spawnSync(process.execPath, ["--input-type=module", "-e", "const k = await import('./src/kit.mjs'); const fs = await import('node:fs'); const missing = Object.keys(k.KIT_ENTRIES).filter((name) => !fs.existsSync(k.bundledKitFile(name))); await import('./src/proactive/service.mjs'); const kit = await k.importKit('bot-kit/proactive'); process.stdout.write(JSON.stringify({ packaged: k.PACKAGED, kits: Object.keys(k.KIT_ENTRIES).length, missing, proactive: typeof kit.proactiveStep }));"], { cwd: pkg, encoding: "utf8" });
   const kitResult = (() => { try { return JSON.parse(kitCheck.stdout); } catch { return null; } })();
   check("every kit the launcher names is bundled; the brief's worker loads from the package alone", kitCheck.status === 0 && kitResult?.packaged === true && kitResult.missing.length === 0 && kitResult.proactive === "function", kitResult ? `${kitResult.kits} kits${kitResult.missing.length ? `, missing: ${kitResult.missing.join(", ")}` : ""}` : kitCheck.stderr.trim().split("\n").slice(-2).join(" "));
+  // The avatars' generated animations (packages/bot-ui/src/avatar/generated, one chunk each) and the notice for their player.
+  const animations = fs.readdirSync(path.join(repoRoot, "packages", "bot-ui", "src", "avatar", "generated")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+  const noAnimation = animations.filter((name) => !lines.some((line) => new RegExp(`  web/assets/${name}-[\\w-]+\\.js$`).test(line)));
+  check("the web app in the package carries every avatar animation, and NOTICES.md names their player", animations.length > 0 && noAnimation.length === 0 && /lottie-web/.test(fs.readFileSync(path.join(pkg, "src", "notices", "NOTICES.md"), "utf8")), `${animations.length} animations${noAnimation.length ? `, missing: ${noAnimation.slice(0, 5).join(", ")}` : ""}`);
   check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
   // The public release names its licence and the third-party notices its web app carries (T3 Code's copies, Ionic, Inter).
   check("the package carries LICENSE and NOTICES.md (src/notices/, in SHA256SUMS)", ["LICENSE", "NOTICES.md"].every((name) => lines.some((line) => line.endsWith(`  src/notices/${name}`)) && fs.readFileSync(path.join(pkg, "src", "notices", name), "utf8") === fs.readFileSync(path.join(repoRoot, name), "utf8")));
@@ -277,6 +281,16 @@ if (only.has("server") && openbots) {
     })();
     check("setup --server-archive installs the pinned server with no download", installed.status === 0 && /✓ Server\s+\S+/.test(installed.stdout) && stamp?.sha256 === want.sha256, installed.status === 0 ? `${runtimes().join(", ")}` : `${installed.stdout}${installed.stderr}`.slice(-600));
     check("the archive is in the cache by its sha256", cachedServer().includes(`${want.sha256}.tar.gz`));
+    // A Bot's browser starts only when the launcher's driver pin is the version the server runtime ships (computer/box.mjs loadPlaywright).
+    const { PLAYWRIGHT_VERSION } = await import(new URL(`file://${path.join(pkg, "src", "computer", "box.mjs")}`).href);
+    const shipped = runtimes().map((name) => {
+      try {
+        return JSON.parse(fs.readFileSync(path.join(home, "runtime", name, "node_modules", "playwright-core", "package.json"), "utf8")).version;
+      } catch {
+        return "none";
+      }
+    });
+    check("the packaged launcher's browser driver pin is the one the pinned server ships", shipped.length > 0 && shipped.every((version) => version === PLAYWRIGHT_VERSION), `launcher ${PLAYWRIGHT_VERSION}, server runtime ${shipped.join(", ") || "not installed"}`);
     const checkOnly = openbots(["setup", "--check"], { env: NO_NETWORK });
     check("setup --check sees the server", /✓ Server\s/.test(checkOnly.stdout));
     openbots(["stop"]);

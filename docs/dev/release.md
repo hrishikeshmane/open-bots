@@ -80,7 +80,7 @@ deliberate act instead of an accident.
 
 | Job | Runs on | What |
 | --- | --- | --- |
-| `package` | `ubuntu-24.04` | On a tag, checks the tag. Lints `install.sh` (shellcheck, dash). `npm run setup`, `npm run pack -- --build`, then `package-e2e.mjs --only sums,installer,update` on the packed file (`sums` proves the package carries every launcher source file and every kit). Uploads the package. |
+| `package` | `ubuntu-24.04` | On a tag, checks the tag. Lints `install.sh` (shellcheck, dash). `npm run setup`, `npm run pack -- --build`, then `package-e2e.mjs --only sums,installer,update` on the packed file (`sums` proves the package carries every launcher source file, every kit, every avatar animation and `NOTICES.md`; the server stage they need proves the launcher's browser driver pin is the version the pinned server ships). Uploads the package. |
 | `desktop` (three) | `macos-15`, `ubuntu-24.04`, `ubuntu-24.04-arm` | The desktop app for its own architecture, around the package the first job built: unit tests, `scripts/dist.mjs --tarball`, then `scripts/launchCheck.mjs` on the shipped files (the app from the `.dmg`; the AppImage, then the `.deb` installed with apt). |
 | `assemble` | `ubuntu-24.04` | Gathers everything, checks the set against `expectedAssets`, writes `SHA256SUMS` and the notes. The run's summary lists each file with its size and sha256. |
 | `release` | `ubuntu-24.04` | A `v*` tag only. Attaches the checked files to a draft release. The only job with `contents: write`. |

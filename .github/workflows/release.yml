@@ -167,7 +167,8 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: apps/desktop
         run: |
-          sudo apt-get update -qq
+          # A third-party list on the runner answering 403 must not fail the build: xvfb is in Ubuntu's own lists.
+          sudo apt-get update -qq || echo "::warning::apt-get update failed; using the package lists the runner has"
           sudo apt-get install -y -qq xvfb
           chmod +x release/dist/*.AppImage
           xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage"
