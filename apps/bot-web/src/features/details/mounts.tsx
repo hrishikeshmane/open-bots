@@ -6,7 +6,7 @@
  *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5): mounted
  *   ComputerTab        S6, the Computer tab (§4.1)
  *
- * No Fallback row: the switch isn't built yet, and a row that does nothing is clutter (D42).
+ * No Fallback row until `SHOW_FALLBACK_ROW`: the switch isn't built yet, and a row that does nothing is clutter.
  *   PanelShare         S2, the chat header's Share menu, moved into the panel's top bar (§3)
  */
 import { MenuItem, MenuPopup, Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
@@ -34,7 +34,7 @@ import { useSelectedBot } from "./useSelectedBot";
  * the chat's own model switch (`switchBotModel`: bot.json and BotState, as the edit form's Save);
  * Every Bot is the picker's own.
  */
-function PanelModelPicker(props: { readonly bot: DetailsBot }) {
+function PanelModelPicker(props: { readonly bot: DetailsBot; readonly role?: "model" | "fallback" }) {
   const { bot } = props;
   const { record } = useBotRecord(bot.slug);
   const providers = useBotProviderChoices(bot.environmentId);
@@ -47,10 +47,11 @@ function PanelModelPicker(props: { readonly bot: DetailsBot }) {
       if (!result.ok) toast({ type: "error", title: "Couldn't change its model", description: result.error });
     });
   };
-  return <RealBotModelPicker botName={bot.name} disabled={phone} environmentId={bot.environmentId} onChange={onChange} slug={bot.slug} value={record === null ? bot.model : (modelOf(record) ?? bot.model)} />;
+  return <RealBotModelPicker botName={bot.name} disabled={phone} role={props.role ?? "model"} environmentId={bot.environmentId} onChange={onChange} slug={bot.slug} value={record === null ? bot.model : (modelOf(record) ?? bot.model)} />;
 }
 
-export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot }> = PanelModelPicker;
+export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot; readonly role?: "model" | "fallback" }> = PanelModelPicker;
+export { SHOW_FALLBACK_ROW } from "../bots/BotModelPicker";
 
 /** Stand-in for S6's tab: today's Computer pieces (the live preview, then its switch and Open screen), or why there is none. */
 function ComputerTabStub(props: DetailsSectionProps) {

@@ -47,6 +47,7 @@ vi.mock("../bots/EditBotPage", () => ({
 }));
 vi.mock("./mounts", () => ({
   BotModelPicker: () => createElement("button", { "data-testid": "panel-model" }, "Claude"),
+  SHOW_FALLBACK_ROW: false,
   ComputerTab: () => createElement("p", { "data-testid": "computer-tab" }, "Computer"),
 }));
 vi.mock("./panelPages", () => {

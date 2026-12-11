@@ -41,7 +41,7 @@ import { boundSurfacesOf, useChannels } from "../channels/store";
 import { AppMark } from "../connectors/parts";
 import { useRosterSnapshot } from "../roster/useRoster";
 import { useRoutineIntent } from "./intents";
-import { BotModelPicker, ComputerTab } from "./mounts";
+import { BotModelPicker, ComputerTab, SHOW_FALLBACK_ROW } from "./mounts";
 import {
   clearPanelOpening,
   leavePanel,
@@ -360,6 +360,7 @@ function WorksWith(props: { readonly bot: DetailsBot }) {
   return (
     <PanelGroup label="Works with" testId="details-works-with">
       <PanelValueRow control={<BotModelPicker bot={bot} />} label="Model" testId="works-with-model" />
+      {SHOW_FALLBACK_ROW ? <PanelValueRow control={<BotModelPicker bot={bot} role="fallback" />} label="Fallback" testId="works-with-fallback" /> : null}
       <div data-page="apps">
         <PanelValueRow
           label="Apps"

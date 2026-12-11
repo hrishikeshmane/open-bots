@@ -159,7 +159,7 @@ T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`
 project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
 the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
 than one would move. The Bot panel's Details › Model row mounts it; no Fallback row shows until
-the switch is built (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+the switch is built (`SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands

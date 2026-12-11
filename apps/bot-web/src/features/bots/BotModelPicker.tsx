@@ -198,20 +198,8 @@ export function BotModelPicker(props: BotModelPickerProps) {
 }
 
 /**
- * The edit form's "Runs on" rows until the Bot panel (shell S3) mounts the picker itself: Model
- * (the picker, writing the form's draft; Save applies it) and Fallback (not active yet).
+ * Whether the Fallback row shows. Off until the fallback switch exists (docs/design/fallback.md):
+ * a row that does nothing is clutter. The unit that builds the switch turns this on; the Bot panel's
+ * Details › Works with then shows it (features/details/BotPanel).
  */
-export function BotModelRows(props: Omit<BotModelPickerProps, "role" | "trigger">) {
-  return (
-    <div className="overflow-hidden rounded-group border border-group-border bg-group" data-testid="bot-model-rows">
-      <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 px-3 py-1.5 max-md:min-h-11">
-        <span className="shrink-0 text-sm">Model</span>
-        <BotModelPicker {...props} />
-      </div>
-      <div className="flex min-h-10 min-w-0 items-center justify-between gap-3 border-t border-border-soft px-3 py-1.5 max-md:min-h-11">
-        <span className="shrink-0 text-sm">Fallback</span>
-        <BotModelPicker {...props} role="fallback" />
-      </div>
-    </div>
-  );
-}
+export const SHOW_FALLBACK_ROW = false;

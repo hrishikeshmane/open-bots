@@ -205,6 +205,7 @@ try {
   await openPicker(desk);
   const focused = (await desk.evaluate(`document.activeElement?.closest('[data-testid=model-picker]') !== null && document.activeElement?.tagName === 'INPUT'`)) as boolean;
   check("the picker opens from the Model pill with the search focused", focused);
+  check("no Fallback row until the switch exists", !((await desk.evaluate(`!!${q("[data-testid=bot-fallback]")}`)) as boolean));
   const groups = (await desk.evaluate(`[...document.querySelectorAll('[data-testid=model-picker-group]')].map((el) => el.textContent)`)) as Array<string>;
   check("both providers are listed, each with its state", groups.length >= 2 && groups.some((text) => text.includes("Second fake")), groups);
   check("the current row names the Bot's model", ((await desk.evaluate(`${q("[data-testid=model-picker-current]")}?.textContent ?? ''`)) as string).includes("model"));
