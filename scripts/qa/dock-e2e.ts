@@ -366,7 +366,8 @@ try {
   // shield. Open the panel beside the waiting decision (a column at 1440, the sheet on a phone), read the
   // state, shoot, and close it again so the rest of the run sees the chat at rest.
   const withPanel = (label: string, phone: boolean, read: (label: string) => Step, shot: string): ReadonlyArray<Step> => [
-    phone ? { tap: "[data-testid=details-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
+    // The phone header's pill opens the panel sheet (it has no separate toggle).
+    phone ? { tap: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
     waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=details-permissions]')?.checkVisibility()", 10_000),
     { sleep: 700 },
     read(label),
@@ -911,7 +912,8 @@ try {
   ]);
   const q = (label: string) => (question.get(label) ?? null) as State | null;
   const asking = q("question-1440");
-  check("a question docks above the composer, out of the feed, the composer still usable", asking?.cards[0]?.kind === "question" && asking.feedDecisions === 0 && asking.composer?.disabled === false && !asking.focusInDock, asking && { cards: asking.cards.map((card) => card.kind), feed: asking.feedDecisions, composer: asking.composer, focus: asking.focusInDock });
+  // With nothing typed it takes the focus, so its letters pick (QA Q-10); a typed key still reaches the composer.
+  check("a question docks above the composer, out of the feed, the composer still usable, and the card has the focus (nothing was typed)", asking?.cards[0]?.kind === "question" && asking.feedDecisions === 0 && asking.composer?.disabled === false && asking.focusInDock, asking && { cards: asking.cards.map((card) => card.kind), feed: asking.feedDecisions, composer: asking.composer, focus: asking.focusInDock });
   say(`question before submit: ${JSON.stringify(question.get("question-before-submit"))}; after: ${JSON.stringify(question.get("question-after-submit"))}`);
   check("SHOULD 6: sent while a card waits, the dock says 'Sent. It reads this after you answer.'", question.get("sent-note") === "Sent. It reads this after you answer.", question.get("sent-note"));
   check("SHOULD 6: …and it queued: the question still waits in the dock (a steer would have closed it unanswered)", q("question-after-send")?.cards[0]?.kind === "question", q("question-after-send")?.cards.map((card) => card.kind));
