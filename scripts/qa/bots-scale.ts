@@ -63,8 +63,9 @@ if (values.cleanup) {
 } else {
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`control API: ${listing.error}`);
-  const environmentId = (listing.value.bots.find((entry) => entry.state)?.state as { environmentId?: string } | null)?.environmentId;
-  if (!environmentId) throw new Error("no Bot with a stored state on this server to take the environment id from; create one in bot-web first");
+  // The server names its own environment, so a server with no Bots yet can be seeded too.
+  const environmentId = ((await (await fetch(`${options.url}/.well-known/t3/environment`)).json()) as { environmentId?: string }).environmentId;
+  if (!environmentId) throw new Error(`the server at ${options.url} did not name its environment`);
   const model = { instanceId: values.instance, model: "default" };
   const taken = new Set(listing.value.taken);
   const bots: Array<Manifest["bots"][number]> = [];
