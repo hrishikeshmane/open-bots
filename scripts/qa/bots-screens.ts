@@ -104,8 +104,8 @@ steps.push(
   { sleep: 1000 },
   { type: ["[data-testid=bot-name]", tempName] },
   { type: ["[data-testid=bot-description]", "Plans trips end to end and keeps the itinerary current."] },
-  { click: "[data-testid=avatar-shape-drop]" },
-  { click: "[data-testid=avatar-color-amber]" },
+  { click: "[data-testid=avatar-shape-kit]" },
+  { click: "[data-testid=avatar-color-marigold]" },
   { click: "[data-testid=create-bot]" },
   leave("/bots/new/blank"),
   // Hidden, so the Hidden Bots page has a row.
