@@ -51,7 +51,7 @@
       "local": "src/chat/ContextWindowMeter.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, \"Chat context\" and \"Tidy up\" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh…), test ids; composerFloatingLayerProps dropped"
+      "note": "the ring, popover, bar and button as upstream; our plain ContextWindowView (the adapter's port of lib/contextWindow.ts), the formatters merged in, \"Chat context\" and \"Tidy up\" (OpenBots' words), `lines` and `footer` slots (what loads each turn; Start fresh\u2026), test ids; composerFloatingLayerProps dropped"
     },
     {
       "upstream": "lib/contextWindow.ts",
@@ -65,7 +65,7 @@
       "local": "src/chat/DockAlsoWaiting.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's \"Also waiting: … · Show\" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover"
+      "note": "line style only (lineClassName, icon, cut text, inline action with its touch hit area), for the dock's \"Also waiting: \u2026 \u00b7 Show\" line (research 29 WP4); not centred in the timeline's column, no NoticeText details popover"
     },
     {
       "upstream": "components/chat/TimelineUserMessageRow.tsx",
@@ -151,7 +151,7 @@
       "local": "src/components/AppRouteModal.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok’s 820px), closing gives the focus back to what had it when it opened (not a menu's item); the native titlebar inset and the phone's drag strip left out (bot-web never runs in T3's Electron shell, so both measure 0)"
+      "note": "onClose is a prop instead of useCloseAppModal (sidebar/mainAppLocation), env() safe areas instead of pt-safe/pb-safe, the full-screen phone layout switches at md (our phone, < 768px) instead of sm, no scale under reduced motion, Esc ignored while another layer (the palette, a dialog) is open above it, a className and test id on AppRouteModalClose, an onBeforeClose that can hold a close (a page's unsaved edits), a pointer open animates in (Base UI doesn't animate a dialog that mounts open; the phone's rises 16px) while a keyboard open and an Esc close are instant, a className that sizes the popup (Settings: Grok\u2019s 820px), closing gives the focus back to what had it when it opened (not a menu's item); the native titlebar inset and the phone's drag strip left out (bot-web never runs in T3's Electron shell, so both measure 0)"
     },
     {
       "upstream": "components/ui/autocomplete.tsx",
@@ -208,7 +208,7 @@
       "local": "src/components/command.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "as upstream; CommandGroupLabel sits 12px over its first row in regular weight (Grok's palette, GROK-PARITY §9), as cn's first argument so a caller's className still wins"
+      "note": "as upstream; CommandGroupLabel sits 12px over its first row in regular weight (Grok's palette, GROK-PARITY \u00a79), as cn's first argument so a caller's className still wins"
     },
     {
       "upstream": "components/ui/dialog-styles.ts",
@@ -332,7 +332,7 @@
       "local": "src/components/ProviderRow.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline · detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
+      "note": "the list row only (mode \"list\": the provider icon, name, status dot and \"headline \u00b7 detail\" line, classes as upstream); the instance editor, switch, version advisories, accent colours and settings writes dropped; an action and an expandable body take the switch's place"
     },
     {
       "upstream": "components/settings/providerStatus.ts",
@@ -420,14 +420,14 @@
       "local": "src/components/sidebar.tsx",
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
-      "note": "SidebarHeader, SidebarFooter, SidebarGroup, SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design §1)"
+      "note": "SidebarHeader, SidebarFooter, SidebarGroup, SidebarInput and SidebarMenuButton (sidebarMenuButtonVariants) only, as upstream; no provider, rail, sheet or collapsed-only tooltip (shell design \u00a71)"
     },
     {
       "upstream": "components/sidebar/SidebarThreadHeader.tsx",
       "local": "src/components/SidebarSearchHeader.tsx",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the search field and \"+\" as upstream, in OpenBots' words (Search Bots and messages, Clear search, New Bot) with a PlusIcon; no projects; result ids take a prefix; the \"+\" takes a test id and is left out without onNew (G1, shell design §1)"
+      "note": "the search field and \"+\" as upstream, in OpenBots' words (Search Bots and messages, Clear search, New Bot) with a PlusIcon; no projects; result ids take a prefix; the \"+\" takes a test id and is left out without onNew (G1, shell design \u00a71)"
     },
     {
       "upstream": "components/ui/skeleton.tsx",
@@ -668,7 +668,7 @@
       "local": "src/lib/sidebarTree.ts",
       "mode": "adapted",
       "commit": "9e09926d97824179d97311d1a810c6b5bb60d2d1",
-      "note": "the tree's aria-label is \"Roster\", not \"Threads\"; the rest verbatim (G1's rail and roster, DESIGN §4)"
+      "note": "the tree's aria-label is \"Roster\", not \"Threads\"; the rest verbatim (G1's rail and roster, DESIGN \u00a74)"
     },
     {
       "upstream": "lib/softwareKeyboard.ts",
@@ -840,6 +840,20 @@
       "local": "src/voice/pcmWorklet.ts",
       "mode": "copy",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed"
+    },
+    {
+      "upstream": "components/chat/ModelListRow.tsx",
+      "local": "src/chat/ModelListRow.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the ComboboxItem row, the name cut to one line with its full name on hover only when cut, the screen-reader provider name and the check as upstream; the provider mark only while searching across providers, a cost hint; favourites' star, jump keys, New and Unavailable badges and the disabled tooltip dropped (OpenBots offers only models that run here); modelPickerModelKey and its parser folded in (upstream modelPickerKeys.ts). `sync-ui add` refuses the file: it imports @t3tools/contracts types"
+    },
+    {
+      "upstream": "components/chat/ProviderInstanceIcon.tsx",
+      "local": "src/chat/ProviderInstanceIcon.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the logo table (Claude, OpenAI), their colours and the initials fallback as upstream, the driver as a plain string; the ACP-registry icon fetch, provider package icons, custom-endpoint tiles, accent colours and the instance badge dropped (Bots run on Claude, Codex and, in dev, the fake agent)"
     }
   ]
 }
