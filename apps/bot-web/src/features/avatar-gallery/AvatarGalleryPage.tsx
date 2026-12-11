@@ -2,11 +2,11 @@
  * The avatar gallery (dev only, ./register.ts): the lineup (./Lineup: the family side by side at
  * 96, 36 and 192px, dark and light) and the states sheet (every state at every size tier, light and
  * dark side by side), at full speed or in slow motion. "Play a reply" walks a few avatars through a
- * reply (work, done, a question) to watch the morphs; the state buttons drive the characters, the
+ * reply (work, done, a question) to watch the changes of state; the state buttons drive the characters, the
  * reaction buttons poke the heroes and the reaction row.
  */
 import { AVATAR_SHAPES, BOT_COLORS, SHAPE_NAMES } from "@open-bots/bot-kit/bots";
-import { AVATAR_STATES, BotAvatar, REACTIONS, setAvatarSpeed, type AvatarReaction, type AvatarState, type BotAvatarHandle } from "@open-bots/bot-ui/avatar/BotAvatar";
+import { AVATAR_REACTIONS, AVATAR_STATES, BotAvatar, setAvatarSpeed, type AvatarState, type BotAvatarHandle } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -20,7 +20,6 @@ const TIERS = [
 ] as const;
 const COLUMNS = [0, 3, 5, 10] as const;
 const SPEEDS = [1, 0.25, 0.1] as const;
-const REACTION_NAMES = Object.keys(REACTIONS) as ReadonlyArray<AvatarReaction>;
 type Choice = AvatarState | "still";
 type View = "lineup" | "states";
 
@@ -108,7 +107,7 @@ function Matrix(props: { readonly replay: number }) {
   );
 }
 
-/** A few avatars that go through a run together, to watch every morph between states. */
+/** A few avatars that go through a run together, to watch every change of state. */
 function Run(props: { readonly state: AvatarState }) {
   return (
     <div className="flex items-end gap-4" data-run-state={props.state} data-testid="gallery-run-avatars">
@@ -232,7 +231,7 @@ export function AvatarGalleryPage() {
               </Chip>
             ))}
             <span className="mx-2 opacity-40">|</span>
-            {REACTION_NAMES.map((name) => (
+            {AVATAR_REACTIONS.map((name) => (
               <Chip key={name} onClick={() => handles.current.forEach((handle) => handle.react(name))} testId={`gallery-react-${name}`}>
                 {name}
               </Chip>
