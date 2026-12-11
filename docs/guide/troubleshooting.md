@@ -42,6 +42,7 @@ report.
 | `SERVICE_FAILED` | Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile. |
 | `NO_SERVICE_MANAGER` | OpenBots runs until a reboot here: start it again with `openbots start` after one. |
 | `CLAUDE_INSTALL_FAILED` | Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up). |
+| `BROWSER_INSTALL_FAILED` | Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`). |
 | `TOOLS_MISSING` | Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md). |
 | `EXECUTOR_NOT_SET_UP` | Run `openbots executor setup`. |
 | `EXECUTOR_FAILED` | Read the message, then `openbots executor status`. |
@@ -121,6 +122,17 @@ reach that address (a proxy or firewall, or no network), so fix that and press *
 on another network. "Didn't start on this computer": install Claude Code yourself from
 code.claude.com. Either way, a Claude Code you install yourself is picked up within a minute, with
 no restart.
+
+**The Computer tab says the browser isn't installed, or that it couldn't be downloaded.**
+A Bot's own browser is a separate download of about 132 MB, made once per computer. Press
+**Install the browser** in the Computer tab on that computer (a phone can only watch), or run
+`openbots tools install` there. OpenBots downloads Chrome's browser build for testing from
+`storage.googleapis.com` over https, checks its size and SHA-256 against the ones written into
+OpenBots before unpacking it, and keeps it in its own folder. If any of that fails, nothing was
+installed, so trying again is safe (`BROWSER_INSTALL_FAILED`). "Couldn't be downloaded": this
+computer can't reach that address; fix that and press **Try again**. "Didn't match" or "had
+something in it that isn't the browser": something between you and that address changed the
+file; try again on another network.
 
 **Connect Claude's sign-in fails, stops, or never moves on.**
 "That code didn't work": press **Try again**, and copy the whole code the sign-in page shows.

@@ -4,6 +4,7 @@
  */
 import { siteOf } from "@open-bots/bot-kit/chat";
 import { sinceAt } from "@open-bots/bot-kit/routines";
+import type { ComputerBrowserInstall } from "@open-bots/bot-kit/control";
 import type { ThreadChatView } from "@open-bots/t3-adapter";
 
 import type { LauncherComputerState } from "../../connection/launcherComputer";
@@ -53,7 +54,10 @@ export function computerStatus(
  *   unavailable  no launcher token here, no computer for Bots on this install, or the launcher
  *                can't be reached (`retry`: Try again reads it again)
  *   off          computer use is off for this Bot (`canTurnOn`: this credential may turn it on)
- *   unready      on, but a part a browser needs is missing here (the launcher's sentence)
+ *   unready      on, but a part a browser needs is missing here (the launcher's sentence; a phone's
+ *                own sentence when the missing part is the browser, which only the computer installs)
+ *   install      on, the browser isn't installed, and this launcher installs it: Install the browser,
+ *                its progress, or why it failed with Try again
  *   idle         on, nothing open: Open a browser
  *   live         its browser is open (or you hold it while it starts)
  */
@@ -62,6 +66,7 @@ export type ComputerTabState =
   | { readonly kind: "unavailable"; readonly text: string; readonly retry: boolean }
   | { readonly kind: "off"; readonly text: string; readonly canTurnOn: boolean }
   | { readonly kind: "unready"; readonly text: string }
+  | { readonly kind: "install"; readonly install: ComputerBrowserInstall }
   | { readonly kind: "idle" }
   | { readonly kind: "live" };
 
@@ -83,6 +88,10 @@ export function computerTabState(state: LauncherComputerState, options: { readon
       : { kind: "off", text: `Computer use is off for ${name}. Turn it on to give it a browser of its own.`, canTurnOn: true };
   }
   if (info.running || info.controller === "you") return { kind: "live" };
+  const install = info.unready?.code === "no_browser" ? (info.unready.install ?? null) : null;
+  if (install !== null) {
+    return options.phone ? { kind: "unready", text: `The browser isn't installed on ${name}'s computer yet. Install it from that computer.` } : { kind: "install", install };
+  }
   if (info.unready !== null) return { kind: "unready", text: info.unready.message };
   return { kind: "idle" };
 }

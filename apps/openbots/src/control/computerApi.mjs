@@ -23,13 +23,17 @@
 //   POST   /v1/bots/:bot/computer/downloads/:id/save  copies a finished download into the Bot folder's downloads/
 //                                                 (a unique name, 0600): { saved: "downloads/<name>" }
 //   DELETE /v1/bots/:bot/computer/downloads/:id   deletes it from the quarantine: { ok: true }
+//   POST   /v1/computer/browser/install {}        installs the browser every Bot's computer runs (pinned, checked by
+//                                                 size and sha256; ../computer/browserInstall.mjs), or joins the install
+//                                                 running: { install: { phase, receivedBytes, totalBytes, failure } };
+//                                                 the GET above carries the same under `unready.install` while it is missing
 //   DELETE /v1/bots/:bot/computer/profile         Sign out of every site: { signedIn: [] }; with ?sites=forget it also
 //                                                 revokes every "Allow for this site" rule (forgetSiteRules):
 //                                                 { signedIn: [], forgotSites: <n> }
 //
 // Phone scopes (scopes.mjs): reading is `read`; Take over, its input, downloads and Sign out are `computer` (a
 // phone may sign the Bot in to a site, or out of all of them); On/Off is `admin` (it widens what a
-// Bot can do). 503 when this launcher has no computer host (a sidecar, a test).
+// Bot can do), and so is installing the browser (it changes the computer). 503 when this launcher has no computer host (a sidecar, a test).
 import { Reply, storedBotState } from "./bots.mjs";
 import { GuardError } from "./fsguard.mjs";
 import { botRoot } from "./memory.mjs";
@@ -149,6 +153,19 @@ const str = (value) => (typeof value === "string" ? value : null);
  * `offSince`: when the owner turned it off (BotState `computer.changedAt`), shown only while it is
  * off, so the chat can say a browser call failed because of that.
  */
+const INSTALL_PHASES = ["idle", "downloading", "unpacking", "ready", "failed"];
+/** The browser install's state as the app reads it (../computer/browserInstall.mjs createBrowserInstaller). */
+export function browserInstallView(state) {
+  const s = isObject(state) ? state : {};
+  const failure = isObject(s.failure) && typeof s.failure.message === "string" ? { reason: str(s.failure.reason), message: s.failure.message, next: str(s.failure.next) } : null;
+  return {
+    phase: INSTALL_PHASES.includes(s.phase) ? s.phase : "idle",
+    receivedBytes: Number.isSafeInteger(s.receivedBytes) && s.receivedBytes >= 0 ? s.receivedBytes : 0,
+    totalBytes: Number.isSafeInteger(s.totalBytes) && s.totalBytes > 0 ? s.totalBytes : null,
+    failure: s.phase === "failed" ? failure : null,
+  };
+}
+
 export function computerView(status, steps, { offSince = null } = {}) {
   const s = isObject(status) ? status : {};
   return {
@@ -169,7 +186,7 @@ export function computerView(status, steps, { offSince = null } = {}) {
     })),
     lastStepAt: s.lastStepAt ?? null,
     // While it isn't running: the first part a browser lacks here ({ code, message }), else null.
-    unready: isObject(s.unready) && typeof s.unready.code === "string" && typeof s.unready.message === "string" ? { code: s.unready.code, message: s.unready.message } : null,
+    unready: isObject(s.unready) && typeof s.unready.code === "string" && typeof s.unready.message === "string" ? { code: s.unready.code, message: s.unready.message, ...(isObject(s.unready.install) ? { install: browserInstallView(s.unready.install) } : {}) } : null,
     tabs: (Array.isArray(s.tabs) ? s.tabs : []).filter((tab) => isObject(tab) && typeof tab.id === "string").slice(0, 8).map((tab) => ({ id: tab.id, url: str(tab.url), site: str(tab.site), title: str(tab.title), bot: tab.bot === true, viewing: tab.viewing === true })),
     downloads: (Array.isArray(s.downloads) ? s.downloads : []).filter((entry) => isObject(entry) && typeof entry.id === "string").slice(0, 50).map((entry) => ({
       id: entry.id,
@@ -285,6 +302,14 @@ export function computerRoutes({ host, ensure, paths, readJson, setEnabled = nul
   const nothingNewer = () => Object.assign(new Reply(undefined, { "access-control-expose-headers": FRAME_HEADERS }), { status: 204 });
 
   return [
+    ["POST", ["v1", "computer", "browser", "install"], async (request) => {
+      const body = await readJson(request);
+      if (!isObject(body)) throw bad("a JSON object");
+      only(body, []);
+      const state = needHost().installBrowser?.() ?? null;
+      if (state === null) throw new GuardError(503, "this launcher doesn't install a browser", "computer_off");
+      return { install: browserInstallView(state) };
+    }],
     ["GET", ["v1", "bots", ":bot", "computer"], (_request, params) => view(bot(params.bot))],
     ["PUT", ["v1", "bots", ":bot", "computer"], async (request, params) => {
       const botId = bot(params.bot);
@@ -373,6 +398,7 @@ export function computerRoutes({ host, ensure, paths, readJson, setEnabled = nul
 
 /** The routes' phone scopes (scopes.mjs ROUTE_SCOPES). */
 export const COMPUTER_ROUTE_SCOPES = Object.freeze({
+  "POST /v1/computer/browser/install": "admin",
   "GET /v1/bots/:bot/computer": "read",
   "PUT /v1/bots/:bot/computer": "admin",
   "GET /v1/bots/:bot/computer/frame": "read",

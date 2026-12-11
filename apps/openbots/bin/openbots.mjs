@@ -49,6 +49,7 @@ import { builtInInstanceHomes, launcherT3Settings, readT3Settings } from "../src
 import { createControlCall } from "../src/controlCall.mjs";
 import { failureText, wordOf } from "../src/statusWords.mjs";
 import { toolsCommand } from "../src/toolsCli.mjs";
+import { installBrowserForCli } from "../src/computer/browserInstall.mjs";
 import { createBotsCli } from "../src/botsCli.mjs";
 import { createOperateSession } from "../src/operateSession.mjs";
 import { forgetTerminalAnswer, markTerminalAnswerSent, recordTerminalAnswer } from "../src/control/closers.mjs";
@@ -1884,7 +1885,7 @@ switch (command) {
     break;
   }
   case "tools":
-    await toolsCommand(positionals[1] ?? "status", values, layout, { say, die });
+    await toolsCommand(positionals[1] ?? "status", values, layout, { say, die, browser: installBrowserForCli });
     break;
   case "sign":
     await signCommand(positionals[1], values, { say, die });
