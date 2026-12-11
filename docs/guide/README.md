@@ -5,6 +5,7 @@
 - [Bring in from Claude Code and Codex](import.md): your agents become Bots, your instructions and memories come along.
 - [Chats, approvals, files and search](chat.md): also permission levels, helpers and Pages, and sharing a Bot.
 - [Routines](routines.md): schedules, the week view, catching up.
+- [Your morning brief and check-ins](brief.md): your primary Bot writes first, only when it's worth it.
 - [Handoffs between Bots](handoffs.md)
 - [Rooms](rooms.md): several Bots in one conversation.
 - [A Bot's own browser](computer.md): browsing, Take over, downloads.
