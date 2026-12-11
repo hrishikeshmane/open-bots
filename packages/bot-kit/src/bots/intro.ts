@@ -31,6 +31,9 @@ export const INTRO_MARKER = "[open-bots intro]";
 /** The most a restarted intro's reply says. */
 export const INTRO_WORDS = 60;
 
+/** The sentence the intro asks the Bot's hello to end with, exactly (search finds the hello by it). */
+export const INTRO_HELLO_END = "Tell me what you need.";
+
 /** What the chat's chip says instead of showing the message. */
 export const INTRO_TITLE = "Getting to know you";
 
@@ -210,7 +213,7 @@ export function introMessage(input: IntroInput): string {
     "",
     `Reply to your owner in one short message, under ${INTRO_WORDS} words:`,
     "",
-    "1. **Your role**, in 1–2 short sentences: start with \"Hi, I'm\" and your name, say what you'll do for them, then end with exactly \"Tell me what you need.\" Don't name any files.",
+    `1. **Your role**, in 1–2 short sentences: start with "Hi, I'm" and your name, say what you'll do for them, then end with exactly "${INTRO_HELLO_END}" Don't name any files.`,
     // Codex Bots can't use apps yet (connectors CODEX_NO_APPS): no apps to list or suggest (CP-07).
     ...(apps ? [`2. **Your apps**: ${appsLine(input)}`] : []),
     "",

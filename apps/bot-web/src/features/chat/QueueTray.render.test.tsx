@@ -11,9 +11,10 @@ import { QueueTray } from "./QueueTray";
 
 const ENVELOPE = handoffEnvelope({ nonce: "5b1e09aa", id: "h1", from: { name: "Chief of Staff", botId: "chief" }, task: "Draft a reply to Dana.", context: "", files: [], reply: true });
 
-const tray = (messages: ReadonlyArray<Record<string, unknown>>) =>
+const tray = (messages: ReadonlyArray<Record<string, unknown>>, steerBlocked = false) =>
   renderToStaticMarkup(
     <QueueTray
+      steerBlocked={steerBlocked}
       onCancel={() => {}}
       onResume={() => {}}
       onSteer={() => {}}
@@ -38,5 +39,14 @@ describe("QueueTray", () => {
     expect(agent).toContain("Another agent");
     expect(agent).toContain("A handoff from Chief of Staff, another of your owner&#x27;s Bots.");
     expect(agent).not.toMatch(/&lt;handoff-|handoff-5b1e09aa/u);
+  });
+
+  it("says a routine's fire waits for your answer while a card holds the chat, never 'after the current reply' (qa-fresh Q-04)", () => {
+    const [behindCard] = rows(tray([{ text: "Brief me", scheduledTaskId: "task-1" }], true));
+    expect(behindCard).toContain("Morning brief");
+    expect(behindCard).toContain("waits for your answer, then runs");
+    expect(behindCard).not.toContain("current reply");
+    const [behindWork] = rows(tray([{ text: "Brief me", scheduledTaskId: "task-1" }]));
+    expect(behindWork).toContain("runs next, after the current reply");
   });
 });

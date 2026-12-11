@@ -17,7 +17,7 @@ import { displayRecipient, presentOutboundDraft } from "../chat/drafts.ts";
 import { dayKey, epochOf } from "../chat/format.ts";
 import { replyBlocks } from "../chat/fenced.ts";
 import { withoutQuote } from "../chat/messageActions.ts";
-import { modelUnavailable, providerErrorReply, signedOutMessage } from "../chat/providerErrors.ts";
+import { failureAction, failureWords, modelUnavailable, providerErrorReply } from "../chat/providerErrors.ts";
 import { planLimitLabel, replyMarker } from "../routines/outcome.ts";
 import { deriveAttention, type Attention } from "./attention.ts";
 
@@ -244,10 +244,13 @@ export function statusLine(
     // error is the generic "Claude gave up…", the reason is in Claude's API-error reply.
     const errorReply = thread.lastMessage && thread.lastMessage.role !== "user" && providerErrorReply(thread.lastMessage.text) ? thread.lastMessage.text : null;
     if (modelUnavailable(thread.lastError, errorReply)) return "Model not available";
-    // The server's signed-out error names `claude auth login` whatever the Bots sign in with.
-    if (signedOutMessage(thread.lastError)) return `Couldn't reply: sign in to ${signInTo ?? "your provider"} again`;
-    const reason = thread.lastError ? summarizeMessage(thread.lastError, 90) : "";
-    return reason ? `Couldn't reply: ${reason}` : "Couldn't reply";
+    // Anything else in the chat card's plain words (chat providerErrors `failureWords`), never the
+    // provider's or the server's own ("Fake agent: scripted failure", "check the server logs", or
+    // `claude auth login` whatever the Bots sign in with): QA Q-08. A sign-in names who to sign in to.
+    const action = failureAction({ failureClass: "unknown", code: null, message: thread.lastError ?? null, retryable: null, words: errorReply });
+    if (action === null) return "Couldn't reply";
+    const says = failureWords(action, { provider: signInTo ?? "your provider", resetsAt: null, retries: "", stillRetrying: false });
+    return action === "sign-in" ? says.message : says.title;
   }
   // While it works the line comes from the shell: a message fetched earlier would be stale.
   if (attention.state === "working" || attention.state === "thinking") return attention.label;

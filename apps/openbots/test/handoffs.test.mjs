@@ -107,7 +107,7 @@ function fakeT3() {
     const active = blocking(t);
     // T3's shell: `latestRunId` never a queued run; `latestUserMessageAt` moves with every user message, a queued one too.
     const latest = t.runs.filter((run) => run.status !== "queued").at(-1);
-    onItem({ kind: "thread", thread: { id, projectId: t.projectId ?? (id === "thread-a" ? "project-a" : id === "thread-c" ? "project-c" : "project-b"), activeRunId: active?.id ?? null, latestRunId: latest?.id ?? null, latestUserMessageAt: t.messagedAt ?? null } });
+    onItem({ kind: "thread", thread: { id, projectId: t.projectId ?? (id === "thread-a" ? "project-a" : id === "thread-c" ? "project-c" : "project-b"), activeRunId: active?.id ?? null, latestRunId: latest?.id ?? null, latestUserMessageAt: t.messagedAt ?? null, pendingRuntimeRequest: t.request ?? null } });
   };
   let nativeSerial = 0;
   /** A run starts in the agent's live conversation, or a new one when there is none (T3: the attempt's native thread). */
@@ -1494,6 +1494,57 @@ describe("security review r1", () => {
       const keptAtOnce = records(m).find((record) => record.id === third.id);
       assert.equal(keptAtOnce.state, "kept");
       assert.equal(keptAtOnce.reason, NO_MODEL_A);
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("qa-fresh Q-04: a Bot whose home chat only waits on the owner's answer takes the handoff in its own chat at once", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    // Inbox Concierge's intro asks its questions: the run stays open, its card waits on the owner.
+    const intro = t3.ownerRun("thread-b", { text: "[open-bots intro]", status: "waiting" });
+    t3.threads.get("thread-b").request = { id: "req-intro", kind: "user-input", createdAt: null };
+    let made = 0;
+    const connect = async (body) => body({ launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId) });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      t3.emit("thread-b");
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      const current = records(m)[0];
+      assert.equal(current.state, "working", "delivered, not waiting behind the card");
+      assert.ok(!current.busySince, "never said busy");
+      assert.notEqual(current.delivery.threadId, "thread-b", "in a chat of its own");
+      assert.equal(t3.threads.get("thread-b").runs.find((run) => run.id === intro.id).status, "waiting", "the questions still wait for the owner");
+    } finally {
+      worker.stop();
+    }
+  });
+
+  it("qa-fresh Q-04: work in the home chat still holds a handoff; once that run only asks the owner, the handoff starts", async () => {
+    const m = machine();
+    const t3 = fakeT3();
+    const owner = t3.ownerRun("thread-b", { text: "still talking", status: "running" });
+    let made = 0;
+    const connect = async (body) => body({ launchThread: async (input) => t3.chatIn(`chat-${++made}`, input.projectId) });
+    const worker = await workerOn(m, t3, { connect });
+    try {
+      t3.emit("thread-b");
+      t3.ownerRun("thread-a", { text: "go", reply: block(TASK) });
+      await worker.tick();
+      await worker.tapSend(records(m)[0].id);
+      await worker.tick();
+      assert.equal(records(m)[0].state, "queued", "busy: it waits");
+      assert.ok(records(m)[0].busySince);
+      // The run now asks the owner something: it no longer works, so the handoff starts.
+      t3.threads.get("thread-b").request = { id: "req-1", kind: "command_execution_approval", createdAt: null };
+      t3.emit("thread-b");
+      await worker.tick();
+      assert.equal(records(m)[0].state, "working");
+      assert.equal(t3.threads.get("thread-b").runs.find((run) => run.id === owner.id).status, "running");
     } finally {
       worker.stop();
     }

@@ -963,15 +963,18 @@ export function createHandoffWorker({
       }
       if (paused) continue;
       if (record.state !== "queued" && record.state !== "answer-queued") continue;
-      // A busy Bot waits (no RPC until the shell says it is quiet). A Bot works on one thing at a time
-      // (Fable side chats change 4, security L1), though each delivery goes into a chat of its own: any
-      // chat of its project working, a handoff run of its own still working, or one started this tick.
+      // A busy Bot waits (no RPC until the shell says it is quiet; bot-kit `receiverBusy`): one thing at
+      // a time, though each delivery goes into a chat of its own, and a card waiting on the owner is no work.
       const receiverId = record.state === "queued" ? record.target.botId : record.source.botId;
       const receiver = botsNow().find((bot) => bot.botId === receiverId);
-      const own = record.state === "queued" ? record.delivery?.threadId : record.answer?.delivery?.threadId;
-      const chatWorking = [...threads.values()].some((thread) => thread.activeRunId != null && ((receiver !== undefined && thread.projectId === receiver.projectId) || thread.id === receiver?.homeThreadId || thread.id === own));
-      const handoffWorking = records.some((other) => other.id !== record.id && other.state === "working" && other.target.botId === receiverId);
-      if (chatWorking || handoffWorking || startedNow.has(receiverId)) {
+      const busy = kit.receiverBusy({
+        chats: threads.values(),
+        receiver,
+        ownThreadId: record.state === "queued" ? record.delivery?.threadId : record.answer?.delivery?.threadId,
+        handoffWorking: records.some((other) => other.id !== record.id && other.state === "working" && other.target.botId === receiverId),
+        startedThisTick: startedNow.has(receiverId),
+      });
+      if (busy) {
         if (!record.busySince) await markBusy(record.id).catch(() => undefined);
         continue;
       }
