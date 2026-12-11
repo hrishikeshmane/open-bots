@@ -211,7 +211,11 @@ async function onFreshStack(label: string, steps: ReadonlyArray<Step>): Promise<
   // The dev stack's recorded sandbox tools (read only, as calm-shots does), so a host whose own
   // tools aren't set up still opens the first run, not the tools page.
   const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
-  if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+  if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) {
+    fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+    // The copies are ours to remove at the end: writable by their owner, as the originals are not.
+    execFileSync("chmod", ["-R", "u+w", path.join(scratch, "tools")]);
+  }
   const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
   for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
   const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
