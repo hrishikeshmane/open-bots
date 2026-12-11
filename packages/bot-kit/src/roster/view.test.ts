@@ -407,6 +407,30 @@ describe("section headings (simplify-v04 change 4)", () => {
   it("show once the user has made a section", () => {
     expect(showsSectionHeadings(buildRosterView([bot("a"), bot("b", { section: "Daily" })]))).toBe(true);
   });
+
+  it("show once a room sits under the Bots, so Rooms is never the only label (shell design §2)", () => {
+    expect(showsSectionHeadings(buildRosterView([bot("a")]), { rooms: true })).toBe(true);
+    expect(showsSectionHeadings(buildRosterView([bot("a")]), { rooms: false })).toBe(false);
+  });
+});
+
+describe("sidebar order (Settings › General, shell design §7)", () => {
+  const bots = [
+    bot("zed", { thread: thread({ id: "z", updatedAt: at("09:00") }) }),
+    bot("amy", { thread: thread({ id: "a", updatedAt: at("07:00") }) }),
+    bot("kim", { thread: thread({ id: "k", updatedAt: at("08:00"), status: "running" }) }),
+    bot("pia", { pinned: true, thread: thread({ id: "p", updatedAt: at("06:00") }) }),
+  ];
+  const slugs = (order: ReadonlyArray<{ readonly slug: string }>) => order.map((row) => row.slug);
+
+  it("is recent by default: pins first, then working, then the latest news", () => {
+    expect(slugs(buildRosterView(bots).order)).toEqual(["pia", "kim", "zed", "amy"]);
+  });
+
+  it("holds the owner's order with 'yours': pins first, then their list, then by name; news never moves a row", () => {
+    expect(slugs(buildRosterView(bots, { sidebarOrder: "yours" }).order)).toEqual(["pia", "amy", "kim", "zed"]);
+    expect(slugs(buildRosterView(bots, { sidebarOrder: "yours", ownOrder: ["zed", "pia"] }).order)).toEqual(["pia", "zed", "amy", "kim"]);
+  });
 });
 
 describe("the roster's words (simplify-v04 change 4: status as words, not colour)", () => {
