@@ -27,11 +27,11 @@ export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--no-service", "--ur
  * label ends the step.
  */
 export const SETUP_STEPS = Object.freeze([
-  { id: "install", title: "Installing OpenBots", labels: ["This computer", "Command", "Installed"] },
-  { id: "server", title: "Downloading the chat server", labels: ["Chat server", "Ports"] },
-  { id: "sandbox", title: "Checking the sandbox", labels: ["Sandbox", "Secrets"] },
-  { id: "claude", title: "Finding Claude Code", labels: ["Claude Code", "Codex", "Server", "Bots set up", "Signed in"] },
-  { id: "apps", title: "Getting apps ready", labels: ["Apps"] },
+  { id: "install", title: "Installing OpenBots", labels: ["This computer", "Ports", "Command", "Installed"] },
+  { id: "server", title: "Downloading the server", labels: ["Server"] },
+  { id: "sandbox", title: "Checking the sandbox", labels: ["Sandbox", "Bots' commands", "Secrets"] },
+  { id: "claude", title: "Finding Claude Code", labels: ["Bots set up", "Claude Code"] },
+  { id: "apps", title: "Getting apps ready", labels: ["Apps", "Running"] },
 ]);
 
 const LINE = /^ {2}([✓!-]) (.{15}) ?(.*)$/u;
@@ -39,8 +39,8 @@ const LINE = /^ {2}([✓!-]) (.{15}) ?(.*)$/u;
 /**
  * Each step's state from setup's output so far: `{ id, title, state, detail }`, state pending |
  * active | done | warn. A step is over once its last label or a later step's line shows; the
- * first one that isn't is active (`finished`, a setup that succeeded: none is). A `!` line, or
- * "Signed in: not yet", makes its step warn with that line as the detail.
+ * first one that isn't is active (`finished`, a setup that succeeded: none is). A `!` line, or a
+ * Claude Code that isn't found or signed in (`-`), makes its step warn with that line as the detail.
  */
 export function setupProgress(lines, { finished = false } = {}) {
   const seen = new Set();
@@ -54,8 +54,7 @@ export function setupProgress(lines, { finished = false } = {}) {
     if (index === -1) continue;
     seen.add(index);
     if (SETUP_STEPS[index].labels.at(-1) === label) ended.add(index);
-    // "Secrets" (credential-looking folders) is a hint whose fix is a file edit: Diagnostics shows it, setup's screen doesn't.
-    const warns = (match[1] === "!" && label !== "Secrets") || (label === "Signed in" && match[1] === "-");
+    const warns = match[1] === "!" || (label === "Claude Code" && match[1] === "-");
     if (warns && !warnings.has(index)) warnings.set(index, `${label}: ${match[3]}`);
   }
   const over = (index) => finished || ended.has(index) || [...seen].some((later) => later > index);

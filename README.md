@@ -73,9 +73,9 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 <img src="docs/showcase/handoff-02-answer-waits-1440-dark.png" width="720" alt="Research Analyst hands a task to Inbox Triage; Inbox Triage's draft email to Ana waits, with Send back to Research Analyst and Keep here">
 
-**A friendly first run.** Your first Bot asks what to call you, then offers to connect Gmail and Calendar.
+**A friendly first run.** Your first Bot speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
 
-<img src="docs/showcase/openbot-first-run-1440-dark.png" width="720" alt="OpenBot's first run: it says hi, asks what to call you and what to call it, then offers Gmail and Google Calendar with a Connect button each">
+<img src="docs/showcase/openbot-first-run-1440-dark.png" width="720" alt="OpenBot's first run: a hello, a line about what it sees on this install, and a card asking what to take on first with three starter jobs and I'll type my own, the message box ready underneath">
 
 **On your phone.** A chat with a card to approve, and a room.
 

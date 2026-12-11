@@ -22,13 +22,13 @@
 // What a killed install left is swept by the next one under the lock: every staging dir (only a
 // holder makes one), and a download temp file in the shared cache whose pid is dead or that
 // nothing has written for longer than a download may take.
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { cacheDir, fetchHttps, openHttps } from "./compatFetch.mjs";
-import { compatTrial, patchExecutorTree } from "./executorCompat.mjs";
+import { compatTrial, patchExecutorTreeGently } from "./executorCompat.mjs";
 import { firstLink } from "./install.mjs";
 import { pidAlive, withLock } from "./lock.mjs";
 import { APP_DIR, REPO_ROOT } from "./paths.mjs";
@@ -252,14 +252,38 @@ async function ensureArchive(want, { cache, fetchImpl, offline, onBytes, log }) 
   return downloadExecutorArchive(want, cached, { fetchImpl, onBytes });
 }
 
-/** Unpacks the checked archive (from one open fd, so tar reads the bytes that were checked) into a staging dir under `parent`. */
-function unpack(file, want, parent) {
+/** `tar` reading the archive from `fd`, without holding this process up: `{ status, stderr }`. */
+const untarFrom = (fd, staging) =>
+  new Promise((resolve) => {
+    let stderr = "";
+    let child;
+    try {
+      child = spawn("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { stdio: [fd, "ignore", "pipe"] });
+    } catch (error) {
+      resolve({ status: 1, stderr: String(error?.message ?? error) });
+      return;
+    }
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < 4096) stderr += chunk;
+    });
+    child.on("error", (error) => resolve({ status: 1, stderr: String(error?.message ?? error) }));
+    child.on("close", (status) => resolve({ status: status ?? 1, stderr }));
+  });
+
+/**
+ * Unpacks the checked archive (from one open fd, so tar reads the bytes that were checked) into a
+ * staging dir under `parent`. The launcher gets apps ready as it starts, in the process that
+ * serves its API: the unpack runs beside it, so the API answers meanwhile (a first `openbots
+ * setup` waited 11 s on it).
+ */
+async function unpack(file, want, parent) {
   const fd = fs.openSync(file, "r");
   const staging = fs.mkdtempSync(path.join(parent, ".executor-staging-"));
   try {
     checkFd(fd, file, want);
-    const untar = spawnSync("tar", ["-xzf", "-", "-C", staging, "--strip-components=1", "--no-same-owner"], { encoding: "utf8", stdio: [fd, "pipe", "pipe"] });
-    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${(untar.stderr || untar.error?.message || "").trim().slice(0, 300)}`);
+    const untar = await untarFrom(fd, staging);
+    if (untar.status !== 0) throw new Error(`the Executor archive ${want.name} doesn't unpack: ${untar.stderr.trim().slice(0, 300)}`);
     const link = firstLink(staging);
     if (link) throw new Error(`the Executor archive holds a symbolic link (${path.relative(staging, link)}); refusing it`);
     if (!fs.statSync(path.join(staging, binaryName(want)), { throwIfNoEntry: false })?.isFile()) throw new Error(`the Executor archive ${want.name} has no executable`);
@@ -289,7 +313,7 @@ function trialRun(binary, want) {
  */
 export async function ensureExecutorRuntime(
   paths,
-  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTree, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
+  { pin = readExecutorPin(), key = platformKey(), cache = cacheDir(), fetchImpl = fetch, offline = process.env.OPEN_BOTS_EXECUTOR_ARCHIVE || null, onProgress = () => {}, log = () => {}, compat = null, patchTree = patchExecutorTreeGently, trial = compat ? compatTrial : trialRun, waitMs = INSTALL_WAIT_MS } = {},
 ) {
   const want = executorArchivePin(pin, key);
   const runDir = path.join(executorBase(paths), "run");
@@ -367,14 +391,14 @@ async function installUnlocked(paths, want, { cache, fetchImpl, offline, onProgr
   });
   onProgress({ phase: "unpack", percent: 100 });
   fs.mkdirSync(parent, { recursive: true, mode: 0o700 });
-  const staging = unpack(archive, want, parent);
+  const staging = await unpack(archive, want, parent);
   try {
     onProgress({ phase: "check", percent: 100 });
     if (compat) {
-      const patched = patchTree(staging, compat);
+      const patched = await patchTree(staging, compat);
       log(`pointed ${patched.length} of Executor's programs at OpenBots' own system libraries (${compat.glibc})`);
     }
-    trial(path.join(staging, binaryName(want)), want);
+    await trial(path.join(staging, binaryName(want)), want);
     fs.writeFileSync(path.join(staging, STAMP), stampOf(want, compat?.glibc ?? null), { mode: 0o600 });
     fs.rmSync(target, { recursive: true, force: true });
     fs.renameSync(staging, target);
