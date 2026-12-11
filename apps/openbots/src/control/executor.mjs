@@ -38,7 +38,7 @@ import { ensureRoot, GuardError, readManaged, removeManaged, writeManaged } from
 import { appDetailView, overviewStatuses } from "./executorShape.mjs";
 
 /** The Executor release this launcher runs and is tested against (CONNECTORS.md §7). */
-export const EXECUTOR_VERSION = "2.0.0-beta.54";
+export const EXECUTOR_VERSION = "2.0.0-beta.87";
 export const DEFAULT_EXECUTOR_PORT = Object.freeze({ dev: 4399, prod: 4312 });
 export const EXECUTOR_CONFIG_FILE = "executor.json";
 /** The owner turned apps off on purpose (`readAppsOff`); never there next to executor.json. */

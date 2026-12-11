@@ -1,5 +1,5 @@
 // Executor's app and account shapes (executor@2.0.0-beta.37, read on a real runtime and in its
-// bundled contracts) as OpenBots shows them. Pure, so the mapping is tested without Executor.
+// bundled contracts; checked again on beta.87) as OpenBots shows them. Pure, so the mapping is tested without Executor.
 //
 //   requirementView(name, req)   a requirement's provider, cardinality and sign-in methods; a
 //                                 `secrets` method's fields come from its JSON schema
@@ -149,6 +149,23 @@ export function appDetailView(app) {
 const HEALTH = new Set(["healthy", "credentials_rejected", "forbidden", "upstream_unavailable", "check_failed"]);
 const SIGN_IN = new Set(["saved", "reconnect", "unavailable"]);
 
+/**
+ * The overview's (app, account) links in both scopes: `links` (user-scoped, every version) and, since
+ * beta.87, `appLinks` (app-scoped, which `links` leaves out). One entry per pair, first kept.
+ */
+export function overviewLinks(overview) {
+  const seen = new Set();
+  const out = [];
+  for (const link of [...(Array.isArray(overview?.links) ? overview.links : []), ...(Array.isArray(overview?.appLinks) ? overview.appLinks : [])]) {
+    if (!isRecord(link) || typeof link.app !== "string" || typeof link.account !== "string") continue;
+    const key = `${link.app}\u0000${link.account}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ app: link.app, account: link.account });
+  }
+  return out;
+}
+
 /** One account of the overview: `{ id, label, provider, method, signIn, health, createdAt }`. */
 export function accountView(account, appId = null) {
   const check = (Array.isArray(account?.health?.apps) ? account.health.apps : []).find((entry) => appId === null || entry?.app === appId)?.check ?? null;
@@ -175,7 +192,7 @@ export function appStatus(app, overview) {
   if (activeVersion(app) === null) return "not_deployed";
   const requirements = isRecord(app.requirements?.accounts) ? Object.keys(app.requirements.accounts) : [];
   if (requirements.length === 0) return "no_sign_in";
-  const linked = (Array.isArray(overview?.links) ? overview.links : []).filter((link) => link?.app === app.id).map((link) => link.account);
+  const linked = overviewLinks(overview).filter((link) => link.app === app.id).map((link) => link.account);
   if (linked.length === 0) return "not_signed_in";
   const accounts = (Array.isArray(overview?.accounts) ? overview.accounts : []).filter((account) => linked.includes(account?.id)).map((account) => accountView(account, app.id));
   if (accounts.length === 0) return "not_signed_in";
@@ -189,7 +206,7 @@ export function appStatus(app, overview) {
 export function overviewStatuses(overview) {
   const apps = Array.isArray(overview?.apps) ? overview.apps : [];
   const accounts = Array.isArray(overview?.accounts) ? overview.accounts : [];
-  const links = Array.isArray(overview?.links) ? overview.links : [];
+  const links = overviewLinks(overview);
   return new Map(
     apps
       .filter((app) => isRecord(app) && typeof app.id === "string" && app.slug !== "executor")

@@ -2,7 +2,7 @@
 // (`executor-<version>-<platform>-<arch>.tgz` beside the release's SHA256SUMS), pinned by sha256
 // in executor-pin.json the way t3-pin.json pins the chat server (serverFetch.mjs):
 //
-//   { "version": "2.0.0-beta.54", "sumsSha256": "<sha256 of SHA256SUMS>",
+//   { "version": "2.0.0-beta.87", "sumsSha256": "<sha256 of SHA256SUMS>",
 //     "archives": { "linux-x64": { "sha256": "…", "size": 135029601 }, "darwin-arm64": { "sha256": "…" } } }
 //
 // A launcher's start (apps are on by default), `POST /v1/executor/turn-on` and `openbots executor start` call
