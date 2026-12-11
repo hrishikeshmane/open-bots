@@ -59,11 +59,12 @@ The motion this note uses is all existing tokens (`--duration-popover` 180, `--d
 
 | | Today (measured, `reports/design-gap/today`) | Target |
 |---|---|---|
-| Top | two 32px round buttons, Search and New Bot | **three 36px circles** on `--pill`, right-aligned, 8px apart: Home, Search (⌘K), New Bot (⌘N). Search still expands into `SidebarSearchHeader` |
+| Top | two 32px round buttons, Search and New Bot | **three 36px circles** on `--pill`, right-aligned, 8px apart: **This computer** (a laptop mark; a menu of the computers this browser knows, from today's `features/connection/ServerList.tsx`, with a dot when one is offline, and "Add a computer"), Search (⌘K), New Bot (⌘N). Search still expands into `SidebarSearchHeader`. Home stays where it is today (Escape, or the selected row again) |
 | Sections | headings only once the owner names one; rooms sit in the Bot list | a 12px medium muted heading per section, 22px above, 8px below; **Rooms** gets its own heading once a room exists |
 | Row | 54px, 36px face, name 14/20, preview 13/18, 10px radius | 56px, 36px face, name 14/18 medium, **one** preview line 13/18 muted, `--radius-row` 12px, 12px inset. Unread: preview in body colour plus the 8px dot. Time only when unread, 11px faint at the name's end |
 | Preview text | shows slugs ("Handoff to inbox-triage", a room's "chief-of-staff, inbox-triage, …") | names, never slugs (a defect today) |
-| Bottom | host initials + "my-laptop" + an apps-grid button once any app is connected | **your face (36px circle) + one "Connect apps" pill** that fills the row and shows up to three connected app icons (16px, 5px apart) or, with none, three suggested ones in gray. The face opens the account menu. The amber "an app needs you" line stays above when it applies |
+| Bottom | host initials + "my-laptop" + an apps-grid button once any app is connected | **your face (36px circle) + one "Connect apps" pill** that fills the row and always stays a pill: the label and the first three featured apps **not yet connected** (16px marks, 5px apart), refreshed when Connect apps closes; with every featured app connected, no marks. The face opens the account menu. The amber "an app needs you" line stays above when it applies |
+| Badges | needs-you, error, working, waiting ring, primary star | keep; the primary star shows only on a row with no activity mark, so badges never stack |
 | Phone | home bar: face, search field, New Bot | unchanged; it is already right. Rows 64px |
 
 Motion: none on rows (seen hundreds of times a day). Press `--motion-press` on buttons only.
@@ -93,13 +94,17 @@ full screen reached from the header pill):
 - **Head**: 80px face centred, 40px from the top; hover shows a pencil mark in a 30px dark circle;
   a click opens the avatar picker **inline under the name** (a `--group` card: the grid of
   characters, then one row of colour dots). Name 18/24 semibold, role 13 muted one line, 12px gaps.
-- **Tabs**: Details · Computer · Advanced, 32px, 14px medium, the active one on `--control` with a
+- **Tabs**: Details · Computer · Advanced, always opening on **Details** (a deep link or "show its
+  computer" may land elsewhere). 32px, 14px medium, the active one on `--control` with a
   10px radius. The active fill is a clipped copy of the row that slides (`clip-path`,
   `--duration-enter`, `--ease-in-out`); the page under it fades up `--motion-rise` over
   `--duration-enter`. No motion from the keyboard.
 - **Rows** in groups (§0): 40px desktop / 44px phone, label 14, value 13 muted, chevron 14 faint.
   A row opens its editor as a **sub-page in the panel**: Back, a centred title, the editor; it
   enters from 24px right with a fade (`--duration-enter`, `--ease-out`), fade only under reduced motion.
+  Escape pops one page, then closes the panel. On a phone each page is a pushed full screen with a Back.
+- **Share** (top bar) holds today's chat-header Share menu: Copy link to this chat, Export chat,
+  Export {Name}…, plus Duplicate.
 
 Every setting a Bot has today, and its new home:
 
@@ -108,8 +113,10 @@ Every setting a Bot has today, and its new home:
 | Needs you (Activity) | Details, first: one amber row "Waiting for you · {what}", only when true; taps to the card |
 | Routines (Activity; settings › Routines) | Details › Routines group; empty: one muted sentence |
 | Provider + Model selects (Profile) | Details › Works with › **Model** row opening the model picker (§5) |
+| (new) backup model | Details › Works with › **Backup** (this chat; "Same as {Bot}" or "Automatic"), and Advanced › Access › Backup models (the Bot's ordered list). New behaviour, §5.1 |
+| (new) working folder value | Advanced › Access › Working folder, "Its own folder" (read-only today; a folder picker is a follow-up) |
 | Apps (settings › Apps; Activity receipts) | Details › Works with › Apps (connected icons); receipts move into its sub-page |
-| Library tab: Chats, Files | Details › Library: Chats, Files |
+| Library tab: Chats, Files | Details › Library: Chats (hidden under two chats), Files |
 | Computer thumbnail; settings › Computer; `/bots/$slug/computer` | **Computer tab** (§4.1) |
 | Name, Role, What it does (Profile) | Advanced › This Bot › Name and role |
 | Rules, Personality (Profile › Instructions) | Advanced › This Bot › Instructions |
@@ -131,11 +138,13 @@ duplicate Memory / Files / Computer entries, the ⌄ beside the name.
 
 ### 4.1 Computer tab · `ScreenPreview`, `ComputerPage` pieces (`ComputerAddress`, `ComputerTabs`, `ComputerSites`, `ComputerDownloads`)
 
-- Off: one 40px pill "Start its browser" with a globe, and a muted sentence under it.
+- Off: one 40px pill "Start its browser" with a globe, and a muted sentence under it. Pressed, the
+  pill grows into the frame (`--duration-enter`, `--ease-out`; a fade under reduced motion), and the
+  last frame shows at once when the tab is reopened.
 - On: a status line (a green 8px dot, "Working in its browser", a "Take over" pill, Full screen,
   Close), then the live view in a `--group` card with `--radius-card`: back, forward, reload and the
-  address in a 30px pill with a lock, then the 16:10 view at 12px radius. Full screen opens today's
-  `/bots/$slug/computer`.
+  address in a 30px pill with a lock, then the 16:10 view at 12px radius. Full screen widens the panel over the chat (Escape undoes);
+  today's `/bots/$slug/computer` stays the deep page.
 - Under it: Its browser › Sites it signed in to, Downloads (today's sections, as rows).
 - Last, a muted card: "Keep it working while you sleep" with one line on running OpenBots on an
   always-on computer and reaching it from a phone (`docs/guide/remote-access.md`). No upsell.
@@ -148,7 +157,9 @@ Anchored under the Model row's value pill, 340px, `--popover`, `--radius-popover
 
 1. **Search** (44px, a hairline under it), focused on open. Ranking: T3's
    `rankModelPickerSearch`, re-exported by `packages/t3-adapter` (the only `@t3tools/*` importer).
-2. **Current**: a filled row with the provider mark, the model, and "{Bot}'s model".
+2. **Current**: a filled row with the provider mark, the model, "{Bot}'s model", and at its end the
+   **effort** pill ("Default effort ⌄": Default first, then the levels that model supports), shown
+   only for models with reasoning levels. New behaviour, §5.1.
 3. **Providers found on this computer**, one group each: a 12px muted header with the mark and a
    state ("· signed in", "· found on this computer"), the three most-used models as 34px rows
    (check on the chosen one), then "Show all N models ⌄". A provider found but not signed in shows
@@ -159,9 +170,21 @@ Anchored under the Model row's value pill, 340px, `--popover`, `--radius-popover
    Settings › General › Starting model and moves every Bot that follows the default.
 
 Only providers `useBotProviderChoices` returns are pickable (Claude and Codex today, plus the fake
-in dev). No effort or backup-model control: OpenBots has neither, and this design adds neither.
+in dev). A provider found on this computer but never chosen is listed and never auto-picked or used
+as a backup. The scope resets to This Bot each time the picker opens. Precedence: this chat's own
+pick, then the Bot's, then the starting model; a saved choice whose provider is gone sends the
+owner to set it up, never a silent switch.
 Motion: opens from `--motion-popup-from` at the trigger's corner over `--duration-popover`,
 `--ease-out`; closes over `--duration-exit`; none from the keyboard.
+
+### 5.1 New behaviour the picker needs (not only layout)
+
+| Behaviour | Size | Where | Note |
+|---|---|---|---|
+| Effort per Bot | M | bot-kit Bot record + the adapter's turn start; T3's `ComposerModelEffort.tsx` / `TraitsPicker.tsx` for the levels | "Default" sends none |
+| Backup models | L | the Bot record (Automatic / None / an ordered list of up to five), a per-chat override, the switch in the launcher or adapter where a turn fails | switches only on a usage limit, a sign-out, or a provider failure before the turn did anything; never to a second sign-in of the same plan; one chat line when it switches and one when it comes back. Start from T3's fallback setting (`packages/contracts/src/settings.ts`) |
+| This Bot / All Bots | S | bot-kit prefs (`starting model`) and every Bot that follows it | |
+| Connect from the picker | M | today's sign-in flow (`/welcome`, `ProvidersSettings.tsx`); the `install-ux` unit owns installing a provider | the picker only starts it |
 
 ## 6. Account menu · bot-ui `menu`
 
@@ -172,14 +195,16 @@ Opens above your face, 260px, `--popover`; on a phone a bottom sheet with a scri
 - Usage › with "{n}% used" (today's submenu, unchanged)
 - Finish setting up / Check permissions (only when needed, today's rule)
 - Hidden Bots (only when there are some)
-- Connect your phone (today's "Get OpenBots for mobile")
+- Connect your phone: opens the pairing QR and code **in a dialog right here** (today it routes to
+  Settings › Devices), renewing the code a minute before it expires
 - Help › Keyboard shortcuts (?), About OpenBots and the version
 - Settings ⌘,
 - a separator, then Disconnect this browser
 
 ## 7. Settings · bot-ui `AppRouteModal`, `settingsLayout`, `SettingsGroup`; nav from T3 `settings/SettingsSidebarNav.tsx` (copy)
 
-A dialog over the open chat (today's route modal), 920 × 640 max, `--radius-dialog`,
+Three groups, You / Your Bots / This app; a page shows only where it applies (platform, flag), so no
+page is ever empty. A dialog over the open chat (today's route modal), 920 × 640 max, `--radius-dialog`,
 `--shadow-dialog`, a 220px nav with **group labels** and 16px icons; the page title 18 semibold;
 rows in groups with an optional 32px icon tile, title 14 medium, one muted line, the control at the
 end (a segmented control for two or three choices, a switch for on/off, a pill select otherwise).
@@ -188,12 +213,13 @@ Phone: full screen, the nav becomes chips. Opens from `--motion-dialog-from` ove
 
 | Group | Page | Holds (today's rows, `settings/sections.ts`) |
 |---|---|---|
-| You | General | Bring in from Claude Code (the `import` unit's entry), your name, Theme (Light/Dark/System segmented), Your messages (Bot colour / Gray, today's Accent), Check spelling, Starting model (today's Default model), Intro chat, Time zone |
+| You | General | Bring in from Claude Code (the `import` unit's entry; first while the install is new, near the end after), your name, Theme (Light/Dark/System segmented), Your messages (Bot colour / Gray, today's Accent), **Bot order** (Recent / Yours; new behaviour, S: `packages/bot-kit/src/roster/view.ts` sorts by it, pinned first, per device), Check spelling, Starting model (today's Default model), Intro chat, Time zone |
 | | Notifications | push on this device, what gets pushed, per Bot, your own ntfy server, limits |
 | Your Bots | Models and usage | providers (Claude, Codex, built-in), plan usage |
 | | Permissions | default level, each Bot's level, Allow without asking, handoffs and their limits |
 | | Channels | Slack, Telegram (moved out of Notifications) |
-| This computer | Computer and devices | this computer, remote access, devices, sandbox and tools |
+| | Computer | this computer, remote access, devices, sandbox and tools |
+| This app | | |
 | | Updates | check for updates, versions |
 | | Advanced | show other chats, diagnostics, apps runtime, sign-in keys, servers |
 
@@ -231,7 +257,7 @@ Six units, each owning files no other owns. Units already running (`avatars`, `i
 dark, 390 and 1440, `npm run check` green, screenshots beside the matching mockup screenshot
 (`sh docs/design/shell/shots.sh`), and the §8 list unchanged.
 
-**S1 · tokens and sidebar** (first; the rest build on its tokens). Owns `packages/bot-ui/src/styles/theme.css`,
+**S1 · tokens and sidebar** (first; the rest build on its tokens). Owns `packages/bot-ui/src/styles/theme.css`, `packages/bot-kit/src/roster/view.ts` (Bot order),
 `apps/bot-web/src/app/shell/Sidebar.tsx`, `features/search/SidebarSearch.tsx`,
 `features/roster/{RowBody,RosterSection,parts}.tsx`, `features/rooms/RoomsSection.tsx`,
 `features/account/AccountEntry.tsx`. Reuse: T3 `ui/sidebar.tsx` (Header, Group, Footer; copy with
@@ -256,19 +282,28 @@ through their exports (stub until they land). Accept: `details-*`, `advanced-*`,
 `avatar-*` at 1440 and 390; every row in §4's table reachable in two taps; `/bots/$slug/edit?section=x`
 lands on the same editor in the panel; no setting lost (diff the old page list against the new rows).
 
-**S4 · model picker** (parallel). Owns new `packages/bot-ui/src/chat/ModelPicker.tsx`, the copies of
+**S4 · model picker, effort and backup** (parallel; M for the picker and effort, L with backup, which may be split off as its own unit). Owns new `packages/bot-ui/src/chat/ModelPicker.tsx`, the copies of
 T3 `chat/ModelListRow.tsx` and `chat/ProviderInstanceIcon.tsx` (via `sync-ui`), a search-ranking
 re-export in `packages/t3-adapter`, `features/bots/providers.ts`, new `features/bots/BotModelPicker.tsx`.
-Do: §5. Accept: `picker-*.png`; typing filters across providers; a signed-out provider's Sign in
+Do: §5 and §5.1 (the backup switch also owns its code in `packages/t3-adapter` or the launcher, whichever starts turns). Accept: `picker-*.png`; typing filters across providers; a signed-out provider's Sign in
 starts today's flow; This Bot / All Bots each write the right setting (test it).
 
-**S5 · account menu and Settings** (parallel). Owns `features/account/AccountMenu.tsx`,
+**S5 · account menu and Settings** (parallel). Owns `features/account/AccountMenu.tsx`, the pairing dialog it opens (reusing `features/settings/DevicesSettings.tsx`'s QR),
 `features/settings/*` (`sections.ts`, `SettingsNav.tsx`, `SettingsPage.tsx`, the pages), and the T3
 copy of `settings/SettingsSidebarNav.tsx`. Do: §6, §7. Accept: `account-*`, `settings-*` at 1440 and
 390; every row id in `sections.ts` still reachable; old anchors redirect; ⌘, opens with no motion.
 
 **S6 · Computer tab** (parallel). Owns `features/details/{ScreenPreview,ComputerPage,ComputerAddress,ComputerTabs,ComputerSites,ComputerDownloads}.tsx`
-and exports `ComputerTab` for S3. Do: §4.1. Accept: `computer-*`, `browser-*`; Take over and give
+and exports `ComputerTab` for S3. Do: §4.1 on today's frames (the long poll). Sized follow-up, L:
+port T3's preview-stream WebSocket with a two-frame acknowledgement window, and let the owner's
+input go in beside the Bot's ("together"), next to today's Take over. Accept: `computer-*`, `browser-*`; Take over and give
 back work as on today's page; the unavailable state names its reason.
 
 Order: S1, then S2–S6 together; S3 merges last because it mounts S4 and S6.
+
+Not in these six, sized for later (from the screens research, D15): a Talking style setting (M, our
+own three guides as one system-prompt section the owner's instructions override), a Sessions page
+(M), a sending cap and "ask before contacting other Bots" on the Permissions page (M), Delete all
+conversations (S), managed sections with collapse and drag (M), a Give feedback slot that doubles as
+the update notice (S, with `release`). Not taken (D15): full access by default, Bots changing app
+settings from chat without a tap, accounts and upsell.

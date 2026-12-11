@@ -62,6 +62,8 @@
   --app-gmail: #ea4335;
   --app-calendar: #1a73e8;
   --app-slack: #611f69;
+  --app-notion: #2f2f2f;
+  --app-github: #24292f;
 
   /* new: the shell's own surfaces (see README "Token changes") */
   --group: #f4f4f5;              /* a settings/panel group card */
@@ -420,6 +422,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
 
 /* home (nothing selected) */
 .home { flex: 1; display: grid; place-items: center; text-align: center; color: var(--muted-text); }
+.main:has(#home:not([hidden])) .chat-top .bot-pill, .main:has(#home:not([hidden])) .chat-top .right { visibility: hidden; }
 .home h1 { font-size: 22px; font-weight: 600; color: var(--strong); margin: 14px 0 6px; letter-spacing: -0.01em; }
 
 /* break-ui: mockup chrome, not design */
@@ -534,7 +537,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
   <!-- SIDEBAR -->
   <aside class="sidebar" aria-label="Bots">
     <div class="top-controls">
-      <button class="round press" title="Home" data-act="home"><svg class="i"><use href="#i-home"/></svg></button>
+      <button class="round press" title="my-laptop: switch computer" data-act="home"><svg class="i" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 18.5h18"/></svg></button>
       <button class="round press" title="Search  ⌘K"><svg class="i"><use href="#i-search"/></svg></button>
       <button class="round press" title="New Bot"><svg class="i"><use href="#i-plus"/></svg></button>
     </div>
@@ -565,7 +568,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
     <div class="bottom-row">
       <button class="me press" data-act="account" title="You">M</button>
       <button class="connect-pill press" title="Connect apps">Connect apps
-        <span class="app-dots"><span class="app-dot" style="background:var(--app-gmail)">G</span><span class="app-dot" style="background:var(--app-calendar)">C</span><span class="app-dot" style="background:var(--app-slack)">S</span></span>
+        <span class="app-dots" title="Not connected yet"><span class="app-dot" style="background:var(--app-slack)">S</span><span class="app-dot" style="background:var(--app-notion)">N</span><span class="app-dot" style="background:var(--app-github)">H</span></span>
       </button>
     </div>
   </aside>
@@ -652,6 +655,9 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
           <div class="grow"><span>Model</span>
             <button class="selpill press" data-act="picker" id="modelBtn"><span class="prov claude">C</span><span class="lbl" data-f="model">Claude Sonnet 5</span><svg class="i chev"><use href="#i-down"/></svg></button>
           </div>
+          <div class="grow"><span>Backup</span>
+            <button class="selpill press"><span class="lbl">Automatic</span><svg class="i chev"><use href="#i-down"/></svg></button>
+          </div>
           <button class="grow press"><span>Apps</span><span class="val"><span class="app-row-icons"><span class="app-dot" style="background:var(--app-gmail)">G</span><span class="app-dot" style="background:var(--app-calendar)">C</span></span><svg class="i"><use href="#i-chev"/></svg></span></button>
         </div>
         <div class="glabel">Library</div>
@@ -702,6 +708,8 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
         <div class="group">
           <button class="grow press" data-act="sub" data-sub="perm"><span>Permissions</span><span class="val">Asks for important things<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Saved rules</span><span class="val">3<svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press"><span>Working folder</span><span class="val">Its own folder<svg class="i"><use href="#i-chev"/></svg></span></button>
+          <button class="grow press"><span>Backup models</span><span class="val">Automatic<svg class="i"><use href="#i-chev"/></svg></span></button>
           <button class="grow press"><span>Computer</span><span class="val">On<svg class="i"><use href="#i-chev"/></svg></span></button>
         </div>
         <div class="glabel">Reach it from</div>
@@ -754,7 +762,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
   <div class="pop picker" id="picker" hidden role="dialog" aria-label="Model">
     <div class="search"><svg class="i"><use href="#i-search"/></svg>Search models</div>
     <div class="list">
-      <div class="cur"><span class="prov claude">C</span><span class="t"><b data-f="model">Claude Sonnet 5</b><small data-f="botmodel">Chief of Staff's model</small></span></div>
+      <div class="cur"><span class="prov claude">C</span><span class="t"><b data-f="model">Claude Sonnet 5</b><small data-f="botmodel">Chief of Staff's model</small></span><span class="eff">Default effort<svg class="i" style="width:12px;height:12px"><use href="#i-down"/></svg></span></div>
       <div class="ph"><span class="prov claude">C</span>Claude <small>· signed in</small></div>
       <button class="m press">Claude Opus 5.5</button>
       <button class="m press">Claude Sonnet 5<svg class="i ck" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></button>
@@ -792,8 +800,8 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
         <button><svg class="i"><use href="#i-cpu"/></svg>Models and usage</button>
         <button><svg class="i"><use href="#i-shield"/></svg>Permissions</button>
         <button><svg class="i"><use href="#i-send"/></svg>Channels</button>
-        <div class="gl">This computer</div>
-        <button><svg class="i"><use href="#i-phone"/></svg>Computer and devices</button>
+        <button><svg class="i"><use href="#i-phone"/></svg>Computer</button>
+        <div class="gl">This app</div>
         <button><svg class="i"><use href="#i-down2"/></svg>Updates</button>
         <button><svg class="i"><use href="#i-wrench"/></svg>Advanced</button>
       </nav>
@@ -811,6 +819,7 @@ html[data-modality="keyboard"] .scrim.open, html[data-modality="keyboard"] .scri
         <div class="group">
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-sun"/></svg></span><span class="t"><b>Theme</b><span>Light, dark, or follow this computer.</span></span><div class="seg"><button aria-pressed="false">Light</button><button aria-pressed="false">Dark</button><button aria-pressed="true">System</button></div></div>
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-chat"/></svg></span><span class="t"><b>Your messages</b><span>In the Bot's colour, or plain gray.</span></span><div class="seg"><button aria-pressed="true">Bot colour</button><button aria-pressed="false">Gray</button></div></div>
+          <div class="srow"><span class="ic"><svg class="i"><use href="#i-home"/></svg></span><span class="t"><b>Bot order</b><span>Recent activity moves a Bot up. Pinned Bots stay first.</span></span><div class="seg"><button aria-pressed="true">Recent</button><button aria-pressed="false">Yours</button></div></div>
           <div class="srow"><span class="ic"><svg class="i"><use href="#i-pencil"/></svg></span><span class="t"><b>Check spelling</b><span>As you type a message.</span></span><button class="switch" role="switch" aria-checked="true" data-act="toggle"></button></div>
         </div>
         <div class="glabel">New Bots</div>
