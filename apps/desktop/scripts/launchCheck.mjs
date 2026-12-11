@@ -69,11 +69,24 @@ say(`${executable} ${args.join(" ")} (state ${state})`);
 // Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
 // Run from the scratch folder, so nothing the app leaves in its working directory lands in a checkout.
 const child = NodeChildProcess.spawn(executable, args, { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
-const signalGroup = (signal) => {
-  try {
-    process.kill(-child.pid, signal);
-  } catch {
-    // gone already
+/** Every process of the app's group, by pid (`ps`, the same on Linux and macOS). */
+function groupPids() {
+  const listed = NodeChildProcess.spawnSync("ps", ["-axo", "pid=,pgid="], { encoding: "utf8" });
+  if (listed.status !== 0) return [child.pid];
+  return listed.stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, pgid]) => pgid === child.pid && pid !== process.pid)
+    .map(([pid]) => pid);
+}
+/** Ends what is left of the app, one process at a time, by the pids of the group this script started. */
+const endApp = () => {
+  for (const pid of groupPids()) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // gone already
+    }
   }
 };
 /**
@@ -204,7 +217,7 @@ try {
   // Ended by its own exit, never by a crash (Chromium's fatal errors end in SIGTRAP or SIGABRT).
   const crashed = exited !== null && ["SIGTRAP", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGILL"].includes(exited.signal);
   check("the app quit by itself when asked, without crashing", exited !== null && !crashed && !/FATAL:/.test(output), exited === null ? "still running after 30 s" : `${JSON.stringify(exited)}${/FATAL:/.exec(output) ? `: ${/.*FATAL:.*/.exec(output)[0].slice(-120)}` : ""}`);
-  signalGroup("SIGKILL");
+  endApp();
   const status = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["status", "--json"], { env, encoding: "utf8", timeout: 60_000 });
   let running = null;
   try {
@@ -217,7 +230,7 @@ try {
   failure = `${error.message} (while ${step})`;
   check("the app opened and connected", false, failure);
 } finally {
-  signalGroup("SIGKILL");
+  endApp();
   if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
     const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env, encoding: "utf8", timeout: 120_000 });
     say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
