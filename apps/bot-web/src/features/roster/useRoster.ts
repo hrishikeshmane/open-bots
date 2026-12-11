@@ -30,7 +30,7 @@ import { usePrefs } from "../../lib/prefs";
 import { useFirstRunFacts } from "../chat/FirstRun";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
 import { primarySlugOf, useBotDirectory, type BotDirectory } from "./botData";
-import { botName } from "../../lib/bots/knownNames";
+import { botName, knownName } from "../../lib/bots/knownNames";
 import { toRosterInput } from "./model";
 import { useChannelPreviews, withChannelPreview } from "./channelPreviews";
 import { cachedPreview, usePreviewVersion } from "./previews";
@@ -68,20 +68,23 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   const firstRunSlug = directory.records.find((record) => record.state?.firstRun !== undefined)?.slug ?? null;
   const firstRunFacts = useFirstRunFacts(firstRunSlug).facts;
   const view = useMemo(() => {
-    // The other Bot as its own row names it (no hidden characters).
-    const names = new Map(directory.records.map((record) => [record.slug, displayName(botName(record)) || record.slug] as const));
-    const nameOf = (slug: string) => names.get(slug) ?? slug;
+    // The other Bot as its own row names it (no hidden characters, bot-load `botName`), never by
+    // its folder's id: a Bot this browser never saw named is "another Bot" in a line.
+    const names = new Map(directory.records.map((record) => [record.slug, record.spec || knownName(record.slug) !== null ? displayName(botName(record)) : ""] as const));
+    const nameOf = (slug: string) => names.get(slug) || displayName(knownName(slug) ?? "") || "another Bot";
     // One star even if two states say so (a move stopped half way): bot-kit primaryBotSlug.
     const primary = primarySlugOf(directory.records);
-    const inputs = directory.records.map((record) =>
-      toRosterInput(
+    const inputs = directory.records.map((record) => ({
+      ...toRosterInput(
         record,
         withPreviews && environmentId !== null && record.homeThread ? withChannelPreview(cachedPreview(environmentId, record.homeThread.id), channelPreviews.get(record.slug)) : undefined,
         open.status === "ready" ? rosterHandoffs(open.records, record.slug, nameOf, (threadId) => cardChats.has(threadId)) : null,
         record.slug === primary,
         firstRunFacts,
       ),
-    );
+      // Its bot.json is being read (or failed) and this browser never saw it named: a placeholder, not the slug.
+      nameLoading: directory.unread.has(record.slug) && knownName(record.slug) === null,
+    }));
     return buildRosterView(inputs, {
       sectionOrder: roster.sectionOrder,
       pinOrder: roster.pinOrder,
@@ -92,7 +95,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
+  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
   const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
   const shown = useMemo(() => {
     void graceTick;
