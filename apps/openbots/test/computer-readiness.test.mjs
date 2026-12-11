@@ -58,13 +58,19 @@ describe("the local provider's readiness", () => {
     assert.equal(provider.readiness(), null, "read again at once after the install");
   });
   it("is read again only after its time is up", () => {
+    // Its own finders, so the answer is the same on every host: a missing browser, whose answer is
+    // a new object each time (it carries the install's state), so the cache is told by the reads.
     let at = 0;
-    const provider = createLocalProvider({ paths: { root: "/nonexistent-openbots-test" }, now: () => at });
+    let reads = 0;
+    const provider = createLocalProvider({ paths: {}, now: () => at, finders: finders({ findHeadlessShell: () => ((reads += 1), missing()) }) });
     const first = provider.readiness();
-    assert.ok(first === null || typeof first.code === "string");
+    assert.equal(first.code, "no_browser");
+    assert.equal(reads, 1);
     at = READINESS_TTL_MS - 1;
-    assert.equal(provider.readiness(), first, "cached");
+    assert.deepEqual(provider.readiness(), first, "cached");
+    assert.equal(reads, 1, "not read again before its time is up");
     at = READINESS_TTL_MS;
     assert.deepEqual(provider.readiness(), first, "read again, same host");
+    assert.equal(reads, 2, "read again once its time is up");
   });
 });
