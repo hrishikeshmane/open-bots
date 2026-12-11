@@ -2,8 +2,8 @@ import {
   CHAT_MARKDOWN_REHYPE_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS,
   CHAT_MARKDOWN_REMARK_PLUGINS_WITH_BREAKS,
-  shouldPreserveAssistantLineBreaks,
 } from "@open-bots/t3-adapter/shared/markdownPipeline";
+import { shouldPreserveAssistantLineBreaks } from "@open-bots/t3-adapter/shared/assistantInsights";
 import { mathKind } from "@open-bots/t3-adapter/shared/markdownMath";
 import {
   CheckIcon,

@@ -11,9 +11,12 @@ import { useInBackground } from "../../app/shell/BackgroundChat";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { refreshBotChatArchive, useBotChats, useBotRecord } from "../../lib/bots";
+import { knownName } from "../../lib/bots/knownNames";
 import { useRooms } from "../../lib/rooms";
 import { useActiveServer } from "../connection/health";
 import { CodeText, launcherCli } from "../connection/ui";
+import { UNREADABLE_LINE } from "../details/useDetailsBot";
+import { RetryBotRead } from "../details/useSelectedBot";
 import { ChatView } from "./ChatView";
 import { SIDE_CHAT_GRACE_MS, SIDE_CHAT_RETRY_MS, sideChatLookup, type SideChatLookup } from "./sideChatHold";
 import { useBotBySlug, useThreadIdentity } from "./useBot";
@@ -58,6 +61,14 @@ function BotMissing(props: { readonly slug: string }) {
       line={`There's no Bot called “${props.slug}”.`}
     />
   );
+}
+
+/**
+ * A Bot that is there but whose bot.json keeps failing to read (not "no such Bot": qa-fresh
+ * L-01). One sentence and Retry; it is also read again by itself, and the chat opens when it reads.
+ */
+function BotUnreadable() {
+  return <EmptyState action={<RetryBotRead className="rounded-full px-4" />} data-testid="chat-unreadable" line={UNREADABLE_LINE} />;
 }
 
 /**
@@ -113,6 +124,7 @@ export function BotChatPage(props: { readonly slug: string }) {
   }
   if (resolution.status === "invalid") return <BotInvalid problem={resolution.problem} slug={slug} />;
   if (resolution.status === "missing") return <BotMissing slug={slug} />;
+  if (resolution.status === "unreadable") return <BotUnreadable />;
   const message =
     resolution.status === "no-server"
       ? "Connect a server to talk to your Bots."
@@ -123,7 +135,7 @@ export function BotChatPage(props: { readonly slug: string }) {
           : "This Bot has no home chat yet.";
   return (
     <>
-      <PageHeader title={resolution.status === "ready" ? resolution.bot.identity.name : "Bot"} />
+      <PageHeader title={resolution.status === "ready" ? resolution.bot.identity.name : (knownName(slug) ?? "Bot")} />
       <PageBody narrow>
         {message === null ? (
           <ChatLoading />
@@ -183,7 +195,7 @@ export function BotSideChatPage(props: { readonly slug: string; readonly threadI
   if (!settled || lookup.kind === "waiting") {
     return (
       <>
-        <PageHeader title={slug} />
+        <PageHeader title={knownName(slug) ?? "Bot"} />
         <PageBody narrow>
           <ChatLoading />
         </PageBody>
@@ -192,6 +204,7 @@ export function BotSideChatPage(props: { readonly slug: string; readonly threadI
   }
   if (resolution.status === "invalid") return <BotInvalid problem={resolution.problem} slug={slug} />;
   if (resolution.status === "missing") return <BotMissing slug={slug} />;
+  if (resolution.status === "unreadable") return <BotUnreadable />;
   const name = resolution.status === "ready" ? resolution.bot.identity.name : slug;
   const message =
     resolution.status === "ready"

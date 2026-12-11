@@ -5,6 +5,9 @@
  *   useBotDirectory()        every Bot of the active server: BotRecord[] (slug, project, home thread,
  *                            spec from bot.json, BotState from the launcher), status, root, taken names
  *   useBotRecord(slug)       one Bot (and the directory's status)
+ *   botSpecState(dir, rec)   why a record's spec is what it is: ready, invalid, reading, failed or none
+ *                            (only none says the Bot isn't there); retryBotJsons(env) reads failed ones now
+ *   botName(record)          what to call a Bot: its name, the name this browser last showed, else its slug
  *   useBotCount()            how many Bots, or null when it can't tell (no launcher token)
  *   useBotChats(slug)        its home chat, side chats, archived ones and the home chat's chips for
  *                            routine runs in a fresh chat (docs/hld/side-chats.md)
@@ -42,7 +45,21 @@
  * Pure helpers (spec drift, roster entries, routines…) are in `@open-bots/bot-kit/bots`.
  */
 export type { BotRecord } from "@open-bots/bot-kit/bots";
-export { knownBotRoots, lastBotRecord, LAUNCHER_UNREACHABLE, refreshBotDirectory, useBotCount, useBotDirectory, useBotRecord, type BotDirectory } from "./directory";
+export {
+  botSpecState,
+  knownBotRoots,
+  lastBotRecord,
+  LAUNCHER_UNREACHABLE,
+  refreshBotDirectory,
+  retryBotJsons,
+  useBotCount,
+  useBotDirectory,
+  useBotRecord,
+  type BotDirectory,
+  type BotSpecState,
+  type SpecReadStatus,
+} from "./directory";
+export { botName } from "./knownNames";
 export {
   botModelProblem,
   botProviderProblem,

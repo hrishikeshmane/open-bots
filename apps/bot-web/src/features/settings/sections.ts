@@ -36,6 +36,7 @@ const row = (section: SettingsSectionId, id: string, title?: string, keywords?: 
 
 export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("general", "account", "Your name", ["name", "owner", "account", "add a computer"]),
+  row("general", "bring-in", "Bring in from Claude Code and Codex", ["import", "agents", "memory", "instructions", "skills", "codex", "claude code"]),
   row("general", "new-bots"),
   row("general", "default-model", "Default model", ["model", "new bots", "sonnet", "opus"]),
   row("general", "new-bot-intro", "Intro chat", ["new bots", "first chat", "questions"]),

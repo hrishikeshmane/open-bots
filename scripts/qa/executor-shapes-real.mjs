@@ -11,7 +11,7 @@
 //            no entries with the feed off; GET /dashboard/api/overview holds apps, links, accounts;
 //            GET /v1/oauth-clients answers
 //
-//   node scripts/qa/executor-shapes-real.mjs [--data <dir>] [--keep]
+//   node scripts/qa/executor-shapes-real.mjs [--data <dir>] [--port N] [--keep]   (--port: a fixed loopback port; default a free one)
 import { spawn } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -22,8 +22,11 @@ import { parseArgs } from "node:util";
 
 import { repoRoot } from "../lib/common.mjs";
 
-const { values } = parseArgs({ options: { data: { type: "string" }, keep: { type: "boolean", default: false } } });
-const { ensureExecutorRuntime, readExecutorPin } = await import("../../apps/openbots/src/executorFetch.mjs");
+const { values } = parseArgs({ options: { data: { type: "string" }, port: { type: "string" }, keep: { type: "boolean", default: false } } });
+const { readExecutorPin } = await import("../../apps/openbots/src/executorFetch.mjs");
+// The launcher's own install: on a Linux older than the release needs, every program in it is
+// pointed at OpenBots' compat glibc (executorCompat.mjs), as a managed Executor's would be.
+const { managedRuntime } = await import("../../apps/openbots/src/executorCli.mjs");
 const { catalogEntries } = await import("../../apps/openbots/src/control/executorApps.mjs");
 const { overviewStatuses } = await import("../../apps/openbots/src/control/executorShape.mjs");
 
@@ -49,7 +52,8 @@ const dataDir = path.join(scratch, "data");
 let child = null;
 try {
   const pin = readExecutorPin(path.join(repoRoot, "executor-pin.json"));
-  const runtime = await ensureExecutorRuntime({ root: scratch }, { pin, log: say });
+  const runtime = await managedRuntime({ root: scratch }, { pin, log: say });
+  if (runtime.compat) say(`compat: its programs run on ${runtime.compat}`);
   let apiKey;
   let before = null;
   if (values.data !== undefined) {
@@ -63,7 +67,7 @@ try {
     fs.writeFileSync(path.join(dataDir, "keys.json"), JSON.stringify({ apiKey, encryptionKey: crypto.randomBytes(32).toString("hex") }), { mode: 0o600 });
     say(`fresh: a new data dir under Executor ${pin.version}`);
   }
-  const port = await freePort();
+  const port = values.port !== undefined ? Number(values.port) : await freePort();
   const home = path.join(scratch, "home");
   fs.mkdirSync(home);
   const log = fs.openSync(path.join(scratch, "executor.log"), "a");

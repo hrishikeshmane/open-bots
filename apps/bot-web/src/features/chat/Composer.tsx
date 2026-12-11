@@ -51,7 +51,7 @@ import { isHeicImageFile, prepareImageForAttachment, readFileAsDataUrl } from "@
 import { ComposerControl, ComposerControlIcon } from "@open-bots/bot-ui/chat/ComposerControl";
 import { ComposerSendButton, ComposerStopButton } from "@open-bots/bot-ui/chat/ComposerPrimaryActions";
 import { FileName } from "@open-bots/bot-ui/chat/FileName";
-import { ComposerSurface } from "@open-bots/bot-ui/chat/ComposerSurface";
+import { ComposerSurface, composerMainSurfaceClassName } from "@open-bots/bot-ui/chat/ComposerSurface";
 import { QuoteCard } from "@open-bots/bot-ui/chat/MessageActions";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { useSoftwareKeyboardOpen } from "@open-bots/bot-ui/hooks/useSoftwareKeyboardOpen";
@@ -1321,7 +1321,7 @@ export const Composer = memo(forwardRef<
           {withEdge(
             <ComposerSurface.Shell className={PILL_SHELL}>
               <ComposerSurface.Host className={PILL_HOST}>
-                <ComposerSurface.Main className={`rounded-[24px] ${NO_DARK_EDGE}`}>
+                <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName(`rounded-[24px] ${NO_DARK_EDGE}`)}>
                   <div className="relative min-h-11 px-1.5 py-[7px]" data-dictation={dictation.state.phase} data-model={props.model?.label} data-testid="composer" onClick={focusField}>
                     {redirectHint}
                     {quoteCard !== null || thumbnails !== null ? (
@@ -1354,7 +1354,7 @@ export const Composer = memo(forwardRef<
                     </div>
                     {fileInput}
                   </div>
-                </ComposerSurface.Main>
+                </div>
               </ComposerSurface.Host>
             </ComposerSurface.Shell>,
             "rounded-[24px]",
@@ -1376,7 +1376,7 @@ export const Composer = memo(forwardRef<
       {withEdge(
       <ComposerSurface.Shell>
       <ComposerSurface.Host className={NO_DARK_EDGE}>
-      <ComposerSurface.Main className={NO_DARK_EDGE}>
+      <div data-chat-composer-main-surface="true" className={composerMainSurfaceClassName(NO_DARK_EDGE)}>
       <div
         className="relative pt-3.5 pe-3 pb-2.5 ps-4.5"
         data-dictation={dictation.state.phase}
@@ -1432,7 +1432,7 @@ export const Composer = memo(forwardRef<
         )}
         {fileInput}
       </div>
-      </ComposerSurface.Main>
+      </div>
       </ComposerSurface.Host>
       </ComposerSurface.Shell>,
       "rounded-2xl",

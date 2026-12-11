@@ -78,6 +78,21 @@ bot.json text decoded and digested once), and the adapter's shell keeps the summ
 row T3 didn't touch. Memoize on `directory.records` / a record, not on the shell. Readers'
 side effects (focus refresh, bot.json reads, folder-key refresh) run once for all of them.
 
+## A Bot is gone only when the server says so (qa-fresh L-01)
+
+A record's null `spec` means one of five things, and `botSpecState(directory, record)` says which:
+`ready`, `invalid` (bot.json doesn't decode), `reading` (asked, or waiting for the server's
+connection), `failed` (two reads in a row failed while connected) or `none` (the server said the
+folder has no bot.json). `directory.unread` holds the reading and failed ones by slug. A bot.json
+read waits for the server's connection (`botJsonReadable`; a phone reads through the launcher)
+and runs the moment it is up, with no focus event; a failure never stands for "none" and never
+replaces a cached copy, and is retried at 1 s, 2 s… up to 30 s (`retryBotJsons` tries now: the
+chat's Retry). A Bot missing from the listing or the shell is `missing` only once the shell is
+`live` (`directory.confirmed`): this browser's cached shell proves no absence. Name a Bot with
+`botName(record)` (its name, else the name this browser last showed, `knownNames.ts`), never
+`spec?.name ?? slug`. `scripts/qa/bot-load-e2e.ts` holds the server's socket on every load to
+check it.
+
 ## Routes (feature `bots`)
 
 `/bots/new`, `/bots/new/<template|blank>`, `/bots/import`,
@@ -153,6 +168,25 @@ evidence). QA: `node scripts/qa/ftux-e2e.ts [--t3-port 4971 --control-port 4972 
 from the sidebar without motion, the job that needs Gmail, the last choice by tap and key, one tap = one message and
 one reply, a typed message first, no replay). Test ids `first-run` (`data-bubble`),
 `first-run-job` (`data-job`), `home-openbot`, `wizard-openbot`.
+
+## Bring in from Claude Code and Codex
+
+**Bring in** (docs/design/import.md; bot-kit `importer`, launcher `importApi.mjs`, bot-web
+`features/bring-in`): the launcher's scan → bot-kit `planBringIn` → the `/bring-in` preview. Each
+agent becomes a Bot through `createBot` (`trust: imported`, install source `import` with the
+source key as `uri`, the consent digests, section "Claude Code" or "Codex", the normal default
+permission level, no grants); instructions and personal memories become `memory/imported/*.md`
+notes in the keeper (the primary Bot, else the oldest) with one MEMORY.md line each, written by the
+launcher. Every success lands in the ledger (`<state>/control/import.json`) at once: a key whose
+hash matches and whose Bot is still here is "brought in before", and Undo removes exactly a run's
+Bots (while their bot.json is the installed one) and notes (while unedited). The first-run seam is
+`BringInOffer` (`features/bring-in/BringInOffer.tsx`): `<BringInOffer onSummary={(markdown, outcome)
+=> …} onDismiss={() => …} />`, reads nothing before its tap, renders nothing on a phone, and calls
+`onSummary` once with bot-kit `bringInSummary(outcome)` after a bring-in. QA: `node
+scripts/qa/bring-in-e2e.ts [--shots DIR]` (a private stack on fixture homes). Test ids `bring-in`
+(`data-step`), `bring-in-look`, `bring-in-go`, `bring-in-preview`, `bring-in-bots`, `bring-in-note`,
+`bring-in-skills`, `bring-in-tools`, `bring-in-looked`, `bring-in-outcome`, `bring-in-undo`,
+`bring-in-undone`, `bring-in-offer` (`data-step`), `settings-bring-in`.
 
 ## The primary Bot
 

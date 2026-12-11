@@ -1,0 +1,182 @@
+// @vitest-environment jsdom
+/**
+ * A Bot's chat on a page load (qa-fresh L-01): the directory (`~/lib/bots`) and `useBotBySlug`
+ * against a server whose connection comes up after the page has its cached shell and the
+ * launcher's listing. "Not connected yet", "the read failed", "the folder has no bot.json" and
+ * "there is no such Bot" are four different facts: only the last two may ever read as missing.
+ */
+import { RegistryContext } from "@effect/atom-react";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+type Connection = { readonly ready: boolean } | null;
+type Shell = { readonly status: string; readonly loaded: boolean; readonly projects: ReadonlyArray<unknown>; readonly threads: ReadonlyArray<unknown>; readonly archivedThreads: ReadonlyArray<unknown>; readonly error: null };
+
+const mocks = vi.hoisted(() => ({
+  control: { current: null as null | { url: string; token: string; environmentId: string } },
+  shells: new Map<string, unknown>(),
+  connections: new Map<string, unknown>(),
+  listing: { current: null as unknown },
+  /** What the next bot.json reads answer, by call (the last one repeats). */
+  reads: { current: [] as Array<{ ok: true; value: { contents: string } } | { ok: false; error: string }> },
+  runCommand: vi.fn(),
+}));
+
+vi.mock("../../connection/client", () => ({
+  t3: {
+    shell: { atom: (environmentId: string) => mocks.shells.get(environmentId) },
+    servers: { connectionAtom: (environmentId: string | null) => mocks.connections.get(environmentId ?? "") },
+    files: { read: { label: "t3-adapter:files:read" } },
+  },
+}));
+vi.mock("../../lib/commands", () => ({ runCommand: mocks.runCommand }));
+vi.mock("@open-bots/bot-kit/control", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  makeControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }) }),
+}));
+vi.mock("../../connection/control", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  readLauncherControl: () => mocks.control.current,
+  useLauncherControl: () => mocks.control.current,
+  launcherControlClient: () => ({ listBots: async () => ({ ok: true, value: mocks.listing.current }) }),
+  isPhoneCredential: () => false,
+}));
+vi.mock("../../connection/hooks", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useActiveEnvironment: () => (mocks.control.current ? { environmentId: mocks.control.current.environmentId } : null),
+  useShellState: () => null,
+}));
+
+const { Atom } = await import("effect/reactivity");
+const { appAtomRegistry } = await import("../../lib/atomRegistry");
+const { retryBotJsons } = await import("../../lib/bots");
+const { useBotBySlug } = await import("./useBot");
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const ROOT = "/bots";
+const SPEC = JSON.stringify({ specVersion: 1, id: "trip-bot", version: "1.0.0", name: "Marlow", description: "Plans trips.", avatar: { shape: "squircle", color: "#0f9d8a" }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "test" } });
+const NOT_CONNECTED = { ok: false as const, error: "my-computer is not connected." };
+
+let environment = 0;
+/** A fresh server per test (the directory's state is per server): its shell, connection and listing. */
+function server(input: { readonly connected: boolean; readonly shell: "cached" | "live"; readonly withProject?: boolean }) {
+  environment += 1;
+  const environmentId = `env-${environment}`;
+  const project = { id: `p-${environment}`, title: "Marlow", workspaceRoot: `${ROOT}/trip-bot`, defaultModel: null, updatedAt: "2026-12-11T00:00:00.000Z" };
+  const thread = { id: `t-${environment}`, projectId: project.id, title: "Marlow", pinnedAt: "2026-12-11T00:00:00.000Z", archivedAt: null };
+  const shellOf = (status: string, withProject: boolean): Shell => ({ status, loaded: true, projects: withProject ? [project] : [], threads: withProject ? [thread] : [], archivedThreads: [], error: null });
+  const shell = Atom.make<Shell>(shellOf(input.shell, input.withProject ?? true)).pipe(Atom.keepAlive);
+  const connection = Atom.make<Connection>({ ready: input.connected }).pipe(Atom.keepAlive);
+  mocks.shells.set(environmentId, shell);
+  mocks.connections.set(environmentId, connection);
+  mocks.control.current = { url: "http://127.0.0.1:1", token: "t", environmentId };
+  mocks.listing.current = { root: ROOT, bots: [{ botId: "trip-bot", folder: true, state: null, problem: null, revision: "r1" }], taken: [] };
+  return {
+    connect: (ready = true) => appAtomRegistry.set(connection, { ready }),
+    setShell: (status: string, withProject = input.withProject ?? true) => appAtomRegistry.set(shell, shellOf(status, withProject)),
+  };
+}
+
+/** What `/bots/trip-bot` resolves to, rendered as the chat page reads it. */
+function mount() {
+  const seen: Array<{ status: string; name?: string; error?: string }> = [];
+  function Probe() {
+    const resolution = useBotBySlug("trip-bot");
+    seen.push(resolution.status === "ready" ? { status: "ready", name: resolution.bot.identity.name } : resolution.status === "unreadable" ? { status: "unreadable", error: resolution.error } : { status: resolution.status });
+    return null;
+  }
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  act(() => root.render(createElement(RegistryContext.Provider, { value: appAtomRegistry }, createElement(Probe))));
+  return { seen, now: () => seen.at(-1)!, unmount: () => act(() => root.unmount()) };
+}
+
+const settle = async (ms = 40) => {
+  await act(async () => await new Promise((resolve) => setTimeout(resolve, ms)));
+};
+const fileReads = () => mocks.runCommand.mock.calls.filter(([command]) => (command as { label: string }).label === "t3-adapter:files:read").length;
+
+mocks.runCommand.mockImplementation(async () => (mocks.reads.current.length > 1 ? mocks.reads.current.shift()! : mocks.reads.current[0]!));
+
+afterEach(() => {
+  mocks.runCommand.mockClear();
+});
+
+describe("a Bot's chat while the server's connection comes up (qa-fresh L-01)", () => {
+  it("waits for the connection without asking, never says missing, and opens by itself once it is up", async () => {
+    const stack = server({ connected: false, shell: "cached" });
+    // A read before the connection would fail at once; none may be made.
+    mocks.reads.current = [NOT_CONNECTED, { ok: true, value: { contents: SPEC } }];
+    const view = mount();
+    await settle();
+    expect(view.now()).toEqual({ status: "loading" });
+    expect(fileReads()).toBe(0);
+    // Up: read once, no focus or visibility event needed.
+    mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
+    act(() => stack.connect());
+    stack.setShell("live");
+    await settle();
+    expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
+    expect(fileReads()).toBe(1);
+    expect(view.seen.some((entry) => entry.status === "missing")).toBe(false);
+    view.unmount();
+  });
+
+  it("a read that fails while connected is tried again, shown as failed after two, never as missing; Retry opens it", async () => {
+    server({ connected: true, shell: "live" });
+    mocks.reads.current = [{ ok: false, error: "permission denied" }];
+    const view = mount();
+    await settle();
+    // One failure: tried again in a second, still loading.
+    expect(view.now()).toEqual({ status: "loading" });
+    await settle(1100);
+    expect(view.now()).toEqual({ status: "unreadable", error: "permission denied" });
+    expect(view.seen.some((entry) => entry.status === "missing")).toBe(false);
+    mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
+    act(() => retryBotJsons(mocks.control.current!.environmentId as never));
+    await settle();
+    expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
+    view.unmount();
+  });
+
+  it("a connection that drops during a read waits for it again instead of counting a failure", async () => {
+    const stack = server({ connected: true, shell: "live" });
+    let answer: (value: unknown) => void = () => undefined;
+    mocks.runCommand.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const view = mount();
+    await settle();
+    act(() => stack.connect(false));
+    answer(NOT_CONNECTED);
+    await settle(1100);
+    expect(view.now()).toEqual({ status: "loading" });
+    expect(fileReads()).toBe(1);
+    mocks.reads.current = [{ ok: true, value: { contents: SPEC } }];
+    act(() => stack.connect(true));
+    await settle();
+    expect(view.now()).toEqual({ status: "ready", name: "Marlow" });
+    view.unmount();
+  });
+
+  it("a folder the server says has no bot.json is missing", async () => {
+    server({ connected: true, shell: "live" });
+    mocks.reads.current = [{ ok: false, error: "File not found: bot.json" }];
+    const view = mount();
+    await settle();
+    expect(view.now()).toEqual({ status: "missing" });
+    view.unmount();
+  });
+
+  it("a Bot the cached shell has no project for is loading until the server's shell is live, then missing", async () => {
+    const stack = server({ connected: false, shell: "cached", withProject: false });
+    const view = mount();
+    await settle();
+    expect(view.now()).toEqual({ status: "loading" });
+    act(() => stack.connect());
+    stack.setShell("live", false);
+    await settle();
+    expect(view.now()).toEqual({ status: "missing" });
+    view.unmount();
+  });
+});
