@@ -1,9 +1,10 @@
 /**
- * A Bot's look: one of OpenBots' twelve characters in one of twelve colors. The look is data
- * (BotSpec.avatar); the drawing and the motion live in bot-ui (src/avatar). A Bot with no look of
- * its own still gets a stable one from a hash of its id (`lookFor`), so two Bots rarely match.
+ * A Bot's look: one of OpenBots' characters (the shipped family's, domain `AVATAR_FAMILY`) in one of
+ * twelve colors. The look is data (BotSpec.avatar); the drawing and the motion live in bot-ui
+ * (src/avatar). A Bot with no look of its own still gets a stable one from a hash of its id
+ * (`lookFor`), so two Bots rarely match.
  */
-import { AVATAR_SHAPES, LEGACY_AVATAR_SHAPES, type AvatarShapeId, type BotAvatar } from "../domain/index.ts";
+import { AVATAR_COUNTERPARTS, AVATAR_SHAPES, type AvatarShapeId, type BotAvatar } from "../domain/index.ts";
 
 import { BOT_COLORS, currentColor, type BotColor } from "./avatarColors.ts";
 
@@ -22,6 +23,23 @@ export const SHAPE_NAMES: Readonly<Record<AvatarShapeId, string>> = {
   mushroom: "Mushroom",
   tofu: "Tofu",
   bunny: "Bunny",
+  fish: "Fish",
+  octo: "Octo",
+  crab: "Crab",
+  bat: "Bat",
+  cactus: "Cactus",
+  cloud: "Cloud",
+  mug: "Mug",
+  rocket: "Rocket",
+  squircle: "Squircle",
+  circle: "Circle",
+  arch: "Arch",
+  pill: "Pill",
+  flower: "Flower",
+  drop: "Drop",
+  hexagon: "Hexagon",
+  triangle: "Triangle",
+  blob: "Blob",
 };
 
 export { AVATAR_SHAPES };
@@ -42,11 +60,11 @@ export function lookHash(text: string): number {
   return value >>> 0;
 }
 
-/** The current character for a stored shape name: a legacy name maps to its successor; unknown is null. */
+/** The shipped family's character for a stored shape name: the other family's name is its counterpart; unknown is null. */
 export function currentShape(shape: string | null | undefined): AvatarShapeId | null {
   if (typeof shape !== "string") return null;
   if ((AVATAR_SHAPES as ReadonlyArray<string>).includes(shape)) return shape as AvatarShapeId;
-  return Object.hasOwn(LEGACY_AVATAR_SHAPES, shape) ? LEGACY_AVATAR_SHAPES[shape as keyof typeof LEGACY_AVATAR_SHAPES] : null;
+  return Object.hasOwn(AVATAR_COUNTERPARTS, shape) ? AVATAR_COUNTERPARTS[shape as AvatarShapeId] : null;
 }
 
 /**
