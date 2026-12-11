@@ -93,14 +93,16 @@ download that failed (no network to deb.debian.org or PyPI): set `OPEN_BOTS_GLIB
 `OPEN_BOTS_PATCHELF` as for the server. "Connected apps need a newer system": this computer is musl,
 an architecture other than x64 or arm64, or has `OPEN_BOTS_EXECUTOR_COMPAT=0` set.
 
-**Setup says the Bots' temp folder "is too long for the sandbox's sockets".**
-Your home folder's path is long (the message says by how much; a link in it counts as the real
-path). Pick a state folder you own whose full path is 64 characters or less, run
+**Setup says Bots' commands "can't run safely from a folder this deep".**
+Your home folder's path is too long for the sandbox's sockets (`openbots setup --verbose` says by
+how much; a link in it counts as the real path). Pick a state folder you own whose full path is 64 characters or less, run
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Set up (or Settings › Computer › Bot's computer › Sandbox) flags "Sandbox": Bot sessions refuse to start.**
-On Linux, `bwrap` or `socat` is missing. Install them (`sudo apt install bubblewrap socat` or
+**Setup says Bots' commands "can't run safely here yet", or the app's first screen (or Settings › Computer › Bot's computer › Sandbox) flags the sandbox: Bot sessions refuse to start.**
+On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand
+in (they are Linux x64 only). Setup's line names the one command for your distro
+(`openbots setup --verbose` adds the reason). Install them (`sudo apt install bubblewrap socat` or
 `sudo dnf install bubblewrap socat`), or without root follow
 [the sandbox without root](sandbox-without-root.md). `openbots tools status` shows what's
 wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is nothing to install:
@@ -133,8 +135,10 @@ setup again. A `claude` somewhere else needs its folder on that `PATH`, then `op
 it says your Bots aren't signed in, use **Connect Claude**, or sign in to Claude Code once by
 running `claude` and typing `/login`: your Bots use that sign-in. Set up notices on its own.
 
-**`openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
-Another program holds that port: the message names it, and `start` started nothing. Pick free ones:
+**`openbots setup` or `openbots start` says "Port 4773 (the server; pid …) is in use by another program".**
+Another program holds that port: the message names it, and nothing was started (setup checks
+before it downloads anything). This happens only for a port you chose; the usual ports move to
+free ones by themselves on a first start. Pick free ones:
 `openbots start --port 4873 --web-port 5274 --control-port 4879` (or `OPEN_BOTS_SERVER_PORT`,
 `OPEN_BOTS_WEB_PORT` and `OPEN_BOTS_CONTROL_PORT`). OpenBots remembers them. If a program takes a
 port while OpenBots starts, `start` stops everything it started and says which port.

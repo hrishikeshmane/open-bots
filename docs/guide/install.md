@@ -1,7 +1,7 @@
 # Install in detail
 
 The [README](../../README.md#install) has the short path. This page has the details
-behind it: what you need, what setup installs and asks, the first run, always on, updates, older
+behind it: what you need, what setup installs and does, the first run, always on, updates, older
 hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 ## What you need
@@ -11,10 +11,10 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 | **Computer** | Linux x64, tested on Amazon Linux 2 and newer, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). No Windows install yet. |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
 | **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.14.0 and git. |
-| **Claude** | [Claude Code](https://code.claude.com/) installed and signed in once, as for T3 Code, with any Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. OpenBots doesn't install it. Install it before or after OpenBots: OpenBots looks on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and picks it up within a minute, with no restart and no setup again. |
+| **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
-| **The sandbox** (Linux) | `bwrap` (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it) and `socat` on your `PATH`: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`. Setup offers them. No root? OpenBots can use its own prebuilt, sha256-pinned copies: see [the sandbox without root](sandbox-without-root.md). |
+| **The sandbox** (Linux) | Nothing to install on Linux x64: OpenBots brings its own `bwrap` and `socat`, pinned by sha256 in the release and tried on your computer before they are used. Your distro's own are used instead when they work (bubblewrap 0.12 or newer: older ones have [CVE-2026-87766](https://github.com/containers/bubblewrap/security/advisories/GHSA-pxhw-h44j-8pfx) unless your distro patched it). Another architecture: `sudo apt install bubblewrap socat` or `sudo dnf install bubblewrap socat`, or see [the sandbox without root](sandbox-without-root.md). |
 | **Disk** | About 500 MB for an install (two versions kept for a rollback, plus the server's runtime copy). A checkout with its installs is about 2 GB. |
 | **A short home path** | The sandbox's sockets live in `~/.openbots/bot-tmp`, and that path must be 72 bytes or less: a home folder of up to about 50 characters (`/home/you` is fine). Setup says so when it's too long; then pick a shorter state folder with `OPEN_BOTS_HOME` ([Another state dir](#another-state-dir)). |
 
@@ -44,7 +44,7 @@ by itself ([Older Linux](#older-linux-glibc-older-than-228)).
 
 The release file (`npx --yes --package=./openbots-<version>.tgz openbots`) runs `openbots setup` when nothing is
 installed yet and it runs in a terminal; without one (a script, CI) a bare command is `status`, so
-run `openbots setup --yes` there. With an install present, any copy of the command runs that
+run `openbots setup` there. With an install present, any copy of the command runs that
 install's (a bare one is `status`).
 
 - **One package, one pinned server.** The package holds the launcher and the web app, and pins the
@@ -89,89 +89,105 @@ install's (a bare one is `status`).
 | `~/.openbots/.openbots-state` | Marks the dir as OpenBots' own: `uninstall --purge` deletes only a marked state dir. |
 | `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). |
 
-## What `openbots setup` asks
+## What `openbots setup` does
 
-It asks before anything that needs `sudo`. Each question has a default (`[Y/n]`
-means yes). Every step checks first, so a second run repairs what's off and says
-"Nothing changed" when everything is right.
+It asks nothing, takes about half a minute plus the download, and ends with OpenBots open in your
+browser, signed in, on your first Bot. This is all of it on a healthy computer:
 
-1. **This computer, the install, the ports.** It names the OS, Node and free disk, installs this
-   version (a newer one is switched to; an older one only after a yes) and the command. If one of
-   the ports is taken by another program, it stops and says which one: pick others with
-   `--port`, `--web-port` and `--control-port`.
-2. **Sandbox.** The same check the web app's Set up runs (bubblewrap must really start a sandbox, socat must
-   relay). If they're missing it offers your distro's packages with `sudo`. Where there's no
-   package (Amazon Linux 2) or you said no, it offers OpenBots' prebuilt bubblewrap and socat
-   instead, no `sudo` and no download: they come inside the package (Linux x64), pinned by sha256
-   in this release and tried on this computer before they're used (`--tools-from` takes another
-   copy; [the sandbox without root](sandbox-without-root.md)). On another architecture it says so
-   and points at the build guide.
-3. **Claude for your Bots.** It looks for Claude Code and Codex and says what it found. It never
-   installs either: install them any time, and OpenBots picks them up while it runs. It keeps the
-   provider variables of this shell for the service (`CLAUDE_CODE_USE_BEDROCK`, `AWS_REGION`,
-   `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, … by name; an `ANTHROPIC_API_KEY` or
-   `AWS_BEARER_TOKEN_BEDROCK` only after a separate yes, default no). It starts OpenBots, sets up the Bots' config dir and registers it with the
-   server (what **Set up** in the web app does), and reads the server's own check of the sign-in.
-   There is no second sign-in: the Bots use your Claude Code login. Not signed in yet? Sign in to
-   Claude Code once by running `claude` and typing `/login`; setup lists it under
-   **Next**, and the web app's checklist turns green by itself once you have.
-4. **Connected apps.** No question: apps are on. As OpenBots starts it sets up Executor, the
-   vault for your apps' sign-ins, and starts it on this computer in the background (the first
-   start downloads its pinned release, checked by sha256), so setup goes on meanwhile. At the end
-   it says whether apps are on. A download or start that failed doesn't stop setup: one line under
-   **Next** says apps will start the next time OpenBots starts, or now with
-   `openbots executor start`. Executor needs glibc 2.35: on an older Linux (Amazon Linux 2 has
-   2.26) setup says one more line, "Apps run with OpenBots' own system libraries on this computer
-   (its glibc 2.26 is older than they need)": the pinned release, checked by sha256 first, is
-   patched to load the glibc 2.36 the chat server already uses
-   ([Older Linux](#older-linux-glibc-older-than-228)). `openbots status` then says "apps: running
-   with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine) setup
-   skips apps and says why. `--no-apps` turns apps off for scripts and CI: nothing downloads, and
-   OpenBots leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
-5. **Always on.** See below.
-6. **Your phone.** With Tailscale on this computer it asks whether to turn on your phone URL
-   (private to your tailnet, one Tailscale Serve mapping), and after a yes setup ends on what
-   `openbots url` prints: the URL, a QR code to scan and a pairing code
-   ([Your phone](remote-access.md)). It changes how this computer is reached, so without a terminal
-   it needs `--url tailscale`. No Tailscale: setup says where to get it.
-7. **A first Bot.** No question: the first visit opens OpenBot, your first Bot ([below](#your-first-bot)).
+```
+OpenBots 0.6.0
+  ✓ Installed       the openbots command is in ~/.local/bin
+  ✓ Server          downloaded (175 MB)
+  ✓ Claude Code     2.1.335 found, signed in
+  ✓ Running         http://127.0.0.1:5174, on this computer only
 
-At the end it opens OpenBots in this computer's browser, signed in (or prints the link), and lists
-the steps it couldn't do under **Next**.
+OpenBots is open in your browser, signed in. Say hello to your first Bot.
+Next time: openbots open. It runs until this computer restarts: openbots service install keeps it on.
+```
+
+While the server downloads, its line counts up (`downloading 92 of 175 MB`). Each step checks first,
+so running setup again repairs what's off. A second run that changes nothing prints one line,
+"Already set up and running: nothing changed.", and opens nothing.
+
+What it does, in order:
+
+1. **The ports.** Checked first, before anything is downloaded. If one of the usual ports (4773,
+   5174, 4779) is taken, for example by another OpenBots on this computer, setup moves to a free
+   one ten up and remembers it. A port you chose yourself (`--port`, `--web-port`,
+   `--control-port`) that is taken stops setup with one sentence that names the program holding it.
+2. **The install and the server.** This version is installed with its command, and the pinned
+   server is downloaded once and checked ([What you install](#what-you-install)). A copy older than
+   the installed one changes nothing: `openbots update` moves versions.
+3. **The sandbox.** The same check the web app runs (bubblewrap must really start a sandbox, socat
+   must relay). When your computer's own don't pass, OpenBots uses the pinned copies inside the
+   package (Linux x64), tried here before they are used: no question, no `sudo`, no download
+   (`--tools-from` takes another copy; [the sandbox without root](sandbox-without-root.md)). Setup
+   never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it.
+4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
+   Claude Code is signed in when the server already knows. It installs neither. With no Claude
+   Code, the line says "the first screen installs it for you", and it does: **Connect Claude**
+   ([below](#set-up-only-if-something-needs-you)). OpenBots is started, the Bots' own config dir is
+   set up and registered with the server.
+5. **Connected apps.** On. As OpenBots starts it sets up Executor, the vault for your apps'
+   sign-ins, in the background (the first start downloads its pinned release, checked by sha256), so
+   setup never waits for it. Setup says something about apps only when they couldn't start; then
+   apps start the next time OpenBots starts, or now with `openbots executor start`. Executor needs
+   glibc 2.35: on an older Linux (Amazon Linux 2 has 2.26) it runs with OpenBots' own system
+   libraries ([Older Linux](#older-linux-glibc-older-than-228)), and `openbots status` says "apps:
+   running with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine)
+   apps are skipped. `--no-apps` turns apps off for scripts and CI: nothing downloads, and OpenBots
+   leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
+6. **The ending.** At a desktop it opens OpenBots in your browser, signed in. Over SSH, on a
+   machine with no desktop, or from a script it prints one link instead, and over SSH the command
+   that opens it on your own computer (`openbots connect`).
+
+Off unless you ask, because each changes how your computer behaves:
+
+- **Always on.** `openbots setup --service` (or `openbots service install` later) keeps OpenBots
+  running after a restart ([Always on](#always-on)). Setup's last line says how. With a service
+  installed, setup repairs it.
+- **Your phone.** `openbots setup --url tailscale` (or `openbots url` later) turns on your phone URL
+  and ends on its QR code ([Your phone](remote-access.md)).
+
+The only two questions setup can ask, both only with a service and at a terminal:
+
+| Question | When | Why it is yours to answer |
+| --- | --- | --- |
+| "ANTHROPIC_API_KEY is set in this terminal. Keep it for the always-on service too?" (default no) | `--service`, and an API key or `AWS_BEARER_TOKEN_BEDROCK` is set in the shell | It writes a secret to a file (`~/.openbots/config/service.env`, readable only by you, never by Bots). No safe default exists: without it the service can't reach Claude, with it a key is on disk. |
+| "Lingering needs an administrator once: sudo loginctl enable-linger <you>. Run it?" | `--service` on a Linux where turning lingering on needs an administrator | It runs `sudo`. Setup never does that unasked. |
 
 | Flag | What |
 | --- | --- |
-| `--check` | Only report; change nothing. |
-| `--yes` | Take every default without asking. |
-| `--no-service`, `--url none` | Skip that step. |
+| `--check` | Only report, every row; change nothing. |
+| `--verbose` | Say every step, not only what changed. |
+| `--service`, `--cron` | Keep OpenBots running after a restart (`--cron`: with your crontab even where a service manager exists). |
+| `--url tailscale` | Turn the phone URL on. |
 | `--no-apps` | Turn connected apps off (nothing downloads; they stay off until Connect apps or `openbots executor setup` turns them on). |
-| `--url tailscale` | Turn the phone URL on without asking (and without a terminal). |
+| `--yes` | Never ask: the two questions above take their defaults (no, and no `sudo`). |
 | `--tools-from DIR\|URL` | Another copy of OpenBots' prebuilt sandbox tools than the package's own, as `openbots tools install --from`. |
-| `--cron` | Use the crontab even where a service manager exists. |
 | `--bin-dir DIR` | Put the command in DIR. |
 | `--forget-env NAME` | Stop keeping a variable for the service. Setup never drops a saved one otherwise: a shell without `AWS_PROFILE` or the API key leaves them as they are. |
+
+Without a terminal (a script, CI, the desktop app) setup asks nothing either and prints every row,
+as `--verbose` does.
 
 Your Bots reach Claude the way your own Claude Code does. Besides your sign-in, OpenBots reads the
 provider variables in the `env` block of your Claude Code settings (`~/.claude/settings.json`, or
 `$CLAUDE_CONFIG_DIR`'s), such as a Bedrock or API-key setup: provider names only, at every start
 and every 30 seconds after, so a rotated token keeps working. It never writes that file or
-copies them anywhere but the Bots' entry in the chat server's own settings, which Bots can't read.
+copies them anywhere but the Bots' entry in the server's own settings, which Bots can't read.
+For a service, setup also keeps this shell's provider variables by name (`CLAUDE_CODE_USE_BEDROCK`,
+`AWS_REGION`, `AWS_PROFILE`, `CLAUDE_CONFIG_DIR`, …; never a key without the question above).
 On macOS, Bot shells and hooks start without the credentials among them (Claude Code's
 `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`); Claude's own calls still use them. On Linux that isn't in place
 yet, so settings that hold a key or token aren't used there: give the Bots that provider through
-`openbots setup`, which asks before it keeps a key.
-
-A first start whose usual ports (4773, 5174, 4779) are taken, for example by another OpenBots on
-this computer, moves each taken one ten up to a free port. It records them, and every later
-command uses them.
-
-Without a terminal (a script, CI), setup answers with the defaults but never runs `sudo`: that
-becomes a **Next** line.
+`openbots setup --service`, which asks before it keeps a key.
 
 ## First run
 
-Setup starts OpenBots. With the service, it starts at boot by itself. `openbots start` starts it
-by hand and opens it in your browser, signed in.
+Setup starts OpenBots and opens it. After a restart of your computer, `openbots start` starts it
+again and opens it in your browser, signed in; with the service (`openbots service install`) it
+starts at boot by itself, and `openbots open` opens it.
 
 OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
 launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
@@ -307,13 +323,14 @@ your Bots in the sidebar, and a banner only when something needs you.
 
 ## Always on
 
-`openbots service install` (setup offers it) keeps OpenBots running when you log out and brings it
-back after a restart. `openbots service show` prints what it would write first. The service runs
+`openbots service install` (or `openbots setup --service`) keeps OpenBots running when you log out
+and brings it back after a restart. Setup doesn't do this by itself: it changes what your computer
+runs at boot. `openbots service show` prints what it would write first. The service runs
 `openbots run`, OpenBots in the foreground, so the service manager sees it stop.
 
 - **Linux with a user service manager:** a systemd user unit, `openbots.service`, with
   `Restart=always`, and lingering turned on for your user (so it runs after you log out and starts
-  at boot). Lingering needs an administrator on some distros: setup shows
+  at boot). Lingering needs an administrator on some distros: it shows
   `sudo loginctl enable-linger <you>` and asks first.
 - **macOS:** a login item (launchd) that runs while you're logged in at the Mac, wrapped in
   `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs.
