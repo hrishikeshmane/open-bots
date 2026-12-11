@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { useShell } from "../../app/shell/ShellContext";
 import { useBotDirectory } from "../../lib/bots";
+import { botName } from "../../lib/bots/knownNames";
 import { useRooms, useRoomsLive, type RoomView } from "../../lib/rooms";
 import { RAIL_ITEM, railItemTone } from "../roster/RailRow";
 import { ROW_ACTIVE, ROW_GAP, ROW_GRID, ROW_IDLE, ROW_LINE, ROW_NAME } from "../roster/RowBody";
@@ -36,7 +37,7 @@ export function RoomsSection() {
   if (!botsListed && (directory.status === "ready" || directory.status === "error")) setBotsListed(true);
   if (!botsListed || rooms.length === 0 || (searching && !phone && !rail)) return null;
   const specOf = (slug: string) => directory.records.find((record) => record.slug === slug)?.spec ?? null;
-  const nameOf = (slug: string) => specOf(slug)?.name ?? slug;
+  const nameOf = (slug: string) => botName(directory.records.find((record) => record.slug === slug) ?? null, slug);
   const facesOf = (room: RoomView): ReadonlyArray<RoomFace> =>
     room.members.map((member) => {
       const spec = specOf(member.slug);

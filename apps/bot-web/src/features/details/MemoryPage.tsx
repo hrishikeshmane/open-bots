@@ -26,7 +26,8 @@ import { BotPageHeader } from "./BotPageHeader";
 import { refreshMemory, saveMemoryFile, useMemory, type MemoryFile, type MemorySnapshot, type MemoryTarget } from "./memoryStore";
 import { useMemoryTarget, useMemoryWrites } from "./MemorySection";
 import { PILL } from "../settings/rows";
-import { useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { unshownBotLine, useDetailsBot, type DetailsBot } from "./useDetailsBot";
+import { RetryBotRead } from "./useSelectedBot";
 import { browserZone, useMinuteNow } from "./ui";
 
 /** "Saved", what the save kept as text, and when the Bot sees it (a USER.md/MEMORY.md save restarts its sessions). */
@@ -634,7 +635,10 @@ export function MemoryPage() {
             <Spinner className="size-4" /> Loading
           </p>
         ) : (
-          <p className="text-sm text-muted-foreground">{state.status === "no-server" ? "Connect a server to see this Bot's memory." : state.status === "unpaired" ? "Connect this browser again to open this Bot's memory." : `There is no Bot called “${slug}” on this server.`}</p>
+          <div className="grid justify-items-start gap-2">
+            <p className="text-sm text-muted-foreground">{unshownBotLine(state, slug, "memory")}</p>
+            {state.status === "unreadable" ? <RetryBotRead /> : null}
+          </div>
         )}
       </PageBody>
     </>
