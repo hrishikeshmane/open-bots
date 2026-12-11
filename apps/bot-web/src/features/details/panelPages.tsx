@@ -47,7 +47,6 @@ export const PANEL_PAGE_TITLES: Readonly<Record<PanelPageId, string>> = {
   notifications: "Notifications",
   voice: "Read replies aloud",
   sidebar: "In the sidebar",
-  model: "Model",
   apps: "Apps",
   chats: "Chats",
   files: "Files",
@@ -170,7 +169,6 @@ const section = (Section: ComponentType<{ readonly selection: ShellSelection; re
 export const PANEL_PAGE_COMPONENTS: Readonly<Record<PanelPageId, ComponentType<PanelPageProps>>> = {
   profile: part("profile"),
   instructions: part("instructions"),
-  model: part("model"),
   sidebar: part("sidebar"),
   voice: part("voice"),
   memory: MemoryPage,

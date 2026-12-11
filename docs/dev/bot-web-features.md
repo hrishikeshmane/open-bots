@@ -110,8 +110,9 @@ Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, shell de
 (on the computer it opens the avatar picker under the name, `bot-panel-avatar`; a tap saves through the edit
 form's path, `useAvatarSave`), name and role, then three tabs (`bot-panel-tab-details|computer|advanced`).
 Details: Waiting for you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx`
-`useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`, Fallback once
-unit S4 lands, Apps `works-with-apps`) and Library (Chats from two chats, `library-chats`; Files `library-files`).
+`useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`: the model
+picker in place, `BotModelPicker`, This Bot saved through `switchBotModel`; Apps `works-with-apps`; no Fallback row
+until the switch exists) and Library (Chats from two chats, `library-chats`; Files `library-files`).
 Computer: unit S6's tab (`features/details/mounts.tsx` `ComputerTab`; until it lands, today's screen
 preview, `details-screen`, and the computer switch). Advanced: This Bot, Access, Reach it from, In the
 sidebar and Actions (`advanced-<page>` rows; `open-duplicate`, `open-export`, `toggle-hidden`, `open-delete`).
@@ -122,7 +123,8 @@ then closes the panel. Where the panel is (tab, sub-page, Duplicate or Delete op
 `features/details/panelNav.ts`: `setPanelPlace`, `requestPanelPlace` (opens the panel once the Bot's
 chat is on screen, `PanelOpener`), `placeOfSection` (an old `?section=` id to its sub-page). Unsaved
 edits in a form part hold Back, Esc and a tab switch (`registerPanelLeaveGuard`, UnsavedGuard `ask`).
-What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (stand-ins until they land).
+What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (S4's picker mounted; S2's Share and
+S6's Computer tab are stand-ins until they land).
 A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
@@ -138,7 +140,7 @@ Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
 for the same editor or dialog (`placeOfSection`: profile, rules → Permissions, apps, computer, routines →
 Details, helpers, pages, skills, usage → Notifications, memory, files, chats; none → Advanced) and closes over
 the Bot's chat. The edit form (`features/bots/EditBotPage.tsx`) is split by `part` (Profile, Instructions,
-Model, In the sidebar, Read replies aloud: `BotForm` `part`), each saving the whole form through planEdit and
+In the sidebar, Read replies aloud: `BotForm` `part`), each saving the whole form through planEdit and
 saveBot. Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
 (`features/details/abilityPages.tsx`): what the ability is, whether this Bot has it (Claude Bots only, while the
 launcher's `t3Guard` is `ok`; skills never), and whether its permission level makes it ask first, with a link to
@@ -146,6 +148,19 @@ Permissions; no per-Bot switch exists for any of them. A section titled like its
 (`PageTitleContext`, details `ui.tsx` `PaneSection`). `revealDetailsSection(navigate, slug, id)` (lib/connectors)
 still opens the panel at a page through the route. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
+
+**The model picker** (shell design §5, unit S4): `features/bots/BotModelPicker.tsx` on bot-ui
+`chat/ModelPicker.tsx`. It offers `useBotProviderChoices` as `pickerGroups` (providers.ts): only models that
+resolve here, a Sign in row for a provider found but signed out and a Set up row for one that isn't ready, both
+today's flows (`signInTarget`: Claude's is setup's Connect Claude card, also when nothing is connected; Codex's
+is Terminal or Settings' Codex row). Search ranks every provider's models together (T3's `rankModelPickerSearch`
+through the adapter). The effort menu shows a model's reasoning levels (adapter `ProviderModelView.effort`, from
+T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
+project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
+the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
+than one would move. The Bot panel's Details › Model row mounts it; no Fallback row shows until
+the switch is built (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+`model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands
 

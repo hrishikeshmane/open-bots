@@ -1,6 +1,6 @@
 /**
  * The Bot's own settings as sub-pages of its panel (shell design §4, features/details/BotPanel):
- * the same edit form as create, split by `part` (Profile, Instructions, Model, In the sidebar, Read
+ * the same edit form as create, split by `part` (Profile, Instructions, In the sidebar, Read
  * replies aloud), each part saving the whole form through the one path (planEdit, then saveBot:
  * the persona files through T3's `projects.writeFile`, the owner writes and the agent can't; the
  * placement through the control API). The panel's Actions (Hide, Duplicate, Export, Delete) use the
@@ -87,7 +87,7 @@ import { errorSentence } from "../../lib/errorSentence";
 export type EditIntent = "duplicate" | "delete" | null;
 
 /** Which part of the form a panel sub-page shows (BotForm `part`); the Save saves the whole form. */
-export type ProfilePart = "profile" | "instructions" | "model" | "sidebar" | "voice";
+export type ProfilePart = "profile" | "instructions" | "sidebar" | "voice";
 
 /**
  * One part of the edit form, as a panel sub-page (features/details/panelPages). `onCancel` is the
@@ -373,7 +373,7 @@ function EditForm(props: {
     setSaving(true);
     setError(null);
     try {
-      const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId) });
+      const plan = planEdit({ spec, state: record.state, draft: toSave, driver: providers.driverOf(toSave.model.instanceId), current: storedModel });
       ownWrite.current = integrityOf(plan.files["bot.json"] ?? "");
       const result = await saveBot({ environmentId: directory.environmentId, control, record, plan, reviewed, driftedFiles: drift, voice });
       if (result.ok) {

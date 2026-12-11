@@ -3,50 +3,54 @@
  * behind the name that unit exports. Until a unit lands, its name here holds today's control, so
  * the panel works on its own; when it lands, its line below becomes a re-export:
  *
- *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5)
- *   BotFallbackPicker  S4, the same file (the fallback model, §5.1); null hides the Fallback rows
+ *   BotModelPicker     S4, features/bots/BotModelPicker.tsx (the model picker, §5): mounted
  *   ComputerTab        S6, the Computer tab (§4.1)
+ *
+ * No Fallback row: the switch isn't built yet, and a row that does nothing is clutter (D42).
  *   PanelShare         S2, the chat header's Share menu, moved into the panel's top bar (§3)
  */
 import { MenuItem, MenuPopup, Menu, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronDownIcon, CopyIcon, Share2Icon, UploadIcon } from "lucide-react";
+import type { ModelRef } from "@open-bots/t3-adapter";
+import { CopyIcon, Share2Icon, UploadIcon } from "lucide-react";
 import type { ComponentType } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
-import { useServerInfo } from "../../connection/hooks";
+import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { useComputerAvailable } from "../../connection/launcherComputer";
+import { lastBotRecord, modelOf, switchBotModel, useBotRecord } from "../../lib/bots";
+import { toast } from "../../lib/toast";
+import { BotModelPicker as RealBotModelPicker } from "../bots/BotModelPicker";
+import { useBotProviderChoices } from "../bots/providers";
 import { setPanelPlace } from "./panelNav";
 import { ScreenSection } from "./ScreenPreview";
 import { BotComputerPage } from "./settingsPages";
-import { modelLabel, type DetailsBot } from "./useDetailsBot";
+import type { DetailsBot } from "./useDetailsBot";
 import { useSelectedBot } from "./useSelectedBot";
 
-/** A row's value as a pill that opens something (the Model row's). */
-export const VALUE_PILL =
-  "press inline-flex h-7 min-w-0 max-w-full items-center gap-1 rounded-full bg-pill px-2.5 text-[13px] text-foreground outline-none transition-colors duration-(--duration-color) hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-9";
-
-/** Stand-in for S4's picker: the model's name as a pill; it opens today's Provider and Model selects (the Model sub-page). */
-function ModelPillStub(props: { readonly bot: DetailsBot }) {
-  const info = useServerInfo(props.bot.environmentId);
-  const label = modelLabel(info, props.bot.model) ?? "Choose a model";
-  return (
-    <button
-      className={VALUE_PILL}
-      data-testid="panel-model"
-      onClick={() => setPanelPlace({ slug: props.bot.slug, tab: "details", page: "model", dialog: null })}
-      title={label}
-      type="button"
-    >
-      <span className="truncate">{label}</span>
-      <ChevronDownIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint" />
-    </button>
-  );
+/**
+ * The Details › Model row's picker (S4's BotModelPicker, §5): This Bot writes the Bot's model through
+ * the chat's own model switch (`switchBotModel`: bot.json and BotState, as the edit form's Save);
+ * Every Bot is the picker's own.
+ */
+function PanelModelPicker(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const { record } = useBotRecord(bot.slug);
+  const providers = useBotProviderChoices(bot.environmentId);
+  const phone = useIsPhoneCredential();
+  const onChange = (model: ModelRef) => {
+    const control = launcherControlClient();
+    const current = lastBotRecord(bot.slug)?.record ?? record;
+    if (current === null || control === null) return;
+    void switchBotModel({ environmentId: bot.environmentId, control, record: current, model, driver: providers.driverOf(model.instanceId) }).then((result) => {
+      if (!result.ok) toast({ type: "error", title: "Couldn't change its model", description: result.error });
+    });
+  };
+  return <RealBotModelPicker botName={bot.name} disabled={phone} environmentId={bot.environmentId} onChange={onChange} slug={bot.slug} value={record === null ? bot.model : (modelOf(record) ?? bot.model)} />;
 }
 
-export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot }> = ModelPillStub;
-export const BotFallbackPicker: ComponentType<{ readonly bot: DetailsBot; readonly scope: "chat" | "bot" }> | null = null;
+export const BotModelPicker: ComponentType<{ readonly bot: DetailsBot }> = PanelModelPicker;
 
 /** Stand-in for S6's tab: today's Computer pieces (the live preview, then its switch and Open screen), or why there is none. */
 function ComputerTabStub(props: DetailsSectionProps) {

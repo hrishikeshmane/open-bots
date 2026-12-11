@@ -25,7 +25,6 @@ export const PANEL_PAGES = [
   "notifications",
   "voice",
   "sidebar",
-  "model",
   "apps",
   "chats",
   "files",
@@ -46,18 +45,18 @@ export const homePlace = (slug: string): PanelPlace => ({ slug, tab: "details", 
 
 /** The tab a sub-page belongs to (Back lands there). */
 export function tabOfPage(page: PanelPageId): PanelTab {
-  return page === "model" || page === "apps" || page === "chats" || page === "files" ? "details" : "advanced";
+  return page === "apps" || page === "chats" || page === "files" ? "details" : "advanced";
 }
 
 /**
  * The place an old "{Name} settings" page id names (`?section=`, after lib/connectors
  * `botSettingsPageOf`): Profile, Permissions (`rules`), Apps, Computer, Routines, Helpers, Pages,
- * Skills, Notifications (`usage`), Memory, Files, Chats. No section, or one this version doesn't
- * know: the Advanced tab, where the settings now are.
+ * Skills, Notifications (`usage`), Memory, Files, Chats; Routines and Model are Details rows. No
+ * section, or one this version doesn't know: the Advanced tab, where the settings now are.
  */
 export function placeOfSection(slug: string, section: string | undefined): PanelPlace {
   const page = section === undefined ? null : SECTION_PAGE[section];
-  if (page === undefined || page === null) return { slug, tab: section === "routines" ? "details" : "advanced", page: null, dialog: null };
+  if (page === undefined || page === null) return { slug, tab: section === "routines" || section === "model" ? "details" : "advanced", page: null, dialog: null };
   return { slug, tab: tabOfPage(page), page, dialog: null };
 }
 
@@ -70,6 +69,7 @@ const SECTION_PAGE: Readonly<Record<string, PanelPageId | null>> = {
   apps: "apps",
   computer: "computer",
   routines: null,
+  model: null,
   helpers: "helpers",
   pages: "pages",
   skills: "skills",
@@ -77,7 +77,6 @@ const SECTION_PAGE: Readonly<Record<string, PanelPageId | null>> = {
   notifications: "notifications",
   voice: "voice",
   sidebar: "sidebar",
-  model: "model",
   folder: "folder",
   memory: "memory",
   files: "files",

@@ -210,7 +210,6 @@ try {
 
   // Every row of the design's table (docs/design/shell/README.md §4), as two taps: its tab, then its row.
   const ROWS: ReadonlyArray<{ readonly tab: "details" | "advanced"; readonly row: string; readonly page: string }> = [
-    { tab: "details", row: "[data-testid=works-with-model] [data-testid=panel-model]", page: "model" },
     { tab: "details", row: "[data-testid=works-with-apps]", page: "apps" },
     { tab: "details", row: "[data-testid=library-chats]", page: "chats" },
     { tab: "details", row: "[data-testid=library-files]", page: "files" },
@@ -234,6 +233,15 @@ try {
     await openPanel(page, inbox.slug);
     check(`${label}: opens on Details with the Bot's name`, (await tab(page)) === "details" && (await textOf(page, "[data-testid=bot-panel-name]")) === inbox.name);
     await shot(page, `details-${label}`);
+    // Details › Model opens the model picker (S4's) in place, focused on its search; Esc closes it.
+    await page.click("[data-testid=works-with-model] [data-testid=bot-model]");
+    const picker = await until("model picker", () => visible(page, "[data-testid=model-picker]"), (ok) => ok, 5_000).catch(() => false);
+    const focused = await page.evaluate(`document.activeElement?.getAttribute("data-testid") ?? null`);
+    check(`${label}: Details › Model opens the model picker, its search focused`, picker === true && focused === "model-picker-search", { picker, focused });
+    await shot(page, `picker-${label}`);
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await sleep(500);
     for (const entry of ROWS) {
       if (entry.page === "chats" && !(await visible(page, "[data-testid=library-chats]"))) {
         say(`  (${label}: Chats hidden under two chats)`);

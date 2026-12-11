@@ -109,11 +109,11 @@ export function BotForm(props: {
   /** Extra blocks at the end of "More options" (the create page's First chat). */
   readonly moreOptions?: ReactNode;
   /**
-   * Edit, in the Bot panel: only one part of the form (its sub-page says the title): Profile (name,
-   * role, what it does), Instructions, Model (what it runs on), In the sidebar; Voice has no fields here.
-   * The face is the panel's head. Unset: the whole form.
+   * Edit, in the Bot panel: one part of the form (its sub-page says the title): Profile (name, role,
+   * what it does), Instructions, In the sidebar; Voice has no fields here. The face is the panel's
+   * head and the model its Details › Model row (BotModelPicker). Unset: the create form (`fold`).
    */
-  readonly part?: "profile" | "instructions" | "model" | "sidebar" | "voice";
+  readonly part?: "profile" | "instructions" | "sidebar" | "voice";
 }) {
   const { draft, onChange, issues } = props;
   const provider = props.providers.find((choice) => choice.instanceId === draft.model.instanceId);
@@ -357,14 +357,6 @@ export function BotForm(props: {
           </FormSection>
         ) : props.part === "instructions" ? (
           persona
-        ) : props.part === "model" ? (
-          <FormSection hideTitle title="Runs on">
-            <FormBlock>
-              {providerField}
-              {modelField}
-              {modelNotes}
-            </FormBlock>
-          </FormSection>
         ) : (
           roster
         )}
@@ -372,89 +364,52 @@ export function BotForm(props: {
     );
   }
 
-  if (props.fold) {
-    // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.
-    const showProvider = props.providers.length > 1;
-    return (
-      <div className="grid gap-8" data-testid="bot-form">
-        <FormSection title="Identity">
-          <FormBlock>
-            <div className="flex items-start gap-3">
-              <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
-              <div className="grid min-w-0 flex-1 gap-3">
-                {nameField}
-                {descriptionField}
-              </div>
-            </div>
-            {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
-          </FormBlock>
-          <FormBlock>
-            {modelField}
-            {modelNotes}
-          </FormBlock>
-        </FormSection>
-        <Collapsible data-testid="more-options">
-          <CollapsibleTrigger
-            className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
-            data-testid="more-options-toggle"
-          >
-            More options
-            <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
-            {/* Chevrons last, as every disclosure and row in the app. */}
-            <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            <div className="grid gap-8 pt-6">
-              <FormSection title="Role">
-                <FormBlock>{roleField}</FormBlock>
-              </FormSection>
-              {persona}
-              {showProvider ? (
-                <FormSection title="Provider">
-                  <FormBlock>{providerField}</FormBlock>
-                </FormSection>
-              ) : null}
-              {roster}
-              {props.moreOptions}
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
-      </div>
-    );
-  }
-
+  // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.
+  const showProvider = props.providers.length > 1;
   return (
     <div className="grid gap-8" data-testid="bot-form">
       <FormSection title="Identity">
-        {/* One avatar button (calm-ui §1.8), as the short form has: the picker opens from it. */}
         <FormBlock>
-        <div className="flex items-start gap-3">
-          <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
-          <div className="grid min-w-0 flex-1 gap-3">
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
+          <div className="flex items-start gap-3">
+            <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
+            <div className="grid min-w-0 flex-1 gap-3">
               {nameField}
-              {roleField}
+              {descriptionField}
             </div>
-            {descriptionField}
           </div>
-        </div>
-        {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+          {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
         </FormBlock>
-      </FormSection>
-
-      {persona}
-
-      <FormSection title="Runs on">
         <FormBlock>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {providerField}
-            {modelField}
-          </div>
+          {modelField}
           {modelNotes}
         </FormBlock>
       </FormSection>
-
-      {roster}
+      <Collapsible data-testid="more-options">
+        <CollapsibleTrigger
+          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
+          data-testid="more-options-toggle"
+        >
+          More options
+          <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
+          {/* Chevrons last, as every disclosure and row in the app. */}
+          <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="grid gap-8 pt-6">
+            <FormSection title="Role">
+              <FormBlock>{roleField}</FormBlock>
+            </FormSection>
+            {persona}
+            {showProvider ? (
+              <FormSection title="Provider">
+                <FormBlock>{providerField}</FormBlock>
+              </FormSection>
+            ) : null}
+            {roster}
+            {props.moreOptions}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   );
 }

@@ -79,10 +79,23 @@ export interface ChatTranscript {
   readonly messages: ReadonlyArray<{ readonly role: "user" | "assistant"; readonly text: string; readonly at: string | null }>;
 }
 
-/** A model choice: provider instance plus model slug. */
+/**
+ * One of a model's own options as T3 sends it (`ModelSelection.options`): the reasoning effort is
+ * `{ id: "effort", value: "high" }` on Claude and `{ id: "reasoningEffort", value: "high" }` on Codex.
+ */
+export interface ModelOptionView {
+  readonly id: string;
+  readonly value: string | boolean;
+}
+
+/**
+ * A model choice: provider instance plus model slug, and the model's own options (its reasoning
+ * effort) when the owner picked any. No options: the provider's defaults ("Default effort").
+ */
 export interface ModelRef {
   readonly instanceId: string;
   readonly model: string;
+  readonly options?: ReadonlyArray<ModelOptionView>;
 }
 
 /**
@@ -177,6 +190,19 @@ export interface ProviderModelView {
   readonly slug: string;
   readonly name: string;
   readonly isDefault: boolean;
+  /** Its reasoning levels (T3's reasoning option for this model), or null when it has none. */
+  readonly effort?: ModelEffortView | null;
+}
+
+/**
+ * A model's reasoning control as T3 describes it (`capabilities.optionDescriptors`, the one
+ * `isReasoningSelect` picks): its option id and the levels it takes, lowest first. "Default" is
+ * not a level: choosing it sends no option and the provider decides.
+ */
+export interface ModelEffortView {
+  /** The option id T3 sends: "effort" (Claude), "reasoningEffort" (Codex), an ACP agent's own. */
+  readonly id: string;
+  readonly levels: ReadonlyArray<{ readonly id: string; readonly label: string }>;
 }
 
 /** One provider instance as the server reports it (server config `providers`). */

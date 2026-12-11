@@ -1,7 +1,7 @@
 /**
  * The Bot panel (shell design §4): everything about one Bot, in one place. Its face (a tap opens
  * the avatar picker under the name), its name and role, then three tabs. Details is what needs you
- * and what it works with: Waiting for you, its routines, Model, Fallback and Apps, its chats and
+ * and what it works with: Waiting for you, its routines, Model and Apps, its chats and
  * files. Computer is its browser (unit S6's tab, ./mounts). Advanced is the settings, grouped: This
  * Bot, Access, Reach it from, In the sidebar, Actions. A row shows its value and opens its editor
  * one level deeper, a sub-page inside the panel (./panelPages) under Back and its title in the
@@ -41,7 +41,7 @@ import { boundSurfacesOf, useChannels } from "../channels/store";
 import { AppMark } from "../connectors/parts";
 import { useRosterSnapshot } from "../roster/useRoster";
 import { useRoutineIntent } from "./intents";
-import { BotFallbackPicker, BotModelPicker, ComputerTab } from "./mounts";
+import { BotModelPicker, ComputerTab } from "./mounts";
 import {
   clearPanelOpening,
   leavePanel,
@@ -357,11 +357,9 @@ function WorksWith(props: { readonly bot: DetailsBot }) {
   const { bot } = props;
   const access = useBotAccess(bot.slug);
   const apps = access?.apps ?? [];
-  const Fallback = BotFallbackPicker;
   return (
     <PanelGroup label="Works with" testId="details-works-with">
       <PanelValueRow control={<BotModelPicker bot={bot} />} label="Model" testId="works-with-model" />
-      {Fallback === null ? null : <PanelValueRow control={<Fallback bot={bot} scope="chat" />} label="Fallback" testId="works-with-fallback" />}
       <div data-page="apps">
         <PanelValueRow
           label="Apps"
@@ -433,7 +431,6 @@ function AdvancedTab(props: { readonly bot: DetailsBot }) {
   const voice = record?.state?.voice ?? null;
   const placement = record?.state?.placement;
   const sidebarValue = [placement?.section, placement?.pinned ? "Pinned" : null].filter(Boolean).join(" · ") || "No section";
-  const Fallback = BotFallbackPicker;
   return (
     <>
       <PanelGroup label="This Bot" testId="advanced-group-this-bot">
@@ -448,7 +445,6 @@ function AdvancedTab(props: { readonly bot: DetailsBot }) {
         <PageRow label="Permissions" page="permissions" slug={slug} value={level === null ? null : PERMISSION_LEVEL_COPY[level].line} />
         <PageRow label="Saved rules" page="rules" slug={slug} value={activeRules === null ? null : activeRules === 0 ? "None" : <span className="tabular-nums">{activeRules}</span>} />
         <PageRow label="Its folder" page="folder" slug={slug} value="Its own folder" />
-        {Fallback === null ? null : <PanelValueRow control={<Fallback bot={bot} scope="bot" />} label="Fallback models" testId="advanced-fallback" />}
         {computerAvailable ? <ComputerRow slug={slug} /> : null}
       </PanelGroup>
       <PanelGroup label="Reach it from" testId="advanced-group-reach">

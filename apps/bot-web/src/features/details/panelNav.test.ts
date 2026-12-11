@@ -27,8 +27,9 @@ describe("the Bot panel's place for an old settings link", () => {
     expect(placeOfSection("a", "nope")).toEqual({ slug: "a", tab: "advanced", page: null, dialog: null });
   });
 
-  it("puts Model, Apps, Chats and Files under Details, the rest under Advanced", () => {
-    expect(["model", "apps", "chats", "files"].map((page) => tabOfPage(page as never))).toEqual(["details", "details", "details", "details"]);
+  it("puts Apps, Chats and Files under Details, the rest under Advanced; Model is Details' own row", () => {
+    expect(["apps", "chats", "files"].map((page) => tabOfPage(page as never))).toEqual(["details", "details", "details"]);
+    expect(placeOfSection("a", "model")).toEqual({ slug: "a", tab: "details", page: null, dialog: null });
     expect(tabOfPage("voice")).toBe("advanced");
   });
 });

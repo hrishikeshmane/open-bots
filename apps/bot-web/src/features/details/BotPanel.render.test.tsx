@@ -47,12 +47,11 @@ vi.mock("../bots/EditBotPage", () => ({
 }));
 vi.mock("./mounts", () => ({
   BotModelPicker: () => createElement("button", { "data-testid": "panel-model" }, "Claude"),
-  BotFallbackPicker: null,
   ComputerTab: () => createElement("p", { "data-testid": "computer-tab" }, "Computer"),
 }));
 vi.mock("./panelPages", () => {
   const page = (id: string) => (props: { back: () => void }) => createElement("button", { "data-testid": `page-${id}`, onClick: props.back }, id);
-  const ids = ["profile", "instructions", "memory", "skills", "helpers", "pages", "permissions", "rules", "folder", "computer", "notifications", "voice", "sidebar", "model", "apps", "chats", "files"];
+  const ids = ["profile", "instructions", "memory", "skills", "helpers", "pages", "permissions", "rules", "folder", "computer", "notifications", "voice", "sidebar", "apps", "chats", "files"];
   return { PANEL_PAGE_COMPONENTS: Object.fromEntries(ids.map((id) => [id, page(id)])), PANEL_PAGE_TITLES: Object.fromEntries(ids.map((id) => [id, id])) };
 });
 vi.mock("./RoutinesSection", () => ({ RoutinesSection: () => createElement("section", { "data-testid": "details-routines" }) }));
