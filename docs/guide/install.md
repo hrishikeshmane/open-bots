@@ -247,6 +247,10 @@ When something keeps Bots from running, the app opens one screen that shows only
 with one button. When nothing does, you never see it: the first Bot's chat opens. **Not now**
 closes it; **Details** opens every check (**Settings › Advanced › Diagnostics**).
 
+When more than one thing is in the way, it shows them one at a time, in the order they block a Bot:
+reaching this computer, then the safety check for Bots' commands (see
+[Bots' commands without root](sandbox-without-root.md)), then Claude.
+
 **Connect Claude.** Your Bots think with Claude Code. One button does what is left, in order, with
 no terminal:
 
