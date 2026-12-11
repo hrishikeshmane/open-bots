@@ -120,12 +120,12 @@ describe("selectScript", () => {
     );
   });
 
-  it("answers bot-web's creation intro (first line [open-bots intro]) with the intro script, whatever the default", () => {
+  it("answers an intro turn (first line [open-bots intro]) with the intro script, whatever the default: a hello, no question", () => {
     const intro = "[open-bots intro]\nThis message is from open-bots, not from your owner.\n\n1. **Your role**…";
     for (const prompt of [intro, `\n${intro}`, "[open-bots intro]"]) {
       const selection = selectScript(prompt, { dirs: bundled, defaultScript: "routine" });
       expect(selection.name, JSON.stringify(prompt)).toBe("intro");
-      expect(selection.ops.map((op) => op.op)).toEqual(["say", "question", "tool"]);
+      expect(selection.ops.map((op) => op.op)).toEqual(["say"]);
     }
     // Only the first line counts: quoting it is an ordinary message.
     expect(selectScript("What is [open-bots intro]?", { dirs: bundled }).name).toBe("echo");
