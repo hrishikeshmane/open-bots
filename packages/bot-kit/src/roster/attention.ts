@@ -36,6 +36,17 @@ function epoch(value: unknown): number | null {
   return null;
 }
 
+/**
+ * T3 parks a run at "waiting" after its turn: while background work it started drains (Grok's
+ * "Waiting on results") or it waits on a chat it started, and for a moment while the turn settles.
+ * Only the first two are something to wait for; a settle is the reply already in the feed (QA
+ * chat-14). Older fixtures without the counts keep "waiting" as waiting.
+ */
+function waitsOnResults(shell: AttentionShell): boolean {
+  if (shell.backgroundTasks === undefined && shell.blockedOnThreadWait === undefined) return true;
+  return (shell.backgroundTasks ?? 0) > 0 || shell.blockedOnThreadWait === true;
+}
+
 export function deriveAttention(shell: AttentionShell | null | undefined): Attention {
   if (!shell) return IDLE;
   const completedAt = epoch(shell.latestRunCompletedAt);
@@ -55,9 +66,9 @@ export function deriveAttention(shell: AttentionShell | null | undefined): Atten
     case "running":
       return { state: "working", unread, label: "Working…" };
     case "waiting":
-      // T3 parks a run at "waiting" after its turn while background work drains (Grok's
-      // "Waiting on results"). A wait on the user is a pending runtime request, handled above.
-      return { state: "working", unread, label: "Waiting on results" };
+      // A wait on the user is a pending runtime request, handled above.
+      if (waitsOnResults(shell)) return { state: "working", unread, label: "Waiting on results" };
+      break;
     case "failed":
       return { state: "failed", unread, label: shell.lastError ? "Failed" : "Couldn't reply" };
     default:
@@ -66,7 +77,7 @@ export function deriveAttention(shell: AttentionShell | null | undefined): Atten
   if (shell.activityRunStatus === "running" || shell.activityRunStatus === "starting" || shell.activityRunStatus === "preparing") {
     return { state: "working", unread, label: "Working…" };
   }
-  if (shell.activityRunStatus === "waiting") return { state: "working", unread, label: "Waiting on results" };
+  if (shell.activityRunStatus === "waiting" && waitsOnResults(shell)) return { state: "working", unread, label: "Waiting on results" };
   if (unread) return { state: "done", unread: true, label: "Done" };
   return IDLE;
 }

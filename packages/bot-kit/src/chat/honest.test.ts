@@ -8,7 +8,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { limitCard, limitEventText, limitFeedEvents, planWarningEvent, type LimitEvent } from "../limits/index.ts";
 import { routineFeedEvents } from "./events.ts";
-import { createBotFeedDeriver, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { createBotFeedDeriver, modelNameKey, type BotFeedRow, type FeedOptions } from "./feed.ts";
 
 const T0 = "2026-10-14T10:00:00.000Z";
 const pad = (value: number) => String(value).padStart(2, "0");
@@ -197,11 +197,20 @@ describe("a reply that ends in the token is still a reply (review R1)", () => {
 describe("a model switch (CP-08, shot 61)", () => {
   it("names the model as the server lists it, never its slug", () => {
     const switched = item("handoff", { toModel: "openai.gpt-5.6-luna", toProviderInstanceId: "codex-bots" });
-    const named = chips(derive(chat([switched]), { modelNames: new Map([["openai.gpt-5.6-luna", "GPT-5.6 Luna"]]) }));
+    const named = chips(derive(chat([switched]), { modelNames: new Map([[modelNameKey("codex-bots", "openai.gpt-5.6-luna"), "GPT-5.6 Luna"]]) }));
     expect(named[0]).toMatchObject({ icon: "switch", text: "Switched to", strong: "GPT-5.6 Luna" });
     // Not listed (anymore): the slug, as before; no model at all: the instance.
     expect(chips(derive(chat([switched])))[0]).toMatchObject({ strong: "openai.gpt-5.6-luna" });
     expect(chips(derive(chat([item("handoff", { toModel: null, toProviderInstanceId: "codex-bots" })])))[0]).toMatchObject({ strong: "codex-bots" });
+  });
+
+  it("names the model of the provider it switched to, not another provider's model with the same slug (Q-31)", () => {
+    const toFake = item("handoff", { toModel: "default", toProviderInstanceId: "fake" });
+    const modelNames = new Map([
+      [modelNameKey("fake", "default"), "Fake (no model)"],
+      [modelNameKey("pi", "default"), "Pi default"],
+    ]);
+    expect(chips(derive(chat([toFake]), { modelNames }))[0]).toMatchObject({ strong: "Fake (no model)" });
   });
 });
 

@@ -8,6 +8,7 @@
  */
 import type { AttentionInput, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
+import { chatWorks } from "../bots/chats.ts";
 import { isoAt } from "../chat/format.ts";
 import { modelUnavailable } from "../chat/providerErrors.ts";
 import { sinceText } from "../chat/waiting.ts";
@@ -23,6 +24,8 @@ export interface DigestChat extends AttentionInput {
   /** What the owner calls it: the Bot's name for its home chat, else the chat's title. */
   readonly title: string;
   readonly home: boolean;
+  /** The run going in it (T3's shell), for `working`. Optional: fixtures predate it. */
+  readonly activeRunId?: string | null;
   readonly latestRunStartedAt?: string | null;
   readonly updatedAt?: string | null;
   readonly lastMessage?: { readonly role: string; readonly text: string; readonly fromUser?: boolean } | null;
@@ -81,6 +84,11 @@ export interface BotDigest {
   readonly slug: string;
   readonly name: string;
   readonly health: HealthWord;
+  /**
+   * A run of it is at work in some chat (bot-kit bots `chatWorks`: one that only waits on your
+   * answer isn't), whatever `health` puts first: automatic work waits for it.
+   */
+  readonly working: boolean;
   readonly lastRun: { readonly at: string; readonly chat: string; readonly outcome: RunOutcomeWord; readonly line: string } | null;
   readonly waiting: {
     /** Everything that waits on the owner: cards, held messages, handoffs, and a hand-back reply. */
@@ -173,6 +181,7 @@ export function digestBot(bot: DigestBotInput, options: { readonly now: number; 
     slug: bot.slug,
     name: bot.name,
     health,
+    working: bot.chats.some(chatWorks),
     lastRun: last === null ? null : { at: last.latestRunCompletedAt!, chat: last.title, outcome: outcomeOf(last), line: runLine(last) },
     waiting: { count, needsYou: waitsOnYou, cards, byKind, handoffs: bot.handoffsWaiting, heldMessages: bot.heldMessages, asksYou: asksYouNow },
     nextRoutine: next ? { id: next.id, title: next.title, at: next.nextRunAt! } : null,

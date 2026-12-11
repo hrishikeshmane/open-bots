@@ -72,6 +72,11 @@ import { sinceText } from "./waiting.ts";
 import { isLevelRuleId } from "../permissions/index.ts";
 
 /** The line of a card the Bot's permission level answered (the launcher's `level:<level>` use). */
+/** The key of `FeedOptions.modelNames`: a model is its provider instance's slug. */
+export function modelNameKey(instanceId: string | null | undefined, slug: string): string {
+  return `${instanceId ?? ""}\u0000${slug}`;
+}
+
 export const ALLOWED_BY_LEVEL = "Allowed by its permissions";
 
 /** A quiet spell this long between messages gets its own time caption (Grok's "3:42 PM"). */
@@ -654,7 +659,10 @@ export interface FeedOptions {
    * about ended (codexCalls.ts).
    */
   readonly codexCalls?: ReadonlyMap<string, CodexCallResult> | null;
-  /** Model slug → its name as the server lists it ("openai.gpt-5.6-luna" → "GPT-5.6 Luna"), for the switch chip. */
+  /**
+   * A provider's model (`modelNameKey`) → its name as the server lists it ("GPT-5.6 Luna"), for the
+   * switch chip. By instance too: two providers can share a slug ("default"), Q-31.
+   */
   readonly modelNames?: ReadonlyMap<string, string>;
   readonly approvalGate?: {
     readonly verdicts: ReadonlyMap<string, string | null>;
@@ -1923,7 +1931,7 @@ export function createBotFeedDeriver() {
           if (!isLiveItem(item)) pushStep(item);
           break;
         case "handoff":
-          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(item.toModel) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
+          center(item, { kind: "chip", key: `chip:${item.id}`, icon: "switch", text: "Switched to", strong: (item.toModel ? (options.modelNames?.get(modelNameKey(item.toProviderInstanceId, item.toModel)) ?? item.toModel) : null) ?? item.toProviderInstanceId, detail: null, tone: "default", more: null });
           break;
         case "fork":
           center(item, { kind: "chip", key: `chip:${item.id}`, icon: "thread", text: "Forked into a new chat", strong: null, detail: null, tone: "default", more: null });

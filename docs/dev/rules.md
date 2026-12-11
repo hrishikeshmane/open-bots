@@ -210,7 +210,8 @@ ready · Reload" toast. `--no-service-worker` makes the launcher serve a self-re
 computer, the server on it; the `reach-banner` on chat screens, `connection-notice` elsewhere);
 nothing is answerable or queued offline. A push's `?card=<request id>` opens the chat at that card
 (features/chat/CardLink.tsx: ringed, or "Answered already…" when it closed). The needs-you count
-sits on the tab title, the favicon and the app badge (features/pwa/badge.ts).
+sits on the tab title, the favicon and the app badge (features/pwa/badge.ts); the title names the
+page after the count ("(2) Chief of Staff · OpenBots", "Settings · OpenBots": `pageTitle`).
 
 ## Server data comes from the adapter's atoms
 
