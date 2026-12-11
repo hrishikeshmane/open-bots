@@ -306,7 +306,9 @@ origin: keeper's last message must paint from the cache and gate must show no ca
 the stack again, sends keeper a turn while the page is still cut off (`Network.setBlockedURLs`), lets
 it reconnect and checks the first shell and thread subscribe frames carry a non-zero
 `afterSequence`, the turn appears once and gate's card comes back. Last, Disconnect this browser
-must leave the cache database empty. Check lines, `observed.json` and shots go to `--out`.
+must leave the cache database empty. Check lines, `observed.json` and shots go to `--out`. One
+line is an observation, not a check: with the computer down the roster has no rows, because the
+Bot directory (the launcher's listing and each bot.json) is kept in memory only.
 
 ## Phone loop QA (the installable app and Web Push)
 
