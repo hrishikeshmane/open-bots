@@ -12,9 +12,10 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { assessDestination, knownDestinationCheck, rememberDestinations } from "./destination.ts";
 import { feedDisclosureReducer, INITIAL_DISCLOSURE } from "./disclosure.ts";
+import { RESTART_CUT_WORDS } from "./providerErrors.ts";
 import { foldSummary } from "./sender.ts";
 import { draftEditKey, draftEditKeyOfMessageId, draftEditMessageId } from "./drafts.ts";
-import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
+import { CODEX_GATE_CHECKING, createBotFeedDeriver, deriveWorkedFor, draftDeliveries, FILE_CONTENT_NOTE, foldsWithTurn, memoryEditLine, NO_COMMAND_DETAIL, NO_DETAIL, steerCutReplies, unnamedTargetDetail, waitingMs, type BotFeedRow, type FeedOptions } from "./feed.ts";
 import { derivePendingLabel, derivePendingStatus, stepFor } from "./steps.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -1185,5 +1186,55 @@ describe("unnamedTargetDetail", () => {
     expect(unnamedTargetDetail({ requestKind: "command", command: true, toolName: null, workingOn: "send the weekly report\nmore lines" })).toBe("A command for “send the weekly report”. The Bot didn't share the exact line.");
     expect(unnamedTargetDetail({ requestKind: "command", command: true, toolName: null, workingOn: "<channel-1 surface=\"Slack\">" })).toBe(NO_COMMAND_DETAIL);
     expect(unnamedTargetDetail({ requestKind: "permission", command: false, toolName: "Ran command", workingOn: null })).toBe(NO_DETAIL);
+  });
+});
+
+describe("feed: a reply cut short keeps its mark (qa-fresh Q-05, Q-03)", () => {
+  // Recorded on the fake agent through server 0.1.15 (scripts/qa/restart-mid-reply-e2e.ts and a
+  // steer 6 s into `/slow tell me a story`): the thread's view as a reload reads it.
+  const recorded = (name: string) => JSON.parse(fs.readFileSync(path.join(here, "testdata", `${name}.json`), "utf8")) as ThreadChatView;
+  const errors = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "error" }> => row.kind === "error");
+  const chips = (rows: ReadonlyArray<BotFeedRow>) => rows.filter((row): row is Extract<BotFeedRow, { kind: "chip" }> => row.kind === "chip");
+  const isoAt = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+  it("marks a reply a restart cut, under its words, with Try again, never the server's sentence as the mark", () => {
+    const chat = recorded("restart-cut");
+    const rows = derive(chat);
+    const reply = rows.findIndex((row) => row.kind === "assistant");
+    expect(reply).toBeGreaterThanOrEqual(0);
+    expect(rows[reply]).toMatchObject({ text: expect.stringContaining("word1 word2") });
+    const [card, ...more] = errors(rows);
+    expect(more).toEqual([]);
+    expect(card).toMatchObject({ ...RESTART_CUT_WORDS, canRetry: true, action: "retry", details: "Cancelled because the server shut down before the provider work completed." });
+    expect(rows.indexOf(card!)).toBeGreaterThan(reply);
+    expect(chips(rows).some((row) => /server shut down/.test(row.text))).toBe(false);
+  });
+
+  it("offers Try again only on the newest run, once nothing runs", () => {
+    const chat = recorded("restart-cut");
+    const later = { ...chat.runs[0]!, id: "run:later", ordinal: 2, status: "completed" };
+    expect(errors(derive({ ...chat, runs: [...chat.runs, later] }))[0]).toMatchObject({ canRetry: false, action: null });
+    expect(errors(derive({ ...chat, activity: { ...chat.activity, working: true } }))[0]?.canRetry).toBe(false);
+  });
+
+  it("leaves Stopped under a reply a message sent while it was written cut short", () => {
+    const chat = recorded("steer-cut");
+    const rows = derive(chat);
+    const stopped = chips(rows).filter((row) => row.icon === "stopped");
+    expect(stopped.map((row) => row.text)).toEqual(["Stopped"]);
+    const at = rows.indexOf(stopped[0]!);
+    expect(rows.slice(0, at).filter((row) => row.kind === "assistant")).toHaveLength(1);
+    expect(rows[at + 1]?.kind).toBe("user");
+  });
+
+  it("says nothing about a reply that ended on its own, before the steer or long after it", () => {
+    const chat = recorded("steer-cut");
+    const steer = chat.items.find((item) => item.kind === "user" && item.inputIntent === "steer")!;
+    const steerAt = Date.parse(steer.startedAt!);
+    const endedAt = (ms: number) => ({ ...chat, items: chat.items.map((item) => (item.kind === "assistant" && item.startedAt! < steer.startedAt! ? { ...item, completedAt: isoAt(steerAt + ms) } : item)) });
+    expect(steerCutReplies(endedAt(-500).items).size).toBe(0);
+    expect(steerCutReplies(endedAt(10_000).items).size).toBe(0);
+    expect(steerCutReplies(endedAt(90).items).size).toBe(1);
+    expect(chips(derive(endedAt(10_000))).some((row) => row.icon === "stopped")).toBe(false);
   });
 });

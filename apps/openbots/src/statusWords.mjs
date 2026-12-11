@@ -36,6 +36,7 @@ export const STATUS_WORDS = Object.freeze({
   SERVICE_FAILED: "Read `openbots logs --service`; `openbots start` runs OpenBots by hand meanwhile.",
   NO_SERVICE_MANAGER: "OpenBots runs until a reboot here: start it again with `openbots start` after one.",
   CLAUDE_INSTALL_FAILED: "Nothing was installed: check the network and try Connect Claude again, or install Claude Code yourself (OpenBots picks it up).",
+  BROWSER_INSTALL_FAILED: "Nothing was installed: check the network, then press Install the browser again (or run `openbots tools install`).",
   TOOLS_MISSING: "Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).",
   EXECUTOR_NOT_SET_UP: "Run `openbots executor setup`.",
   EXECUTOR_FAILED: "Read the message, then `openbots executor status`.",

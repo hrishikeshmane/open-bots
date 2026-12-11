@@ -80,6 +80,14 @@ function builtInsOffInProjects(overrides) {
   return changed ? next : overrides;
 }
 
+/** `continueThreadsAfterServerUpdate` off in every project override that turned it on (same object when none did). */
+function continueOffInProjects(overrides) {
+  if (!isRecord(overrides)) return overrides;
+  const on = Object.entries(overrides).filter(([, entry]) => isRecord(entry) && entry.continueThreadsAfterServerUpdate === true);
+  if (on.length === 0) return overrides;
+  return { ...overrides, ...Object.fromEntries(on.map(([projectId, entry]) => [projectId, { ...entry, continueThreadsAfterServerUpdate: false }])) };
+}
+
 //
 // T3 runs thread titles, title regeneration, worktree branch names, commit messages, PR text and
 // review guides on `textGenerationModelSelection` (contracts settings.ts: default the `codex`
@@ -223,7 +231,13 @@ export function launcherT3Settings(settings, { dev = null, models = null, builtI
   // UsageLimitRecoveryWorker: "Continue where you left off."), so a routine or a handoff doesn't
   // just stop. On unless the settings file says otherwise.
   if (typeof next.autoResumeLimitedThreads !== "boolean") next.autoResumeLimitedThreads = true;
-  const projectOverrides = builtInsOffInProjects(next.projectSettingsOverrides);
+  // No turn the owner didn't ask for after a restart (qa-fresh Q-05). On, T3 answers a reply a
+  // restart cut with a new run on its own "Continue where you left off" prompt (RestartContinuation.ts):
+  // a paid turn nobody sent, on a model that can't know which words of the cut reply reached the
+  // screen, which once said a reply "was delivered in full" when it wasn't. Off, the cut reply keeps
+  // its words and its Try again (bot-kit chat/feed.ts). Always: no OpenBots screen shows the setting.
+  next.continueThreadsAfterServerUpdate = false;
+  const projectOverrides = continueOffInProjects(builtInsOffInProjects(next.projectSettingsOverrides));
   if (projectOverrides !== next.projectSettingsOverrides) next.projectSettingsOverrides = projectOverrides;
   // A dev launcher without `--with-claude` keeps real Claude off, but T3 runs a requested title on
   // the selected instance without checking that it is on (TextGeneration.ts resolveInstance), so

@@ -99,6 +99,8 @@ export function useComputerLive(bot: DetailsBot, options: { readonly fps?: numbe
   const [startError, setStartError] = useState<string | null>(null);
   const [switching, setSwitching] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  /** The install was pressed and the launcher hasn't answered yet. */
+  const [installAsked, setInstallAsked] = useState(false);
 
   useEffect(() => {
     if (!taking) return;
@@ -182,6 +184,16 @@ export function useComputerLive(bot: DetailsBot, options: { readonly fps?: numbe
     setSwitching(false);
     if (result.ok) computer.apply(result.value);
     else toast({ type: "error", title: enabled ? "Couldn't turn the computer on" : "Couldn't turn the computer off", description: result.error });
+  };
+  /** "Install the browser": starts it on the launcher (or joins the one running); its progress comes with the status. */
+  const installBrowser = async () => {
+    const control = launcherControlClient();
+    if (control === null) return;
+    setInstallAsked(true);
+    const result = await control.computer.installBrowser();
+    setInstallAsked(false);
+    refresh();
+    if (!result.ok) toast({ type: "error", title: "Couldn't install the browser", description: result.error });
   };
   /** Sign out of every site; true once it is done. */
   const signOut = async (forgetSites: boolean): Promise<boolean> => {
@@ -267,6 +279,8 @@ export function useComputerLive(bot: DetailsBot, options: { readonly fps?: numbe
     saveDownload,
     deleteDownload,
     setEnabled,
+    installBrowser,
+    installAsked,
     signOut,
     key,
     typeText,

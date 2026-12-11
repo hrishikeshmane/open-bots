@@ -47,6 +47,7 @@ import { turnOnInProcess } from "./remoteCli.mjs";
 import { readControlToken } from "./control/token.mjs";
 import { SERVER_ENV } from "./runtime.mjs";
 import { pinSettingsTick } from "./t3Settings.mjs";
+import { restartIntended } from "./restartIntent.mjs";
 import { createServerGuard, guardedSession } from "./serverGuard.mjs";
 
 // T3, Executor and everything they start create owner-only files (fresh-install QA FI-15).
@@ -151,10 +152,27 @@ function launch() {
   child.on("error", (error) => note(`could not start the server: ${error.message}`));
 }
 
+/**
+ * Why this stop: "restart" when `openbots restart` left its intent in the run dir just before
+ * (restartIntent.mjs), else "stop". Said in /v1/health before anything closes, so a browser that
+ * watches it says "Restarting…" only for a restart.
+ */
+let stoppingFor = null;
+/** How long the last word gets to reach the browsers before the servers close. */
+const ANNOUNCE_MS = 400;
+
 function shutdown(signal, exitCode = 0) {
   if (stopping) return;
   stopping = true;
   note(signal === "errors" ? "stopping" : `received ${signal}; stopping`);
+  stoppingFor = { for: restartIntended(config.runDir) ? "restart" : "stop", at: new Date().toISOString() };
+  if (controlServer?.announceHealth) {
+    controlServer.announceHealth();
+    setTimeout(() => closeAll(exitCode), ANNOUNCE_MS);
+  } else closeAll(exitCode);
+}
+
+function closeAll(exitCode) {
   webServer?.close();
   controlServer?.close();
   limits?.stop();
@@ -471,6 +489,7 @@ if (config.control) {
       onRemoteOff: () => void remoteManager.tick(),
       defaultClickOrigin: webOrigin,
       t3StartedAt: () => (child === null ? null : t3StartedAtIso),
+      stopping: () => stoppingFor,
       onError: (error) => note(`control API error: ${error?.message ?? error}`),
     });
     note(`control API on http://127.0.0.1:${config.control.port}`);

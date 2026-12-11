@@ -13,7 +13,8 @@
 //      answer" (1r; shots 20-* at 1440 and 390, dark and light);
 //   2. B's answer waits for the owner (every answer does); Send back (a click) delivers it into A's
 //      chat as a peer bubble ("Answer to your handoff") and A's result run replies. Meanwhile B's row
-//      needs you, "Waits for you · Answer for Research Analyst" (2r; shots 21-*). "Messages from Inbox
+//      needs you, "Waits for you · Answer for Research Analyst", and so does A's, "Waits for you · Answer from Inbox
+//      Concierge" (its card holds Send back; qa-fresh Q-21) (2r; shots 21-*). "Messages from Inbox
 //      Concierge" sits above that peer bubble, its name in its colour, and A's reply names it in that
 //      colour with its face (G3, DESIGN §7; shots 06/07);
 //  2b. A's lone 👍 (the fake agent's `ack` script) is a pill on the owner's message, never a bubble,
@@ -636,7 +637,7 @@ try {
   if (typedCard) await withT3Script(t3(), (client) => client.respond(typedCard.threadId, typedCard.requestId, "decline"));
   await idle(B);
   const back = browse("answer-back", [
-    // The answer waits on Inbox Concierge's row (where its push opens); Research Analyst still waits for it.
+    // The answer waits on Inbox Concierge's row (where its push opens) and on Research Analyst's (its card holds Send back).
     { goto: `${web}/` },
     { waitFor: "[data-testid=roster-row]" },
     waitUntil(rowSays(B, "Waits for you · Answer for Research Analyst"), 25_000),
@@ -679,12 +680,12 @@ try {
   ]);
   const rosterAnswer = back.get("roster-answer") as Roster | undefined;
   check(
-    "2r: the held answer waits on Inbox Concierge's row, which needs you (one in the badge, read once settled), and Research Analyst's row still waits for it (no hand-back ring: its handoff reply's ask was the card)",
-    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waiting for Inbox Concierge's answer" && rosterAnswer.rows[A]?.status !== "needs-you" && rosterAnswer.rows[A]?.badge !== "waiting-on-you" && rosterAnswer.title.startsWith("(1) "),
+    "2r: the held answer waits on Inbox Concierge's row and on Research Analyst's, whose card holds Send back: both need you (two in the badge, read once settled; qa-fresh Q-21)",
+    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waits for you · Answer from Inbox Concierge" && rosterAnswer.rows[A]?.status === "needs-you" && rosterAnswer.rows[A]?.badge === "needs-you" && rosterAnswer.title.startsWith("(2) "),
     rosterAnswer,
   );
   const rosterAnswer390 = back.get("21-roster-answer-waits-390") as Roster | undefined;
-  check("2r: on a phone's home too", rosterAnswer390?.rows[B]?.status === "needs-you" && rosterAnswer390.rows[B]?.badge === "needs-you" && rosterAnswer390.rows[A]?.line === "Waiting for Inbox Concierge's answer", rosterAnswer390);
+  check("2r: on a phone's home too", rosterAnswer390?.rows[B]?.status === "needs-you" && rosterAnswer390.rows[B]?.badge === "needs-you" && rosterAnswer390.rows[A]?.line === "Waits for you · Answer from Inbox Concierge" && rosterAnswer390.rows[A]?.badge === "needs-you", rosterAnswer390);
   const waiting = ((back.get("waiting") as Array<Card> | undefined) ?? [])[0];
   const answerButtons = back.get("answer-buttons-390") as { count: number; width: number; out: Array<unknown> } | undefined;
   check("2: at 390 every button of the held answer stays inside the viewport, its label whole", answerButtons !== undefined && answerButtons.count >= 2 && answerButtons.out.length === 0, answerButtons);

@@ -21,6 +21,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   "features/chat/MessageLink.tsx": "rewrites the address bar's own hash; skipped behind a modal (useInBackground)",
   "features/connection/PairPhoneRoute.tsx": "rewrites the address bar",
   "features/settings/rows.tsx": "the modal's own hash (a targeted fold)",
+  "features/pwa/PwaOverlay.tsx": "the tab title names the page in front, a route modal included (\"Settings · OpenBots\" over a chat)",
 };
 
 function files(dir: string): Array<string> {
