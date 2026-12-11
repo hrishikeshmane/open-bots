@@ -19,6 +19,8 @@
  *   failureAction       the one thing a failed reply's card asks for (sign in, switch model, see
  *                       usage, check the connection, try again), from one ordered table
  *   failureWords        the card's title and its one sentence for that action
+ *   RESTART_CUT_WORDS   the same card's words for a reply a server restart cut (no provider
+ *                       failed: the feed reads T3's recovery note; its action is Try again)
  *
  * Pure.
  */
@@ -221,3 +223,12 @@ const FAILURE_SAYS: Readonly<Record<FailureAction, (words: FailureWords) => { re
 export function failureWords(action: FailureAction, words: FailureWords): { readonly title: string; readonly message: string } {
   return FAILURE_SAYS[action](words);
 }
+
+/**
+ * A reply a server restart cut short (qa-fresh Q-05): not a provider failure, so not in the table
+ * above, but the same card, with Try again on the newest run (bot-kit feed `isServerCutNotice`).
+ */
+export const RESTART_CUT_WORDS: { readonly title: string; readonly message: string } = Object.freeze({
+  title: "Cut short by a restart",
+  message: "OpenBots restarted before this reply finished.",
+});
