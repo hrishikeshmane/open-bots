@@ -163,7 +163,7 @@ function shellEnvironment({ wait = false } = {}) {
 async function runSetupScreen(plan) {
   state.phase = "setting-up";
   const title = plan === "upgrade" ? "Updating OpenBots" : plan === "repair" ? "Repairing OpenBots" : "Setting up OpenBots";
-  const line = plan === "install" ? "The first time takes a minute or two: it downloads the chat server once." : "This takes a moment.";
+  const line = plan === "install" ? "The first time takes a minute or two: it downloads the server once." : "This takes a moment.";
   let shown = "";
   const render = (lines, finished = false) => {
     const steps = setupProgress(lines, { finished });

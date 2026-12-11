@@ -3,6 +3,9 @@
 // (<state>/control/owner.json, 0600, written atomically like the other small control files).
 //
 //   GET /v1/owner          { name: string | null }   null: none set (the app shows the computer's name)
+//                          + openBotMade: true       once this install's first Bot was made (a new
+//                                                     browser never makes it again, even after it
+//                                                     and every other Bot are deleted)
 //   PUT /v1/owner {name}   { name: string | null }   trimmed, runs of whitespace made one space,
 //                                                     invisible format characters stripped,
 //                                                     blank → null, ≤ 60 characters, no control
@@ -10,9 +13,13 @@
 //
 // Phone scopes (scopes.mjs): reading is `read` (a paired phone shows the name too); changing it is
 // `admin` (the computer's, like every other host-wide setting).
+import * as fs from "node:fs";
+
 import { GuardError, readManaged, writeManaged } from "./fsguard.mjs";
 
 export const OWNER_FILE = "owner.json";
+/** `<state>/control/openbot-made.json`: this install's first Bot was made once (when). */
+export const OPENBOT_MADE_FILE = "openbot-made.json";
 /** The longest name, in characters (code points). */
 export const MAX_OWNER_NAME = 60;
 const MAX_OWNER_BYTES = 4096;
@@ -41,8 +48,32 @@ export function normalizeOwnerName(value) {
   return name;
 }
 
-/** The stored name, or null (none, or a file that doesn't read as one). */
+/** Whether the first Bot was ever made here (a marker that can't be read says no). */
+export function openBotMade(paths) {
+  try {
+    return readManaged(paths.controlDir, [OPENBOT_MADE_FILE], { maxBytes: 1024 }) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Records, once, that the first Bot was made. Never throws: a Bot's save doesn't fail over it. */
+export function markOpenBotMade(paths, now = () => new Date().toISOString()) {
+  try {
+    if (openBotMade(paths)) return;
+    fs.mkdirSync(paths.controlDir, { recursive: true, mode: 0o700 });
+    writeManaged(paths.controlDir, [OPENBOT_MADE_FILE], `${JSON.stringify({ version: 1, at: now() })}\n`);
+  } catch {
+    // The marker is a convenience; the state write it follows already happened.
+  }
+}
+
+/** The stored name (null: none, or a file that doesn't read as one), and `openBotMade: true` once the first Bot was made. */
 export function readOwner(paths) {
+  return { ...readOwnerName(paths), ...(openBotMade(paths) ? { openBotMade: true } : {}) };
+}
+
+function readOwnerName(paths) {
   let raw;
   try {
     raw = readManaged(paths.controlDir, [OWNER_FILE], { maxBytes: MAX_OWNER_BYTES });
