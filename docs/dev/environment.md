@@ -92,6 +92,7 @@ A dev launcher only (QA):
 - `OPEN_BOTS_DEV_EXECUTOR=fake|unsupported` and `OPEN_BOTS_DEV_EXECUTOR_SETUP_MS` (default 2400): Turn on apps sets up the fake Executor, or answers as an old glibc ([Connectors](connectors.md)).
 - `OPEN_BOTS_DEV_APP_ICONS_URL`: app icons from a local stand-in (`scripts/qa/fake-executor-http.mjs` `iconsUrl`) instead of the catalog's host.
 - `OPEN_BOTS_DEV_EVENTS_INTERVAL_MS`: how often event triggers look, 2 s to 10 min ([Routines](routines.md)).
+- `OPEN_BOTS_DEV_PROACTIVE_INTERVAL_MS`: how often the morning brief and check-ins look, 2 s to 10 min, the first look one interval after start (docs/design/proactive.md). Its clock is `POST /v1/proactive/look {at}`, a dev launcher only.
 - `OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW`: how many room turns in a row may carry no token counts before the room pauses. The fake agent's ACP turns report none ([Bots](bots.md), Rooms).
 - `OPEN_BOTS_DEV_TAILNET_ADDRESS`, `OPEN_BOTS_DEV_TAILNET_CA`: where remote access's self-test resolves the tailnet name, and a PEM file it trusts (remoteCli.mjs; remote-e2e's fake Serve).
 - `OPEN_BOTS_TEST_IMPORT_HOME`: an absolute folder that Bring in from Claude Code and Codex reads as the home instead of the owner's, ignoring `CLAUDE_CONFIG_DIR` and `CODEX_HOME` (control/importReader.mjs `importHomes`). Tests and QA point it at a fixture home (`node scripts/lib/importFixtures.mjs <dir>`, outside the state dir: a home inside it is refused). A prod launcher ignores it.

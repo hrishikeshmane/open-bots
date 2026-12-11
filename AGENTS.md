@@ -67,6 +67,7 @@ apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 serve
   src/control/           the launcher control API (loopback, bearer)
   src/limits/            the cap on automatic work
   src/events/            event triggers for routines
+  src/proactive/         the morning brief and check-ins (webhook routines on the primary Bot)
   src/channels/          a Bot in a Slack DM or a Telegram chat
   src/notify/            push notifications through ntfy and Web Push
 apps/desktop/            the desktop app for macOS and Linux (Electron): a window on the launcher, installed with npm in its folder
