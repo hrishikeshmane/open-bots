@@ -16,6 +16,7 @@ import {
   tableAt,
   withMemoryLines,
   withoutMemoryLines,
+  UNREAD_WORDS,
   type BringInInput,
   type ImportLedger,
   type ImportScan,
@@ -271,6 +272,13 @@ describe("planBringIn", () => {
     expect(rowsOf(taken.rows, "note").map((row) => row.path)).toContain("memory/imported/claude-code-memory-2.md");
   });
 
+  it("carries the files the reader refused, each with its plain reason", () => {
+    const refused = { tool: "claude-code" as const, path: ".claude/agents/escape.md", reason: "symlink-out" as const };
+    const planned = planBringIn(input({ scan: { ...scan([...claude]), unread: [refused] } }));
+    expect(planned.unread).toEqual([refused]);
+    expect(UNREAD_WORDS[refused.reason]).toMatch(/wasn't opened/);
+  });
+
   it("binds the preview to what will be written", () => {
     expect(planBringIn(input()).digest).toBe(plan.digest);
     expect(planBringIn(input({ model: { instanceId: "claude-bots", model: "claude-sonnet-5-5" } })).digest).not.toBe(plan.digest);
@@ -285,6 +293,14 @@ describe("MEMORY.md lines (Undo removes exactly what was added)", () => {
     expect(added).toBe("# Memory\n\n<!-- Durable facts OpenBot has learned, newest first. Edit freely. -->\n\n- The owner's instructions are in memory/imported/a.md.\n- Memories are in memory/imported/b.md.\n- Owner likes tea.\n");
     expect(withMemoryLines(added, lines)).toBe(added);
     expect(withoutMemoryLines(added, lines)).toBe("# Memory\n\n<!-- Durable facts OpenBot has learned, newest first. Edit freely. -->\n\n- Owner likes tea.\n");
+  });
+
+  it("gives back a fresh MEMORY.md byte for byte, one line at a time too", () => {
+    const fresh = "# Memory\n\n<!-- Durable facts OpenBot has learned, newest first. Edit freely. -->\n";
+    const added = withMemoryLines(fresh, lines);
+    expect(withoutMemoryLines(added, lines)).toBe(fresh);
+    expect(withoutMemoryLines(withoutMemoryLines(added, [lines[0]!]), [lines[1]!])).toBe(fresh);
+    expect(withoutMemoryLines(withoutMemoryLines(added, [lines[1]!]), [lines[0]!])).toBe(fresh);
   });
 });
 

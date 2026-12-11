@@ -356,11 +356,13 @@ describe("the import routes", () => {
     answer = await request(port, { method: "POST", url: "/v1/import/notes/remove", headers: auth(), body: { slug: "keeper", path: note.path, integrity: digest(note.contents), line } });
     assert.deepEqual(answer.json, { removed: true });
     assert.ok(!fs.existsSync(path.join(bot, note.path)));
+    // The folders it was written into go with it while empty (the Bot's folder as it was).
+    assert.ok(!fs.existsSync(path.join(bot, "memory")));
     answer = await request(port, { method: "POST", url: "/v1/import/notes/remove", headers: auth(), body: { slug: "keeper", path: note.path, integrity: digest(note.contents), line } });
     assert.deepEqual(answer.json, { removed: false, reason: "missing" });
     // A linked memory/imported/ or memory/: refused, nothing written outside.
     const outside = fs.realpathSync(scratchDir("openbots-import-outside-"));
-    fs.rmSync(path.join(bot, "memory", "imported"), { recursive: true, force: true });
+    fs.mkdirSync(path.join(bot, "memory"), { recursive: true });
     fs.symlinkSync(outside, path.join(bot, "memory", "imported"));
     answer = await request(port, { method: "POST", url: "/v1/import/notes", headers: auth(), body: note });
     assert.equal(answer.status, 403, answer.raw);

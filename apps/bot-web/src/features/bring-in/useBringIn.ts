@@ -6,6 +6,7 @@
  */
 import type { BotRecord } from "@open-bots/bot-kit/bots";
 import { primaryBotSlug } from "@open-bots/bot-kit/bots";
+import { integrityOf } from "@open-bots/bot-kit/domain";
 import { planBringIn, type BringInOutcome, type ImportLedger, type ImportPlan, type ImportRun, type Keeper } from "@open-bots/bot-kit/importer";
 import { useCallback, useMemo, useRef, useState } from "react";
 
@@ -43,6 +44,8 @@ export function useBringIn() {
   const [state, setState] = useState<BringInState>({ step: "idle" });
   const busy = useRef(false);
   const keeper = useMemo(() => keeperOf(directory.records), [directory.records]);
+  // Its spec may not be read yet (the directory reads bot.json lazily): its project's title is its name too.
+  const keeperName = keeper === null ? null : (keeper.spec?.name ?? keeper.project?.title ?? null);
   const ready = directory.status === "ready" && directory.environmentId !== null && directory.root !== null && providers.defaultModel !== null;
   const why = directory.status !== "ready" ? null : providers.defaultModel === null ? "Pick a model for new Bots in Settings first." : null;
 
@@ -60,7 +63,7 @@ export function useBringIn() {
         const listed = await control.memoryFiles(keeper.slug);
         keeperFiles = listed.ok ? listed.value.files.map((file) => file.path) : [];
       }
-      const keeperView: Keeper | null = keeper === null ? null : { slug: keeper.slug, name: keeper.spec?.name ?? keeper.slug, files: keeperFiles };
+      const keeperView: Keeper | null = keeper === null ? null : { slug: keeper.slug, name: keeperName ?? keeper.slug, files: keeperFiles };
       const plan = planBringIn({
         scan: scan.value,
         ledger: ledger.value,
@@ -76,7 +79,7 @@ export function useBringIn() {
     } finally {
       busy.current = false;
     }
-  }, [directory.records, directory.root, directory.taken, keeper, providers, ready]);
+  }, [directory.records, directory.root, directory.taken, keeper, keeperName, providers, ready]);
 
   const bring = useCallback(async (plan: ImportPlan) => {
     const control = launcherControlClient();
@@ -112,8 +115,23 @@ export function useBringIn() {
     setState({ step: "undoing" });
     try {
       await refreshBotDirectory(control).catch(() => undefined);
+      // "Unchanged since the import" compares bot.json with what was installed. The directory reads
+      // bot.json lazily (and a read that failed stays empty until the tab is focused), so a Bot it
+      // has no copy of is read here, through the launcher.
+      const readBack = new Map<string, string>();
+      for (const entry of run.made) {
+        if (entry.kind !== "bot") continue;
+        const known = lastBotRecord(entry.slug)?.record ?? directory.records.find((record) => record.slug === entry.slug) ?? null;
+        if (known === null || known.botJsonIntegrity !== null) continue;
+        const spec = await control.botSpec(entry.slug);
+        if (spec.ok) readBack.set(entry.slug, integrityOf(spec.value.contents));
+      }
       const undone = await undoRun(run, {
-        record: (slug) => lastBotRecord(slug)?.record ?? directory.records.find((record) => record.slug === slug) ?? null,
+        record: (slug) => {
+          const record = lastBotRecord(slug)?.record ?? directory.records.find((candidate) => candidate.slug === slug) ?? null;
+          const integrity = readBack.get(slug);
+          return record !== null && record.botJsonIntegrity === null && integrity !== undefined ? { ...record, botJsonIntegrity: integrity } : record;
+        },
         deleteBot: (record) => deleteBot({ environmentId, control, record, roots: knownBotRoots(environmentId) ?? directory.roots }),
         removeNote: (note) => control.importer.removeNote(note),
         forgetMade: (id, keys) => control.importer.forgetMade(id, keys),
@@ -132,5 +150,5 @@ export function useBringIn() {
   }, [directory.environmentId, directory.records, directory.roots]);
 
   const reset = useCallback(() => setState({ step: "idle" }), []);
-  return { state, look, bring, undo, reset, ready, why, keeper, directory };
+  return { state, look, bring, undo, reset, ready, why, keeper, keeperName, directory };
 }

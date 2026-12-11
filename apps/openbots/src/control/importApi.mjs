@@ -18,11 +18,12 @@
 // Every route is `admin` and the computer's: a phone or a remote request is refused (403
 // `local_only`) in each handler too, as the pairing routes do.
 import * as crypto from "node:crypto";
+import * as fs from "node:fs";
 import * as os from "node:os";
 
 import { importKit } from "../kit.mjs";
 import { BOT_SLUG } from "./botState.mjs";
-import { GuardError, readManaged, removeManaged, SEGMENT, writeManaged } from "./fsguard.mjs";
+import { GuardError, readManaged, removeManaged, resolveManaged, SEGMENT, writeManaged } from "./fsguard.mjs";
 import { importHomes, readImportFiles } from "./importReader.mjs";
 import { botRoot, MAX_MEMORY_BYTES } from "./memory.mjs";
 
@@ -231,6 +232,30 @@ export async function writeNote(paths, body) {
   return { path: note.path, integrity: integrityOf(body.contents) };
 }
 
+/**
+ * The folders a note was written into (`memory/imported/`, then `memory/`), removed while empty, so
+ * Undo leaves the Bot's folder as it found it. Never through a link; a folder with anything in it stays.
+ */
+function removeEmptyFolders(root, segments) {
+  for (let depth = segments.length - 1; depth >= 1; depth -= 1) {
+    let target;
+    try {
+      target = resolveManaged(root, segments.slice(0, depth));
+    } catch {
+      return;
+    }
+    if (!target.exists) continue;
+    const stat = fs.lstatSync(target.path);
+    if (stat.isSymbolicLink() || !stat.isDirectory()) return;
+    try {
+      // rmdir: only an empty folder goes.
+      fs.rmdirSync(target.path);
+    } catch {
+      return;
+    }
+  }
+}
+
 /** Removes a note while it is as written (`integrity`), and its MEMORY.md line either way. */
 export async function removeNote(paths, body) {
   const note = noteBody(body, ["slug", "path", "integrity", "line"]);
@@ -242,6 +267,7 @@ export async function removeNote(paths, body) {
   else if (integrityOf(raw) !== integrity) result = { removed: false, reason: "changed" };
   else {
     removeManaged(root, note.segments);
+    removeEmptyFolders(root, note.segments);
     result = { removed: true };
   }
   const { withoutMemoryLines } = await planKit();

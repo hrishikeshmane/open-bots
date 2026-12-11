@@ -17,7 +17,7 @@ import { escapeImports } from "../bots/persona.ts";
 import { planFolder, planNewBot, startOverSpec, type BotDraft, type NewBotPlan, type PlanContext } from "../bots/plan.ts";
 import { canonicalJson, decodeForeignBotSpec, encodeBotSpec, integrityOf, specIntegrity, type BotSpec } from "../domain/index.ts";
 import { findSecretKinds } from "../secrets/index.ts";
-import { IMPORT_LIMITS, type FoundItem, type ImportLedger, type ImportScan, type ImportTool, type MadeEntry, type SkipReason } from "./types.ts";
+import { IMPORT_LIMITS, type FoundItem, type ImportLedger, type ImportScan, type ImportTool, type MadeEntry, type SkipReason, type UnreadFile, type UnreadReason } from "./types.ts";
 
 export const TOOL_NAMES: Readonly<Record<ImportTool, string>> = { "claude-code": "Claude Code", codex: "Codex" };
 
@@ -48,6 +48,16 @@ export const SKIP_WORDS: Readonly<Record<PlanSkip, string>> = {
   "no-keeper": "There's no Bot to keep it yet. Make a Bot first, then bring this in.",
   invalid: "It doesn't fit in a Bot (too long or unreadable).",
   "over-cap": "One note holds only so much. Bring things in again for the rest.",
+};
+
+/** Why a file was not even opened (the launcher's reader refused it), in one plain sentence. */
+export const UNREAD_WORDS: Readonly<Record<UnreadReason, string>> = {
+  "symlink-out": "It links to somewhere outside that app's folder, so it wasn't opened.",
+  "secret-place": "It is or points at a place for keys and passwords, so it wasn't opened.",
+  "too-large": "It's too big to bring in, so it wasn't read.",
+  "too-many": "There were too many files here; the rest weren't read.",
+  "not-a-file": "It isn't a plain file, so it wasn't opened.",
+  unreadable: "It couldn't be read.",
 };
 
 /** Why a listed thing can't be used yet. */
@@ -96,6 +106,8 @@ export interface ImportPlan {
   readonly empty: boolean;
   /** Rows to be written whose lint has danger findings: Bring in waits for the owner's tick. */
   readonly needsLook: number;
+  /** Files the launcher found and refused to open (a link out, a secret place, too large…), shown as not read. */
+  readonly unread: ReadonlyArray<UnreadFile>;
 }
 
 export interface Keeper {
@@ -361,7 +373,7 @@ export function planBringIn(input: BringInInput): ImportPlan {
     ),
   );
   const looks = rows.filter((row) => (row.kind === "bot" || row.kind === "note") && needsLook(row.lint).length > 0).length;
-  return { rows, counts, digest, empty: counts.bots === 0 && counts.memories === 0 && counts.instructions === 0, needsLook: looks };
+  return { rows, counts, digest, empty: counts.bots === 0 && counts.memories === 0 && counts.instructions === 0, needsLook: looks, unread: input.scan.unread };
 }
 
 /** The ledger entry for one written row. */
@@ -386,13 +398,27 @@ export function withMemoryLines(memory: string, lines: ReadonlyArray<string>): s
   return [...head, ...(head.length > 0 ? [""] : []), ...missing, ...rest].join("\n").replace(/\n*$/u, "\n");
 }
 
-/** MEMORY.md without exactly these lines (Undo); everything else stays as the owner left it. */
+/**
+ * MEMORY.md without exactly these lines (Undo); everything else stays as the owner left it. The
+ * blank line `withMemoryLines` put before them goes too when nothing follows them, so a file that
+ * ended at its opening comment ends there again (not with a stray blank line).
+ */
 export function withoutMemoryLines(memory: string, lines: ReadonlyArray<string>): string {
   const drop = new Set(lines);
-  return memory
-    .split("\n")
-    .filter((line) => !drop.has(line))
-    .join("\n");
+  const all = memory.split("\n");
+  const kept: Array<string> = [];
+  for (let at = 0; at < all.length; at += 1) {
+    if (!drop.has(all[at]!)) {
+      kept.push(all[at]!);
+      continue;
+    }
+    let end = at;
+    while (end + 1 < all.length && drop.has(all[end + 1]!)) end += 1;
+    const last = all.slice(end + 1).every((line) => line.trim() === "");
+    if (last && kept.length > 1 && kept.at(-1)!.trim() === "") kept.pop();
+    at = end;
+  }
+  return kept.join("\n");
 }
 
 /** Credentials still in what would be written (a second check after the launcher's redaction). */

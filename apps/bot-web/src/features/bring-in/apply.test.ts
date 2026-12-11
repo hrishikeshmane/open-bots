@@ -102,6 +102,27 @@ describe("undoRun", () => {
   });
 });
 
+describe("undoRun without a copy of bot.json", () => {
+  it("keeps a Bot whose bot.json it couldn't read, and says so instead of calling it changed", async () => {
+    const { run } = await applyPlan(plan, deps().apply);
+    const unread = { ...record("alpha", "claude-code:agent:.claude/agents/a.md"), spec: null, botJsonIntegrity: null } as unknown as BotRecord;
+    const removed: Array<string> = [];
+    const undone = await undoRun(run, {
+      record: (slug) => (slug === "alpha" ? unread : null),
+      deleteBot: async (found) => {
+        removed.push(found.slug);
+        return { ok: true, value: null };
+      },
+      removeNote: async () => ({ ok: true, value: { removed: true } }),
+      forgetMade: async () => ({ ok: true, value: null }),
+      forget: async () => ({ ok: true, value: null }),
+      restartKeeper: async () => undefined,
+    });
+    expect(removed).toEqual([]);
+    expect(undone.kept).toEqual(["alpha: OpenBots couldn't read its bot.json, so it stays. Try Undo again in a moment."]);
+  });
+});
+
 describe("keeperOf", () => {
   it("is the starred Bot, else the oldest", () => {
     const bot = (slug: string, createdAt: string, primary = false) => ({ slug, state: { slug, primary, createdAt, updatedAt: createdAt } }) as unknown as BotRecord;

@@ -6,6 +6,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
+import { useShell } from "../../app/shell/ShellContext";
 import { launcherControlClient } from "../../connection/control";
 import { PILL, SECONDARY } from "../settings/rows";
 import { OutcomeLines, PlanPreview } from "./parts";
@@ -35,12 +36,14 @@ export function BringInPage() {
   const { state } = flow;
   const [looked, setLooked] = useState(false);
   const lastRun = useLastRun(state.step);
-  const keeperName = flow.keeper?.spec?.name ?? null;
+  const keeperName = flow.keeperName;
+  // A phone's header has room for the title only: the subtitle would be cut to "Y…".
+  const phone = useShell().mode === "phone";
   const working = state.step === "looking" || state.step === "bringing" || state.step === "undoing";
 
   return (
     <>
-      <PageHeader noDetailsToggle subtitle="Your agents become Bots. Nothing in those apps changes." title="Bring in from Claude Code and Codex" />
+      <PageHeader noDetailsToggle subtitle={phone ? undefined : "Your agents become Bots. Nothing in those apps changes."} title="Bring in from Claude Code and Codex" />
       <PageBody narrow>
         <div className="grid gap-5" data-step={state.step} data-testid="bring-in">
           {state.step === "idle" || state.step === "looking" || state.step === "error" ? (
@@ -93,7 +96,7 @@ export function BringInPage() {
 
           {state.step === "done" ? (
             <>
-              <OutcomeLines outcome={state.outcome} />
+              <OutcomeLines keeperName={keeperName ?? "your first Bot"} outcome={state.outcome} />
               <div className="flex flex-wrap items-center gap-2">
                 {flow.keeper !== null ? (
                   <Button className={PILL} data-testid="bring-in-open" render={<Link params={{ slug: flow.keeper.slug }} to="/bots/$slug" />}>

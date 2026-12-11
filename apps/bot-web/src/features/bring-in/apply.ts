@@ -103,8 +103,12 @@ export async function undoRun(run: ImportRun, deps: UndoDeps): Promise<Undone> {
         kept.push(`${record.spec?.name ?? entry.slug} isn't the Bot this import made, so it stays.`);
         continue;
       }
+      if (record.botJsonIntegrity === null) {
+        kept.push(`${record.spec?.name ?? record.project?.title ?? entry.slug}: OpenBots couldn't read its bot.json, so it stays. Try Undo again in a moment.`);
+        continue;
+      }
       if (!unchangedSinceImport(record)) {
-        kept.push(`${record.spec?.name ?? entry.slug} changed since, so it stays. Delete it from its settings if you want it gone.`);
+        kept.push(`${record.spec?.name ?? record.project?.title ?? entry.slug} changed since, so it stays. Delete it from its settings if you want it gone.`);
         continue;
       }
       const deleted = await deps.deleteBot(record);

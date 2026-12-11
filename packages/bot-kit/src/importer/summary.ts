@@ -46,12 +46,16 @@ export function plannedOutcome(plan: ImportPlan): BringInOutcome {
   };
 }
 
-/** The lines of a summary, without the opening and closing sentences. */
-export function summaryLines(outcome: BringInOutcome): ReadonlyArray<string> {
+/**
+ * The lines of a summary, without the opening and closing sentences. In the keeper's own voice
+ * ("in my memory") by default; given the keeper's name, about it ("in OpenBot's memory"), as a page says it.
+ */
+export function summaryLines(outcome: BringInOutcome, keeperName?: string): ReadonlyArray<string> {
+  const mine = keeperName === undefined ? "my" : `${keeperName}'s`;
   const lines: Array<string> = [];
   if (outcome.bots.length > 0) lines.push(`${plural(outcome.bots.length, "new Bot")}: ${listNames(outcome.bots.map((bot) => bot.name))}`);
-  if (outcome.memories > 0) lines.push(`${plural(outcome.memories, "memory", "memories")} about you, in my memory`);
-  if (outcome.instructions > 0) lines.push(`Your instructions (${plural(outcome.instructions, "file")}), in my notes`);
+  if (outcome.memories > 0) lines.push(`${plural(outcome.memories, "memory", "memories")} about you, in ${mine} memory`);
+  if (outcome.instructions > 0) lines.push(`Your instructions (${plural(outcome.instructions, "file")}), in ${mine} notes`);
   if (outcome.skills > 0) lines.push(`${plural(outcome.skills, "skill")}, listed only: no Bot runs skills yet`);
   if (outcome.prompts > 0) lines.push(`${plural(outcome.prompts, "saved prompt")}, listed only`);
   if (outcome.tools > 0) lines.push(`${plural(outcome.tools, "tool server")}, off: nothing was connected or granted`);
