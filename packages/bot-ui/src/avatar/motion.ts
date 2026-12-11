@@ -139,7 +139,7 @@ const PIXEL: FamilyMotion = {
   clips: {
     blink: { ms: 2 * F, tracks: [[{ at: 0, eye: "shut" }]] },
     "blink-twice": { ms: 6 * F, tracks: [[{ at: 0, eye: "shut" }, { at: 2 * F }, { at: 4 * F, eye: "shut" }]] },
-    "slow-blink": { ms: 4 * F, tracks: [[{ at: 0, eye: "shut" }]] },
+    "look-down": { ms: 8 * F, tracks: [[{ at: 0, lookY: 1 }]] },
     "look-left": { ms: 10 * F, tracks: [[{ at: 0, lookX: -1 }]] },
     "look-right": { ms: 10 * F, tracks: [[{ at: 0, lookX: 1 }]] },
     bob: { ms: 3 * F, tracks: [[{ at: 0, y: -1 }]] },
@@ -175,7 +175,7 @@ const PIXEL: FamilyMotion = {
     },
     done: { pose: { eye: "happy" }, intro: "cheer" },
     asleep: { pose: { eye: "dash" }, beats: both({ gap: [2200, 3800], picks: [[1, "doze"]] }) },
-    failed: { pose: { lookY: 1 }, intro: "shake", beats: both({ gap: [3000, 6000], picks: [[1, "slow-blink"]] }) },
+    failed: { pose: { eye: "low" }, intro: "shake", beats: both({ gap: [3000, 6000], picks: [[1, "look-down"]] }) },
   },
   reactions: {
     pop: { ms: 3 * F, tracks: [[{ at: 0, eye: "wide" }], [{ at: 0, y: -1 }, { at: 2 * F, y: 0 }]] },
@@ -224,11 +224,11 @@ const FLAT: FamilyMotion = {
     "lean-right": { ms: 2400, tracks: [[{ at: 0, ease: "inOut" }, { at: 700, rot: 3 }, { at: 1500, rot: 3, ease: "inOut" }]] },
     // Two bobs to one sway, while the eyes read along a line and flick back.
     busy: {
-      ms: 1640,
+      ms: 1650,
       tracks: [
-        [...bobAt(0), ...bobAt(820)],
-        [{ at: 0, rot: -2, ease: "sine" }, { at: 820, rot: 2, ease: "sine" }],
-        [{ at: 0, lookX: -2, lookY: 0.8, ease: "inOut" }, { at: 1017, lookX: 2, lookY: 0.8 }, { at: 1213, lookX: 2, lookY: 0.8, ease: "out" }, { at: 1410, lookX: -2, lookY: 0.8 }],
+        [...bobAt(0), ...bobAt(825)],
+        [{ at: 0, rot: -2, ease: "sine" }, { at: 825, rot: 2, ease: "sine" }],
+        [{ at: 0, lookX: -2, lookY: 0.8, ease: "inOut" }, { at: 1020, lookX: 2, lookY: 0.8 }, { at: 1220, lookX: 2, lookY: 0.8, ease: "out" }, { at: 1420, lookX: -2, lookY: 0.8 }],
       ],
     },
     hey: {

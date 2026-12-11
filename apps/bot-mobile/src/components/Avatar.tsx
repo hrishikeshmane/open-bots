@@ -1,23 +1,25 @@
 /**
- * A Bot's avatar, the one bot-web draws (packages/bot-ui/src/avatar/BotAvatar.tsx `StillAvatar`;
- * SYNC.md: adapted): one of OpenBots' twelve characters (./avatarArt, copied from bot-ui) wearing the
- * family face, in the Bot's color, else the color its `seed` hashes to (bot-kit `lookFor`). Still at
- * every size (bot-web's blink, lean and idle rig is DOM animation); the state picks the expression,
- * as bot-web's does. `RosterAvatar` adds the row's status badge in bot-web's roster colors.
+ * A Bot's avatar, the one bot-web draws when it is still (packages/bot-ui/src/avatar/BotAvatar.tsx
+ * `StillAvatar`; SYNC.md: adapted): one of OpenBots' characters (./avatarArt, copied from bot-ui), a
+ * body in the Bot's color with two white eyes, else the color its `seed` hashes to (bot-kit
+ * `lookFor`). Still at every size (bot-web plays the characters' Lottie animations; the phone does
+ * not yet); the state picks the pose, as bot-web's does. `RosterAvatar` adds the row's status badge
+ * in bot-web's roster colors.
  */
 import { lookFor } from "@open-bots/bot-kit/bots";
 import type { RosterStatus } from "@open-bots/bot-kit/roster";
-import { memo, useMemo } from "react";
+import { memo } from "react";
 import { StyleSheet, View } from "react-native";
-import Svg, { G, Path } from "react-native-svg";
+import Svg, { G, Path, Rect } from "react-native-svg";
 
-import { avatarPalette } from "../lib/color";
 import type { Theme } from "../theme";
-import { EXPRESSIONS, FACE, FRAME_BOX, SHAPES, type Expression, type ExpressionName, type Glyph, type ShapePart } from "./avatarArt";
+import { STILLS, type Pose } from "./avatarArt";
 
-/** What the Bot is doing (bot-ui motion.ts AVATAR_STATES), as the face it wears. */
-export type AvatarState = "idle" | "working" | "needs-you" | "done" | "asleep" | "failed";
-const STATE_FACE: Readonly<Record<AvatarState, ExpressionName>> = { idle: "neutral", working: "focused", "needs-you": "attentive", done: "happy", asleep: "sleepy", failed: "sad" };
+/** What the Bot is doing (bot-ui motion.ts AVATAR_STATES), as the pose it holds. */
+export type AvatarState = Exclude<Pose, "rest">;
+
+/** The eyes: white in both themes, as bot-web's. */
+const EYE = "#ffffff";
 
 export interface BotAvatarProps {
   readonly shape?: string | null | undefined;
@@ -29,44 +31,22 @@ export interface BotAvatarProps {
   readonly state?: AvatarState | null | undefined;
 }
 
-function PartPath(props: { readonly part: ShapePart; readonly palette: ReturnType<typeof avatarPalette> }) {
-  const fill = props.palette[props.part.tone ?? "body"];
-  const round = props.part.round;
-  return <Path d={props.part.d} fill={fill} stroke={round ? fill : undefined} strokeWidth={round} strokeLinejoin={round ? "round" : undefined} />;
-}
-
-/** A glyph in ink and, for an eye with one, its catchlight: the light stays top left, so it never mirrors. */
-function GlyphPath(props: { readonly glyph: Glyph; readonly x: number; readonly y: number; readonly mirror?: boolean; readonly ink: string; readonly paper: string }) {
-  const { glyph } = props;
-  const at = `translate(${props.x} ${props.y})`;
-  const transform = props.mirror ? `${at} scale(-1 1)` : at;
-  return (
-    <>
-      {glyph.stroke ? <Path d={glyph.d} fill="none" stroke={props.ink} strokeWidth={glyph.stroke} strokeLinecap="round" strokeLinejoin="round" transform={transform} /> : <Path d={glyph.d} fill={props.ink} transform={transform} />}
-      {glyph.spark ? <Path d={glyph.spark} fill={props.paper} transform={at} /> : null}
-    </>
-  );
-}
-
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   const seed = props.seed ?? `${props.shape ?? ""}|${props.color ?? ""}`;
   const look = lookFor(seed, { shape: props.shape, color: props.color });
-  const shape = SHAPES[look.shape];
-  const palette = useMemo(() => avatarPalette(look.color), [look.color]);
-  const expression: Expression = EXPRESSIONS[STATE_FACE[props.state ?? "idle"]];
+  const still = STILLS[look.shape]![props.state ?? "idle"];
   const size = props.size ?? 28;
-  const face = shape.face;
+  const { body, eyes } = still;
   return (
-    <Svg width={size} height={size} viewBox={FRAME_BOX}>
-      {"limb" in shape ? shape.limb.parts.map((part) => <PartPath key={part.d} part={part} palette={palette} />) : null}
-      {shape.parts.map((part) => (
-        <PartPath key={part.d} part={part} palette={palette} />
-      ))}
-      <G transform={`translate(${face.x} ${face.y}) scale(${face.s})`}>
-        <Path d={FACE.cheeks} fill={palette.tint} opacity={0.9} />
-        <GlyphPath glyph={expression.left} x={-FACE.eyeX} y={FACE.eyeY} ink={palette.ink} paper={palette.paper} />
-        <GlyphPath glyph={expression.right ?? expression.left} mirror={expression.right === undefined} x={FACE.eyeX} y={FACE.eyeY} ink={palette.ink} paper={palette.paper} />
-        {expression.mouth ? <GlyphPath glyph={expression.mouth} x={0} y={0} ink={palette.ink} paper={palette.paper} /> : null}
+    <Svg width={size} height={size} viewBox={`0 0 ${still.box} ${still.box}`}>
+      <G transform={body.transform ?? undefined}>
+        <Path d={body.d} fill={look.color} stroke={body.round === null ? undefined : look.color} strokeWidth={body.round ?? undefined} strokeLinejoin={body.round === null ? undefined : "round"} />
+        <G transform={eyes.transform ?? undefined}>
+          {eyes.rects.map((rect, index) => (
+            <Rect key={index} x={rect.x} y={rect.y} width={rect.w} height={rect.h} rx={rect.r > 0 ? rect.r : undefined} fill={EYE} />
+          ))}
+          {eyes.happy === null ? null : eyes.happy.stroke === null ? <Path d={eyes.happy.d} fill={EYE} /> : <Path d={eyes.happy.d} fill="none" stroke={EYE} strokeWidth={eyes.happy.stroke} strokeLinecap="round" />}
+        </G>
       </G>
     </Svg>
   );

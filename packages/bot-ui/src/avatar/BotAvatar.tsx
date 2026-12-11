@@ -1,51 +1,43 @@
 /**
- * A Bot's avatar, the one used everywhere: one of OpenBots' characters (./shapes) wearing the
- * family face (./face: ink eyes with a catchlight, a blush), in the Bot's color (`color`, else the
- * color its `seed` hashes to, else the inherited `--bot`). An unknown or missing shape is the one
- * the seed hashes to.
+ * A Bot's avatar, the one used everywhere: one of OpenBots' characters (./characters.ts: a body in
+ * the Bot's colour and two white eyes), in the Bot's color (`color`, else the color its `seed`
+ * hashes to, else the inherited `--bot`). An unknown or missing shape is the one the seed hashes
+ * to; a shape of the family that is not shipped draws as its counterpart (bot-kit `AVATAR_FAMILY`).
  *
- * Tiers by size: under 20px (mentions, chips, badges) one still drawing wearing the state's face;
- * 20–47px (rows, the chat header) blinks and a tiny lean; from 48px (panel, onboarding, empty
- * states) the full rig, alive even without a `state`, and a click pokes it. `state` brings it to
- * life (./motion, played by ./rig on wrapper spans, compositor-only); without it a row avatar is
- * still. A face change is a blink. Reduced motion keeps the state's face and drops all movement.
- * `ref.react(name)` plays a one-shot.
+ * What it draws, by size and state:
+ * - under 20px (mentions, chips, badges): one still svg in the state's pose, never a player;
+ * - 20–47px (rows, the chat header): still unless a `state` is given;
+ * - from 48px (panel, onboarding, empty states): alive even without a `state`, and a click pokes it.
+ * A live avatar plays its character's Lottie animation (./generated, written by ./generate.mjs)
+ * through ./player.ts, which loads after the first paint; until it has, and with reduced motion,
+ * the avatar is the still drawing of the same pose. `ref.react(name)` plays a one-shot.
  */
 import { currentColor, lookFor } from "@open-bots/bot-kit/bots";
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from "react";
+import type { AvatarFamily } from "@open-bots/bot-kit/domain";
+import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 
 import { cn } from "../lib/utils";
-import { EXPRESSIONS, FACE, type Expression, type ExpressionName, type Glyph } from "./face";
+import { CHARACTER, PIXEL_BOX } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
-import { POKES, REACT_PIVOT, REACTIONS, STATE_MOTION, tempoFor, type AvatarReaction, type AvatarState, type Tier } from "./motion";
-import { AvatarRig, avatarTime, watchVisibility, type RigLayer } from "./rig";
-import { FRAME_BOX, framePct, SHAPES, type ShapePart, type Tone } from "./shapes";
+import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
+import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
+import { stillFor, type Still } from "./still";
 
-export { AVATAR_STATES, REACTIONS, type AvatarReaction, type AvatarState } from "./motion";
-export { EXPRESSIONS, type ExpressionName } from "./face";
-export { setAvatarSpeed } from "./rig";
+export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
+export { setAvatarSpeed } from "./player";
 
-export const BOT_AVATAR_SHAPES = SHAPES;
-export type BotAvatarShape = keyof typeof SHAPES;
+/** Every character of both families, by its id. */
+export const BOT_AVATAR_SHAPES = CHARACTER;
+export type BotAvatarShape = keyof typeof CHARACTER;
 
 export interface BotAvatarHandle {
   readonly react: (name: AvatarReaction) => void;
 }
 
-/** From this size the avatar plays the full rig (glances, limbs, a bigger lean) and idles unasked. */
+/** From this size the avatar idles unasked, plays its fuller beats and answers a click. */
 export const FULL_FROM = 48;
-/** Below this it is one still svg: motion this small doesn't read, and each layer costs a little. */
+/** Below this it is one still svg: motion this small doesn't read, and a player costs a little. */
 export const STILL_BELOW = 20;
-
-const TONES: Readonly<Record<Tone, string>> = {
-  body: "currentColor",
-  shade: "color-mix(in oklab, currentColor 72%, #000)",
-  tint: "color-mix(in oklab, currentColor 62%, #fff)",
-};
-const LAYER = "absolute inset-0 block";
-/** The closed eyes a row blink fades through. */
-const SHUT = EXPRESSIONS.sleepy.left;
-const pct = (units: number) => `${framePct(units).toFixed(2)}%`;
 
 const REDUCED = "(prefers-reduced-motion: reduce)";
 const subscribeReduced = (onChange: () => void) => {
@@ -56,39 +48,6 @@ const subscribeReduced = (onChange: () => void) => {
 };
 const readReduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(REDUCED).matches;
 const useReducedMotion = () => useSyncExternalStore(subscribeReduced, readReduced, () => false);
-
-function Part(props: { readonly part: ShapePart }) {
-  const fill = TONES[props.part.tone ?? "body"];
-  const round = props.part.round;
-  return <path d={props.part.d} strokeLinejoin={round ? "round" : undefined} strokeWidth={round} style={{ fill, stroke: round ? fill : undefined }} />;
-}
-
-/** A glyph in ink and, for an eye with one, its catchlight: the light stays top left, so it never mirrors. */
-function GlyphPath(props: { readonly glyph: Glyph; readonly x: number; readonly y: number; readonly mirror?: boolean }) {
-  const { glyph } = props;
-  const at = `translate(${props.x} ${props.y})`;
-  const transform = props.mirror ? `${at} scale(-1 1)` : at;
-  return (
-    <>
-      {glyph.stroke ? (
-        <path d={glyph.d} strokeLinecap="round" strokeLinejoin="round" strokeWidth={glyph.stroke} style={{ fill: "none", stroke: FACE.ink }} transform={transform} />
-      ) : (
-        <path d={glyph.d} style={{ fill: FACE.ink }} transform={transform} />
-      )}
-      {glyph.spark ? <path d={glyph.spark} style={{ fill: FACE.paper }} transform={at} /> : null}
-    </>
-  );
-}
-
-const Cheeks = () => <path d={FACE.cheeks} style={{ fill: TONES.tint, opacity: 0.9 }} />;
-
-// text-current: the art keeps the avatar's colour inside lists that tint their icons
-// (`[&_svg:not([class*='text-'])]:text-muted-foreground`, the palette's items).
-const Svg = (props: { readonly children: ReactNode }) => (
-  <svg aria-hidden="true" className="absolute inset-0 block size-full overflow-visible text-current" viewBox={FRAME_BOX}>
-    {props.children}
-  </svg>
-);
 
 interface BotAvatarProps {
   readonly shape?: string | null | undefined;
@@ -110,46 +69,71 @@ function lookOf(props: BotAvatarProps) {
   const seed = props.seed ?? `${props.shape ?? ""}|${props.color ?? ""}`;
   const look = lookFor(seed, { shape: props.shape, color: props.color });
   const color = props.color === undefined || props.color === null ? (props.seed === undefined ? "var(--bot)" : look.color) : currentColor(props.color);
-  return { seed, name: look.shape, shape: SHAPES[look.shape], color, size: props.size ?? 28 };
+  return { seed, name: look.shape, family: CHARACTER[look.shape].family, color, size: props.size ?? 28 };
 }
 
+/**
+ * How much of its box a character fills. Pixel art is drawn at a whole number of screen pixels per
+ * cell when that costs it no more than 15% of the box (28 → 24, 40 → 36, 64 → 60); else it fills
+ * the box and the browser snaps each cell's edges (`crispEdges`), so it is never blurred.
+ */
+export function artScale(family: AvatarFamily, size: number): number {
+  if (family !== "pixel") return 1;
+  const snapped = Math.floor(size / PIXEL_BOX) * PIXEL_BOX;
+  return snapped / size >= 0.85 ? snapped / size : 1;
+}
+
+/** The viewBox that draws a `box`-unit grid at `scale` of the svg, centred. */
+const viewBoxAt = (box: number, scale: number) => {
+  const pad = (box * (1 / scale - 1)) / 2;
+  return `${-pad} ${-pad} ${box + 2 * pad} ${box + 2 * pad}`;
+};
+
 const a11y = (label: string | undefined) => (label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const });
+
+/** A still's drawing, inside an svg whose viewBox is the character's grid. The eyes are white in both themes. */
+function StillArt(props: { readonly still: Still }) {
+  const { body, eyes } = props.still;
+  return (
+    <g transform={body.transform ?? undefined}>
+      <path d={body.d} fill="currentColor" stroke={body.round === null ? undefined : "currentColor"} strokeLinejoin={body.round === null ? undefined : "round"} strokeWidth={body.round ?? undefined} />
+      <g className="fill-white" transform={eyes.transform ?? undefined}>
+        {eyes.rects.map((rect, index) => (
+          <rect height={rect.h} key={index} rx={rect.r > 0 ? rect.r : undefined} width={rect.w} x={rect.x} y={rect.y} />
+        ))}
+        {eyes.happy === null ? null : eyes.happy.stroke === null ? <path d={eyes.happy.d} /> : <path className="fill-none stroke-white" d={eyes.happy.d} strokeLinecap="round" strokeWidth={eyes.happy.stroke} />}
+      </g>
+    </g>
+  );
+}
 
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
   return (props.size ?? 28) < STILL_BELOW ? <StillAvatar {...props} /> : <LiveAvatar {...props} />;
 });
 
 function StillAvatar(props: BotAvatarProps) {
-  const { name, shape, color, size } = lookOf(props);
-  const expression: Expression = EXPRESSIONS[props.state ? STATE_MOTION[props.state].expression : "neutral"];
-  const face = shape.face;
+  const { name, family, color, size } = lookOf(props);
+  const still = stillFor(name, props.state ?? null);
   return (
     <svg
       {...a11y(props.label)}
       className={cn("block aspect-square h-auto w-(--avatar-size) shrink-0 overflow-visible", props.className)}
+      data-avatar-family={family}
       data-avatar-shape={name}
       data-avatar-state="still"
+      shapeRendering={still.crisp ? "crispEdges" : undefined}
       style={{ color, "--avatar-size": `${size}px` } as CSSProperties}
-      viewBox={FRAME_BOX}
+      viewBox={viewBoxAt(still.box, artScale(family, size))}
     >
-      {"limb" in shape ? shape.limb.parts.map((part) => <Part key={part.d} part={part} />) : null}
-      {shape.parts.map((part) => (
-        <Part key={part.d} part={part} />
-      ))}
-      <g transform={`translate(${face.x} ${face.y}) scale(${face.s})`}>
-        <Cheeks />
-        <GlyphPath glyph={expression.left} x={-FACE.eyeX} y={FACE.eyeY} />
-        <GlyphPath glyph={expression.right ?? expression.left} mirror={expression.right === undefined} x={FACE.eyeX} y={FACE.eyeY} />
-      </g>
+      <StillArt still={still} />
     </svg>
   );
 }
 
 function LiveAvatar(props: BotAvatarProps) {
-  const { seed, name, shape, color, size } = lookOf(props);
+  const { seed, name, family, color, size } = lookOf(props);
   const tier: Tier = size >= FULL_FROM ? "full" : "row";
   const reduced = useReducedMotion();
-  const tempo = useMemo(() => tempoFor(seed), [seed]);
 
   const asked = props.state === undefined ? (tier === "full" ? "idle" : null) : props.state;
   const [machine, setMachine] = useState(() => startMachine(asked));
@@ -162,147 +146,67 @@ function LiveAvatar(props: BotAvatarProps) {
     return () => clearTimeout(timer);
   }, [shown]);
 
-  const [reactionFace, setReactionFace] = useState<ExpressionName | null>(null);
-  const target: ExpressionName = reactionFace ?? (shown === null ? "neutral" : STATE_MOTION[shown].expression);
-  const [face, setFace] = useState(target);
-  const latest = useRef({ face, target });
-  latest.current = { face, target };
-  const expression: Expression = EXPRESSIONS[face];
-
+  // A resting row avatar has no player; a reaction asked of one brings it in.
+  const [poked, setPoked] = useState(false);
+  const plays = !reduced && (shown !== null || poked);
+  const [ready, setReady] = useState(false);
   const root = useRef<HTMLSpanElement | null>(null);
-  const layers = useRef(new Map<RigLayer, HTMLElement>());
-  const layerRef = useMemo(() => {
-    const refs = new Map<RigLayer, (element: HTMLElement | null) => void>();
-    for (const name of ["react", "sway", "body", "limb", "gaze", "lids", "shut"] as const) {
-      refs.set(name, (element) => (element === null ? layers.current.delete(name) : layers.current.set(name, element)));
-    }
-    return (name: RigLayer) => refs.get(name)!;
-  }, []);
-  const rig = useRef<AvatarRig | null>(null);
-  const ensureRig = () => (rig.current ??= new AvatarRig((name) => layers.current.get(name) ?? null));
+  const stage = useRef<HTMLSpanElement | null>(null);
+  const player = useRef<AvatarPlayer | null>(null);
+  const waiting = useRef<AvatarReaction | null>(null);
+  const latest = useRef(shown);
+  latest.current = shown;
 
-  // The order of these three matters: a new face opens the eyes before a newer target shuts them
-  // again, and a state change leaves the lids to a face change in progress.
-  useLayoutEffect(() => {
-    rig.current?.openEyes();
-  }, [face]);
-  useLayoutEffect(() => {
-    if (target === face) return;
-    if (reduced) return setFace(target);
-    ensureRig().closeEyes(() => {
-      const now = latest.current;
-      if (now.target === now.face) rig.current?.openEyes();
-      else setFace(now.target);
-    });
-  }, [target, face, reduced]);
-  const played = useRef<{ readonly state: AvatarState | null } | null>(null);
-  useLayoutEffect(() => {
-    if (reduced) {
-      rig.current?.stop();
-      played.current = null;
-      return;
-    }
-    const before = played.current;
-    played.current = { state: shown };
-    const first = before === null || before.state === null;
-    if (shown === null && first) return;
-    const motion = shown === null ? null : STATE_MOTION[shown];
-    ensureRig().play({ clips: motion?.clips?.(tempo, tier) ?? [], beats: motion?.beats?.(tier) ?? null }, tempo, first);
-  }, [shown, tier, reduced, tempo]);
-
-  const animated = !reduced && shown !== null;
   useEffect(() => {
-    if (!animated || root.current === null) return;
-    return watchVisibility(root.current, (visible) => rig.current?.setVisible(visible));
-  }, [animated]);
-  const faceTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(
-    () => () => {
-      rig.current?.stop();
-      played.current = null;
-      clearTimeout(faceTimer.current);
-    },
-    [],
-  );
+    if (!plays || stage.current === null) return;
+    const made = new AvatarPlayer(stage.current, name, tier, seed, () => setReady(true));
+    made.setState(latest.current, true);
+    if (waiting.current !== null) made.react(waiting.current);
+    waiting.current = null;
+    player.current = made;
+    const unwatch = root.current === null ? undefined : watchVisibility(root.current, (visible) => made.setVisible(visible));
+    return () => {
+      unwatch?.();
+      made.destroy();
+      player.current = null;
+      setReady(false);
+    };
+  }, [plays, name, tier, seed]);
+  useEffect(() => {
+    player.current?.setState(shown, false);
+  }, [shown]);
 
-  const react = useCallback(
-    (reaction: AvatarReaction) => {
-      if (!reduced) ensureRig().react(reaction);
-      setReactionFace(REACTIONS[reaction].face);
-      clearTimeout(faceTimer.current);
-      faceTimer.current = setTimeout(() => setReactionFace(null), avatarTime(REACTIONS[reaction].duration + 280));
-    },
-    [reduced],
-  );
+  const react = useCallback((reaction: AvatarReaction) => {
+    if (player.current !== null) return player.current.react(reaction);
+    waiting.current = reaction;
+    setPoked(true);
+  }, []);
   useImperativeHandle(props.ref, () => ({ react }), [react]);
   const pokes = useRef(0);
   const poke = tier === "full" ? () => react(POKES[pokes.current++ % POKES.length]!) : undefined;
 
-  const place = shape.face;
-  const eyeY = FACE.eyeY;
-  const style = { color, "--avatar-size": `${size}px` } as CSSProperties;
-  const origin = (x: number, y: number): CSSProperties => ({ transformOrigin: `${pct(x)} ${pct(y)}` });
+  const still = stillFor(name, shown);
+  const scale = artScale(family, size);
+  // The animation's canvas is the character's grid plus a margin for motion, so the stage reaches past the frame.
+  const reach = `${((1 - (scale * (still.box + 2 * MOTION[family].margin)) / still.box) / 2) * 100}%`;
   return (
     <span
       {...a11y(props.label)}
       className={cn("relative block aspect-square h-auto w-(--avatar-size) shrink-0", props.className)}
+      data-avatar-family={family}
       data-avatar-shape={name}
       data-avatar-state={shown ?? "still"}
       onClick={poke}
       ref={root}
-      style={style}
+      style={{ color, "--avatar-size": `${size}px` } as CSSProperties}
     >
-      <span className={LAYER} ref={layerRef("react")} style={origin(...REACT_PIVOT)}>
-        <span className={LAYER} ref={layerRef("sway")} style={origin(24, 44)}>
-          <span className={LAYER} ref={layerRef("body")} style={origin(24, 43)}>
-            {"limb" in shape ? (
-              <span className={LAYER} ref={layerRef("limb")} style={origin(shape.limb.pivot[0], shape.limb.pivot[1])}>
-                <Svg>
-                  {shape.limb.parts.map((part) => (
-                    <Part key={part.d} part={part} />
-                  ))}
-                </Svg>
-              </span>
-            ) : null}
-            <Svg>
-              {shape.parts.map((part) => (
-                <Part key={part.d} part={part} />
-              ))}
-              <g transform={`translate(${place.x} ${place.y}) scale(${place.s})`}>
-                <Cheeks />
-              </g>
-            </Svg>
-            <span className={LAYER} ref={layerRef("gaze")}>
-              <span className={LAYER} ref={layerRef("lids")} style={origin(place.x, place.y + eyeY * place.s)}>
-                <Svg>
-                  <g transform={`translate(${place.x} ${place.y}) scale(${place.s})`}>
-                    <GlyphPath glyph={expression.left} x={-FACE.eyeX} y={eyeY} />
-                    <GlyphPath glyph={expression.right ?? expression.left} mirror={expression.right === undefined} x={FACE.eyeX} y={eyeY} />
-                  </g>
-                </Svg>
-              </span>
-              {tier === "row" ? (
-                <span className={LAYER} ref={layerRef("shut")} style={{ opacity: 0 }}>
-                  <Svg>
-                    <g transform={`translate(${place.x} ${place.y}) scale(${place.s})`}>
-                      <GlyphPath glyph={SHUT} x={-FACE.eyeX} y={eyeY} />
-                      <GlyphPath glyph={SHUT} mirror x={FACE.eyeX} y={eyeY} />
-                    </g>
-                  </Svg>
-                </span>
-              ) : null}
-              {expression.mouth && tier === "full" ? (
-                <span className={cn(LAYER, "enter-fade")} key={face}>
-                  <Svg>
-                    <g transform={`translate(${place.x} ${place.y}) scale(${place.s})`}>
-                      <GlyphPath glyph={expression.mouth} x={0} y={0} />
-                    </g>
-                  </Svg>
-                </span>
-              ) : null}
-            </span>
-          </span>
-        </span>
+      <span className="absolute inset-0 block">
+        {plays && ready ? null : (
+          <svg aria-hidden="true" className="absolute inset-0 block size-full overflow-visible text-current" shapeRendering={still.crisp ? "crispEdges" : undefined} viewBox={viewBoxAt(still.box, scale)}>
+            <StillArt still={still} />
+          </svg>
+        )}
+        {plays ? <span className="absolute block" data-avatar-stage="" ref={stage} style={{ inset: reach }} /> : null}
       </span>
     </span>
   );
