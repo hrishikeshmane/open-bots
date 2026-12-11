@@ -36,8 +36,8 @@ Status: connectors are tested end to end against Executor with a stand-in app. A
 
 Everything happens in the web app. No terminal, no commands.
 
-1. **Open Connect apps**: the plug by your name at the bottom of the sidebar (or **Connect apps**
-   in the menu your name opens).
+1. **Open Connect apps**: the **Connect apps** pill beside your face at the bottom of the sidebar (or **Connect apps**
+   in the menu your face opens).
    It's a catalog of about 1,800 apps, each with its own icon. Search, pick a category (Email &
    chat, Calendar, Docs & files, Work, Code, More), or start with **Recommended**.
 2. **Press Connect.** Apps are on by default: OpenBots gets them ready by itself as it starts.

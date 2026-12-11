@@ -158,6 +158,9 @@ try {
            input: !!input, open: open && { label: open.getAttribute("aria-label"), tag: open.tagName, size: Math.round(open.getBoundingClientRect().width) },
            plus: plus && { label: plus.getAttribute("aria-label"), tag: plus.tagName },
            times: document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] [data-testid=roster-time]").length,
+           unread: document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] a[data-unread]").length,
+           timesOnRead: document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] a:not([data-unread]) [data-testid=roster-time]").length,
+           computer: document.querySelector("[data-testid=sidebar-search] [data-testid=sidebar-computer]")?.getAttribute("aria-label") ?? null,
            titles: [...document.querySelectorAll("[data-testid=sidebar] [data-testid=roster-row] > a")].map((el) => el.getAttribute("title")),
            rows: [...document.querySelectorAll("[data-testid=roster-row]")].map((el) => el.dataset.slug),
            cut: [...document.querySelectorAll("[data-testid=roster-row] [data-testid=roster-name]")].filter((el) => el.scrollWidth > el.clientWidth + 1).map((el) => [el.textContent, el.scrollWidth, el.clientWidth, Math.round(el.parentElement.getBoundingClientRect().width)].join(" ")),
@@ -403,7 +406,8 @@ try {
     t('1440: "+" right of Search is New Bot', header.plus?.label === "New Bot", "1440:header");
     const opened = get("1440:field");
     t('1440: Search opens the field in place, the caret in it: a combobox "Search Bots and messages", placeholder "Search"', opened.role === "combobox" && opened.aria === "Search Bots and messages" && opened.placeholder === "Search" && opened.focused === true && opened.open === false, "1440:field");
-    t("1440: rows show no time at rest (Grok: the face, the name, one line); each row's tooltip has it", header.times === 0 && Array.isArray(header.titles) && header.titles.length >= 3 && header.titles.every((text: string) => /\d{1,2}:\d{2}|Yesterday|[A-Z][a-z]{2} \d/.test(text ?? "")), "1440:header");
+    t("1440: three round controls: This computer, then Search, then New Bot (shell design §2)", typeof header.computer === "string" && header.computer.startsWith("Computers: "), "1440:header");
+    t("1440: a read row shows no time (the face, the name, one line), an unread one at its name's end; each row's tooltip has it", header.timesOnRead === 0 && header.times === header.unread && Array.isArray(header.titles) && header.titles.length >= 3 && header.titles.every((text: string) => /\d{1,2}:\d{2}|Yesterday|[A-Z][a-z]{2} \d/.test(text ?? "")), "1440:header");
     t('1440: names like "Research Analyst" show whole', Array.isArray(header.cut) && header.cut.length === 0, "1440:header");
     t("1440: the pinned Bot leads, the hidden one is out", header.rows?.[0] === "scout" && !header.rows?.includes("archive"), "1440:header");
     t("1440: Home has no picker page: / opens a Bot's chat", /^\/bots\/(scout|chief|inbox|research)$/.test(header.path ?? "") && header.home === false, "1440:header");

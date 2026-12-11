@@ -52,10 +52,11 @@
    * T3 has no faint tier (it fades muted to 70%, which also fails), so faint sits at the 4.5:1
    * floor and muted moves a visible step above it. Faint was #73737d: 4.49:1 on the sidebar's
    * #fafafa, under its section headings (QA pass 2); #71717b was 4.39:1 on --row-hover and
-   * --control (research 29's contrast test); #6e6e78 is 4.59:1 there, 4.91:1 on canvas.
+   * --control (research 29's contrast test); #6e6e78 was 4.43:1 on the shell's --pill (settings-plus
+   * review), so #686872: 4.84:1 on --pill, 4.51:1 on --pill-hover, 5.4:1 on canvas.
    */
   --muted-text: #62626b;
-  --faint: #6e6e78;
+  --faint: #686872;
   --control: #f4f4f5;
   --primary: #18181b;
   --primary-fg: #ffffff;
@@ -67,6 +68,15 @@
   --shadow-float: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px -6px rgb(0 0 0 / 14%);
   --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
   --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 25%);
+  /* The calm shell's surfaces (docs/design/shell/README.md §1): a rounded group of rows, the round
+     controls and pills, popovers and dialogs. In light a group needs no hairline; dark keeps one. */
+  --group: #f4f4f5;
+  --group-border: transparent;
+  --pill: #f0f0f2;
+  --pill-hover: #e8e8eb;
+  --popover: #ffffff;
+  --shadow-popover: 0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -12px rgb(0 0 0 / 22%);
+  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 6%), 0 24px 64px -24px rgb(0 0 0 / 30%);
   /* A Bot's color is the only accent. Components set --bot per Bot. */
   --bot: #7c6cf2;
   --bot-tint: 11%;
@@ -115,7 +125,6 @@
   --foreground: var(--text);
   --card: var(--surface);
   --card-foreground: var(--text);
-  --popover: var(--surface);
   --popover-foreground: var(--text);
   --primary-foreground: var(--primary-fg);
   --secondary: var(--control);
@@ -288,6 +297,13 @@
   --shadow-float: 0 0 0 1px rgb(255 255 255 / 6%);
   --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
   --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 6%);
+  --group: #1a1a1a;
+  --group-border: rgb(255 255 255 / 6%);
+  --pill: #1f1f1f;
+  --pill-hover: #282828;
+  --popover: #1c1c1c;
+  --shadow-popover: 0 0 0 1px rgb(255 255 255 / 7%), 0 16px 40px -12px rgb(0 0 0 / 70%);
+  --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 7%), 0 32px 80px -24px rgb(0 0 0 / 80%);
   --bot-tint: 22%;
   /* The surface step: T3's bubble, lifted off the #121212 canvas. */
   --user-bubble: var(--surface);
@@ -488,6 +504,12 @@
       transparent calc(var(--chat-composer-attachment-overlap) + 10px)
     );
   --shadow-sheet: var(--shadow-sheet);
+  --shadow-popover: var(--shadow-popover);
+  --shadow-dialog: var(--shadow-dialog);
+  --color-group: var(--group);
+  --color-group-border: var(--group-border);
+  --color-pill: var(--pill);
+  --color-pill-hover: var(--pill-hover);
 
   --radius-sm: calc(var(--radius) - 4px);
   --radius-md: calc(var(--radius) - 2px);
@@ -497,6 +519,13 @@
   --radius-3xl: calc(var(--radius) + 12px);
   /* The ⌘K palette's frame (`rounded-palette`): Grok's --sand-command-palette-radius, 12px. */
   --radius-palette: 12px;
+  /* The shell's radius scale (shell design §1): rows, groups, bubbles, cards, popovers, dialogs. */
+  --radius-row: 12px;
+  --radius-group: 14px;
+  --radius-bubble: 18px;
+  --radius-card: 20px;
+  --radius-popover: 14px;
+  --radius-dialog: 20px;
 
   /* T3's duty-cycled status pulse (apps/web/src/index.css): long holds with stepped ramps, so
      the compositor updates a few discrete frames instead of every vsync. Use it behind
