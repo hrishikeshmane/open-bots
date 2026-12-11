@@ -85,6 +85,14 @@ server is back. A once reminder that missed its time says so and waits for a new
 
 Bots know these markers from their working rules; you don't need to write them into prompts.
 
+## The morning brief and check-ins
+
+Your primary Bot can send a brief when your quiet hours end, and check in during the day only when
+something can't wait. They are two routines in its panel, **Morning brief** and **Check-ins**, that
+OpenBots starts for you when something is worth saying. Turn them on in **Settings ›
+Notifications › Morning brief**. Pause or delete them here like any routine. See
+[Your morning brief and check-ins](brief.md).
+
 ## The cap on automatic work
 
 Every Bot gets 48 automatic runs per local day by default. Routine runs, catch-ups at start and
