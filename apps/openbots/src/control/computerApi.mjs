@@ -15,8 +15,9 @@
 //                                                 409 while the computer is off or its browser isn't running
 //   POST   /v1/bots/:bot/computer/input           a ComputerStreamInput (takeControl, releaseControl, mouse, wheel,
 //                                                 key, text, dialog) or the owner's own navigate {url} (≤2048),
-//                                                 back and reload; viewTab {tabId} (any time) and closeTab
-//                                                 {tabId} (while you hold it; never the Bot's tab),
+//                                                 back, forward and reload; viewTab {tabId} (any time) and closeTab
+//                                                 {tabId} (while you hold it; never the Bot's tab), closeBrowser
+//                                                 (any time: stops it as the idle stop does),
 //                                                 checked strictly: { controller }
 //   GET    /v1/bots/:bot/computer/shots/:name     a chat screenshot, `<id>.jpg` (image/jpeg, nosniff, CSP sandbox)
 //   POST   /v1/bots/:bot/computer/downloads/:id/save  copies a finished download into the Bot folder's downloads/
@@ -126,7 +127,9 @@ export function checkComputerInput(body) {
       only(body, ["type", "url"]);
       return { type: "navigate", url: text(body.url, "url", 2048) };
     case "back":
+    case "forward":
     case "reload":
+    case "closeBrowser":
       only(body, ["type"]);
       return { type: body.type };
     case "viewTab":
@@ -135,7 +138,7 @@ export function checkComputerInput(body) {
       if (typeof body.tabId !== "string" || !TAB_ID.test(body.tabId)) throw bad("tabId: a tab's id");
       return { type: body.type, tabId: body.tabId };
     default:
-      throw bad("type: takeControl, releaseControl, mouse, wheel, key, text, dialog, navigate, back, reload, viewTab or closeTab");
+      throw bad("type: takeControl, releaseControl, mouse, wheel, key, text, dialog, navigate, back, forward, reload, viewTab, closeTab or closeBrowser");
   }
 }
 
@@ -165,6 +168,8 @@ export function computerView(status, steps, { offSince = null } = {}) {
       issuedAt: typeof entry.issuedAt === "number" || typeof entry.issuedAt === "string" ? entry.issuedAt : null,
     })),
     lastStepAt: s.lastStepAt ?? null,
+    // While it isn't running: the first part a browser lacks here ({ code, message }), else null.
+    unready: isObject(s.unready) && typeof s.unready.code === "string" && typeof s.unready.message === "string" ? { code: s.unready.code, message: s.unready.message } : null,
     tabs: (Array.isArray(s.tabs) ? s.tabs : []).filter((tab) => isObject(tab) && typeof tab.id === "string").slice(0, 8).map((tab) => ({ id: tab.id, url: str(tab.url), site: str(tab.site), title: str(tab.title), bot: tab.bot === true, viewing: tab.viewing === true })),
     downloads: (Array.isArray(s.downloads) ? s.downloads : []).filter((entry) => isObject(entry) && typeof entry.id === "string").slice(0, 50).map((entry) => ({
       id: entry.id,

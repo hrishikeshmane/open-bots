@@ -326,7 +326,7 @@ complete), `usage-breakdown`, `usage-runs`, `usage-tokens`, `usage-input`, `usag
 `usage-cache-reads`, `usage-token-notes`, `details-notifications` (has `data-push` once push is set up), `details-routines`, `routine-row` (has
 `data-marker`), `routines-digest`, `routine-dialog`, `details-memory`, `memory-entry` (has
 `data-learned`), `memory-page`, `memory-file` (has `data-path`), `memory-edit`, `memory-editor`, `memory-save`,
-`memory-message`, `memory-search`, `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
+`memory-message`, `memory-search`, `computer-tab-view` (the panel's Computer tab; has `data-state` loading/unavailable/off/unready/idle/live; inside: `computer-unavailable`, `computer-retry`, `computer-off`, `computer-turn-on`, `computer-idle`, `computer-start`, `computer-idle-note`, `computer-live` (has `data-controller`), `computer-status`, `computer-take`, `computer-release`, `computer-expand`, `computer-close`, `computer-close-ask`, `computer-close-confirm`, `computer-frame`, `computer-url`, `computer-screen`, `computer-its-browser`, `computer-row-<tabs|sites|signed-in|downloads>`, `computer-keep`), `computer-view` (has `data-state`; inside: `computer-take` (has `data-state` idle/taking/starting), `computer-release`, `computer-address`, `computer-address-error`, `computer-tabs`, `computer-tab` (has `data-tab`, `data-bot`, `data-viewing`), `computer-tab-close`, `computer-downloads`, `computer-download` (has `data-download`, `data-state`), `computer-download-save`, `computer-download-saved`, `computer-download-delete`, `computer-sites`, `computer-site` (has `data-site`), `computer-site-remove`, `computer-sign-out`, `computer-sign-out-ask`, `signout-forget-sites`, `computer-sign-out-confirm`), the approval card's `approval-site-allow` (a browser site's Allow for this site), the edit form's `bot-rules`, `save-bot`, `saved`.
 Push (Settings › Notifications, `#notifications`; its section `#push`, folds `#push-events`, `#push-bots`, `#push-ntfy`, `#push-limits`): `settings-push`, `push-enabled`, `push-status` (has
 `data-state`), `push-connection`, `push-server`, `push-topic`, `push-generate-topic`, `push-token`,
 `push-remove-token`, `push-token-will-clear`, `push-allow-private`, `push-save`, `push-test`, `push-message`, `push-error`
@@ -356,6 +356,29 @@ it reconnect and checks the first shell and thread subscribe frames carry a non-
 `afterSequence`, the turn appears once and gate's card comes back. Last, Disconnect this browser
 must leave the cache database empty and no kept Bot directory. Check lines, `observed.json` and
 shots go to `--out`.
+
+## Every e2e script in one run, and exploratory walks
+
+`node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …]
+[--only a,b] [--skip a,b] [--timeout-min 15] [--focus-pulse] [--list]` runs the `*-e2e` scripts one
+after another on private port lanes (one script per lane at a time; a lane is a state dir with the
+sandbox tools installed, `openbots tools install`, and the ports it may use) and writes
+`DIR/results.md` and `results.json`: pass, fail with its FAIL lines, skip (exit 2: the host lacks
+something), timeout, or not run with the reason. A script that runs past its timeout is stopped with its own children, one PID at a time, never as a process group. A stack a script leaves up is stopped with `openbots stop` on the state dirs its own log names, and only one recorded on that lane's ports; a lane whose ports stay busy is retired, never freed by stopping what listens there. Each script's output is `DIR/<script>.log`, its
+screenshots `DIR/<script>/`. A line added to `DIR/lanes.txt` joins a run as one more lane. Its
+`SPECIAL` table holds what a script takes beyond `--t3-port --control-port --web-port`: add a new
+script there when it needs an out dir, more ports or a bot-web started first.
+
+`--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
+window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
+load failed to read only on focus: a script that fails without the pulse and passes with it failed
+on that, not on its own checks. Off by default, so the defect still shows.
+
+`node scripts/qa/walk.mjs steps.json [browser.mjs flags]` runs a browser.mjs steps file on the stack
+the environment names, after pairing: `{"goto": "$PAIR"}` becomes a fresh one-time link (never
+printed) and `"$WEB/path"` this stack's web address. browser.mjs steps added for it:
+`{"network": {"latencyMs": 400}}`, `{"network": {"offline": true}}`, `{"network": "off"}`; a shifted
+character (`{"press": "?"}`) is typed with Shift held, as a keyboard does.
 
 ## Phone loop QA (the installable app and Web Push)
 

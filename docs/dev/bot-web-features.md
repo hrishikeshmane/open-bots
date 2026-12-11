@@ -120,10 +120,13 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
 Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, Grok's agent panel): the face
 and name, then two tabs. Activity is what it does now and next: Needs you (`details-needs-you`, from
-the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer's
-screen (`details-screen`, `screen-frame` with `data-state` live/paused/idle/off and `data-frames`; ≤2 fps only
-while seen, on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page;
-phones never stream), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
+the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer
+(the Computer tab, `features/details/ComputerTab.tsx`, shell design §4.1, here until the panel's own
+Computer tab mounts it: `computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live;
+the live page on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page,
+only while seen; Take over / Give back, back, forward, reload and the address, Full screen (the
+Computer page), Close; its tabs, sites, sign-ins and downloads a tap away; `computerLive.ts` is what
+the tab and the page share), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
 and Chats. A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
