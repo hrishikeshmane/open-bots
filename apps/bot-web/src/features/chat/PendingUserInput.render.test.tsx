@@ -31,6 +31,8 @@ let host: HTMLElement | null = null;
 afterEach(async () => {
   await act(async () => root?.unmount());
   host?.remove();
+  // Every test's card is request q1: nothing one kept carries into the next.
+  localStorage.clear();
 });
 async function render(row: QuestionRow, answer: (answers: Record<string, unknown>) => Promise<string | null> = async () => null) {
   host = document.createElement("div");
@@ -246,6 +248,35 @@ describe("the docked question takes the keys when nothing is typed (QA Q-10)", (
     await render(rowOf([question("Venue", ["Lisbon", "Porto"])]));
     expect(document.activeElement).toBe(composer);
     composer.remove();
+  });
+});
+
+describe("a half-answered question across a reload (QA Q-33)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => {
+    vi.useRealTimers();
+    localStorage.clear();
+  });
+
+  it("comes back at the step it was on with its answers, and forgets them once answered", async () => {
+    const venue = () => rowOf([question("Venue", ["Lisbon", "Porto"]), question("Notes", [], { required: false }), question("Dates", ["Nov", "Dec"])]);
+    const first = await render(venue());
+    await tap(options(first.host)[1]!);
+    expect(step(first.host)).toBe("1");
+    // The reload: the card is made again from the same request.
+    await act(async () => root?.unmount());
+    first.host.remove();
+    const again = await render(venue());
+    expect(step(again.host)).toBe("1");
+    expect(again.host.querySelector("[data-testid=question-steps]")!.textContent).toBe("2/3");
+    await act(async () => again.host.querySelector<HTMLElement>("[data-testid=question-back]")!.click());
+    expect(options(again.host).map((option) => option.getAttribute("aria-checked"))).toEqual(["false", "true"]);
+    await tap(options(again.host)[1]!);
+    await act(async () => submit(again.host)!.click());
+    await tap(options(again.host)[0]!);
+    expect(again.onAnswer).toHaveBeenCalledWith({ Venue: "Porto", Notes: "", Dates: "Nov" });
+    await act(async () => vi.advanceTimersByTime(10));
+    expect(Object.keys(localStorage).filter((key) => key.includes("q1"))).toEqual([]);
   });
 });
 

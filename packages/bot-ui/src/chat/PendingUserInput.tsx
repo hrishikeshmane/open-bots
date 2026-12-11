@@ -25,7 +25,7 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/collapsible";
 import { cn } from "../lib/utils";
-import { CardError, QuestionFields, QuestionHead, useLater, useQuestionForm, type CardCommand, type QuestionRow } from "./Cards";
+import { CardError, keepQuestion, keptQuestion, QuestionFields, QuestionHead, useLater, useQuestionForm, type CardCommand, type QuestionRow } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
 
@@ -105,7 +105,8 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
   readonly waiting?: ReactNode;
 }) {
   const questions = props.row.request.questions;
-  const [step, setStep] = useState(0);
+  // A reload comes back at the step it was on (QA Q-33), its answers with it (useQuestionForm).
+  const [step, setStep] = useState(() => Math.min(keptQuestion(props.row.request.requestId)?.step ?? 0, Math.max(0, questions.length - 1)));
   // Which way the last step went: the next one slides in from that side.
   const [direction, setDirection] = useState<1 | -1>(1);
   // The person moved through the card (not a new card arriving): a text step may take the focus.
@@ -244,7 +245,7 @@ export const PendingUserInput = memo(function PendingUserInput(props: {
               className="relative z-10 -me-1 flex size-7 shrink-0 items-center justify-center rounded-full text-faint outline-none transition-[color,background-color,scale] duration-(--duration-press) ease-(--ease-out) hover:bg-pill-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.94] disabled:opacity-50 max-md:size-11 dark:hover:bg-row-hover"
               data-testid="question-dismiss"
               disabled={disabled}
-              onClick={() => void run("dismiss", props.onDismiss!)}
+              onClick={() => void run("dismiss", () => props.onDismiss!().then((failure) => (failure === null ? (keepQuestion(request.requestId, null), failure) : failure)))}
               title="Skip these questions"
               type="button"
             >

@@ -689,6 +689,41 @@ export function useLater(on: boolean, ms: number): boolean {
   return on && late;
 }
 
+/** A half-answered question, kept in this browser so a reload brings it back as it was (QA Q-33). */
+export interface KeptQuestion {
+  readonly drafts: Readonly<Record<string, QuestionDraft>>;
+  /** The docked card's step (one question at a time). */
+  readonly step: number;
+}
+const KEPT_PREFIX = "openbots.question-draft.v1:";
+
+/** The answers a question card had in this browser (by its request id), or null; never throws. */
+export function keptQuestion(requestId: string): KeptQuestion | null {
+  try {
+    const raw = globalThis.localStorage?.getItem(KEPT_PREFIX + requestId);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as { drafts?: unknown; step?: unknown };
+    if (typeof value !== "object" || value === null || typeof value.drafts !== "object" || value.drafts === null) return null;
+    const drafts: Record<string, QuestionDraft> = {};
+    for (const [id, draft] of Object.entries(value.drafts as Record<string, { selected?: unknown; custom?: unknown }>)) {
+      if (Array.isArray(draft?.selected) && draft.selected.every((item) => typeof item === "string") && typeof draft.custom === "string") drafts[id] = { selected: draft.selected as Array<string>, custom: draft.custom };
+    }
+    return { drafts, step: typeof value.step === "number" && Number.isInteger(value.step) && value.step >= 0 ? value.step : 0 };
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps (or, with null, forgets) a question card's answers; storage that refuses is ignored. */
+export function keepQuestion(requestId: string, value: KeptQuestion | null): void {
+  try {
+    if (value === null) globalThis.localStorage?.removeItem(KEPT_PREFIX + requestId);
+    else globalThis.localStorage?.setItem(KEPT_PREFIX + requestId, JSON.stringify(value));
+  } catch {
+    // Private mode or a full quota: the card still works, it just starts over on a reload.
+  }
+}
+
 /** Answerable question cards on screen, newest last: letters typed with nothing focused go to the newest. */
 const keyTargets: Array<symbol> = [];
 
@@ -701,7 +736,11 @@ export function useQuestionForm(props: {
   readonly activeIndex?: number;
 }) {
   const { request } = props.row;
-  const [drafts, setDraftsState] = useState<Readonly<Record<string, QuestionDraft>>>(() => seedDrafts(request.questions, {}));
+  // What this browser kept of a half-answered card comes back first (QA Q-33), for the questions it still asks.
+  const [drafts, setDraftsState] = useState<Readonly<Record<string, QuestionDraft>>>(() => {
+    const kept = keptQuestion(request.requestId)?.drafts ?? {};
+    return seedDrafts(request.questions, Object.fromEntries(request.questions.flatMap((question) => (kept[question.id] ? [[question.id, kept[question.id]!]] : []))));
+  });
   // Every change reads the newest drafts, not the render's: two picks before React renders again
   // (a quick double tap across questions) both count. A render-time copy kept only the last one,
   // so the first question lost its pick and Answer stayed off (the docked intro card, d8c8e24).
@@ -718,8 +757,18 @@ export function useQuestionForm(props: {
   const disabled = busy !== null || !props.row.answerable;
   const single = request.questions.length === 1 ? request.questions[0]! : null;
   const submit = (ready: ChatAnswers | null = answers) => {
-    if (ready) void run("answer", () => props.onAnswer(ready));
+    if (ready) void run("answer", () => props.onAnswer(ready).then((failure) => (failure === null ? (keepQuestion(request.requestId, null), failure) : failure)));
   };
+  // Kept while it waits, so a reload doesn't lose a half-answered card; forgotten once it is answered.
+  const touchedDrafts = useRef(false);
+  useEffect(() => {
+    if (!touchedDrafts.current) {
+      touchedDrafts.current = true;
+      return;
+    }
+    if (props.row.answerable && request.live) keepQuestion(request.requestId, { drafts, step: props.activeIndex ?? 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drafts, props.activeIndex]);
   const cardRef = useRef<HTMLElement>(null);
   // "Something else" opened (its field shows): per question; one seeded with a typed answer is open.
   const [others, setOthers] = useState<ReadonlySet<string>>(() => new Set(request.questions.filter((question) => (drafts[question.id]?.custom ?? "") !== "").map((question) => question.id)));
