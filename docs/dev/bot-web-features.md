@@ -42,6 +42,18 @@ export default defineFeature({
 });
 ```
 
+**What a register may import.** Every `register.ts` loads with the shell's entry, before first
+paint, and so does everything it imports statically. A register imports only what registration
+needs: ids, paths, titles, small icons, commands, and the components the first screen renders
+(sidebar sections, toolbar items, the details pane's section). A page that is not on the first
+screen is a `lazyRouteComponent(() => import("./Page"), "Page")`; a dialog or overlay opened by a
+tap loads its heavy part with `React.lazy`, its Suspense fallback the same frame the person
+already sees. Heavy libraries (the Markdown pipeline, yaml, @noble/curves) stay behind the
+feature that uses them: never reach one from the entry through a shared hook or barrel. Check
+with a build: `apps/bot-web/dist/index.html`'s entry script and `modulepreload` links are what
+a cold load fetches. `@open-bots/bot-kit` declares `"sideEffects": false`, so a bot-kit module
+must not do work at import time.
+
 ## Routes
 
 Code-based TanStack routes. Parent on `shell` (inside the 3-pane frame) or `root`

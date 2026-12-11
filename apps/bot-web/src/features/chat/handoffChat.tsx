@@ -18,7 +18,7 @@ import { useMemo, useState } from "react";
 import { useIsPhoneCredential } from "../../connection/control";
 import { deliveredMessages, runOrigin } from "@open-bots/bot-kit/handoffs";
 import { ledgerAttribution, tapHandoff, useAwaitedHandoff, type BotHandoffs, type HandoffTap } from "../../lib/handoffs";
-import { useBotDirectory } from "../../lib/bots";
+import { useHandoffBots } from "./handoffBots";
 
 /** What a Bot chat's handoff rows know and do; null in a chat that is no Bot's. */
 export interface HandoffChatContext {
@@ -34,16 +34,6 @@ export interface HandoffChatContext {
   readonly firstTime: (record: HandoffRecord) => boolean;
   /** When a run of this chat completed (a block with no record a while after: not picked up). */
   readonly completedAtOf: (runId: string | null) => string | null;
-}
-
-/** The directory's Bots as handoffs name them, and their faces. */
-export function useHandoffBots(): { readonly bots: ReadonlyArray<HandoffBot>; readonly identityOf: (botId: string) => BotIdentity } {
-  const directory = useBotDirectory();
-  return useMemo(() => {
-    const bots = directory.records.map((record) => ({ botId: record.slug, name: record.spec?.name ?? record.slug }));
-    const faces = new Map(directory.records.map((record) => [record.slug, { name: record.spec?.name ?? record.slug, shape: record.spec?.avatar.shape ?? null, color: record.spec?.avatar.color ?? null }] as const));
-    return { bots, identityOf: (botId: string) => faces.get(botId) ?? { name: botId, shape: null, color: null } };
-  }, [directory.records]);
 }
 
 /**

@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Framework-agnostic OpenBots domain logic (no React, no DOM). Shared by bot-web and the future RN app.",
   "license": "MIT",
+  "sideEffects": false,
   "exports": {
     "./*": {
       "types": "./src/*/index.ts",
