@@ -75,7 +75,7 @@ export function statusBlockers(layout, { env = process.env, platform = process.p
   })();
   if (!optional) {
     const support = sandbox ?? botsSandboxSupport(paths, { env, platform });
-    const tooLong = sandbox === undefined ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, platform }) : null;
+    const tooLong = sandbox === undefined ? botTmpTooLong(paths.botTmpDir, { dev: paths.dev === true, platform, uid: paths.uid }) : null;
     const fix = platform === "darwin" ? "`openbots setup` says what to do" : "`openbots tools install` or `openbots setup`";
     if (tooLong !== null) blockers.push({ id: "sandbox", text: `the sandbox isn't ready: ${tooLong}` });
     else if (!support.available) blockers.push({ id: "sandbox", text: `the sandbox isn't ready (${support.missing.join(", ")}): ${fix}` });
