@@ -334,6 +334,171 @@ describe("installing Claude Code into OpenBots' own folder", () => {
   });
 });
 
+/**
+ * A fetch over `routes` (address → bytes, or `{ location, status }` for a redirect) that follows
+ * redirects itself only when asked to, as fetch does, and records every address it asked for.
+ */
+function routedFetch(routes) {
+  const hits = [];
+  const answer = (url) => {
+    const route = routes[url];
+    if (route === undefined) return new Response("", { status: 404 });
+    if (typeof route === "function") return route();
+    if (route.location !== undefined) return new Response("", { status: route.status ?? 302, headers: { location: route.location } });
+    return new Response(route);
+  };
+  const fetchImpl = async (url, { redirect = "follow" } = {}) => {
+    let at = url;
+    for (let hops = 0; hops <= 20; hops += 1) {
+      hits.push(at);
+      const response = answer(at);
+      if (redirect !== "follow" || ![301, 302, 303, 307, 308].includes(response.status)) {
+        Object.defineProperty(response, "url", { value: at });
+        return response;
+      }
+      at = new URL(response.headers.get("location"), at).href;
+    }
+    throw new TypeError("fetch failed", { cause: new Error("redirect count exceeded") });
+  };
+  return { fetchImpl, hits };
+}
+
+/** Claude Code's release host's addresses for a release signed with KEY. */
+function signedRelease(version = "9.9.9", body = binary(version)) {
+  const manifest = Buffer.from(`${JSON.stringify({ version, platforms: { "linux-x64": { checksum: sha(body), size: body.length } } }, null, 2)}\n`);
+  const at = `${CLAUDE_RELEASES}/${version}`;
+  return { [`${CLAUDE_RELEASES}/stable`]: `${version}\n`, [`${at}/manifest.json`]: manifest, [`${at}/manifest.json.sig`]: KEY.sign(manifest), [`${at}/linux-x64/claude`]: body };
+}
+
+describe("the installer's requests and folders", () => {
+  const BINARY = `${CLAUDE_RELEASES}/9.9.9/linux-x64/claude`;
+  const attempt = async (routes, options = {}) => {
+    const dir = scratch();
+    const { fetchImpl, hits } = routedFetch(routes);
+    try {
+      const cliDir = path.join(dir, "cli");
+      const outcome = await installClaude({ cliDir, platform: "linux-x64", fetchImpl, ...options }).then(
+        (result) => ({ result }),
+        (error) => ({ error }),
+      );
+      return { ...outcome, hits, bin: left(path.join(cliDir, "bin")), tmp: left(path.join(cliDir, "tmp")) };
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it("follows a redirect on Claude Code's host over https, checked before it is followed", async () => {
+    const release = signedRelease();
+    const moved = `${CLAUDE_RELEASES}/9.9.9/linux-x64/claude-moved`;
+    const { result, error } = await attempt({ ...release, [BINARY]: { location: moved, status: 307 }, [moved]: release[BINARY] });
+    assert.equal(error, undefined, String(error));
+    assert.equal(result.version, "9.9.9");
+  });
+
+  it("a redirect through http, or to another host, is refused before it is followed, and nothing installs", async () => {
+    const release = signedRelease();
+    const plain = BINARY.replace("https:", "http:");
+    for (const routes of [
+      // https → http → https: the last address alone looks fine.
+      { ...release, [BINARY]: { location: plain }, [plain]: { location: `${BINARY}-again` }, [`${BINARY}-again`]: release[BINARY] },
+      { ...release, [`${CLAUDE_RELEASES}/stable`]: { location: "https://mirror.example/stable" }, "https://mirror.example/stable": "9.9.9\n" },
+      { ...release, [BINARY]: { location: "https://downloads.claude.ai.evil.example/claude" }, "https://downloads.claude.ai.evil.example/claude": release[BINARY] },
+      { ...release, [BINARY]: { location: "https://user@downloads.claude.ai/claude-code-releases/9.9.9/linux-x64/claude" } },
+      { ...release, [BINARY]: { location: "file:///bin/sh" } },
+    ]) {
+      const { error, hits, bin, tmp } = await attempt(routes);
+      assert.ok(error instanceof InstallError && error.reason === "network" && /refused address/.test(error.message), String(error));
+      assert.deepEqual(hits.filter((url) => !url.startsWith(`${CLAUDE_RELEASES}/`)), [], "nothing asked of another address");
+      assert.deepEqual([bin, tmp], [[], []]);
+    }
+  });
+
+  it("follows at most five redirects", async () => {
+    const release = signedRelease();
+    const routes = { ...release };
+    for (let hop = 0; hop < 6; hop += 1) routes[`${BINARY}${"-".repeat(hop)}`] = { location: `${BINARY}${"-".repeat(hop + 1)}` };
+    routes[`${BINARY}------`] = release[BINARY];
+    const { error, bin } = await attempt(routes);
+    assert.ok(error instanceof InstallError && /too many redirects/.test(error.message), String(error));
+    assert.deepEqual(bin, []);
+  });
+
+  it("a small answer is refused as soon as it passes 1 MB, not after it is all read", async () => {
+    let sent = 0;
+    const endless = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            if (sent >= 64 * 1024 * 1024) return controller.close();
+            sent += 64 * 1024;
+            controller.enqueue(new Uint8Array(64 * 1024).fill(0x39));
+          },
+        }),
+      );
+    const { error } = await attempt({ ...signedRelease(), [`${CLAUDE_RELEASES}/stable`]: endless });
+    assert.ok(error instanceof InstallError && /answer too large/.test(error.message), String(error));
+    assert.ok(sent < 4 * 1024 * 1024, `read ${sent} bytes of an answer capped at 1 MB`);
+  });
+
+  it("a small answer that never comes, or stops halfway, is given up", { timeout: 20_000 }, async () => {
+    const release = signedRelease();
+    const stalled = {
+      [`${CLAUDE_RELEASES}/stable`]: () => ({ status: 200, ok: true, url: "", headers: new Headers(), body: { async *[Symbol.asyncIterator]() { await new Promise(() => {}); } } }),
+    };
+    const never = (url) => async (address, { signal }) => (address === url ? new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason))) : routedFetch(release).fetchImpl(address, { signal, redirect: "manual" }));
+    const dir = scratch();
+    try {
+      for (const fetchImpl of [never(`${CLAUDE_RELEASES}/stable`), never(`${CLAUDE_RELEASES}/9.9.9/manifest.json.sig`), routedFetch({ ...release, ...stalled }).fetchImpl]) {
+        const started = Date.now();
+        await assert.rejects(installClaude({ cliDir: path.join(dir, "cli"), platform: "linux-x64", fetchImpl, stallMs: 150 }), (error) => error instanceof InstallError && error.reason === "network" && /no answer in time/.test(error.message));
+        assert.ok(Date.now() - started < 10_000);
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a bin/ or tmp/ other users can write to is made theirs no longer before anything is downloaded", async () => {
+    const dir = scratch();
+    const { fetchImpl } = routedFetch(signedRelease());
+    try {
+      const cliDir = path.join(dir, "cli");
+      for (const folder of [cliDir, path.join(cliDir, "bin"), path.join(cliDir, "tmp")]) {
+        fs.mkdirSync(folder, { recursive: true });
+        fs.chmodSync(folder, 0o777);
+      }
+      await installClaude({ cliDir, platform: "linux-x64", fetchImpl });
+      for (const folder of [cliDir, path.join(cliDir, "bin"), path.join(cliDir, "tmp")]) assert.equal(fs.statSync(folder).mode & 0o022, 0, `${folder} is no longer writable by others`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("an older release, validly signed, never replaces a newer Claude Code already in bin/", async () => {
+    const dir = scratch();
+    try {
+      const cliDir = path.join(dir, "cli");
+      await installClaude({ cliDir, platform: "linux-x64", fetchImpl: routedFetch(signedRelease("9.9.9")).fetchImpl });
+      const older = routedFetch(signedRelease("9.9.1"));
+      await assert.rejects(installClaude({ cliDir, platform: "linux-x64", fetchImpl: older.fetchImpl }), (error) => error instanceof InstallError && error.reason === "signature" && /offers 9\.9\.1, older than the 9\.9\.9/.test(error.message));
+      assert.equal(older.hits.some((url) => url.endsWith("/claude")), false, "the older binary isn't fetched");
+      assert.equal(fs.readFileSync(path.join(cliDir, "bin", "claude"), "utf8"), binary("9.9.9").toString());
+      assert.deepEqual(left(path.join(cliDir, "tmp")), []);
+      // The same version again, or a newer one, installs.
+      assert.equal((await installClaude({ cliDir, platform: "linux-x64", fetchImpl: routedFetch(signedRelease("9.10.0")).fetchImpl })).version, "9.10.0");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("a dev stand-in is http(s) on 127.0.0.1 only, by any spelling", () => {
+    const dev = (address) => () => releaseBase({ env: { OPEN_BOTS_DEV_CLAUDE_RELEASES: address }, dev: true });
+    for (const address of ["http://127.0.0.1.evil.example", "http://[::1]:1", "https://127.0.0.1@evil.example", "http://u:p@127.0.0.1:1", "http://localhost:1", "ftp://127.0.0.1/", "file://127.0.0.1/tmp", "javascript://127.0.0.1/"]) assert.throws(dev(address), /only an http\(s\) address on 127\.0\.0\.1/, address);
+    assert.equal(dev("https://127.0.0.1:9/r/")(), "https://127.0.0.1:9/r");
+    for (const base of ["ftp://127.0.0.1/", "file://127.0.0.1/tmp"]) assert.equal(releaseKey({ base, env: { [DEV_RELEASE_KEY_ENV]: "/nonexistent" } }), null);
+  });
+});
+
 describe("where the Bots' sign-in is read", () => {
   it("OpenBots' own folder is searched last for the CLI, once the state root is known", () => {
     const dir = scratch();

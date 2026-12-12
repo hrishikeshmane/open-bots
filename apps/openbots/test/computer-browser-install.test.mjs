@@ -15,49 +15,67 @@ import { REPO_ROOT } from "../src/paths.mjs";
 import { setupBrowser } from "../src/setup.mjs";
 import { scratchDir } from "./scratch.mjs";
 
-/** A zip of `entries` ({ name, data?, mode?, method?, crc? }), as Chrome for Testing's are laid out. */
-function zip(entries) {
+/**
+ * A zip of `entries` ({ name, data?, mode?, method?, crc?, flags?, localName?, localMethod?, inside? }),
+ * as Chrome for Testing's are laid out. `localName`/`localMethod`: what the entry's own header says
+ * instead; `inside`: no header of its own, its directory record points into that entry's data.
+ * `options.count`: the entry count the end record says; `options.after`: bytes after the end record.
+ */
+function zip(entries, { count = entries.length, after = Buffer.alloc(0) } = {}) {
   const locals = [];
   const centrals = [];
+  const dataAt = new Map();
   let offset = 0;
   for (const entry of entries) {
-    const name = Buffer.from(entry.name);
+    const name = Buffer.from(entry.name, entry.nameEncoding ?? "utf8");
     const data = Buffer.from(entry.data ?? "");
     const method = entry.method ?? (data.length > 0 ? 8 : 0);
     const packed = method === 8 ? zlib.deflateRawSync(data) : data;
     const crc = entry.crc ?? zlib.crc32(data);
     const mode = entry.mode ?? (entry.name.endsWith("/") ? 0o040755 : 0o100644);
-    const local = Buffer.alloc(30);
-    local.writeUInt32LE(0x04034b50, 0);
-    local.writeUInt16LE(20, 4);
-    local.writeUInt16LE(method, 8);
-    local.writeUInt32LE(crc, 14);
-    local.writeUInt32LE(packed.length, 18);
-    local.writeUInt32LE(data.length, 22);
-    local.writeUInt16LE(name.length, 26);
-    locals.push(local, name, packed);
+    let headerOffset = offset;
+    if (entry.inside === undefined) {
+      const localName = Buffer.from(entry.localName ?? entry.name, entry.nameEncoding ?? "utf8");
+      locals.push(localHeader({ name: localName, method: entry.localMethod ?? method, crc, packed: packed.length, size: data.length, flags: entry.flags ?? 0 }), localName, packed);
+      dataAt.set(entry.name, offset + 30 + localName.length);
+      offset += 30 + localName.length + packed.length;
+    } else headerOffset = dataAt.get(entry.inside);
     const central = Buffer.alloc(46);
     central.writeUInt32LE(0x02014b50, 0);
     central.writeUInt16LE(0x0314, 4);
     central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(entry.flags ?? 0, 8);
     central.writeUInt16LE(method, 10);
     central.writeUInt32LE(crc, 16);
     central.writeUInt32LE(packed.length, 20);
     central.writeUInt32LE(data.length, 24);
     central.writeUInt16LE(name.length, 28);
     central.writeUInt32LE((mode << 16) >>> 0, 38);
-    central.writeUInt32LE(offset, 42);
+    central.writeUInt32LE(headerOffset, 42);
     centrals.push(central, name);
-    offset += 30 + name.length + packed.length;
   }
   const dir = Buffer.concat(centrals);
   const end = Buffer.alloc(22);
   end.writeUInt32LE(0x06054b50, 0);
-  end.writeUInt16LE(entries.length, 8);
-  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt16LE(count, 8);
+  end.writeUInt16LE(count, 10);
   end.writeUInt32LE(dir.length, 12);
   end.writeUInt32LE(offset, 16);
-  return Buffer.concat([...locals, dir, end]);
+  return Buffer.concat([...locals, dir, end, after]);
+}
+
+/** A local file header. */
+function localHeader({ name, method, crc, packed, size, flags = 0 }) {
+  const local = Buffer.alloc(30);
+  local.writeUInt32LE(0x04034b50, 0);
+  local.writeUInt16LE(20, 4);
+  local.writeUInt16LE(flags, 6);
+  local.writeUInt16LE(method, 8);
+  local.writeUInt32LE(crc, 14);
+  local.writeUInt32LE(packed, 18);
+  local.writeUInt32LE(size, 22);
+  local.writeUInt16LE(name.length, 26);
+  return local;
 }
 
 const TOP = "chrome-headless-shell-linux64/";
@@ -247,6 +265,119 @@ describe("installBrowser", () => {
       }
     });
   }
+
+  const innerName = `${TOP}inner.pak`;
+  const innerData = Buffer.from("y".repeat(100));
+  const innerLocal = Buffer.concat([localHeader({ name: Buffer.from(innerName), method: 0, crc: zlib.crc32(innerData), packed: innerData.length, size: innerData.length }), Buffer.from(innerName), innerData]);
+  for (const [what, archive] of [
+    ["an entry whose own header names another path", zip([...GOOD, { name: `${TOP}ok.pak`, data: "x", localName: `${TOP}../../evil` }])],
+    ["an entry whose own header says it is packed another way", zip([...GOOD, { name: `${TOP}ok.pak`, data: "x".repeat(300), localMethod: 0 }])],
+    ["two entries that share their bytes (an overlapping archive)", zip([...GOOD, { name: `${TOP}outer.pak`, data: innerLocal, method: 0 }, { name: innerName, data: innerData, method: 0, inside: `${TOP}outer.pak` }])],
+    ["bytes after the directory's end", zip(GOOD, { after: Buffer.from("trailing") })],
+    ["a directory with more entries than its end record counts", zip(GOOD, { count: GOOD.length - 1 })],
+    ["a name that isn't UTF-8 and doesn't say what it is", zip([...GOOD, { name: `${TOP}café.pak`, nameEncoding: "latin1", data: "x" }])],
+    ["an entry that inflates past the size it declares", (() => {
+      const archive = zip([...GOOD, { name: `${TOP}bomb.pak`, data: "z".repeat(1024 * 1024) }]);
+      // The directory says 10 bytes; the data inflates to 1 MB.
+      const at = archive.lastIndexOf(Buffer.from(`${TOP}bomb.pak`)) - 46 + 24;
+      archive.writeUInt32LE(10, at);
+      return archive;
+    })()],
+  ]) {
+    it(`a verified archive with ${what} is refused, and nothing is installed`, async () => {
+      const box = machine();
+      try {
+        await refused(box, served(archive), "archive");
+      } finally {
+        box.cleanup();
+      }
+    });
+  }
+
+  it("a UTF-8 name that says it is UTF-8 is unpacked as named", async () => {
+    const box = machine();
+    try {
+      const result = await installBrowser({ paths: box.paths, ...served(zip([...GOOD, { name: `${TOP}café.pak`, data: "x", flags: 0x800 }])), stallMs: 5000 });
+      assert.equal(fs.readFileSync(path.join(path.dirname(result.path), "café.pak"), "utf8"), "x");
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  /** `served` with the archive at `routes`' end: each address a redirect (`{ location }`) or the archive; fetch follows redirects itself only when asked to. */
+  function redirected(archive, routes) {
+    const setup = served(archive);
+    const requests = [];
+    const answer = (url) => (routes[url] === undefined ? new Response(archive, { headers: { "content-length": String(archive.length) } }) : new Response("", { status: 302, headers: { location: routes[url] } }));
+    setup.fetchImpl = async (url, { redirect = "follow" } = {}) => {
+      let at = url;
+      for (let hops = 0; hops <= 20; hops += 1) {
+        requests.push(at);
+        const response = answer(at);
+        if (redirect !== "follow" || response.status !== 302) {
+          Object.defineProperty(response, "url", { value: at });
+          return response;
+        }
+        at = new URL(response.headers.get("location"), at).href;
+      }
+      throw new TypeError("fetch failed");
+    };
+    return { setup, requests };
+  }
+
+  it("a redirect is followed on the archive's own host over https, each one checked before it is followed", async () => {
+    const box = machine();
+    try {
+      const archive = zip(GOOD);
+      const { setup } = redirected(archive, { [served(archive).release.url]: "/chrome-for-testing-public/moved.zip" });
+      assert.equal((await installBrowser({ paths: box.paths, ...setup, stallMs: 5000 })).already, false);
+    } finally {
+      box.cleanup();
+    }
+  });
+
+  it("a redirect through http, to another host or past five is refused, and nothing is asked of that address", async () => {
+    const archive = zip(GOOD);
+    const url = served(archive).release.url;
+    const chain = Object.fromEntries(Array.from({ length: 6 }, (_, hop) => [`${url}${"-".repeat(hop)}`, `${url}${"-".repeat(hop + 1)}`]));
+    for (const routes of [
+      { [url]: url.replace("https:", "http:"), [url.replace("https:", "http:")]: `${url}-again` },
+      { [url]: "https://storage.googleapis.com.evil.example/x.zip" },
+      { [url]: "https://mirror.example/x.zip" },
+      { [url]: "file:///etc/passwd" },
+      chain,
+    ]) {
+      const box = machine();
+      try {
+        const { setup, requests } = redirected(archive, routes);
+        await refused(box, setup, "network");
+        assert.deepEqual(requests.filter((address) => !address.startsWith("https://storage.googleapis.com/")), [], "nothing asked of another address");
+      } finally {
+        box.cleanup();
+      }
+    }
+  });
+
+  it("an install folder that is a link is refused; one others can write to is made theirs no longer", async () => {
+    const box = machine();
+    try {
+      const root = browserInstallRoot(box.paths, "linux64");
+      const elsewhere = path.join(box.root, "elsewhere");
+      fs.mkdirSync(elsewhere, { mode: 0o777 });
+      fs.mkdirSync(path.dirname(root), { recursive: true });
+      fs.symlinkSync(elsewhere, root);
+      const error = await installBrowser({ paths: box.paths, ...served(zip(GOOD)), stallMs: 5000 }).then(() => null, (caught) => caught);
+      assert.ok(error instanceof BrowserInstallError && error.reason === "disk", String(error));
+      assert.deepEqual(fs.readdirSync(elsewhere), [], "nothing written through the link");
+      fs.unlinkSync(root);
+      fs.mkdirSync(root);
+      fs.chmodSync(root, 0o777);
+      await installBrowser({ paths: box.paths, ...served(zip(GOOD)), stallMs: 5000 });
+      assert.equal(fs.statSync(root).mode & 0o022, 0);
+    } finally {
+      box.cleanup();
+    }
+  });
 
   it("only https: another address is refused before any request", async () => {
     const box = machine();
