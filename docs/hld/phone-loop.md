@@ -384,8 +384,10 @@ Rules, so the offline app never lies:
 
 ### 5.5 Badges, the tab title and in-browser notifications
 
-- **Count:** the number of Bots that need you (a pending approval, question or secret). That's the
-  actionable number. Unread replies stay a dot in the roster. The pure helper is `badgeCount(roster)`
+- **Count:** the number of Bots that need you (status `needsYou`: a card, a handoff or answer, a held
+  message, a hand-back), the same on a push and in the open app (bot-kit `tasks` `botsWaiting`, from
+  the Tasks page's rows: docs/design/tasks.md). An answer waiting for your Send counts on one Bot.
+  The Tasks page and its sidebar row count the rows themselves. That's the actionable number. Unread replies stay a dot in the roster. The pure helper is `badgeCount(roster)`
   in bot-kit `roster`.
 - **Tab:** the title is `(2) OpenBots`, and the favicon gains a dot: an inline SVG `data:` URL built
   from the existing favicon (`img-src` allows `data:`).

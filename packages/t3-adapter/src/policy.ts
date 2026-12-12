@@ -497,11 +497,11 @@ export function pendingApprovalTarget(chat: Pick<ThreadChatView, "pending" | "it
     // The same call asked more than once in its run (the chat's batch card: "Send 2 emails?"), each call once.
     const sameRun = approvals.filter((other) => other.runId === approval.runId).map(toolOf);
     const alike = tool === null ? 1 : new Set(sameRun.flatMap((other) => (other !== null && callKey(other) === callKey(tool) ? [other.id] : []))).size;
-    return { requestId: approval.requestId, requestKind: approval.requestKind, appName: approval.appName, tool, web, alike };
+    return { requestId: approval.requestId, requestKind: approval.requestKind, appName: approval.appName, tool, web, alike, runId: approval.runId };
   }
   const question = questions.find((candidate) => candidate.requestId === requestId) ?? questions[0];
   if (!question) return null;
   const mcp = mcpApprovalQuestion(question, chat.items);
   if (mcp) return { requestId: question.requestId, requestKind: "mcp-elicitation", appName: null, tool: mcp.link?.tool ?? null };
-  return { requestId: question.requestId, requestKind: "user_input", appName: null, tool: null };
+  return { requestId: question.requestId, requestKind: "user_input", appName: null, tool: null, questions: question.questions, runId: question.runId };
 }
