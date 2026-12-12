@@ -350,6 +350,9 @@ try {
     { type: ["[data-testid=new-room-name]", "Launch crew"] },
     { type: ["[data-testid=new-room-purpose]", "Plan and write the launch post"] },
     { click: "[data-testid=new-room-bot][data-slug=chief] [data-testid=new-room-pick]" },
+    { sleep: 300 },
+    json("one-picked", "return { why: document.querySelector('[data-testid=new-room-why]')?.textContent ?? null, create: document.querySelector('[data-testid=new-room-create]')?.disabled ?? null };"),
+    ...both("00c-new-room-one-picked-1440"),
     { click: "[data-testid=new-room-bot][data-slug=writer] [data-testid=new-room-pick]" },
     { click: "[data-testid=new-room-bot][data-slug=editor] [data-testid=new-room-pick]" },
     ...both("00-new-room-1440"),
@@ -396,6 +399,8 @@ try {
   ]);
   const atRest = rest.get("sidebar") as Sidebar | undefined;
   check("0: at rest there is no rooms row and no rooms section in the sidebar (the quiet-UI counts unchanged)", atRest?.rooms === 0 && atRest.section === false && atRest.bots === 3, atRest);
+  const onePicked = rest.get("one-picked") as { why: string | null; create: boolean | null } | undefined;
+  check("0: with one Bot picked, New group chat says why Create is off", onePicked?.why === "Pick at least 2 Bots." && onePicked.create === true, onePicked);
   check("0: New Bot offers New room below the templates, and it opens the form (one quiet way in besides ⌘K)", rest.get("new-room-from-new-bot") === "/rooms/new", rest.get("new-room-from-new-bot"));
   const after = rest.get("sidebar-after") as Sidebar | undefined;
   check("0: New room (a computer's) makes the room, which opens, and it is a row after the Bots", after?.rooms === 1 && after.section === true, after);

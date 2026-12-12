@@ -22,8 +22,8 @@ import { changeRoomMember, deleteRoom, renameRoom, resumeRoom, setRoomBudget, sh
 import { toast } from "../../lib/toast";
 import { PHONE_INPUT } from "../connection/ui";
 import { ConfirmDialog, PILL, Row, SavedMark, Section, useSavedFlash } from "../settings/rows";
-import { roomCandidates } from "./roomCandidates";
 import { SettingsModalFrame, type FrameLinkProps, type FramePage, type FrameTestIds } from "../settings/SettingsNav";
+import { roomCandidates } from "./roomCandidates";
 import { MemberRows, useMemberIdentities, useShownRoom } from "./RoomPanel";
 import { roomSettingsPageOf } from "./roomSettings";
 
