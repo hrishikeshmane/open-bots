@@ -121,7 +121,7 @@ async function settle() {
   for (let round = 0; round < 4; round += 1) {
     await act(async () => {
       for (const observer of observers) {
-        const rows = [...observer.observed].filter((row) => row.hasAttribute("data-row-key") && !row.hasAttribute("data-placeholder"));
+        const rows = [...observer.observed].filter((row) => row.hasAttribute("data-row-key") && !row.hasAttribute("data-row-empty"));
         if (rows.length > 0) observer.callback(rows.map((target) => ({ target, borderBoxSize: [{ blockSize: ROW_PX }] })));
       }
       await new Promise((resolve) => setTimeout(resolve, 20));
@@ -143,7 +143,7 @@ describe("the feed's window", () => {
     await settle();
     const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
     const wrappers = () => [...feed.querySelectorAll<HTMLElement>("[data-row-key]")];
-    const filled = () => wrappers().filter((row) => !row.hasAttribute("data-placeholder")).map((row) => row.dataset.rowKey!);
+    const filled = () => wrappers().filter((row) => !row.hasAttribute("data-row-empty")).map((row) => row.dataset.rowKey!);
     const scrollTo = async (top: number) => {
       feed.scrollTop = top;
       await act(async () => feed.dispatchEvent(new Event("scroll")));
@@ -162,7 +162,7 @@ describe("the feed's window", () => {
     expect(filled).toContain("user:299");
     expect(filled).not.toContain("user:0");
     const far = feed.feed.querySelector<HTMLElement>('[data-row-key="user:0"]')!;
-    expect(far.hasAttribute("data-placeholder")).toBe(true);
+    expect(far.hasAttribute("data-row-empty")).toBe(true);
     expect(far.style.height).toBe(`${ROW_PX}px`);
     expect(far.childElementCount).toBe(0);
     await feed.unmount();
@@ -180,11 +180,17 @@ describe("the feed's window", () => {
     await feed.unmount();
   });
 
-  it("never empties the row with the focus, or a row you pressed", async () => {
+  it("never empties the row with the focus or its neighbours, or a row whose button you used", async () => {
     const feed = await mount();
     await feed.scrollTo(100 * ROW_PX);
     const pressed = feed.feed.querySelector<HTMLElement>('[data-row-key="user:101"]')!;
-    await act(async () => pressed.firstElementChild!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    // A click on something with its own state (Show more, a step group): a button in the row.
+    const button = document.createElement("button");
+    pressed.firstElementChild!.append(button);
+    await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    // A press that only starts a scroll (a touch on the text) keeps nothing.
+    const touched = feed.feed.querySelector<HTMLElement>('[data-row-key="user:105"]')!;
+    await act(async () => touched.firstElementChild!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
     const focused = feed.feed.querySelector<HTMLElement>('[data-row-key="user:103"] [data-message-row]') ?? feed.feed.querySelector<HTMLElement>('[data-row-key="user:103"]')!.firstElementChild as HTMLElement;
     focused.tabIndex = -1;
     await act(async () => focused.focus());
@@ -192,7 +198,12 @@ describe("the feed's window", () => {
     const filled = feed.filled();
     expect(filled).toContain("user:101");
     expect(filled).toContain("user:103");
-    expect(filled).not.toContain("user:102");
+    expect(filled).not.toContain("user:105");
+    // The focused row's neighbours (where ↑ and ↓ go next) and the first rows (Home) are filled too.
+    expect(filled).toContain("user:102");
+    expect(filled).toContain("user:104");
+    expect(filled).toContain("user:0");
+    expect(filled).not.toContain("user:106");
     expect(document.activeElement).toBe(focused);
     await feed.unmount();
   });

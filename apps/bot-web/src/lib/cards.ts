@@ -47,14 +47,14 @@ function afterScroll(scroller: HTMLElement, then: () => void): void {
 
 /**
  * A row far from the view is an empty wrapper at its height (the chat's window, Feed.tsx
- * `data-placeholder`) until the view reaches it: `then` runs once it has its content (at most
+ * `data-row-empty`) until the view reaches it: `then` runs once it has its content (at most
  * about half a second later), after putting it back in the middle, since its height may have
  * been a guess.
  */
 function whenFilled(row: HTMLElement, then: () => void): void {
   let frames = 0;
   const check = () => {
-    if (row.isConnected && row.hasAttribute("data-placeholder") && frames < 30) {
+    if (row.isConnected && row.hasAttribute("data-row-empty") && frames < 30) {
       frames += 1;
       requestAnimationFrame(check);
       return;
@@ -70,7 +70,7 @@ function reveal(row: HTMLElement, target: () => HTMLElement): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
   // No travel under reduced motion, or from far away (a row emptied far from the view): jump
   // straight there, and ring it at once.
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || scroller === null || row.hasAttribute("data-placeholder")) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || scroller === null || row.hasAttribute("data-row-empty")) {
     row.scrollIntoView({ block: "center", behavior: "auto" });
     whenFilled(row, () => flash(target()));
   } else {

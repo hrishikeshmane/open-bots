@@ -10,8 +10,9 @@
  * names (the find bar's match), and every row while text is selected in the feed.
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
+import { flushSync } from "react-dom";
 
-import { ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, type Span } from "./feedWindow";
 
 interface KeyedRow {
   readonly key: string;
@@ -26,8 +27,9 @@ export interface FeedWindow {
   readonly rowRef: (node: HTMLDivElement | null) => (() => void) | undefined;
   /** The scroller's scroll. */
   readonly onScroll: () => void;
-  /** The scroller's pointer and key presses, and focus coming and going (capture phase). */
+  /** The scroller's clicks and key presses, pointer presses, and focus coming and going (capture phase). */
   readonly onPress: (event: SyntheticEvent) => void;
+  readonly onPointerDown: () => void;
   readonly onFocus: (event: SyntheticEvent) => void;
   readonly onBlur: (event: SyntheticEvent) => void;
   /** Call in the feed's last layout effect, after its own scroll work for the commit. */
@@ -36,7 +38,11 @@ export interface FeedWindow {
   readonly version: string;
 }
 
-const keyOf = (target: EventTarget | null): string | null => (target instanceof Element ? (target.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
+const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
+/** What holds a row's own state when used: a button, a field, a disclosure. */
+const STATEFUL = "button, a, input, textarea, select, summary, details, [role=button], [aria-expanded], [contenteditable]";
+/** Rows between a selection's ends keep their content, up to this many. */
+const SELECTION_ROWS = 200;
 
 /** The element's top in its scroller's content (px), through the offset parents between them. */
 function topIn(element: HTMLElement, scroller: HTMLElement): number {
@@ -47,6 +53,35 @@ function topIn(element: HTMLElement, scroller: HTMLElement): number {
     node = node.offsetParent as HTMLElement | null;
   }
   return top;
+}
+
+/** The window's indexes in `rows`: by its end rows' keys, or, where one left the chat, its last indexes. */
+function resolveSpan(span: { readonly from: string; readonly to: string; readonly fromIndex: number; readonly toIndex: number } | null, rows: ReadonlyArray<KeyedRow>): Span | null {
+  if (span === null || rows.length === 0) return null;
+  let from = -1;
+  let to = -1;
+  for (let index = 0; index < rows.length; index += 1) {
+    const key = rows[index]!.key;
+    if (key === span.from) from = index;
+    if (key === span.to) to = index;
+  }
+  const last = rows.length - 1;
+  if (from === -1) from = Math.min(span.fromIndex, last);
+  if (to === -1) to = Math.min(span.toIndex, last);
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
+/** The rows between the ends of a selection in the feed (none when it is longer than SELECTION_ROWS). */
+function selectedRows(rows: ReadonlyArray<KeyedRow>, indexOf: (key: string) => number): ReadonlyArray<string> {
+  const selection = typeof document === "undefined" || typeof document.getSelection !== "function" ? null : document.getSelection();
+  if (selection === null || selection.isCollapsed) return [];
+  const anchor = keyOf(selection.anchorNode);
+  const focus = keyOf(selection.focusNode);
+  if (anchor === null || focus === null) return [];
+  const a = indexOf(anchor);
+  const b = indexOf(focus);
+  if (a === -1 || b === -1 || Math.abs(a - b) > SELECTION_ROWS) return [];
+  return rows.slice(Math.min(a, b), Math.max(a, b) + 1).map((row) => row.key);
 }
 
 export function useFeedWindow(options: {
@@ -68,8 +103,13 @@ export function useFeedWindow(options: {
   const elements = useRef(new Map<string, HTMLElement>());
   const pressed = useRef(new Set<string>());
   const focused = useRef<string | null>(null);
-  // The window by its end rows' keys: older rows arriving above shift indexes, not keys.
-  const [span, setSpan] = useState<{ readonly from: string; readonly to: string } | null>(null);
+  // A never-measured row's guess, fixed the first time it is drawn empty: the average moving on
+  // never re-heights rows above the view.
+  const guesses = useRef(new Map<string, number>());
+  const pointerDown = useRef(false);
+  // The window by its end rows' keys (older rows arriving above shift indexes, not keys), and the
+  // indexes, for when an end row leaves the chat (the working line at a run's end).
+  const [span, setSpan] = useState<{ readonly from: string; readonly to: string; readonly fromIndex: number; readonly toIndex: number } | null>(null);
   const spanNow = useRef(span);
   const [version, setVersion] = useState(0);
   const held = useRef<{ readonly key: string; readonly offset: number } | null>(null);
@@ -82,21 +122,32 @@ export function useFeedWindow(options: {
     for (let index = rows.length - 1; index >= 0; index -= 1) if (rows[index]!.key === key) return index;
     return -1;
   };
-  let spanIndexes: Span | null = null;
-  if (span !== null) {
-    const from = indexOf(span.from);
-    const to = indexOf(span.to);
-    if (from !== -1 && to !== -1 && from <= to) spanIndexes = { from, to };
+  const spanIndexes = resolveSpan(span, rows);
+  // The focused row and its neighbours (the arrow keys' next stop), and the first rows (Home).
+  const pinnedKeys = new Set<string>(keep ?? []);
+  if (focused.current !== null) {
+    const at = indexOf(focused.current);
+    for (const index of [at - 1, at, at + 1, 0, 1, 2]) if (at !== -1 && index >= 0 && index < rows.length) pinnedKeys.add(rows[index]!.key);
   }
+  for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
   const mounted = mountedRows({
     count: rows.length,
     span: spanIndexes,
     keyAt: (index) => rows[index]!.key,
     measured: (key) => heights.current.has(key),
-    pinned: (key) => key === focused.current || pressed.current.has(key) || keepSet?.has(key) === true,
+    pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key),
   });
 
-  const heightOf = useCallback((key: string) => heights.current.get(key) ?? (total.current.count > 0 ? total.current.sum / total.current.count : ESTIMATE_PX), []);
+  const heightOf = useCallback((key: string) => {
+    const measured = heights.current.get(key);
+    if (measured !== undefined) return measured;
+    let guess = guesses.current.get(key);
+    if (guess === undefined) {
+      guess = total.current.count > 0 ? Math.round(total.current.sum / total.current.count) : ESTIMATE_PX;
+      guesses.current.set(key, guess);
+    }
+    return guess;
+  }, []);
 
   /** The first row in view and how far its top sits from the view's top, to hold it there. */
   const hold = (scrollerElement: HTMLElement, list: ReadonlyArray<KeyedRow>) => {
@@ -118,7 +169,7 @@ export function useFeedWindow(options: {
   };
 
   /** Moves the window if the view needs it (reads layout only: offsets of a few rows). */
-  const update = useCallback(() => {
+  const update = useCallback((sync = false) => {
     const element = scroller.current;
     const list = rowsNow.current;
     if (element === null || list.length === 0) return;
@@ -139,32 +190,25 @@ export function useFeedWindow(options: {
     const bottomOf = (index: number) => topOf(index) + (at(index)?.offsetHeight ?? 0);
     const top = element.scrollTop;
     const around = (screens: number) => spanAt(list.length, topOf, bottomOf, top - screens * view, top + view + screens * view)!;
-    const selection = typeof document.getSelection === "function" ? document.getSelection() : null;
+    // Selecting with the pointer down (it may drag past the window's end): only widen.
+    const selection = pointerDown.current && typeof document.getSelection === "function" ? document.getSelection() : null;
     const selecting = selection !== null && !selection.isCollapsed && selection.rangeCount > 0 && content.current?.contains(selection.getRangeAt(0).commonAncestorContainer) === true;
-    const current = spanNow.current;
-    let indexes: Span | null = null;
-    if (current !== null) {
-      let from = -1;
-      let to = -1;
-      for (let index = 0; index < list.length; index += 1) {
-        if (list[index]!.key === current.from) from = index;
-        if (list[index]!.key === current.to) to = index;
-      }
-      if (from !== -1 && to !== -1 && from <= to) indexes = { from, to };
-    }
-    const next = nextSpan(indexes, around(MARGIN_SCREENS), around(OVERSCAN_SCREENS), around(SLACK_SCREENS), selecting);
+    const next = nextSpan(resolveSpan(spanNow.current, list), around(MARGIN_SCREENS), around(OVERSCAN_SCREENS), around(SLACK_SCREENS), selecting);
     if (next === null) return;
     held.current = anchored.current() ? null : hold(element, list);
-    const value = { from: list[next.from]!.key, to: list[next.to]!.key };
+    const value = { from: list[next.from]!.key, to: list[next.to]!.key, fromIndex: next.from, toIndex: next.to };
     spanNow.current = value;
-    setSpan(value);
+    // From a frame (a scroll): rendered in that frame, so no frame shows the rows still empty and
+    // no scroll lands between the hold and its correction.
+    if (sync) flushSync(() => setSpan(value));
+    else setSpan(value);
   }, [scroller, content]);
 
   const schedule = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      update();
+      update(true);
     });
   }, [update]);
   useEffect(
@@ -182,7 +226,7 @@ export function useFeedWindow(options: {
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
-        if (row.hasAttribute("data-placeholder")) continue;
+        if (row.hasAttribute(EMPTY_ATTR)) continue;
         const key = row.dataset.rowKey;
         if (key === undefined) continue;
         const height = entry.borderBoxSize?.[0]?.blockSize ?? row.offsetHeight;
@@ -231,17 +275,42 @@ export function useFeedWindow(options: {
   }, [scroller, update]);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
+  const count = rows.length;
+  const first = rows[0]?.key;
   useLayoutEffect(() => {
-    const keys = new Set(rows.map((row) => row.key));
+    const keys = new Set(rowsNow.current.map((row) => row.key));
     for (const key of pressed.current) if (!keys.has(key)) pressed.current.delete(key);
-  }, [rows]);
+    for (const key of guesses.current.keys()) if (!keys.has(key)) guesses.current.delete(key);
+    for (const [key, height] of heights.current) {
+      if (keys.has(key)) continue;
+      heights.current.delete(key);
+      total.current = { sum: total.current.sum - height, count: total.current.count - 1 };
+    }
+  }, [count, first]);
 
-  // A press, or Enter or Space on something in a row (the arrow keys only move between messages).
+  // A row keeps its content once you used something in it that has its own state (Show more, a
+  // step group, a field): a click on it, or Enter or Space. Not a press alone: every touch that
+  // scrolls starts with one.
   const onPress = useCallback((event: SyntheticEvent) => {
     const press = event.nativeEvent;
     if (press instanceof KeyboardEvent && press.key !== "Enter" && press.key !== " ") return;
+    if (!(event.target instanceof Element) || event.target.closest(STATEFUL) === null) return;
     const key = keyOf(event.target);
     if (key !== null) pressed.current.add(key);
+  }, []);
+  useEffect(() => {
+    const up = () => {
+      pointerDown.current = false;
+    };
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  }, []);
+  const onPointerDown = useCallback(() => {
+    pointerDown.current = true;
   }, []);
   const onFocus = useCallback((event: SyntheticEvent) => {
     focused.current = keyOf(event.target);
@@ -255,5 +324,5 @@ export function useFeedWindow(options: {
     [schedule],
   );
 
-  return { mounted, heightOf, rowRef, onScroll: schedule, onPress, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  return { mounted, heightOf, rowRef, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }

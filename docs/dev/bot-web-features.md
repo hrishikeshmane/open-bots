@@ -409,7 +409,7 @@ reuses absolutely placed slots out of message order: our sibling rules, `[data-r
 the feed's own follow and glide need real order, so the feed keeps its own). Every loaded row keeps
 its wrapper, in order, with its key, data marks (`data-joined`, `data-joins-next`, `data-reacted`,
 `data-message-id`) and margins. A row more than 1.5 screens from the view keeps only the wrapper, at
-its measured height, marked `data-placeholder`, with no children; the window moves when the view
+its measured height, marked `data-row-empty`, with no children; the window moves when the view
 comes within half a screen of an end, and shrinks once it reaches 3 screens past the view. Always
 filled: the newest 4 rows (the streaming reply, the working line), the focused row, rows pressed or
 typed in (Enter, Space: their own state, Show more, an open step group, lives in the row), the rows

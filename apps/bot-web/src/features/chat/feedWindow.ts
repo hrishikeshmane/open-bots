@@ -2,11 +2,14 @@
  * The feed's window (Feed.tsx, useFeedWindow.ts): which loaded rows have their content in the DOM.
  * Every row keeps its wrapper, in order, with its key, its data marks and its margins, so a
  * `[data-row-key]` lookup, theme.css's sibling rules and every position hold; a row far from the
- * view keeps only the wrapper, at its measured height (`data-placeholder`). A 2,000-message chat
+ * view keeps only the wrapper, at its measured height (`data-row-empty`). A 2,000-message chat
  * then holds about forty rows' content instead of all of them, and scrolls like a short one.
  *
  * Pure: the hook measures the DOM and hands these the numbers.
  */
+
+/** The attribute on a row's wrapper while it is drawn without its content. */
+export const EMPTY_ATTR = "data-row-empty";
 
 /** Rows this many screens above and below the view get their content when the window moves. */
 export const OVERSCAN_SCREENS = 1.5;

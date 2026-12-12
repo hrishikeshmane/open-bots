@@ -657,7 +657,7 @@ export function Feed(props: {
     const marks = `${joinOf(row.key)}|${height}`;
     const kept = placeholders.current.get(row);
     if (kept !== undefined && kept.above === above && kept.marks === marks) return kept.element;
-    const element = <div {...wrapperOf(row, above)} data-placeholder="" key={row.key} style={{ height }} />;
+    const element = <div {...wrapperOf(row, above)} data-row-empty="" key={row.key} style={{ height }} />;
     placeholders.current.set(row, { above, marks, element });
     return element;
   });
@@ -1116,8 +1116,9 @@ export function Feed(props: {
         data-testid="chat-feed"
         onBlurCapture={view.onBlur}
         onFocusCapture={view.onFocus}
+        onClickCapture={view.onPress}
         onKeyDownCapture={view.onPress}
-        onPointerDownCapture={view.onPress}
+        onPointerDownCapture={view.onPointerDown}
         onScroll={onScroll}
         ref={scroller}
         role="log"

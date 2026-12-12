@@ -68,11 +68,11 @@ export function findInFeed(root: HTMLElement, query: string): ReadonlyArray<Feed
 /**
  * Every match as the find's decisions count them (findDecision.ts), oldest first: the rendered ones,
  * and, for a row the feed has emptied because it is far from the view (Feed's window, a wrapper with
- * `data-placeholder`), the matches in its text, as the server counts them. They are counted, never
+ * `data-row-empty`), the matches in its text, as the server counts them. They are counted, never
  * painted: the feed renders the active match's row (Feed `keep`), and a far row's matches are off screen.
  */
 export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
-  if (query.trim() === "" || root.querySelector("[data-placeholder]") === null) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
+  if (query.trim() === "" || root.querySelector("[data-row-empty]") === null) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
   const byRow = new Map<string, Array<FeedMatch>>();
   for (const match of found) {
     const list = byRow.get(match.rowKey);
@@ -82,7 +82,7 @@ export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch
   const ids: Array<{ readonly rowKey: string; readonly occurrence: number }> = [];
   for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
     const rowKey = row.dataset.rowKey!;
-    if (!row.hasAttribute("data-placeholder")) {
+    if (!row.hasAttribute("data-row-empty")) {
       for (const match of byRow.get(rowKey) ?? []) ids.push({ rowKey, occurrence: match.occurrence });
       continue;
     }
