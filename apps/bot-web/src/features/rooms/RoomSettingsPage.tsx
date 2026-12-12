@@ -21,7 +21,7 @@ import { useBotDirectory } from "../../lib/bots";
 import { changeRoomMember, deleteRoom, renameRoom, resumeRoom, setRoomBudget, shortTokens, useRooms, type RoomView } from "../../lib/rooms";
 import { toast } from "../../lib/toast";
 import { PHONE_INPUT } from "../connection/ui";
-import { ConfirmDialog, PILL, Row, SavedMark, Section, useSavedFlash } from "../settings/rows";
+import { ConfirmDialog, PILL, Row, SavedMark, SECONDARY, Section, useSavedFlash } from "../settings/rows";
 import { SettingsModalFrame, type FrameLinkProps, type FramePage, type FrameTestIds } from "../settings/SettingsNav";
 import { roomCandidates } from "./roomCandidates";
 import { MemberRows, useMemberIdentities, useShownRoom } from "./RoomPanel";
@@ -208,7 +208,7 @@ function MembersSection(props: { readonly room: RoomView; readonly phone: boolea
             ? undefined
             : (member, name) => (
                 <Button
-                  className={cn(PILL, "bg-control")}
+                  className={SECONDARY}
                   data-slug={member.slug}
                   data-testid="room-member-remove"
                   disabled={few || busy !== null}
