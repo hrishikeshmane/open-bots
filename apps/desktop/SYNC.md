@@ -24,7 +24,9 @@ Built here because T3's desktop has none of it: the tray (`src/tray.mjs`), nativ
 (`src/notices.mjs`), the quick ask window (`src/quickAsk/`), the report from the web app
 (`src/report.mjs`, `apps/bot-web/src/lib/desktop.ts`), pop-out chats, the app's own setup on first
 open and on upgrade (`src/firstRun.mjs`, `src/pages.mjs`: T3 ships its server inside the app and
-needs none) and "Sign in to Claude" (`src/signIn.mjs`).
+needs none), "Sign in to Claude" (`src/signIn.mjs`), and the Desktop app settings the web app drives
+(`src/settings.mjs`: Open at login, the Quick ask keys and the window background; `src/loginItem.mjs`:
+macOS's login item and a Linux autostart entry, with `src/appImage.mjs`'s Exec escaping).
 
 Versions: `electron` 44.10.1 and `electron-builder` 26.16.1, the ones `vendor/t3code/pnpm-lock.yaml`
 pins. Installed with npm in this directory (`openBots.overlay: false`): T3 tracks its own

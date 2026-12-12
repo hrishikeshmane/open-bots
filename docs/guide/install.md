@@ -38,6 +38,11 @@ The app carries its own runtime and the chat server, so its first open downloads
 them: it unpacks, sets OpenBots up with no questions, and opens on your first Bot. Closing the
 window leaves your Bots running; the tray menu has **Quit and Stop Bots**.
 
+Settings › General › Desktop app has **Open at login** (a login item on a Mac, an entry in
+`~/.config/autostart` on Linux; it opens to the tray) and the keys for **Quick ask**, the small
+window that sends to your last Bot from anywhere (`Alt+Shift+Space` until you change them). The
+tray's **Start at Login** is the same switch.
+
 There is no app for Intel Macs: the chat server has no build for them. Run OpenBots on a Linux
 machine instead and open it from the Mac's browser ([From your laptop](#from-your-laptop)).
 
