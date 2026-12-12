@@ -32,8 +32,8 @@ export interface FeedWindow {
   readonly onPointerDown: () => void;
   readonly onFocus: (event: SyntheticEvent) => void;
   readonly onBlur: (event: SyntheticEvent) => void;
-  /** The first row of `list` in view and its top's distance from the view's top (read the layout: call before a commit changes it). */
-  readonly anchorIn: (list: ReadonlyArray<KeyedRow>) => { readonly key: string; readonly offset: number } | null;
+  /** The first rows of `list` in view and their tops' distance from the view's top (read the layout: call before a commit changes it). */
+  readonly anchorIn: (list: ReadonlyArray<KeyedRow>) => ReadonlyArray<HeldRow> | null;
   /** Call in the feed's last layout effect, after its own scroll work for the commit. */
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
@@ -47,6 +47,24 @@ const STATEFUL = "button, a, input, textarea, select, summary, details, [role=bu
 const SELECTION_ROWS = 200;
 
 /** The element's top in its scroller's content (px), through the offset parents between them. */
+/** A row in view and how far its top sat from the view's top. */
+export interface HeldRow {
+  readonly key: string;
+  readonly offset: number;
+}
+
+/** Puts the first of `rows` still in the chat back where it sat (scrollTop takes its shift); false when none is. */
+export function holdAt(rows: ReadonlyArray<HeldRow>, scroller: HTMLElement, find: (key: string) => HTMLElement | null): boolean {
+  for (const held of rows) {
+    const row = find(held.key);
+    if (row === null || !row.isConnected) continue;
+    const shift = topIn(row, scroller) - scroller.scrollTop - held.offset;
+    if (Math.abs(shift) >= 1) scroller.scrollTop += shift;
+    return true;
+  }
+  return false;
+}
+
 export function topIn(element: HTMLElement, scroller: HTMLElement): number {
   let top = 0;
   let node: HTMLElement | null = element;
@@ -114,7 +132,7 @@ export function useFeedWindow(options: {
   const [span, setSpan] = useState<{ readonly from: string; readonly to: string; readonly fromIndex: number; readonly toIndex: number } | null>(null);
   const spanNow = useRef(span);
   const [version, setVersion] = useState(0);
-  const held = useRef<{ readonly key: string; readonly offset: number } | null>(null);
+  const held = useRef<ReadonlyArray<HeldRow> | null>(null);
   // Every key seen, and the rows still to be measured once (they arrived together: a page of history).
   const seen = useRef(new Set<string>());
   const measuring = useRef(new Set<string>());
@@ -179,7 +197,15 @@ export function useFeedWindow(options: {
         high = mid - 1;
       } else low = mid + 1;
     }
-    return found === null ? null : { key: found.dataset.rowKey!, offset: topIn(found, scrollerElement) - top };
+    if (found === null) return null;
+    // A few rows from there: a day's caption is keyed by the message under it and goes when older
+    // rows arrive, so the first of these still in the chat after the commit is held.
+    const rows: Array<HeldRow> = [];
+    for (let index = Math.max(0, low); index < list.length && rows.length < 4; index += 1) {
+      const element = at(index);
+      if (element !== null) rows.push({ key: list[index]!.key, offset: topIn(element, scrollerElement) - top });
+    }
+    return rows;
   }
 
   /** Moves the window if the view needs it (reads layout only: offsets of a few rows). */
@@ -279,13 +305,7 @@ export function useFeedWindow(options: {
     const anchor = held.current;
     held.current = null;
     committed.current = rowsNow.current;
-    if (anchor !== null && element !== null && !anchored.current()) {
-      const row = elements.current.get(anchor.key);
-      if (row !== undefined) {
-        const shift = topIn(row, element) - element.scrollTop - anchor.offset;
-        if (Math.abs(shift) >= 1) element.scrollTop += shift;
-      }
-    }
+    if (anchor !== null && element !== null && !anchored.current()) holdAt(anchor, element, (key) => elements.current.get(key) ?? null);
     update();
   }, [scroller, update]);
 

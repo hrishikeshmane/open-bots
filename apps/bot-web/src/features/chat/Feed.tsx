@@ -40,7 +40,7 @@ import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { useTypingHold } from "./typingHold";
-import { topIn, useFeedWindow } from "./useFeedWindow";
+import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
@@ -945,7 +945,7 @@ export function Feed(props: {
   // renders, before the commit adds it (a scroll that went on after the load was asked for, by
   // keyboard, a phone's pull or momentum, is where the reader is now), and held there after.
   const committedRows = useRef(rows);
-  const prependFrom = useRef<{ readonly firstKey: string | null; readonly anchor: { readonly key: string; readonly offset: number } | null } | null>(null);
+  const prependFrom = useRef<{ readonly firstKey: string | null; readonly anchor: ReadonlyArray<HeldRow> | null } | null>(null);
   if (prepend.current !== null && prepend.current.firstKey !== firstKey && prependFrom.current?.firstKey !== firstKey) {
     prependFrom.current = { firstKey, anchor: view.anchorIn(committedRows.current) };
   }
@@ -957,9 +957,8 @@ export function Feed(props: {
     const saved = prepend.current;
     if (!element || !saved || saved.firstKey === firstKey) return;
     const anchor = prependFrom.current?.firstKey === firstKey ? prependFrom.current.anchor : null;
-    const row = anchor === null ? null : element.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(anchor.key)}"]`);
-    if (anchor !== null && row !== null) element.scrollTop += topIn(row, element) - element.scrollTop - anchor.offset;
-    else element.scrollTop = saved.top + (element.scrollHeight - saved.height);
+    const find = (key: string) => element.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+    if (anchor === null || !holdAt(anchor, element, find)) element.scrollTop = saved.top + (element.scrollHeight - saved.height);
     prepend.current = null;
     prependFrom.current = null;
   }, [firstKey]);

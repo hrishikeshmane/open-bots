@@ -22,7 +22,7 @@ export const TAIL_ROWS = 4;
 /** Before the first measure (a chat opening), the newest this many rows have their content. */
 export const FIRST_ROWS = 40;
 /** Rows arriving together render once to be measured, up to this many (see `toMeasure`). */
-export const MEASURE_CAP = 150;
+export const MEASURE_CAP = 400;
 
 /** An inclusive run of row indexes. */
 export interface Span {

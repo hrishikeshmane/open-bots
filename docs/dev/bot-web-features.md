@@ -436,7 +436,7 @@ comes within half a screen of an end, and shrinks once it reaches 3 screens past
 filled: the newest 4 rows (the streaming reply, the working line), the focused row, rows pressed or
 typed in (Enter, Space: their own state, Show more, an open step group, lives in the row), the rows
 Feed's `keep` names (the find bar's match, an opened result), and every row while text is selected
-in the feed. Rows never measured fill once (a page of history; at most 150 at a time), so a placeholder's
+in the feed. Rows never measured fill once (a page of history; at most 400 at a time), so a placeholder's
 height is a measured one; a chat opening with more from the cache guesses the rest (the measured
 average) and corrects as they fill. When the window moves while you read, the first row in view is
 held in place (scrollTop takes its shift; nothing where the browser's own scroll anchoring did it).
