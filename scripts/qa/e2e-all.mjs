@@ -357,10 +357,10 @@ await new Promise((resolve) => {
   const pump = () => {
     moreLanes();
     for (const lane of lanes) {
-      if (lane.busy) continue;
-      // The narrowest lane takes what only needs it: keep wide lanes for scripts that need them.
+      if (lane.busy || lane.retired !== undefined) continue;
+      // A wide lane first takes what no narrower free lane can run; with none queued, anything.
       const fits = queue.filter((script) => fitsLane(script, lane));
-      const pick = fits.find((script) => !lanes.some((other) => other !== lane && !other.busy && other.ports.length < lane.ports.length && fitsLane(script, other)));
+      const pick = fits.find((script) => !lanes.some((other) => other !== lane && !other.busy && other.retired === undefined && other.ports.length < lane.ports.length && fitsLane(script, other))) ?? fits[0];
       if (!pick) continue;
       queue.splice(queue.indexOf(pick), 1);
       lane.busy = true;

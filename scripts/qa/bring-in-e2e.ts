@@ -453,8 +453,12 @@ try {
   check("hostile: nothing in that home (or outside it) changed", changedHostile.length === 0, changedHostile);
   if (values.shots) await page.screenshot(path.join(values.shots, "hostile-preview-desktop-1440x900-light.png"));
 
-  const errors = page.consoleErrors.filter((line) => !/favicon|ResizeObserver/.test(line));
-  check("no page errors", errors.length === 0, errors);
+  // While the pinned server starts it answers its environment probe 503 with no CORS header for
+  // about half a second, which Chrome reports as a CORS error (the server's own startup guard: not
+  // ours to fix, D81; cold-cache-e2e narrows the same line). Every other error still fails this.
+  const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
+  const errors = page.consoleErrors.filter((line) => !/favicon|ResizeObserver/.test(line) && !starting.test(line));
+  check("no page errors (but the starting server's CORS-less 503)", errors.length === 0, errors);
 } catch (error) {
   check("the run", false, String((error as Error)?.stack ?? error));
 } finally {
