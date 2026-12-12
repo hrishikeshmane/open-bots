@@ -38,6 +38,7 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -140,8 +141,9 @@ const STUB_ENV: Record<string, string> = {
 // ---- a private launcher and T3 ---------------------------------------------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-runtime-e2e-")));
 fs.chmodSync(scratch, 0o700);
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
-if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+// The sandbox tools (a host without a system bwrap), writable as the launcher keeps them, so the
+// scratch dir can be removed after (a plain copy kept the read-only modes: rm failed with EACCES).
+seedSandboxTools(scratch);
 const env: Record<string, string | undefined> = {
   ...process.env,
   ...(real ? {} : STUB_ENV),
@@ -377,7 +379,8 @@ try {
     const provider = await control.botsProvider();
     check("B3 setup: the launcher reports the host's models as restricted", provider.ok && provider.value.models?.restricted === true && provider.value.models.available.includes("claude-haiku-5-5"), provider.ok ? provider.value.models : provider.error);
     const STORED = "us.anthropic.claude-nope-9-v1:0";
-    // Made in the create form: its intro waits to go out when its home chat opens (it must not, on this model).
+    // Made in the create form, its intro still "pending": since D54 a new Bot opens on OpenBots' own
+    // hello (bot-kit introHello) and sends no intro turn, on this model or any other.
     const bot = await makeBot("bad-model", "Bad Model", { instanceId: "claude-bots", model: STORED }, { intro: { status: "pending" } });
     // Another Bot on a model that works here, with a routine of its own on one this host lacks (review item 3).
     const other = await makeBot("chief-ok", "Chief OK", { instanceId: "claude-bots", model: "claude-haiku-5-5" });
@@ -430,10 +433,13 @@ try {
       {
         eval: `new Promise((resolve) => { let tries = 0; const tick = () => { const row = document.querySelector('[data-testid=check-first-bot]'); const toggle = row?.querySelector('[data-check-toggle]'); row?.scrollIntoView({ block: 'center' }); if (toggle?.getAttribute('aria-expanded') === 'true' || tries > 10) return resolve('noop'); tries += 1; toggle?.click(); setTimeout(tick, 400); }; tick(); })`,
       },
+      // The routines list loads on its own: wait until the row has read it (it names the routine), at most 15 s.
+      until("/Digest/.test(document.querySelector('[data-testid=check-first-bot]')?.textContent ?? '')", 15_000),
       json("readiness", `const row = document.querySelector('[data-testid=check-first-bot]'); return { status: row?.getAttribute('data-status') ?? null, text: row?.textContent ?? null };`),
       { screenshot: path.join(out, "b3-readiness-1440-dark.png") },
-      // The other Bot's routine row says its model isn't here, and Run now starts nothing.
-      { goto: `${web}/bots/${other.slug}` },
+      // The other Bot's routine row says its model isn't here, and Run now starts nothing: the panel's
+      // full Routines sub-page (shell-s3: `?section=routines`), whose rows say the reason in words.
+      { goto: `${web}/bots/${other.slug}/edit?section=routines` },
       { waitFor: "[data-testid=routine-row]" },
       { sleep: 800 },
       json("routine", `const row = document.querySelector('[data-testid=routine-row]'); return { flagged: row?.hasAttribute('data-model-unavailable') ?? false, text: row?.textContent ?? null };`),
@@ -451,13 +457,12 @@ try {
       { waitFor: "[data-testid=model-blocked-switch]" },
       { click: "[data-testid=model-blocked-switch]" },
       until("!document.querySelector('[data-testid=model-blocked]')", 30_000),
-      // The intro goes out once the Bot is on a model that works here; its reply first.
-      until("[...document.querySelectorAll('[data-row=assistant]')].some((row) => row.textContent.includes('done'))", 30_000),
-      { sleep: 800 },
+      // Nothing goes out by itself once the Bot is on a model that works here (no intro turn since D54).
+      { sleep: 2_500 },
       json("switched", `const input = document.querySelector('[data-testid=composer-input]'); return { blocked: Boolean(document.querySelector('[data-testid=model-blocked]')), disabled: input?.disabled ?? null, chip: document.querySelector('[data-testid=composer]')?.getAttribute('data-model') ?? null };`),
       { type: ["[data-testid=composer-input]", "Hello from a model that runs here"] },
       { press: "Enter" },
-      until("[...document.querySelectorAll('[data-row=assistant]')].filter((row) => row.textContent.includes('done')).length >= 2", 30_000),
+      until("[...document.querySelectorAll('[data-row=assistant]')].filter((row) => row.textContent.includes('done')).length >= 1", 30_000),
       { sleep: 1_000 },
       { screenshot: path.join(out, "b3-switched-1440-dark.png") },
     ]);
@@ -470,14 +475,14 @@ try {
     const switched = seen.get("switched") as { blocked: boolean; disabled: boolean | null; chip: string | null } | undefined;
     // A Bot's chat has no model chip (calm-ui §1.6): the composer's data-model names the model it sends on.
     check("B3: the switch moves the Bot; the card goes and the composer takes messages", switched?.blocked === false && switched.disabled === false && /Haiku 5\.5/.test(switched.chip ?? ""), switched);
-    const chat = await settled(bot.homeThreadId, 2, 30_000);
+    const chat = await settled(bot.homeThreadId, 1, 30_000);
     const firstMessage = chat.items.find((item) => item.kind === "user");
     check(
-      "B3: the intro waited while the model was blocked, then went out first on the model it moved to (review item 1)",
-      firstMessage?.kind === "user" && firstMessage.text.startsWith("[open-bots intro]") && chat.runs[0]?.model === "claude-haiku-5-5",
+      "B3: nothing went out while the model was blocked, nor by itself after the switch: the chat's first message is the owner's (no intro turn since D54)",
+      firstMessage?.kind === "user" && firstMessage.text.startsWith("Hello from a model that runs here") && chat.runs.length === 1,
       { first: firstMessage?.kind === "user" ? firstMessage.text.slice(0, 40) : firstMessage, runs: chat.runs.map((run) => [run.model, run.status]) },
     );
-    check("B3: the message after the switch ran on the model it moved to", chat.runs.length === 2 && chat.runs.every((run) => run.status === "completed" && run.model === "claude-haiku-5-5"), chat.runs);
+    check("B3: the message after the switch ran on the model it moved to", chat.runs.length === 1 && chat.runs.every((run) => run.status === "completed" && run.model === "claude-haiku-5-5"), chat.runs);
     check("B3: no turn ever reached the provider on the stored model (no request named it)", !modelsAsked.slice(askedBefore).some((model) => model.includes("nope")), modelsAsked.slice(askedBefore));
     const routineSeen = seen.get("routine") as { flagged: boolean; text: string | null } | undefined;
     check("B3: the paused routine's row gives the reason: \"Paused: claude-opus-4-1 isn't available on this computer\"", routineSeen?.flagged === true && /Paused: claude-opus-4-1 isn't available on this computer/.test(routineSeen.text ?? ""), routineSeen);
@@ -501,7 +506,8 @@ try {
     const storedModel = state.ok ? ((state.value as { model?: string | null }).model ?? null) : null;
     check("B3: the Bot's stored model moved too (its routines follow)", storedModel === "claude-haiku-5-5", state.ok ? storedModel : state.error);
     const introState = state.ok ? ((state.value as { intro?: { status?: string } }).intro?.status ?? null) : null;
-    check("B3: its intro is recorded as sent", introState === "sent", introState);
+    // D54: the hello is OpenBots' own (nothing stored or sent), so the intro stays "pending".
+    check("B3: no intro turn was recorded (it stays pending: the hello is OpenBots' own)", introState === "pending", introState);
   }
 } catch (error) {
   if ((error as { notReady?: boolean }).notReady) {

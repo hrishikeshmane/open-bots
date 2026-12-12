@@ -97,9 +97,11 @@ steps.push(
   { type: ["[data-testid=template-search]", "trip"] },
   { sleep: 400 },
   probe("a.searched", rows),
-  { eval: `${q("[data-testid=template-search]")}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))` },
+  // A real Esc in the focused field (CDP), as a person presses it: it clears the query and New Bot stays open.
+  { press: "Escape" },
   { sleep: 300 },
   probe("a.cleared", `${rows}.length`),
+  probe("a.stayed", `location.pathname`),
   { click: '[data-testid="template-category-Sales & support"]' },
   { sleep: 400 },
   probe("a.chipped", rows),
@@ -212,7 +214,7 @@ try {
   check("…and Describe the Bot you want is the last row", got("a.last") === "template-describe", got("a.last"));
   check("…in words without Grok, T3, thread or seat", got("a.copy") === true);
   check("searching 'trip' leaves the travel planner", JSON.stringify(got("a.searched")) === JSON.stringify(["travel-planner"]), got("a.searched"));
-  check("Escape clears the search", got("a.cleared") === 14, got("a.cleared"));
+  check("Escape clears the search, and New Bot stays open", got("a.cleared") === 14 && got("a.stayed") === "/bots/new", [got("a.cleared"), got("a.stayed")]);
   check("the Sales & support chip leaves its two", JSON.stringify(got("a.chipped")) === JSON.stringify(["sales-follow-ups", "support-drafts"]), got("a.chipped"));
   check("no match says so in one line, and Describe stays below", JSON.stringify(got("a.none")) === JSON.stringify({ line: "No templates match “zzzz”.", describe: true }), got("a.none"));
   check("the Describe row opens Describe", got("b.path") === true);

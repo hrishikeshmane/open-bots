@@ -200,9 +200,14 @@ export function TemplateTiles(props: {
   const [preview, setPreview] = useState<BotTemplate | null>(null);
   const intro = usePrefs().newBotIntro;
 
+  // Once, as the gallery opens: a search that narrows the rows (a new count) must not take the
+  // focus out of the field mid-word. A ring only for keyboard entry: none at rest (focusVisible: false).
+  const autoFocus = useRef(props.autoFocus === true);
   useEffect(() => {
-    // A ring only for keyboard entry: an autofocus at rest shows none (focusVisible: false).
-    if (props.autoFocus) refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
+    if (autoFocus.current) refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
+  }, []);
+
+  useEffect(() => {
     if (!props.keys) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -221,7 +226,7 @@ export function TemplateTiles(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.keys, props.autoFocus, count]);
+  }, [props.keys, count]);
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
