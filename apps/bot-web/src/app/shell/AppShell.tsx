@@ -46,6 +46,7 @@ import { hasBotPanel, panelOpen, showsDetailsColumn, storedPanelOpen } from "./p
 import { selectionFromPath, type ShellSelection } from "./selection";
 import { ShellContext, type ShellState } from "./ShellContext";
 import { SheetDone } from "./Toolbar";
+import { ServerLinksBanner } from "./ServerLinksBanner";
 import { Sidebar } from "./Sidebar";
 import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { VersionSkewBanner } from "./VersionSkewBanner";
@@ -394,6 +395,8 @@ export function AppShell() {
         {showMain ? (
           <main className={cn("flex min-h-0 min-w-0 flex-col", phoneCell)} data-testid="main-pane" ref={mainRef}>
             <VersionSkewBanner />
+            {/* A phone's is atop its home, the roster (RosterSection), which this pane is not. */}
+            {mode === "phone" ? null : <ServerLinksBanner />}
             {host !== null ? (
               // A hosted page (registry `mainHosts`): the same element whatever the route, so a chat
               // stays mounted under the modal. The Outlet's Suspense and error boundary, here.

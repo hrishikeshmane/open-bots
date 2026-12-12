@@ -35,7 +35,7 @@ export interface RosterPrefs {
   readonly sectionOrder: ReadonlyArray<string>;
   /** Pinned Bots' slugs in pin order (phone home avatars, ⌘1…9); BotState says which are pinned. */
   readonly pinOrder: ReadonlyArray<string>;
-  /** Settings › General › Sidebar order (this device): unpinned Bots by news ("recent") or by name ("yours"). */
+  /** Settings › Advanced › Sidebar order (this device): unpinned Bots by news ("recent") or by name ("yours"). */
   readonly sidebarOrder: SidebarOrder;
 }
 

@@ -372,7 +372,7 @@ export function ReplyMessage(props: {
       <div
         {...hold}
         {...(tray ? ROW_FOCUS : null)}
-        className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", ROW_RING)}
+        className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-7rem),35rem)]", WIDE_TABLE_BUBBLE, ROW_RING)}
         data-message-target=""
         ref={bubble}
       >
@@ -406,6 +406,14 @@ export function ReplyMessage(props: {
     </div>
   );
 }
+
+/**
+ * On a phone a reply bubble leaves 12% of the column empty beside it, except for a table that
+ * is too wide for it (bot-ui BotMarkdown WIDE_TABLE_ATTRIBUTE: its columns at their longest
+ * words): that bubble takes the column, as T3 gives a table its whole lane, rather than scroll
+ * the table under a fade that cuts its last column mid-word. A table that fits keeps the bubble.
+ */
+export const WIDE_TABLE_BUBBLE = "max-md:has-[[data-markdown-table-wide]]:max-w-full";
 
 /**
  * A reply's tray: beside the bubble, centred on its end edge, where the column has room; over the

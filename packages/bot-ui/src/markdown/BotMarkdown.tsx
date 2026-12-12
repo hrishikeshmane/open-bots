@@ -15,7 +15,7 @@ import {
   OctagonAlertIcon,
   TriangleAlertIcon,
 } from "lucide-react";
-import { createContext, Fragment, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type CSSProperties, type ReactNode } from "react";
+import { createContext, Fragment, memo, use, useEffect, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkMath from "remark-math";
 import type { Pluggable, PluggableList } from "unified";
@@ -207,6 +207,47 @@ const MARKDOWN_PIECES_CLASS_NAME = cn(
   "[&_:is(th,td):has([data-markdown-math])]:max-w-none [&_.chat-markdown-math-display_.katex-display]:m-0",
   "[--pele-bg:var(--background)] [--pele-fg:var(--foreground)] [--pele-muted:var(--muted-foreground)] [--pele-line:var(--muted-foreground)] [--pele-surface:var(--secondary)] [--pele-surface-alt:var(--accent)] [--pele-border:color-mix(in_srgb,var(--foreground)_28%,transparent)] [--pele-accent:var(--primary)] [--pele-critical:var(--destructive)]",
 );
+
+/**
+ * The mark a table carries once its narrowest layout (each column as wide as its longest word) is
+ * wider than its own scroll lane: a phone's reply bubble then takes the column's full width
+ * (MessageRows `WIDE_TABLE_BUBBLE`), as T3 gives a table, rather than fade its last column.
+ */
+export const WIDE_TABLE_ATTRIBUTE = "data-markdown-table-wide";
+
+/**
+ * MarkdownTable (T3's copy, kept whole) with the wide mark. It is measured before paint and kept
+ * once set: in the wider bubble the table may fit, and dropping the mark there would narrow the
+ * bubble and cut it again.
+ */
+function WideTable(props: ComponentProps<"table">) {
+  const ref = useRef<HTMLTableElement>(null);
+  const [wide, setWide] = useState(false);
+  useLayoutEffect(() => {
+    if (wide) return;
+    const table = ref.current;
+    const lane = table?.closest<HTMLElement>("[data-slot=scroll-area-viewport]");
+    if (!table || !lane) return;
+    const measure = () => {
+      if (lane.scrollWidth > lane.clientWidth + 1) setWide(true);
+    };
+    measure();
+    // A streamed row or a narrower window can make it too wide later.
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(table);
+    observer.observe(lane);
+    return () => observer.disconnect();
+  }, [wide]);
+  return (
+    <MarkdownTable
+      {...props}
+      {...{ [WIDE_TABLE_ATTRIBUTE]: wide ? "" : undefined }}
+      className="w-full border-collapse text-[0.93em] [overflow-wrap:normal] [word-break:normal]"
+      ref={ref}
+    />
+  );
+}
 
 const HEADING = "font-semibold text-strong leading-snug mt-4 mb-2 first:mt-0 last:mb-0";
 
@@ -403,10 +444,8 @@ const COMPONENTS = {
   // T3's MarkdownTable: a scroll-fade lane and a Copy table menu (Markdown or CSV). Tables fit the
   // lane (T3 #26449): cells wrap at word boundaries (the root's `overflow-wrap:anywhere` would
   // shrink columns to one letter), a long path or URL is capped at 24rem and wraps, and only what
-  // is still wider than the lane scrolls.
-  table: ({ node: _node, ...props }) => (
-    <MarkdownTable {...props} className="w-full border-collapse text-[0.93em] [overflow-wrap:normal] [word-break:normal]" />
-  ),
+  // is still wider than the lane scrolls. A table its bubble is too narrow for says so (WideTable).
+  table: ({ node: _node, ...props }) => <WideTable {...props} />,
   // T3's MarkdownDetails: `<details>` folds behind its summary.
   details: ({ node: _node, children, open }) => <MarkdownDetails open={open}>{children}</MarkdownDetails>,
   th: ({ node: _node, ...props }) => (

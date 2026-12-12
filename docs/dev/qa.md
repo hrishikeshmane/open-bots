@@ -280,7 +280,10 @@ roster's Tag sheet open as bottom sheets, then close at a tenth of their speed w
 sampled: the closing sheet still shows its title (and the viewer its table) until it goes. A `DialogPopup`
 given its own `render` loses that retention (dialog.tsx spreads it over `renderRetainedPopup`): keep a
 `<form>` inside the popup instead, or keep the last state by hand as RosterOverlay does. Render test:
-`app/primitives/RetainedPopups.render.test.tsx`.
+`app/primitives/RetainedPopups.render.test.tsx`. Every open and close in it is a `{tap}`: an overlay
+opened or closed with no pointer press is instant on purpose (theme.css, "Keyboard-driven opens and
+closes never animate"), and browser.mjs's `{click}` is `element.click()`, which presses nothing, so a
+script that closes a sheet with `{click}` after a page load sees it go in one frame.
 
 ## Quiet at rest (v0.4 M1)
 
