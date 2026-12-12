@@ -195,6 +195,29 @@ export function credentialLookingDirs({ home = os.homedir(), env = process.env, 
 /** The hint for one of credentialLookingDirs (`short`: how to write a path; `hostEnv`: the file). */
 export const credentialHint = ({ dir, why }, { short = (p) => p, hostEnv }) =>
   `${short(dir)} looks like credentials (${why}); add it to OPEN_BOTS_SECRET_DIRS in ${short(hostEnv)} so Bots can't read it`;
+/**
+ * What `openbots status` says about credentialLookingDirs: one hint for one folder; for more, one
+ * summary line (how many, the first few, how to see each). `verbose` (`status --verbose`): the
+ * line to put in host.env that keeps Bots out of all of them (relative to the home where it can
+ * be, after what `existing`, the current OPEN_BOTS_SECRET_DIRS, already lists), then each folder
+ * and why. Nothing here denies anything: it says what isn't denied yet.
+ */
+export function credentialLines(found, { short = (p) => p, hostEnv, verbose = false, home = os.homedir(), existing = "" }) {
+  if (found.length === 0) return [];
+  if (found.length === 1 && !verbose) return [`! ${credentialHint(found[0], { short, hostEnv })}`];
+  const count = found.length === 1 ? "A folder in your home looks" : `${found.length} folders in your home look`;
+  if (!verbose) {
+    const named = found.slice(0, 3).map(({ dir }) => short(dir)).join(", ");
+    return [`! ${count} like sign-ins Bots could still read (${named}${found.length > 3 ? ` and ${found.length - 3} more` : ""}): \`openbots status --verbose\` lists each, with the line for ${short(hostEnv)} that keeps Bots out`];
+  }
+  const entry = (dir) => (dir.startsWith(`${home}${path.sep}`) ? dir.slice(home.length + 1) : dir);
+  const value = [...new Set([...String(existing).split(path.delimiter).map((each) => each.trim()).filter(Boolean), ...found.map(({ dir }) => entry(dir))])].join(path.delimiter);
+  return [
+    `! ${count} like sign-ins Bots could still read. To keep Bots out of ${found.length === 1 ? "it" : "all of them"}, put this line in ${short(hostEnv)} (in place of any OPEN_BOTS_SECRET_DIRS line there), then \`openbots restart\`:`,
+    `    OPEN_BOTS_SECRET_DIRS=${value}`,
+    ...found.map(({ dir, why }) => `    ${short(dir)} (${why})`),
+  ];
+}
 /** `$OPEN_BOTS_DENY_MCP` as server names (letters, digits, `_`, `-`, `.`), in order, once each. */
 export function injectedMcpServers(env = process.env) {
   const names = String(env?.OPEN_BOTS_DENY_MCP ?? "").split(",").map((name) => name.trim());

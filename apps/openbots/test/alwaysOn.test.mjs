@@ -68,6 +68,7 @@ function fakeManager({ userManager = true, linger = "yes", crontab = "", enabled
       if (args[0] === "print-disabled") return ok(`disabled services = {\n${[...state.disabled].map((label) => `\t"${label}" => disabled\n`).join("")}}\n`);
       if (args[0] === "enable") state.disabled.delete(target.split("/").at(-1));
       if (args[0] === "disable") state.disabled.add(target.split("/").at(-1));
+      if (args[0] === "bootstrap" && state.disabled.has(path.basename(target, ".plist"))) return { status: 5, stdout: "", stderr: "Bootstrap failed: 5: Input/output error" };
       if (args[0] === "bootstrap") state.loaded.add("job");
       if (args[0] === "bootout") state.loaded.delete("job");
       if (args[0] === "print") return state.loaded.has("job") ? ok() : { status: 113, stdout: "", stderr: "Could not find service" };
@@ -224,7 +225,7 @@ describe("install({ adopt }): on, with nothing stopped and nothing asked", () =>
     assert.ok(!events.some((event) => /lingering is off/.test(event)), "the caller says it, in one line");
   });
 
-  it("launchd: enabled and loaded, never booted out", async () => {
+  it("launchd: loaded, never booted out, and never `launchctl enable`d (its override would outlive OpenBots)", async () => {
     const layout = layoutFor();
     const manager = fakeManager();
     const { cli, events, home } = cliFor(layout, manager, { platform: "darwin" });
@@ -232,8 +233,20 @@ describe("install({ adopt }): on, with nothing stopped and nothing asked", () =>
     assert.equal(result.kind, "launchd");
     assert.ok(fs.existsSync(path.join(home, "Library", "LaunchAgents", "dev.openbots.service.plist")));
     assert.ok(!manager.state.calls.some((call) => call.startsWith("launchctl bootout")));
-    assert.ok(manager.state.calls.includes("launchctl enable gui/501/dev.openbots.service"));
+    assert.ok(manager.state.calls.includes(`launchctl bootstrap gui/501 ${path.join(home, "Library", "LaunchAgents", "dev.openbots.service.plist")}`));
+    assert.deepEqual(manager.state.calls.filter((call) => /^launchctl (enable|disable) /.test(call)), [], "no override in launchd's database");
+    assert.equal(startsAtBoot(readInstall(layout).service, { run: manager.run, root: layout.root, uid: 501 }), true);
     assert.ok(!events.includes("stopDetached"));
+  });
+
+  it("launchd: a label an older OpenBots disabled is enabled once, as it can't load otherwise", async () => {
+    const layout = layoutFor();
+    const manager = fakeManager();
+    manager.state.disabled.add("dev.openbots.service");
+    const { cli } = cliFor(layout, manager, { platform: "darwin" });
+    await cli.install({ adopt: true });
+    assert.deepEqual(manager.state.calls.filter((call) => /^launchctl (enable|disable) /.test(call)), ["launchctl enable gui/501/dev.openbots.service"]);
+    assert.equal(startsAtBoot(readInstall(layout).service, { run: manager.run, root: layout.root, uid: 501 }), true);
   });
 
   it("cron: the two lines; the running OpenBots is watched as it is", async () => {
@@ -275,15 +288,54 @@ describe("turnOff (Settings' off): not after the next restart, nothing stopped n
     assert.equal(readInstall(layout).service.boot, undefined);
   });
 
-  it("launchd: disabled, never booted out", async () => {
+  it("launchd: the plist leaves LaunchAgents for the state dir; nothing stopped, nothing written into launchd", async () => {
     const layout = layoutFor();
     const manager = fakeManager();
-    const { cli } = cliFor(layout, manager, { platform: "darwin" });
+    const { cli, events, home } = cliFor(layout, manager, { platform: "darwin" });
+    const loginFile = path.join(home, "Library", "LaunchAgents", "dev.openbots.service.plist");
     await cli.install({ adopt: true });
+    const plist = fs.readFileSync(loginFile, "utf8");
     await cli.turnOff();
-    assert.ok(manager.state.calls.includes("launchctl disable gui/501/dev.openbots.service"));
-    assert.ok(!manager.state.calls.some((call) => call.startsWith("launchctl bootout")));
-    assert.equal(startsAtBoot(readInstall(layout).service, { run: manager.run, root: layout.root, uid: 501 }), false);
+    assert.ok(!manager.state.calls.some((call) => call.startsWith("launchctl bootout")), "what runs keeps running");
+    assert.equal(manager.state.loaded.has("job"), true);
+    assert.equal(fs.existsSync(loginFile), false, "launchd finds nothing to start at the next login");
+    const service = readInstall(layout).service;
+    assert.equal(service.boot, false);
+    assert.equal(service.file, path.join(layout.root, "service", "dev.openbots.service.plist"));
+    assert.equal(fs.readFileSync(service.file, "utf8"), plist, "kept whole for `openbots start`");
+    assert.equal(startsAtBoot(service, { run: manager.run, root: layout.root, uid: 501 }), false);
+    assert.deepEqual(serviceStatus(service, { run: manager.run, runDir: layout.runDir, supervisorUp: true, uid: 501 }).problems, ["boot-off"], "said as turned off, not as broken");
+    // `openbots stop`, then `start`, still through launchd, from the state dir's copy.
+    await cli.through("stop");
+    assert.equal(manager.state.loaded.has("job"), false);
+    await cli.through("start");
+    assert.ok(manager.state.calls.includes(`launchctl bootstrap gui/501 ${service.file}`));
+    assert.ok(!events.includes("stopDetached"));
+    // On again: back in LaunchAgents, the copy gone.
+    await cli.install({ adopt: true });
+    assert.ok(fs.existsSync(loginFile));
+    assert.equal(fs.existsSync(service.file), false);
+    assert.equal(startsAtBoot(readInstall(layout).service, { run: manager.run, root: layout.root, uid: 501 }), true);
+    assert.equal(readInstall(layout).serviceOff, null);
+    // Off, then uninstall: no plist anywhere, and launchd never got an enable or a disable.
+    await cli.turnOff();
+    await cli.uninstall();
+    assert.equal(fs.existsSync(loginFile), false);
+    assert.equal(fs.existsSync(service.file), false);
+    assert.equal(readInstall(layout).service, null);
+    assert.equal(manager.state.loaded.has("job"), false);
+    assert.deepEqual(manager.state.calls.filter((call) => /^launchctl (enable|disable) /.test(call)), [], "no override in launchd's database");
+  });
+
+  it("launchd: an uninstall straight after install leaves nothing either", async () => {
+    const layout = layoutFor();
+    const manager = fakeManager();
+    const { cli, home } = cliFor(layout, manager, { platform: "darwin" });
+    await cli.install({ adopt: true });
+    await cli.uninstall();
+    assert.equal(fs.existsSync(path.join(home, "Library", "LaunchAgents", "dev.openbots.service.plist")), false);
+    assert.equal(manager.state.loaded.has("job"), false);
+    assert.deepEqual(manager.state.calls.filter((call) => /^launchctl (enable|disable) /.test(call)), []);
   });
 
   it("cron: its two lines go and every other line stays; nothing is stopped", async () => {
@@ -343,6 +395,11 @@ describe("launchctl print-disabled", () => {
     assert.equal(launchdDisabled('\t"dev.openbots.service" => true\n', "dev.openbots.service"), true);
     assert.equal(launchdDisabled('\t"dev.openbots.service" => enabled\n\t"other" => disabled\n', "dev.openbots.service"), false);
     assert.equal(launchdDisabled('\t"dev.openbots.service.e2e" => disabled\n', "dev.openbots.service"), false);
+  });
+
+  it("the by-hand off a failed switch offers is never `launchctl disable`", () => {
+    assert.doesNotMatch(offCommand("launchd", "openbots", 501), /launchctl (disable|enable)/);
+    assert.match(offCommand("launchd", "openbots", 501), /Library\/LaunchAgents\/dev\.openbots\.service\.plist$/);
   });
 });
 

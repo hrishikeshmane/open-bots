@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
-import { credentialHint, credentialLookingDirs } from "../src/control/config.mjs";
+import { credentialHint, credentialLines, credentialLookingDirs } from "../src/control/config.mjs";
 
 const roots = [];
 after(() => {
@@ -37,5 +37,22 @@ describe("credentialLookingDirs (review M1)", () => {
       credentialHint({ dir: path.join(home, ".corp-sso"), why: "cookie" }, { short: (p) => p.replace(home, "~"), hostEnv: "/srv/openbots/config/host.env" }),
       "~/.corp-sso looks like credentials (cookie); add it to OPEN_BOTS_SECRET_DIRS in /srv/openbots/config/host.env so Bots can't read it",
     );
+  });
+
+  it("status says many as one line, and --verbose gives each and the host.env line that keeps Bots out (mac-pass: 15 made a wall)", () => {
+    const home = "/home/sam";
+    const short = (p) => p.replace(home, "~");
+    const hostEnv = "/home/sam/.openbots/config/host.env";
+    const found = Array.from({ length: 15 }, (_, i) => ({ dir: `${home}/.tool-${i}`, why: "token" }));
+    const lines = credentialLines(found, { short, hostEnv, home });
+    assert.deepEqual(lines, ["! 15 folders in your home look like sign-ins Bots could still read (~/.tool-0, ~/.tool-1, ~/.tool-2 and 12 more): `openbots status --verbose` lists each, with the line for ~/.openbots/config/host.env that keeps Bots out"]);
+    const verbose = credentialLines(found, { short, hostEnv, home, verbose: true, existing: ".corp-sso" });
+    assert.equal(verbose.length, 2 + 15, "the summary, the line, then every folder: nothing of the information is dropped");
+    assert.match(verbose[0], /^! 15 folders in your home look like sign-ins Bots could still read\. To keep Bots out of all of them, put this line in ~\/\.openbots\/config\/host\.env/);
+    assert.equal(verbose[1], `    OPEN_BOTS_SECRET_DIRS=.corp-sso:${found.map((_, i) => `.tool-${i}`).join(":")}`, "what is already denied stays in the line");
+    assert.equal(verbose[2], "    ~/.tool-0 (token)");
+    // One folder: the one hint, as before; none: nothing.
+    assert.deepEqual(credentialLines(found.slice(0, 1), { short, hostEnv, home }), [`! ${credentialHint(found[0], { short, hostEnv })}`]);
+    assert.deepEqual(credentialLines([], { short, hostEnv, home }), []);
   });
 });

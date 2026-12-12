@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { challengeControl } from "../src/control/challenge.mjs";
-import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "../src/control/config.mjs";
+import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from "../src/control/config.mjs";
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
@@ -31,7 +31,7 @@ import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
+import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -40,7 +40,7 @@ import { nativeSettingNotes } from "../src/nativeHints.mjs";
 import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
 import { redactLog, redactShared, serverLogText } from "../src/logRedact.mjs";
-import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
+import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, homeShort, resetRefusal, resolveLayout } from "../src/paths.mjs";
 import { ourLivePid, readPidFile, writeWhole } from "../src/pidFile.mjs";
 import { busyPorts, busyPortsMessage, describeConflicts, firstStartPorts, listenersSettled, otherInstallPorts, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
@@ -645,7 +645,8 @@ function migrateServerLog() {
  */
 function stateLine() {
   const inside = path.resolve(layout.t3Home) === path.join(layout.root, layout.dev ? "t3home" : "t3");
-  return inside ? `state ${layout.root} (the server's data and the Bot folders are in it)` : `state ${layout.root}; server data ${layout.t3Home}`;
+  // `~/…` as `status` says it (mac-pass: `start` printed the full path, `status` the short one).
+  return inside ? `state ${homeShort(layout.root)} (the server's data and the Bot folders are in it)` : `state ${homeShort(layout.root)}; server data ${homeShort(layout.t3Home)}`;
 }
 
 /** The server's log `logs` shows: logs/server.log, or the older logs/t3.log if that is newer (or the only one). */
@@ -1092,7 +1093,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   }
   beforeDie.splice(beforeDie.indexOf(restorePorts), 1);
   say(`server ${t3.version} is up: ${t3Url} (supervisor pid ${supervisor.pid})`);
-  say(`${stateLine()}; logs ${layout.logDir}`);
+  say(`${stateLine()}; logs ${homeShort(layout.logDir)}`);
   if (webRoot) say(`OpenBots web app: ${webUrl}`);
   if (layout.dev) {
     say(`provider: fake agent${values["with-claude"] ? " (+ claude-bots enabled: real Claude)" : " (claude-bots off)"}${values["with-codex"] ? " (+ codex-bots enabled: real Codex)" : "; codex-bots off"}; the server's built-in codex and claudeAgent off`);
@@ -1355,7 +1356,8 @@ async function status() {
     for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
-    for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
+    // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
+    for (const line of credentialLines(credentialDirs, { short, hostEnv: hostEnvFile(layout), verbose: values.verbose === true, home, existing: process.env.OPEN_BOTS_SECRET_DIRS ?? "" })) show(`  ${line}`);
   }
   if (!values.json && service !== null) {
     show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
@@ -1794,7 +1796,7 @@ switch (command) {
         const installed = currentVersion(layout) ?? VERSION;
         release = await resolveRelease({ spec: wanted, installed });
         if (release.version === null) {
-          say(`OpenBots ${installed} is the newest ${installed.includes("-") ? "release" : "stable release"}: nothing to update`);
+          say(nothingToUpdateWords(installed, release.newest, releaseSource().web));
           break;
         }
       }
@@ -1872,6 +1874,8 @@ switch (command) {
         }
         return askYes(`  Remove OpenBots${values.purge ? " and its data" : ""} from this computer? [y/N] `, false);
       },
+      // A second question, "no" by default, at a terminal only: once the command is gone there is no OpenBots left to purge with.
+      askPurge: interactive && !values.yes ? (question) => askYes(question, false) : null,
       stop: async () => {
         // Stopped by hand first, so the cron watchdog can't start it again before its lines go.
         markStopped(layout.runDir, true);
