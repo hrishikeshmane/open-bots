@@ -375,7 +375,7 @@ logged to `requests.log`, so the stage changes what is published by writing file
 was downloaded. `OPEN_BOTS_RELEASE_TEST_BASE_URL` points both at it. Each run gets a throwaway
 `HOME` (the default `~/.openbots` and `~/.local/bin` inside it), the run's private ports and the
 blocked network of the other stages; everything after `--` reaches `openbots setup`
-(`--no-service --url none --no-apps --server-archive F`). It checks: a non-loopback override is
+(`--no-service --url none --no-apps --server-archive F`; every setup this script runs passes `--no-service`, so a run never installs a service or a crontab line on the machine it runs on). It checks: a non-loopback override is
 refused; `--dry-run` writes nothing; a tarball that fails `SHA256SUMS` installs nothing and leaves
 no staging; the first run ends set up and running and the installed server answers a fake-agent
 turn (this checkout's agent, registered like `smoke-fake.mjs --worktree-agent` with

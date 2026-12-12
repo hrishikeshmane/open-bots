@@ -251,6 +251,8 @@ What it does, in order:
    package (Linux x64), tried here before they are used: no question, no `sudo`, no download
    (`--tools-from` takes another copy; [the sandbox without root](sandbox-without-root.md)). Setup
    never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it.
+   A Bot's own browser isn't part of setup: the Computer tab installs the browser when a Bot
+   needs one ([A Bot's own browser](computer.md)).
 4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
    Claude Code is signed in when the server already knows. It installs neither. With no Claude
    Code, the line says "the first screen installs it for you", and it does: **Connect Claude**
