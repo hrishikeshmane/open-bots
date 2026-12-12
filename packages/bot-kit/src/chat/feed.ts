@@ -846,9 +846,10 @@ const T3_ROUTINE_TOOLS: Readonly<Record<string, string>> = {
 };
 
 type Pre =
-  | { readonly bot: true; readonly runId: string | null; readonly at: string | null; readonly row: DistributiveOmit<BotRowOf, "header" | "continues"> }
+  // `item`: what made the row (`bot`); `reasoning`: the step is a thought (both read by `foldAcknowledgements`).
+  | { readonly bot: true; readonly runId: string | null; readonly at: string | null; readonly row: DistributiveOmit<BotRowOf, "header" | "continues">; readonly item?: ChatItem | null }
   | { readonly bot: false; readonly runId: string | null; readonly at: string | null; readonly row: Exclude<BotFeedRow, BotRowOf> }
-  | { readonly step: StepRow; readonly runId: string | null; readonly at: string | null };
+  | { readonly step: StepRow; readonly runId: string | null; readonly at: string | null; readonly reasoning?: boolean };
 
 type BotRowOf = Extract<BotFeedRow, BotRowLayout>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -1158,9 +1159,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
       }
       // A lead-in then a closing token is quiet only in a routine's run (owner turns may quote it).
       const quiet = quietReply(reply.text, { closing: routineOfRunId.has(runId) });
+      if (!quiet) continue;
       // Never fold away a failure: not a failed run, and not one with a failed step inside.
       const failedStep = (itemsByRun.get(runId) ?? []).some((item) => step(item)?.status === "fail" || (item.kind === "error" && item.status === "failed"));
-      if (!quiet) continue;
       if (!failedStep && status !== "failed" && status !== "interrupted" && status !== "cancelled" && status !== "rolled_back") quietRuns.set(runId, { itemId: reply.id, note: quiet.note, preamble: quiet.preamble });
       else unfoldedQuiet.set(reply.id, quiet);
     }
@@ -1224,13 +1225,13 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
     };
     const pre: Array<Pre> = [];
     const bot = (item: ChatItem | null, runId: string | null, row: DistributiveOmit<BotRowOf, "header" | "continues">) =>
-      pre.push({ bot: true, runId, at: item?.startedAt ?? item?.updatedAt ?? null, row });
+      pre.push({ bot: true, runId, at: item?.startedAt ?? item?.updatedAt ?? null, row, item });
     const center = (item: ChatItem, row: Exclude<BotFeedRow, BotRowOf>) => pre.push({ bot: false, runId: item.runId, at: item.startedAt ?? item.updatedAt, row });
     const pushStep = (item: ChatItem) => {
       // A folded quiet run keeps its steps behind its chip.
       if (item.runId !== null && foldedQuiet.has(item.runId)) return;
       const value = step(item);
-      if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt });
+      if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt, reasoning: item.kind === "reasoning" });
     };
 
     /** What a run was for, in the owner's words: its routine's title, else the message that started it (a card's fallback target). */
@@ -2596,7 +2597,9 @@ const ACKS: ReadonlySet<string> = new Set(ACK_EMOJI);
  * bubble would jump.
  */
 function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): void {
-  const byId = new Map(items.map((item, index) => [item.id, { item, index }]));
+  // By id, made only for an entry that doesn't carry its item.
+  let byId: Map<string, ChatItem> | null = null;
+  const itemOf = (id: string) => (byId ??= new Map(items.map((item) => [item.id, item]))).get(id);
   for (let index = 0; index < pre.length; index += 1) {
     const owner = pre[index]!;
     if ("step" in owner || owner.row.kind !== "user" || owner.row.sender !== null || owner.row.local !== null || owner.row.placeholder === true || owner.runId === null) continue;
@@ -2606,19 +2609,19 @@ function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): 
       const entry = pre[next]!;
       if (!("step" in entry) && entry.row.kind === "user") break;
       if (entry.runId !== runId) continue;
-      if ("step" in entry && byId.get(entry.step.itemId)?.item.kind === "reasoning") continue;
+      if ("step" in entry && (entry.reasoning ?? itemOf(entry.step.itemId)?.kind === "reasoning")) continue;
       break;
     }
     const first = pre[next];
     if (first === undefined || "step" in first || first.runId !== runId || first.row.kind !== "assistant") continue;
-    const found = byId.get(first.row.itemId);
-    if (found === undefined || found.item.kind !== "assistant" || first.row.key !== `assistant:${found.item.id}`) continue;
-    const emoji = found.item.text.trim();
+    const found = first.bot && first.item?.id === first.row.itemId ? first.item : itemOf(first.row.itemId);
+    if (found === undefined || found.kind !== "assistant" || first.row.key !== `assistant:${found.id}`) continue;
+    const emoji = found.text.trim();
     if (!ACKS.has(emoji)) continue;
     pre.splice(next, 1);
-    if (first.row.streaming && !items.slice(found.index + 1).some((other) => other.runId === runId)) continue;
+    if (first.row.streaming && !items.slice(items.indexOf(found) + 1).some((other) => other.runId === runId)) continue;
     const row = owner.row;
-    pre[index] = { bot: false, runId, at: owner.at, row: { ...row, reaction: { emoji: emoji as AckEmoji, by: found.item.id, at: found.item.startedAt ?? found.item.updatedAt } } };
+    pre[index] = { bot: false, runId, at: owner.at, row: { ...row, reaction: { emoji: emoji as AckEmoji, by: found.id, at: found.startedAt ?? found.updatedAt } } };
   }
 }
 

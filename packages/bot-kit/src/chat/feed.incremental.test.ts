@@ -264,7 +264,6 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
         steps += 1;
       }
     }
-    process.stdout.write(`\nsteps ${steps} full ${full} streamed ${streamed}\n`);
     // The patch must actually have run, often, for this to say anything about it.
     expect(steps).toBeGreaterThan(1_500);
     expect(streamed).toBeGreaterThan(steps / 6);
