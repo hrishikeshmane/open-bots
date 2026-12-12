@@ -532,6 +532,30 @@ describe.skipIf(!hasFake)("feed: fake-agent scripts", () => {
     expect(card(ranOnFake, before).title).toBe("Sign in again");
   });
 
+  it("a Bot's first reply that could not start while the sandbox isn't ready says so and how to fix it, never the server's generic sentence (H7)", () => {
+    // What the pinned server (0.1.15) sends when Claude refuses to start without its required
+    // sandbox, captured from a claude-bots turn with no bwrap (claude-stale-session's step 1):
+    // Claude's own reason ("Sandbox required but unavailable …") is only in the server log.
+    const START_FAILED = "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
+    const recorded = replayThreadChat(fake("fail.default"))!;
+    const failedAt = recorded.items.find((item) => item.kind === "error")!.completedAt!;
+    const failed = (message: string, instanceId = "claude-bots"): ThreadChatView => ({
+      ...recorded,
+      model: { instanceId, model: "claude-haiku-4-5" },
+      runs: recorded.runs.map((run) => ({ ...run, instanceId })),
+      items: recorded.items.map((item) => (item.kind === "error" ? ({ ...item, failureClass: "provider_error", message, code: null, retryable: null } as typeof item) : item)),
+    });
+    const since = DateTime.formatIso(DateTime.makeUnsafe(Date.parse(failedAt) - 3_600_000));
+    const blocker = { checkId: "sandbox", title: "The sandbox isn't ready", message: "Bots can't start until the sandbox is ready. Install it, then try again.", details: "TOOLS_MISSING: the launcher's next step", action: "sandbox" as const, since };
+    const card = (chat: ThreadChatView, runBlocker: typeof blocker | null) => only(derive(chat, { runBlocker, botsInstanceId: "claude-bots" }), "error")[0]!;
+    expect(card(failed(START_FAILED), blocker)).toMatchObject({ title: blocker.title, message: blocker.message, details: blocker.details });
+    // The same sentence with no sandbox blocker (any other start failure): the plain retry card.
+    expect(card(failed(START_FAILED), null)).toMatchObject({ title: "Something went wrong", action: "retry" });
+    // Another failure while the sandbox isn't ready keeps its own card; so does a start failure on another provider.
+    expect(card(failed("Provider returned 500: overloaded"), blocker).title).toBe("Something went wrong");
+    expect(card(failed(START_FAILED, "fake"), blocker).title).toBe("Something went wrong");
+  });
+
   it("tools: every step kind has a readable line", () => {
     const chat = replayThreadChat(fake("tools.default"))!;
     const rows = derive(chat, { expandedRunIds: new Set([chat.runs[0]!.id]) });

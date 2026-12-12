@@ -1256,9 +1256,18 @@ export function parseMcpServerNames(text: string): { readonly names: ReadonlyArr
 const RUN_BLOCKERS = ["sandbox", "bots-instance", "bots-login", "mcp"];
 
 /**
+ * The launcher's status word and next step for missing sandbox tools, as `openbots` prints them
+ * (`[openbots] TOOLS_MISSING: …`, apps/openbots/src/statusWords.mjs; docs/guide/troubleshooting.md
+ * "Status words"): the chat says the same thing as the launcher (H7). A test holds it to the launcher's.
+ */
+export const SANDBOX_TOOLS_STATUS = "TOOLS_MISSING: Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).";
+
+/**
  * The readiness blocker that stops Bot sessions on the bots instance, if any; the sandbox first:
  * with it required and missing, Claude refuses to start a session, and T3 reports that as a
- * login failure ("Claude could not authenticate… run claude auth login").
+ * login failure ("Claude could not authenticate… run claude auth login"), or since 0.1.15 as its
+ * own "The provider could not start this turn…" (runFailure.ts). The sandbox's words are the
+ * launcher's: `openbots status` says "the sandbox isn't ready", and missing tools are TOOLS_MISSING.
  */
 export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, since: Readonly<Record<string, string>> = {}): RunBlocker | null {
   if (report === null) return null;
@@ -1267,10 +1276,17 @@ export function botRunBlocker(report: Pick<ReadinessReport, "blocked"> | null, s
   // When readiness first reported it (`trackBlockerSince`): only failures from then on are its (R3-013).
   const from = since[blocked.id] ?? null;
   if (blocked.id === "sandbox") {
+    // Missing or flawed tools: the command the sandbox check offers (`openbots tools install`, or the
+    // dev checkout's). Anything else (macOS's sandbox failing its check) points at the check itself.
+    const install = blocked.commands.find((command) => /\btools install$/u.test(command)) ?? null;
     return {
       checkId: "sandbox",
-      title: "Sandbox unavailable",
-      message: "The sandbox isn't available, so Bots can't start. See Settings › Computer › Sandbox and tools.",
+      title: "The sandbox isn't ready",
+      message:
+        install !== null
+          ? `Bots can't start until the sandbox is ready. Install bubblewrap and socat, or run ${install} on the computer your Bots run on, then try again.`
+          : "Bots can't start until the sandbox is ready. See Settings › Computer › Sandbox and tools.",
+      details: install !== null ? SANDBOX_TOOLS_STATUS : null,
       action: blocked.action,
       since: from,
     };
