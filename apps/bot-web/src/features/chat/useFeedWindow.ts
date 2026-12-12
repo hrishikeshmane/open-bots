@@ -297,12 +297,14 @@ export function useFeedWindow(options: {
   // Where the reader is now, kept after every hold, window move and scrolled frame: a row that
   // changes height with no commit (the chat width changed, a reply folded as it mounted, a picture
   // loaded) is held against it as the browser lays it out (the observer below), before it paints.
-  const reading = useRef<ReadonlyArray<HeldRow> | null>(null);
+  // With the scrollTop it was read at: once the reader has scrolled since, it is theirs, not held.
+  const reading = useRef<{ readonly rows: ReadonlyArray<HeldRow>; readonly top: number } | null>(null);
   const holdNow = useRef(hold);
   holdNow.current = hold;
   const capture = useCallback(() => {
     const element = scroller.current;
-    reading.current = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
+    const rows = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
+    reading.current = rows === null || element === null ? null : { rows, top: element.scrollTop };
   }, [scroller]);
 
   const schedule = useCallback(() => {
@@ -329,7 +331,7 @@ export function useFeedWindow(options: {
       // Rows changed size after the layout the reader last saw: the row in view stays where it was.
       const element = scroller.current;
       const anchor = reading.current;
-      if (anchor !== null && element !== null && !anchored.current() && holdAt(anchor, element, (key) => elements.current.get(key) ?? null)) capture();
+      if (anchor !== null && element !== null && !anchored.current() && element.scrollTop === anchor.top && holdAt(anchor.rows, element, (key) => elements.current.get(key) ?? null)) capture();
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
