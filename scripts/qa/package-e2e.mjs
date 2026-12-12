@@ -167,8 +167,9 @@ if (only.has("sums")) {
 }
 
 if (only.has("suite")) {
-  // The checkout's other dirs the tests read (dev-only cases start a stand-in Vite in apps/bot-web).
-  for (const dir of ["packages", "vendor", "scripts", path.join("apps", "bot-web")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
+  // The checkout's other dirs the tests read (dev-only cases start a stand-in Vite in apps/bot-web;
+  // alwaysOn.test.mjs reads the desktop app's first-run setup flags from apps/desktop).
+  for (const dir of ["packages", "vendor", "scripts", path.join("apps", "bot-web"), path.join("apps", "desktop")]) fs.symlinkSync(path.join(repoRoot, dir), path.join(layout, dir));
   fs.cpSync(path.join(repoRoot, "apps", "openbots", "test"), path.join(pkg, "test"), { recursive: true });
   fs.symlinkSync(path.join(repoRoot, "apps", "openbots", "node_modules"), path.join(pkg, "node_modules"));
   const tests = fs.readdirSync(path.join(pkg, "test")).filter((name) => name.endsWith(".test.mjs")).map((name) => path.join("test", name));
@@ -688,8 +689,9 @@ if (only.has("installer") && openbots && serverArchive !== null) {
       check("… and OpenBots is running", running, status.stdout.slice(0, 200));
       // 5. One fake-agent turn through the installed server: this checkout's agent, registered as
       // smoke-fake.mjs --worktree-agent does, with bearers from the installed server's own CLI.
-      const turnEnv = { ...process.env, HOME: ihome, OPEN_BOTS_DEV_DIR: istate, OPEN_BOTS_SERVER_HOME: path.join(istate, "t3"), OPEN_BOTS_T3_PORT: String(serverPort), OPEN_BOTS_CACHE_DIR: cache };
-      for (const name of ["OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_T3_HOME"]) delete turnEnv[name];
+      const turnEnv = { ...process.env, HOME: ihome, OPEN_BOTS_DEV_DIR: istate, OPEN_BOTS_SERVER_HOME: path.join(istate, "t3"), OPEN_BOTS_SERVER_PORT: String(serverPort), OPEN_BOTS_CACHE_DIR: cache };
+      // The port under its current name only: smoke-fake refuses the old OPEN_BOTS_T3_PORT (scripts/lib/serverPort.mjs).
+      for (const name of ["OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_T3_HOME"]) delete turnEnv[name];
       const turn = logRun("fake-turn", spawnSync(process.execPath, [path.join(repoRoot, "scripts", "smoke-fake.mjs"), "--worktree-agent", "--port", String(serverPort)], { cwd: repoRoot, encoding: "utf8", env: turnEnv, timeout: 300_000 }));
       check("the installed server answers a fake-agent turn", turn.status === 0 && /"ok": true/.test(turn.stdout), turn.status === 0 ? "" : `${turn.stdout}${turn.stderr}`.slice(-600));
       // 6. `openbots update` with nothing newer: one line, exit 0, nothing downloaded.
