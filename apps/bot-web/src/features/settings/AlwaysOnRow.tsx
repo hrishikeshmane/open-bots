@@ -21,7 +21,10 @@ type Read = { readonly kind: "loading" } | { readonly kind: "ready"; readonly st
 export function alwaysOnLine(status: ServiceStatus): string {
   if (status.dev) return "A dev stack doesn't keep itself running after a restart (npm run dev starts it).";
   if (!status.available && !status.on) return "This computer has no service manager OpenBots can use, so OpenBots runs until it restarts.";
-  if (status.on) return status.kind === "launchd" ? "On: OpenBots starts again by itself when you log in to this Mac." : "On: OpenBots starts again by itself after this computer restarts.";
+  if (status.on) {
+    if (status.kind === "launchd") return "On: OpenBots starts again by itself when you log in to this Mac.";
+    return status.notes.some((note) => note.id === "linger") ? "On: after a restart, OpenBots starts again by itself once you log in." : "On: OpenBots starts again by itself after this computer restarts.";
+  }
   if (!status.switchable) return "Off: OpenBots stops when this computer restarts, and your routines wait. To keep it running, run this once in a terminal on this computer:";
   return "Off: OpenBots stops when this computer restarts, and your routines wait until you start it.";
 }

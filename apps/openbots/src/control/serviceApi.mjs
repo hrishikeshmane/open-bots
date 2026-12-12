@@ -41,7 +41,7 @@ export function offCommand(kind, name, uid = process.getuid?.() ?? 0) {
  */
 export function serviceNotes({ state, secrets = [], user = "$(id -un)" }) {
   const notes = [];
-  if (state.on && state.lingerNeeded) notes.push({ id: "linger", text: "It starts again once you log in. To start it at boot without logging in, run this once:", command: `sudo loginctl enable-linger ${user}` });
+  if (state.on && state.lingerNeeded) notes.push({ id: "linger", text: "To start it at boot, before anyone logs in, run this once:", command: `sudo loginctl enable-linger ${user}` });
   if (state.on && secrets.length > 0) {
     notes.push({ id: "secret", text: `${secrets.join(" and ")} ${secrets.length === 1 ? "isn't" : "aren't"} kept for after a restart. To keep ${secrets.length === 1 ? "it" : "them"}, run this in a terminal:`, command: "openbots setup --service" });
   }
