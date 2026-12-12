@@ -163,14 +163,16 @@ export function timeLabels(q: QuietSpan, origin: number, width: number): Readonl
 
 /**
  * The faint marks under the line: every `every` minutes from its start (180, or 360 on a phone),
- * the line's last one included. Hidden within 40px of a strong time while quiet hours are on.
+ * the line's last one included. Hidden within 40px of a strong time (or its own `room`).
  */
-export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number>): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
+export function ticks(origin: number, width: number, every: number, strong: ReadonlyArray<number | { readonly x: number; readonly room: number }>): ReadonlyArray<{ readonly text: string; readonly x: number; readonly labelX: number }> {
   const out: Array<{ readonly text: string; readonly x: number; readonly labelX: number }> = [];
   for (let m = 0; m <= DAY; m += every) {
     const x = (m / DAY) * width;
-    if (strong.some((at) => Math.abs(at - x) < 40)) continue;
-    out.push({ text: minutesToClock(origin + m), x, labelX: clamp(x, 18, Math.max(18, width - 18)) });
+    const labelX = clamp(x, 18, Math.max(18, width - 18));
+    // A strong time keeps 40px clear of a mark's label; a merged range ("11:30–13:30") more, as `room` says.
+    if (strong.some((at) => (typeof at === "number" ? Math.abs(at - labelX) < 40 : Math.abs(at.x - labelX) < at.room))) continue;
+    out.push({ text: minutesToClock(origin + m), x, labelX });
   }
   return out;
 }

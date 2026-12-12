@@ -186,7 +186,7 @@ export function DayLine(props: DayLineProps) {
     origin,
     ew,
     every,
-    labels.map((label) => label.x / scale),
+    labels.map((label) => ({ x: label.x / scale, room: label.key === "both" ? 64 : 40 })),
   ).map((mark) => ({ ...mark, x: mark.x * scale, labelX: mark.labelX * scale }));
   const middle = dayMiddle(on ? shown : null, origin, w);
   // The day's larger piece, in px: too thin for the sun (or the Check-ins label) and they stay off.

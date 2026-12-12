@@ -252,6 +252,11 @@ describe("labels", () => {
     expect(shown).toEqual(["12:00", "15:00", "18:00", "03:00", "09:00", "12:00"]);
     expect(ticks(NOON, 600, 360, []).map((tick) => tick.text)).toEqual(["12:00", "18:00", "00:00", "06:00", "12:00"]);
     expect(ticks(NOON, 600, 180, [])[0]!.labelX).toBe(18);
+    // A merged range near the line's end keeps the last mark clear of it (start equal to end at 09:00).
+    const [merged] = timeLabels(at("09:00", "09:00"), NOON, 600);
+    const marks = ticks(NOON, 600, 180, [{ x: merged!.x, room: 64 }]).map((tick) => tick.text);
+    expect(marks.at(-1)).toBe("06:00");
+    expect(marks.filter((text) => text === "12:00")).toHaveLength(1);
   });
 
   it("puts the day's marks in its larger piece, away from the ends", () => {
