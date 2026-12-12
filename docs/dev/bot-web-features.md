@@ -449,15 +449,28 @@ Feed's `keep` names (the find bar's match, an opened result), and every row whil
 in the feed. Rows never measured fill once (a page of history; at most 400 at a time), so a placeholder's
 height is a measured one; a chat opening with more from the cache guesses the rest (the measured
 average) and corrects as they fill. When the window moves while you read, the first row in view is
-held in place (scrollTop takes its shift; nothing where the browser's own scroll anchoring did it).
-A 2,000-message chat holds about 40 filled rows and one empty wrapper per other row.
+held in place (scrollTop takes its shift; nothing where the browser's own scroll anchoring did it):
+the first row in view that has content. Rows that change height with no commit (a chat width
+change, a reply folding as it mounts) are held the same way, from the rows' ResizeObserver, before
+the frame paints. A 2,000-message chat holds about 40 filled rows and one empty wrapper per other row.
+
+Rows older than the newest 64 sit in boxes of up to 64 (`assignChunks`, `data-feed-chunk`): the
+content root holds a few dozen children, so the layout pass each streamed token causes costs what it
+does in a short chat (1.6 ms against 0.2 ms a pass in a 2,000-row chat). A row joins a box only while
+empty and then stays in it, and a box never splits rows drawn joined (the stylesheet's
+`[data-reacted] + [data-joined]`). Code that walks the root's own children (`:scope >`) sees boxes
+there; `[data-row-key]` lookups are unaffected. A reply's fold (folded, opened) is remembered by a
+hash of its text for 5,000 replies (bot-ui `AssistantBody`), so a row that empties and fills again
+is as it was.
 
 Code that finds a row by `[data-row-key]` gets the wrapper even when it is empty: its position is
 right, its content comes once it is in view. `lib/cards.ts` jumps straight to an empty row (no
 smooth travel from far away) and rings it once it has filled; the find counts an empty row's
 matches by its text (`find/domFind.ts` `matchIdsInFeed`). The browser's own find (from its menu)
 only sees filled rows; ⌘F / Ctrl+F in a chat is the app's find, which reaches every message.
-Room chats (`RoomChatPage.tsx`) have their own scroller and are not windowed.
+Group chats (`RoomChatPage.tsx`) use the same window on their own scroller: each line's wrapper
+carries its `data-row-key`, and the page calls the window's `afterCommit` after its own scroll to the
+newest line. They have no find and no message links.
 
 ## The Bot details pane
 

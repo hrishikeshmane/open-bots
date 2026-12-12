@@ -9,10 +9,10 @@
  * own state, Show more or an open step group, would be lost with their content), the rows `keep`
  * names (the find bar's match), and every row while text is selected in the feed.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
+import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
 
 interface KeyedRow {
   readonly key: string;
@@ -38,7 +38,13 @@ export interface FeedWindow {
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
   readonly version: string;
+  /** The rows' elements (one per row, in order) as the content root's children: older rows in boxes (feedWindow `assignChunks`). */
+  readonly group: (elements: ReadonlyArray<ReactElement>) => ReadonlyArray<ReactElement>;
 }
+
+/** The attribute on a box of older rows (feedWindow `assignChunks`). */
+export const CHUNK_ATTR = "data-feed-chunk";
+const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
 const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
 /** What holds a row's own state when used: a button, a field, a disclosure. */
@@ -112,6 +118,8 @@ export function useFeedWindow(options: {
   readonly keep?: ReadonlyArray<string> | undefined;
   /** True while the feed follows the bottom. */
   readonly anchored: () => boolean;
+  /** Row `index` is drawn joined to the row above it (a sibling rule): never split into two boxes. */
+  readonly joinedAbove?: ((index: number) => boolean) | undefined;
 }): FeedWindow {
   const { rows, scroller, content } = options;
   const rowsNow = useRef(rows);
@@ -156,7 +164,7 @@ export function useFeedWindow(options: {
   }
   for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
   // A row a link opened (`data-linked`) or that rings (`data-kept`, lib/cards.ts): its content stays.
-  for (const row of content.current?.querySelectorAll<HTMLElement>(":scope > [data-linked], :scope > [data-kept]") ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
+  for (const row of content.current?.querySelectorAll<HTMLElement>(`:scope > [data-linked], :scope > [data-kept], :scope > [${CHUNK_ATTR}] > [data-linked], :scope > [${CHUNK_ATTR}] > [data-kept]`) ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
   const arrived: Array<string> = [];
   for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
   for (const key of arrived) seen.current.add(key);
@@ -167,6 +175,34 @@ export function useFeedWindow(options: {
     keyAt: (index) => rows[index]!.key,
     pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key) || measuring.current.has(key),
   });
+  // Older rows in boxes: kept between renders by row key.
+  const chunkOf = useRef(new Map<string, string>());
+  const joinedAbove = options.joinedAbove;
+  const chunks = assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
+  const chunkElements = useRef(new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>());
+  const group = (elements: ReadonlyArray<ReactElement>): ReadonlyArray<ReactElement> => {
+    const out: Array<ReactElement> = [];
+    const made = new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>();
+    for (let index = 0; index < elements.length; ) {
+      const id = chunks[index] ?? null;
+      if (id === null) {
+        out.push(elements[index]!);
+        index += 1;
+        continue;
+      }
+      let end = index + 1;
+      while (end < elements.length && chunks[end] === id) end += 1;
+      const children = elements.slice(index, end);
+      const kept = chunkElements.current.get(id);
+      // The same rows' elements: the same box element, which React skips whole.
+      const element = kept !== undefined && sameElements(kept.children, children) ? kept.element : createElement("div", { className: "flex flex-col", [CHUNK_ATTR]: "", key: `chunk:${id}` }, children);
+      made.set(id, { children, element });
+      out.push(element);
+      index = end;
+    }
+    chunkElements.current = made;
+    return out;
+  };
   // Where the reader is, read before this render's commit changes any row: held after it (afterCommit).
   // Not while the feed follows the bottom: it keeps the view there itself.
   const element = scroller.current;
@@ -200,10 +236,31 @@ export function useFeedWindow(options: {
       } else low = mid + 1;
     }
     if (found === null) return null;
+    // The row held is the first whose top is in view and that has its content: a row that starts
+    // above the view can change its own height (a long reply folds as it mounts), and holding its
+    // top would move everything under it; a blank wrapper (a view that landed in rows not yet
+    // filled, measured at another chat width) would move the rows the reader came from. Else the
+    // first row whose top is in view, else the first row the view meets.
+    let start = Math.max(0, low);
+    const bottom = top + scrollerElement.clientHeight;
+    let topInView = -1;
+    for (let index = start; index < list.length; index += 1) {
+      const element = at(index);
+      if (element === null) break;
+      const rowTop = topIn(element, scrollerElement);
+      if (rowTop >= bottom) break;
+      if (rowTop < top) continue;
+      if (topInView === -1) topInView = index;
+      if (!element.hasAttribute(EMPTY_ATTR)) {
+        topInView = index;
+        break;
+      }
+    }
+    if (topInView !== -1) start = topInView;
     // A few rows from there: a day's caption is keyed by the message under it and goes when older
     // rows arrive, so the first of these still in the chat after the commit is held.
     const rows: Array<HeldRow> = [];
-    for (let index = Math.max(0, low); index < list.length && rows.length < 4; index += 1) {
+    for (let index = start; index < list.length && rows.length < 4; index += 1) {
       const element = at(index);
       if (element !== null) rows.push({ key: list[index]!.key, offset: topIn(element, scrollerElement) - top });
     }
@@ -245,13 +302,34 @@ export function useFeedWindow(options: {
     else setSpan(value);
   }, [scroller, content]);
 
+  // Where the reader is now, kept after every hold, window move and scrolled frame: a row that
+  // changes height with no commit (the chat width changed, a reply folded as it mounted, a picture
+  // loaded) is held against it as the browser lays it out (the observer below), before it paints.
+  // Once a scroll came since it was read, the place is the reader's, not held. A scroll event, not
+  // a changed scrollTop: content that shrinks clamps scrollTop with no scroll event yet, and that is
+  // just when the row in view must be put back.
+  const reading = useRef<ReadonlyArray<HeldRow> | null>(null);
+  const scrolled = useRef(false);
+  // Where the last commit (its holds and moves) left scrollTop: a scroll event there is that write's echo, not the reader.
+  const committedTop = useRef<number | null>(null);
+  const holdNow = useRef(hold);
+  holdNow.current = hold;
+  const capture = useCallback(() => {
+    const element = scroller.current;
+    scrolled.current = false;
+    reading.current = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
+  }, [scroller]);
+
   const schedule = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       update(true);
+      // After this frame's scroll events: a resize later in the frame holds where the reader now is
+      // (the echo of the feed's own write keeps the place the commit held).
+      if (scrolled.current) capture();
     });
-  }, [update]);
+  }, [update, capture]);
   useEffect(
     () => () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -264,6 +342,10 @@ export function useFeedWindow(options: {
   const measure = useCallback(() => {
     if (observer.current !== null || typeof ResizeObserver === "undefined") return observer.current;
     observer.current = new ResizeObserver((entries) => {
+      // Rows changed size after the layout the reader last saw: the row in view stays where it was.
+      const element = scroller.current;
+      const anchor = reading.current;
+      if (anchor !== null && element !== null && !scrolled.current && !anchored.current() && holdAt(anchor, element, (key) => elements.current.get(key) ?? null)) capture();
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
@@ -284,7 +366,7 @@ export function useFeedWindow(options: {
       schedule();
     });
     return observer.current;
-  }, [schedule]);
+  }, [schedule, scroller, capture]);
   useEffect(() => () => observer.current?.disconnect(), []);
 
   const rowRef = useCallback(
@@ -307,9 +389,23 @@ export function useFeedWindow(options: {
     const anchor = held.current;
     held.current = null;
     committed.current = rowsNow.current;
-    if (anchor !== null && element !== null && !anchored.current()) holdAt(anchor, element, (key) => elements.current.get(key) ?? null);
+    const find = (key: string) => elements.current.get(key) ?? null;
+    if (anchor !== null && element !== null && !anchored.current()) {
+      holdAt(anchor, element, find);
+      // Rows this commit mounted may change height in a render of their own right after it (a long
+      // reply folds once measured): the same place is held again once those have run, before paint.
+      // Not once anything else scrolled the feed in that task (the find bringing its match into view).
+      queueMicrotask(() => {
+        if (anchored.current() || !element.isConnected || element.scrollTop !== committedTop.current) return;
+        holdAt(anchor, element, find);
+        committedTop.current = element.scrollTop;
+        capture();
+      });
+    }
     update();
-  }, [scroller, update]);
+    capture();
+    committedTop.current = element?.scrollTop ?? null;
+  }, [scroller, update, capture]);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
   const count = rows.length;
@@ -320,6 +416,7 @@ export function useFeedWindow(options: {
     for (const key of guesses.current.keys()) if (!keys.has(key)) guesses.current.delete(key);
     for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
+    for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
     for (const [key, height] of heights.current) {
       if (keys.has(key)) continue;
       heights.current.delete(key);
@@ -376,5 +473,13 @@ export function useFeedWindow(options: {
     [scroller],
   );
 
-  return { mounted, heightOf, rowRef, anchorIn, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  const onScroll = useCallback(() => {
+    if (scroller.current?.scrollTop !== committedTop.current) {
+      committedTop.current = null;
+      scrolled.current = true;
+    }
+    schedule();
+  }, [schedule, scroller]);
+
+  return { mounted, heightOf, rowRef, anchorIn, onScroll, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }

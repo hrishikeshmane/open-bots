@@ -122,6 +122,24 @@ describe("the card of starter jobs", () => {
     expect(picked).toEqual([]);
   });
 
+  it("keys do nothing once the chat has moved past a card that sits in a box of older rows", () => {
+    const picked: Array<FirstRunJob["id"]> = [];
+    const view = render(bubble("jobs"), { pick: (job) => picked.push(job.id) });
+    // As the feed's window groups older rows: the card's row in a box, the later rows beside the box.
+    const feed = view.firstElementChild!;
+    const box = document.createElement("div");
+    box.setAttribute("data-feed-chunk", "");
+    box.append(feed.firstElementChild!);
+    feed.append(box);
+    press("a");
+    expect(picked).toEqual(["research"]);
+    const later = document.createElement("div");
+    later.dataset.rowKey = "user:1";
+    feed.append(later);
+    press("b");
+    expect(picked).toEqual(["research"]);
+  });
+
   it("says when a job needs an app first", () => {
     const view = render(bubble("jobs", { ...NOTHING, connectable: [GMAIL] }));
     expect(rows(view)[0]!.textContent).toContain(FIRST_RUN_COPY.needs("Gmail"));
