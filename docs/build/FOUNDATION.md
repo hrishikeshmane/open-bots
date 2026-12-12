@@ -328,6 +328,23 @@ setuid. Installed with no sudo and no system package, under `~/opne-bots-dev/too
     The proxy itself works when reached from outside with the session's credentials. This is the
     safer state; the per-host prompt above describes Claude's design, which applies when the relay
     works (e.g. a later Claude, or macOS). WebFetch, outside the sandbox, still asks per site.
+  - **On macOS** (2026-12-11, Claude Code 2.1.345, Seatbelt; `verify:bots-offline` (n) on a Mac, the other spellings by a one-off probe):
+    there is no relay, and the sandbox reaches Claude's proxy on the host directly, so the per-host
+    card is live. A raw socket that ignores the proxy variables gets EPERM for every address (this
+    machine's loopback, `0.0.0.0`, its LAN address, any other host), for a Unix socket (even one in
+    the Bot folder, and the session's own messaging socket) and for a listen. Through the proxy,
+    `127.0.0.1`, `localhost`, `::1`, `0.0.0.0`, `::` and every other spelling of them tried (`127.1`,
+    `2130706433`, `0x7f000001`, `0177.0.0.1`, a trailing dot, upper case, `[::ffff:127.0.0.1]`,
+    `[0:0:0:0:0:0:0:1]`) answer 403 with no card, over plain HTTP, CONNECT and SOCKS; the Mac's own
+    `.local` name raises a card and is refused after Allow (it resolves to this machine). Any other
+    host raises a `SandboxNetworkAccess` card ("Allow network connection to <host>?", its own id, so
+    the launcher's level answerer and saved rules never answer it: `linkApprovalTool` finds no
+    native link) and is reached after Allow, the internet and the Mac's own LAN address alike: a
+    service listening on every address (`*:port`) answers there, one on 127.0.0.1 does not. The
+    sandbox's `NO_PROXY` lists the private ranges, so a plain `curl` to a LAN address goes direct and
+    is refused; a tool that clears `NO_PROXY` goes through the card. Weaker than Linux, where nothing
+    gets out; what would close the LAN-address gap is open (the Mac's own addresses in
+    `deniedDomains` at each ensure, or `strictAllowlist`).
   - **Also seen:** bwrap now and then fails to start a sandboxed command with "Can't bind mount / on /:
     Unable to mount source on destination: Operation not permitted" (2 of ~30 commands in these runs;
     the next command works). It comes in bursts while other sandboxed suites run: in three
