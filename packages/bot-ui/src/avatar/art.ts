@@ -29,7 +29,7 @@ export const PIXEL_ART: Readonly<Record<PixelShapeId, PixelArt>> = {
   /** A robot: a bulb on a stalk, a bolt on each side, two feet. */
   antenna: {
     mirror: true,
-    add: [{ r: [3, 7, 21, 21, 3] }, { r: [11, 3, 13, 7] }, { e: [12, 3, 2.4, 2.4] }, { r: [1, 11, 3, 17, 0.6] }, { r: [6, 20, 10, 23] }],
+    add: [{ r: [3, 7.4, 21, 20.6, 2] }, { r: [11, 3, 13, 7.4] }, { e: [12, 3, 2.4, 2.4] }, { r: [1, 11.6, 3, 16.4, 0.5] }, { r: [6, 20, 10, 23] }],
     eyes: [7, 15, 11],
   },
   /** A kitten: pointed ears. */

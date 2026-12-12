@@ -67,7 +67,7 @@ export interface Still {
 }
 
 /** How strong the body's form is: black and white over the Bot's colour, so it suits every colour. */
-export const PAINT = { shade: 0.18, light: 0.2, grain: 0.09 } as const;
+export const PAINT = { shade: 0.18, light: 0.2, grain: 0.07 } as const;
 
 /** One layer of a body's form: a path in black or white at an alpha. */
 export interface PaintLayer {

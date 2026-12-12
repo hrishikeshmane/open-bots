@@ -6,7 +6,7 @@
 //   node packages/bot-ui/src/avatar/sheet.mjs --out /tmp/sheet.html                 every character and state, light and dark
 //   node packages/bot-ui/src/avatar/sheet.mjs --view families --out /tmp/fam.html   the two families side by side
 //   node packages/bot-ui/src/avatar/sheet.mjs --view live --out /tmp/live.html      the generated Lottie files, playing
-//   node packages/bot-ui/src/avatar/sheet.mjs --view strips --out /tmp/strips.html  every clip frame by frame (--shapes kit,squircle)
+//   node packages/bot-ui/src/avatar/sheet.mjs --view strips --out /tmp/strips.html  every clip frame by frame (--shapes kit,squircle; --states idle,done)
 //
 // Needs Node 23+ (it strips the types of the .ts modules it imports).
 import * as fs from "node:fs";
@@ -31,6 +31,8 @@ const { values } = parseArgs({
     theme: { type: "string", default: "both" },
     // --view live: only these characters (comma-separated).
     shapes: { type: "string" },
+    // --view strips: only these states' clips (comma-separated), reactions left out.
+    states: { type: "string" },
   },
 });
 
@@ -164,7 +166,7 @@ function strips() {
     const character = CHARACTER[shape];
     const motion = MOTION[character.family];
     const rows = segmentsOf(motion)
-      .filter((segment) => !segment.name.includes("/!") || segment.name.startsWith("idle/!"))
+      .filter((segment) => (values.states ? values.states.split(",").includes(segment.name.split("/")[0]) && !segment.name.includes("/!") : !segment.name.includes("/!") || segment.name.startsWith("idle/!")))
       .map((segment) => {
         const step = Math.max(1, Math.ceil(segment.frames / 14));
         const frames = [];
