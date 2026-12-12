@@ -5,7 +5,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, it } from "node:test";
 
-import { assertIsolated, botTmpRoot, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, sweepShortBotTmps, wrappedNativeBinary } from "../src/paths.mjs";
+import { assertIsolated, botTmpRoot, canonicalPath, dedicatedHomeEnabled, ensureDirs, ensureServerHome, hardenStateTree, homeShort, IsolationError, nativeResolveNote, nativeVersionsDir, resetRefusal, resolveLayout, resolveNativeBinary, sweepShortBotTmps, wrappedNativeBinary } from "../src/paths.mjs";
 import { controlPaths } from "../src/control/config.mjs";
 import { botTmpTooLong } from "../src/control/sandbox.mjs";
 
@@ -109,6 +109,17 @@ describe("assertIsolated", () => {
     } finally {
       home.cleanup();
     }
+  });
+});
+
+describe("homeShort: a path as `status` and `start` both write it", () => {
+  it("is ~/… inside the home, and nothing else is rewritten", () => {
+    assert.equal(homeShort("/Users/sam/.openbots", "/Users/sam"), "~/.openbots");
+    assert.equal(homeShort("/Users/sam/.openbots/logs", "/Users/sam/"), "~/.openbots/logs");
+    assert.equal(homeShort("/Users/sam", "/Users/sam"), "~");
+    assert.equal(homeShort("/Users/samuel/.openbots", "/Users/sam"), "/Users/samuel/.openbots", "a longer name is another home");
+    assert.equal(homeShort("/srv/openbots", "/Users/sam"), "/srv/openbots");
+    assert.equal(homeShort("/srv/openbots", "/"), "/srv/openbots", "a home of / shortens nothing");
   });
 });
 

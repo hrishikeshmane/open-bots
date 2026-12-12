@@ -40,7 +40,7 @@ import { nativeSettingNotes } from "../src/nativeHints.mjs";
 import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
 import { redactLog, redactShared, serverLogText } from "../src/logRedact.mjs";
-import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
+import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, homeShort, resetRefusal, resolveLayout } from "../src/paths.mjs";
 import { ourLivePid, readPidFile, writeWhole } from "../src/pidFile.mjs";
 import { busyPorts, busyPortsMessage, describeConflicts, firstStartPorts, listenersSettled, otherInstallPorts, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
@@ -645,7 +645,8 @@ function migrateServerLog() {
  */
 function stateLine() {
   const inside = path.resolve(layout.t3Home) === path.join(layout.root, layout.dev ? "t3home" : "t3");
-  return inside ? `state ${layout.root} (the server's data and the Bot folders are in it)` : `state ${layout.root}; server data ${layout.t3Home}`;
+  // `~/…` as `status` says it (mac-pass: `start` printed the full path, `status` the short one).
+  return inside ? `state ${homeShort(layout.root)} (the server's data and the Bot folders are in it)` : `state ${homeShort(layout.root)}; server data ${homeShort(layout.t3Home)}`;
 }
 
 /** The server's log `logs` shows: logs/server.log, or the older logs/t3.log if that is newer (or the only one). */
@@ -1092,7 +1093,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   }
   beforeDie.splice(beforeDie.indexOf(restorePorts), 1);
   say(`server ${t3.version} is up: ${t3Url} (supervisor pid ${supervisor.pid})`);
-  say(`${stateLine()}; logs ${layout.logDir}`);
+  say(`${stateLine()}; logs ${homeShort(layout.logDir)}`);
   if (webRoot) say(`OpenBots web app: ${webUrl}`);
   if (layout.dev) {
     say(`provider: fake agent${values["with-claude"] ? " (+ claude-bots enabled: real Claude)" : " (claude-bots off)"}${values["with-codex"] ? " (+ codex-bots enabled: real Codex)" : "; codex-bots off"}; the server's built-in codex and claudeAgent off`);
