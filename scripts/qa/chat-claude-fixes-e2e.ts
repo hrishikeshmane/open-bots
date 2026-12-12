@@ -190,10 +190,13 @@ try {
     { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const text = document.querySelector('[data-testid=pending-row]')?.textContent ?? ''; if (text.startsWith('Writing') || Date.now() - t0 > 20000) resolve('noop'); else setTimeout(tick, 100); }; tick(); })" },
     read("writing"),
     ...shots("06-writing-1440"),
-    { sleep: 9_000 },
+    // The slow reply has finished (its last words are in, no pending row) before the next message.
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const done = [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Monday morning')) && !document.querySelector('[data-testid=pending-row]'); if (done || Date.now() - t0 > 60000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 500 },
     // 6. single line breaks
     ...send(`/script ${JSON.stringify({ steps: [{ say: "Counting:\n1\n2\n3\n\nSend it to:\nLilet Park\n12 Rua Augusta\nLisbon", chunkMs: 10 }] })}`),
-    { sleep: 3_000 },
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const done = [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Rua Augusta')) && !document.querySelector('[data-testid=pending-row]'); if (done || Date.now() - t0 > 30000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 500 },
     read("breaks-desktop"),
     ...shots("07-breaks-1440"),
     { viewport: [390, 844] },

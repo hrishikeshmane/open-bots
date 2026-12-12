@@ -886,6 +886,8 @@ try {
     { goto: `${web}/bots/${SCOUT}` },
     waitUntil("document.querySelector('[data-testid=decision-dock] [data-testid=question-card]')", 30_000),
     ...settle("[data-testid=decision-dock]"),
+    // The card takes the focus once it has docked; on a loaded host that can land after the settle.
+    waitUntil("document.querySelector('[data-testid=decision-dock]')?.contains(document.activeElement)", 5_000),
     state("question-1440"),
     ...shots("13-question-docked-1440"),
     // Sending while a card waits: one line says when the Bot reads it (review r1 SHOULD 6).
