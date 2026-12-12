@@ -206,9 +206,11 @@ try {
   })`;
   const PANE = "[data-testid=details-pane]";
   const DRAWER = "[data-testid=details-drawer]";
-  const SETTINGS = "[data-testid=bot-settings][data-section=routines]";
+  // The old Bot settings › Routines link opens the Bot panel's Details tab (shell design §4: "{Name}
+  // settings" is gone), so its reads are scoped to that tab.
+  const SETTINGS = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=routines]";
   const ready = `${PANE} [data-testid=limit-card]`;
-  // Routines are in the Bot panel itself (no More fold); the day's count is Bot settings › Routines'.
+  // Routines are in the Bot panel itself (no More fold); the day's count was Bot settings › Routines' (now the old link's Details tab).
   const toRoutines = { eval: "(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); [...document.querySelectorAll('[data-testid=details-routines]')].find((section) => section.checkVisibility())?.scrollIntoView({ block: 'start' }); return 'noop'; })()" };
   // The .dark class too: after a switch to the phone viewport the emulated color scheme alone didn't take.
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
@@ -241,7 +243,7 @@ try {
     { screenshot: path.join(out, "desktop-dialog-light.png") },
     { press: "Escape" },
     { sleep: 400 },
-    // Bot settings › Routines: the full rows, the card and the day's count.
+    // The old Bot settings › Routines link (the panel's Details tab): the rows, the card and the day's count.
     { goto: `${web}/bots/${slug}/edit?section=routines` },
     { waitFor: `${SETTINGS} [data-testid=limit-card]` },
     { waitFor: `${SETTINGS} [data-testid=limits-usage]` },

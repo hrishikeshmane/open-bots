@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * The panel's Needs you row (shell design §5) opens "{Name} settings" at the page it names, through
- * `revealDetailsSection`: at what needs you, apps first.
+ * The panel's Waiting for you row (shell design §4) opens the sub-page where what needs you is
+ * (./panelNav): apps first.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,10 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { DetailsAttentionState } from "./fold";
 
-const navigate = vi.fn();
 const reveal = vi.fn();
-vi.mock("@tanstack/react-router", () => ({ useNavigate: () => navigate }));
-vi.mock("../../lib/connectors", () => ({ revealDetailsSection: reveal }));
+vi.mock("./panelNav", () => ({ setPanelPlace: reveal }));
 vi.mock("../connectors/AppsDetails", () => ({ AppsAttention: () => null }));
 vi.mock("./RulesSection", () => ({ RulesAttention: () => null }));
 
@@ -45,11 +43,14 @@ describe("the panel's Needs you row", () => {
     expect(q("[data-testid=details-needs-you]")).toBeNull();
   });
 
-  it("says the first thing, counts the rest, and opens Bot settings at it", () => {
+  it("says the first thing, counts the rest, and opens where it is", () => {
     render(createElement(DetailsAttentionState, { value: { "details.rules": "A rule is paused", "connectors.apps": "Gmail isn't connected" } }, createElement(NeedsYouSection, { selection })));
     const row = q("[data-testid=details-needs-you]")!;
-    expect(row.textContent).toBe("Gmail isn't connected · 1 moreFix");
+    expect(row.textContent).toBe("Waiting for youGmail isn't connected · 1 more");
     act(() => row.click());
-    expect(reveal).toHaveBeenCalledWith(navigate, "inbox", "connectors.apps");
+    expect(reveal).toHaveBeenCalledWith({ slug: "inbox", tab: "details", page: "apps", dialog: null });
+    render(createElement(DetailsAttentionState, { value: { "details.rules": "A rule is paused" } }, createElement(NeedsYouSection, { selection })));
+    act(() => q("[data-testid=details-needs-you]")!.click());
+    expect(reveal).toHaveBeenLastCalledWith({ slug: "inbox", tab: "advanced", page: "rules", dialog: null });
   });
 });
