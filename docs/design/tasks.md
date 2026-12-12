@@ -84,6 +84,16 @@ thing read is always the answer.
 - Old failures the sidebar no longer marks: once seen, a failure is in Done today as "didn't finish".
 - Illustrations, a header bar, a summary sentence over the list.
 
+## An answer lost with the page
+
+Allow once and an option tap on a row go through `sendRemembered` (connection/pressedAnswers, the
+dock's own way), with the hash of the chat's own docked card for that request (`askedOf`, built from
+the live chat the row keeps mounted). If the page goes away before the answer leaves, the chat's card
+says "You pressed Allow once, but it didn't reach your computer. Press it again." when it next opens,
+and nothing is sent by itself. The row's rule (`allowInPlaceLines`, `answerInPlace`) is checked
+before the press is recorded, so a press is never kept for something the row could not show whole;
+without the chat's docked card no press is recorded.
+
 ## Two counts, each meaning one thing
 
 - **The page and its sidebar row count rows**: Waiting on you's rows (bot-kit `tasks`

