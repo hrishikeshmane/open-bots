@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExecutorStatus } from "../control/index.ts";
-import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPortProblem, appsPower, appsSetupLine, canTurnOn, MCP_PRESETS, noAppsYetLine, remoteHostProblem } from "./appsSetup.ts";
+import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPortProblem, appsPower, appsSetupLine, canTurnOn, MCP_PRESETS, noAppsYetLine, remoteHostProblem, searchEmptyLine } from "./appsSetup.ts";
 import { customAppUrlProblem } from "./customApi.ts";
 
 const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
@@ -175,5 +175,22 @@ describe("noAppsYetLine", () => {
     expect(noAppsYetLine(["Gmail", "Google Calendar", "Slack"])).toBe("Give it Gmail, Google Calendar, Slack");
     expect(noAppsYetLine(["Gmail", "Google Calendar", "Slack", "Notion"])).toBe("Give it Gmail, Google Calendar, Slack…");
     expect(noAppsYetLine([])).toBe("Give it the apps it needs");
+  });
+});
+
+describe("searchEmptyLine", () => {
+  const status = (fields: Partial<ExecutorStatus>) => ({ configured: false, reachable: false, ...fields }) as ExecutorStatus;
+  it("with apps answering, the way on is the app's address", () => {
+    expect(searchEmptyLine(" gmail ", status({ configured: true, reachable: true }))).toBe("No app called “gmail”. Add it from its URL.");
+  });
+  it("before apps are ready, says so: the app may be in the catalog (QA Q-12)", () => {
+    expect(searchEmptyLine("gmail", status({}))).toMatch(/^Apps are getting ready/);
+    expect(searchEmptyLine("gmail", status({ turnOn: { state: "starting", progress: 40, error: null, at: null } as never }))).toMatch(/^Apps are getting ready/);
+    expect(searchEmptyLine("gmail", status({ configured: true, reachable: false }))).toMatch(/^Apps are getting ready/);
+    expect(searchEmptyLine("gmail", null)).toMatch(/^Apps are getting ready/);
+  });
+  it("turned off, or a computer that can't run them, says that", () => {
+    expect(searchEmptyLine("gmail", status({ off: true }))).toBe("Apps are off. Turn them on to find more.");
+    expect(searchEmptyLine("gmail", status({ hostProblem: "glibc too old" }))).toBe("Apps can't run on this computer yet.");
   });
 });

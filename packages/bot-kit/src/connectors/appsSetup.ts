@@ -13,6 +13,21 @@ import { urlErrorLine } from "./appsCopy.ts";
 /** A search that finds no app (apps-v2 Appendix B): the way on is its address. */
 export const NO_PRESET_LINE = "Add it from its URL.";
 export const noAppLine = (query: string) => `No app called “${query.trim()}”. ${NO_PRESET_LINE}`;
+/** Apps aren't set up and answering yet, so the catalog's apps aren't listed (only the one-tap ones are). */
+export const APPS_GETTING_READY_LINE = "Apps are getting ready. Search again in a moment.";
+
+/**
+ * A search that finds no app (QA Q-12): with apps answering, the way on is its address; before
+ * they are, the catalog isn't listed yet, so it says that instead of "No app called …" (the app
+ * may well be there), or that they are off, or that this computer can't run them.
+ */
+export function searchEmptyLine(query: string, status: ExecutorStatus | null): string {
+  if (status !== null && status.configured && status.reachable) return noAppLine(query);
+  if (appsOffLine(status) !== null) return "Apps are off. Turn them on to find more.";
+  if (appsElsewhere(status)?.kind === "host") return "Apps can't run on this computer yet.";
+  return APPS_GETTING_READY_LINE;
+}
+
 /** Where sign-ins live, said once (the trust line's tooltip). */
 export const SIGN_INS_LINE = "Sign-ins stay on your computer; OpenBots and your Bots never see a password or token.";
 

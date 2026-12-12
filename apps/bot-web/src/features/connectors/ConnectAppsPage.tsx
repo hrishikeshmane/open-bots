@@ -24,9 +24,9 @@ import {
   connectedCards,
   connectedCount,
   MORE_GROUPS,
-  noAppLine,
   pastedUrl,
   recommendedCards,
+  searchEmptyLine,
   SIGN_INS_LINE,
   type AppCard,
   type AppGroupId,
@@ -228,6 +228,8 @@ function ConnectedSummary() {
 
 /** Once a page load: apps set up here but not answering start again by themselves, quietly. */
 let restartTried = false;
+/** Once a page load: a search that finds nothing before apps are set up sets them up (what a first Connect does). */
+let setupTried = false;
 
 function ConnectAppsBody(props: { readonly page?: boolean }) {
   useAppsLive();
@@ -332,6 +334,17 @@ function Grid(props: {
   }, [props.focus]);
   useEffect(() => setShown(PAGE), [query, group]);
   const url = pastedUrl(query);
+  // Searching for an app before apps are set up (QA Q-12): only the one-tap apps are listed, so
+  // "Apps are getting ready" must be true. Set them up now, as the launcher does as it starts and a
+  // first Connect does; "Getting apps ready… N%" shows above, then the whole catalog.
+  const searching = query.trim().length > 0;
+  // Not set up and not setting up; never apps the owner turned off, or a computer that can't run them.
+  const idle = appsPower(props.status) === "off" && props.status.off !== true && canTurnOn(props.status);
+  useEffect(() => {
+    if (!searching || !idle || phone || setupTried || url !== null) return;
+    setupTried = true;
+    void turnOnApps();
+  }, [searching, idle, phone, url]);
   // Recommended as the grid opened: connecting one there keeps it in place (Connected) until the next open.
   const [pinned, setPinned] = useState<ReadonlyArray<string> | null>(null);
   if (pinned === null && props.cards !== null && props.cards.length > ONE_LIST_MAX) setPinned(recommendedCards(props.cards).map((card) => card.key));
@@ -365,7 +378,6 @@ function Grid(props: {
   const cardsOf = (cards: ReadonlyArray<AppCard>) => cards.map((card) => <AppCardView card={card} focused={focusOf(card)} key={card.key} status={props.status} />);
   // Another program on the apps' port: AppsSetupLine says so with Try again, so not "Apps aren't running" as well.
   const stopped = props.status.configured && !props.status.reachable && !down && props.status.turnOn?.state !== "starting" && appsPortProblem(props.status) === null;
-  const searching = query.trim().length > 0;
   const addOwn = (
     <Tooltip>
       <TooltipTrigger
@@ -469,7 +481,7 @@ function Grid(props: {
         ) : null}
         {single !== null && !(single.cards.length === 0 && skillsFound.length > 0) ? (
           <CatalogList onViewAll={pick} section={{ ...single, cards: single.cards.slice(0, shown) }} testId="apps-all">
-            {single.cards.length === 0 && skillsFound.length === 0 ? <EmptyState className="col-span-full px-2.5 text-[13.5px]" data-testid="no-preset-line" line={searching ? noAppLine(query) : "No apps here yet."} variant="inline" /> : cardsOf(single.cards.slice(0, shown))}
+            {single.cards.length === 0 && skillsFound.length === 0 ? <EmptyState className="col-span-full px-2.5 text-[13.5px]" data-testid="no-preset-line" line={searching ? searchEmptyLine(query, props.status) : "No apps here yet."} variant="inline" /> : cardsOf(single.cards.slice(0, shown))}
             {/* A short catalog (no chips, so no More) ends with it too: it fills the grid instead of a hole. */}
             {(searching || single.id === "all") && url === null && !phone && single.cards.length <= shown ? addOwn : null}
           </CatalogList>

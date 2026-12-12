@@ -27,7 +27,7 @@ vi.mock("../../lib/connectors/icons", () => ({ useAppIconSrc: () => null }));
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../connection/control")>()), useIsPhoneCredential: () => false, launcherControlClient: () => null }));
 vi.mock("../../connection/launcherEvents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../connection/launcherEvents")>()), useLauncherTopic: () => ({ status: "idle" }) }));
 
-const { AppCardView } = await import("./AppCard");
+const { AppCardView, cardFaces } = await import("./AppCard");
 const { SIGN_IN_CHANNEL } = await import("./useConnectFlow");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -109,5 +109,18 @@ describe("an app card on a phone-sized screen", () => {
     const classes = shown("card-connect")!.className.split(/\s+/);
     expect(classes).toContain("max-md:h-11");
     expect(classes).toContain("max-md:min-w-11");
+  });
+});
+
+describe("a first Connect while apps get ready", () => {
+  // QA Q-12: the card sat at "Connecting…" while apps were being set up, with no word of how far.
+  const idle = { status: "idle" } as never;
+  it("says how far apps are, in the card, while they are set up", () => {
+    const status = { configured: false, reachable: false, turnOn: { state: "starting", progress: 40 } } as ExecutorStatus;
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status }).line).toEqual({ face: "opening", text: "Getting apps ready… 40%" });
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status: { configured: false, reachable: false } as ExecutorStatus }).line).toEqual({ face: "opening", text: "Getting apps ready…" });
+  });
+  it("with apps answering, it is just Connecting…", () => {
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status: ON }).line).toEqual({ face: "opening" });
   });
 });
