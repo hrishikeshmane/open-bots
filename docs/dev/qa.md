@@ -487,6 +487,10 @@ compare a change the same way on the same machine.
   (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
 - `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
   service, package or browser of the machine is touched, and "opened in the browser" is observed.
+- Setup leaves the always-on service off here by its own rule (a `HOME` that isn't the login
+  user's; `defaultServiceRefusal` in `apps/openbots/src/service.mjs`: also a dev stack, a checkout,
+  `CI`, an `OPEN_BOTS_HOME` other than `~/.openbots`). A run that brings stand-ins for every service
+  manager may set `OPEN_BOTS_SERVICE_DEFAULT=on` to see the default install; never without them.
 - `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
   once without it to see the real download.
 - On a setup screen it stops and records the one button the screen offers. It never presses a

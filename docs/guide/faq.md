@@ -15,8 +15,9 @@ OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), a
 an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**
-No. Bots and routines run while your computer and OpenBots run. With the service (`openbots service install`),
-OpenBots keeps running when you log out and comes back after a restart, so an always-on machine
+No. Bots and routines run while your computer and OpenBots run. Setup installs a small user service
+so OpenBots keeps running when you log out and comes back after a restart (Settings › Computer ›
+**Keeps running after a restart** turns it off; [Always on](install.md#always-on)), so an always-on machine
 (a home server, a cloud desktop) keeps your Bots available. A daily routine due while the computer was
 off is skipped, unless you turn on **Catch up on start** for it (off by default). Then it runs once
 when OpenBots starts. See [Routines](routines.md#catch-up-on-start).

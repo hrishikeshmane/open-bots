@@ -11,12 +11,14 @@ import { nodeCommand } from "./env.mjs";
 import { PACKAGED } from "./kit.mjs";
 import { APP_DIR } from "./paths.mjs";
 import {
+  KINDS,
   SERVICE_NAME,
   crontabLockFile,
   cronLinesOf,
   defaultRun,
   detectKind,
   launchdLabel,
+  managerActive,
   managerCommands,
   markStopped,
   readCrontab,
@@ -29,6 +31,7 @@ import {
   serviceProblemText,
   serviceStatus,
   serviceWords,
+  startsAtBoot,
   stateId,
   systemdProblems,
   updateCrontab,
@@ -99,8 +102,12 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     }
   }
 
-  /** systemd: lingering on (T3's requireSystemdPrerequisites: loginctl without a password, else the sudo line, asked first). */
-  async function ensureLinger({ ask, interactive }) {
+  /**
+   * systemd: lingering on (T3's requireSystemdPrerequisites: loginctl without a password, else the
+   * sudo line, asked first). `quiet` (setup's default, Settings): never sudo, nothing said; the
+   * caller says what is left from `problems`.
+   */
+  async function ensureLinger({ ask, interactive, quiet = false }) {
     const problems = systemdProblems(run, uid);
     if (!problems.includes("linger-disabled")) return { enabled: false, problems };
     if (run("loginctl", ["enable-linger", "--no-ask-password", ...(uid === undefined ? [] : [String(uid)])]).status === 0) return { enabled: true, problems: [] };
@@ -108,16 +115,19 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     if (interactive && (await ask(`  Lingering needs an administrator once: sudo loginctl enable-linger ${user}. Run it? [Y/n] `, true))) {
       if (run("sudo", ["loginctl", "enable-linger", user], { inherit: true }).status === 0) return { enabled: true, problems: [] };
     }
-    say(`  ! ${serviceProblemText("linger-disabled")}`);
+    if (!quiet) say(`  ! ${serviceProblemText("linger-disabled")}`);
     return { enabled: false, problems: ["linger-disabled"] };
   }
 
   /**
    * Installs (or repairs) the service and starts OpenBots through it. A supervisor started detached
    * (`openbots start`) is stopped first for systemd and launchd (they must own the process); cron
-   * watches it as it is. `{ changed, kind, name }`.
+   * watches it as it is. `adopt` (setup's default and Settings' switch): nothing is stopped, the
+   * service is started beside a running OpenBots and its `openbots run` watches that one
+   * (bin/openbots.mjs runForeground), so the page that asked keeps working. `{ changed, kind, name, linger }`:
+   * `linger`, what lingering still needs (["linger-disabled"]: an administrator's `loginctl enable-linger`).
    */
-  async function install({ ask = async () => true, interactive = false, quietIfCurrent = false } = {}) {
+  async function install({ ask = async () => true, interactive = false, quietIfCurrent = false, adopt = false } = {}) {
     const kind = record()?.kind && !values.cron && MANAGED.has(record().kind) ? record().kind : chosenKind();
     const name = nameOf();
     const planned = plan(kind, name);
@@ -125,12 +135,14 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     const upToDate = before?.kind === kind && before?.name === name && current(planned);
     let linger = { enabled: before?.lingerEnabled === true, problems: [] };
     if (kind === "systemd-user") {
-      const result = await ensureLinger({ ask, interactive });
+      const result = await ensureLinger({ ask, interactive, quiet: adopt });
       linger = { enabled: linger.enabled || result.enabled, problems: result.problems };
     }
-    if (upToDate && ops.running()) {
+    // The owner asked for it: their earlier "no" (Settings' switch, `setup --no-service`) is gone.
+    if (readInstall(layout)?.serviceOff) writeInstall(layout, { serviceOff: null });
+    if (upToDate && ops.running() && startsAtBoot(before, { run, root: layout.root, uid })) {
       if (!quietIfCurrent) say(`service ${name} (${kind}) is installed and running`);
-      return { changed: false, kind, name };
+      return { changed: false, kind, name, linger: linger.problems };
     }
     // A service of another kind or name for this state dir goes first (one per install).
     if (before && (before.kind !== kind || before.name !== name)) await uninstall({ quiet: true });
@@ -152,18 +164,59 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       fs.writeFileSync(tmp, planned.text, { mode: 0o644 });
       fs.chmodSync(tmp, 0o644);
       fs.renameSync(tmp, planned.file);
-      writeInstall(layout, { service: { kind, name, file: planned.file, lingerEnabled: linger.enabled, installedAt: new Date().toISOString() } });
+      writeInstall(layout, { service: { kind, name, file: planned.file, lingerEnabled: linger.enabled, installedAt: before?.kind === kind && before?.name === name && before.installedAt ? before.installedAt : new Date().toISOString() } });
       markStopped(layout.runDir, false);
-      if (ops.running()) {
-        say("handing the running OpenBots over to the service (a few seconds' pause)");
-        await ops.stopDetached();
+      if (adopt) runSteps(planned.commands.adopt, run);
+      else {
+        if (ops.running()) {
+          say("handing the running OpenBots over to the service (a few seconds' pause)");
+          await ops.stopDetached();
+        }
+        runSteps(planned.commands.activate, run);
       }
-      runSteps(planned.commands.activate, run);
     }
-    const up = await ops.waitRunning(120_000);
+    const up = adopt && ops.running() ? true : await ops.waitRunning(120_000);
     if (!up) die(`the service ${name} was installed but OpenBots didn't come up within 2 minutes. See ${logPath} (\`openbots logs --service\`)`, "SERVICE_FAILED");
     say(`service ${name} installed (${kind}): ${serviceWords(kind)}`);
-    return { changed: true, kind, name };
+    return { changed: true, kind, name, linger: linger.problems };
+  }
+
+  /**
+   * Settings' switch off: OpenBots won't start by itself after the next restart, and what runs now
+   * keeps running. cron: its two lines go (the watchdog with them). systemd and launchd: disabled
+   * (`systemctl --user disable`, `launchctl disable`), never stopped; the unit or plist and the
+   * record stay (`boot: false`), so `openbots stop` and `restart` still go through the manager and
+   * a stop sticks. The owner's "no" is kept (`serviceOff`) so setup never turns it back on itself.
+   */
+  async function turnOff({ by = "settings" } = {}) {
+    const recorded = record();
+    const crontab = readCrontab(run);
+    if (crontab !== null && cronLinesOf(crontab, layout.root).length > 0) {
+      try {
+        await updateCrontab(layout.root, [], { run, lockFile });
+      } catch (error) {
+        return die(`${error.message}. Remove the lines ending in "state=${stateId(layout.root)}" with \`crontab -e\`.`, "SERVICE_FAILED");
+      }
+    }
+    if (MANAGED.has(recorded?.kind)) {
+      runSteps(managerCommands(recorded.kind, recorded.name, { uid, file: recorded.file }).bootOff, run);
+      writeInstall(layout, { service: { ...recorded, boot: false } });
+    } else if (recorded) writeInstall(layout, { service: null });
+    writeInstall(layout, { serviceOff: { by, at: new Date().toISOString() } });
+  }
+
+  /**
+   * What Settings' switch shows, read from the manager: `{ on, kind, name, available, installedAt,
+   * lingerNeeded }`. `on`: OpenBots starts by itself after a restart. `available`: this computer has
+   * a manager OpenBots can use (an installed record counts).
+   */
+  function bootState() {
+    const recorded = record();
+    const kind = recorded && KINDS.includes(recorded.kind) ? recorded.kind : null;
+    const on = startsAtBoot(recorded, { run, root: layout.root, uid });
+    const available = kind !== null || detectKind({ platform, run }) !== null;
+    const lingerNeeded = on && kind === "systemd-user" && systemdProblems(run, uid).includes("linger-disabled");
+    return { on, kind, name: recorded?.name ?? null, available, installedAt: typeof recorded?.installedAt === "string" ? recorded.installedAt : null, lingerNeeded };
   }
 
   /** Removes the service for this state dir (or `--name`'s cron lines). OpenBots itself stops with a systemd or launchd service. */
@@ -216,11 +269,20 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     const commands = managerCommands(recorded.kind, recorded.name, { uid, file: recorded.file });
     if (action !== "stop") markStopped(layout.runDir, false);
     if (action === "start" && ops.running()) return true;
-    // A detached supervisor (a start from before the service) would hold the ports: it goes first.
-    if (action !== "stop" && ops.running() && !status().active) await ops.stopDetached();
-    runSteps(commands[action], run);
+    // A supervisor the manager doesn't run (started before the service, or by `start` while the
+    // unit was off): a stop stops it directly (the manager has nothing to stop, and waiting on it
+    // would time out); a restart stops it first, as it would hold the ports, then the manager starts.
+    const detached = ops.running() && !managerActive(recorded, { run, uid });
+    if (action === "stop" && detached) {
+      await ops.stopDetached();
+      return true;
+    }
+    if (detached) await ops.stopDetached();
+    // `kickstart -k` needs a loaded job: one that isn't loaded is bootstrapped.
+    const steps = action === "restart" && recorded.kind === "launchd" && !managerActive(recorded, { run, uid }) ? commands.start : commands[action];
+    runSteps(steps, run);
     const settled = action === "stop" ? await ops.waitStopped(60_000) : await ops.waitRunning(120_000);
-    if (!settled) die(`\`${commands[action].map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`, "SERVICE_FAILED");
+    if (!settled) die(`\`${steps.map(([command, args]) => [command, ...args].join(" ")).join("; ")}\` ran, but OpenBots didn't ${action === "stop" ? "stop" : "come up"} in time. See ${logPath}`, "SERVICE_FAILED");
     if (action === "stop" && ops.running()) await ops.stopDetached();
     return true;
   }
@@ -238,5 +300,5 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
     say(`then: ${planned.commands.activate.map(([command, args]) => [command, ...args].join(" ")).join(" && ")}`);
   }
 
-  return { record, plan, install, uninstall, status, through, show, launcherPath, logPath };
+  return { record, plan, install, uninstall, turnOff, bootState, status, through, show, launcherPath, logPath };
 }
