@@ -2,8 +2,11 @@
 // Runs the end-to-end scripts in this folder one after another on private port lanes and writes
 // which pass, so "which e2e scripts fail on this commit, and why" is one command.
 //
-//   node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …]
-//     [--only a,b] [--skip a,b] [--timeout-min 15] [--focus-pulse] [--list]
+//   node scripts/qa/e2e-all.mjs --out DIR (--lanes N --port-base P | --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] …)
+//     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--timeout-min 15] [--focus-pulse] [--list]
+// --lanes N --port-base P makes N lanes itself: lane i is DIR/lanes/<i> (the sandbox tools copied
+// in from $OPEN_BOTS_DEV_DIR/tools, else the dev root's) on ports P+20i … P+20i+19.
+// --rerun runs only the scripts that failed or timed out in PREVIOUS_DIR/results.json.
 // --focus-pulse runs every script's pages with a window focus event every 2.5 s
 // (OPEN_BOTS_QA_FOCUS_PULSE, see browser.mjs): a second run with it shows which scripts fail only
 // because a page load's failed reads are never read again until the tab is refocused.
@@ -24,9 +27,12 @@
 import { execFileSync, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as net from "node:net";
+import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "../..");
@@ -34,72 +40,80 @@ const { values } = parseArgs({
   options: {
     out: { type: "string" },
     lane: { type: "string", multiple: true },
+    lanes: { type: "string" },
+    "port-base": { type: "string" },
     only: { type: "string" },
     skip: { type: "string" },
+    rerun: { type: "string" },
     "timeout-min": { type: "string", default: "15" },
     list: { type: "boolean", default: false },
     "focus-pulse": { type: "boolean", default: false },
   },
 });
 
-// What each script takes beyond `--t3-port --control-port --web-port`. `out`: the flag for its
-// screenshots dir. `web: false`: no web port. `extra`: more port flags. `serve`: a bot-web the
-// script wants running first ("preview" the built app, "dev" Vite), pointed at its T3.
-// `notRun`: why this runner leaves it out.
+// Each script's port flags and screenshots flag are read from its own `parseArgs` options: the T3
+// port (`--t3-port`, `--server-port` or `--port`) first, then `--control-port`, `--web-port` and any
+// other `--*-port` in the order the script declares them; `--out`, else `--shots`, gets DIR/<script>/.
+// SPECIAL holds only what the source can't say. `ports`: the port flags, when they are not the
+// lane's (server-offline runs in a network namespace with its own). `serve`: a bot-web the script
+// wants running first ("preview" the built app, "dev" Vite), pointed at its T3. `minutes`: its
+// timeout. `notRun`: why this runner leaves it out.
 const SPECIAL = {
-  "bot-settings-e2e.ts": { out: "out" },
-  "chat-claude-fixes-e2e.ts": { out: "out", extra: ["dev-port"], serve: "preview" },
-  "chat-polish-e2e.ts": { out: "out" },
-  "claude-stale-session-e2e.ts": { web: false },
+  "chat-claude-fixes-e2e.ts": { serve: "preview" },
   "codex-bots-stub-e2e.ts": { serve: "preview" },
-  "codex-computer-e2e.ts": { web: false },
   "codex-honesty-e2e.ts": { serve: "preview" },
-  "computer-e2e.ts": { extra: ["fixture-port"] },
-  "connect-e2e.mjs": { ports: ["server-port", "control-port", "web-port"] },
-  "connectors-e2e.ts": { web: false },
-  "dock-e2e.ts": { out: "out" },
-  "edited-draft-e2e.ts": { extra: ["recorder-port"] },
   "env-pointers-e2e.ts": { serve: "preview" },
-  "files-e2e.ts": { out: "out" },
-  "fresh-install-app-e2e.ts": { out: "out", serve: "dev" },
-  "fresh-start-e2e.ts": { out: "out" },
-  "honest-routines-e2e.ts": { out: "out" },
-  "missed-run-e2e.ts": { out: "out", minutes: 20 },
+  "fresh-install-app-e2e.ts": { serve: "dev" },
+  "missed-run-e2e.ts": { minutes: 20 },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
-  "primary-e2e.ts": { out: "out" },
-  "push-e2e.ts": { web: false },
-  "quiet-e2e.ts": { out: "out", minutes: 25 },
-  "quiet-hours-e2e.ts": { out: "out" },
-  "redirect-e2e.ts": { out: "out" },
+  "quiet-e2e.ts": { minutes: 25 },
   "remote-e2e.ts": { notRun: "its fake Serve listens on fixed ports 18651/18652, outside any lane" },
-  "routine-calendar-e2e.ts": { out: "out", minutes: 20 },
-  "routine-proposals-e2e.ts": { out: "out" },
-  "rules-e2e.ts": { web: false },
-  "rules-scope-e2e.ts": { web: false },
-  "search-e2e.ts": { out: "out" },
+  "restart-mid-reply-e2e.ts": { notRun: "restarts a stack that is already up (`--root`, `--port`): run it by hand" },
+  "routine-calendar-e2e.ts": { minutes: 20 },
   "server-offline-e2e.ts": { ports: [], minutes: 20 },
   "server-primitives-e2e.ts": { notRun: "runs against a stack that is already up: `--t3-port` of yours, by hand" },
-  "settings-modal-e2e.ts": { out: "out" },
-  "sharing-e2e.ts": { out: "shots" },
-  "side-chats-e2e.ts": { out: "out" },
-  "t3-builtins-e2e.ts": { web: false },
   "t3-dedicated-home-e2e.ts": { notRun: "needs six ports in a row (`--port-base`): run it by hand" },
   "worst-case-e2e.ts": { notRun: "drives a stack that is already up (`--web-port`, `--out`): run it by hand" },
 };
+
+/** The flags a script declares in its `parseArgs` options (`"web-port": { type: "string" }`). */
+function declaredFlags(script) {
+  const source = fs.readFileSync(path.join(here, script), "utf8");
+  return [...source.matchAll(/["']?([a-z][a-z0-9-]*)["']?\s*:\s*\{\s*type:\s*"string"/g)].map((match) => match[1]);
+}
+const T3_FLAGS = ["t3-port", "server-port", "port"];
+/** `{ ports: [flag…], out: flag | null }` for one script. */
+function flagsOf(script) {
+  const special = SPECIAL[script] ?? {};
+  const declared = [...new Set(declaredFlags(script))];
+  const t3 = T3_FLAGS.find((flag) => declared.includes(flag));
+  const rest = declared.filter((flag) => flag.endsWith("-port") && !T3_FLAGS.includes(flag) && flag !== "control-port" && flag !== "web-port");
+  const ports = special.ports ?? [...(t3 ? [t3] : []), ...(declared.includes("control-port") ? ["control-port"] : []), ...(declared.includes("web-port") ? ["web-port"] : []), ...rest];
+  const out = declared.includes("out") ? "out" : declared.includes("shots") ? "shots" : null;
+  return { ports, out };
+}
 
 const all = fs.readdirSync(here).filter((name) => /-e2e\.(ts|mjs)$/.test(name)).sort();
 const listed = (text) => (text ? text.split(",").map((name) => name.trim()).filter(Boolean) : null);
 const matches = (names, script) => names.some((name) => script === name || script.replace(/-e2e\.(ts|mjs)$/, "") === name.replace(/-e2e(\.(ts|mjs))?$/, ""));
 const only = listed(values.only);
 const skip = listed(values.skip) ?? [];
-const scripts = all.filter((script) => (!only || matches(only, script)) && !matches(skip, script));
+let rerun = null;
+if (values.rerun) {
+  const previous = JSON.parse(fs.readFileSync(path.join(path.resolve(values.rerun), "results.json"), "utf8"));
+  rerun = previous.filter((row) => row.status === "fail" || row.status === "timeout").map((row) => row.script);
+}
+const scripts = all.filter((script) => (!only || matches(only, script)) && !matches(skip, script) && (!rerun || rerun.includes(script)));
 
 if (values.list) {
-  for (const script of scripts) process.stdout.write(`${script}${SPECIAL[script]?.notRun ? `  (not run: ${SPECIAL[script].notRun})` : ""}\n`);
+  for (const script of scripts) {
+    const { ports, out: outFlag } = flagsOf(script);
+    process.stdout.write(`${script.padEnd(32)} ${SPECIAL[script]?.notRun ? `not run: ${SPECIAL[script].notRun}` : [...ports.map((flag) => `--${flag}`), ...(outFlag ? [`--${outFlag}`] : []), ...(SPECIAL[script]?.serve ? [`(serves ${SPECIAL[script].serve})`] : [])].join(" ")}\n`);
+  }
   process.exit(0);
 }
-if (!values.out || !values.lane?.length) {
-  process.stderr.write("usage: node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …] [--only a,b] [--skip a,b]\n");
+if (!values.out || (!values.lane?.length && !(values.lanes && values["port-base"]))) {
+  process.stderr.write("usage: node scripts/qa/e2e-all.mjs --out DIR (--lanes N --port-base P | --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] …) [--only a,b] [--skip a,b] [--rerun DIR]\n");
   process.exit(2);
 }
 
@@ -112,7 +126,18 @@ function parseLane(text) {
   if (ports.some((port) => port === 3773 || port === 3774)) throw new Error("ports 3773/3774 belong to the user's live server");
   return { text, devDir: path.resolve(text.slice(0, at)), ports, busy: false };
 }
-const lanes = values.lane.map(parseLane);
+/**
+ * Lane i of `--lanes N --port-base P`: DIR/lanes/<i>, with the sandbox tools (bwrap, socat and their
+ * manifest) copied from the caller's state dir or the dev root, on ports P+20i+3, +9, +14, +15, +16, +17.
+ */
+function madeLane(index) {
+  const base = Number(values["port-base"]) + 20 * index;
+  const devDir = path.join(out, "lanes", String(index));
+  fs.mkdirSync(devDir, { recursive: true, mode: 0o700 });
+  if (!fs.existsSync(path.join(devDir, "tools", "sandbox-tools.json"))) seedSandboxTools(devDir);
+  return parseLane(`${devDir}:${[3, 9, 14, 15, 16, 17].map((offset) => base + offset).join(",")}`);
+}
+const lanes = [...(values.lane ?? []).map(parseLane), ...Array.from({ length: Number(values.lanes ?? 0) }, (_, index) => madeLane(index))];
 /** Lanes added while it runs: one per line in DIR/lanes.txt, read whenever a script finishes. */
 function moreLanes() {
   let lines = [];
@@ -124,17 +149,12 @@ function moreLanes() {
   for (const line of lines) if (!lanes.some((lane) => lane.text === line)) lanes.push(parseLane(line));
 }
 
-const needs = (script) => {
-  const special = SPECIAL[script] ?? {};
-  if (special.ports) return special.ports.length;
-  return 2 + (special.web === false ? 0 : 1) + (special.extra?.length ?? 0);
-};
+const needs = (script) => flagsOf(script).ports.length;
 
 function argsFor(script, lane, shots) {
-  const special = SPECIAL[script] ?? {};
-  const names = special.ports ?? ["t3-port", "control-port", ...(special.web === false ? [] : ["web-port"]), ...(special.extra ?? [])];
-  const args = names.flatMap((name, index) => [`--${name}`, String(lane.ports[index])]);
-  if (special.out) args.push(`--${special.out}`, shots);
+  const { ports, out: outFlag } = flagsOf(script);
+  const args = ports.flatMap((name, index) => [`--${name}`, String(lane.ports[index])]);
+  if (outFlag) args.push(`--${outFlag}`, shots);
   return args;
 }
 
@@ -228,10 +248,13 @@ function stopTree(pid) {
 }
 
 const results = [];
+/** One line per script: `FAIL    dock-e2e.ts  312s  4 of 103 failed  load 9→14`. */
+const rowLine = (row) =>
+  [row.status.toUpperCase().padEnd(7), row.script.padEnd(32), row.seconds === undefined ? "" : `${row.seconds}s`.padStart(6), row.status === "pass" ? (row.checks ? `${row.checks} checks` : "") : row.failed ? `${row.failed} of ${row.checks ?? "?"} failed` : "", row.load ? `load ${row.load.join("→")}` : "", row.status === "pass" ? "" : (row.why ?? "").slice(0, 160)].filter(Boolean).join("  ");
 function writeResults() {
   fs.writeFileSync(path.join(out, "results.json"), JSON.stringify(results, null, 2));
-  const rows = [...results].sort((a, b) => a.script.localeCompare(b.script)).map((row) => `| ${row.script} | ${row.status} | ${row.checks ?? ""} | ${row.failed ?? ""} | ${row.seconds ?? ""} | ${(row.why ?? "").replaceAll("|", "\\|").replaceAll("\n", " ")} |`);
-  fs.writeFileSync(path.join(out, "results.md"), ["| script | result | checks | failed | seconds | why |", "| --- | --- | --- | --- | --- | --- |", ...rows, ""].join("\n"));
+  const rows = [...results].sort((a, b) => a.script.localeCompare(b.script)).map((row) => `| ${row.script} | ${row.status} | ${row.checks ?? ""} | ${row.failed ?? ""} | ${row.seconds ?? ""} | ${row.load?.join("→") ?? ""} | ${(row.why ?? "").replaceAll("|", "\\|").replaceAll("\n", " ")} |`);
+  fs.writeFileSync(path.join(out, "results.md"), ["| script | result | checks | failed | seconds | load | why |", "| --- | --- | --- | --- | --- | --- | --- |", ...rows, ""].join("\n"));
 }
 
 function run(command, args, options, logFile, minutes) {
@@ -262,17 +285,20 @@ async function runOne(script, lane) {
   const [t3, control, web] = lane.ports;
   const env = { ...process.env, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_T3_PORT: String(t3), OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
-  if (special.web === false || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
+  if (!flagsOf(script).ports.includes("web-port") || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);
   const held = await settled(lane, 5000);
   if (held.length > 0) return { script, retry: true, why: `port ${held.join(", ")} is in use by something this run did not start` };
   let server = null;
   if (special.serve) {
     const serveLog = fs.openSync(path.join(out, `${name}.web.log`), "w");
-    server = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), special.serve, "@open-bots/bot-web"], { cwd: repo, env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: `http://127.0.0.1:${t3}` }, stdio: ["ignore", serveLog, serveLog], detached: true });
+    // --bypass-lock: vite-plus refuses a second preview or dev server of one project ("Found another
+    // Vite preview process"), and other lanes run theirs on their own ports.
+    server = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), special.serve, "@open-bots/bot-web", "--", "--bypass-lock"], { cwd: repo, env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: `http://127.0.0.1:${t3}` }, stdio: ["ignore", serveLog, serveLog], detached: true });
     for (let waited = 0; waited < 60 && !(await portBusy(web)); waited += 1) await sleep(500);
   }
   const started = Date.now();
+  const loadAtStart = os.loadavg()[0];
   const { code, timedOut } = await run(process.execPath, [path.join(here, script), ...argsFor(script, lane, shots)], { cwd: repo, env }, logFile, special.minutes ?? Number(values["timeout-min"]));
   if (server) {
     try {
@@ -290,7 +316,7 @@ async function runOne(script, lane) {
   const status = timedOut ? "timeout" : code === 0 ? "pass" : code === 2 ? "skip" : "fail";
   const tail = text.trim().split("\n").slice(-3).join(" / ").slice(-400);
   const why = status === "pass" ? "" : fails.length > 0 ? fails.slice(0, 6).map((line) => line.trim().slice(0, 260)).join(" ;; ") : tail;
-  return { script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}) };
+  return { script, status, exit: code, seconds: Math.round((Date.now() - started) / 1000), checks: summary ? Number(summary[1]) : text.split("\n").filter((line) => /^\s*ok\b/.test(line)).length + fails.length || undefined, failed: summary ? Number(summary[2]) : fails.length || undefined, why, load: [Math.round(loadAtStart), Math.round(os.loadavg()[0])], ...(stopped.length > 0 ? { stoppedStacks: stopped } : {}), ...(left.length > 0 ? { laneLeftBusy: left } : {}) };
 }
 
 const queue = [];
@@ -325,7 +351,7 @@ await new Promise((resolve) => {
           }
           results.push(result);
           writeResults();
-          process.stdout.write(`${result.status.padEnd(7)} ${pick} ${result.seconds ?? ""}s ${result.failed ? `(${result.failed} failed)` : ""}\n`);
+          process.stdout.write(`${rowLine(result)}\n`);
           if (result.laneLeftBusy) lane.retired = `port ${result.laneLeftBusy.join(", ")} stayed busy after ${pick}`;
           else lane.busy = false;
           pump();
@@ -340,5 +366,7 @@ await new Promise((resolve) => {
 for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports; no lane left had that many${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
 const count = (status) => results.filter((row) => row.status === status).length;
+process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
 process.stdout.write(`${JSON.stringify({ pass: count("pass"), fail: count("fail"), timeout: count("timeout"), skip: count("skip"), notRun: count("not run") })}\n`);
+if (count("fail") + count("timeout") > 0) process.stdout.write(`re-run the failures: node scripts/qa/e2e-all.mjs --out <new dir> --rerun ${out} <the same lanes>\n`);
 process.exit(count("fail") + count("timeout") > 0 ? 1 : 0);
