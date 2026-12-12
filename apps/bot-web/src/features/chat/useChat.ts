@@ -575,6 +575,17 @@ export function useChat(
   );
 
   /**
+   * Withdraws an edit the launcher may still hold for this exact call (a page that died between the
+   * hand-off and the Allow): the next Send then goes as the card shows it (DecisionDock, a lost press).
+   */
+  const dropEdit = useCallback(
+    (edit: { readonly tool: string; readonly input: Readonly<Record<string, unknown>> }) => {
+      if (botSlug !== null) void dropDraftEdit(botSlug, edit);
+    },
+    [botSlug],
+  );
+
+  /**
    * "Edit" on a draft: decline it, then send the note (queued while the Bot is still replying, so
    * it finishes saying what happened first). The note's message id names the draft.
    */
@@ -813,6 +824,7 @@ export function useChat(
     stop,
     respond,
     respondEdited,
+    dropEdit,
     editDraft,
     redirect,
     redirectable,

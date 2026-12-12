@@ -84,6 +84,7 @@ const controller = {
   stop: noop,
   alwaysAllow: noop,
   undoFresh: noop,
+  dropEdit: () => {},
   fullFetch: new Map(),
   ruleOffers: new Map(),
 };
@@ -135,6 +136,64 @@ describe("the decisions dock", () => {
     expect(toastSpy).toHaveBeenCalledTimes(1);
     expect(toastSpy).toHaveBeenCalledWith({ type: "error", title: "Couldn't send your answer. Try again." });
     expect(host.textContent).not.toContain("fibers");
+  });
+
+  describe("a press the page lost (the tab closed or the phone slept before the answer left)", () => {
+    const PRESSED = "openbots:pressed:v1";
+    const mount = async (rows: ReadonlyArray<ApprovalRow>, respond: (...args: Array<unknown>) => Promise<string | null>) => {
+      host = document.createElement("div");
+      document.body.append(host);
+      root = createRoot(host);
+      const props = { actions: {} as never, bot: { name: "Scout", shape: null, color: null } as never, controller: { ...controller, respond } as never, drafts: null, environmentId: "env" as never, note: null, phone: true, rows, threadId: "t1" };
+      await act(async () => root!.render(createElement(DecisionDock, props)));
+      return host;
+    };
+    /** Allow once on a page whose answer never leaves (the socket died with it), then that page is gone. */
+    const pressAndClose = async (row: ApprovalRow) => {
+      const element = await mount([row], () => new Promise<string | null>(() => {}));
+      const allow = [...element.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
+      await act(async () => allow.click());
+      expect(element.querySelector("[data-testid=decision-dock]")).toBeNull();
+      expect(localStorage.getItem(PRESSED)).toContain('"choice":"Allow once"');
+      await act(async () => root?.unmount());
+      element.remove();
+      root = null;
+      host = null;
+    };
+    afterEach(() => localStorage.removeItem(PRESSED));
+
+    it("the next load shows the card again with what was pressed, and sends nothing by itself", async () => {
+      await pressAndClose(approval("a", "Run a command?"));
+      const respond = vi.fn(noop);
+      const element = await mount([approval("a", "Run a command?")], respond);
+      expect(frontKeys(element)).toEqual(["request:a"]);
+      expect(element.querySelector("[data-testid=dock-not-sent]")?.textContent).toBe("You pressed Allow once, but it didn't reach your computer. Press it again.");
+      expect(respond).not.toHaveBeenCalled();
+      // Pressed again here: it goes, the note leaves with the card, nothing is remembered after.
+      const allow = [...element.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
+      await act(async () => allow.click());
+      expect(respond).toHaveBeenCalledTimes(1);
+      expect(element.querySelector("[data-testid=decision-dock] [data-testid=dock-not-sent]")).toBeNull();
+      expect(localStorage.getItem(PRESSED)).toBeNull();
+    });
+
+    it("a request that asks something else now is never said as pressed, and nothing is sent", async () => {
+      await pressAndClose(approval("a", "Run a command?"));
+      const changed = { ...approval("a", "Run a command?"), detail: "npm run release && rm -rf ~", request: { ...approval("a", "Run a command?").request, input: "npm run release && rm -rf ~" } } as ApprovalRow;
+      const respond = vi.fn(noop);
+      const element = await mount([changed], respond);
+      expect(frontKeys(element)).toEqual(["request:a"]);
+      expect(element.querySelector("[data-testid=dock-not-sent]")).toBeNull();
+      expect(respond).not.toHaveBeenCalled();
+      expect(localStorage.getItem(PRESSED)).toBeNull();
+    });
+
+    it("an answer that left is not remembered", async () => {
+      const element = await mount([approval("a", "Run a command?")], noop);
+      const allow = [...element.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.includes("Allow once"))!;
+      await act(async () => allow.click());
+      expect(localStorage.getItem(PRESSED)).toBeNull();
+    });
   });
 
   it("one waiting: its card in T3's attached frame, no Also waiting line, no peek", async () => {

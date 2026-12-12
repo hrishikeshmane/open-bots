@@ -364,6 +364,19 @@ Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
 
+## An answer lost with the page
+
+`node scripts/qa/lost-answer-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--rounds 3] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent's `/approve`, the built bot-web) and one
+headless Chrome profile, each page a new tab in it. A: Allow once pressed with the page's sockets
+muted (a wrapper the script installs before load: CDP's offline emulation does not reliably stop a
+socket already open), the tab closed at once; reopened, the card is back with "You pressed Allow
+once, but it didn't reach your computer. Press it again." (`dock-not-sent`), the request stays open,
+and a second press answers it. B: press and close in the same moment, `--rounds` times: the request
+is either answered or shown with that line. C: the remembered hash no longer matches what the request
+asks: no line, and nothing is answered. Shots `a-not-sent-<1440|390>-<light|dark>.png`. The press
+store is `apps/bot-web/src/connection/pressedAnswers.ts`.
+
 ## The cold-start cache
 
 `node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]`

@@ -198,7 +198,12 @@ browser's profile:
   at most 200 chats and 32 MB together, 512 KB per chat (a longer chat is not kept);
 - your Bots' names, looks and settings (each `bot.json`), at most 2 MB;
 - what the page itself needs: the browser's sign-in for your computer, your preferences, unsent
-  drafts and your reactions.
+  drafts and your reactions;
+- for a card you just answered, until your answer reaches your computer: which request, the button
+  you pressed and a hash of what it asked (no words from it). If the tab closes or the phone sleeps
+  before the answer leaves, the card comes back saying "You pressed Allow once, but it didn't reach
+  your computer", and nothing is sent until you press again. It is deleted after 10 minutes, and
+  with the rest on sign-out.
 
 A request waiting for your approval is never answerable from that copy: its card shows only once
 your computer has confirmed it.
