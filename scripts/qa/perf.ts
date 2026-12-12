@@ -27,7 +27,15 @@
 //           the first open in this page load and a later switch back, for a 6-message chat, a
 //           200-message chat and a 2,000-message chat; the roster holds 60 Bots.
 //   scroll  the 2,000-message chat: the wheel for 2 s in the first window (frame times, long tasks),
-//           paging to the very top, then the wheel again with every loaded row in the DOM.
+//           paging to the very top, then the wheel again with every loaded row in the DOM. Then, in
+//           that fully loaded chat: five round trips top to bottom and back (scrollTop moved one
+//           screen per animation frame), with DOM nodes and JS heap after a forced GC at the start
+//           and after each trip (start, end, max); a jump to the bottom; a reply streamed into it
+//           (the stream scenario's numbers, labelled "2000-message chat fully loaded"); and typing
+//           in the composer during a second such stream (key to frame).
+//           "rows in the DOM" counts `[data-row-key]` (a windowed feed keeps one wrapper per row);
+//           "mounted rows" counts the ones not marked `data-row-empty`. DOM nodes are counted
+//           after `HeapProfiler.collectGarbage`, so detached nodes awaiting GC do not count.
 //   stream  a streamed reply in a short chat and in the 2,000-message chat: main-thread time per
 //           second of streaming, frame times, React commits, and (one instrumented pass) how many
 //           feed rows render per commit; then typing in the composer during a second stream.
@@ -39,6 +47,8 @@
 // The state dir (--state, default <tmp>/openbots-perf-state) keeps the seeded Bots between runs, so
 // a before and an after run read the same data; --fresh seeds it again (about 6 minutes: 1,000 turns).
 // Loopback has no network cost, so bytes show up here only as parse and compile time.
+// The host's load average (os.loadavg) is logged and kept in each report: for the whole invocation
+// (`host.loadStart`, `host.loadEnd`) and for every run of every build (`runLoads`).
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -81,7 +91,8 @@ const { values } = parseArgs({
 });
 
 type Stat = { readonly median: number; readonly min: number; readonly max: number; readonly n: number };
-type Report = { readonly label: string; readonly commit: string; readonly when: string; readonly host: unknown; readonly runs: number; readonly errors: number; readonly work: Record<string, number>; readonly bundle: unknown; readonly metrics: Record<string, Record<string, Stat>> };
+type RunLoad = { readonly profile: string; readonly run: number; readonly start: Array<number>; readonly end: Array<number> };
+type Report = { readonly label: string; readonly commit: string; readonly when: string; readonly host: unknown; readonly runLoads?: Array<RunLoad>; readonly runs: number; readonly errors: number; readonly work: Record<string, number>; readonly bundle: unknown; readonly metrics: Record<string, Record<string, Stat>> };
 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -417,6 +428,15 @@ const taskMs = async (page: Page) => {
   const get = (name: string) => (metrics.find((metric) => metric.name === name)?.value ?? 0) * 1000;
   return { task: get("TaskDuration"), script: get("ScriptDuration"), layout: get("LayoutDuration"), style: get("RecalcStyleDuration") };
 };
+/** Feed rows with their content in the DOM: a windowed feed empties far rows and marks them `data-row-empty`. */
+const MOUNTED_ROWS = `${FEED}.querySelectorAll('[data-row-key]:not([data-row-empty])').length`;
+/** Live DOM nodes and JS heap after a full GC (detached nodes and garbage awaiting collection do not count). */
+const afterGc = async (page: Page) => {
+  await page.send("HeapProfiler.collectGarbage");
+  const dom = (await page.send("Memory.getDOMCounters")) as { nodes: number };
+  const heap = (await page.send("Runtime.getHeapUsage")) as { usedSize: number };
+  return { nodes: dom.nodes, heapMB: heap.usedSize / 1048576 };
+};
 const openChat = async (page: Page, bot: Seeded, quietMs = 300) => {
   const done = await arm(page, { shown: lastMessageShown(bot.marker) }, quietMs, `${rowLink(bot.slug)}.click()`);
   return done();
@@ -471,7 +491,10 @@ async function openScenario(page: Page, seeded: Seed): Promise<Flat> {
     const first = await openChat(page, bot);
     out[`open ${bot.turns * 2}-message chat, first time: last message in view (ms)`] = first.marks.shown ?? Number.NaN;
     out[`open ${bot.turns * 2}-message chat, first time: long task time (ms)`] = first.longTaskMs;
-    if (kind === "long") out["open 2000-message chat: rows in the DOM (count)"] = await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`);
+    if (kind === "long") {
+      out["open 2000-message chat: rows in the DOM (count)"] = await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`);
+      out["open 2000-message chat: mounted rows (count)"] = await page.evaluate(MOUNTED_ROWS);
+    }
     did("chats opened");
   }
   // Switching between chats this page has already shown.
@@ -517,7 +540,8 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
   out["page to the top of 2000 messages: longest task (ms)"] = paged.longest;
   out["page to the top of 2000 messages: long task time (ms)"] = paged.longTaskMs;
   out["2000-message chat fully loaded: rows in the DOM (count)"] = paged.rows;
-  out["2000-message chat fully loaded: DOM nodes (count)"] = ((await page.send("Memory.getDOMCounters")) as { nodes: number }).nodes;
+  out["2000-message chat fully loaded: mounted rows (count)"] = await page.evaluate(MOUNTED_ROWS);
+  out["2000-message chat fully loaded: DOM nodes (count)"] = (await afterGc(page)).nodes;
   did("rows paged in", paged.rows);
   const beforeWheel = await taskMs(page);
   const loaded = await frames(page, () => wheel(page, 2000));
@@ -528,6 +552,101 @@ async function scrollScenario(page: Page, seeded: Seed): Promise<Flat> {
   out["scroll with every row loaded: frames over 25 ms (count)"] = loaded.dropped;
   out["scroll with every row loaded: longest task (ms)"] = loaded.longestTask;
   did("frames observed", windowed.frames + loaded.frames);
+  Object.assign(out, await roundTrips(page, 5));
+  Object.assign(out, await streamIntoLoaded(page, seeded, paged.rows));
+  return out;
+}
+
+/** One trip through the fully loaded feed, in the page: down to the bottom, then back to the top, one screen per animation frame. */
+const ROUND_TRIP = `(async () => {
+  const feed = ${FEED};
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const gaps = [];
+  let mountedMax = 0, frames = 0, last = performance.now();
+  const t0 = last;
+  const tick = async () => {
+    await frame();
+    const at = performance.now();
+    gaps.push(at - last);
+    last = at;
+    frames += 1;
+    if (frames % 10 === 0) mountedMax = Math.max(mountedMax, ${MOUNTED_ROWS});
+  };
+  // "Held" for three frames in a row: a windowed feed may correct its heights as rows mount.
+  let held = 0, stuck = false;
+  for (const down of [true, false]) {
+    held = 0;
+    const from = performance.now();
+    while (held < 3) {
+      if (performance.now() - from > 120000) { stuck = true; break; }
+      feed.scrollTop = down ? feed.scrollTop + feed.clientHeight : Math.max(0, feed.scrollTop - feed.clientHeight);
+      await tick();
+      const there = down ? feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 1 : feed.scrollTop <= 0;
+      held = there ? held + 1 : 0;
+    }
+  }
+  mountedMax = Math.max(mountedMax, ${MOUNTED_ROWS});
+  return JSON.stringify({ ms: performance.now() - t0, gaps, mountedMax, stuck });
+})()`;
+
+/** Memory in the fully loaded chat: `trips` round trips top to bottom and back, live DOM nodes and JS heap after GC at the start and after each. */
+async function roundTrips(page: Page, trips: number): Promise<Flat> {
+  const out: Flat = {};
+  const name = "round trips in the fully loaded chat";
+  await page.evaluate(`(async () => { const feed = ${FEED}; for (let i = 0; i < 3; i += 1) { feed.scrollTop = 0; await new Promise((r) => requestAnimationFrame(r)); } return 0; })()`);
+  const samples = [await afterGc(page)];
+  const times: Array<number> = [];
+  const gaps: Array<number> = [];
+  let mountedMax = 0;
+  for (let trip = 0; trip < trips; trip += 1) {
+    const result = JSON.parse(await page.evaluate(ROUND_TRIP)) as { ms: number; gaps: Array<number>; mountedMax: number; stuck: boolean };
+    if (result.stuck) fail(`round trip ${trip + 1} through the fully loaded chat never reached its end`);
+    times.push(result.ms);
+    gaps.push(...result.gaps.slice(1));
+    mountedMax = Math.max(mountedMax, result.mountedMax);
+    samples.push(await afterGc(page));
+    did("round trips");
+  }
+  const sorted = [...gaps].sort((a, b) => a - b);
+  const median = (list: ReadonlyArray<number>) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)]!;
+  out[`${name}: DOM nodes at the start (count)`] = samples[0]!.nodes;
+  out[`${name}: DOM nodes at the end (count)`] = samples.at(-1)!.nodes;
+  out[`${name}: DOM nodes, max (count)`] = Math.max(...samples.map((sample) => sample.nodes));
+  out[`${name}: JS heap at the start (MB)`] = samples[0]!.heapMB;
+  out[`${name}: JS heap at the end (MB)`] = samples.at(-1)!.heapMB;
+  out[`${name}: JS heap, max (MB)`] = Math.max(...samples.map((sample) => sample.heapMB));
+  out[`${name}: mounted rows, max (count)`] = mountedMax;
+  out[`${name}: time per round trip, median (ms)`] = median(times);
+  out[`${name}: frame p95 (ms)`] = sorted.length === 0 ? Number.NaN : sorted[Math.min(sorted.length - 1, Math.floor(0.95 * sorted.length))]!;
+  out[`${name}: frames over 25 ms (count)`] = gaps.filter((gap) => gap > 25).length;
+  did("frames observed", gaps.length);
+  return out;
+}
+
+/** Jump to the bottom of the fully loaded chat, then a streamed reply into it, then typing during a second one. */
+async function streamIntoLoaded(page: Page, seeded: Seed, pagedRows: number): Promise<Flat> {
+  const out: Flat = {};
+  const label = "2000-message chat fully loaded";
+  const atBottom = await page.evaluate(`(async () => {
+    const feed = ${FEED};
+    const t0 = performance.now();
+    let held = 0;
+    while (held < 5 && performance.now() - t0 < 30000) {
+      feed.scrollTop = feed.scrollHeight;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      held = feed.scrollHeight - feed.scrollTop - feed.clientHeight <= 1 ? held + 1 : 0;
+    }
+    return held >= 5;
+  })()`);
+  if (!atBottom) fail("the fully loaded chat never held at the bottom");
+  await sleep(500);
+  // The stream must run in the chat as paged in, not one the feed has trimmed back to a first window.
+  const rows = (await page.evaluate(`${FEED}.querySelectorAll('[data-row-key]').length`)) as number;
+  out[`stream, ${label}: rows in the DOM when it starts (count)`] = rows;
+  if (rows < pagedRows) fail(`the fully loaded chat holds ${rows} rows before its stream, ${pagedRows} after paging`);
+  Object.assign(out, await streamOnce(page, label, seeded.bots.long));
+  Object.assign(out, await streamOnce(page, label, seeded.bots.long, { typing: true }));
+  saveSeed(seeded);
   return out;
 }
 
@@ -719,11 +838,14 @@ async function soakScenario(page: Page, seeded: Seed, scratch: Seeded, ms: numbe
 
 // ---- run ---------------------------------------------------------------------------------------
 
+const loadNow = () => os.loadavg().map(round);
+const loadStart = loadNow();
+say(`load average at the start: ${loadStart.join(" / ")} (${os.cpus().length} cores)`);
 const only = new Set(values.only!.split(","));
 const runs = Number(values.runs);
 const needsStack = [...only].some((name) => name !== "bundle");
 type Collected = Map<string, Array<number>>;
-const results = new Map<string, { errors: number; work: Record<string, number>; profiles: Map<string, Collected> }>(variants.map((variant) => [variant.label, { errors: 0, work: {}, profiles: new Map() }]));
+const results = new Map<string, { errors: number; work: Record<string, number>; profiles: Map<string, Collected>; runLoads: Array<RunLoad> }>(variants.map((variant) => [variant.label, { errors: 0, work: {}, profiles: new Map(), runLoads: [] }]));
 let exitCode = 0;
 if (needsStack) {
   const control = () => makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(state, "control", "token"), "utf8").trim() });
@@ -791,7 +913,8 @@ if (needsStack) {
         }
         for (let run = 0; run < runs; run += 1) {
           for (const { variant, page, collected } of browsers) {
-            say(`${name} · ${variant.label}: run ${run + 1}/${runs}`);
+            const startLoad = loadNow();
+            say(`${name} · ${variant.label}: run ${run + 1}/${runs} (load average ${startLoad.join(" / ")})`);
             web = variant.web;
             const result = results.get(variant.label)!;
             const errorsBefore = errors;
@@ -816,6 +939,9 @@ if (needsStack) {
             errors += await page.evaluate("window.__perf ? window.__perf.errors : 0").catch(() => 0);
             await page.goto("about:blank");
             result.errors += errors - errorsBefore;
+            const endLoad = loadNow();
+            result.runLoads.push({ profile: name, run: run + 1, start: startLoad, end: endLoad });
+            say(`${name} · ${variant.label}: run ${run + 1}/${runs} done (load average ${endLoad.join(" / ")})`);
           }
         }
         for (const { variant, page } of browsers) {
@@ -850,6 +976,8 @@ try {
   // not a git checkout
 }
 fs.mkdirSync(path.resolve(values.out!), { recursive: true });
+const loadEnd = loadNow();
+say(`load average at the end: ${loadEnd.join(" / ")}`);
 const reports: Array<Report> = [];
 for (const variant of variants) {
   const bundle = bundleReport(variant.root);
@@ -863,7 +991,7 @@ for (const variant of variants) {
       }),
     );
   }
-  const report: Report = { label: variant.label, commit, when: new Date().toISOString(), host: { cores: os.cpus().length, load: os.loadavg().map(round) }, runs, errors: result.errors, work: result.work, bundle, metrics };
+  const report: Report = { label: variant.label, commit, when: new Date().toISOString(), host: { cores: os.cpus().length, load: loadEnd, loadStart, loadEnd }, runLoads: result.runLoads, runs, errors: result.errors, work: result.work, bundle, metrics };
   reports.push(report);
   const file = path.join(path.resolve(values.out!), `${variant.label}.json`);
   fs.writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
