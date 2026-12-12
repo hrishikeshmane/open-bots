@@ -204,8 +204,8 @@ try {
     { sleep: 600 },
     json("panel", "return [...document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]')].map((row) => row.textContent);"),
     { screenshot: path.join(out, "03-details-1440-dark.png") },
-    // The old Bot settings › Routines link: the panel's Details tab, its Routines (the full section with
-    // its zone label is gone with the panel's redesign; the zone label, never shown there, stays null).
+    // The old Bot settings › Routines link: the panel's Routines sub-page, the full section (its zone
+    // label shows only when the install's zone isn't this browser's: here it stays null).
     { goto: `${web}/bots/${slug}/edit?section=routines` },
     { waitFor: `${ROUTINES_PAGE} [data-testid=routine-row]` },
     waitFor(`document.querySelectorAll('${ROUTINES_PAGE} [data-testid=routine-row]').length >= 2`),
@@ -297,7 +297,7 @@ try {
   const again = entry?.source ? await control.claimProposal(entry.source) : null;
   check("another tab can't create the same card again (the launcher answers created)", again !== null && !again.ok && again.code === "created" && again.reason === morning?.id, again);
   const details = (seen.get("details") as Array<string> | undefined) ?? [];
-  check("the old Routines link opens the panel's Details › Routines: Weekdays 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
+  check("the old Routines link opens the panel's Routines page (the full list): Weekdays · 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays · 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
   const panel = (seen.get("panel") as Array<string> | undefined) ?? [];
   check("the panel's compact row says Weekdays 7:30 AM too, never the server's zone", panel.some((text) => text.includes("Morning brief") && text.includes("Weekdays 7:30 AM")) && !panel.some((text) => /\bUTC\b/.test(text)), panel);
   check("Settings shows the install's time zone", seen.get("settings-zone") === OWNER_ZONE, seen.get("settings-zone"));
