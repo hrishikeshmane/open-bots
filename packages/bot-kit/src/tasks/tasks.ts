@@ -9,7 +9,7 @@
  * One decision is one row: an answer that waits for the owner's Send is shown once, on the Bot that
  * wrote it (where its push opens), naming the Bot it is for (handoffs `botsWaitingOnOwner` agrees).
  */
-import type { AttentionInput, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
+import type { AttentionInput, ChatQuestion, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
 
 import { dayKey, epochOf } from "../chat/format.ts";
 import type { HandoffRecord } from "../handoffs/record.ts";
@@ -138,8 +138,14 @@ export interface Tasks {
   readonly working: ReadonlyArray<WorkingTask>;
   readonly done: ReadonlyArray<DoneTask>;
   readonly next: NextTask | null;
-  /** Waiting's rows: the number the tab, the favicon, the app badge and the sidebar's Tasks row show. */
+  /** Waiting's rows: the number the page and the sidebar's Tasks row show. */
   readonly waitingCount: number;
+  /**
+   * The Bots that need you, by status `needsYou`'s rule (a card, a handoff or answer, a held message,
+   * a hand-back; a failure is not counted): the badge's number, the same one the launcher puts on a
+   * push ("3 Bots need you") and on the app's icon. Derived from Waiting's own rows.
+   */
+  readonly botsWaiting: number;
 }
 
 const ACTIVE = new Set(["preparing", "starting", "queued", "running"]);
@@ -294,5 +300,61 @@ export function buildTasks(input: TasksInput): Tasks {
       .toSorted((a, b) => a.at - b.at || a.routineId.localeCompare(b.routineId))[0] ?? null;
 
   const sortedWaiting = waiting.toSorted(oldestFirst);
-  return { waiting: sortedWaiting, working: working.toSorted(oldestFirst), done: done.toSorted(newestFirst), next, waitingCount: sortedWaiting.length };
+  const botsWaiting = new Set(sortedWaiting.filter((task) => task.kind !== "failed").map((task) => task.slug)).size;
+  return { waiting: sortedWaiting, working: working.toSorted(oldestFirst), done: done.toSorted(newestFirst), next, waitingCount: sortedWaiting.length, botsWaiting };
+}
+
+// ---- what may be answered on the row itself ---------------------------------------------------------
+
+/**
+ * The longest command or path Allow once may show on a row: it must fit the narrowest row (390 wide)
+ * whole, in the mono font, with no ellipsis. Measured: that box is 282px wide at 390 (page 12px in,
+ * row 12px in, the 36px face and its 12px gap, the code's 6px padding each side); JetBrains Mono at
+ * 12px is 7.2px a character, so 39 fit; 36 leaves room for a wider fallback font. scripts/qa/tasks-e2e.ts
+ * checks a command of exactly this length is not clipped at 390.
+ */
+export const ALLOW_IN_PLACE_MAX = 36;
+/** At most this many files for an in-place Allow of a file edit, one per line. */
+export const ALLOW_IN_PLACE_FILES = 3;
+
+/** Plain printable ASCII and nothing else: no newline, tab, escape, bidi or zero-width character can hide part of it. */
+const SHOWN_WHOLE = /^[\x20-\x7e]+$/;
+const shownWhole = (text: string, max: number) => text.length > 0 && text.length <= max && text === text.trim() && SHOWN_WHOLE.test(text);
+
+/**
+ * The lines an in-place Allow once says yes to, each shown whole on the row, or null when the row
+ * cannot show all of it (then it offers Open only: the chat's card shows everything). A command
+ * of one line of plain characters up to `ALLOW_IN_PLACE_MAX`; a file edit of up to
+ * `ALLOW_IN_PLACE_FILES` such paths. Never an app call, a web call, an MCP form or a batch.
+ * Characters are refused, never stripped: what is shown is exactly what is allowed.
+ */
+export function allowInPlaceLines(detail: ThreadPendingPreview | null | undefined): ReadonlyArray<string> | null {
+  const tool = detail?.tool;
+  if (!detail || detail.requestKind === "mcp-elicitation" || detail.web || (detail.alike ?? 1) > 1 || !tool) return null;
+  if (tool.kind === "command") return !tool.workspacePreparation && shownWhole(tool.command, ALLOW_IN_PLACE_MAX) ? [tool.command] : null;
+  if (tool.kind === "file_change") {
+    const paths = tool.paths.length > 0 ? tool.paths : [tool.fileName];
+    return paths.length <= ALLOW_IN_PLACE_FILES && paths.every((path) => shownWhole(path, ALLOW_IN_PLACE_MAX)) ? paths : null;
+  }
+  return null;
+}
+
+/** A question, an option's label and its description, as long as the row shows them whole (they wrap). */
+export const ANSWER_IN_PLACE_LIMITS = { question: 300, label: 120, description: 200 } as const;
+/** No control, format (bidi, zero-width) or line-separator character: what wraps on the row is all there is. */
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+const readable = (text: string, max: number) => text.length <= max && !HIDDEN.test(text);
+
+/**
+ * The question a row may answer with one tap, or null (then Open only): one question, one choice,
+ * one to four options, and every word of the question, each label and each description short and
+ * plain enough to show whole on the row (it wraps; nothing is cut).
+ */
+export function answerInPlace(detail: ThreadPendingPreview | null | undefined): ChatQuestion | null {
+  const questions = detail?.questions ?? [];
+  const question = questions.length === 1 ? questions[0]! : null;
+  if (question === null || question.multiSelect || question.kind !== undefined || question.options.length < 1 || question.options.length > 4) return null;
+  if (!readable(question.question || question.header, ANSWER_IN_PLACE_LIMITS.question)) return null;
+  const ok = question.options.every((option) => option.label.trim() !== "" && readable(option.label, ANSWER_IN_PLACE_LIMITS.label) && readable(option.description ?? "", ANSWER_IN_PLACE_LIMITS.description));
+  return ok ? question : null;
 }

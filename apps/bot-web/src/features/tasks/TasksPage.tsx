@@ -2,8 +2,9 @@
  * The Tasks page (docs/design/tasks.md, mockup docs/design/tasks.html): across every Bot and group
  * chat, what waits on you (oldest first), what is working, what finished today, and the next
  * routine due today. Rows are the sidebar's: the face with its one mark, the name, one line, the
- * time. A question's options and Allow once (for a command or a file edit) answer in place; every
- * row opens its chat at that point. One tab stop: ↑/↓ move, Enter opens, A–D / Y / S act.
+ * time. A question's options and Allow once (for a command or a file edit the row shows whole: bot-kit
+ * tasks `allowInPlaceLines`) answer in place; every row opens its chat at that point. One tab stop:
+ * ↑/↓ move, Enter opens, A–D / Y / S act on the focused row once it has settled (keys.ts `mayAct`).
  */
 import type { DoneTask, NextTask, WaitingTask, WorkingTask } from "@open-bots/bot-kit/tasks";
 import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
@@ -16,13 +17,16 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { useShell } from "../../app/shell/ShellContext";
 import { botName, useBotDirectory, type BotRecord } from "../../lib/bots";
 import { RosterAvatar } from "../roster/parts";
+import { AllowTarget } from "./AllowTarget";
 import { usePreviewScope } from "../roster/previews";
 import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 
 import { t3 } from "../../connection/client";
-import { allowOnce, answerOption, canAllowInPlace, setTasksEnvironment, simpleQuestion, stopWork, taskPath, type TaskAction } from "./actions";
-import { optionKey, rowKeyAction, whenText } from "./keys";
+import { allowInPlaceLines, answerInPlace } from "@open-bots/bot-kit/tasks";
+
+import { allowOnce, answerOption, setTasksEnvironment, stopWork, taskPath, type TaskAction } from "./actions";
+import { mayAct, optionKey, rowKeyAction, whenText } from "./keys";
 import { chatIdOf, useMinute, useTasks } from "./useTasks";
 
 export const TASKS_EMPTY = "You're all caught up. Nothing needs you right now.";
@@ -50,7 +54,7 @@ export function TasksPage() {
   const empty = tasks.ready && rows.length === 0;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="tasks-page" data-waiting={tasks.waitingCount}>
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-bots-waiting={tasks.botsWaiting} data-testid="tasks-page" data-waiting={tasks.waitingCount}>
       <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-1 flex-col", phone ? "px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-10" : "px-6 pt-7 pb-16")}>
         {phone ? (
           <div className="flex h-13 items-center gap-2 px-1">
@@ -91,12 +95,56 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
     list.current?.querySelector<HTMLElement>(`[data-task-key="${CSS.escape(key)}"]`)?.focus();
   }, []);
 
+  // A key or a tap acts only on a row that has stayed put (and, from the keyboard, stayed focused)
+  // for ACT_SETTLE_MS: rows arrive, leave and re-sort while the page is open, so nothing may act on
+  // a row that just moved under the pointer or just took the focus (keys.ts `mayAct`).
+  const focusedAt = useRef(new Map<string, number>());
+  const movedAt = useRef(new Map<string, number>());
+  const tops = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const node = list.current;
+    if (node === null) return;
+    const now = Date.now();
+    const base = node.getBoundingClientRect().top;
+    // A row leaving closes its space over --duration-exit after this render: every row may slide, so
+    // none has settled until it is gone (measured again then).
+    const closing = shown.some((entry) => entry.leaving === "collapse");
+    for (const row of node.querySelectorAll<HTMLElement>("[data-task-key]")) {
+      const key = row.dataset.taskKey!;
+      const top = Math.round(row.getBoundingClientRect().top - base);
+      if (closing || tops.current.get(key) !== top) movedAt.current.set(key, now);
+      tops.current.set(key, top);
+    }
+  });
+  const settled = useCallback((key: string, byKey: boolean) => mayAct({ now: Date.now(), movedAt: movedAt.current.get(key) ?? null, focusedAt: byKey ? (focusedAt.current.get(key) ?? null) : null, byKey }), []);
+  const noteFocus = useCallback((key: string) => {
+    focusedAt.current.set(key, Date.now());
+    setFocused(key);
+  }, []);
+  const previousLive = useRef<ReadonlyArray<string>>([]);
+  useEffect(() => {
+    previousLive.current = live.map((task) => task.key);
+  });
+  // The focused row left (answered here or elsewhere): the focus moves to the row now in its place,
+  // and that row counts as just focused, so a key pressed again does not act on it at once.
+  const liveKeys = live.map((task) => task.key).join("\n");
+  useEffect(() => {
+    const active = document.activeElement as HTMLElement | null;
+    const row = active?.closest<HTMLElement>("[data-task-key]");
+    if (!row || !list.current?.contains(row) || row.closest("[data-leaving]") === null) return;
+    const index = previousLive.current.indexOf(row.dataset.taskKey!);
+    const next = live[Math.min(Math.max(index, 0), live.length - 1)];
+    if (next) focusRow(next.key);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKeys]);
+
   const run = useCallback(
     async (task: AnyTask, action: TaskAction) => {
       if (action.kind === "open") {
         void navigate({ href: taskPath(task, records) });
         return;
       }
+      if (!settled(task.key, action.byKey === true)) return;
       setBusy((before) => new Set(before).add(task.key));
       const failed = action.kind === "allow" && task.group === "waiting" ? await allowOnce(task, records) : action.kind === "answer" && task.group === "waiting" ? await answerOption(task, action.index, records) : action.kind === "stop" && task.group === "working" ? await stopWork(task, records) : null;
       setBusy((before) => {
@@ -111,7 +159,7 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
         if (after) focusRow(after.key);
       }
     },
-    [navigate, records, live, focusRow],
+    [navigate, records, live, focusRow, settled],
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -124,7 +172,9 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
       if (target) focusRow(target.key);
       return;
     }
-    const task = live[at];
+    // The row the focus is on, never one picked by index: an index can point at another row once rows move.
+    const focusedRow = (event.target as HTMLElement).closest<HTMLElement>("[data-task-key]");
+    const task = focusedRow && focusedRow.closest("[data-leaving]") === null ? live.find((candidate) => candidate.key === focusedRow.dataset.taskKey) : undefined;
     if (!task) return;
     const action = rowKeyAction(event.key, actionsOf(task, records));
     if (action !== null) {
@@ -168,7 +218,7 @@ function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly recor
                 leaving={entry.leaving}
                 now={props.now}
                 onAction={(action) => void run(entry.task, action)}
-                onFocus={() => setFocused(entry.task.key)}
+                onFocus={() => noteFocus(entry.task.key)}
                 records={records}
                 task={entry.task}
               />
@@ -190,9 +240,9 @@ export function actionsOf(task: AnyTask, records: ReadonlyMap<string, BotRecord>
   void records;
   const out: Array<TaskAction> = [];
   if (task.group === "waiting") {
-    const question = task.kind === "question" ? simpleQuestion(task.detail) : null;
+    const question = task.kind === "question" ? answerInPlace(task.detail) : null;
     if (question) question.options.forEach((_option, index) => out.push({ kind: "answer", index }));
-    if (task.kind === "approval" && canAllowInPlace(task.detail)) out.push({ kind: "allow" });
+    if (task.kind === "approval" && allowInPlaceLines(task.detail) !== null) out.push({ kind: "allow" });
   }
   if (task.group === "working" && task.runId !== null) out.push({ kind: "stop" });
   out.push({ kind: "open" });
@@ -217,12 +267,16 @@ function TaskRow(props: {
   const name = botName(record, task.slug);
   const status: RosterStatus = task.group === "working" ? "working" : task.group === "done" ? "idle" : (STATUS[task.kind] ?? "needs-you");
   const face: Pick<RosterRow, "avatar" | "status" | "name" | "slug"> = { slug: task.slug, name, status, avatar: record?.spec ? { shape: record.spec.avatar.shape, color: record.spec.avatar.color, glyph: record.spec.avatar.glyph ?? null } : null };
-  const question = task.group === "waiting" && task.kind === "question" ? simpleQuestion(task.detail) : null;
-  const allow = task.group === "waiting" && task.kind === "approval" && canAllowInPlace(task.detail);
-  const target = allow && task.group === "waiting" ? targetText(task) : null;
+  const question = task.group === "waiting" && task.kind === "question" ? answerInPlace(task.detail) : null;
+  // Allow once only for exactly what the row shows, whole (bot-kit tasks `allowInPlaceLines`).
+  const allowLines = task.group === "waiting" && task.kind === "approval" ? allowInPlaceLines(task.detail) : null;
+  const allow = allowLines !== null;
+  // Anything longer is a preview of its first line, and the chat's own card shows it all.
+  const preview = !allow && task.group === "waiting" && task.kind === "approval" ? previewText(task) : null;
   const other = task.group === "waiting" && task.other ? botName(records.get(task.other) ?? null, task.other) : null;
   const where = task.room ? `in ${task.room.name}` : task.group === "waiting" && task.kind === "answer" && other ? `for ${other}` : null;
-  const line = lineOf(task);
+  // A question answered here is read whole: its own words, wrapped, never cut.
+  const line = question ? question.question || question.header : lineOf(task);
   const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : task.group === "working" ? workingFor(task.at, props.now) : whenText(task.at, props.now, false);
   // A failure says how to fix it: its chat's card has Try again.
   const retry = task.group === "waiting" && task.kind === "failed";
@@ -268,7 +322,7 @@ function TaskRow(props: {
               {task.group === "working" && time ? <span className="shrink-0 text-xs text-faint tabular-nums">{time}</span> : null}
             </div>
             <div
-              className={cn("mt-px text-[13px] leading-[18px]", question ? "line-clamp-2" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
+              className={cn("mt-px text-[13px] leading-[18px]", question ? "whitespace-normal break-words" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
               data-testid="task-line"
               title={line}
             >
@@ -287,11 +341,12 @@ function TaskRow(props: {
           ) : (
             <span />
           )}
-          {target ? (
-            <div className="col-span-2 col-start-2 mt-1.5 min-w-0 truncate">
-              <code className="rounded-md bg-control px-1.5 py-px font-mono text-xs text-foreground" title={target}>
-                {target}
-              </code>
+          {allowLines ? (
+            <AllowTarget lines={allowLines} />
+          ) : preview ? (
+            <div className="col-span-2 col-start-2 mt-1.5 flex min-w-0 items-baseline gap-1.5 text-xs text-faint" data-testid="task-preview">
+              <span className="shrink-0">Preview</span>
+              <code className="min-w-0 truncate font-mono">{preview}</code>
             </div>
           ) : null}
           {retry ? (
@@ -301,12 +356,23 @@ function TaskRow(props: {
               </Chip>
             </div>
           ) : null}
+          {preview !== null ? (
+            <div className="col-span-2 col-start-2 mt-2 flex">
+              <Chip data-testid="task-review" muted onPress={(event) => press(event, { kind: "open" })}>
+                Open to review
+              </Chip>
+            </div>
+          ) : null}
           {question || allow ? (
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
-                <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })}>
+                <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })} wraps>
                   <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-[11px] font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
-                  <span className="min-w-0 truncate">{option.label}</span>
+                  {/* Read whole before it is picked: the label and its description wrap, nothing is cut. */}
+                  <span className="min-w-0 break-words whitespace-normal">
+                    {option.label}
+                    {option.description && option.description !== option.label ? <span className="text-muted-foreground"> · {option.description}</span> : null}
+                  </span>
                 </Chip>
               ))}
               {question ? (
@@ -343,10 +409,14 @@ function LiveCard(props: { readonly threadId: string }) {
   return null;
 }
 
-function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; readonly onPress: (event: React.MouseEvent) => void; readonly "data-testid"?: string }) {
+function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; readonly wraps?: boolean; readonly onPress: (event: React.MouseEvent) => void; readonly "data-testid"?: string }) {
   return (
     <button
-      className={cn("press inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-pill text-[13px] hover:bg-pill-hover", props.muted ? "px-3 text-muted-foreground" : "ps-[5px] pe-3 text-foreground")}
+      className={cn(
+        "press inline-flex max-w-full min-w-0 items-center gap-1.5 bg-pill text-start text-[13px] hover:bg-pill-hover",
+        props.wraps ? "min-h-7 rounded-[14px] py-[5px] leading-[18px]" : "h-7 rounded-full",
+        props.muted ? "px-3 text-muted-foreground" : "ps-[5px] pe-3 text-foreground",
+      )}
       data-testid={props["data-testid"]}
       onClick={props.onPress}
       tabIndex={-1}
@@ -371,12 +441,12 @@ function lineOf(task: AnyTask): string {
   return "Waits for you";
 }
 
-/** What Allow once says yes to, in one line: the command, or the files it edits. */
-function targetText(task: WaitingTask): string | null {
+/** A request too long to show whole: its first line, as a preview (the row then offers Open only). */
+function previewText(task: WaitingTask): string | null {
   const tool = task.detail?.tool;
-  if (tool?.kind === "command") return tool.command || null;
-  if (tool?.kind === "file_change") return (tool.paths.length > 0 ? tool.paths : [tool.fileName]).join(", ") || null;
-  return null;
+  const text = tool?.kind === "command" ? tool.command : tool?.kind === "file_change" ? (tool.paths.length > 0 ? tool.paths : [tool.fileName]).join(", ") : "";
+  const first = text.split(/\r?\n|\r/)[0]?.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim() ?? "";
+  return first === "" ? null : first;
 }
 
 // ---- a row that leaves -----------------------------------------------------------------------

@@ -47,8 +47,9 @@ palette), is one page for all your Bots and group chats:
 - **Done today**: routines that ran (and how they went) and replies that finished since midnight.
   A dot marks one you haven't seen.
 
-The number beside **Tasks** is the same as the one in the tab's title: the rows waiting on you. An
-answer from one Bot for another counts once. With nothing to show, the page says you're all
+The number beside **Tasks** is the rows waiting on you. The tab's title, the app's icon and a push
+count something else, the Bots that need you ("2 Bots need you"), so one Bot with two questions is
+one there. An answer from one Bot for another counts once in both. With nothing to show, the page says you're all
 caught up. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
 question's option, **Y** is Allow once and **S** is Stop.
 

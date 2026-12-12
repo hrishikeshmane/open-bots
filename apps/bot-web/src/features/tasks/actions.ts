@@ -5,8 +5,8 @@
  * is mounted while the row shows (`useLiveCard`), so the gate reads the live card, as in the chat.
  */
 import { buildAnswers, toggleOption } from "@open-bots/bot-kit/chat";
-import type { DoneTask, WaitingTask, WorkingTask } from "@open-bots/bot-kit/tasks";
-import type { ChatQuestion, EnvironmentId, ThreadId, ThreadPendingPreview } from "@open-bots/t3-adapter";
+import { allowInPlaceLines, answerInPlace, type DoneTask, type WaitingTask, type WorkingTask } from "@open-bots/bot-kit/tasks";
+import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
 
 import { t3 } from "../../connection/client";
 import { isPhoneCredential } from "../../connection/control";
@@ -23,21 +23,6 @@ import { chatIdOf } from "./useTasks";
 export type TaskAction = ({ readonly kind: "open" } | { readonly kind: "answer"; readonly index: number } | { readonly kind: "allow" } | { readonly kind: "stop" }) & { readonly byKey?: boolean };
 
 type Records = ReadonlyMap<string, BotRecord>;
-
-/** One question, one choice, two to four options: answered with one tap. Anything else opens the chat. */
-export function simpleQuestion(detail: ThreadPendingPreview | null): ChatQuestion | null {
-  const questions = detail?.questions ?? [];
-  const question = questions.length === 1 ? questions[0]! : null;
-  if (question === null || question.multiSelect || question.kind !== undefined) return null;
-  return question.options.length >= 1 && question.options.length <= 4 ? question : null;
-}
-
-/** Allow once only where the row can show the whole claim in a line: a command or a file edit. */
-export function canAllowInPlace(detail: ThreadPendingPreview | null): boolean {
-  const tool = detail?.tool;
-  if (!detail || detail.requestKind === "mcp-elicitation" || detail.web || (detail.alike ?? 1) > 1) return false;
-  return (tool?.kind === "command" && tool.command.trim() !== "" && !tool.workspacePreparation) || tool?.kind === "file_change";
-}
 
 /** Where a row opens: its chat (a group chat's room), at its card when it has one. */
 export function taskPath(task: (WaitingTask | WorkingTask | DoneTask) & { readonly requestId?: string | null }, records: Records): string {
@@ -67,6 +52,8 @@ function failed(error: string): string {
 export async function allowOnce(task: WaitingTask, records: Records): Promise<string | null> {
   const at = where(task, records);
   if (at === null || task.requestId === null) return failed("The chat isn't loaded yet.");
+  // Only what the row showed whole (bot-kit tasks `allowInPlaceLines`); the rule is asked again here.
+  if (allowInPlaceLines(task.detail) === null) return failed("Open the chat to review this one.");
   claimForUserEverywhere(at.environmentId, at.threadId, task.requestId, launcherClaims());
   const result = await runCommand(t3.thread.respondToApproval, { ...at, requestId: task.requestId, decision: "accept", connector: false, attended: false });
   return result.ok ? null : failed(result.error);
@@ -74,7 +61,7 @@ export async function allowOnce(task: WaitingTask, records: Records): Promise<st
 
 /** Answers a simple question with its option `index` (the chat card's own answer shape). */
 export async function answerOption(task: WaitingTask, index: number, records: Records): Promise<string | null> {
-  const question = simpleQuestion(task.detail);
+  const question = answerInPlace(task.detail);
   const option = question?.options[index];
   const at = where(task, records);
   if (question === null || option === undefined || at === null || task.requestId === null) return failed("Open the chat to answer this one.");

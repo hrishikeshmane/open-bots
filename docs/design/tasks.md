@@ -44,7 +44,7 @@ medium muted above each group. Max width is the chat's (46rem).
 | Thing | Line | In place | Else |
 | --- | --- | --- | --- |
 | A question card | the question itself, up to two lines | its options as chips (A–D) and "Something else", for a single-question, single-choice card | Open |
-| A permission request | the card's own words ("Wants to run a command") and, on a second line, exactly what it would run, in mono | **Allow once**, only for a command or a file edit: the page then shows the full claim. Never for an email or post (the chat shows the draft to edit), the browser, or an app call | Open |
+| A permission request | the card's own words ("Wants to run a command") and, on a second line, exactly what it would run, in mono, whole | **Allow once**, only for a short one-line command or up to 3 short paths (see "Acting in place, safely"). Never for an email or post (the chat shows the draft to edit), the browser, or an app call | Open (a longer one: a Preview and Open to review) |
 | A sign-in | "Needs you to sign in again" | | Open |
 | A handoff waiting for your Send | "Wants to hand off to {Bot}" | | Open |
 | An answer waiting for your Send | "Wrote an answer for {Bot}. Send it back?" (**one row**, on the Bot that wrote it) | | Open |
@@ -84,23 +84,51 @@ thing read is always the answer.
 - Old failures the sidebar no longer marks: once seen, a failure is in Done today as "didn't finish".
 - Illustrations, a header bar, a summary sentence over the list.
 
-## One count everywhere
+## Two counts, each meaning one thing
 
-The page, the sidebar's Tasks row, the tab's title ("(3) Tasks · OpenBots"), the favicon dot and the
-installed app's badge all read one number: **Waiting on you**'s rows, from one pure function,
-bot-kit `tasks` `buildTasks(...).waitingCount`. The Bot rows in the sidebar keep their own marks.
+- **The page and its sidebar row count rows**: Waiting on you's rows (bot-kit `tasks`
+  `buildTasks(...).waitingCount`). Two cards on one Bot are two rows; an unseen failure is a row.
+- **The badge counts Bots that need you**: the tab's title ("(2) Tasks · OpenBots"), the favicon dot
+  and the app's icon read `botsWaiting`, the distinct Bots on Waiting's rows by status `needsYou`'s
+  rule (a card, a handoff or answer, a held message, a hand-back; a failure is not counted). That is
+  the number the launcher already puts on a push ("3 Bots need you") and on the icon while the app is
+  closed, and `openbots status --bots`'s `totals.waiting`.
+
+Why not one number: the badge on the icon is set by pushes while the app is closed, and the launcher
+cannot build the page's rows (it has no previews to tell a hand-back, no first-seen hold for a new
+card), so a "things" badge would read one number from a push and another once the app opened. Bots is
+the number every surface can compute the same way, so the badge keeps it; the rows stay on the page,
+under their own label. `tasks-e2e` asserts both: page = sidebar row = rows; title = distinct Bots on
+non-failure rows = the launcher's `totals.waiting`.
 
 The wrinkle from D50 is settled here: an answer waiting for your Send used to mark both Bots, so the
 badge said 2 for one decision. Now it is one row, on the Bot that wrote the answer (where the push
-opens), and counts once in the badge and on the page; bot-kit handoffs `botsWaitingOnOwner` names
-only that Bot, so the launcher's push badge and "N Bots need you" count it once too. The sender's
-sidebar row keeps its line ("Waits for you · Answer from {Bot}") and its mark, because its chat holds
-the same card (Q-21); the page names both Bots in the row.
+opens), and one Bot in the badge; bot-kit handoffs `botsWaitingOnOwner` names only that Bot, so the
+launcher's push badge and "N Bots need you" count it once too. The sender's sidebar row keeps its line
+("Waits for you · Answer from {Bot}") and its mark, because its chat holds the same card (Q-21); the
+page names both Bots in the row.
 
-The badge used to count Bots, not things: two cards on one Bot read (1) while the page lists two.
-It now counts the page's rows, so the number on the tab is the number of rows you will find.
-Failures count while the sidebar shows them red. The launcher's push badge still counts Bots (its
-title is "N Bots need you"); the open app sets the badge again as soon as it is shown.
+## Acting in place, safely
+
+- **Allow once** only for exactly what the row shows whole (bot-kit tasks `allowInPlaceLines`): a
+  command of one line of plain printable ASCII, at most `ALLOW_IN_PLACE_MAX` = 36 characters, with no
+  leading or trailing space; or a file edit of at most 3 such paths, one per line. Characters are
+  refused, never stripped: a newline, tab, escape, bidi or zero-width character means Open only.
+  Measured: at 390 the box is 282px wide (page 12px in, row 12px in, the 36px face and its 12px gap,
+  6px padding each side); JetBrains Mono at 12px is 7.2px a character, so 39 fit and 36 leaves room
+  for a wider fallback font. The box never truncates (it wraps if it must); tasks-e2e checks a
+  36-character command is not clipped at 390 (`scrollWidth <= clientWidth`).
+- Anything longer, or on two lines, shows its first line as a **Preview** (it may be cut) with **Open
+  to review**, which opens the chat's own card, where all of it is.
+- **A question's options** are answered in place only when the question, each label (120 characters
+  at most) and each description (200) are plain and are shown whole: they wrap, nothing is cut, and the
+  question's own words are shown in full (`answerInPlace`). Otherwise Open only.
+- **Keys and taps act only on a row that has settled** (keys.ts `mayAct`, `ACT_SETTLE_MS` = 400 ms): a
+  row that moved in the last 400 ms (one arrived above it, or it re-sorted) takes no tap, and from the
+  keyboard the focus must have been on it 400 ms too. A key acts on the row the focus is on (its own
+  element, never an index into the list), so a row arriving above it or leaving below it changes
+  nothing. When the focused row leaves, the focus moves to the row now in its place, and that row
+  counts as just focused: pressing Y twice never allows a second row the person did not look at.
 
 ## Data
 

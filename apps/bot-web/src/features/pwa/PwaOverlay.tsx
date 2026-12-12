@@ -3,7 +3,7 @@
  * the service worker as the launcher says (`~/lib/pwa`), shows "Update ready · Reload" while a new
  * build waits (a toast that stays, in the app's toast lane: above a chat's composer, clear of the
  * phone's home bar), opens what a notification asks for when the worker focuses this window, keeps the
- * waiting count (the Tasks page's) on the title (before the page's name), favicon and app badge, and re-registers this browser's Web Push
+ * count of Bots that need you (the Tasks page's `botsWaiting`) on the title (before the page's name), favicon and app badge, and re-registers this browser's Web Push
  * subscription when the launcher's key or the browser's endpoint changed (`~/lib/webpush`), and
  * tells the launcher which Bot's chat this tab shows (`~/lib/presence`: no push while you watch it).
  */
@@ -44,9 +44,11 @@ export function PwaOverlay() {
     [router],
   );
 
-  // What waits on you, counted as the Tasks page lists it (features/tasks `useTasks`, bot-kit
-  // tasks `buildTasks`): one number for the tab, the favicon, the app badge and the sidebar's Tasks row.
-  const count = useTasks().waitingCount;
+  // The Bots that need you (bot-kit tasks `buildTasks` `botsWaiting`, from the Tasks page's own rows,
+  // by status needsYou's rule): the number the launcher puts on a push ("3 Bots need you") and on the
+  // app's icon, so the badge means one thing whether the app is open or not. The page and the
+  // sidebar's Tasks row show their own count, the rows.
+  const count = useTasks().botsWaiting;
   // The page the tab names (QA Q-14), the count before it.
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const rooms = useRooms().rooms;

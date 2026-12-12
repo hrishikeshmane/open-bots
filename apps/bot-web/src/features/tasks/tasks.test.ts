@@ -1,31 +1,23 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { canAllowInPlace, simpleQuestion, taskPath } from "./actions";
-import { rowKeyAction, whenText } from "./keys";
+import { taskPath } from "./actions";
+import { ACT_SETTLE_MS, mayAct, rowKeyAction, whenText } from "./keys";
 
-const question = (options: number, multiSelect = false) => ({
-  requestId: "q",
-  requestKind: "user_input",
-  appName: null,
-  tool: null,
-  questions: [{ id: "venue", header: "Venue", question: "Which?", options: Array.from({ length: options }, (_, index) => ({ label: `O${index}`, description: "", value: `v${index}` })), multiSelect, allowCustomAnswer: true, required: true, initialAnswer: null }],
-});
 
-describe("in place, only where it is safe", () => {
-  it("answers one single-choice question of up to four options", () => {
-    expect(simpleQuestion(question(2))?.id).toBe("venue");
-    expect(simpleQuestion(question(5))).toBeNull();
-    expect(simpleQuestion(question(2, true))).toBeNull();
-    expect(simpleQuestion(null)).toBeNull();
+describe("mayAct: a key or a tap acts only on a row that has settled", () => {
+  const now = 10_000;
+  it("needs the row still for ACT_SETTLE_MS, and focused that long from the keyboard", () => {
+    expect(mayAct({ now, movedAt: now - ACT_SETTLE_MS, focusedAt: now - ACT_SETTLE_MS, byKey: true })).toBe(true);
+    expect(mayAct({ now, movedAt: now - ACT_SETTLE_MS, focusedAt: null, byKey: false })).toBe(true);
   });
-  it("allows once a command or a file edit, never an app call, a web call or a batch", () => {
-    const command = { kind: "command", id: "t", command: "npm test", program: "npm", exitCode: null, failed: false, outputOmitted: false, workspacePreparation: false } as never;
-    const base = { requestId: "a", requestKind: "command", appName: null, tool: command };
-    expect(canAllowInPlace(base)).toBe(true);
-    expect(canAllowInPlace({ ...base, alike: 2 })).toBe(false);
-    expect(canAllowInPlace({ ...base, web: "fetch" })).toBe(false);
-    expect(canAllowInPlace({ ...base, requestKind: "mcp-elicitation" })).toBe(false);
-    expect(canAllowInPlace({ ...base, tool: null })).toBe(false);
+  it("refuses a row that just moved under the pointer or the focus (one arrived above it, or it re-sorted)", () => {
+    expect(mayAct({ now, movedAt: now - 100, focusedAt: now - 5_000, byKey: true })).toBe(false);
+    expect(mayAct({ now, movedAt: now - 100, focusedAt: null, byKey: false })).toBe(false);
+  });
+  it("refuses a row the focus just landed on (the one before it left), and one never measured", () => {
+    expect(mayAct({ now, movedAt: now - 5_000, focusedAt: now - 50, byKey: true })).toBe(false);
+    expect(mayAct({ now, movedAt: now - 5_000, focusedAt: null, byKey: true })).toBe(false);
+    expect(mayAct({ now, movedAt: null, focusedAt: now - 5_000, byKey: true })).toBe(false);
   });
 });
 

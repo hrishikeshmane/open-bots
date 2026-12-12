@@ -1,5 +1,5 @@
 /**
- * The count of what waits on you (the Tasks page's Waiting on you: features/tasks `useTasks`), everywhere the app can show it (docs/hld/phone-loop.md §5.5):
+ * The count of Bots that need you (features/tasks `useTasks().botsWaiting`: the Tasks page's rows by status needsYou's rule, the launcher's push count too), everywhere the app can show it (docs/hld/phone-loop.md §5.5):
  * the tab title ("(2) Chief of Staff · OpenBots", the page named after it: `pageTitle`), a dot on the favicon, and the installed app's icon badge
  * (`navigator.setAppBadge`, where the browser has it). The service worker sets the icon badge from
  * each push too; this keeps it right while the app is open.
