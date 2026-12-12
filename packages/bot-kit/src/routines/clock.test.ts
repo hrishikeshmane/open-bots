@@ -163,6 +163,22 @@ describe("the launcher's record and its worker", () => {
     expect(look(once, [row({ schedule: { type: "daily", timeOfDay: "09:00", weekdays: null } })], "2026-10-16T00:00:00Z")).toEqual([{ type: "forget", id: "r1" }]);
   });
 
+  it("keeps a once routine the server removed after it ran: done, so its card still says so", () => {
+    // Server 0.1.15 deletes a one-time task once its turn completes (T3 #37991). A row gone at or
+    // after its time is that; a row gone before its time was deleted by someone: forgotten.
+    const once = entry({ when: { kind: "once", at: "2026-10-17T09:00" }, state: "pending", baseRunCount: 0, wrote: null });
+    const look = (r1: RoutineClockEntry, nowIso: string) => clockActions({ r1 }, [], { serverZone: "UTC", nowMs: at(nowIso) });
+    expect(look(once, "2026-10-17T07:02:00Z")).toEqual([{ type: "finish", id: "r1", state: "done", disable: false }]);
+    // T3 may start it up to a minute early (ONCE_DRIFT_MS).
+    expect(look(once, "2026-10-17T06:59:30Z")).toEqual([{ type: "finish", id: "r1", state: "done", disable: false }]);
+    expect(look(once, "2026-10-17T06:00:00Z")).toEqual([{ type: "forget", id: "r1" }]);
+    // Recorded once, the record stays (it is the card's memory); a missed one too.
+    expect(look({ ...once, state: "done" }, "2026-10-20T00:00:00Z")).toEqual([]);
+    expect(look({ ...once, state: "missed" }, "2026-10-20T00:00:00Z")).toEqual([]);
+    // A daily routine whose row is gone is still forgotten.
+    expect(clockActions({ r1: entry() }, [], { serverZone: "UTC", nowMs: at("2026-10-20T00:00:00Z") })).toEqual([{ type: "forget", id: "r1" }]);
+  });
+
   it("moves an earlier build's interval once routine to T3's once, and never lets it repeat", () => {
     const legacy = entry({ when: { kind: "once", at: "2026-10-17T09:00" }, state: "pending", baseRunCount: 0, wrote: { everyMs: 86_400_000 } });
     const interval = { type: "interval", everyMs: 86_400_000 };

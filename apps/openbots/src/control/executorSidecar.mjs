@@ -22,6 +22,7 @@ import * as path from "node:path";
 import { APP_DIR } from "../paths.mjs";
 import { cleanEnv } from "../env.mjs";
 import { withLock } from "../lock.mjs";
+import { ourLivePid, readPidFile, writeWhole } from "../pidFile.mjs";
 import { DEFAULT_CATALOG_URL, executorDirs, probeExecutor, readExecutorConfig, removeExecutorConfig, validateLocalOrigin, writeAppsOff } from "./executor.mjs";
 import { readAllowedOrigins } from "./token.mjs";
 
@@ -52,23 +53,7 @@ function runFiles(paths) {
 
 /** The sidecar's pid when it is alive and provably ours (its argv names our sidecar config). */
 function livePid(files) {
-  let pid;
-  try {
-    pid = Number(fs.readFileSync(files.pidFile, "utf8").trim()) || null;
-  } catch {
-    return null;
-  }
-  if (pid === null) return null;
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return null;
-  }
-  try {
-    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(files.configFile) ? pid : null;
-  } catch {
-    return pid; // no /proc (macOS): trust the pidfile
-  }
+  return ourLivePid(readPidFile(files.pidFile), files.configFile);
 }
 
 /**
@@ -255,7 +240,7 @@ function startUnlocked(paths, files, given) {
   const child = spawn(process.execPath, [path.join(APP_DIR, "src", "sidecar.mjs"), files.configFile], { detached: true, stdio: ["ignore", out, out], env: cleanEnv() });
   child.unref();
   fs.closeSync(out);
-  fs.writeFileSync(files.pidFile, `${child.pid}\n`);
+  writeWhole(files.pidFile, `${child.pid}\n`);
   return { started: true, declined: null, config };
 }
 

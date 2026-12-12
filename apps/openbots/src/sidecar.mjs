@@ -14,6 +14,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 
 import { cleanEnv } from "./env.mjs";
+import { writeWhole } from "./pidFile.mjs";
 
 const config = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const MIN_BACKOFF_MS = 1_000;
@@ -35,7 +36,7 @@ function note(message) {
 
 function writeState(extra = {}) {
   const state = { name: config.name, sidecarPid: process.pid, childPid: child?.pid ?? null, startedAt, restarts, quickFailures, lastExit, updatedAt: new Date().toISOString(), ...extra };
-  fs.writeFileSync(config.stateFile, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  writeWhole(config.stateFile, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 function secrets() {
@@ -122,5 +123,5 @@ process.on("SIGHUP", () => shutdown("SIGHUP"));
 process.on("exit", () => child?.kill("SIGKILL"));
 process.on("uncaughtException", (error) => note(`uncaught error (ignored): ${error?.stack ?? error}`));
 
-fs.writeFileSync(config.pidFile, `${process.pid}\n`);
+writeWhole(config.pidFile, `${process.pid}\n`);
 launch();
