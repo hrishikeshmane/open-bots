@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { closeSync, constants, mkdtempSync, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, constants, openSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeBackend } from "../src/backend/fake.ts";
 import { ConnectorGateway } from "../src/gateway.ts";
@@ -11,6 +10,7 @@ import { FileProposalSink } from "../src/proposals.ts";
 import { parseAllowlist } from "../src/scope.ts";
 import { fixture } from "./fixtures.ts";
 import { gateFor, installedFor } from "./helpers.ts";
+import { scratchDir } from "./scratch.ts";
 
 test("canonical JSON sorts keys at every level, so equal inputs hash equally", () => {
   assert.equal(canonicalJson({ b: 1, a: { d: [1, { z: 1, y: 2 }], c: null } }), '{"a":{"c":null,"d":[1,{"y":2,"z":1}]},"b":1}');
@@ -20,7 +20,7 @@ test("canonical JSON sorts keys at every level, so equal inputs hash equally", (
 });
 
 test("file audit: one JSON line per call, mode 0600, inputs never written", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-audit-"));
+  const dir = scratchDir("connectors-audit-");
   const path = join(dir, "logs", "chief.jsonl");
   const audit = new FileAuditSink(path);
   const proposalsPath = join(dir, "proposals.jsonl");
@@ -88,7 +88,7 @@ test("file audit: one JSON line per call, mode 0600, inputs never written", asyn
 });
 
 test("audit and proposal files refuse to follow a symlink (O_NOFOLLOW)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-audit-"));
+  const dir = scratchDir("connectors-audit-");
   const target = join(dir, "elsewhere.jsonl");
   writeFileSync(target, "");
   const link = join(dir, "audit.jsonl");
@@ -98,7 +98,7 @@ test("audit and proposal files refuse to follow a symlink (O_NOFOLLOW)", () => {
 });
 
 test("audit and proposal files refuse a FIFO at once instead of hanging (O_NONBLOCK)", () => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-audit-"));
+  const dir = scratchDir("connectors-audit-");
   try {
     const fifo = join(dir, "audit.jsonl");
     const made = spawnSync("mkfifo", ["-m", "600", fifo]);

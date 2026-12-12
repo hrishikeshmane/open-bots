@@ -2,15 +2,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
-import { mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ExecutorBackend, readExecutorKey, validateExecutorUrl } from "../src/backend/executor.ts";
 import { BackendError } from "../src/backend/backend.ts";
+import { scratchDir } from "./scratch.ts";
 
 const KEY = "k".repeat(40);
 const keyFile = (content: string = KEY): string => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-key-"));
+  const dir = scratchDir("connectors-key-");
   const path = join(dir, "api.key");
   writeFileSync(path, content, { mode: 0o600 });
   return path;

@@ -3,7 +3,7 @@
 // request), hard link, FIFO or protected name gets a write or a read out of the Bot folder.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import * as fs from "node:fs";
+import fsDefault, * as fs from "node:fs";
 import * as http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
@@ -208,48 +208,47 @@ describe("files API", () => {
     assert.ok(took < 500, `an upload counted ${WALK_ENTRIES} entries at most (${Math.round(took)} ms)`);
   });
 
-  it("lists under one work budget: 100k empty folders in out/ list at once, marked truncated", async () => {
-    // The budget is work, so the test counts work: every folder the walk opens and every entry it
-    // reads, through node:fs itself (a time limit failed under load: 103 ms against 100).
-    const fsDefault = (await import("node:fs")).default;
-    const original = fsDefault.opendirSync;
-    const listed = () => {
-      const count = { dirs: 0, entries: 0 };
+  it("lists under one work budget: 100k empty folders in out/ list at once, marked truncated", () => {
+    fs.mkdirSync(path.join(bot, "out"));
+    fs.writeFileSync(path.join(bot, "out", "real.txt"), "hello");
+    for (let n = 0; n < 100_000; n += 1) fs.mkdirSync(path.join(bot, "out", `d${n}`));
+    // The work counted, not timed: a clock budget failed on a loaded Mac (APFS, 134 ms for 100 ms)
+    // and says nothing a count doesn't. Every folder opened and every entry read goes through
+    // fs.opendirSync, so the count is the walk's whole cost.
+    const counted = () => {
+      const work = { dirs: 0, entries: 0 };
+      const original = fsDefault.opendirSync;
       fsDefault.opendirSync = (...args) => {
-        count.dirs += 1;
+        work.dirs += 1;
         const handle = original(...args);
         const readSync = handle.readSync.bind(handle);
         handle.readSync = () => {
           const dirent = readSync();
-          if (dirent !== null) count.entries += 1;
+          if (dirent !== null) work.entries += 1;
           return dirent;
         };
         return handle;
       };
       syncBuiltinESMExports();
       try {
-        return { result: listFiles(paths, "chief", "out"), ...count };
+        return { result: listFiles(paths, "chief", "out"), work };
       } finally {
         fsDefault.opendirSync = original;
         syncBuiltinESMExports();
       }
     };
-    fs.mkdirSync(path.join(bot, "out"));
-    fs.writeFileSync(path.join(bot, "out", "real.txt"), "hello");
-    for (let n = 0; n < 100_000; n += 1) fs.mkdirSync(path.join(bot, "out", `d${n}`));
-    const flat = listed();
+    // The budget's own check reads one entry past it per folder before it stops.
+    const withinBudget = ({ work }) => work.dirs <= WALK_DIRS + 1 && work.entries <= WALK_ENTRIES + work.dirs;
+    const flat = counted();
     assert.equal(flat.result.truncated, true);
-    // One read past the budget is how the walk learns there is more.
-    assert.ok(flat.entries <= WALK_ENTRIES + flat.dirs, `read ${flat.entries} entries of 100,001 (budget ${WALK_ENTRIES})`);
-    assert.ok(flat.dirs <= WALK_DIRS + 1, `opened ${flat.dirs} folders (budget ${WALK_DIRS})`);
-    // Nested too: a few folders, each full of folders, share the one budget.
+    assert.ok(withinBudget(flat), `read ${flat.work.entries} entries in ${flat.work.dirs} folders, of 100,001`);
+    // Nested too: a few folders, each full of folders.
     fs.rmSync(path.join(bot, "out"), { recursive: true });
     fs.mkdirSync(path.join(bot, "out"));
     for (let a = 0; a < 40; a += 1) for (let b = 0; b < 300; b += 1) fs.mkdirSync(path.join(bot, "out", `a${a}`, `b${b}`), { recursive: true });
-    const nested = listed();
+    const nested = counted();
     assert.equal(nested.result.truncated, true);
-    assert.ok(nested.entries <= WALK_ENTRIES + nested.dirs, `nested folders share the budget: read ${nested.entries} entries`);
-    assert.ok(nested.dirs <= WALK_DIRS + 1, `nested folders share the budget: opened ${nested.dirs} folders`);
+    assert.ok(withinBudget(nested), `nested folders share the budget: read ${nested.work.entries} entries in ${nested.work.dirs} folders, of 12,040`);
   });
 
   it("keeps the newest when it caps, and looks up a linked file the cap left out", async () => {

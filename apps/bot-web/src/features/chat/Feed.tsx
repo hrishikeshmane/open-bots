@@ -600,7 +600,7 @@ export function Feed(props: {
   const content = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   // Only the rows near the view render their content; the rest keep their wrapper at its height (feedWindow.ts).
-  const view = useFeedWindow({ rows, scroller, content, keep: props.keep, anchored: () => atBottom.current });
+  const view = useFeedWindow({ rows, scroller, content, keep: props.keep, anchored: () => atBottom.current, joinedAbove: (index) => joinsAbove(rows[index]!, index === 0 ? null : rows[index - 1]!) });
   // A row's wrapper: the same with its content or without it, so a row emptying or filling again is the same element.
   const wrapperOf = (row: BotFeedRow, above: BotFeedRow | null) => ({
     className: cn("flex flex-col", rowSpacing(row, above)),
@@ -1164,7 +1164,7 @@ export function Feed(props: {
             </div>
           ) : null}
           {rows.length === 0 ? props.empty : null}
-          {shownRows}
+          {view.group(shownRows)}
         </div>
       </div>
       {showJump ? (

@@ -52,7 +52,7 @@ describe("room messages", () => {
     expect(reply?.getAttribute("aria-label")).toBe("Reply");
     act(() => reply!.click());
     expect(onQuote).toHaveBeenCalledWith({ text: "Draft: launch Friday.", author: "Writer", rowKey: "rm_1" });
-    expect(element.querySelector("[data-row-key=rm_1] [data-author=writer]")).not.toBeNull();
+    expect(element.querySelector("[data-line=rm_1][data-author=writer]")).not.toBeNull();
   });
 
   it("your message shows a Reply's quote at its top, and the text without it", () => {

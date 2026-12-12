@@ -8,6 +8,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { CLI_INSTALL_DIRS } from "../src/control/sandbox.mjs";
 
 import {
   CHECKOUT_SHIM_MARKER,
@@ -30,9 +31,9 @@ import {
   writeShim,
 } from "../src/install.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
-import { defaultCacheDir, nodeRuntimeDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, listedSum, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
-import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
+import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
+import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -344,7 +345,7 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
       await assert.rejects(resolveRelease({ spec: "4.0.0", installed: "1.1.0", env: fake.env }), /OpenBots 4\.0\.0 has no release \(the releases are on http:\/\/127\.0\.0\.1:\d+\/releases\)/);
       // Nothing newer: no download at all.
       const before = fake.seen.length;
-      assert.deepEqual(await resolveRelease({ installed: "1.3.0", env: fake.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.3.0", env: fake.env }), { version: null, newest: "1.3.0" });
       assert.deepEqual(fake.seen.slice(before), ["/api/releases?per_page=30"]);
     } finally {
       await fake.close();
@@ -359,7 +360,7 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
     });
     try {
       assert.equal((await resolveRelease({ installed: "1.2.0", env: fake.env })).version, "1.4.0");
-      assert.deepEqual(await resolveRelease({ installed: "1.4.0", env: fake.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.4.0", env: fake.env }), { version: null, newest: "1.4.0" });
       await assert.rejects(resolveRelease({ installed: "1.2.0-rc.1", env: fake.env }), /answered HTTP 403 for the release list \(GitHub limits how often one address may ask/);
     } finally {
       await fake.close();
@@ -367,10 +368,28 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
     // GitHub's latest page with no stable release yet: 200 without a tag_name, which is "none".
     const empty = await site({ "/api/releases?per_page=30": [500, "oops"], "/releases/latest": [200, {}] });
     try {
-      assert.deepEqual(await resolveRelease({ installed: "1.0.0", env: empty.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.0.0", env: empty.env }), { version: null, newest: null });
     } finally {
       await empty.close();
     }
+  });
+
+  it("with no release at all it says so, never that the installed one is the newest (mac-pass)", async () => {
+    // GitHub's list for a repo with no release yet is [] (and 404 for one it can't see).
+    for (const answer of [[200, []], [404, { message: "Not Found" }], [200, [release("v0.7.0", { draft: true })]]]) {
+      const fake = await site({ "/api/releases?per_page=30": answer });
+      try {
+        const found = await resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env });
+        assert.deepEqual(found, { version: null, newest: null });
+        assert.equal(nothingToUpdateWords("0.6.0-alpha.13", found.newest, fake.base), `there is no OpenBots release yet (see ${fake.base}/releases): OpenBots 0.6.0-alpha.13 stays, nothing to update`);
+      } finally {
+        await fake.close();
+      }
+    }
+    const web = "https://github.com/x/y";
+    assert.equal(nothingToUpdateWords("1.2.0", null, web), "there is no OpenBots stable release yet (see https://github.com/x/y/releases): OpenBots 1.2.0 stays, nothing to update");
+    assert.equal(nothingToUpdateWords("1.2.0", "1.2.0", web), "OpenBots 1.2.0 is the newest stable release: nothing to update");
+    assert.equal(nothingToUpdateWords("0.6.0-alpha.13", "0.6.0-alpha.12", web), "OpenBots 0.6.0-alpha.13 is newer than the newest release, 0.6.0-alpha.12: nothing to update");
   });
 
   it("refuses a test override that isn't loopback before asking anything", async () => {
@@ -549,14 +568,62 @@ describe("uninstall.mjs", () => {
     const done = [];
     await runUninstall({ layout, plan, say: (line) => done.push(line), confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
     assert.deepEqual(events, ["stop", "service"]);
-    // The command is gone, so the last lines say what stayed and how to remove it later.
-    assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
-    // macOS adds one line after it: the keychain entry Claude may keep.
-    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
-    if (process.platform === "darwin") assert.match(done.at(-1), /keychain/);
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
+  });
+
+  it("without --purge, says what stays and its size, and how to delete it with nothing of OpenBots left (no npx)", async () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    const layout = layoutFor();
+    install2(layout);
+    writeInstall(layout, { version: "2.0.0" });
+    fs.writeFileSync(path.join(layout.root, "chat.db"), Buffer.alloc(2_500_000));
+    fs.mkdirSync(path.join(home, ".cache", "openbots"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".cache", "openbots", "server.tar.gz"), Buffer.alloc(1_200_000));
+    const plan = uninstallPlan(layout, { home, env: {} });
+    assert.deepEqual(plan.purge, [], "nothing of the data goes without a yes");
+    assert.deepEqual(plan.purgeable, [layout.root, path.join(home, ".cache", "openbots")]);
+    const said = [];
+    await runUninstall({ layout, plan, home, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    const text = said.join("\n");
+    assert.doesNotMatch(text, /npx/, "uninstall just removed the Node npx would need");
+    const stays = said.find((line) => line.startsWith("Still on this computer"));
+    assert.match(stays, /^Still on this computer, \d+ MB in all: /);
+    assert.match(stays, /your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ MB\)/);
+    assert.match(stays, /~\/\.cache\/openbots \(downloads OpenBots can fetch again, 1 MB\)/);
+    const quoted = `'${layout.root}' '${path.join(home, ".cache", "openbots")}'`;
+    assert.ok(said.includes(`To delete it too, which can't be undone: chmod -R u+w ${quoted} && rm -rf ${quoted}`), text);
+    assert.ok(fs.existsSync(layout.root) && fs.existsSync(path.join(home, ".cache", "openbots")), "still there");
+  });
+
+  it("at a terminal it asks, no by default, whether to delete the data too; yes deletes only what --purge would", async () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    const ask = async (answer) => {
+      const layout = layoutFor();
+      install2(layout);
+      writeInstall(layout, { version: "2.0.0" });
+      const plan = uninstallPlan(layout, { home, env: {} });
+      const asked = [];
+      const said = [];
+      await runUninstall({ layout, plan, home, say: (line) => said.push(line), confirm: async () => true, askPurge: async (question) => (asked.push(question), answer), stop: async () => {}, removeService: async () => {} });
+      return { layout, asked, said };
+    };
+    const no = await ask(false);
+    assert.equal(no.asked.length, 1);
+    assert.match(no.asked[0], /^ {2}Also delete .+ \(your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ (KB|MB)\)\? This can't be undone\. \[y\/N\] $/);
+    assert.ok(fs.existsSync(no.layout.root), "no keeps it");
+    const yes = await ask(true);
+    assert.equal(fs.existsSync(yes.layout.root), false, "yes deletes it");
+    assert.ok(yes.said.includes(`removed ${yes.layout.root}`));
+    assert.ok(!yes.said.some((line) => line.startsWith("Still on this computer")));
+  });
+
+  it("sizes read as a person reads them", () => {
+    assert.equal(sizeWords(1_034_000_000), "1.0 GB");
+    assert.equal(sizeWords(180_400_000), "180 MB");
+    assert.equal(sizeWords(12_300), "12 KB");
+    assert.equal(sizeWords(0), "1 KB");
   });
 
   it("--purge refuses /, the home dir, its dot-dirs, the temp dir, a link and a live server's dir", () => {
@@ -674,19 +741,21 @@ function install2(layout) {
 describe("setup.mjs helpers", () => {
   it("finds Claude Code and Codex where their installers put them, and in OpenBots' own folder where the app installs Claude Code", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-setup-cli-"));
+    // The install dirs under this scratch home only: /opt/homebrew/bin and /usr/local/bin are the host's (a Mac with Homebrew's codex).
+    const installDirs = CLI_INSTALL_DIRS.filter((dir) => !path.isAbsolute(dir));
     try {
-      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), null);
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home, installDirs }), null);
       const codex = path.join(home, ".local", "bin", "codex");
       fs.mkdirSync(path.dirname(codex), { recursive: true });
       fs.writeFileSync(codex, "#!/bin/sh\n", { mode: 0o755 });
-      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), codex, "an install after this shell read its PATH is still found");
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home, installDirs }), codex, "an install after this shell read its PATH is still found");
       const root = path.join(home, "state");
       const claude = path.join(root, "cli", "bin", "claude");
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), null);
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root, installDirs }), null);
       fs.mkdirSync(path.dirname(claude), { recursive: true });
       fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), claude, "the copy Connect Claude installed");
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home }), null, "only with the state dir named");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root, installDirs }), claude, "the copy Connect Claude installed");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, installDirs }), null, "only with the state dir named");
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
@@ -707,6 +776,22 @@ describe("setup.mjs helpers", () => {
     assert.equal(downloadWords({ received: 5_000_000, total: null }), "5 MB");
     assert.equal(downloadWords({ received: 10, total: 1000 }), "1 of 1 MB");
     assert.equal(busyPortSentence("Port 4773 (the server; pid 12, python3) is in use by another program. Pick free ports with --port, --web-port and --control-port (or OPEN_BOTS_SERVER_PORT)."), "Port 4773 (the server; pid 12, python3) is in use by another program.");
+  });
+
+  it("redraws the progress line only when what it shows changes (mac-pass: 19,666 redraws for 143 values)", () => {
+    const written = [];
+    const row = liveLine((text) => written.push(text));
+    const total = 143_000_000;
+    // A download's progress comes once per 64 KB chunk or so: thousands of calls, 143 different lines.
+    for (let received = 0; received <= total; received += 7_270) row.show(`  … Server          downloading ${downloadWords({ received, total })}`);
+    const shown = new Set(written);
+    assert.equal(written.length, shown.size, "never the same line twice in a row");
+    assert.ok(written.length <= 145, `${written.length} redraws`);
+    assert.ok(written.every((text) => text.startsWith("\r\x1b[2K")));
+    row.clear();
+    row.clear();
+    assert.equal(written.filter((text) => text === "\r\x1b[2K").length, 1, "cleared once");
+    assert.equal(row.show("  … Server          getting it ready"), true, "shown again after a clear");
   });
 
   it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {

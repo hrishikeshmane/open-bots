@@ -56,23 +56,44 @@ machine instead and open it from the Mac's browser ([From your laptop](#from-you
 
 ### Open it on a Mac
 
-Open the `.dmg` and drag OpenBots into Applications.
+Open the `.dmg` and drag OpenBots into Applications. Then open OpenBots from Applications.
 
-The app isn't signed with an Apple developer certificate yet, so the first time you open a copy
-your browser downloaded, macOS says it can't check it and doesn't open it. Do this once:
+**The first time, macOS stops it, and its default button throws the app away.** OpenBots isn't
+signed by an Apple developer account yet, so macOS can't check who made it, and it holds back any
+such app your browser downloaded. You'll see:
 
-1. Open **System Settings**, then **Privacy & Security**.
-2. Scroll down to "OpenBots was blocked to protect your Mac" and click **Open Anyway**.
-3. Confirm with your password or Touch ID.
+> **"OpenBots" Not Opened**
+> Apple could not verify "OpenBots" is free of malware that may harm your Mac or compromise your
+> privacy.
+>
+> [ **Move to Trash** ]  [ Done ]
 
-From then on it opens like any other app. Or skip that step by letting the installer fetch the
-app: a file a terminal downloads isn't held back, and the installer checks its sha256 first.
+**Click Done.** Don't press Return: the highlighted button is Move to Trash, which puts the app in
+the Trash. Then, once:
+
+1. Open **System Settings** (in the Apple menu), then **Privacy & Security** in the
+   sidebar.
+2. Scroll down to **Security**. It says "OpenBots" was blocked to protect your Mac. Click
+   **Open Anyway** beside it. (The button is there for about an hour after macOS stopped the app;
+   if it's gone, open OpenBots once more, click Done, and come back.)
+3. Type your password or use Touch ID.
+4. Open OpenBots from Applications again. If macOS asks once more whether to open it, choose
+   **Open Anyway**, not Move to Trash.
+
+OpenBots then opens on your first Bot, and from then on it opens like any other app. If it went
+to the Trash, drag it from the Trash back into Applications (or download it again) and start
+from the top.
+
+**Or skip all of that** and let a terminal fetch the app. A file `curl` downloads isn't marked as
+coming from the internet, so macOS doesn't hold it back; the installer checks the app's sha256
+against the release before it unpacks it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app
 ```
 
-It puts `OpenBots.app` in `~/Applications` and opens it.
+It puts `OpenBots.app` in `~/Applications` and opens it. The one-line installer without `--app`
+installs the `openbots` command instead of the app, so macOS has nothing to ask about there either.
 
 One thing a Mac doesn't have yet: [a Bot's own browser](computer.md) works on Linux only today.
 Chats, connected apps, routines and group chats all work on a Mac.
@@ -505,8 +526,9 @@ foreground, so the service manager sees it stop. When OpenBots is already runnin
 crash after that is restarted by the service.
 
 **Settings › Computer › Keeps running after a restart** is the switch. Off disables the service
-for the next restart (`systemctl --user disable`, `launchctl disable`, or the crontab lines
-removed) and stops nothing: OpenBots runs until the computer restarts. On turns it back on, again
+for the next restart (`systemctl --user disable`; on a Mac the plist moves out of
+`~/Library/LaunchAgents` into `~/.openbots/service/`; or the crontab lines removed) and stops
+nothing: OpenBots runs until the computer restarts. On turns it back on, again
 without a restart. The row shows what the service manager says afterwards; when something is left
 (lingering, a key the service doesn't keep) or a change failed, a line under it says so with the
 command that does it in a terminal. Settings asks nothing and never runs `sudo`. A later
@@ -520,7 +542,11 @@ is gone after a restart, so the row says to move it instead of turning on.
   `sudo loginctl enable-linger <you>` in one line (until then it starts when you log in), and only
   `--service` at a terminal offers to run it.
 - **macOS:** a login item (launchd) that runs while you're logged in at the Mac, wrapped in
-  `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs.
+  `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs. OpenBots doesn't use
+  `launchctl disable` or `launchctl enable` (each leaves an entry in macOS's own list that outlives
+  OpenBots and only an administrator can clear), so turning it off and removing it leave nothing
+  behind. The one exception: a service an older OpenBots turned off that way is enabled again when
+  you turn it back on, as macOS won't start it otherwise.
 - **Linux without a user service manager** (Amazon Linux 2's systemd has none): two crontab lines,
   tagged `# openbots state=<id>` for this state dir. One starts OpenBots at boot; the other runs
   every 2 minutes and starts it again if it stopped. It's best effort: a crash costs up to about 3
@@ -768,8 +794,11 @@ Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config
 of your own may keep its login somewhere else. `openbots setup` and `openbots status` list the
 folders in your home that look like credentials but that Bots could still read: a cloud CLI's
 folder, or a folder whose name or contents say cookie, token, credential, secret, auth or sso. For
-example, `~/.corp-login looks like credentials (cookie)`. Add the ones that are to
-`OPEN_BOTS_SECRET_DIRS` in `config/host.env`. It's only a hint: nothing is denied until you add it.
+example, `~/.corp-login looks like credentials (cookie)`. When there are several, `status` says how
+many in one line; `openbots status --verbose` lists each with the name that matched, and prints the
+one `OPEN_BOTS_SECRET_DIRS=…` line for `config/host.env` that keeps Bots out of all of them (with
+what the line already had). Add the ones that are credentials to `OPEN_BOTS_SECRET_DIRS` in
+`config/host.env`. It's only a hint: nothing is denied until you add it.
 
 ## The installable app's offline copy
 
@@ -794,7 +823,7 @@ elsewhere is yours to delete by hand).
 1. Optional: disconnect your apps under **Connect apps**. If you used Executor, also revoke
    OpenBots' access at each service you connected. Executor's tokens live in
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
-2. `openbots uninstall` lists what it removes and asks once (`--yes` for scripts): it stops
+2. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
    every installed version. Your Bots, chats, the Codex Bots' sign-in and logs stay in `~/.openbots`,
    and the installer sets it up again. `openbots uninstall --purge` removes those too, and the
@@ -809,10 +838,13 @@ rm -rf ~/openbots-tools                # the no-root sandbox tools' build dir, i
 rm -rf ~/.npm/_npx                     # optional: npm's cache of npx packages (shared with other npx use)
 ```
 
-Removed without `--purge` and want the rest gone later? The `openbots` command is gone by then, so
-download `openbots-<version>.tgz` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
-and run its own: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`
-(uninstall prints that line too).
+At a terminal, `openbots uninstall` without `--purge` asks a second question, "no" by default:
+whether to delete `~/.openbots` and the download cache too, with their size (about 1 GB after a
+while, most of it the chat server). Kept them, and want them gone later? The `openbots` command, and
+the Node the installer brought, are gone by then, so uninstall's last lines say what stayed, its
+size, and the one line that deletes it, which needs nothing of OpenBots:
+`chmod -R u+w ~/.openbots ~/.cache/openbots && rm -rf ~/.openbots ~/.cache/openbots` (the sandbox
+tools dir is read-only on purpose).
 
 From a checkout instead: `openbots stop` (and `openbots service uninstall` if setup installed the
 service), then `npm run install-cli -- --uninstall`. It removes its command, refuses while OpenBots

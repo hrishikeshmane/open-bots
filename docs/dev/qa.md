@@ -33,11 +33,14 @@ real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 
 
 Both run on a private stack with a long seeded chat (about 300 turns, kept in `--state` between
 runs) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
---web-port …] [--only open,paging,window,memory,stream,phone,reduced]`: open with no flash at the
+--web-port …] [--only open,paging,window,widths,memory,stream,phone,reduced,room]`: open with no flash at the
 top, an older page landing with no jump by wheel, touch, PageUp, Home, scrollbar drag and a phone's
-pull, the window moving without a jump, a fast flick with no blank frame, stick to the bottom and
-the pill while a reply streams, five round trips with flat DOM and heap, the phone's keyboard,
-reduced motion. `node scripts/qa/feed-reach-e2e.ts [ports] [--only deep,search,find,keys,select,hover,order,state,joins]`:
+pull, the window moving without a jump, a fast flick with no blank frame, the three chat widths
+(the row you read stays put, filled rows sit their margin apart, a shot of each in `--out`), stick
+to the bottom and the pill while a reply streams, five round trips with flat DOM and heap, the
+phone's keyboard, reduced motion, and a group chat of 800 lines (its log written once into the
+private state): open, window steps, a selection, the arrow keys, a Reply's quote jump with its
+ring, and a send at the bottom with the working row. `node scripts/qa/feed-reach-e2e.ts [ports] [--only deep,search,find,keys,select,hover,order,state,joins]`:
 deep links and quote jumps to emptied rows, search and the find bar across far matches, Ctrl+F and
 Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
 emptied heights, joined corners.
@@ -55,6 +58,10 @@ non-zero on an error (a timeout, a page error, a missing or doubled reply after 
 run, interleaved (before, after, before, after …) on the same stack and data, and prints one row
 per metric, marking a change that sits inside either side's own range;
 `--compare before.json --compare after.json` prints the same table from two saved reports.
+`--cpu-profile DIR` also writes a V8 CPU profile of each measured stream (its numbers then carry the
+profiler's cost: not results); `node scripts/qa/perf-profile.mjs FILE --dist DIR [--inclusive]
+[--callers NAME]` says where that time went, by function, mapped to source through the build's
+source maps.
 
 What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
 

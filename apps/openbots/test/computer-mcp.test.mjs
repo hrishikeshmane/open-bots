@@ -13,6 +13,12 @@ import { OFF_TEXT, resolveSocket, toolResult } from "../src/computer/mcp.mjs";
 import { ACT, ALL_TOOLS, CONFIRM, NOT_OFFERED, READ } from "../src/computer/tools.mjs";
 import { scratchDir } from "./scratch.mjs";
 
+/**
+ * A scratch state dir short enough for `<state>/computer/<bot>/host.sock`: macOS's temp dir
+ * (/private/var/folders/…/T/) leaves too little of a Unix socket's 104 bytes, so it goes under /tmp there.
+ */
+const socketScratch = (prefix) => scratchDir(process.platform === "darwin" ? path.join("/tmp", prefix) : prefix);
+
 const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 0xff, 0xd9]).toString("base64");
 
 /** A fake host on `<state>/computer/<bot>/host.sock`: `answer(request)` → the result or error. */
@@ -40,7 +46,11 @@ async function fakeHost(state, botId, answer, { expect = botId } = {}) {
       }
     });
   });
-  await new Promise((resolve) => server.listen(sock, resolve));
+  // A path too long for a Unix socket (104 bytes on macOS) fails here, not as a hang.
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(sock, resolve);
+  });
   return { sock, seen, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
@@ -89,7 +99,7 @@ describe("the computer MCP server", () => {
   let host;
   let mcp;
   before(async () => {
-    state = fs.realpathSync(scratchDir("openbots-computer-mcp-"));
+    state = fs.realpathSync(socketScratch("openbots-computer-mcp-"));
     host = await fakeHost(state, "shop-bot", (request) => {
       switch (request.tool) {
         case "preview_navigate":
@@ -188,7 +198,7 @@ describe("the computer MCP server", () => {
 
 describe("the computer MCP server with no socket", () => {
   it("answers every tool with 'The computer is off for this Bot.'", async () => {
-    const state = fs.realpathSync(scratchDir("openbots-computer-off-"));
+    const state = fs.realpathSync(socketScratch("openbots-computer-off-"));
     const mcp = startMcp(["--socket", path.join(state, "computer", "quiet-bot", "host.sock")]);
     try {
       await mcp.request("initialize", { protocolVersion: "2025-11-25" });
@@ -203,7 +213,7 @@ describe("the computer MCP server with no socket", () => {
   });
 
   it("is off, too, when the host refuses the hello (a socket that is not this Bot's)", async () => {
-    const state = fs.realpathSync(scratchDir("openbots-computer-hello-"));
+    const state = fs.realpathSync(socketScratch("openbots-computer-hello-"));
     // A socket in "mine"'s dir whose host serves another Bot.
     const host = await fakeHost(state, "mine", () => ({ ok: true, result: { text: "never" } }), { expect: "other-bot" });
     const dir = path.dirname(host.sock);
@@ -221,7 +231,7 @@ describe("the computer MCP server with no socket", () => {
 
 describe("the computer MCP server under Codex (one config for the instance)", () => {
   it("finds its Bot from its cwd and the Codex ids from _meta", async () => {
-    const state = fs.realpathSync(scratchDir("openbots-computer-codex-"));
+    const state = fs.realpathSync(socketScratch("openbots-computer-codex-"));
     const projects = path.join(state, "projects");
     fs.mkdirSync(path.join(projects, "codex-bot"), { recursive: true });
     fs.mkdirSync(path.join(projects, "off-bot"), { recursive: true });
@@ -244,7 +254,7 @@ describe("the computer MCP server under Codex (one config for the instance)", ()
   });
 
   it("resolves only a folder directly in the bots root", () => {
-    const state = fs.realpathSync(scratchDir("openbots-computer-resolve-"));
+    const state = fs.realpathSync(socketScratch("openbots-computer-resolve-"));
     const projects = path.join(state, "projects");
     fs.mkdirSync(path.join(projects, "a-bot", "notes"), { recursive: true });
     const argv = ["--bots-root", projects, "--state", state];

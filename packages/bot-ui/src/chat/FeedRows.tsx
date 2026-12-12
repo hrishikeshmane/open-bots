@@ -40,7 +40,7 @@ import {
   WrenchIcon,
   XIcon,
 } from "lucide-react";
-import { Fragment, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 
 import { Spinner } from "../components/spinner";
@@ -94,8 +94,28 @@ export function BotRow(props: {
 /** A reply taller than this folds to COLLAPSED_PX with Show more (research 18 item 10). */
 const COLLAPSE_AT_PX = 720;
 const COLLAPSED_PX = 440;
-/** Whether a reply's text was tall enough to fold, the last time it was measured. */
+/**
+ * What a reply's fold was, by its text (`foldKey`): whether it was tall enough to fold the last time
+ * it was measured, and whether it was opened (Show more, the chat's find, a focus inside). The
+ * chat's window empties rows far from the view and fills them again as they come back, so a reply
+ * mounts many times: from here it starts folded or open as it was, in the commit that mounts it.
+ * Up to FOLD_MEMORY replies, more than a fully loaded chat holds, the least recently mounted
+ * forgotten first.
+ */
+const FOLD_MEMORY = 5_000;
 const foldedReplies = new Map<string, boolean>();
+const openedReplies = new Map<string, true>();
+function rememberFold<V>(memory: Map<string, V>, key: string, value: V): void {
+  memory.delete(key);
+  memory.set(key, value);
+  if (memory.size > FOLD_MEMORY) memory.delete(memory.keys().next().value!);
+}
+/** A reply's text as a short key (its length and an FNV-1a hash): the memory never holds the texts. */
+export function foldKey(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index += 1) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  return `${text.length}:${(hash >>> 0).toString(36)}`;
+}
 
 /** A reply's type in its bubble (Grok: 15px on a tighter 1.38 leading; phones keep 16px). */
 const REPLY_TYPE = "text-[15px] leading-[22px] max-md:text-[16px] max-md:leading-[1.45]";
@@ -116,8 +136,19 @@ export const AssistantBody = memo(function AssistantBody(props: {
   const ref = useRef<HTMLDivElement>(null);
   // Remembered per reply text: a chat opened again starts folded right, so the measure below
   // changes nothing and no reply re-renders inside the commit that opens it.
-  const [tall, setTall] = useState(() => foldedReplies.get(props.text) ?? false);
-  const [expanded, setExpanded] = useState(false);
+  const key = useMemo(() => foldKey(props.text), [props.text]);
+  const [tall, setTall] = useState(() => foldedReplies.get(key) ?? false);
+  const [expanded, setOpen] = useState(() => openedReplies.has(key));
+  const setExpanded = useCallback(
+    (next: boolean | ((value: boolean) => boolean)) =>
+      setOpen((value) => {
+        const open = typeof next === "function" ? next(value) : next;
+        if (open) rememberFold(openedReplies, key, true);
+        else openedReplies.delete(key);
+        return open;
+      }),
+    [key],
+  );
   const bodyId = useId();
   const collapsible = props.collapsible === true && !props.streaming;
   useLayoutEffect(() => {
@@ -125,9 +156,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
     if (!collapsible || element === null) return;
     const measure = () => {
       const next = element.scrollHeight > COLLAPSE_AT_PX;
-      foldedReplies.delete(props.text);
-      foldedReplies.set(props.text, next);
-      if (foldedReplies.size > 400) foldedReplies.delete(foldedReplies.keys().next().value!);
+      rememberFold(foldedReplies, key, next);
       setTall(next);
     };
     measure();
@@ -140,7 +169,7 @@ export const AssistantBody = memo(function AssistantBody(props: {
       observer.disconnect();
       element.removeEventListener(EXPAND_EVENT, expand);
     };
-  }, [collapsible]);
+  }, [collapsible, key, setExpanded]);
   if (!collapsible) {
     return (
       <div className="contents" data-find-text="">

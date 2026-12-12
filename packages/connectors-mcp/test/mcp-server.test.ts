@@ -2,8 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -14,6 +13,7 @@ import { McpStdioServer } from "../src/mcp/server.ts";
 import { parseAllowlist } from "../src/scope.ts";
 import { fixture } from "./fixtures.ts";
 import { ALL_APPS, gateFor, installedFor } from "./helpers.ts";
+import { scratchDir } from "./scratch.ts";
 
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
@@ -132,7 +132,7 @@ type McpJson = { mcpServers: Record<string, Entry> };
  * mcp.json -> <bot>/.mcp.json, claude-settings.json -> <bot>/.claude/settings.json.
  */
 const bundle = (options: { withUnattended?: boolean; install?: boolean } = {}) => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-cli-"));
+  const root = scratchDir("connectors-cli-");
   const bot = join(root, "bots", "chief");
   mkdirSync(join(bot, ".claude"), { recursive: true });
   const fixturePath = join(root, "fixture.json");
@@ -310,7 +310,7 @@ test("Codex as the MCP client gets no connector tools in v1", async () => {
 });
 
 test("check-host warns when Codex Bots sit next to an Executor data dir (review round 2)", () => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-host-"));
+  const root = scratchDir("connectors-host-");
   const dataDir = join(root, ".executor");
   mkdirSync(dataDir);
   writeFileSync(join(dataDir, "keys.json"), "{}", { mode: 0o600 });
@@ -343,7 +343,8 @@ test("check-host warns when Codex Bots sit next to an Executor data dir (review 
 });
 
 test("check-host accepts the hardened codex-bots instance next to Executor, judged by its config, and still warns about other Codex instances", () => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-host-"));
+  // Its real path: on macOS the temp dir is under /var, a link to /private/var, and check-host resolves links.
+  const root = realpathSync(scratchDir("connectors-host-"));
   const dataDir = join(root, ".executor");
   mkdirSync(dataDir);
   writeFileSync(join(dataDir, "keys.json"), "{}", { mode: 0o600 });
@@ -404,7 +405,7 @@ test("the CLI refuses to start without an audit file or manifest, and never echo
       child.stdout.setEncoding("utf8").on("data", (c: string) => (stdout += c));
       child.once("exit", (code) => resolve({ code, stderr, stdout }));
     });
-  const root = mkdtempSync(join(tmpdir(), "connectors-cli-"));
+  const root = scratchDir("connectors-cli-");
   writeFileSync(join(root, "f.json"), JSON.stringify({ apps: [] }));
   const missingAudit = await run(["serve", "--bot", "chief", "--backend", "fake", "--fixture", join(root, "f.json")]);
   assert.equal(missingAudit.code, 2);

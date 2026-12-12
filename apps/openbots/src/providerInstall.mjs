@@ -712,8 +712,8 @@ export function createClaudeInstaller({ cliDir, base = CLAUDE_RELEASES, fetchImp
  * For `openbots setup`: the provider CLI as the launcher finds it, OpenBots' own `<root>/cli/bin`
  * included (after PATH and the usual install dirs), or null.
  */
-export function findProviderCliIn(command, { root, pathValue = process.env.PATH ?? "", home = os.homedir() } = {}) {
-  const dirs = root ? [...CLI_INSTALL_DIRS, path.join(path.resolve(root), "cli", "bin")] : CLI_INSTALL_DIRS;
+export function findProviderCliIn(command, { root, pathValue = process.env.PATH ?? "", home = os.homedir(), installDirs = CLI_INSTALL_DIRS } = {}) {
+  const dirs = root ? [...installDirs, path.join(path.resolve(root), "cli", "bin")] : installDirs;
   return findOnPath(command, cliSearchPath(pathValue, home, dirs));
 }
 

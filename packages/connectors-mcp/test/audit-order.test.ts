@@ -5,8 +5,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeBackend } from "../src/backend/fake.ts";
 import { ConnectorGateway } from "../src/gateway.ts";
@@ -14,6 +13,7 @@ import { FileAuditSink, lineHash, MemoryAuditSink, type AuditEntry, type AuditSi
 import { parseAllowlist } from "../src/scope.ts";
 import { fixture } from "./fixtures.ts";
 import { ALL_APPS, gateFor, installedFor } from "./helpers.ts";
+import { scratchDir } from "./scratch.ts";
 
 const gatewayWith = async (audit: AuditSink, backend = new FakeBackend(fixture())) => {
   const gateway = new ConnectorGateway({
@@ -83,7 +83,7 @@ test("fail closed: when the intent line can't be written, the acting call is ref
 });
 
 test("an unwritable audit file (closed under the adapter) refuses acting calls", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-audit-order-"));
+  const dir = scratchDir("connectors-audit-order-");
   const sink = new FileAuditSink(join(dir, "audit.jsonl"));
   const { gateway, backend } = await gatewayWith(sink);
   sink.close();
@@ -93,7 +93,7 @@ test("an unwritable audit file (closed under the adapter) refuses acting calls",
 });
 
 test("the file sink hash-chains its lines per process segment", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "connectors-audit-chain-"));
+  const dir = scratchDir("connectors-audit-chain-");
   const path = join(dir, "audit.jsonl");
   const first = new FileAuditSink(path);
   const second = new FileAuditSink(path);
