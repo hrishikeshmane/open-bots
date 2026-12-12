@@ -263,7 +263,7 @@ function GrantEditor(props: {
             .filter((suggestion) => !suggestion.granted)
             .map((suggestion) => (
               <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3" data-app={suggestion.slug} data-testid="suggested-app" key={suggestion.slug}>
-                <AppMark className="mt-0.5" slug={suggestion.slug} />
+                <AppMark className="mt-0.5" icons={suggestion.app?.icons} slug={suggestion.slug} />
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-medium text-strong max-md:text-[15px]">
                     {suggestion.label}
@@ -320,7 +320,7 @@ function GrantEditor(props: {
               <MenuPopup align="end">
                 {addable.map((app) => (
                   <MenuItem data-app={app.slug} data-testid="add-app-item" key={app.slug} onClick={() => edit(addApp(current, app.slug))}>
-                    <AppMark size={16} slug={app.slug} /> {app.name}
+                    <AppMark icons={app.icons} size={16} slug={app.slug} /> {app.name}
                     {app.state !== "connected" ? <span className="ms-auto ps-3 text-[11.5px] text-faint">not connected</span> : null}
                   </MenuItem>
                 ))}
@@ -486,7 +486,7 @@ export function GrantCard(props: {
   return (
     <div className="grid gap-2 px-4 py-3.5" data-app={draft.slug} data-testid="grant-card">
       <div className="grid grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 sm:grid-cols-[28px_minmax(0,1fr)_auto_auto]">
-        <AppMark slug={draft.slug} />
+        <AppMark icons={app?.icons} slug={draft.slug} />
         <div className="min-w-0">
           <div className="truncate text-[14px] font-semibold text-strong max-md:text-[15.5px]">{name}</div>
           <div className="truncate text-[12px] text-muted-foreground">

@@ -177,6 +177,19 @@ Helpers card follows, Notifications on an iPhone in Safari (why, and a link to T
 what to do) and on the computer (the switch runs this browser's push set-up in place), and Settings ›
 Advanced › Diagnostics opened by its link (its label in view, nothing cut under the title).
 
+## Quiet hours and the notifications banner
+
+`node scripts/qa/quiet-hours-e2e.ts --out DIR [--t3-port 5481 --control-port 5482 --web-port 5483] [--keep]`
+on the built app and a private stack with the app's offline copy on (no Bots; about 3 min): Settings ›
+Notifications' day line dragged with a real pointer (a handle, the band) and stepped with keys, each saved by
+the launcher as the time fields would, a drag kept across a reload, no glide under reduced motion, no handles
+for a phone's credential (its stored control entry marked `device`), and the banner and the nav mark following
+CDP `Browser.setPermission` with no reload (allowed, it leaves; blocked, "How to allow"). The headless shell
+keeps `Notification.permission` at "denied" whatever the setting; the Permissions API reports the setting, and
+the app reads that one (lib/webpush `currentPermission`). Shots: both themes at 1440 and 390, 11:30 to 13:30,
+23.5 hours, 30 minutes, start equal to end, off, blocked, an iPhone, 320px, 200% text, right to left. Unit:
+bot-kit `notify/dayLine.test.ts`; render (jsdom): bot-ui `DayLine.test.tsx`, `PushBanner.render.test.tsx`.
+
 ## Settings modal (research 29 WP6)
 
 `node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645

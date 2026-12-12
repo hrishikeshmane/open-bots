@@ -312,6 +312,26 @@ export async function setRoomBudget(slug: string, budget: number): Promise<Outco
   return result.ok ? { ok: true, value: undefined } : { ok: false, error: result.error };
 }
 
+/** Room settings › General: a new name (the seats' notes follow on their next turn). */
+export async function renameRoom(slug: string, name: string): Promise<Outcome> {
+  const control = launcherControlClient();
+  if (control === null) return noLauncher;
+  const result = await control.rooms.update(slug, { name });
+  void refreshRoom(slug);
+  void refreshRooms();
+  return result.ok ? { ok: true, value: undefined } : { ok: false, error: result.error };
+}
+
+/** Room settings › Members: add a Bot, or take one out. */
+export async function changeRoomMember(slug: string, change: "add" | "remove", bot: string): Promise<Outcome> {
+  const control = launcherControlClient();
+  if (control === null) return noLauncher;
+  const result = change === "add" ? await control.rooms.addMember(slug, bot) : await control.rooms.removeMember(slug, bot);
+  void refreshRoom(slug);
+  void refreshRooms();
+  return result.ok ? { ok: true, value: undefined } : { ok: false, error: result.error };
+}
+
 export async function createRoom(input: { readonly name: string; readonly purpose: string; readonly bots: ReadonlyArray<string>; readonly lead: string; readonly budget: number }): Promise<Outcome<RoomView>> {
   const control = launcherControlClient();
   if (control === null) return noLauncher;

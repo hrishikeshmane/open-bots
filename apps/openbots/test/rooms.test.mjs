@@ -1034,6 +1034,64 @@ describe("rooms: deletes sweep the seats (Fable rooms r1 change 2)", () => {
   });
 });
 
+describe("rooms: changing the members (Room settings › Members)", () => {
+  it("adds a Claude Bot with its own seat, takes one out with its seat, passes the lead on, and keeps two at least", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    await assert.rejects(host.addMember("crew", "coder"), /runs on Codex/);
+    await assert.rejects(host.addMember("crew", "writer"), /in this group chat already/);
+    let view = await host.addMember("crew", "editor");
+    assert.deepEqual(view.spec.members.filter((member) => member.kind === "bot").map((member) => [member.slug, member.role, member.mentionName, member.connectors]), [
+      ["chief", "lead", "ChiefOfStaff", "none"],
+      ["writer", "member", "Writer", "none"],
+      ["editor", "member", "Editor", "none"],
+    ]);
+    assert.ok(fs.existsSync(path.join(seatFolder(m.paths, "crew", "editor"), ".claude", "settings.json")), "its denies exist before any session");
+    assert.ok(await seatThread(m, "crew", "editor"), "its seat has a chat");
+    assert.equal(view.spec.policy.maxTurnsPerOwnerMessage, 5);
+    view = await host.removeMember("crew", "chief");
+    assert.deepEqual(view.spec.members.filter((member) => member.kind === "bot").map((member) => [member.slug, member.role]), [["writer", "lead"], ["editor", "member"]]);
+    assert.ok(!fs.existsSync(seatFolder(m.paths, "crew", "chief")), "its seat goes");
+    assert.ok((await readRoom(m.paths, "crew")).state.members.every((member) => member.slug !== "chief"));
+    await assert.rejects(host.removeMember("crew", "writer"), /needs at least 2 Bots/);
+    await assert.rejects(host.removeMember("crew", "chief"), /isn't in this group chat/);
+    const said = (await lines(m, "crew")).filter((line) => line.kind === "event").map((line) => [line.event.code, line.text]);
+    assert.deepEqual(said, [
+      ["joined", "Editor joined."],
+      ["left", "Chief of Staff left."],
+      ["lead", "Writer is now the lead."],
+    ]);
+    host.stop();
+  });
+
+  it("a room paused short of Bots goes again when one is added", async () => {
+    const m = machine();
+    const t3 = fakeT3(m);
+    const host = await hostOn(m, t3);
+    await host.create({ name: "Crew", bots: ["chief", "writer"], lead: "chief" });
+    await host.botDeleted("writer");
+    assert.equal((await host.view("crew")).router.pausedReason, "members");
+    const view = await host.addMember("crew", "editor");
+    assert.equal(view.router.state, "active");
+    await say(host, "crew", "hi");
+    host.stop();
+  });
+
+  it("the routes take a bot and refuse anything else", async () => {
+    const calls = [];
+    const host = { addMember: async (...args) => (calls.push(["add", ...args]), {}), removeMember: async (...args) => (calls.push(["remove", ...args]), {}) };
+    const live = new Map(roomsRoutes({ host, readJson: async (request) => request.body }).map(([method, segments, handler]) => [`${method} /${segments.join("/")}`, handler]));
+    await live.get("POST /v1/rooms/:room/members")({ body: { bot: "editor" } }, { room: "crew" });
+    await live.get("DELETE /v1/rooms/:room/members/:bot")({}, { room: "crew", bot: "editor" });
+    await assert.rejects(live.get("POST /v1/rooms/:room/members")({ body: { bot: "editor", lead: true } }, { room: "crew" }), /unknown field lead/);
+    assert.deepEqual(calls, [["add", "crew", "editor"], ["remove", "crew", "editor"]]);
+    assert.equal(ROOM_ROUTE_SCOPES["POST /v1/rooms/:room/members"], "admin");
+    assert.equal(ROOM_ROUTE_SCOPES["DELETE /v1/rooms/:room/members/:bot"], "admin");
+  });
+});
+
 describe("rooms: no link reaches a wake (security review M2)", () => {
   it("NOTES.md reaches the member in the envelope (read by the launcher); a link in the seat's folder refuses the wake, saying so", async () => {
     const m = machine();
