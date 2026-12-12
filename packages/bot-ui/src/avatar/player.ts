@@ -119,15 +119,16 @@ export class AvatarPlayer {
             renderer: "svg",
             loop: false,
             autoplay: false,
-            // The player completes the data in place, so each avatar gets its own copy.
-            animationData: structuredClone(animationData),
+            // The player completes the data in place, so each avatar gets its own copy; one too
+            // small for glints drops them, so a blink writes nothing for them.
+            animationData: detail.glint ? structuredClone(animationData) : withoutGlints(structuredClone(animationData)),
             // size-full and text-current: lists that size and tint their icons leave the art alone.
             rendererSettings: { viewBoxOnly: true, className: "block size-full overflow-visible text-current" },
           });
           // (Whether its edges snap to pixels is inherited from the avatar: BotAvatar sets `shape-rendering`.)
           stage.querySelector("svg")?.setAttribute("aria-hidden", "true");
           // The body wears the Bot's colour and its form: one animation serves every colour.
-          dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain), detail.glint);
+          dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain));
           this.animation = animation;
           this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
@@ -199,6 +200,21 @@ export class AvatarPlayer {
       this.wake();
     }, avatarTime(rest));
   }
+}
+
+/** An animation's data with its glint group taken out (lottie.ts names it "glint"). */
+export function withoutGlints<T>(data: T): T {
+  const strip = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (let index = node.length - 1; index >= 0; index -= 1) {
+        const item = node[index] as { readonly ty?: string; readonly nm?: string } | null;
+        if (item?.ty === "gr" && item.nm === "glint") node.splice(index, 1);
+        else strip(item);
+      }
+    } else if (node !== null && typeof node === "object") for (const value of Object.values(node)) strip(value);
+  };
+  strip(data);
+  return data;
 }
 
 /** The last frame in `changes` (sorted) at or before `frame`: the frame whose drawing `frame` holds. */

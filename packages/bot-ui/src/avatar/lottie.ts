@@ -20,7 +20,7 @@ import { baseOf, EYE_INK, eyeRect, GLINT_FOR, glintRect, happyEyes, type PaintLa
 
 export const BODY_CLASS = "bot-avatar-body";
 export const EDGE_CLASS = "bot-avatar-edge";
-/** The eyes' glints: hidden where the avatar is too small to draw them both (./still.ts detailOf). */
+/** The eyes' glints (the player drops their group where the avatar is too small: ./still.ts detailOf). */
 export const GLINT_CLASS = "bot-avatar-glint";
 
 /**
@@ -29,9 +29,8 @@ export const GLINT_CLASS = "bot-avatar-glint";
  * group, so it moves with the body and the file carries none of it. The form never animates, so
  * the player never visits it on a frame.
  */
-export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer>, glint: boolean): void {
+export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer>): void {
   for (const edge of root.querySelectorAll<SVGElement>(".bot-avatar-edge")) edge.style.stroke = "currentColor";
-  if (!glint) for (const cell of root.querySelectorAll<SVGElement>(".bot-avatar-glint")) cell.style.display = "none";
   for (const body of root.querySelectorAll<SVGElement>(".bot-avatar-body")) {
     body.style.fill = "currentColor";
     let after: Element = body;

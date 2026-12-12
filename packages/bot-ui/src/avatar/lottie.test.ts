@@ -13,7 +13,7 @@ import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
 import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
-import { heldFrom } from "./player";
+import { heldFrom, withoutGlints } from "./player";
 import { segmentsOf } from "./segments";
 
 const generated = NodePath.join(import.meta.dirname, "generated");
@@ -129,6 +129,16 @@ describe("the generated animations", () => {
     const times = new Set(Object.values(keys).flatMap((list) => list.map((key) => key.t)));
     expect(animation.changes).toEqual([...times].toSorted((a, b) => a - b));
     expect((buildLottie("squircle") as { changes?: unknown }).changes).toBeUndefined();
+    // Too small for glints: their group is gone, so nothing writes to it.
+    const groups = (data: unknown) => {
+      const names: Array<unknown> = [];
+      everything(data, (object) => object["ty"] === "gr" && names.push(object["nm"]));
+      return names;
+    };
+    expect(groups(buildLottie("kit"))).toContain("glint");
+    const stripped = groups(withoutGlints(structuredClone(buildLottie("kit"))));
+    expect(stripped).not.toContain("glint");
+    expect(stripped).toContain("open");
     expect(heldFrom([0, 4, 9], 0)).toBe(0);
     expect(heldFrom([0, 4, 9], 8)).toBe(4);
     expect(heldFrom([0, 4, 9], 9)).toBe(9);
