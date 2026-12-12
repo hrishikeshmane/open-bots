@@ -98,7 +98,7 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: String(ports.t3),
+  OPEN_BOTS_SERVER_PORT: String(ports.t3),
   OPEN_BOTS_CONTROL_PORT: String(ports.control),
   OPEN_BOTS_WEB_PORT: String(ports.web),
   OPEN_BOTS_DEV_TELEGRAM_TEST_SERVICE: tg.url,

@@ -53,7 +53,7 @@ const MORE_TEXT = `${LONG_STEPS - 1} more steps`;
 const AFTER = "after the long run";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "long-chat-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];

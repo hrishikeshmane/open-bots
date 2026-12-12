@@ -74,7 +74,7 @@ const copyTools = (scratch: string) => {
   if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 };
 const host = readHostEnv(resolveLayout({ dev: true })) as Record<string, string>;
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "CODEX_HOME", "OPEN_BOTS_DEV_FAKE_COMPACT"]) delete process.env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CODEX_HOME", "OPEN_BOTS_DEV_FAKE_COMPACT"]) delete process.env[name];
 const SCOPES = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
 
 type Control = ReturnType<typeof makeControlClient>;
@@ -179,7 +179,7 @@ async function editedDraft() {
   copyTools(scratch);
   const webRoot = path.join(scratch, "web");
   fs.cpSync(dist, webRoot, { recursive: true });
-  const env: Record<string, string | undefined> = { ...process.env, ...host, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+  const env: Record<string, string | undefined> = { ...process.env, ...host, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
   const layout = resolveLayout({ dev: true, env });
   const paths = controlPaths(layout, { env });
   const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });

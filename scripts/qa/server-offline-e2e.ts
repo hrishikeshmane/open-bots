@@ -285,13 +285,13 @@ for (const [name, version] of [["claude", "2.1.296 (Claude Code)"], ["codex", "c
   fs.writeFileSync(path.join(standIns, name), `#!/bin/sh\nprintf '%s %s\\n' ${name} "$*" >> ${JSON.stringify(standInLog)}\necho ${JSON.stringify(version)}\n`, { mode: 0o755 });
 }
 const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${standIns}:${process.env.PATH ?? "/usr/bin:/bin"}` };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_OFFLINE_E2E_INSIDE", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_OFFLINE_E2E_INSIDE", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
 Object.assign(env, {
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
   // browser.mjs: Chrome runs without its own sandbox only here, in this user namespace.
   OPEN_BOTS_QA_USERNS: "1",
-  OPEN_BOTS_T3_PORT: values.port!,
+  OPEN_BOTS_SERVER_PORT: values.port!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   NODE_USE_ENV_PROXY: "1",
   HTTPS_PROXY: proxyUrl,

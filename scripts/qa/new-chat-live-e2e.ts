@@ -52,8 +52,8 @@ if (codex && native === null) {
   console.log("no native Codex here: nothing to check");
   process.exit(2);
 }
-const env = { ...process.env, ...(native ? { PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}` } : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "CODEX_HOME"]) delete (env as Record<string, string | undefined>)[name];
+const env = { ...process.env, ...(native ? { PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}` } : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "CODEX_HOME"]) delete (env as Record<string, string | undefined>)[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 let failures = 0;

@@ -148,7 +148,7 @@ const env = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_WEBPUSH_TEST_SERVICE: serviceOrigin,
@@ -159,7 +159,7 @@ const env = {
 };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const startArgs = (...extra: Array<string>) => ["--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!, "--web-root", webRoot, ...extra];
 const t3 = () => ({ url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json")) as { token: string }).token });

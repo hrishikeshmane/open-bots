@@ -49,14 +49,14 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_DEDICATED_HOME: "1",
   OPEN_BOTS_HOME_POINTERS: `${POINTER}=${target}`,
   OPEN_BOTS_PROVIDER_ENV: `${SWITCH}=1`,
 };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "CODEX_HOME", POINTER, SWITCH]) delete env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "CODEX_HOME", POINTER, SWITCH]) delete env[name];
 const openbots = (...args: Array<string>) =>
   execFileSync("nice", ["-n", "10", process.execPath, path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);

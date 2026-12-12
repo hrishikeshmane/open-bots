@@ -74,7 +74,7 @@ if (privateState !== null) {
   process.env.OPEN_BOTS_DEV_DIR = privateState;
   // The private server's port under both names: an OPEN_BOTS_SERVER_PORT the shell exports for
   // another stack would otherwise disagree with --port, and the launcher refuses that.
-  process.env.OPEN_BOTS_T3_PORT = values.port;
+  process.env.OPEN_BOTS_SERVER_PORT = values.port;
   process.env.OPEN_BOTS_SERVER_PORT = values.port;
   for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME"]) delete process.env[name];
 }

@@ -111,7 +111,7 @@ Object.assign(env, {
   PATH: [nodeBin, "/usr/bin", "/bin"].join(path.delimiter),
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: values["t3-port"],
+  OPEN_BOTS_SERVER_PORT: values["t3-port"],
   OPEN_BOTS_CONTROL_PORT: values["control-port"],
   OPEN_BOTS_WEB_PORT: values["web-port"],
   OPEN_BOTS_DEV_CLAUDE_RELEASES: `http://127.0.0.1:${values["host-port"]}`,

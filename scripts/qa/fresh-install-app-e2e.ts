@@ -61,7 +61,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fi-app-state-"));
 // A host without a system bwrap: the scratch stack gets the sandbox tools, as an install has them.
 seedSandboxTools(scratch);
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];

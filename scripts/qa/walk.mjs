@@ -7,7 +7,7 @@
 //
 // In the steps, {"goto": "$PAIR"} becomes a fresh one-time pairing link for $OPEN_BOTS_WEB_PORT
 // (never printed), and "$WEB" at the start of any other goto becomes http://127.0.0.1:<that port>.
-// The stack is the one the environment names (OPEN_BOTS_DEV_DIR, OPEN_BOTS_T3_PORT,
+// The stack is the one the environment names (OPEN_BOTS_DEV_DIR, OPEN_BOTS_SERVER_PORT,
 // OPEN_BOTS_CONTROL_PORT, OPEN_BOTS_WEB_PORT). Prints browser.mjs's JSON report.
 import { spawnSync } from "node:child_process";
 import * as fs from "node:fs";

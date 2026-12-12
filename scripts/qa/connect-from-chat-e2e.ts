@@ -83,10 +83,10 @@ async function until<A>(label: string, read: () => Promise<A> | A, ok: (value: A
 // OPEN_BOTS_DEV_EXECUTOR=fake: this dev launcher's apps setup (POST /v1/executor/turn-on) sets up
 // the fake Executor (QA only). A dev launcher never sets apps up by itself (executorCli.mjs appsStartPlan).
 // OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: the fake's setup walks its progress over 9 s, so the line is seen.
-const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: "9000", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV_EXECUTOR: "fake", OPEN_BOTS_DEV_EXECUTOR_SETUP_MS: "9000", OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3 = () => ({ url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json")) as { token: string }).token });
 const shots = values.shots ? path.resolve(values.shots) : null;

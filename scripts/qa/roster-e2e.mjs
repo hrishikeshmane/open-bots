@@ -41,7 +41,7 @@ for (const port of [t3Port, controlPort, webPort]) {
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "roster-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: t3Port, OPEN_BOTS_T3_PORT: undefined, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: t3Port, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
 const run = (script, ...args) => execFileSync(process.execPath, [path.join(repo, script), ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const openbots = (...args) => run("apps/openbots/bin/openbots.mjs", "--dev", ...args);
 const rosterBots = (...args) => run("scripts/qa/roster-bots.ts", "--port", t3Port, "--control-port", controlPort, ...args);

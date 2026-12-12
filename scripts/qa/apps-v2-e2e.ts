@@ -67,7 +67,7 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratchState,
-  OPEN_BOTS_T3_PORT: values["t3-port"],
+  OPEN_BOTS_SERVER_PORT: values["t3-port"],
   OPEN_BOTS_CONTROL_PORT: values["control-port"],
   OPEN_BOTS_WEB_PORT: values["web-port"],
   // The catalog's icons from the fake (a DEV launcher only), never catalog.executor.sh.

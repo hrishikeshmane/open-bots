@@ -113,6 +113,15 @@ can meet a dead keep-alive socket once ("Can't reach your computer right now."):
 handoffs-e2e's `settled` does. The owner's messages reach the model with the launcher's context lines
 (`<openbots-budget>…`) after a blank line: compare what the owner typed, before them.
 
+### Ports
+
+One rule for every QA script's ports: its flags win (`--t3-port`, `--control-port`, `--web-port`, …);
+a script that reads the environment reads the current names (`OPEN_BOTS_SERVER_PORT`,
+`OPEN_BOTS_CONTROL_PORT`, `OPEN_BOTS_WEB_PORT`, what `env.sh` exports) through
+`scripts/lib/serverPort.mjs`, which refuses the old `OPEN_BOTS_T3_PORT` and says the new name. A script
+gives the launcher it starts its own ports under the current names and drops the old one, so a
+shell's exported `OPEN_BOTS_SERVER_PORT` (another stack's) never reaches it.
+
 ## E2E runs use the production build
 
 **E2E runs use the production build** (post-MVP QA 2, B1): the minified CSS is not the dev CSS

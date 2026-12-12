@@ -26,11 +26,12 @@ import { resolveT3 } from "../apps/openbots/src/runtime.mjs";
 import { cleanEnv } from "../apps/openbots/src/env.mjs";
 import { assertWorktreeInstance, processAlive, staleSessions } from "../packages/fake-agent/src/dev/instance.ts";
 import { compatEnv } from "./lib/compat.mjs";
+import { serverPortFromEnv } from "./lib/serverPort.mjs";
 import { fail, gentlePrefix, repoRoot, sanitizedEnv } from "./lib/common.mjs";
 
 const passthrough = [];
 let host = "127.0.0.1";
-let port = process.env.OPEN_BOTS_T3_PORT ?? "4773";
+let port = serverPortFromEnv(process.env, "4773");
 let worktreeAgent = false;
 let keepInstance = false;
 let removeInstance = false;

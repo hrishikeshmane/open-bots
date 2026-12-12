@@ -323,7 +323,9 @@ async function runOne(script, lane) {
   const [t3, control, web] = lane.ports;
   // Its own temp dir (short: a state dir's sockets live under it), so a stack it leaves can be found.
   const scriptTmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
-  const env = { ...process.env, TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_T3_PORT: String(t3), OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
+  const env = { ...process.env, TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
+  // The port under its current name only: the old one (OPEN_BOTS_T3_PORT) from a shell would disagree.
+  delete env.OPEN_BOTS_T3_PORT;
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
   if (!flagsOf(script).ports.includes("web-port") || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);

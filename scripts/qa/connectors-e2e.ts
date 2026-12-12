@@ -48,8 +48,8 @@ for (const port of [values["t3-port"]!, values["control-port"]!]) {
   if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's T3; 4773/4779/5174 the shared dev server)`);
 }
 const stackRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connectors-e2e-")));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT"]) delete (env as Record<string, string | undefined>)[name];
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT"]) delete (env as Record<string, string | undefined>)[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 if (!values.json) process.stdout.write(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${stackRoot})\n`);
 openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);

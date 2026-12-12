@@ -52,10 +52,10 @@ const delayMs = Number(values["delay-ms"]);
 const plain = Number(values.plain);
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bot-load-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 delete env.OPEN_BOTS_T3_HOME;
 delete env.OPEN_BOTS_SERVER_HOME;
-delete env.OPEN_BOTS_SERVER_PORT;
+delete env.OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });

@@ -112,12 +112,12 @@ if (fakeOnly) {
 }
 const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 if (fakeOnly) env.PATH = `${standIns}:${env.PATH ?? "/usr/bin:/bin"}`;
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
 Object.assign(env, {
   HOME: home,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   // The download cache of the real $HOME (read only: the pinned server archive `npm run setup`
   // cached), which the launcher would look for under the scratch one (QA v0.6).

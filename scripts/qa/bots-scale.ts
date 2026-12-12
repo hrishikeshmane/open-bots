@@ -20,6 +20,8 @@ import { BOT_COLORS, botStateJson, draftFromTemplate, newBotState, planNewBot } 
 import { AVATAR_SHAPES } from "../../packages/bot-kit/src/domain/index.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+// @ts-ignore: plain JS helper
+import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -29,7 +31,7 @@ const { values } = parseArgs({
     prefix: { type: "string", default: "scale" },
     out: { type: "string" },
     cleanup: { type: "string" },
-    port: { type: "string", default: process.env.OPEN_BOTS_SERVER_PORT ?? process.env.OPEN_BOTS_T3_PORT ?? "4773" },
+    port: { type: "string", default: serverPortFromEnv(process.env, "4773") },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
     instance: { type: "string", default: "fake" },
   },
