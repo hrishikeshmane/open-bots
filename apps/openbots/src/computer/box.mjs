@@ -330,8 +330,11 @@ export function boxProcesses(rootPid, { procRoot = "/proc" } = {}) {
 /**
  * The seccomp trial (like the Bots' bwrapTrial, it fails closed): every renderer in the box must
  * run with `Seccomp: 2` (a filter), at least one must exist, and no process may carry a
- * sandbox-weakening argument. Waits up to `waitMs` for a renderer. Returns the processes; throws
- * CANT_ISOLATE otherwise.
+ * sandbox-weakening argument. Waits up to `waitMs` for a renderer, and for a renderer to install its
+ * filter: Chrome retitles a renderer it forks (`--type=renderer`) a moment before the renderer
+ * installs its filter (measured: 21 of 35 new renderers were read at `Seccomp: 0` first, then 2),
+ * so a renderer read at 0 fails the trial only if it is still unfiltered at the deadline. Returns
+ * the processes; throws CANT_ISOLATE otherwise.
  */
 export async function seccompTrial(rootPid, { waitMs = 3000, procRoot = "/proc", sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   const deadline = Date.now() + waitMs;
@@ -341,8 +344,10 @@ export async function seccompTrial(rootPid, { waitMs = 3000, procRoot = "/proc",
     if (weak) throw new Error(`${CANT_ISOLATE} (a browser process runs without its protections).`);
     const renderers = procs.filter((proc) => proc.type === "renderer");
     if (renderers.length > 0 && renderers.every((proc) => proc.seccomp === 2)) return procs;
-    if (renderers.some((proc) => proc.seccomp !== 2 && proc.seccomp !== -1)) throw new Error(`${CANT_ISOLATE} (its pages run without a seccomp filter).`);
-    if (Date.now() >= deadline) throw new Error(`${CANT_ISOLATE} (no page process to check).`);
+    if (Date.now() >= deadline) {
+      if (renderers.some((proc) => proc.seccomp !== 2 && proc.seccomp !== -1)) throw new Error(`${CANT_ISOLATE} (its pages run without a seccomp filter).`);
+      throw new Error(`${CANT_ISOLATE} (no page process to check).`);
+    }
     await sleep(100);
   }
 }
