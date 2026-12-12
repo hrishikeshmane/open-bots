@@ -5,7 +5,8 @@
 // while another layer (a palette, a dialog) is open above it, it mounts closed and opens before
 // paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), a
 // page may size the popup, closing gives the focus back to where it was when it opened, and one
-// Esc on the focused X closes its tooltip and the modal together.
+// Esc on the focused X closes its tooltip and the modal together, and an Esc a text field inside
+// used (a search clearing its query) is not a close.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -14,6 +15,13 @@ import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { DialogBackdrop } from "./dialog";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "./tooltip";
+
+/** A text field (an input that takes text, a textarea, an editable region). */
+function isTextField(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true;
+  return target instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "submit", "reset", "file", "color", "image"].includes(target.type);
+}
 
 /**
  * Another layer open above this modal: a sibling dialog (the command palette, a confirm) portaled
@@ -95,6 +103,12 @@ export function AppRouteModal({
       onOpenChange={(nextOpen, details) => {
         // Base UI's dismiss handler fires on held Esc repeats after a nested popup closes (upstream #42224).
         if (!nextOpen && details.reason === "escape-key" && details.event.repeat) {
+          details.cancel();
+          return;
+        }
+        // A text field inside already used this Esc (a search clearing its query): it is not a
+        // close. Only fields: a focused control's tooltip takes the same Esc and the modal closes too.
+        if (!nextOpen && details.reason === "escape-key" && details.event.defaultPrevented && isTextField(details.event.target)) {
           details.cancel();
           return;
         }
