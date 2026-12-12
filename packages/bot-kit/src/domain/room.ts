@@ -342,6 +342,9 @@ export const RoomEventCode = Schema.Literals([
   "outside",
   "lead",
   "members",
+  /** A Bot the owner added to the room, or took out (Room settings › Members). */
+  "joined",
+  "left",
 ]);
 export type RoomEventCode = typeof RoomEventCode.Type;
 

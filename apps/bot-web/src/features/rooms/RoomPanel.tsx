@@ -9,7 +9,7 @@ import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { Settings2Icon, ShieldCheckIcon } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
@@ -47,16 +47,18 @@ export function useShownRoom(slug: string): { readonly room: RoomView | null; re
   return { room: page.room ?? listed, status: page.status };
 }
 
-export function MemberRows(props: { readonly room: RoomView; readonly identities: ReadonlyMap<string, ChatIdentity>; readonly className: string }) {
+/** `control`: what a row ends with (Room settings' Remove), after the Lead mark. */
+export function MemberRows(props: { readonly room: RoomView; readonly identities: ReadonlyMap<string, ChatIdentity>; readonly className: string; readonly control?: ((member: RoomView["members"][number], name: string) => ReactNode) | undefined }) {
   return props.room.members.map((member) => {
     const face = props.identities.get(member.slug);
     return (
-      <div className={props.className} data-testid="room-member-row" key={member.slug}>
+      <div className={props.className} data-slug={member.slug} data-testid="room-member-row" key={member.slug}>
         <BotAvatar color={face?.color ?? null} shape={face?.shape ?? null} size={20} />
         <span className="min-w-0 flex-1 truncate text-[15px] text-foreground" dir="auto">
           {face?.name || member.name}
         </span>
         {member.role === "lead" ? <span className="shrink-0 text-[13px] text-muted-foreground">Lead</span> : null}
+        {props.control?.(member, face?.name || member.name)}
       </div>
     );
   });

@@ -61,6 +61,13 @@ export function makeSpecCache() {
     invalidate(environmentId: string, workspaceRoot: string): void {
       entries.delete(key(environmentId, workspaceRoot));
     },
+    /** Every bot.json text held for a server, with what it was read for (to keep for the next page load). A confirmed "none" is not one. */
+    textsFor(environmentId: string): ReadonlyArray<SpecRead & { readonly contents: string }> {
+      const prefix = `${environmentId}\u0000`;
+      return [...entries].flatMap(([entryKey, entry]) =>
+        entryKey.startsWith(prefix) && entry.contents !== null ? [{ workspaceRoot: entryKey.slice(prefix.length), projectId: entry.projectId, expected: entry.expected, contents: entry.contents }] : [],
+      );
+    },
     /** Every folder of a server this tab holds a copy for, with what it was read for (to re-read on focus). */
     readsFor(environmentId: string): ReadonlyArray<SpecRead> {
       const prefix = `${environmentId}\u0000`;

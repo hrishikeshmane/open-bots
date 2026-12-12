@@ -1459,6 +1459,9 @@ export function makeControlClient(options: ControlClientOptions) {
       update: async (slug: string, patch: { readonly name?: string; readonly purpose?: string; readonly budget?: number }): Promise<ControlResult<RoomView>> =>
         roomResult(await call<unknown>("PUT", `/v1/rooms/${segment(slug)}`, { json: patch })),
       remove: async (slug: string): Promise<ControlResult<unknown>> => call<unknown>("DELETE", `/v1/rooms/${segment(slug)}`),
+      /** Room settings › Members: add a Claude Bot (its seat is made first), or take one out (never below two). */
+      addMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("POST", `/v1/rooms/${segment(slug)}/members`, { json: { bot } })),
+      removeMember: async (slug: string, bot: string): Promise<ControlResult<RoomView>> => roomResult(await call<unknown>("DELETE", `/v1/rooms/${segment(slug)}/members/${segment(bot)}`)),
       log: async (slug: string, since: string | null = null): Promise<ControlResult<ReadonlyArray<RoomLine>>> => {
         const result = await call<unknown>("GET", `/v1/rooms/${segment(slug)}/log${since === null ? "" : `?since=${encodeURIComponent(since)}`}`);
         return result.ok ? { ok: true, value: normalizeRoomLines(result.value) } : result;

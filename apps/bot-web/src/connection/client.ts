@@ -6,6 +6,7 @@
 import { makeT3Client, memoryStorage, type T3Host } from "@open-bots/t3-adapter";
 
 import { APP_VERSION } from "../app/version";
+import { mayKeep } from "./keptData";
 import { runtimeConfig } from "./runtimeConfig";
 
 function deviceType(): T3Host["client"]["deviceType"] {
@@ -16,9 +17,23 @@ function deviceType(): T3Host["client"]["deviceType"] {
   return "desktop";
 }
 
-/** The browser as the adapter's host: localStorage, online/offline, tab visibility. */
+/** IndexedDB for the chat cache, or none where the browser withholds it (some private modes, sandboxed frames). */
+function browserIndexedDb(): IDBFactory | undefined {
+  try {
+    return typeof window === "undefined" ? undefined : (window.indexedDB ?? undefined);
+  } catch {
+    return undefined;
+  }
+}
+
+const indexedDb = browserIndexedDb();
+
+/** The browser as the adapter's host: localStorage, IndexedDB, online/offline, tab visibility. */
 export const browserHost: T3Host = {
   storage: typeof window === "undefined" ? memoryStorage() : window.localStorage,
+  ...(indexedDb === undefined ? {} : { indexedDB: indexedDb }),
+  // Not once signed out, not after a week without a connection the server accepted (keptData.ts).
+  mayKeep: (environmentId) => mayKeep(environmentId),
   client: { label: "OpenBots web", appVersion: APP_VERSION, deviceType: deviceType() },
   network: {
     status: () => (typeof navigator === "undefined" ? "unknown" : navigator.onLine ? "online" : "offline"),

@@ -10,6 +10,7 @@ import { useSyncExternalStore } from "react";
 
 import { EXPECTED_T3_VERSION } from "../../app/version";
 import { useActiveEnvironment, useConnectionState, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
+import { isSignedOut, subscribeKept } from "../../connection/keptData";
 
 function subscribeOnline(listener: () => void) {
   window.addEventListener("online", listener);
@@ -27,7 +28,15 @@ export function useOnline(): boolean {
 export function useServerHealth(environment: SavedEnvironment | null): ConnectionHealth {
   const connection = useConnectionState(environment?.environmentId ?? null);
   const online = useOnline();
-  return connectionHealth({ hasServer: environment !== null, connection, online });
+  const environmentId = environment?.environmentId ?? null;
+  // What the server last said stands until it accepts this browser again: a signed-out browser
+  // whose computer is out of reach still reads as signed out, not as "unreachable" (keptData.ts).
+  const signedOut = useSyncExternalStore(subscribeKept, () => isSignedOut(environmentId), () => false);
+  const health = connectionHealth({ hasServer: environment !== null, connection, online });
+  if (signedOut && health.state !== "connected" && health.state !== "syncing" && health.state !== "none" && health.state !== "unauthorized") {
+    return { state: "unauthorized", label: "Not authorized", detail: null, rawDetail: null, retryAt: null };
+  }
+  return health;
 }
 
 /** The active server, its health, version and skew against the pinned T3 (t3-pin.json). */
