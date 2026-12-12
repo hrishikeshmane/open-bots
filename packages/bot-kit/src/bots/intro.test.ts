@@ -280,7 +280,7 @@ describe("the persona", () => {
     // A page that stays up to date is a file in out/pages/ plus a routine card that refreshes it (research 26 #4, Pages).
     expect(OPEN_BOTS_RULES).toMatch(/page that stays up to date[^\n]*out\/pages\/[^\n]*propose a routine[^\n]*NO_REPLY/);
     expect(OPEN_BOTS_RULES.indexOf("out/pages/")).toBeLessThan(OPEN_BOTS_RULES.indexOf("```openbots-routine"));
-    expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("USER.md holds what you learn about the owner; MEMORY.md, newest first, how they want the work done");
+    expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("USER.md holds what you learn about the owner; MEMORY.md, newest first under each heading, how they want the work done");
   });
 
   // Real-Claude QA RC2-07: after declining a one-off reminder, a Bot offered a repeating one it had

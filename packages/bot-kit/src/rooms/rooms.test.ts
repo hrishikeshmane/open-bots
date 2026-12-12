@@ -87,6 +87,10 @@ describe("the room envelope", () => {
     // Not for a member, nor for the lead answering first (nobody else spoke yet): NO_REPLY stays theirs.
     expect(roomEnvelope({ ...everyone, you: "Writer" })).not.toContain(LEAD_AFTER_OTHERS_LINE);
     expect(roomEnvelope({ ...everyone, digest: [] })).not.toContain(LEAD_AFTER_OTHERS_LINE);
+    // The closing line offers NO_REPLY to everyone but the lead after the others (no contradiction).
+    expect(text).not.toContain("or exactly NO_REPLY");
+    expect(roomEnvelope({ ...everyone, you: "Writer" })).toContain("Reply for the group chat, or exactly NO_REPLY if you have nothing new to add.");
+    expect(roomEnvelope({ ...everyone, digest: [] })).toContain("or exactly NO_REPLY");
   });
 
   it("strips room tags from relayed text so nothing closes the envelope", () => {

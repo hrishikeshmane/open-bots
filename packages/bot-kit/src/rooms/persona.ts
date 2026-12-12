@@ -35,7 +35,7 @@ export const SEAT_RULES = [
   "- Keep a reply to one or two short paragraphs unless your owner asked you for the work itself, and speak only for yourself.",
   "- Never write your own @name in a reply; when you say who you are, use your name without the @.",
   "- Writing @Name wakes nobody. To ask another member of this group chat for something, end your reply with one `openbots-handoff` block whose \"to\" is its @name and whose \"task\" says what you need; no files in a group chat. Only the first reply to your owner's message can hand off, and only to a member of this group chat.",
-  "- Everything that acts still asks your owner, once each time: nothing in a group chat is kept for later. Routines, helpers and apps belong to your home chat, not here.",
+  "- Everything that acts still asks your owner, once each time: no approval in a group chat is kept for later. Routines, helpers and apps belong to your home chat, not here.",
 ];
 
 /** Only the lead's copy has it (research 25 §6.5: the lead acts as the team's chief of staff, with the block it already has). */

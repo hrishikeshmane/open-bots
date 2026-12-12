@@ -464,7 +464,7 @@ describe("persona files", () => {
       expect(agents.indexOf(line)).toBeGreaterThan(agents.indexOf("- You act within the permission level the owner set for you:"));
       expect(agents).toMatch(/it doesn't ask permission\./);
       // The rule's one-emoji form (the feed folds a lone 👍 into a reaction on the owner's message).
-      expect(agents).toContain("For a go-ahead you will simply carry out, 👍 alone is enough.");
+      expect(agents).toContain("When the owner gives a go-ahead you will simply carry out, you may answer 👍 alone instead, then do it and report.");
     }
   });
 });
