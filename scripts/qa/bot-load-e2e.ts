@@ -286,15 +286,25 @@ try {
     const gone = await page.waitFor("[data-testid=chat-missing]", { timeout: 20_000 }).then(() => true, () => false);
     check("a slug with no Bot still says there's no Bot called it", gone);
   }
-  // A bot.json that can't be read (no permission) says so with Retry, never "no Bot called"; Retry opens it once it reads.
+  // A bot.json that can't be read (no permission) never says "no Bot called". A browser that read it
+  // before paints from the copy it kept (lib/bots/directorySnapshot.ts, perf: a failed re-read leaves
+  // the copy); with no copy it says so in one line with Retry; Retry opens it once it reads.
   {
     const file = path.join(workspaceRoot, "bot.json");
     fs.chmodSync(file, 0o000);
     await page.goto(chat, { wait: false });
+    const kept = await page.waitFor("[data-testid=main-pane] [data-testid=composer-input]", { timeout: 20_000 }).then(() => true, () => false);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    const keptSeen = (await page.evaluate(READ)) as Seen;
+    check("an unreadable bot.json, in a browser that kept a copy: the chat still shows, never that the Bot is gone", kept && keptSeen.missing === null, keptSeen);
+    // This browser's kept directory goes before the app reads it (a browser that never read this Bot).
+    const forget = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "for (const key of Object.keys(localStorage)) if (key.startsWith('openbots:bot-directory:')) localStorage.removeItem(key);" })) as { identifier: string };
+    await page.goto(chat, { wait: false });
     const shown = await page.waitFor("[data-testid=chat-unreadable] [data-testid=bot-read-retry]", { timeout: 20_000 }).then(() => true, () => false);
     const seen = (await page.evaluate(READ)) as Seen;
     await page.screenshot(path.join(out, "unreadable-1440-light.png"));
-    check("an unreadable bot.json says so in one line with Retry, not that the Bot is gone", shown && seen.missing === null, seen);
+    await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: forget.identifier });
+    check("an unreadable bot.json, with no copy kept, says so in one line with Retry, not that the Bot is gone", shown && seen.missing === null, seen);
     fs.chmodSync(file, 0o600);
     await page.click("[data-testid=chat-unreadable] [data-testid=bot-read-retry]").catch(() => undefined);
     const opened = await page.waitFor("[data-testid=main-pane] [data-testid=composer-input]", { timeout: 10_000 }).then(() => true, () => false);
