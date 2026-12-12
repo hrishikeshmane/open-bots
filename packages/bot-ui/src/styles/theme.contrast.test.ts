@@ -96,6 +96,19 @@ describe("theme.css contrast (WCAG AA, 4.5:1)", () => {
     expect(LIGHT.get("user-accent-fg")).toBe("var(--primary-fg)");
   });
 
+  it("puts the day line's ink on its quiet band, and the muted tier on the rest of the day, in both themes", () => {
+    // --day is `color-mix(in srgb, var(--warning) N%, var(--group))`: mixed here as the browser does.
+    const mix = (tokens: Map<string, string>) => {
+      const percent = Number(/var\(--warning\)\s+([\d.]+)%/.exec(tokens.get("day") ?? "")?.[1]) / 100;
+      const [warning, group] = [color(tokens, "warning"), color(tokens, "group")];
+      return warning.map((channel, index) => channel * percent + group[index]! * (1 - percent)) as [number, number, number];
+    };
+    for (const tokens of [LIGHT, DARK]) {
+      expect(contrast(color(tokens, "night-fg"), color(tokens, "night"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(color(tokens, "muted-text"), mix(tokens))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("reads Grok's four dark grey steps, the bubbles on the surface step", () => {
     expect(["sidebar", "canvas", "surface", "control"].map((name) => DARK.get(name))).toEqual(["#0e0e0e", "#121212", "#1f1f1f", "#282828"]);
     expect(DARK.get("user-bubble")).toBe("var(--surface)");
