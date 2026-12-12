@@ -5,6 +5,7 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { CLOSE_BUTTON_CLASS } from "@open-bots/bot-ui/components/dialog";
 import { SheetTitle } from "@open-bots/bot-ui/components/sheet";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { XIcon } from "lucide-react";
 import { CatchBoundary, ErrorComponent, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
@@ -20,7 +21,7 @@ import { BackgroundChatContext } from "./BackgroundChat";
 import { CommandPalette } from "./CommandPalette";
 import { composerField, focusComposerWhenReady } from "./composerFocus";
 import { DetailsPane, DetailsPanelLead, DetailsPanelTools } from "./DetailsPane";
-import { beginPanelMove, playPanelMove, prefersReducedMotion, takeFrameMotions, type FrameMotions, type PanelMove } from "./frameMotion";
+import { beginPanelMove, playPanelMove, takeFrameMotions, type FrameMotions, type PanelMove } from "./frameMotion";
 import {
   PANE_WIDTHS,
   RAIL_WIDTH,
@@ -524,7 +525,7 @@ function RoomTitle(props: { readonly slug: string }) {
  */
 function TabletPanel(props: { readonly open: boolean; readonly instant: boolean; readonly onClose: () => void; readonly selection: ShellSelection }) {
   // In with --duration-panel, out with --duration-panel-exit (motion plan 006); T3's sheet takes one at a time.
-  const durationMs = props.instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : props.open ? readCssDuration("--duration-panel", 300) : readCssDuration("--duration-panel-exit", 220);
+  const durationMs = props.instant || prefersReducedMotion() ? 0 : props.open ? readCssDuration("--duration-panel", 300) : readCssDuration("--duration-panel-exit", 220);
   const [present, setPresent] = useState(props.open);
   useEffect(() => {
     if (props.open) {

@@ -14,6 +14,7 @@ import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBanner } from "@open-bots/bot-ui/chat/ComposerBanner";
 import { DockAlsoWaiting } from "@open-bots/bot-ui/chat/DockAlsoWaiting";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -436,7 +437,7 @@ export function useDockExit(present: boolean): { readonly last: ReactNode; reado
  * (Feed) while it fades.
  */
 export function dockLeaving(testId: string) {
-  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const reduce = prefersReducedMotion();
   return {
     "aria-hidden": true,
     className: "pointer-events-none relative flex h-0 flex-col justify-end *:shrink-0",

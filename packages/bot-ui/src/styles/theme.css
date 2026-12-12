@@ -846,6 +846,11 @@
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
+  /* Settings › Motion › Reduced: paused as lib/visibleAnimation.ts (a verbatim T3 copy that reads
+     only the media query) pauses it for this computer's setting. */
+  @variant motion-reduce {
+    animation-play-state: paused;
+  }
 }
 
 /* The skeleton's breath (components/skeleton.tsx), paused off screen the same way. Opacity in
@@ -853,6 +858,11 @@
 @utility visible-animate-skeleton {
   animation: var(--animate-skeleton);
   animation-play-state: var(--visible-animation-state, paused);
+  /* Settings › Motion › Reduced: paused as lib/visibleAnimation.ts (a verbatim T3 copy that reads
+     only the media query) pauses it for this computer's setting. */
+  @variant motion-reduce {
+    animation-play-state: paused;
+  }
 }
 
 @layer base {

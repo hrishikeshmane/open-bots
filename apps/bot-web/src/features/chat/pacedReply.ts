@@ -15,8 +15,9 @@ import { REVEAL_PACE, revealedText, startReveal, stepReveal, type Reveal, type R
 import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { readCssDuration } from "~/lib/cssTime";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
-const reducedMotion = () => typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = () => typeof window === "undefined" || prefersReducedMotion();
 
 /** The pace, from theme.css once per document (it never changes them at runtime). */
 let pace: RevealPace | null = null;

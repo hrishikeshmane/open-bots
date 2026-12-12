@@ -25,6 +25,7 @@ import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode }
 
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../components/collapsible";
 import { cn } from "../lib/utils";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 import { CardError, keepQuestion, keptQuestion, QuestionFields, QuestionHead, useLater, useQuestionForm, type CardCommand, type QuestionRow } from "./Cards";
 import { ChatCardButton } from "./ChatCard";
 import { ComposerBanner } from "./ComposerBanner";
@@ -58,7 +59,7 @@ function useStepGlide(enabled: boolean) {
       const height = frame.offsetHeight;
       shown = height;
       const row = header.current;
-      if (!live.current || before === null || row === null || Math.abs(height - before) < 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!live.current || before === null || row === null || Math.abs(height - before) < 1 || prefersReducedMotion()) return;
       // Where a running glide has got to: the frame's drawn height and the header's offset.
       const moving = running.some((animation) => animation.playState === "running");
       const drawn = moving ? before * matrixOf(getComputedStyle(frame, "::before").transform).m22 : before;
