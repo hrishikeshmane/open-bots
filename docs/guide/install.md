@@ -36,7 +36,9 @@ Every release has these files. Pick the one for your computer:
 
 The app carries its own runtime and the chat server, so its first open downloads nothing for
 them: it unpacks, sets OpenBots up with no questions, and opens on your first Bot. Closing the
-window leaves your Bots running; the tray menu has **Quit and Stop Bots**.
+window leaves your Bots running; the tray menu has **Quit and Stop Bots**. The app doesn't turn
+on the [always-on service](#always-on) by itself yet: Settings › Computer › **Keeps running after
+a restart** does, and so does `openbots setup` in a terminal.
 
 There is no app for Intel Macs: the chat server has no build for them. Run OpenBots on a Linux
 machine instead and open it from the Mac's browser ([From your laptop](#from-your-laptop)).
@@ -498,7 +500,9 @@ removed) and stops nothing: OpenBots runs until the computer restarts. On turns 
 without a restart. The row shows what the service manager says afterwards; when something is left
 (lingering, a key the service doesn't keep) or a change failed, a line under it says so with the
 command that does it in a terminal. Settings asks nothing and never runs `sudo`. A later
-`openbots setup` keeps your "off".
+`openbots setup` keeps your "off". On a Mac, open OpenBots from Applications before you turn it
+on: a copy opened from its disk image, or a downloaded copy macOS runs from a temporary place,
+is gone after a restart, so the row says to move it instead of turning on.
 
 - **Linux with a user service manager:** a systemd user unit, `openbots.service`, with
   `Restart=always`, and lingering turned on for your user (so it runs after you log out and starts

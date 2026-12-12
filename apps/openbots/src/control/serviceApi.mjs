@@ -8,7 +8,9 @@
 // `turnOff`): on starts the service beside it and the service's `openbots run` watches it; off
 // disables the unit, the agent or the cron lines and leaves what runs until the next restart.
 //
-//   GET /v1/service              { on, available, kind, installed, installedAt, notes, command, failure: null }
+//   GET /v1/service              { on, available, reason, kind, installed, installedAt, notes, command, failure: null }
+//                                `reason`: why it can't be turned on here (serviceCli.mjs serviceNodeProblem: the
+//                                desktop app run from where it won't be after a restart), with `available: false`
 //   PUT /v1/service { on: bool } the same, read back after the change; `failure` { message, command } when it failed
 import * as os from "node:os";
 import * as path from "node:path";
@@ -49,10 +51,11 @@ export function serviceNotes({ state, secrets = [], user = "$(id -un)" }) {
 }
 
 /**
- * The switch for the state dir `root`: `view()` and `set(on)`. `run`, `home`, `platform`, `uid`
- * and `env` are injected by tests (a fake manager; nothing on the computer is touched).
+ * The switch for the state dir `root`: `view()` and `set(on)`. `run`, `home`, `platform`, `uid`,
+ * `env` and `runtime` (the Node it runs on: serviceCli.mjs serviceNodeProblem) are injected by
+ * tests (a fake manager; nothing on the computer is touched).
  */
-export function createServiceSwitch({ root, dev = false, run, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), env = process.env, user = safeUser() }) {
+export function createServiceSwitch({ root, dev = false, run, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), env = process.env, user = safeUser(), runtime = {} }) {
   const layout = { root, runDir: path.join(root, "run"), logDir: path.join(root, "logs"), dev };
   const fail = (message, word) => {
     throw Object.assign(new Error(message), { word });
@@ -69,10 +72,11 @@ export function createServiceSwitch({ root, dev = false, run, home = os.homedir(
     home,
     platform,
     uid,
+    runtime,
   });
   const view = (failure = null) => {
     const record = readInstall(layout)?.service;
-    if (dev) return { on: false, available: false, kind: null, installed: false, installedAt: null, notes: [], command: ON_COMMAND, dev: true, failure };
+    if (dev) return { on: false, available: false, reason: null, kind: null, installed: false, installedAt: null, notes: [], command: ON_COMMAND, dev: true, failure };
     const state = cli.bootState();
     let secrets = [];
     try {
@@ -83,6 +87,7 @@ export function createServiceSwitch({ root, dev = false, run, home = os.homedir(
     return {
       on: state.on,
       available: state.available,
+      reason: state.blocked ?? null,
       kind: state.kind,
       installed: record !== null && typeof record === "object" && typeof record?.kind === "string",
       installedAt: state.installedAt,
@@ -96,6 +101,9 @@ export function createServiceSwitch({ root, dev = false, run, home = os.homedir(
     const next = queue.then(async () => {
       if (dev) throw new GuardError(409, "a dev stack doesn't keep itself running after a restart (`npm run dev` starts it)", "dev_stack");
       const before = readInstall(layout)?.service ?? null;
+      // Never a service that can't start: why, and no command (the same reason stops it in a terminal).
+      const blocked = on ? cli.bootState().blocked : null;
+      if (blocked) return view({ message: blocked, command: null });
       try {
         if (on) await cli.install({ adopt: true, quietIfCurrent: true });
         else await cli.turnOff();
