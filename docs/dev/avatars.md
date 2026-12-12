@@ -66,8 +66,11 @@ bot-ui test compares the files on disk with what the generator writes.
   It moves with the body, never animates, and no frame touches it. The grain is static: half-cell
   flecks from a noise seeded by the character's id, the same on every screen.
 - **Detail by size:** `detailOf` in `still.ts` keeps the grain from 1.5 device pixels a cell (36 px
-  on a 1x screen, 18 on a 2x) and the glints from one (24 px, 12). Below that they read as dirt, or
-  one glint of the two vanishes.
+  on a 1x screen, 18 on a 2x): below that it reads as dirt. Glints show from 48 px (`GLINT_FROM`).
+  On a row avatar a glint would show and hide with every blink for a pixel or two, and with a
+  sidebar of them that doubled what the page repaints (measured with
+  `scripts/qa/avatar-perf.mjs --paint`). For the same reason a row's blink shuts and opens in one
+  step each (`blink-small`); from 48 px it closes in two.
 - **Loading:** the player script and each character's animation are separate chunks, fetched when
   an avatar first comes into view. Until the player has drawn a frame, and whenever motion is off,
   the avatar is the still drawing of the same pose, so the first paint never waits.
@@ -75,8 +78,10 @@ bot-ui test compares the files on disk with what the generator writes.
   or in a hidden tab it holds its pose. Reduced motion shows the state's still frame.
 - **Motion stays on the grid:** the pixel family's keys ease (`motion.ts`). The generator samples
   every frame at 24 a second and snaps it: moves and looks to whole cells, a squash to whole
-  steps of 1/24, a turn to a quarter. Each frame is a hold. A blink closes in two frames and opens
-  in two. A change of state is one blink: the old face closes (`leave`), the look moves behind the
+  steps of 1/24, a turn to a quarter. Each frame is a hold, and each animation lists the frames
+  where anything changes (`changes`), so the player draws only those. A blink closes in two frames
+  and snaps open; the working loop bobs a cell with no squash, because it runs as long as a Bot
+  works. A change of state is one blink: the old face closes (`leave`), the look moves behind the
   closed lids, and the new face opens (`enter`).
 - **Pixel art stays crisp:** `shape-rendering: crispEdges` always, and where it costs under 15% of
   the box the art is drawn at a whole number of device pixels per cell (28 px draws at 24, 52 at 48).

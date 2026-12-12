@@ -181,6 +181,10 @@ const PIXEL: FamilyMotion = {
   clips: {
     blink: { ms: 4 * F, tracks: [lidsAt(0)] },
     "blink-twice": { ms: 10 * F, tracks: [[...lidsAt(0), ...lidsAt(6 * F)]] },
+    // A row's blink (20 to 47 px): a half lid is a pixel or two there and does not read, and every
+    // step repaints the avatar, so a sidebar of them shuts and opens in one step each.
+    "blink-small": { ms: 3 * F, tracks: [[{ at: 0, eye: "shut" }, { at: 2 * F }]] },
+    "blink-twice-small": { ms: 7 * F, tracks: [[{ at: 0, eye: "shut" }, { at: 2 * F }, { at: 4 * F, eye: "shut" }, { at: 6 * F }]] },
     "look-down": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookY: 1 }, { at: 900, lookY: 1, ease: "inOut" }]] },
     "look-left": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: -1 }, { at: 900, lookX: -1, ease: "inOut" }]] },
     "look-right": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: 1 }, { at: 900, lookX: 1, ease: "inOut" }]] },
@@ -204,7 +208,7 @@ const PIXEL: FamilyMotion = {
     idle: {
       pose: {},
       beats: {
-        row: { gap: [2600, 5200], picks: [[60, "blink"], [12, "blink-twice"], [14, "look-left"], [14, "look-right"]] },
+        row: { gap: [2600, 5200], picks: [[60, "blink-small"], [12, "blink-twice-small"], [14, "look-left"], [14, "look-right"]] },
         full: { gap: [1500, 3400], picks: [[36, "blink"], [10, "blink-twice"], [14, "look-left"], [14, "look-right"], [12, "bob"], [14, "breath"]] },
       },
     },
@@ -213,13 +217,13 @@ const PIXEL: FamilyMotion = {
       pose: { eye: "wide" },
       intro: "hey",
       beats: {
-        row: { gap: [2400, 4800], picks: [[20, "hey", "nag"], [80, "blink"]] },
+        row: { gap: [2400, 4800], picks: [[20, "hey", "nag"], [80, "blink-small"]] },
         full: { gap: [1600, 3200], picks: [[30, "hey", "nag"], [70, "blink"]] },
       },
     },
     done: { pose: { eye: "happy" }, intro: "cheer" },
     asleep: { pose: { eye: "dash", lookY: 1 }, beats: both({ gap: [600, 1400], picks: [[1, "doze"]] }) },
-    failed: { pose: { eye: "low", lookY: 1 }, intro: "shake", beats: both({ gap: [3000, 6000], picks: [[1, "blink"]] }) },
+    failed: { pose: { eye: "low", lookY: 1 }, intro: "shake", beats: { row: { gap: [3000, 6000], picks: [[1, "blink-small"]] }, full: { gap: [3000, 6000], picks: [[1, "blink"]] } } },
   },
   reactions: {
     pop: { ms: 420, tracks: [wear("wide", 420), [{ at: 0, ease: "out" }, { at: 110, sx: 0.92, sy: 0.92, ease: "out" }, { at: 260, sx: 1.08, sy: 1.08, ease: "sine" }]] },

@@ -101,12 +101,20 @@ describe("the generated animations", () => {
 
   it("closes a pixel blink in steps, and changes state behind one: the old face closes in two, the new one opens in two", () => {
     const { keys, segments } = timelineOf(MOTION.pixel);
+    // The face each frame of a segment shows (a held value comes from the last key at or before it), in turn.
     const faces = (name: string) => {
       const segment = segments.find((each) => each.name === name)!;
-      return keys.eye.filter((key) => key.t >= segment.from && key.t <= segment.from + segment.frames).map((key) => key.value);
+      const shown: Array<unknown> = [];
+      for (let frame = segment.from; frame <= segment.from + segment.frames; frame += 1) {
+        const face = keys.eye.findLast((key) => key.t <= frame)!.value;
+        if (shown.at(-1) !== face) shown.push(face);
+      }
+      return shown;
     };
     expect(faces("idle/blink")).toEqual(["half", "shut", "open"]);
-    expect(faces("idle/leave")).toEqual(["half", "shut"]);
+    // A row's blink is one step each way: its few pixels cannot show a half lid.
+    expect(faces("idle/blink-small")).toEqual(["shut", "open"]);
+    expect(faces("idle/leave")).toEqual(["open", "half", "shut"]);
     expect(faces("needs-you/enter")).toEqual(["shut", "half", "open", "wide"]);
     expect(faces("done/enter")).toEqual(["shut", "happy"]);
     // Behind the lids: the look reaches the new pose before the eyes open past half.

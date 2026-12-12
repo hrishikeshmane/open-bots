@@ -97,13 +97,16 @@ export function paintLayers(paint: Paint | undefined): ReadonlyArray<PaintLayer>
 export interface Detail {
   /** The grain's half-cell flecks: below a cell of 1.5 device pixels they are dirt, not texture. */
   readonly grain: boolean;
-  /** The eyes' one-cell glints: below a cell of one device pixel, one of the two can vanish. */
+  /** The eyes' one-cell glints: from GLINT_FROM, and never below a cell of one device pixel, where one of the two can vanish. */
   readonly glint: boolean;
 }
 
+/** Glints from this size up: below it (a sidebar row) a glint would show and hide with every blink, which doubles what a roster of avatars repaints (measured), for one or two pixels. */
+export const GLINT_FROM = 48;
+
 export function detailOf(size: number, dpr = 1): Detail {
   const cell = (size * dpr) / PIXEL_BOX;
-  return { grain: cell >= 1.5, glint: cell >= 1 };
+  return { grain: cell >= 1.5, glint: size >= GLINT_FROM && cell >= 1 };
 }
 
 /** A still with only the details its size keeps. */
