@@ -198,7 +198,7 @@ function proxyClient(clientPort: number): string {
  * slash-command discovery with no prompt, no tools, hooks off, nothing saved).
  */
 const isProbe = (line: string) => / --version$| --help$/.test(line) || /^codex sandbox -P openbots (?:-c \S+ )*-C \S*openbots-codex-trial-\S+ -- true$/.test(line) || /^claude --output-format stream-json --verbose --input-format stream-json --setting-sources=\S+ --strict-mcp-config --no-session-persistence --settings \{\\?"disableAllHooks\\?":true\}$/.test(line);
-/** Executor reading its app catalog or icons (control/executor.mjs DEFAULT_CATALOG_URL, executorIcons.mjs). */
+/** The launcher reading Executor's app catalog or icons (control/executor.mjs DEFAULT_CATALOG_URL, executorIcons.mjs). */
 const isCatalogRead = (entry: { readonly what: string }) => entry.what === "CONNECT catalog.executor.sh:443";
 
 // The logging proxy: every request it sees, refused.
@@ -381,7 +381,7 @@ try {
   say(`     provider CLIs run while idle (stand-ins): ${cliRuns.length === 0 ? "none" : [...new Set(cliRuns)].join("; ")}`);
   check("no provider CLI ran a session while no Bot ran (probes only: --version, a --help, the Codex sandbox trial)", cliRuns.every(isProbe), cliRuns);
   // The one thing a started OpenBots fetches by itself (docs/dev/rules.md, safety.md "What leaves
-  // your computer"): with apps on, Executor's app catalog and icons from catalog.executor.sh, each
+  // your computer"): with apps on, the launcher reads Executor's app catalog and icons from catalog.executor.sh, each
   // time OpenBots lists apps (at start, and on app pages and Bot chats). Nothing else.
   const idleOff = proxyLog.filter((entry) => !isCatalogRead(entry));
   check("a started, idle server, the launcher and OpenBots in a browser made no proxied request but the app catalog: Axiom, GitHub, npm, PostHog… (Chrome's own included)", idleOff.length === 0, idleOff);

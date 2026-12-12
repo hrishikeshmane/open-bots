@@ -94,8 +94,9 @@ switch off and, with apps on, Executor's app catalog. Every server the launcher 
 supervisor refuses a config without every one), and `t3Settings.mjs` writes
 `enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
 your computer". The app catalog: each time OpenBots lists apps (at start, and when an app page or a
-Bot's chat reads them; `control/executor.mjs` `executorCatalog`, cached 10 s), Executor reads
-`catalog.executor.sh` for the catalog and its icons; with apps off there is none. At start the
+Bot's chat reads them; `control/executor.mjs` `executorCatalog`, cached 10 s), the launcher reads
+Executor's feed at `catalog.executor.sh` for the catalog and its icons (measured: the supervisor's
+own process); with apps off there is none. At start the
 launcher also runs the provider CLIs as probes, which reach nothing: `--version`, a `--help`, and
 the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrial`: `codex sandbox -P
 openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts), and the server's
