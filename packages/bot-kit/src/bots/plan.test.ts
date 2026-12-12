@@ -459,7 +459,8 @@ describe("persona files", () => {
     for (const driver of [undefined, "codex"] as const) {
       const agents = renderPersonaFiles(plan.spec, driver ? { driver } : {})["AGENTS.md"]!;
       expect(agents.split(line).length - 1, driver ?? "claude").toBe(1);
-      expect(agents).toMatch(/Skip it for one quick call\. After that, write only when you learn something that matters, need a decision or change the plan\./);
+      expect(agents).toMatch(/it doesn't ask permission\. Skip it for one quick call\./);
+      expect(agents).toMatch(/After that, write only when you learn something that matters, need a decision or change the plan\./);
       // After the approvals bullet, and not an ask (Codex's rules say not to ask in chat).
       expect(agents.indexOf(line)).toBeGreaterThan(agents.indexOf("- You act within the permission level the owner set for you:"));
       expect(agents).toMatch(/it doesn't ask permission\./);
