@@ -67,6 +67,8 @@ export interface StepOptions {
   readonly computerOff?: boolean;
   /** Its approval waits on you (the card is in the dock): "Waiting for you", not a spinner (FLOW-WALK A9). */
   readonly waiting?: boolean;
+  /** Who the Bot runs on (providerErrors `signInName`: "Claude", "Codex"…): a retry's line names it. */
+  readonly service?: string | null;
 }
 
 const LIVE_STATUSES: ReadonlySet<string> = new Set(["pending", "running", "waiting", "idle"]);
@@ -297,16 +299,27 @@ function stepBody(item: ChatItem, options: StepOptions): StepBody | null {
     case "compaction":
       return live ? null : { ...base, icon: "compaction", label: "Tidied up", mono: null, detail: item.summary, markdown: true, status: "ok", app: null };
     case "error": {
-      // Recovered or stopped retries (failed errors are cards; live retries are the pending row).
-      const progress = item.retry ? `${item.retry.attempt}${item.retry.maxAttempts ? `/${item.retry.maxAttempts}` : ""}` : null;
-      const label = progress ? (item.status === "completed" ? `Provider recovered (${progress} retries)` : `Provider retry stopped (${progress})`) : (item.title ?? "Provider notice");
-      return { ...base, icon: "unknown", label, mono: null, detail: item.message, markdown: false, status: "neutral", app: null };
+      // Failed errors are cards and live retries the pending row ("Retrying"). A retry that got
+      // through says nothing: the reply came, and "Worked for" already leaves its wait out.
+      const service = serviceName(options.service);
+      if (item.retry && item.status === "completed") return null;
+      if (item.retry) {
+        const retries = item.retry.attempt === 1 ? "1 retry" : `${item.retry.attempt} retries`;
+        const said = `${service.charAt(0).toUpperCase()}${service.slice(1)} didn't answer after ${retries}. Send your message again to try once more.`;
+        return { ...base, icon: "unknown", label: `Stopped trying to reach ${service}`, mono: null, detail: [said, item.message].filter(Boolean).join("\n\n"), markdown: false, status: "neutral", app: null };
+      }
+      return { ...base, icon: "unknown", label: item.title ?? `A note from ${service}`, mono: null, detail: item.message, markdown: false, status: "neutral", app: null };
     }
     case "unknown":
       return { ...base, icon: "unknown", label: item.title ?? humanizeType(item.type), mono: null, detail: null, markdown: false, status: stepStatus(item), app: null };
     default:
       return null;
   }
+}
+
+/** The model service a retry's line names: `signInName`'s generic fallback never reads "provider". */
+function serviceName(service: string | null | undefined): string {
+  return service && service !== "your provider" ? service : "the model";
 }
 
 /** The present-tense label of an in-progress step, for the pending row. */

@@ -151,11 +151,13 @@ describe("real-provider shapes", () => {
     expect(only(derive(chat([denied])), "outcome")[0]).toMatchObject({ icon: "denied", text: "Denied" });
   });
 
-  it("a recovered retry is a log line, a failed one a card, a live one the pending label", () => {
+  it("a recovered retry says nothing, a stopped one names the service, a failed one is a card, a live one the pending label", () => {
     const recovered = item("error", { failureClass: "provider_error", message: "529 overloaded", code: null, retryable: true, resetAt: null, retry: { attempt: 2, maxAttempts: 5 } });
-    const rows = derive(chat([OWNER_MESSAGE, recovered, say("Done.")]));
+    const rows = derive(chat([OWNER_MESSAGE, recovered, say("Done.")]), { signInTo: "Claude" });
     expect(only(rows, "error")).toEqual([]);
-    expect(steps(rows).map((step) => step.label)).toEqual(["Provider recovered (2/5 retries)"]);
+    expect(steps(rows)).toEqual([]);
+    const stopped = item("error", { status: "interrupted", failureClass: "provider_error", message: "529 overloaded", code: null, retryable: true, resetAt: null, retry: { attempt: 2, maxAttempts: 5 } });
+    expect(steps(derive(chat([OWNER_MESSAGE, stopped]), { signInTo: "Claude" })).map((step) => step.label)).toEqual(["Stopped trying to reach Claude"]);
     const failed = item("error", { status: "failed", failureClass: "provider_error", message: "529", code: null, retryable: true, resetAt: null, retry: { attempt: 5, maxAttempts: 5 } });
     expect(only(derive(chat([failed])), "error")[0]?.title).toBe("Something went wrong after 5/5 retries");
     const live = item("error", { status: "running", failureClass: "provider_error", message: "529", code: null, retryable: true, resetAt: null, retry: { attempt: 2, maxAttempts: 5 } });

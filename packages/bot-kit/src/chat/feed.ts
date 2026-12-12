@@ -1088,10 +1088,10 @@ export function createBotFeedDeriver() {
       const result = item.kind === "command" && item.nativeId !== null ? codexCommandResult(codexCalls?.get(item.nativeId)) : null;
       const computerOff = computerCallWhileOff(item, options.computerOffSince);
       const waiting = waitingTools.has(item.id);
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}${waiting ? " waiting" : ""}`;
+      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}${waiting ? " waiting" : ""}${item.kind === "error" ? ` ${options.signInTo ?? ""}` : ""}`;
       const cached = stepCache.get(item);
       if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff, waiting });
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff, waiting, service: options.signInTo ?? null });
       const answered = answeredAt.get(item.id);
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
