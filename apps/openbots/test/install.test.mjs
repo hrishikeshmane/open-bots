@@ -31,7 +31,7 @@ import {
 } from "../src/install.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, listedSum, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
+import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
 import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
@@ -344,7 +344,7 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
       await assert.rejects(resolveRelease({ spec: "4.0.0", installed: "1.1.0", env: fake.env }), /OpenBots 4\.0\.0 has no release \(the releases are on http:\/\/127\.0\.0\.1:\d+\/releases\)/);
       // Nothing newer: no download at all.
       const before = fake.seen.length;
-      assert.deepEqual(await resolveRelease({ installed: "1.3.0", env: fake.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.3.0", env: fake.env }), { version: null, newest: "1.3.0" });
       assert.deepEqual(fake.seen.slice(before), ["/api/releases?per_page=30"]);
     } finally {
       await fake.close();
@@ -359,7 +359,7 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
     });
     try {
       assert.equal((await resolveRelease({ installed: "1.2.0", env: fake.env })).version, "1.4.0");
-      assert.deepEqual(await resolveRelease({ installed: "1.4.0", env: fake.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.4.0", env: fake.env }), { version: null, newest: "1.4.0" });
       await assert.rejects(resolveRelease({ installed: "1.2.0-rc.1", env: fake.env }), /answered HTTP 403 for the release list \(GitHub limits how often one address may ask/);
     } finally {
       await fake.close();
@@ -367,10 +367,28 @@ describe("update.mjs: finding the release (GitHub, or its loopback test copy)", 
     // GitHub's latest page with no stable release yet: 200 without a tag_name, which is "none".
     const empty = await site({ "/api/releases?per_page=30": [500, "oops"], "/releases/latest": [200, {}] });
     try {
-      assert.deepEqual(await resolveRelease({ installed: "1.0.0", env: empty.env }), { version: null });
+      assert.deepEqual(await resolveRelease({ installed: "1.0.0", env: empty.env }), { version: null, newest: null });
     } finally {
       await empty.close();
     }
+  });
+
+  it("with no release at all it says so, never that the installed one is the newest (mac-pass)", async () => {
+    // GitHub's list for a repo with no release yet is [] (and 404 for one it can't see).
+    for (const answer of [[200, []], [404, { message: "Not Found" }], [200, [release("v0.7.0", { draft: true })]]]) {
+      const fake = await site({ "/api/releases?per_page=30": answer });
+      try {
+        const found = await resolveRelease({ installed: "0.6.0-alpha.13", env: fake.env });
+        assert.deepEqual(found, { version: null, newest: null });
+        assert.equal(nothingToUpdateWords("0.6.0-alpha.13", found.newest, fake.base), `there is no OpenBots release yet (see ${fake.base}/releases): OpenBots 0.6.0-alpha.13 stays, nothing to update`);
+      } finally {
+        await fake.close();
+      }
+    }
+    const web = "https://github.com/x/y";
+    assert.equal(nothingToUpdateWords("1.2.0", null, web), "there is no OpenBots stable release yet (see https://github.com/x/y/releases): OpenBots 1.2.0 stays, nothing to update");
+    assert.equal(nothingToUpdateWords("1.2.0", "1.2.0", web), "OpenBots 1.2.0 is the newest stable release: nothing to update");
+    assert.equal(nothingToUpdateWords("0.6.0-alpha.13", "0.6.0-alpha.12", web), "OpenBots 0.6.0-alpha.13 is newer than the newest release, 0.6.0-alpha.12: nothing to update");
   });
 
   it("refuses a test override that isn't loopback before asking anything", async () => {

@@ -31,7 +31,7 @@ import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
+import { fetchRelease, nothingToUpdateWords, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -1794,7 +1794,7 @@ switch (command) {
         const installed = currentVersion(layout) ?? VERSION;
         release = await resolveRelease({ spec: wanted, installed });
         if (release.version === null) {
-          say(`OpenBots ${installed} is the newest ${installed.includes("-") ? "release" : "stable release"}: nothing to update`);
+          say(nothingToUpdateWords(installed, release.newest, releaseSource().web));
           break;
         }
       }
