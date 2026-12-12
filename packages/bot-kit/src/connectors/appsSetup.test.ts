@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ExecutorStatus } from "../control/index.ts";
-import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPortProblem, appsPower, appsSetupLine, canTurnOn, MCP_PRESETS, remoteHostProblem } from "./appsSetup.ts";
+import { addAppErrorText, appsElsewhere, connectAppsRowLine, appsHostProblem, appsOffLine, appsPortProblem, appsPower, appsSetupLine, canTurnOn, MCP_PRESETS, noAppsYetLine, remoteHostProblem } from "./appsSetup.ts";
 import { customAppUrlProblem } from "./customApi.ts";
 
 const status = (patch: Partial<ExecutorStatus> = {}): ExecutorStatus => ({
@@ -167,5 +167,13 @@ describe("one-tap presets", () => {
       expect(preset.url.startsWith("https://")).toBe(true);
       expect(new URL(preset.source).protocol).toBe("https:");
     }
+  });
+});
+
+describe("noAppsYetLine", () => {
+  it("names the Bot's own suggested apps, three at most, else says it plainly", () => {
+    expect(noAppsYetLine(["Gmail", "Google Calendar", "Slack"])).toBe("Give it Gmail, Google Calendar, Slack");
+    expect(noAppsYetLine(["Gmail", "Google Calendar", "Slack", "Notion"])).toBe("Give it Gmail, Google Calendar, Slack…");
+    expect(noAppsYetLine([])).toBe("Give it the apps it needs");
   });
 });

@@ -122,6 +122,15 @@ export function connectAppsRowLine(status: ExecutorStatus | null): string | null
   return status !== null && !status.configured ? "Connect apps first" : null;
 }
 
+/**
+ * The Bot's Apps row with no app given yet: the apps it says it works best with (its template's
+ * suggestions, `requiredConnectors`, as their names), at most three, else one plain line.
+ */
+export function noAppsYetLine(suggested: ReadonlyArray<string>): string {
+  if (suggested.length === 0) return "Give it the apps it needs";
+  return `Give it ${suggested.slice(0, 3).join(", ")}${suggested.length > 3 ? "…" : ""}`;
+}
+
 /** `user@host` as typed in "Use another computer" (null: it can be sent; the launcher checks it again). */
 export function remoteHostProblem(raw: string): string | null {
   const value = raw.trim();
