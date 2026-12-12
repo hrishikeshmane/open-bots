@@ -55,12 +55,12 @@ Cron, ScheduleWakeup and T3's schedule tools stay denied.
   from the server's zone exactly.
 
 ## One-time reminders
-T3 has no one-shot schedule, so a "once" routine is an `interval` task whose `everyMs` is the
-time left (its first run is `created + everyMs`, an absolute instant: no DST question). The
-worker disables it once it ran (run count or last run past its creation), corrects the interval
-if the server's next run drifted more than a minute from the time asked (a slow browser clock),
-and marks it missed when it was paused past its time. Upstream ask 10 (native `at`, `timeZone`)
-would remove the workaround; it is optional.
+A "once" routine is T3's own one-time task at its instant (no DST question). The server removes
+it once its turn completed (server 0.1.15), so the worker records it done when the row is gone at
+or after its time (gone before its time, someone deleted it: the record goes), and the card that
+made it still says Created and "Ran once" after a reload, with nothing to create again. The
+worker marks one paused past its time missed. Rows an earlier build made as an `interval` of the
+time left are moved to a one-time task while ahead, and paused once they ran.
 
 ## Saving
 A routine is written to T3 paused, then its record is saved with the launcher, then it is resumed;

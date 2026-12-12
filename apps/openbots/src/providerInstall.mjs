@@ -9,7 +9,9 @@
 //   <base>/<version>/manifest.json.sig         an OpenPGP signature over manifest.json's exact bytes
 //   <base>/<version>/<platform>/claude         the binary
 // What is checked, in order, and nothing runs before all of it passes:
-//   1. Every request goes to the publisher's host over https (a redirect may not leave https).
+//   1. Every request goes to the publisher's host over https, each redirect checked before it is
+//      followed (https, the same host, at most MAX_REDIRECTS), every answer given up after STALL_MS
+//      without a byte, and a small answer refused once it passes MAX_TEXT_BYTES as it streams.
 //   2. manifest.json is signed by Claude Code's release signing key, pinned below (not fetched): a
 //      missing or bad signature, another key, or a manifest naming another version installs nothing.
 //      This is the check Claude Code's docs give for its releases ("Binary integrity and code
@@ -20,7 +22,8 @@
 //   4. It is run once as `claude --version` (a scratch HOME and config dir, no auto-update) and must
 //      say that version, and only then renamed into `<state>/cli/bin/`.
 // Not checked: which version `stable` names (that file is unsigned, so a host that lies could
-// offer an older signed release), and the key's revocation (it is pinned until this file changes).
+// offer an older signed release; it never replaces a newer one already in `bin/`), and the key's
+// revocation (it is pinned until this file changes).
 // The binary's own macOS code signature isn't checked here either (the manifest signature is).
 // A failure or an interrupted run leaves `bin/` as it was and removes its own temp folder (a
 // crash's is swept on the next install), so it can be retried.
@@ -89,6 +92,8 @@ const MAX_BINARY_BYTES = 2 * 1024 * 1024 * 1024;
 /** No byte for this long: the download is given up (a slow one keeps going). */
 export const STALL_MS = 60_000;
 const PROBE_TIMEOUT_MS = 30_000;
+/** Redirects followed for one request, each checked as allowedUrl says before it is followed. */
+export const MAX_REDIRECTS = 5;
 /** A temp folder older than this is a crashed run's, removed by the next install. */
 const STALE_TMP_MS = 60 * 60_000;
 
@@ -260,6 +265,7 @@ export function verifyReleaseSignature(data, armoredSignature, signingKey, { now
   let value;
   let hashed;
   let unhashed;
+  let left16;
   try {
     const read = reader(body);
     if (read.u8() !== 4) throw new Error("not a version 4 signature");
@@ -270,17 +276,19 @@ export function verifyReleaseSignature(data, armoredSignature, signingKey, { now
     hashed = subpackets(read.take(read.u16()));
     hashedEnd = read.at;
     unhashed = subpackets(read.take(read.u16()));
-    read.take(2);
+    left16 = read.take(2);
     value = read.mpi();
     if (!read.done()) throw new Error("bytes after the signature");
   } catch (error) {
     throw refuse(error.message);
   }
+  // RFC 9580 5.2.3.11: a signature's creation time MUST be in its hashed area (unhashed data decides nothing).
   const madeAt = hashed.find((sub) => sub.type === 2 && sub.body.length === 4)?.body.readUInt32BE(0) ?? null;
+  if (madeAt === null) throw refuse("a signature without its time");
   for (const sub of hashed) {
     if (sub.type === 3 && sub.body.length === 4) {
       const lasts = sub.body.readUInt32BE(0);
-      if (lasts !== 0 && (madeAt === null || (madeAt + lasts) * 1000 < now)) throw refuse("the signature has expired");
+      if (lasts !== 0 && (madeAt + lasts) * 1000 < now) throw refuse("the signature has expired");
     } else if (sub.critical && ![2, 16, 33].includes(sub.type)) throw refuse(`a critical subpacket ${sub.type} this can't check`);
   }
   for (const sub of [...hashed, ...unhashed]) {
@@ -293,6 +301,8 @@ export function verifyReleaseSignature(data, armoredSignature, signingKey, { now
   trailer[1] = 0xff;
   trailer.writeUInt32BE(hashedEnd, 2);
   const signed = Buffer.concat([data, body.subarray(0, hashedEnd), trailer]);
+  // The digest's first two bytes, as GnuPG checks them; the RSA check below is the one that counts.
+  if (!crypto.createHash(hashName).update(signed).digest().subarray(0, 2).equals(left16)) throw refuse("the signature doesn't match the manifest");
   const padded = Buffer.concat([Buffer.alloc(signingKey.bytes - value.length), value]);
   let ok = false;
   try {
@@ -311,7 +321,8 @@ export function verifyReleaseSignature(data, armoredSignature, signingKey, { now
 export function releaseKey({ base = CLAUDE_RELEASES, env = process.env } = {}) {
   if (base === CLAUDE_RELEASES) return CLAUDE_SIGNING_KEY;
   const file = (env[DEV_RELEASE_KEY_ENV] ?? "").trim();
-  if (new URL(base).hostname !== "127.0.0.1" || file === "") return null;
+  const url = new URL(base);
+  if (!["http:", "https:"].includes(url.protocol) || url.hostname !== "127.0.0.1" || file === "") return null;
   try {
     return readSigningKey(fs.readFileSync(file, "utf8"));
   } catch (error) {
@@ -340,41 +351,125 @@ export function releaseBase({ env = process.env, dev = false } = {}) {
   const wanted = dev ? (env[DEV_RELEASES_ENV] ?? "").trim() : "";
   if (wanted === "") return CLAUDE_RELEASES;
   const url = new URL(wanted);
-  if (url.hostname !== "127.0.0.1" || url.username !== "" || url.password !== "") throw new Error(`${DEV_RELEASES_ENV}: only an address on 127.0.0.1`);
+  if (!["http:", "https:"].includes(url.protocol) || url.hostname !== "127.0.0.1" || url.username !== "" || url.password !== "") throw new Error(`${DEV_RELEASES_ENV}: only an http(s) address on 127.0.0.1`);
   return wanted.replace(/\/+$/, "");
 }
 
-/** https, or the dev stand-in's loopback http: the only addresses a download may come from. */
+/**
+ * The only addresses a request or a redirect may go to: base's host over https (Claude Code's
+ * release host), or, for the dev stand-in on 127.0.0.1 only, its loopback http under base. Never
+ * another host, a userinfo spelling, or a scheme such as file: or data:.
+ */
 function allowedUrl(raw, base) {
-  const url = new URL(raw);
-  if (url.protocol === "https:") return true;
-  return url.protocol === "http:" && url.hostname === "127.0.0.1" && raw.startsWith(`${base}/`) && new URL(base).protocol === "http:";
-}
-
-async function get(url, { base, fetchImpl, signal, notFound }) {
-  if (!allowedUrl(url, base)) throw new InstallError("network", `refused address ${url}`);
-  let response;
+  let url;
+  let home;
   try {
-    response = await fetchImpl(url, { redirect: "follow", signal });
-  } catch (error) {
-    if (signal?.aborted) throw signal.reason instanceof InstallError ? signal.reason : new InstallError("network", "stopped");
-    throw new InstallError("network", error?.cause?.code ?? error?.message ?? "no answer");
+    url = new URL(raw);
+    home = new URL(base);
+  } catch {
+    return false;
   }
-  // A redirect may not leave https.
-  if (response.url && !allowedUrl(response.url, base)) throw new InstallError("network", `redirected to ${new URL(response.url).protocol}`);
-  if (response.status === 404 && notFound) throw notFound();
-  if (!response.ok) throw new InstallError("network", `HTTP ${response.status} from ${new URL(url).host}`);
-  return response;
+  if (url.username !== "" || url.password !== "" || url.host !== home.host) return false;
+  if (url.protocol === "https:") return true;
+  return url.protocol === "http:" && home.protocol === "http:" && home.hostname === "127.0.0.1" && url.href.startsWith(`${home.href.replace(/\/+$/, "")}/`);
 }
 
-/** A small answer's exact bytes (a signature is checked over the bytes as sent, not as decoded). */
-async function getBytes(url, options) {
-  const response = await get(url, options);
-  const declared = Number(response.headers.get("content-length") ?? 0);
-  if (declared > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
-  const bytes = Buffer.from(await response.arrayBuffer());
-  if (bytes.length > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
-  return bytes;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/** A signal that aborts with `signal` or once `ms` pass, and its timer's stop. */
+function deadline(signal, ms, what) {
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(signal.reason);
+  if (signal?.aborted) controller.abort(signal.reason);
+  signal?.addEventListener("abort", onAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(new InstallError("network", what)), ms);
+  return {
+    signal: controller.signal,
+    stop: () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    },
+  };
+}
+
+/** `promise`, or `signal`'s reason once it aborts, whichever is first (a stalled answer may ignore the signal). */
+function unlessAborted(promise, signal) {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  let onAbort;
+  const aborted = new Promise((_resolve, reject) => {
+    onAbort = () => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+  return Promise.race([promise, aborted]).finally(() => signal.removeEventListener("abort", onAbort));
+}
+
+/** One GET, following at most MAX_REDIRECTS redirects, each checked (allowedUrl) before it is followed. */
+async function get(url, { base, fetchImpl, signal, notFound }) {
+  let at = url;
+  for (let hops = 0; ; hops += 1) {
+    if (!allowedUrl(at, base)) throw new InstallError("network", `refused address ${at}`);
+    let response;
+    try {
+      response = await unlessAborted(fetchImpl(at, { redirect: "manual", signal }), signal);
+    } catch (error) {
+      if (signal?.aborted) throw signal.reason instanceof InstallError ? signal.reason : new InstallError("network", "stopped");
+      throw new InstallError("network", error?.cause?.code ?? error?.message ?? "no answer");
+    }
+    // A fetch that followed a redirect itself (it was asked not to): its last address is checked too.
+    if (response.url && !allowedUrl(response.url, base)) throw new InstallError("network", `refused address ${response.url}`);
+    if (REDIRECTS.has(response.status)) {
+      await response.body?.cancel().catch(() => {});
+      if (hops >= MAX_REDIRECTS) throw new InstallError("network", "too many redirects");
+      const location = response.headers.get("location");
+      let next = null;
+      try {
+        next = location === null ? null : new URL(location, at).href;
+      } catch {
+        // not an address
+      }
+      if (next === null) throw new InstallError("network", "a redirect without an address");
+      at = next;
+      continue;
+    }
+    if (response.status === 404 && notFound) throw notFound();
+    if (!response.ok) throw new InstallError("network", `HTTP ${response.status} from ${new URL(at).host}`);
+    return response;
+  }
+}
+
+/**
+ * A small answer's exact bytes (a signature is checked over the bytes as fetch hands them over),
+ * refused as soon as it passes MAX_TEXT_BYTES and given up after `stallMs` in all.
+ */
+async function getBytes(url, { stallMs = STALL_MS, signal, ...options }) {
+  const timed = deadline(signal, stallMs, "no answer in time");
+  try {
+    const response = await get(url, { ...options, signal: timed.signal });
+    const declared = Number(response.headers.get("content-length") ?? 0);
+    if (declared > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
+    const chunks = [];
+    let length = 0;
+    const body = response.body?.[Symbol.asyncIterator]?.() ?? (async function* () {})();
+    try {
+      for (;;) {
+        const { value, done } = await unlessAborted(body.next(), timed.signal);
+        if (done) break;
+        length += value.byteLength;
+        if (length > MAX_TEXT_BYTES) throw new InstallError("network", "answer too large");
+        chunks.push(value);
+      }
+    } finally {
+      body.return?.().catch(() => {});
+    }
+    return Buffer.concat(chunks, length);
+  } catch (error) {
+    if (error instanceof InstallError) throw error;
+    if (timed.signal.aborted) throw timed.signal.reason instanceof InstallError ? timed.signal.reason : new InstallError("network", "stopped");
+    throw new InstallError("network", error?.code ?? error?.message ?? "the answer broke off");
+  } finally {
+    timed.stop();
+  }
 }
 
 const getText = async (url, options) => (await getBytes(url, options)).toString("utf8");
@@ -383,13 +478,13 @@ const getText = async (url, options) => (await getBytes(url, options)).toString(
  * The newest release on the channel and its manifest entry for `platform`: `{ version, sha256,
  * size, url }`. The manifest is used only once its signature by `signingKey` (releaseKey) checks out.
  */
-export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = globalThis.fetch, signal, signingKey } = {}) {
-  const version = (await getText(`${base}/${channel}`, { base, fetchImpl, signal })).trim();
+export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel = CLAUDE_CHANNEL, fetchImpl = globalThis.fetch, signal, signingKey, stallMs = STALL_MS } = {}) {
+  const version = (await getText(`${base}/${channel}`, { base, fetchImpl, signal, stallMs })).trim();
   if (!VERSION.test(version)) throw new InstallError("network", "the release host didn't name a version");
   const key = signingKey === undefined ? releaseKey({ base }) : signingKey;
   if (key === null) throw new InstallError("signature", `no signing key for ${new URL(base).host}`);
-  const manifestBytes = await getBytes(`${base}/${version}/manifest.json`, { base, fetchImpl, signal });
-  const signature = await getText(`${base}/${version}/manifest.json.sig`, { base, fetchImpl, signal, notFound: () => new InstallError("signature", `${version} has no manifest signature`) });
+  const manifestBytes = await getBytes(`${base}/${version}/manifest.json`, { base, fetchImpl, signal, stallMs });
+  const signature = await getText(`${base}/${version}/manifest.json.sig`, { base, fetchImpl, signal, stallMs, notFound: () => new InstallError("signature", `${version} has no manifest signature`) });
   verifyReleaseSignature(manifestBytes, signature, key);
   let manifest;
   try {
@@ -407,7 +502,7 @@ export async function resolveRelease({ base = CLAUDE_RELEASES, platform, channel
   return { version, sha256, size: entry.size, url: `${base}/${version}/${platform}/claude` };
 }
 
-/** `<cliDir>` and its `bin`/`tmp`, made 0700 when missing; a symlink in their place is refused. */
+/** `<cliDir>` and its `bin`/`tmp`, made 0700 when missing; a symlink or another user's folder in their place is refused, and one others can write to is made theirs no longer. */
 function ownedDir(dir) {
   try {
     fs.mkdirSync(dir, { mode: 0o700 });
@@ -417,15 +512,31 @@ function ownedDir(dir) {
   const stat = fs.lstatSync(dir);
   if (!stat.isDirectory() || stat.isSymbolicLink()) throw new InstallError("disk", `${dir} isn't a folder of OpenBots'`);
   if (typeof process.getuid === "function" && stat.uid !== process.getuid()) throw new InstallError("disk", `${dir} belongs to another user`);
+  // Another user who could write here could swap the binary after it is checked: ours, so tightened.
+  if ((stat.mode & 0o022) !== 0) {
+    try {
+      fs.chmodSync(dir, stat.mode & 0o755);
+    } catch (error) {
+      throw new InstallError("disk", error.code ?? error.message);
+    }
+  }
   return dir;
 }
 
-/** A crashed run's temp folders (older than an hour): removed. A running one is never that old. */
+/** When `entry` or anything directly in it last changed (a download being written is a file in its folder). */
+function lastChange(entry) {
+  const stat = fs.lstatSync(entry);
+  let newest = stat.mtimeMs;
+  if (stat.isDirectory()) for (const name of fs.readdirSync(entry)) newest = Math.max(newest, fs.lstatSync(path.join(entry, name)).mtimeMs);
+  return newest;
+}
+
+/** A crashed run's temp folders (nothing in them changed for an hour): removed. A running one keeps writing. */
 function sweepStale(tmpDir, now = Date.now()) {
   for (const name of fs.readdirSync(tmpDir)) {
     const entry = path.join(tmpDir, name);
     try {
-      if (now - fs.lstatSync(entry).mtimeMs > STALE_TMP_MS) fs.rmSync(entry, { recursive: true, force: true });
+      if (now - lastChange(entry) > STALE_TMP_MS) fs.rmSync(entry, { recursive: true, force: true });
     } catch {
       // gone already
     }
@@ -447,6 +558,29 @@ export function probeVersion(file, scratch, { timeoutMs = PROBE_TIMEOUT_MS } = {
   });
 }
 
+/** `a` is a later version than `b` (both `1.2.3`). */
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((version) => version.split(".").map(Number));
+  for (let index = 0; index < 3; index += 1) if (x[index] !== y[index]) return x[index] > y[index];
+  return false;
+};
+
+/** The version the Claude Code already in `bin/` says, or null when there is none (or it says none). */
+async function installedVersion(file, tmpDir, probe) {
+  if (!fs.existsSync(file)) return null;
+  let scratch;
+  try {
+    scratch = fs.mkdtempSync(path.join(tmpDir, "probe-"));
+  } catch (error) {
+    throw new InstallError("disk", error.code ?? error.message);
+  }
+  try {
+    return await probe(file, scratch);
+  } finally {
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 /**
  * Download, check, probe and place Claude Code at `<cliDir>/bin/claude`. `onProgress({ phase,
  * receivedBytes, totalBytes, version })`: `downloading` with bytes, then `checking`. Resolves
@@ -459,7 +593,10 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
   const binDir = ownedDir(path.join(cliDir, "bin"));
   const tmpDir = ownedDir(path.join(cliDir, "tmp"));
   sweepStale(tmpDir);
-  const release = await resolveRelease({ base, platform, fetchImpl, signal, ...(signingKey === undefined ? {} : { signingKey }) });
+  const release = await resolveRelease({ base, platform, fetchImpl, signal, stallMs, ...(signingKey === undefined ? {} : { signingKey }) });
+  // `stable` is unsigned: a host that names an older (still signed) release never replaces a newer one here.
+  const installed = await installedVersion(path.join(binDir, "claude"), tmpDir, probe);
+  if (installed !== null && newer(installed, release.version)) throw new InstallError("signature", `the host offers ${release.version}, older than the ${installed} installed here`);
   onProgress({ phase: "downloading", receivedBytes: 0, totalBytes: release.size, version: release.version });
   let staging;
   try {
