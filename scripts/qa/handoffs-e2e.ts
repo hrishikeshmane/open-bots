@@ -338,23 +338,24 @@ try {
   ];
   // calm-ui §1.1: the row's state is its face's badge, said in words by its line (no status word).
   type Roster = { title: string; rows: Record<string, { status: string | null; line: string | null; word: string | null; badge: string | null }> };
-  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390). It is Back, the title pill
-  // (the Bot's name, its chats menu) and the panel toggle (DESIGN §3): the name whole, no safety shield in
-  // the header (the safety words are the panel's foot, read by safetyJson below).
+  // The phone chat header (QA v0.2: "Research An…", "No a…" at 390). It is Back and the Bot's pill
+  // (its face and name), which toggles the Bot panel (shell-s2: the phone never had a separate
+  // `details-toggle`): the name whole, no safety shield in the header (the safety words are the
+  // panel's Advanced › Permissions row, read by safetyJson below).
   const headerJson = (label: string) =>
     json(
       label,
-      `const header = document.querySelector('[data-testid=chat-phone-header]'); const name = header?.querySelector('[data-testid=chat-header-name]') ?? null; const title = header?.querySelector('[data-testid=chat-title]') ?? null; const back = header?.querySelector('[data-testid=chat-back]') ?? null; const toggle = header?.querySelector('[data-testid=details-toggle]') ?? null; const pill = title?.parentElement ?? null;
+      `const header = document.querySelector('[data-testid=chat-phone-header]'); const name = header?.querySelector('[data-testid=chat-header-name]') ?? null; const back = header?.querySelector('[data-testid=chat-back]') ?? null; const toggle = header?.querySelector('[data-testid=chat-pill-toggle]') ?? null;
        const box = (element) => element?.getBoundingClientRect() ?? null; const within = (element) => { const r = box(element); return r ? r.left >= 0 && r.right <= window.innerWidth - 16 + 0.5 : null; };
-       return { phoneHeader: header !== null, name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, titleLabel: title?.getAttribute('aria-label') ?? null, shield: header ? header.querySelectorAll('[data-testid=chat-access]').length : null, back: back !== null && back.getBoundingClientRect().width >= 44, toggle: toggle !== null && toggle.getBoundingClientRect().width >= 44, inside: pill && toggle ? within(pill) === true && within(toggle) === true && box(pill).right <= box(toggle).left : null };`,
+       return { phoneHeader: header !== null, name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, titleLabel: toggle?.getAttribute('aria-label') ?? null, shield: header ? header.querySelectorAll('[data-testid=chat-access]').length : null, back: back !== null && back.getBoundingClientRect().width >= 44, toggle: toggle !== null && toggle.getBoundingClientRect().height >= 44, inside: back && toggle ? within(back) === true && within(toggle) === true && box(back).right <= box(toggle).left : null };`,
     );
   type Header = { phoneHeader: boolean; name: string | null; nameWhole: boolean | null; titleLabel: string | null; shield: number | null; back: boolean; toggle: boolean; inside: boolean | null };
-  // The safety words (calm-ui §1.3): the panel's foot line, opened from the header's toggle.
+  // The safety words (calm-ui §1.3): the Bot panel's Advanced › Permissions row (shell-s3), its value the level in words.
   const safetyJson = (label: string) =>
     json(
       label,
-      `const line = [...document.querySelectorAll('[data-testid=permissions-row]')].find((element) => element.checkVisibility()) ?? null;
-       return line ? { words: line.innerText.replace(/\\s+/g, ' ').trim(), level: line.getAttribute('data-level'), cut: [...line.querySelectorAll('span')].some((span) => span.scrollWidth > span.clientWidth + 1), inside: line.getBoundingClientRect().right <= window.innerWidth } : null;`,
+      `const row = [...document.querySelectorAll('[data-testid=advanced-permissions]')].find((element) => element.checkVisibility()) ?? null; const value = row?.querySelector('span.truncate:not(:first-child)') ?? [...(row?.querySelectorAll('span.truncate') ?? [])].at(-1) ?? null;
+       return row ? { words: value?.textContent?.trim() ?? null, level: null, cut: value ? value.scrollWidth > value.clientWidth + 1 : null, inside: row.getBoundingClientRect().right <= window.innerWidth } : null;`,
     );
   type Safety = { words: string | null; level: string | null; cut: boolean | null; inside: boolean } | null;
   const cardJson = (label: string) =>
@@ -477,9 +478,12 @@ try {
     ...light,
     ...shot("01d-chat-header-340-light"),
     ...dark,
-    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
-    waitUntil("document.querySelector('[data-testid=details-drawer] [data-testid=permissions-row]')?.checkVisibility()", 10_000),
+    { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
+    waitUntil("document.querySelector('[data-testid=details-drawer] [data-testid=bot-panel-tab-advanced]')?.checkVisibility()", 10_000),
     { sleep: 700 },
+    { click: "[data-testid=details-drawer] [data-testid=bot-panel-tab-advanced]" },
+    waitUntil("document.querySelector('[data-testid=details-drawer] [data-testid=advanced-permissions]')?.checkVisibility() && /Asks|Acts/.test(document.querySelector('[data-testid=details-drawer] [data-testid=advanced-permissions]').textContent)", 10_000),
+    { sleep: 400 },
     safetyJson("safety-340"),
     ...shot("01e-panel-safety-340-dark"),
     { click: "[data-testid=details-drawer] [data-testid=sheet-done]" },
@@ -502,16 +506,16 @@ try {
   check("1r: on a phone's home too, the face badged and the line saying Handoff", rosterWaits390?.rows[A]?.status === "needs-you" && rosterWaits390.rows[A]?.line === "Waits for you · Handoff to Inbox Concierge" && rosterWaits390.rows[A]?.badge === "needs-you", rosterWaits390);
   const header390 = first.get("header-390") as Header | undefined;
   check(
-    "1h: at 390 the phone header's title shows \"Research Analyst\" whole (no \"Research An…\") beside the back button and the panel toggle (both 44px), no shield in the header, all inside the screen",
-    header390?.phoneHeader === true && header390.name === "Research Analyst" && header390.nameWhole === true && header390.titleLabel === "Research Analyst chats" && header390.shield === 0 && header390.back && header390.toggle && header390.inside === true,
+    "1h: at 390 the phone header's pill shows \"Research Analyst\" whole (no \"Research An…\") beside the back button, the pill the panel's toggle (both 44px), no shield in the header, all inside the screen",
+    header390?.phoneHeader === true && header390.name === "Research Analyst" && header390.nameWhole === true && header390.titleLabel === "Research Analyst: show panel" && header390.shield === 0 && header390.back && header390.toggle && header390.inside === true,
     header390,
   );
   const header340 = first.get("header-340") as Header | undefined;
   const safety340 = first.get("safety-340") as Safety | undefined;
   check(
     // calm-ui §1.3, G2: the name never gives way; the Bot sheet names its permission level, whole (v07).
-    "1h: at 340 the name stays whole beside Back and the toggle, no shield in the header; the Bot sheet says 'Asks for important things', uncut",
-    header340?.phoneHeader === true && header340.name === "Research Analyst" && header340.nameWhole === true && header340.shield === 0 && header340.back && header340.toggle && header340.inside === true && safety340?.words === "Asks for important things" && safety340.level === "important" && safety340.cut === false && safety340.inside,
+    "1h: at 340 the name stays whole in the pill beside Back, no shield in the header; the Bot sheet's Advanced › Permissions says 'Asks for important things', uncut",
+    header340?.phoneHeader === true && header340.name === "Research Analyst" && header340.nameWhole === true && header340.shield === 0 && header340.back && header340.toggle && header340.inside === true && safety340?.words === "Asks for important things" && safety340.cut === false && safety340.inside,
     { header340, safety340 },
   );
   const shownFirst = ((first.get("cards") as Array<Card> | undefined) ?? [])[0];
@@ -611,20 +615,20 @@ try {
   const typedSeen = typed.get("typed") as { actions: Array<string> | null; note: string | null } | undefined;
   check("M1: the owner's own message in B's handoff chat runs handoff-class: its card offers Allow once and Deny only", typedCard !== null && JSON.stringify([...(typedSeen?.actions ?? [])].sort()) === JSON.stringify(["accept", "decline"]), { typedCard: typedCard?.requestKind, typedSeen });
   check("M1: that chat says, above the composer, \"Research Analyst's request is in this chat, so Inbox Concierge asks before each step.\"", typedSeen?.note === "Research Analyst's request is in this chat, so Inbox Concierge asks before each step.", typedSeen?.note);
-  // B's Chats: the Bot panel's Library (`/bots/<slug>/edit?section=chats` opens it there), and the
-  // panel's chats menu keeps handoff chats in a Handoffs group of their own.
+  // B's Chats: the Bot panel's Details › Library › Chats sub-page (`/bots/<slug>/edit?section=chats`
+  // opens it there, shell-s3), and the chats menu (a side chat's title, ChatHeader `TitleMenu`; the
+  // panel's ⌄ was removed in shell-s3) keeps handoff chats in a Handoffs group of their own.
+  const PANEL_CHATS = "[data-testid=details-pane] [data-testid=details-chats]";
   const chatsView = browse("handoff-chats", [
     { goto: `${web}/bots/${B}/edit?section=chats` },
-    { waitFor: "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]" },
+    { waitFor: PANEL_CHATS },
     ...dark,
     { sleep: 900 },
     { eval: "document.querySelector('[data-testid=details-chats]')?.scrollIntoView({ block: 'start' }), 'noop'" },
-    json("chats", "return { library: document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]') !== null, group: document.querySelector('[data-testid=details-chats] [data-routine=handoffs]') !== null, rows: [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row], [data-testid=details-chats] [data-testid=chat-group-row]')].map((row) => row.textContent) };"),
+    json("chats", `return { library: document.querySelector(${JSON.stringify(PANEL_CHATS)}) !== null, group: document.querySelector('[data-testid=details-chats] [data-routine=handoffs]') !== null, rows: [...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row], [data-testid=details-chats] [data-testid=chat-group-row]')].map((row) => row.textContent) };`),
     ...both("02e-chats-handoffs-row-1440"),
-    ...open(B),
-    { eval: "document.querySelector('[data-testid=chat-pill-toggle][aria-pressed=false]')?.click(), 'noop'" },
-    waitUntil("document.querySelector('[data-testid=bot-panel-chats]')", 10_000),
-    { click: "[data-testid=bot-panel-chats]" },
+    ...openChat(B, chat1),
+    { click: "[data-testid=chat-header] [data-testid=chat-title]" },
     waitUntil("document.querySelector('[data-testid=title-menu]')", 10_000),
     { sleep: 500 },
     json("title-menu", "const menu = document.querySelector('[data-testid=title-menu]'); return menu ? { handoffs: menu.querySelector('[data-testid=title-menu-handoffs]') !== null, chats: [...menu.querySelectorAll('[data-testid=title-menu-chat]')].map((row) => ({ home: row.hasAttribute('data-home'), text: row.textContent })) } : null;"),
@@ -633,7 +637,7 @@ try {
   const chatsSeen = chatsView.get("chats") as { library: boolean; group: boolean; rows: Array<string> } | undefined;
   const titleMenu = chatsView.get("title-menu") as { handoffs: boolean; chats: Array<{ home: boolean; text: string }> } | null | undefined;
   check("Fable 2: B's Chats (the panel's Library) folds its handoff chats into one Handoffs row, not among the owner's chats; it says who it came from (design r2)", chatsSeen?.library === true && chatsSeen.group === true && chatsSeen.rows.some((row) => row.includes("From Research Analyst")), chatsSeen);
-  check("G2: B's chats menu (the Bot panel's ⌄) keeps its handoff chats in a Handoffs group, apart from the home chat and the owner's chats", titleMenu?.handoffs === true && titleMenu.chats.some((row) => row.home), titleMenu);
+  check("G2: B's chats menu (its handoff chat's title) keeps its handoff chats in a Handoffs group, apart from the home chat and the owner's chats", titleMenu?.handoffs === true && titleMenu.chats.some((row) => row.home), titleMenu);
   if (typedCard) await withT3Script(t3(), (client) => client.respond(typedCard.threadId, typedCard.requestId, "decline"));
   await idle(B);
   const back = browse("answer-back", [
