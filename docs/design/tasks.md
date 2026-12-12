@@ -1,0 +1,133 @@
+# Tasks: what your Bots are doing, and what they need from you
+
+Status: built, 2026-12-12 (unit `tasks-page`). Mockup: [tasks.html](tasks.html)
+(`?theme=dark|light&view=desktop|phone&data=full|empty|worst`; `sh docs/design/tasks-shots.sh OUT`
+renders all twelve). It follows [proactive.md](proactive.md) §5 and the shell's rule
+([shell/README.md](shell/README.md) §0): calm, nothing that is not needed.
+
+## The question it answers
+
+One page, across every Bot and group chat: **what needs me, what is running, what finished today.**
+Before it, the answer was spread over the sidebar's marks, each chat, and `openbots status --bots`.
+
+## Where it lives
+
+`/tasks`. Reached by:
+
+- **A "Tasks" row at the top of the sidebar's list** (desktop, tablet, and the phone's home list),
+  above the first section, with the waiting count at its end when there is one. In the rail it is
+  one 36px circle with an amber dot while something waits.
+- **⌥T** (and `g t`, beside Home's ⌥H and `g h`), and **Tasks** in the command palette's first list.
+
+Why a sidebar row, against the other two candidates:
+
+| Candidate | One tap? | Cost | Verdict |
+| --- | --- | --- | --- |
+| A tab on Home | No: Home opens a Bot at once on desktop (`HomePage` redirects; only an install with no Bots stays on it) | none, but it would never be seen | rejected |
+| Palette + shortcut only | Not on a phone (no keyboard, the palette is two taps deep) | none | kept as the keyboard path, not enough alone |
+| A sidebar row | Yes, everywhere the sidebar is | one 36px row, always there, so nothing below it ever moves | **chosen** |
+
+The row is always present, never conditional: a row that appeared when work arrived would push every
+Bot down under the pointer. It is a nav row (icon, label, count), not a Bot row, so it reads as a
+place, not a member. It is a registered sidebar section of the feature itself (`features/tasks`):
+no shell file changed for it.
+
+## What each group shows
+
+Rows reuse the sidebar's row language: the Bot's face with its one corner mark (amber needs you,
+red failed, green working), the name 14/18 medium, one line 13/18 muted, the time faint and
+tabular at the end. Flat rows on the canvas, 12px radius on hover and focus, section labels 12px
+medium muted above each group. Max width is the chat's (46rem).
+
+**Waiting on you**, oldest first, with its count beside the label:
+
+| Thing | Line | In place | Else |
+| --- | --- | --- | --- |
+| A question card | the question itself, up to two lines | its options as chips (A–D) and "Something else", for a single-question, single-choice card | Open |
+| A permission request | the card's own words ("Wants to run a command") and, on a second line, exactly what it would run, in mono | **Allow once**, only for a command or a file edit: the page then shows the full claim. Never for an email or post (the chat shows the draft to edit), the browser, or an app call | Open |
+| A sign-in | "Needs you to sign in again" | | Open |
+| A handoff waiting for your Send | "Wants to hand off to {Bot}" | | Open |
+| An answer waiting for your Send | "Wrote an answer for {Bot}. Send it back?" (**one row**, on the Bot that wrote it) | | Open |
+| Held channel messages | "{n} messages held from Slack" | | Open |
+| A reply that hands back | its first line | | Open |
+| A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | | Open (the chat's card has Try again) |
+
+"Open" is the whole row: Enter or a click opens the chat at the card (`?card=` rings it, the
+push's own path). How long it has waited is "42 min", "3 h", "Yesterday".
+
+**Working**, oldest first: each chat with a run at work (bot-kit `chatWorks`: a run that only waits on
+your answer is not working, it is in Waiting). The line is the Bot's own words: a routine's title when
+a routine is running there, else the first line of the reply it is writing, else "Working…". The time
+beside the name is how long it has been at it. **Stop** at the end where the row is stoppable today
+(roster `isStoppable`), the same Stop the sidebar's row menu has.
+
+**Done today**, newest first, since midnight in the person's own zone (the zone the routines use):
+routine runs ("Morning brief ran", "Market scan ran · Nothing new", "didn't finish" in the failure
+colour once seen) and chats whose reply finished today, each with its first line, an unread dot for
+one not yet seen. A row opens its chat.
+
+**Next**: one faint line under Done today, the soonest routine still due today ("Next: Weekly review
+at 4:00 PM · Chief of Staff"). One line, not a list: a list of things that have not happened is
+clutter, but "is anything coming" is part of "what are they doing".
+
+**Empty**: one line, centred: "You're all caught up. Nothing needs you right now." With work going but
+nothing waiting, the page says "Nothing needs you right now." where Waiting would be, so the first
+thing read is always the answer.
+
+## What it deliberately leaves out
+
+- Counts per kind, filters, tabs, sort controls, a search box: the list is short or it is a todo list.
+- Paused routines, the week ahead, routine costs: the Bot's panel has them.
+- Approvals you can answer blind: Always allow, Deny, and Allow once for anything whose exact claim
+  doesn't fit a line. The chat's card stays the only place for those (shell §8: the approval card's
+  exact claim is a strength).
+- Old failures the sidebar no longer marks: once seen, a failure is in Done today as "didn't finish".
+- Illustrations, a header bar, a summary sentence over the list.
+
+## One count everywhere
+
+The page, the sidebar's Tasks row, the tab's title ("(3) Tasks · OpenBots"), the favicon dot and the
+installed app's badge all read one number: **Waiting on you**'s rows, from one pure function,
+bot-kit `tasks` `buildTasks(...).waitingCount`. The Bot rows in the sidebar keep their own marks.
+
+The wrinkle from D50 is settled here: an answer waiting for your Send used to mark both Bots, so the
+badge said 2 for one decision. Now it is one row, on the Bot that wrote the answer (where the push
+opens), and counts once in the badge and on the page; bot-kit handoffs `botsWaitingOnOwner` names
+only that Bot, so the launcher's push badge and "N Bots need you" count it once too. The sender's
+sidebar row keeps its line ("Waits for you · Answer from {Bot}") and its mark, because its chat holds
+the same card (Q-21); the page names both Bots in the row.
+
+The badge used to count Bots, not things: two cards on one Bot read (1) while the page lists two.
+It now counts the page's rows, so the number on the tab is the number of rows you will find.
+Failures count while the sidebar shows them red. The launcher's push badge still counts Bots (its
+title is "N Bots need you"); the open app sets the badge again as soon as it is shown.
+
+## Data
+
+All of it is what the browser already holds, live, so the page updates with no polling and no new
+launcher route: T3's shell (every chat's status, pending request, run times, visit time), the
+routines list the server keeps (last run, its status and time, next run: known even for runs while
+the tab was closed), the handoff ledger stream, held channel messages, and the per-chat previews the
+sidebar already caches (`fetchPreview`: the newest message and the pending request's detail, one
+bounded read per waiting chat, never the chat's history). The pending request's detail now also
+carries a question's text and options and an approval's run id (`ThreadPendingPreview.questions`,
+`runId`): read-only fields from the same snapshot.
+
+## Keys
+
+↑/↓ move between rows (one tab stop for the list), Enter opens, Home/End go to the ends. On a focused
+row: A–D pick a question's option, Y is Allow once, S is Stop. Each key is shown on the focused row
+only. ⌥T opens the page from anywhere.
+
+## Motion
+
+A row that is answered leaves: it fades over `--duration-exit` and its height closes over
+`--duration-exit` with `--ease-out`, but **not while the pointer is over the list**: the space stays,
+empty, until the pointer leaves, so the next row never slides under a click. A new row fades in with
+`--motion-rise` over `--duration-enter`. Waiting and Working add at the end (oldest first), so
+nothing above moves. Reduced motion keeps the fades only; a keyboard-driven answer skips the hold.
+
+## A phone credential
+
+Sees the same page. Allow once and the answer chips stay (a phone answers cards today). Stop stays (a
+phone can stop a Bot today). Nothing on the page is admin-only, so nothing is hidden or disabled.
