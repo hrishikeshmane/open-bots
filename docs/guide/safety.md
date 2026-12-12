@@ -136,19 +136,29 @@ and a level that runs a kind of request without a card runs a bad one too.
 When this computer has no Claude Code, **Connect Claude** downloads it from Claude Code's own
 release host, the one its `install.sh` uses. Before anything runs the file, OpenBots checks:
 
-- every request goes to `downloads.claude.ai` over https, and a redirect may not leave https;
+- every request goes to `downloads.claude.ai` over https. Each redirect is checked before it is
+  followed: it must stay on https and on that host, and at most five are followed. Each answer is
+  given up after a minute without a byte, and the small files (the version, the manifest and its
+  signature) are refused as soon as they pass 1 MB;
 - the release's `manifest.json` carries a valid OpenPGP signature by Claude Code's release signing
   key, fingerprint `31DD DE24 DDFA B679 F42D 7BD2 BAA9 29FF 1A7E CACE`. The key is pinned in
   OpenBots' source (`apps/openbots/src/providerInstall.mjs`), not fetched, and its fingerprint is
   the one [Claude Code's docs](https://code.claude.com/docs/en/setup) publish. A missing or bad
   signature, another key, or a signed manifest of another version installs nothing;
-- the download has exactly the size and sha256 that signed manifest lists for this computer.
+- the signature is a version 4 RSA signature over the file itself, with SHA-256, SHA-384 or SHA-512,
+  carrying its time in its signed part. Anything else (another algorithm, an older format, a text
+  signature, two signatures, extra bytes) is refused, never skipped. Its checks are tested against
+  signatures GnuPG made, and against Claude Code's own published signature;
+- the download has exactly the size and sha256 that signed manifest lists for this computer and
+  this version.
 
 Then it runs the file once as `claude --version`, which must say the release's version, and only
 then moves it into `~/.openbots/cli/bin/`. A failure at any step leaves that folder as it was.
 
 What isn't checked: which version the host's `stable` file names (it is unsigned, so a release host
-that lies could offer an older release that is still validly signed); whether the key was revoked
+that lies could offer an older release that is still validly signed; OpenBots never lets one replace
+a newer Claude Code it installed before, but the first install takes what `stable` names); whether
+the key was revoked
 (it stays pinned until OpenBots is updated); and the binary's own code signature on a Mac (the
 manifest's signature is checked instead; Linux binaries carry none). Claude Code's own `install.sh`
 checks only the sha256, against that same-host manifest, before it runs the file.
@@ -227,8 +237,11 @@ Once:
 - the browser a Bot's computer runs, only when you press **Install the browser** in the Computer
   tab, run `openbots tools install`, or run `openbots setup` while a Bot's computer is on: one https
   download (about 132 MB) of the build OpenBots pins, from Google's Chrome for Testing site
-  (storage.googleapis.com). Its size and SHA-256 are checked against the ones written into OpenBots
-  before it is unpacked.
+  (storage.googleapis.com). A redirect is followed only on https and on that host, at most five.
+  Its size and SHA-256 are checked against the ones written into OpenBots before it is unpacked.
+  Unpacking then refuses anything that isn't a plain file or folder in the archive's one top folder,
+  an entry whose own header disagrees with the archive's index, entries that share bytes, and any
+  file larger than the index says; no file keeps a setuid bit or write access for other users.
 
 When you import a signed Bot file that names a GitHub account: one request to GitHub for that
 account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept

@@ -155,7 +155,10 @@ One install and one start at a time per state dir, across processes (research 32
 `<state>/executor/run/install.lock` and every sidecar start, stop, restart and off holds `run/sidecar.lock`
 (lock.mjs: a dead holder's lock, or one from before this boot, is taken over). A caller that waited checks
 again under the lock, so it uses the install or sidecar the other process made, and the web progress follows
-that process's download meanwhile. A start re-reads executor.json under the lock, so an off that landed during
+that process's download meanwhile. "Is it running" reads `run/sidecar.pid` and the process's argv
+(`pidFile.mjs`, which the T3 supervisor's `supervisor.pid` shares): the files are written whole (a temp file
+renamed over), and an empty argv (a process still in exec) is looked at again for 200 ms, so a sidecar
+that is starting never reads as none. A start re-reads executor.json under the lock, so an off that landed during
 a download wins (`turnOn` goes back to idle). The next install sweeps what a killed one left: every
 `runtime/.executor-staging-*`, and cache `*.tgz.tmp-<pid>-<ms>` whose pid is dead or that is unwritten for 35 min.
 The sidecar runs the release's binary (`managedCommand` needs `runtime`, else the last start's; never npx). A managed Executor that is down
