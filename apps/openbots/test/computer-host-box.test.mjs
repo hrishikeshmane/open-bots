@@ -330,7 +330,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
   it("after Take over the Bot never reads what the owner typed into a password field (sec-beta P2-7)", async () => {
     const bot = await connect(computerPaths(paths, "bot-1").sock, "bot-1");
     try {
-      assert.equal((await bot.call("preview_navigate", { url: "http://one.test/" })).ok, true);
+      const home = await bot.call("preview_navigate", { url: "http://one.test/" });
+      assert.equal(home.ok, true, JSON.stringify(home));
       await host.input("bot-1", { type: "takeControl" });
       const tab = async (times) => {
         for (let i = 0; i < times; i += 1) {
@@ -404,7 +405,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
     const cp = computerPaths(paths, "bot-2");
     const bot = await connect(cp.sock, "bot-2");
     try {
-      assert.equal((await bot.call("preview_navigate", { url: "http://one.test/dl" })).ok, true);
+      const page = await bot.call("preview_navigate", { url: "http://one.test/dl" });
+      assert.equal(page.ok, true, JSON.stringify(page));
       const snap = await bot.call("preview_snapshot", {});
       const ref = /link "Get the report" \[ref=((?:f\d+)?e\d+)\]/.exec(snap.result.text)?.[1];
       const clicked = await bot.call("preview_click", { locator: `aria-ref=${ref}` });
@@ -453,7 +455,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       assert.fail(`${what}: ${JSON.stringify(host.status("bot-4").tabs)}`);
     };
     try {
-      assert.equal((await bot.call("preview_navigate", { url: "http://one.test/tabs" })).ok, true);
+      const page = await bot.call("preview_navigate", { url: "http://one.test/tabs" });
+      assert.equal(page.ok, true, JSON.stringify(page));
       // A tab the page opens on its own (no act in flight) closes.
       await until(() => host.steps("bot-4").some((step) => step.text === "The page tried to open a new tab on its own; it was closed."), "the page's own tab");
       await new Promise((resolve) => setTimeout(resolve, 300));
@@ -508,7 +511,8 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
     await host.listen("bot-5");
     const bot = await connect(computerPaths(paths, "bot-5").sock, "bot-5");
     try {
-      assert.equal((await bot.call("preview_navigate", { url: "http://one.test/framed" })).ok, true);
+      const page = await bot.call("preview_navigate", { url: "http://one.test/framed" });
+      assert.equal(page.ok, true, JSON.stringify(page));
       // The frame is in its own renderer, under seccomp like the rest.
       const renderers = boxProcesses(host.boxPid("bot-5")).filter((proc) => proc.type === "renderer");
       assert.ok(renderers.length >= 2 && renderers.every((proc) => proc.seccomp === 2), JSON.stringify(renderers));
