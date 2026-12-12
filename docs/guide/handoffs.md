@@ -66,6 +66,6 @@ You get a push when a handoff or its answer waits for you, through the usual "ne
 
 Both Claude and Codex Bots can hand off and receive handoffs.
 
-To talk with several Bots at once, use a [room](rooms.md).
+To talk with several Bots at once, use a [group chat](rooms.md).
 
 Design and threat model: [docs/hld/handoffs-rooms.md](../hld/handoffs-rooms.md).

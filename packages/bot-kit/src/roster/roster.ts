@@ -59,7 +59,7 @@ export function compareRosterEntries(a: RosterEntry, b: RosterEntry): number {
 
 /**
  * Groups visible entries into sections: "Pinned", the user's named sections
- * (alphabetical), then "Bots" and "Rooms" for unsectioned entries. Hidden
+ * (alphabetical), then "Bots" and "Group chats" for unsectioned entries. Hidden
  * entries are returned separately for the "Hidden" disclosure.
  */
 export function buildRosterSections(entries: ReadonlyArray<RosterEntry>): {

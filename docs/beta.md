@@ -25,7 +25,7 @@ desktop), and you should be fine with a rough edge or two: this is a beta.
 - Routines on a schedule, with a week view, catch-up and a daily cap on automatic work. Ask a
   Claude Bot for a routine and it saves it itself. Claude Bots can also start helpers and show
   Pages (reports and dashboards) in their chat.
-- Handoffs between Bots, and rooms of 2 to 6 Bots in one conversation.
+- Handoffs between Bots, and group chats of 2 to 6 Bots in one conversation.
 - 12 templates, sharing a Bot as a file, search, voice dictation and read-aloud.
 - Connected apps (Gmail, Notion, Linear and many more), on from the start. Their tokens and keys
   stay in Executor's vault, and Bots never see them.
@@ -48,7 +48,7 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   OpenBots' own system libraries; musl systems (Alpine) can't run them. Google and Microsoft apps also
   need a sign-in key you make once (a card walks you through it).
 - **The phone needs Tailscale** on the computer and the phone. There's no public link.
-- **Rooms take Claude Bots only.** Codex Bots ask for every command and file change, whatever
+- **Group chats take Claude Bots only.** Codex Bots ask for every command and file change, whatever
   their permission level, offer only Allow once or Deny on their cards, and can't save routines,
   start helpers or show Pages.
 - **Routines** can't be triggered by a webhook from outside, and there's no cron syntax.

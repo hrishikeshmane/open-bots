@@ -30,7 +30,8 @@ describe("pageTitle (QA Q-14: the tab names the page)", () => {
     expect(pageTitle("/bots/new", nameOf)).toBe("New Bot");
     expect(pageTitle("/bots/search", nameOf)).toBe("Search");
     expect(pageTitle("/rooms/ops", nameOf)).toBe("Ops room");
-    expect(pageTitle("/rooms/gone", nameOf)).toBe("Room");
+    expect(pageTitle("/rooms/gone", nameOf)).toBe("Group chat");
+    expect(pageTitle("/rooms/new", nameOf)).toBe("New group chat");
   });
   it("leaves Home and unknown pages to the app's name", () => {
     expect(pageTitle("/", nameOf)).toBeNull();
