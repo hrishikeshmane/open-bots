@@ -451,8 +451,8 @@ describe("rooms as a team (research 25 §6.5)", () => {
     assert.equal(room.spec.members.filter((member) => member.kind === "bot").length, 6);
     assert.equal((await host.list()).maxBots, 6);
     // Only the lead's AGENTS.md copy has the lead's line.
-    assert.match(fs.readFileSync(path.join(seatFolder(m.paths, "team", "chief"), "AGENTS.md"), "utf8"), /You are this room's lead/);
-    assert.doesNotMatch(fs.readFileSync(path.join(seatFolder(m.paths, "team", "writer"), "AGENTS.md"), "utf8"), /You are this room's lead/);
+    assert.match(fs.readFileSync(path.join(seatFolder(m.paths, "team", "chief"), "AGENTS.md"), "utf8"), /You are this group chat's lead/);
+    assert.doesNotMatch(fs.readFileSync(path.join(seatFolder(m.paths, "team", "writer"), "AGENTS.md"), "utf8"), /You are this group chat's lead/);
     const posted = await say(host, "team", "@everyone what's blocking launch?");
     assert.deepEqual(posted.mentions, ["writer", "editor", "researcher", "designer", "analyst", "chief"]);
     assert.equal(posted.everyone, true);

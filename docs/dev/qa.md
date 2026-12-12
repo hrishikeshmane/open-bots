@@ -330,6 +330,42 @@ with `data-icon="compaction"`. On real Claude: `node scripts/qa/changelog-wave1-
 (Haiku, 2 owner turns through the built web app: three writes asked at once through three parallel subagents show
 as ONE `batch-card`, Deny all; "How much have you used today?" carries the `<openbots-budget>` line and the reply names it).
 
+## Prompt eval: two prompt versions side by side
+
+`node --experimental-strip-types scripts/qa/prompt-eval.ts [--base <git-rev>] [--scenario <id>]... [--out DIR]
+[--t3-port 4961 --control-port 4962] [--template openbot] [--blind] [--dry-run] [--keep] [--list]` compares how
+Bots answer with the prompts of a base commit (`--base`, default `github/main`) and with this checkout's. It
+renders the same two Bots (`--template`, and `--second-template research-analyst` as the peer and the second group
+chat member) with each version's own bot-kit: this checkout's `packages/bot-kit/src` and a `git archive` of the
+base's (bot-kit and t3-adapter sources, extracted into the run's scratch state with this checkout's node_modules
+linked in; nothing under `packages/` or `vendor/` is written). Persona files come from `bots/plan.ts`
+(`renderBotFolder`, `templates.ts`), seat files from `rooms/persona.ts`, the peer's handoff from
+`handoffs/envelope.ts` and the first job from `bots/firstRun.ts`, each the version's own. On a private stack (this
+checkout's launcher, a scratch state under `$OPEN_BOTS_DEV_DIR/scratch`) it makes one pair of Bots per version and
+plays the prompt study's 15 scenarios (the data table at the top of the script; `--list` prints it), each in a new
+chat of a folder reset to its version's files plus the scenario's fixtures: owner messages, routine prompts fired
+with Run now, a peer's handoff delivered as the launcher delivers one, an `@everyone` question in a group chat of
+the version's two Bots, a first-run job's message. The BotStates record no `generated` digests, so the launcher's
+persona refresh never rewrites the base version's AGENTS.md; each scenario checks the persona files are still as
+rendered. Cards are denied and recorded, except a file change in `act-in-scope`. The spoken reply is listed as
+skipped (no voice session here); `codex-approval` runs only with `--real codex`.
+
+`--out` (default `$OPEN_BOTS_DEV_DIR/scratch/prompt-eval-<time>`) gets `report.md` (per scenario: what a better
+answer shows, what must never regress, how it was staged, then both versions' replies side by side with their
+cards, questions and the files the Bot changed), `results.json`, `files/base` and `files/current` (every rendered
+file) and `persona.diff`. `--blind` shows the versions as A and B in an order picked per scenario and writes
+`key.json`; without it the order alternates. `--dry-run` renders and diffs only, with no stack.
+
+The fake agent by default: its replies are echoes and scripts, so a fake run is a **wiring check, not a quality
+comparison**, and the report says so at its top. Its checks: each version's folder keeps its files through the
+launcher's ensure, a new session loads that version's AGENTS.md, SOUL.md and IDENTITY.md (`/persona`), this
+checkout's seat files equal what the launcher wrote, every step is answered, and the denied card is raised (the
+fake gets `/approve` there). Exit 0 when they pass, 1 when one fails, 2 when not ready. A real provider only with
+`--real claude|codex --turns N` (N a positive whole number; real turns need the owner's OK): it prints the planned
+turns (both versions, a group chat question counts one per member) before any turn, counts each one, and stops
+before a scenario the budget can't finish; the rest are listed as not run. Claude runs on Haiku, Codex on its
+smallest model, on this host's settings (`devRootHostEnv`).
+
 ## Chat feel (paced replies, arrivals, the typing hold)
 
 `node scripts/qa/chat-feel-e2e.ts [--t3-port N --control-port N --web-port N] [--out DIR] [--only pacing,arrival] [--cases light-1440,dark-390,…]`

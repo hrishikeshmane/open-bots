@@ -276,11 +276,11 @@ describe("BotState.intro", () => {
 
 describe("the persona", () => {
   it("tells the Bot to record the owner's answers in USER.md and MEMORY.md", () => {
-    expect(OPEN_BOTS_RULES).toContain("When the owner answers a question you asked (your intro questions too), record the answer right away");
+    expect(OPEN_BOTS_RULES).toContain("When the owner answers a question you asked, record the answer right away");
     // A page that stays up to date is a file in out/pages/ plus a routine card that refreshes it (research 26 #4, Pages).
     expect(OPEN_BOTS_RULES).toMatch(/page that stays up to date[^\n]*out\/pages\/[^\n]*propose a routine[^\n]*NO_REPLY/);
     expect(OPEN_BOTS_RULES.indexOf("out/pages/")).toBeLessThan(OPEN_BOTS_RULES.indexOf("```openbots-routine"));
-    expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("facts about them in USER.md, how they want the work done in MEMORY.md");
+    expect(renderPersonaFiles(plan().spec)["AGENTS.md"]).toContain("USER.md holds what you learn about the owner; MEMORY.md, newest first under each heading, how they want the work done");
   });
 
   // Real-Claude QA RC2-07: after declining a one-off reminder, a Bot offered a repeating one it had
@@ -294,7 +294,7 @@ describe("the persona", () => {
     expect(agents).toMatch(/interval of at least 15 minutes/);
     expect(agents).toMatch(/No webhooks, and the prompt can't start with `\/`/);
     expect(agents).toMatch(/at most 10 routines of your own/);
-    expect(agents).toMatch(/only in the owner's own chat, never in a routine run, a handoff, Slack or Telegram, or as a helper/);
+    expect(agents).toMatch(/only in the owner's own chat, never during a routine, a handoff, Slack or Telegram, or as a helper/);
     expect(agents).toMatch(/You delete only routines you saved/);
     // Levels: a save may run with no card.
     expect(agents).toMatch(/Your permission level decides whether the save runs right away or the owner approves it on a card/);
