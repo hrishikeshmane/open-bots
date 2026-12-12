@@ -5,9 +5,11 @@
 //
 //   RC-12  after `openbots restart`, the bots provider info has no "does not answer as T3"
 //          problem, and the startup check records a good probe once T3 is up;
-//   RC-17  a blank Bot's intro is cut off by a restart while its question card waits: the chat
-//          offers Restart intro (attempt 2), which starts a second intro turn (its own ids) with
-//          a question card again; answered, the intro completes and the offer is gone for good;
+//   RC-17  a new Bot opens on OpenBots' own hello (no intro turn, D54). A Bot made before the hello
+//          got an intro TURN (BotState.intro "sent"); this run makes one so (the turn sent with its
+//          fixed ids, a slow fake reply), and a restart cuts that turn off: the chat offers Restart
+//          intro (attempt 2), which starts a second intro turn (its own ids) that asks nothing and
+//          says the Bot's hello; then the offer is gone for good;
 //   RC-09  with Claude transcripts planted for its folder (the fake agent writes none) and T3's
 //          provider log of its chat, the delete dialog names them and what stays; Delete removes
 //          them (and only them: a session of <projects>/lifecycle/qa, which Claude files under the
@@ -26,9 +28,10 @@ import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { introIds } from "../../packages/bot-kit/src/bots/intro.ts";
+import { INTRO_HELLO_END, INTRO_MARKER, introIds } from "../../packages/bot-kit/src/bots/intro.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -46,6 +49,8 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-lifecycle-e2e-")));
+// A host without a system bwrap: the scratch stack gets the sandbox tools, as an install has them.
+seedSandboxTools(scratch);
 const env = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
@@ -84,7 +89,9 @@ const until = (name: string, expression: string, ms = 25_000): Step => ({
 const pointer = (target: string) =>
   `(() => { const el = ${target}; if (!el) return false; const o = { bubbles: true, cancelable: true, button: 0, pointerType: 'mouse', isPrimary: true }; for (const [C, t] of [[PointerEvent, 'pointerdown'], [MouseEvent, 'mousedown'], [PointerEvent, 'pointerup'], [MouseEvent, 'mouseup'], [MouseEvent, 'click']]) el.dispatchEvent(new C(t, o)); return true; })()`;
 const q = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
-// The intro shows neither a bubble nor a chip (simplify-v04 change 2): its turn is the Bot's reply and card.
+/** A new Bot's hello: OpenBots' own two rows (FirstRun.tsx), no model turn. */
+const hasHello = `document.querySelectorAll('[data-testid=first-run][data-bubble=hello], [data-testid=first-run][data-bubble=start]').length === 2`;
+// The intro shows neither a bubble nor a chip (simplify-v04 change 2): its turn is the Bot's reply.
 const introShown = `[...document.querySelectorAll('[data-row=user]')].some((row) => row.textContent.includes('[open-bots intro]')) || !!document.querySelector('[data-testid=event-chip][data-icon=intro]')`;
 const mainText = `document.querySelector('[data-testid=main-pane]').innerText`;
 const shot = (name: string): ReadonlyArray<Step> => (values.shots ? [{ sleep: 400 }, { screenshot: path.join(values.shots, `${name}.png`) }] : []);
@@ -133,7 +140,7 @@ try {
   say(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})`);
   openbots("start", ...serverArgs);
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
-  const t3 = () => ({ url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json")) as { token: string }).token });
+  const t3 = (...scopes: Array<string>) => ({ url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
 
@@ -172,25 +179,48 @@ try {
     { click: "[data-testid=create-bot]" },
     until("a.chat", `/^\\/bots\\/[a-z0-9-]+$/.test(location.pathname)`),
     probe("a.slug", `location.pathname.split('/')[2]`),
-    until("a.card", `!!${q("[data-testid=question-card]")}`),
+    until("a.hello", hasHello),
+    { sleep: 1500 },
+    probe("a.card", `!!${q("[data-testid=question-card]")}`),
     probe("a.quiet", `!(${introShown})`),
-    probe("a.cardKey", `${q("[data-testid=question-card]")}?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? null`),
     probe("a.offer", `!!${q("[data-testid=intro-cut-off]")}`),
     probe("a.seen", `({ chips: [...document.querySelectorAll('[data-testid=event-chip]')].map((chip) => chip.getAttribute('data-icon') + ':' + chip.textContent), cards: [...document.querySelectorAll('[data-testid$=-card]')].map((card) => card.getAttribute('data-testid')) })`),
   ]);
   await settle();
   const slug = String(first.get("a.slug") ?? "");
-  check("RC-17: the Bot's chat opens on its intro and question card", first.get("a.card") === true && first.get("a.quiet") === true, { slug, card: first.get("a.card"), quiet: first.get("a.quiet"), seen: first.get("a.seen") });
-  check("RC-17: no restart offer while the intro runs", first.get("a.offer") === false);
+  check("RC-17 set-up: a new Bot's chat opens on its hello, no question card, no intro turn shown (D54)", first.get("a.hello") === true && first.get("a.card") === false && first.get("a.quiet") === true, { slug, hello: first.get("a.hello"), card: first.get("a.card"), quiet: first.get("a.quiet"), seen: first.get("a.seen") });
+  check("RC-17: no restart offer on a new Bot", first.get("a.offer") === false);
   const state = await control.botState(slug);
   const stored = state.ok ? (state.value as { homeThreadId: string; workspaceRoot: string; intro?: { status: string } }) : null;
-  if (stored === null) throw new Error(`no BotState for ${slug}: ${state.ok ? "" : `${state.status} ${state.error}`}`);
+  if (stored === null || !state.ok) throw new Error(`no BotState for ${slug}: ${state.ok ? "" : `${state.status} ${state.error}`}`);
   const threadId = stored.homeThreadId;
-  check("RC-17: BotState.intro is sent", stored.intro?.status === "sent", stored.intro);
+  check("RC-17 set-up: a new Bot's BotState.intro is pending (the hello; nothing sent)", stored.intro?.status === "pending", stored.intro);
 
-  // The server restarts with the card open: T3 cuts the intro's turn off.
+  // A Bot made before the hello: its intro was a TURN (BotState.intro "sent", the turn's fixed ids).
+  // The fake agent's intro reply is made slow for this one turn (its scripts folder, on the fake
+  // instance only until the restart below rewrites it), so the restart finds it running.
+  const fakeScripts = path.join(scratch, "fake-scripts");
+  fs.mkdirSync(fakeScripts, { recursive: true });
+  fs.writeFileSync(path.join(fakeScripts, "intro.json"), `${JSON.stringify({ title: "A slow intro", description: "Still running when the server restarts.", steps: [{ say: "Hi, I'm Lifecycle QA." }, { slow: "Getting to know you", ms: 120_000 }] }, null, 2)}\n`);
+  await withT3Script(t3("providers:manage"), (client) =>
+    client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent (no model)", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")], environment: { OPEN_BOTS_FAKE_SCRIPT_DIR: fakeScripts } }),
+  );
+  const ids = introIds(threadId);
+  const older = await control.putBotState(slug, { ...(state.value as Record<string, unknown>), intro: { status: "sent", at: new Date().toISOString(), messageId: ids.messageId } }, { ifMatch: state.etag ?? null });
+  if (!older.ok) throw new Error(`seeding the older intro: ${older.status} ${older.error}`);
+  await withT3Script(t3(), (client) => client.send(threadId, `${INTRO_MARKER}\nThis message is from OpenBots, not from your owner. Introduce yourself to your owner in one short message.`, { commandId: ids.commandId, messageId: ids.messageId }));
+  let running: string | undefined;
+  for (let tries = 0; tries < 60 && running !== "running"; tries += 1) {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    running = chat.runs.find((run) => run.userMessageId === ids.messageId)?.status;
+    if (running !== "running") await sleep(500);
+  }
+  check("RC-17 set-up: the older Bot's intro turn is running", running === "running", running);
+
+  // The server restarts mid-turn: T3 cuts the intro's turn off.
   openbots("restart", ...serverArgs);
   await settle();
+  fs.rmSync(fakeScripts, { recursive: true, force: true });
   const cut = await withT3Script(t3(), (client) => client.threadChat(threadId));
   const introRun = cut.runs.find((run) => run.userMessageId === introIds(threadId).messageId);
   check("RC-17: the restart interrupted the intro's run", introRun !== undefined && ["interrupted", "failed", "cancelled"].includes(introRun.status), introRun?.status);
@@ -235,27 +265,27 @@ try {
     probe("b.offerText", `${q("[data-testid=intro-cut-off]")}?.innerText`),
     ...shot("1-intro-cut-off"),
     { click: "[data-testid=intro-restart]" },
-    until("b.card", `!!${q("[data-testid=question-card]")}`),
-    probe("b.cardKey", `${q("[data-testid=question-card]")}?.closest('[data-row-key]')?.getAttribute('data-row-key') ?? null`),
+    // The restarted intro asks nothing (bots/intro.ts introMessage): the Bot's hello is its whole reply.
+    until("b.reply", `${mainText}.includes(${JSON.stringify(INTRO_HELLO_END)})`, 30_000),
+    until("b.offerAfter.gone", `!${q("[data-testid=intro-cut-off]")}`),
     probe("b.offerAfter", `!!${q("[data-testid=intro-cut-off]")}`),
+    { sleep: 1500 },
+    probe("b.card", `!!${q("[data-testid=question-card]")}`),
     ...shot("2-intro-restarted"),
-    // A card that just came to the dock's front takes no input for DOCK_SETTLE_MS (400 ms).
-    until("b.settled", `!!${q("[data-testid=question-card]")} && !document.querySelector('[data-settling]')`),
-    { sleep: 200 },
-    { click: "[data-testid=question-card] fieldset:nth-of-type(1) [data-testid=question-option]" },
-    { click: "[data-testid=question-card] fieldset:nth-of-type(2) [data-testid=question-option]" },
-    { type: ["[data-testid=question-card] fieldset:nth-of-type(3) [data-testid=question-custom]", "My calendar"] },
-    { sleep: 200 },
-    { click: "[data-testid=question-submit]" },
-    // The docked card just came to the front: its buttons wait 400 ms (DecisionDock DOCK_SETTLE_MS).
-    until("b.approval", `${q("[data-testid=approval-card] [data-decision=accept]")}?.matches(":enabled") === true`),
-    { click: "[data-testid=approval-card] [data-decision=accept]" },
-    until("b.saved", `${mainText}.includes('Noted: updates as')`),
     { eval: "location.reload(), 'reloaded'" },
     { waitFor: "[data-testid=app-shell]" },
-    until("b.reload.ready", `${mainText}.includes('Noted: updates as')`),
+    until("b.reload.ready", `${mainText}.includes(${JSON.stringify(INTRO_HELLO_END)})`),
     { sleep: 2500 },
     probe("b.reload.offer", `!!${q("[data-testid=intro-cut-off]")}`),
+  ]);
+  await settle();
+  // T3's ids for both intro turns, read before the delete (server 0.1.15 erases a deleted chat's messages).
+  const beforeDelete = await withT3Script(t3(), (client) => client.threadChat(threadId));
+  const introRuns = beforeDelete.runs.map((run) => run.userMessageId).filter((id) => typeof id === "string" && id.startsWith("openbots-intro:"));
+  check("RC-17: T3 has the first intro and the restarted one, each with its own id", JSON.stringify(introRuns) === JSON.stringify([introIds(threadId).messageId, introIds(threadId, 2).messageId]), introRuns);
+
+  const third = browse([
+    ...pairing(),
     { goto: `${web}/bots/${slug}/delete` },
     // What goes and what stays are folded under "What's removed"; the slug is asked only of a Bot with apps or a routine on.
     { click: "[data-testid=delete-details-toggle]" },
@@ -271,21 +301,23 @@ try {
   await settle();
   check("RC-17: after the restart the chat offers Restart intro (attempt 2)", second.get("b.offer") === true && second.get("b.attempt") === "2", [second.get("b.offer"), second.get("b.attempt")]);
   check("RC-17: the offer says what happened", String(second.get("b.offerText")).includes("The intro was cut off before it finished"), second.get("b.offerText"));
-  // A new card of the second intro turn (T3's ids for both turns are checked at the end).
-  check("RC-17: Restart intro starts a second intro turn with a question card of its own", second.get("b.card") === true && typeof second.get("b.cardKey") === "string" && typeof first.get("a.cardKey") === "string" && second.get("b.cardKey") !== first.get("a.cardKey"), [first.get("a.cardKey"), second.get("b.cardKey")]);
+  // The second intro turn's reply (T3's ids for both turns are checked at the end).
+  check("RC-17: Restart intro runs a second intro turn, and the Bot's hello arrives", second.get("b.reply") === true, second.get("b.reply"));
+  check("RC-17: the restarted intro asks nothing: no question card (D54)", second.get("b.card") === false, second.get("b.card"));
   check("RC-17: the offer is gone once it runs", second.get("b.offerAfter") === false);
-  check("RC-17: answered and allowed, the restarted intro saves to USER.md", second.get("b.approval") === true && second.get("b.saved") === true);
   check("RC-17: after a reload a completed intro is not offered again", second.get("b.reload.ready") === true && second.get("b.reload.offer") === false);
-  check("RC-09: the dialog names the transcripts and the server's logs", /Claude's transcript of its session and the server's logs of its chat \(\d+(\.\d)? KB\), outside the folder/.test(String(second.get("c.transcripts"))), second.get("c.transcripts"));
-  check("RC-09: the dialog says what stays", String(second.get("c.kept")).includes("the server hides a deleted chat but doesn't erase it") && String(second.get("c.kept")).includes("which app tools it used"), second.get("c.kept"));
-  check("RC-09: and that the project dir it shares with lifecycle/qa stays", String(second.get("c.kept")).includes("is shared with another folder"), second.get("c.kept"));
-  check("RC-09: Delete went through (its Deleted toast)", second.get("c.home") === true && String(second.get("c.toast")).startsWith("Deleted"), second.get("c.toast"));
+  check("RC-09: the dialog names the transcripts and the server's logs", /Claude's transcript of its session and the server's logs of its chat \(\d+(\.\d)? KB\), outside the folder/.test(String(third.get("c.transcripts"))), third.get("c.transcripts"));
+  check("RC-09: the dialog says what stays: the server's note of the chat (not its messages), the app-tool record", String(third.get("c.kept")).includes("A note in the server's database that the chat existed") && String(third.get("c.kept")).includes("the server erases a deleted chat's messages") && String(third.get("c.kept")).includes("which app tools it used"), third.get("c.kept"));
+  check("RC-09: and that the project dir it shares with lifecycle/qa stays", String(third.get("c.kept")).includes("is shared with another folder"), third.get("c.kept"));
+  check("RC-09: Delete went through (its Deleted toast)", third.get("c.home") === true && String(third.get("c.toast")).startsWith("Deleted"), third.get("c.toast"));
 
   // ---- RC-09: what the delete removed, and what it left -------------------------------------------
   check("RC-09: the Bot folder is gone", !fs.existsSync(folder));
   for (const file of planted) check(`RC-09: removed ${path.relative(claudeBots, file)}`, !fs.existsSync(file));
   for (const file of kept) check(`RC-09: left another session's ${path.relative(claudeBots, file)}`, fs.existsSync(file));
-  check("RC-09: T3's provider log of the chat is gone", !fs.existsSync(providerLog));
+  // The launcher's sweep and T3's own purge of the deleted chat both remove it, just after the toast.
+  for (let waited = 0; waited < 5000 && fs.existsSync(providerLog); waited += 250) await sleep(250);
+  check("RC-09: T3's provider log of the chat is gone (within 5 s of the toast)", !fs.existsSync(providerLog));
   check("RC-09: the BotState is gone", !(await control.botState(slug)).ok);
   await sleep(3000);
   info("RC-09: T3's provider log 3 s after the delete", fs.existsSync(providerLog) ? `written again (closing the session): ${fs.statSync(providerLog).size} bytes` : "not written again");
@@ -293,15 +325,15 @@ try {
   await sleep(9000);
   check("RC-09: and gone again after the launcher's second sweep", !fs.existsSync(providerLog));
 
-  // What T3 keeps: the thread row is marked deleted, its messages stay (the dialog's Kept line).
+  // What T3 keeps (server 0.1.15, its thread-content.purge): the thread row, marked deleted; its
+  // messages, events and title are erased (the dialog's Kept line says so).
   const db = new DatabaseSync(path.join(scratch, "t3home", "userdata", "statev2.sqlite"), { readOnly: true });
   try {
     const thread = db.prepare("SELECT deleted_at FROM orchestration_v2_projection_threads WHERE thread_id = ?").get(threadId) as { deleted_at: string | null } | undefined;
     const messages = db.prepare("SELECT count(*) AS n FROM orchestration_v2_projection_messages WHERE thread_id = ?").get(threadId) as { n: number };
-    const intros = db.prepare("SELECT message_id FROM orchestration_v2_projection_messages WHERE thread_id = ? AND message_id LIKE 'openbots-intro:%' ORDER BY message_id").all(threadId) as Array<{ message_id: string }>;
+    const events = db.prepare("SELECT count(*) AS n FROM orchestration_v2_events WHERE thread_id = ?").get(threadId) as { n: number };
     check("RC-09: T3 marks the chat deleted", typeof thread?.deleted_at === "string", thread);
-    check("RC-09: and keeps its messages (as the dialog says)", messages.n > 0, messages);
-    check("RC-17: T3 has the first intro and the restarted one, each with its own id", JSON.stringify(intros.map((row) => row.message_id)) === JSON.stringify([introIds(threadId).messageId, introIds(threadId, 2).messageId]), intros);
+    check("RC-09: and erases its messages and events (as the dialog says)", messages.n === 0 && events.n === 0, { messages: messages.n, events: events.n, before: beforeDelete.runs.length });
   } finally {
     db.close();
   }
@@ -311,8 +343,15 @@ try {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
-  else say(`kept ${scratch}`);
+  if (!values.keep) {
+    // The launcher leaves parts of the stack read-only: make them writable before removing them.
+    try {
+      execFileSync("chmod", ["-R", "u+w", scratch]);
+    } catch {
+      // nothing left to make writable
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+  } else say(`kept ${scratch}`);
 }
 say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
 process.exit(failures === 0 ? 0 : 1);
