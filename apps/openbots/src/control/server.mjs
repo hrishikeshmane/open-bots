@@ -110,7 +110,7 @@
 //                                                     what each bring-in run made, for "already" and Undo (importApi.mjs)
 //   POST   /v1/import/notes {slug,path,contents,line}, POST /v1/import/notes/remove {slug,path,integrity,line}
 //                                                     a brought-in memory note written into a Bot's folder / taken back (importApi.mjs)
-//   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room    rooms (roomsApi.mjs)
+//   GET|POST /v1/rooms…, PUT|DELETE /v1/rooms/:room, POST|DELETE …/members    rooms (roomsApi.mjs)
 //   GET    /v1/status/bots                             the status and waiting digest (statusDigest.mjs)
 //   GET    /v1/events/sources, GET|PUT|DELETE /v1/bots/:botId/events…   event triggers (../events/api.mjs)
 //   GET|PUT|POST|DELETE /v1/channels…                  Slack and Telegram (../channels/api.mjs)

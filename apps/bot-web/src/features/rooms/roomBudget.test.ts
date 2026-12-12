@@ -1,7 +1,7 @@
 /** Room settings' daily budget in a person's words: what they type, and what today used. */
 import { describe, expect, it } from "vite-plus/test";
 
-const { parseBudget, usedToday } = await import("./RoomSettingsPage");
+const { parseBudget, usedLine, usedToday } = await import("./RoomSettingsPage");
 
 describe("the room budget field", () => {
   it("reads a budget as people write it, to the thousand", () => {
@@ -21,5 +21,11 @@ describe("the room budget field", () => {
     expect(usedToday(0, 1_000_000)).toBe("Nothing used today");
     expect(usedToday(4_000, 1_000_000)).toBe("Under 1% used today");
     expect(usedToday(160_000, 1_000_000)).toBe("16% used today");
+  });
+
+  it("says when what it used is counted at a guess, so Usage agrees with a usage pause (QA automation-08)", () => {
+    expect(usedLine({ spent: 60_000, limit: 1_000_000, estimated: 0 })).toBe("60k of 1M tokens. Every member's turn here counts.");
+    expect(usedLine({ spent: 60_000, limit: 1_000_000, estimated: 3 })).toBe("60k of 1M tokens. Every member's turn here counts. 3 replies are counted at a guess: what they used couldn't be read.");
+    expect(usedLine({ spent: 20_000, limit: 1_000_000, estimated: 1 })).toMatch(/1 reply is counted at a guess: what it used/);
   });
 });

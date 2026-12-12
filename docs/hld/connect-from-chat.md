@@ -18,7 +18,10 @@ Status: building on `feat/connect-from-chat`, 2026-10-16. One page; the code say
   plain message ("I gave you Gmail (read). Please go on.") so the Bot carries on.
 - **Reconnect card.** A connector call that failed, for an app Executor's catalog says needs
   signing in again (or was never signed in), shows a card under it: "<App> needs signing in
-  again", with **Reconnect** (the same connect flow). A Bot may also ask with the block below.
+  again", with **Reconnect** (the same connect flow). One whose app this install doesn't have, or
+  while apps aren't running, gets a card too ("<App> isn't set up here" with Open Connect apps;
+  Start apps): bot-kit `failedCallNeedsCard`, so the Bot's "Reconnect it" is never a dead end. A
+  Bot may also ask with the block below.
 
 ## How a Bot asks (no new tool, no new power)
 A fenced block in its reply, parsed like routine proposals (bot-kit `connectors/appRequest.ts`):

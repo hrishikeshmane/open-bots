@@ -7,6 +7,8 @@
 //   GET    /v1/rooms/:room               one room
 //   PUT    /v1/rooms/:room {name?, purpose?, budget?}        change one
 //   DELETE /v1/rooms/:room               delete it: its seats, their folders, chats and transcripts, its log
+//   POST   /v1/rooms/:room/members {bot}                    add a Claude Bot (its seat is made first)
+//   DELETE /v1/rooms/:room/members/:bot                     take one out (never below two, never while it answers)
 //   GET    /v1/rooms/:room/log?since=&limit=                 the feed's lines
 //   POST   /v1/rooms/:room/messages {id, text, replyTo?}     the owner writes (a fixed id: a repeat changes nothing;
 //                                                             replyTo: a member's reply, so only its Bot wakes unless others are mentioned)
@@ -15,7 +17,7 @@
 //   POST   /v1/rooms/stop-all            Stop all (the roster's): every room stops
 //
 // Phone scopes (scopes.mjs): reading is `read`; writing in a room is `approve` (a phone may use its
-// Bots); Stop only narrows (`limits`); making, changing (a budget raise too) and deleting is `admin`.
+// Bots); Stop only narrows (`limits`); making, changing (a budget raise and the members too) and deleting is `admin`.
 // 503 while the host is off or a room's files can't be read; 409 when it doesn't apply now.
 import { GuardError } from "./fsguard.mjs";
 
@@ -56,6 +58,11 @@ export function roomsRoutes({ host, readJson }) {
       return { room: view ?? (await needHost().view(room(params.room))) };
     }],
     ["DELETE", ["v1", "rooms", ":room"], async (_request, params) => needHost().remove(room(params.room))],
+    ["POST", ["v1", "rooms", ":room", "members"], async (request, params) => {
+      const body = await object(request, ["bot"]);
+      return { room: await needHost().addMember(room(params.room), body.bot) };
+    }],
+    ["DELETE", ["v1", "rooms", ":room", "members", ":bot"], async (_request, params) => ({ room: await needHost().removeMember(room(params.room), params.bot) })],
     ["GET", ["v1", "rooms", ":room", "log"], async (request, params) => {
       const query = new URL(request.url, "http://127.0.0.1").searchParams;
       const since = query.get("since");
@@ -81,6 +88,8 @@ export const ROOM_ROUTE_SCOPES = Object.freeze({
   "GET /v1/rooms/:room": "read",
   "PUT /v1/rooms/:room": "admin",
   "DELETE /v1/rooms/:room": "admin",
+  "POST /v1/rooms/:room/members": "admin",
+  "DELETE /v1/rooms/:room/members/:bot": "admin",
   "GET /v1/rooms/:room/log": "read",
   "POST /v1/rooms/:room/messages": "approve",
   "POST /v1/rooms/:room/stop": "limits",
