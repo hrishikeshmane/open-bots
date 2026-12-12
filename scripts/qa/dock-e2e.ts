@@ -370,6 +370,8 @@ try {
     phone ? { tap: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" } : { click: "[data-testid=chat-pill-toggle]" },
     // The Bot panel names the level on its Advanced tab's Permissions row (shell design §4).
     waitUntil("document.querySelector('[data-testid=bot-panel-tab-advanced]')?.checkVisibility()", 10_000),
+    // The sheet slides up first: tap the tab once it has settled.
+    { sleep: 800 },
     phone ? { tap: "[data-testid=bot-panel-tab-advanced]" } : { click: "[data-testid=bot-panel-tab-advanced]" },
     waitUntil("document.querySelector('[data-testid=details-safety], [data-testid=advanced-permissions]')?.checkVisibility()", 10_000),
     { sleep: 700 },
