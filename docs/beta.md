@@ -39,8 +39,10 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   macOS's own sandbox, checked at setup and every start, with a home of their own: they can't read
   your home folder or your keychain ([On a Mac](guide/install.md#on-a-mac)). The Bots' browser (the
   Computer) is Linux only.
-- **The Mac app isn't signed by Apple yet.** macOS asks once before it opens
-  ([what to click](guide/install.md#the-desktop-app)).
+- **The Mac app isn't signed by Apple yet.** The first time, macOS says "OpenBots" Not Opened:
+  click **Done**, not the highlighted Move to Trash, then **Open Anyway** in System Settings ›
+  Privacy & Security ([step by step](guide/install.md#open-it-on-a-mac)). Installing the app with
+  `install.sh --app` skips that.
 - **Not on the npm registry.** You install from a GitHub release: the desktop app, or one line in
   a terminal. `openbots update` moves to the next one.
 - **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.
@@ -139,14 +141,14 @@ scripts.
 openbots uninstall
 ```
 
-It lists what it removes and asks once. It stops OpenBots and removes its service, the `openbots`
-command and the installed versions, and says what stays: `~/.openbots` (your Bots, chats and
-apps) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
-keeps running.
+It lists what it removes and asks. It stops OpenBots and removes its service, the `openbots`
+command and the installed versions. Then it asks whether to delete `~/.openbots` (your Bots, chats
+and apps) and the download cache `~/.cache/openbots` too, with their size (about 1 GB together);
+"no" is the default. Nothing of OpenBots keeps running.
 
-To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? Download
-`openbots-<version>.tgz` from the releases page; it still does it:
-`npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`.
+To remove everything without the second question, use `openbots uninstall --purge`. Kept them and
+want them gone later? Uninstall's last line is the command that deletes them:
+`chmod -R u+w ~/.openbots ~/.cache/openbots && rm -rf ~/.openbots ~/.cache/openbots`.
 
 If you connected apps, also revoke OpenBots' access in each service's own settings: deleting the
 files doesn't sign it out there. More: [Remove OpenBots completely](guide/install.md#remove-openbots-completely).

@@ -11,7 +11,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { appPaths, readInstall, removeShim, removeTree, shimOwner, writeInstall } from "./install.mjs";
+import { appPaths, readInstall, removeShim, removeTree, shimOwner, shQuote, writeInstall } from "./install.mjs";
 import { canonicalPath, hasStateMarker, liveInstallDirs, ownShortBotTmp } from "./paths.mjs";
 
 /** OpenBots' own download cache: exactly `<XDG_CACHE_HOME or ~/.cache>/openbots` (never OPEN_BOTS_CACHE_DIR as given). */
@@ -20,10 +20,42 @@ export const defaultCacheDir = (env = process.env, home = os.homedir()) => path.
 /** The private Node install.sh downloads when the computer has none new enough: `<root>/node-runtime/v<version>/`. */
 export const nodeRuntimeDir = (layout) => path.join(layout.root, "node-runtime");
 
+/** Bytes under `dir`, its links not followed (what deleting it frees), or 0 where it can't be read. */
+export function treeBytes(dir) {
+  let total = 0;
+  const pending = [dir];
+  while (pending.length > 0) {
+    const each = pending.pop();
+    let stat;
+    try {
+      stat = fs.lstatSync(each);
+    } catch {
+      continue;
+    }
+    if (stat.isDirectory()) {
+      try {
+        for (const name of fs.readdirSync(each)) pending.push(path.join(each, name));
+      } catch {
+        // Unreadable: counted as nothing.
+      }
+    } else if (stat.isFile()) total += stat.size;
+  }
+  return total;
+}
+
+/** "1.0 GB", "180 MB", "12 KB" (powers of 1000, as Finder counts). */
+export function sizeWords(bytes) {
+  if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(1)} GB`;
+  if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1e3))} KB`;
+}
+
 /**
- * What uninstall would remove: `{ service, command, app, node, purge: [dirs], kept: [{ dir, why }] }`.
- * --purge takes only what OpenBots made: the state dir when it carries the state marker, and the
- * exact default cache dir. A cache moved with OPEN_BOTS_CACHE_DIR is the user's to delete.
+ * What uninstall would remove: `{ service, command, app, node, purge: [dirs], kept: [{ dir, why }],
+ * purgeable: [dirs] }`. --purge takes only what OpenBots made: the state dir when it carries the
+ * state marker, and the exact default cache dir. A cache moved with OPEN_BOTS_CACHE_DIR is the
+ * user's to delete. Without --purge, `purgeable` is what --purge would take: uninstall asks about
+ * it, and says how to remove it later without OpenBots (whose Node may be gone by then).
  */
 export function uninstallPlan(layout, { purge = false, binFile = null, env = process.env, home = os.homedir() } = {}) {
   const record = readInstall(layout);
@@ -31,23 +63,21 @@ export function uninstallPlan(layout, { purge = false, binFile = null, env = pro
   const command = [record?.binFile, binFile].find((file) => file && shimOwner(file) === "setup") ?? null;
   const targets = [];
   const kept = [];
-  if (purge) {
-    const cache = defaultCacheDir(env, home);
-    // macOS: the Bots' temp root outside the state dir (paths.mjs botTmpRoot), when its marker names this state dir.
-    const shortTmp = ownShortBotTmp(layout);
-    for (const [dir, ours] of [
-      [layout.root, hasStateMarker(layout.root)],
-      [cache, true],
-      ...(shortTmp === null ? [] : [[shortTmp, true]]),
-    ]) {
-      if (!fs.existsSync(dir)) continue;
-      const why = ours ? purgeRefusal(dir, { home, env }) : `${dir} doesn't carry OpenBots' state marker, so it wasn't made by OpenBots`;
-      if (why === null) targets.push(dir);
-      else kept.push({ dir, why });
-    }
-    if (env.OPEN_BOTS_CACHE_DIR && path.resolve(env.OPEN_BOTS_CACHE_DIR) !== cache && fs.existsSync(path.resolve(env.OPEN_BOTS_CACHE_DIR))) {
-      kept.push({ dir: path.resolve(env.OPEN_BOTS_CACHE_DIR), why: "it is your OPEN_BOTS_CACHE_DIR, which OpenBots didn't make; delete it yourself if you mean to" });
-    }
+  const cache = defaultCacheDir(env, home);
+  // macOS: the Bots' temp root outside the state dir (paths.mjs botTmpRoot), when its marker names this state dir.
+  const shortTmp = ownShortBotTmp(layout);
+  for (const [dir, ours] of [
+    [layout.root, hasStateMarker(layout.root)],
+    [cache, true],
+    ...(shortTmp === null ? [] : [[shortTmp, true]]),
+  ]) {
+    if (!fs.existsSync(dir)) continue;
+    const why = ours ? purgeRefusal(dir, { home, env }) : `${dir} doesn't carry OpenBots' state marker, so it wasn't made by OpenBots`;
+    if (why === null) targets.push(dir);
+    else kept.push({ dir, why });
+  }
+  if (env.OPEN_BOTS_CACHE_DIR && path.resolve(env.OPEN_BOTS_CACHE_DIR) !== cache && fs.existsSync(path.resolve(env.OPEN_BOTS_CACHE_DIR))) {
+    kept.push({ dir: path.resolve(env.OPEN_BOTS_CACHE_DIR), why: "it is your OPEN_BOTS_CACHE_DIR, which OpenBots didn't make; delete it yourself if you mean to" });
   }
   const node = nodeRuntimeDir(layout);
   const nodeOk = (() => {
@@ -57,7 +87,15 @@ export function uninstallPlan(layout, { purge = false, binFile = null, env = pro
       return false;
     }
   })();
-  return { service: record?.service?.kind ? record.service : null, command, app: fs.existsSync(appRoot) ? appRoot : null, node: nodeOk ? node : null, purge: targets, kept };
+  return {
+    service: record?.service?.kind ? record.service : null,
+    command,
+    app: fs.existsSync(appRoot) ? appRoot : null,
+    node: nodeOk ? node : null,
+    purge: purge ? targets : [],
+    kept: purge ? kept : [],
+    purgeable: purge ? [] : targets,
+  };
 }
 
 /**
@@ -90,9 +128,14 @@ export function purgeRefusal(dir, { home = os.homedir(), env = process.env } = {
 
 /**
  * Runs the plan after `confirm()`: `stop()` OpenBots, `removeService()`, the command, the versions,
- * and with --purge the state dir and cache. `say` prints. Returns true when it removed anything.
+ * and with --purge the state dir and cache. Without --purge, `askPurge(question)` (a terminal's
+ * second question, "no" by default) may add them: once the command and its Node are gone nothing
+ * of OpenBots is left to run `--purge` with. `say` prints. Returns true when it removed anything.
  */
-export async function runUninstall({ layout, plan, say, confirm, stop, removeService }) {
+export async function runUninstall({ layout, plan: given, say, confirm, stop, removeService, askPurge = null, home = os.homedir() }) {
+  let plan = given;
+  const short = (dir) => (dir === home || dir.startsWith(`${home}${path.sep}`) ? `~${dir.slice(home.length)}` : dir);
+  const what = (dir) => (dir === layout.root ? "your Bots, chats, the Bots' sign-ins, logs, settings and the chat server" : dir === layout.botTmpDir ? "the Bots' temp files" : "downloads OpenBots can fetch again");
   if (!plan.service && !plan.command && !plan.app && !plan.node && plan.purge.length === 0) {
     say(`nothing to remove: OpenBots isn't installed for ${layout.root} (a checkout is removed by deleting it; \`npm run install-cli -- --uninstall\` removes its command)`);
     return false;
@@ -108,6 +151,14 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   if (!(await confirm())) {
     say("Left as it is.");
     return false;
+  }
+  const purgeable = plan.purge.length === 0 ? (plan.purgeable ?? []).map((dir) => ({ dir, bytes: treeBytes(dir) })) : [];
+  if (purgeable.length > 0 && askPurge !== null) {
+    const listed = purgeable.map(({ dir, bytes }) => `${short(dir)} (${what(dir)}, ${sizeWords(bytes)})`).join(" and ");
+    if (await askPurge(`  Also delete ${listed}? This can't be undone. [y/N] `)) {
+      plan = { ...plan, purge: purgeable.map(({ dir }) => dir), purgeable: [] };
+      purgeable.length = 0;
+    }
   }
   await stop();
   if (plan.service) await removeService();
@@ -133,11 +184,14 @@ export async function runUninstall({ layout, plan, say, confirm, stop, removeSer
   }
   say("");
   say("OpenBots is uninstalled. If you connected apps, also revoke OpenBots' access at each service (removing its files doesn't). Your own ~/.claude and ~/.codex were never used or changed.");
-  // Without --purge the command is gone now, so say what stayed and the one way to remove it later (beta install log).
-  if (plan.purge.length === 0) {
-    const cache = defaultCacheDir();
-    say(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(cache) ? ` and the download cache ${cache}` : ""}. Nothing of OpenBots runs.`);
-    say("To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
+  // Without --purge the command (and the Node install.sh brought) is gone now: say what stayed, its
+  // size, and a way to remove it that needs nothing of OpenBots (mac-pass: no npx on a Mac without Node).
+  const stays = purgeable.filter(({ dir }) => fs.existsSync(dir)).map(({ dir }) => ({ dir, bytes: treeBytes(dir) }));
+  if (stays.length > 0) {
+    say(`Still on this computer, ${sizeWords(stays.reduce((sum, { bytes }) => sum + bytes, 0))} in all: ${stays.map(({ dir, bytes }) => `${short(dir)} (${what(dir)}, ${sizeWords(bytes)})`).join(" and ")}. Nothing of OpenBots runs.`);
+    // The sandbox tools' dir is read-only on purpose (as `npm run install-cli -- --uninstall` says).
+    const quoted = stays.map(({ dir }) => shQuote(dir)).join(" ");
+    say(`To delete it too, which can't be undone: chmod -R u+w ${quoted} && rm -rf ${quoted}`);
   }
   if (process.platform === "darwin") say("On macOS, Claude Code may keep the Bots' sign-in in your keychain: delete that entry in Keychain Access if you want it gone.");
   return true;

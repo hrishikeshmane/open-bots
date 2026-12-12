@@ -337,12 +337,20 @@ export function managerCommands(kind, name, { uid = process.getuid?.() ?? 0, fil
     const domain = `gui/${uid}`;
     const target = `${domain}/${launchdLabel(name)}`;
     // As T3's launchdManager: bootout --wait before a bootstrap; bootstrap is also the start.
+    // Never `launchctl enable` or `disable` as a matter of course: either writes an override into
+    // launchd's own database (launchctl(1): "This state persists across boots") that no uninstall
+    // can clear and only root can remove. What launchd loads at login is the plist in
+    // ~/Library/LaunchAgents, so Off moves the plist out of there (serviceCli turnOff,
+    // parkedPlistFile) and uninstall removes it: both leave nothing behind in launchd.
     return {
-      activate: [["launchctl", ["bootout", "--wait", target], { optional: true }], ["launchctl", ["enable", target], { optional: true }], ["launchctl", ["bootstrap", domain, file]]],
-      // No bootout (it would stop a loaded job): enabled, then loaded unless it is already.
-      adopt: [["launchctl", ["enable", target]], ["launchctl", ["bootstrap", domain, file], { optional: true }]],
-      // `disable` keeps a loaded job running and stops launchd loading it at the next login.
-      bootOff: [["launchctl", ["disable", target]]],
+      activate: [["launchctl", ["bootout", "--wait", target], { optional: true }], ["launchctl", ["bootstrap", domain, file]]],
+      // No bootout (it would stop a loaded job): loaded unless it is already.
+      adopt: [["launchctl", ["bootstrap", domain, file], { optional: true }]],
+      // Only for a label an older OpenBots turned off with `launchctl disable` (launchdDisabled):
+      // it can't be loaded again until enabled, and its override already exists.
+      enable: [["launchctl", ["enable", target]]],
+      // Settings' off is a move of the plist, not a launchctl call (serviceCli turnOff).
+      bootOff: [],
       disabled: ["launchctl", ["print-disabled", domain]],
       label: launchdLabel(name),
       start: [["launchctl", ["bootstrap", domain, file]]],
@@ -356,6 +364,15 @@ export function managerCommands(kind, name, { uid = process.getuid?.() ?? 0, fil
   }
   return null;
 }
+
+/**
+ * Where Settings' off keeps a launchd plist: in the state dir, which launchd never reads at login,
+ * so `openbots start` and `stop` can still load and unload the job from it until the next restart.
+ */
+export const parkedPlistFile = (root, label) => path.join(root, "service", `${label}.plist`);
+
+/** Whether `file` is where launchd loads a user's agents from at login (~/Library/LaunchAgents). */
+export const loadedAtLogin = (file) => typeof file === "string" && path.basename(path.dirname(file)) === "LaunchAgents" && path.basename(path.dirname(path.dirname(file))) === "Library";
 
 /** Whether `launchctl print-disabled` lists `label` as disabled (`=> disabled`, or `=> true` on older macOS). */
 export function launchdDisabled(text, label) {
@@ -379,6 +396,8 @@ export function startsAtBoot(record, { run = defaultRun, root, uid } = {}) {
     const enabled = run(...commands.enabled);
     return enabled.status === 0 && enabled.stdout.trim() === "enabled";
   }
+  // Off moved the plist into the state dir (parkedPlistFile): launchd won't load it at login.
+  if (!loadedAtLogin(record.file)) return false;
   const listed = run(...commands.disabled);
   return listed.status === 0 && !launchdDisabled(listed.stdout, commands.label);
 }

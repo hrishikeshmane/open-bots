@@ -143,6 +143,16 @@ export function resolveLayout({ dev, env = process.env, home = os.homedir(), pla
 }
 
 /**
+ * `p` as a person reads it: `~/…` inside `home` (as `openbots status` writes it), else as given.
+ * Only the home's own spelling: no other path is rewritten.
+ */
+export function homeShort(p, home = os.homedir()) {
+  const base = path.resolve(home);
+  if (typeof p !== "string" || base === path.parse(base).root) return p;
+  return p === base || p.startsWith(`${base}${path.sep}`) ? `~${p.slice(base.length)}` : p;
+}
+
+/**
  * The canonical form of a path that may not exist yet: realpath of its nearest
  * existing ancestor plus the remaining segments. `~/x` and `/local/home/u/x`
  * compare equal when `/home/u` is a symlink to `/local/home/u`, and `.`/`..`
