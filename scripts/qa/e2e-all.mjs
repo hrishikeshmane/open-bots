@@ -178,6 +178,20 @@ const busyPorts = async (lane) => {
   return busy;
 };
 
+/** Removes a script's temp dir; the launcher leaves parts of a runtime read-only, so they are made writable first. */
+function removeTree(dir) {
+  try {
+    execFileSync("chmod", ["-R", "u+w", dir], { stdio: "ignore" });
+  } catch {
+    // nothing left to make writable
+  }
+  try {
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 2 });
+  } catch {
+    // a file still held open: the temp dir stays, which costs disk, not a result
+  }
+}
+
 /** State dirs (the launcher's `.openbots-state` marker) up to three levels under `root`. */
 function stateDirsUnder(root, depth = 3) {
   if (!root || depth < 0) return [];
@@ -333,7 +347,7 @@ async function runOne(script, lane) {
   let stopped = [];
   if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
   const left = await settled(lane);
-  if (left.length === 0) fs.rmSync(scriptTmp, { recursive: true, force: true, maxRetries: 2 });
+  if (left.length === 0) removeTree(scriptTmp);
   const text = fs.readFileSync(logFile, "utf8");
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);
