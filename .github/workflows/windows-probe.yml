@@ -299,6 +299,7 @@ jobs:
         timeout-minutes: 25
         shell: bash
         run: |
+          set +e +o pipefail
           for pkg in bot-kit bot-ui bot-web t3-adapter fake-agent connectors-mcp; do
             for task in typecheck test; do
               if node scripts/ws.mjs "$task" "@open-bots/$pkg" > "$RUNNER_TEMP/$pkg-$task.log" 2>&1; then r=PASS; else r=FAIL; fi
@@ -308,6 +309,7 @@ jobs:
           done
           for pkg in bot-kit bot-web t3-adapter; do echo "=== first failures: $pkg test"; grep -aE "FAIL |✗|×|Error:" "$RUNNER_TEMP/$pkg-test.log" | head -n 12; echo "=== first errors: $pkg typecheck"; grep -a "error TS" "$RUNNER_TEMP/$pkg-typecheck.log" | head -n 5; done
       - name: The pinned server's Windows binary runs (checked against the pinned SHA256SUMS)
+        id: t3exe
         continue-on-error: true
         timeout-minutes: 10
         shell: pwsh
@@ -326,3 +328,39 @@ jobs:
           $exe = Get-ChildItem "$d\x" -Recurse -Filter t3.exe | Select-Object -First 1
           "t3.exe: $($exe.FullName)"; (Get-AuthenticodeSignature $exe.FullName) | Format-List Status, SignerCertificate
           & $exe.FullName --version; "t3.exe --version exit $LASTEXITCODE"
+          node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('t3-pin.json','utf8'));p.server.archives['win32-x64']={sha256:process.argv[1],size:Number(process.argv[2])};fs.writeFileSync('t3-pin.json',JSON.stringify(p,null,2)+'\n')" $want (Get-Item "$d\$name").Length
+          "archive=$d\$name" >> $env:GITHUB_OUTPUT
+      # EVIDENCE ONLY, never product: on NTFS every file reads mode 666, so the launcher's owner-only
+      # checks refuse before anything starts (runs 1 and 4). To see what comes after them, a preload
+      # on the runner reports 0600/0700 to the launcher's processes. The report says so; the real
+      # fix is an ACL check.
+      - name: Launcher start with the fake agent, with the owner-only checks fooled on the runner (PowerShell)
+        continue-on-error: true
+        timeout-minutes: 12
+        shell: pwsh
+        env:
+          OPEN_BOTS_SERVER_ARCHIVE: ${{ steps.t3exe.outputs.archive }}
+        run: |
+          $pre = Join-Path $env:RUNNER_TEMP "fake-modes.mjs"
+          @'
+          import fs from "node:fs";
+          import { syncBuiltinESMExports } from "node:module";
+          const fix = (st) => { if (st && typeof st.mode === "number") st.mode = (st.mode & ~0o777) | (st.isDirectory() ? 0o700 : 0o600); return st; };
+          for (const name of ["statSync", "lstatSync", "fstatSync"]) { const real = fs[name]; fs[name] = (...a) => fix(real(...a)); }
+          for (const name of ["stat", "lstat"]) { const real = fs.promises[name]; fs.promises[name] = async (...a) => fix(await real(...a)); }
+          syncBuiltinESMExports();
+          '@ | Set-Content -Encoding utf8 $pre
+          $env:NODE_OPTIONS = "--import=file:///" + ($pre -replace '\\','/')
+          npm run setup
+          "setup exit $LASTEXITCODE"
+          npm run t3 -- start --no-web
+          $start = $LASTEXITCODE; "start exit $start"
+          npm run openbots -- status
+          npm run smoke:fake
+          $smoke = $LASTEXITCODE; "smoke exit $smoke"
+          npm run t3 -- logs 2>&1 | Select-Object -Last 40
+          npm run t3 -- stop
+          "stop exit $LASTEXITCODE"
+          Start-Sleep -Seconds 5
+          "processes left after stop:"
+          Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^(t3|node|executor)\.exe$' } | Select-Object ProcessId, ParentProcessId, Name, @{n='cmd';e={ if ($_.CommandLine) { $_.CommandLine.Substring(0, [Math]::Min(140, $_.CommandLine.Length)) } }} | Format-Table -AutoSize -Wrap
