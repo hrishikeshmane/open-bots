@@ -59,7 +59,7 @@ const tileOption = (voice: DeviceVoice): VoiceTileOption => ({ id: voiceKey(voic
 /** The dictation language: "auto" resolves to the browser's own. */
 const resolvedLanguage = (prefs: VoicePrefs) => (prefs.language !== "auto" ? prefs.language : (typeof navigator !== "undefined" && navigator.language) || "en-US");
 
-export function VoiceSettings(props: { readonly devices?: MediaDevicesLike | null } = {}) {
+export function VoiceSettings(props: { readonly devices?: MediaDevicesLike | null }) {
   const prefs = useVoicePrefs();
   const { voices, settled } = useDeviceVoices();
   // Leaving Settings (or this page) stops an audition; a reply being read goes on.
