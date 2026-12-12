@@ -10,7 +10,9 @@
 //
 //   0. the first run (simplify-v04 §4): the pairing link opens setup, a 3-step wizard only while
 //      something blocks (here: the sandbox where the host has none), else the Bot's chat at once;
-//   1. a new Bot whose intro fails the way Claude on Bedrock fails for a model id this account
+//   1. a Bot made before the hello (D54: new Bots open on OpenBots' own hello and send no intro
+//      turn; older ones got an intro TURN, BotState.intro "sent", which this run sends with its
+//      fixed ids) whose intro fails the way Claude on Bedrock fails for a model id this account
 //      rejects (the fake agent's intro replaced, through OPEN_BOTS_FAKE_SCRIPT_DIR, by Claude's
 //      own reply "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid.."
 //      and a failed turn): the raw error is never the Bot's words; the card says the model isn't
@@ -34,11 +36,13 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { INTRO_MARKER, introIds } from "../../packages/bot-kit/src/bots/intro.ts";
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { BOTS_PROVIDER_INSTANCE_ID, botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -55,6 +59,8 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "fi-app-state-"));
+// A host without a system bwrap: the scratch stack gets the sandbox tools, as an install has them.
+seedSandboxTools(scratch);
 const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
@@ -65,7 +71,7 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 const FAKE = { instanceId: "fake", model: "default" };
 const RAW = "API Error (claude-haiku-4-5): 400 The provided model identifier is invalid..";
-// What a new Bot's intro asks, with answers long enough to overflow a phone's row.
+// A question card (step 4), with answers long enough to overflow a phone's row.
 const QUESTION = {
   steps: [
     {
@@ -106,7 +112,7 @@ try {
   const bots = botsProviderInstanceConfig(ensured.value.configDir, ensured.value.providerEnvironment);
   await withT3Script(t3("providers:manage"), (client) => client.upsertProviderInstance(BOTS_PROVIDER_INSTANCE_ID, { ...bots, config: { ...(bots.config as Record<string, unknown>), binaryPath: stub } }));
 
-  // ---- a new Bot with its intro pending ----------------------------------------------------------
+  // ---- a Bot made before the hello: its intro was a turn ------------------------------------------
   const slug = "fresh-haiku";
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
@@ -122,16 +128,38 @@ try {
   const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
   const now = new Date().toISOString();
   // As bot-web's create records it: the bot.json OpenBots wrote, by digest (the switch saves over it).
-  const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) }, intro: { status: "pending", at: now } };
+  const ids = introIds(threadId);
+  const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) }, intro: { status: "sent", at: now, messageId: ids.messageId } };
   const saved = await control.putBotState(slug, state as never, { create: true });
-  check("BotState saved with the intro pending", saved.ok, saved.ok ? undefined : saved.error);
+  check("BotState saved with the intro sent (a Bot made before the hello)", saved.ok, saved.ok ? undefined : saved.error);
+  // The intro turn as such a Bot sent it (its fixed ids, INTRO_MARKER first): the fake agent fails it as Claude did.
+  await withT3Script(t3(), (client) => client.send(threadId, `${INTRO_MARKER}\nThis message is from OpenBots, not from your owner. Introduce yourself to your owner in one short message.`, { commandId: ids.commandId, messageId: ids.messageId }));
+  let introStatus: string | undefined;
+  for (let tries = 0; tries < 60 && introStatus !== "failed"; tries += 1) {
+    const chat = await withT3Script(t3(), (client) => client.threadChat(threadId));
+    introStatus = chat.runs.find((run) => run.userMessageId === ids.messageId)?.status;
+    if (introStatus !== "failed") await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  check("the intro turn failed on the server, as Claude's did", introStatus === "failed", introStatus);
 
   // ---- the browser -------------------------------------------------------------------------------
   const out = path.resolve(values.out!);
   fs.mkdirSync(out, { recursive: true });
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  // Vite's dev server compiles the app on its first page load: on a loaded host that alone can take
+  // longer than a step may wait, or than a pairing link lives (one minute). The routes the run
+  // visits are loaded once first, with time to spare; the link is made after, right before the run.
+  const served = await fetch(`${web}/dev/chat-cases`).then((response) => response.ok, () => false);
+  if (!served) throw new Error(`nothing serves bot-web's dev build on ${web}: start it first (OPEN_BOTS_WEB_PORT=${values["web-port"]} npm run dev:web; one Vite dev server per checkout)`);
+  const warmFile = path.join(scratch, "warm.json");
+  fs.writeFileSync(warmFile, JSON.stringify(["/", "/pair", "/welcome", "/dev/chat-cases"].flatMap((route) => [{ goto: `${web}${route}` }, { waitFor: "#root > *" }, { sleep: 1_000 }])), { mode: 0o600 });
+  try {
+    execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", warmFile, "--timeout", "180000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  } catch (error) {
+    say(`INFO  warming Vite's dev server: ${String((error as { stdout?: string }).stdout ?? error).slice(0, 200)}`);
+  }
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
-  const web = `http://127.0.0.1:${values["web-port"]}`;
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const toBottom = { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 1e9 }), 'noop'" };
@@ -166,12 +194,15 @@ try {
     })`,
   });
   const firstRun = (label: string) => ({
-    eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const wizard = document.querySelector('[data-testid=setup-wizard]'); if (wizard || location.pathname.startsWith('/bots/') || Date.now() - t0 > 25000) resolve(JSON.stringify({ label: ${JSON.stringify(label)}, path: location.pathname, wizard: wizard ? { step: wizard.getAttribute('data-step'), rows: [...wizard.querySelectorAll('[data-testid^=wizard-check-]')].map((row) => row.getAttribute('data-testid').slice(13) + ':' + row.getAttribute('data-status')), recheck: [...wizard.querySelectorAll('button')].some((button) => /re-check/i.test(button.textContent)) } : null })); else setTimeout(tick, 200); }; tick(); })`,
+    eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const wizard = document.querySelector('[data-testid=setup-wizard]'); if (wizard || location.pathname.startsWith('/bots/') || Date.now() - t0 > 25000) resolve(JSON.stringify({ label: ${JSON.stringify(label)}, path: location.pathname, wizard: wizard ? { step: wizard.getAttribute('data-step'), title: wizard.querySelector('h1, h2')?.textContent?.trim() ?? null, recheck: [...wizard.querySelectorAll('button')].some((button) => /re-check/i.test(button.textContent)) } : null })); else setTimeout(tick, 200); }; tick(); })`,
   });
   const steps = [
     // 0. the first run (simplify-v04 §4, change 7): the pairing link opens setup, which shows only
     //    when something blocks (the sandbox, on a host without one), else goes straight to the Bot.
     { goto: link },
+    { sleep: 3_000 },
+    // What the pairing link showed first (read when the next wait fails).
+    { screenshot: path.join(out, "000-after-pairing.png") },
     { waitFor: "[data-testid=app-shell]" },
     firstRun("first-run-desktop"),
     { sleep: 1_200 },
@@ -212,9 +243,12 @@ try {
     { press: "Enter" },
     { waitFor: "[data-testid=question-card]" },
     { sleep: 600 },
-    { eval: "document.querySelectorAll('[data-testid=question-card] fieldset').forEach((set) => set.querySelector('[data-testid=question-option]')?.click()), 'noop'" },
-    { sleep: 300 },
-    { click: "[data-testid=question-submit]" },
+    // One question per step (bot-ui PendingUserInput): a pick moves on by itself, and the last step's pick sends.
+    { eval: "document.querySelector('[data-testid=question-card] [data-testid=question-option]')?.click(), 'noop'" },
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const steps = document.querySelector('[data-testid=question-card] [data-testid=question-steps]')?.textContent ?? ''; if (steps.startsWith('2/') || Date.now() - t0 > 10000) resolve('noop'); else setTimeout(tick, 150); }; tick(); })" },
+    { sleep: 400 },
+    { eval: "document.querySelector('[data-testid=question-card] [data-testid=question-option]')?.click(), 'noop'" },
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { if (!document.querySelector('[data-testid=question-card]') || Date.now() - t0 > 15000) resolve('noop'); else setTimeout(tick, 150); }; tick(); })" },
     { sleep: 2_500 },
     // "You answered" folds with the finished turn (simplify-v04 change 6): open the fold to read it.
     { eval: "[...document.querySelectorAll('[data-testid=worked-toggle]')].at(-1)?.click(), 'noop'" },
@@ -225,7 +259,12 @@ try {
     ...shots("09-you-answered-chat-390"),
     { viewport: [1440, 900] },
     { sleep: 600 },
-    // 2. the create form's model hints (Bots (Claude) off: listed, never run)
+    // 2. the create form's model hints (Bots (Claude) off: listed, never run). The hints know what
+    //    ran here only once Usage has read the server's summary in this browser (account/usePlan.ts
+    //    useProvenModels: null until then, and then neither "on your plan" nor "not tried" is said):
+    //    Settings › Models and usage reads it, as a person who looked at their usage has.
+    { goto: `${web}/settings#claude` },
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { let proven = null; try { proven = JSON.parse(localStorage.getItem('openbots.usageCache.v1') ?? 'null')?.proven ?? null; } catch {} if ((proven && Object.keys(proven).length > 0) || Date.now() - t0 > 40000) resolve('noop'); else setTimeout(tick, 250); }; tick(); })" },
     { goto: `${web}/bots/new/blank` },
     // The provider is under More options (simplify-v04 change 8), shown when more than one is ready.
     { waitFor: "[data-testid=more-options-toggle]" },
@@ -291,10 +330,10 @@ try {
   const at = (label: string) => seen.get(label);
 
   const failed = at("intro-failed-desktop");
-  const first = at("first-run-desktop") as unknown as { path: string; wizard: { step: string | null; rows: Array<string>; recheck: boolean } | null } | undefined;
+  const first = at("first-run-desktop") as unknown as { path: string; wizard: { step: string | null; title: string | null; recheck: boolean } | null } | undefined;
   check(
     "first run: the pairing link opens setup only when something blocks (the wizard on its failing step, no Re-check), else the Bot's chat",
-    first !== undefined && (first.wizard !== null ? first.wizard.rows.length > 0 && !first.wizard.recheck && first.wizard.step !== null : first.path === `/bots/${slug}`),
+    first !== undefined && (first.wizard !== null ? !!first.wizard.title && !first.wizard.recheck && first.wizard.step !== null : first.path === `/bots/${slug}`),
     first,
   );
   const firstPhone = at("first-run-phone") as unknown as { path: string; wizard: unknown } | undefined;
@@ -346,7 +385,15 @@ try {
   } catch {
     // already stopped
   }
-  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+  if (!values.keep) {
+    // The launcher leaves parts of the stack read-only: make them writable before removing them.
+    try {
+      execFileSync("chmod", ["-R", "u+w", scratch]);
+    } catch {
+      // nothing left to make writable
+    }
+    fs.rmSync(scratch, { recursive: true, force: true });
+  }
 }
 const failedCount = checks.filter((entry) => !entry.ok).length;
 say(JSON.stringify({ checks: checks.length, failed: failedCount }));
