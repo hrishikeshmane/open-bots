@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { roomFeedLayout } from "./roomFeed";
+import { pauseLineInCard, roomFeedLayout } from "./roomFeed";
 
 const at = (minute: number) => new Date(Date.UTC(2026, 10, 8, 15, minute)).toISOString();
 const owner = (minute: number) => ({ kind: "owner" as const, author: { kind: "owner" as const }, createdAt: at(minute) });
@@ -46,5 +46,15 @@ describe("a group chat's feed in the DM's rhythm", () => {
   it("never splits two Bots' replies with a caption, however far apart", () => {
     const layout = roomFeedLayout([owner(0), reply("chief", 1), reply("writer", 50)], now, utc);
     expect(layout.captions.has(2)).toBe(false);
+  });
+});
+
+describe("the pause line a card stands for", () => {
+  const event = (id: string, code: string) => ({ id, kind: "event" as const, event: { code, slug: null } });
+  it("is only the newest pause of that kind: an earlier one stays in the history", () => {
+    const lines = [event("a", "usage"), event("b", "resumed"), { id: "c", kind: "reply" as const, event: null }, event("d", "usage")];
+    expect(pauseLineInCard(lines, "usage")).toBe("d");
+    expect(pauseLineInCard(lines, "budget")).toBeNull();
+    expect(pauseLineInCard(lines, null)).toBeNull();
   });
 });

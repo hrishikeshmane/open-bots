@@ -54,3 +54,17 @@ export function roomFeedLayout(lines: ReadonlyArray<Pick<RoomLine, "kind" | "aut
   });
   return { spacing, captions, continued };
 }
+
+/**
+ * The pause line the room's card stands for while it is paused (`reason`: budget or usage): the
+ * newest event line of that kind, or null. Earlier pauses stay in the history (QA automation-08: a
+ * second pause hid the first one's line, leaving only "going again").
+ */
+export function pauseLineInCard(lines: ReadonlyArray<Pick<RoomLine, "id" | "kind" | "event">>, reason: "budget" | "usage" | null): string | null {
+  if (reason === null) return null;
+  for (let index = lines.length - 1; index >= 0; index -= 1) {
+    const line = lines[index]!;
+    if (line.kind === "event" && line.event?.code === reason) return line.id;
+  }
+  return null;
+}
