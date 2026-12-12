@@ -598,6 +598,8 @@ try {
         6_000,
       ).catch(() => false);
       if (!found) missing.push(`${entry.section}#${entry.id}`);
+      // Limits with no plan windows here (the fake provider): the link lands on the Usage card, which says why.
+      if (entry.id === "plan-limits") await shots(page, "plan-limits-1440");
     }
     check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, missing);
 
