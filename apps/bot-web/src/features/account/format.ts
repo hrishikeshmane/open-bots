@@ -109,7 +109,7 @@ export function forecastWords(
     case "no-history":
       return {
         title: "Not enough to tell yet.",
-        line: `Your routines have ${runsCount(forecast.runs)} due before ${when}, and none has a past run to go by. ${left} of the week is left.`,
+        line: `Your routines have ${runsCount(forecast.runs)} due before ${when}, but none has finished a run yet that says what it costs. ${left} of the week is left.`,
       };
     case "no-ratio":
       return {

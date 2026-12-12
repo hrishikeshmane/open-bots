@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { USAGE_NOT_REPORTED } from "@open-bots/bot-kit/readiness";
-import { botsUsage, instancePlanMeter, roundedShares, type UsedSplit } from "@open-bots/bot-kit/usage";
+import { botsUsage, instancePlanMeter, roundedShares, type PlanMeter, type UsedSplit } from "@open-bots/bot-kit/usage";
 import { MeterRing } from "@open-bots/bot-ui/chat/ContextWindowMeter";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -12,7 +12,7 @@ import { useCodexBots } from "../../lib/codexBots";
 import { launcherInfo, useLauncher } from "../connection/launcher";
 import { Row, Section } from "../settings/rows";
 import { forecastWords, formatPercent, formatReset, formatTokens, formatUsd, ringWindows, windowPeriod } from "./format";
-import { usePlan, useRecentUsage, useUsageForecast } from "./usePlan";
+import { usePlan, useRecentUsage, useUsageForecast, type UsageForecastState } from "./usePlan";
 
 /** The mockup's small bar (account row): 36×4, muted fill. */
 export function MiniMeter(props: { readonly percent: number; readonly className?: string }) {
@@ -279,6 +279,20 @@ function SummaryText(props: { readonly title: string; readonly line?: ReactNode;
 export function UsageSummary(props: { readonly environmentId: EnvironmentId | null }) {
   const nowMs = useMinute();
   const state = useUsageForecast(props.environmentId, nowMs);
+  const provider = state.meter?.account.driver === "codex" ? "codex" : "claude";
+  return (
+    <UsageSummaryCard
+      environmentId={props.environmentId}
+      nowMs={nowMs}
+      recent={props.environmentId === null ? null : <RecentUsage environmentId={props.environmentId} provider={provider} />}
+      state={state}
+    />
+  );
+}
+
+/** The card itself, from its state (`useUsageForecast`); `recent` is the 7-day token line shown with no plan data. */
+export function UsageSummaryCard(props: { readonly environmentId: EnvironmentId | null; readonly state: UsageForecastState; readonly nowMs: number; readonly recent: ReactNode }) {
+  const { nowMs, state } = props;
   const { meter, weekly, forecast, split } = state;
   let body: ReactNode;
   let kind: string;
@@ -291,7 +305,7 @@ export function UsageSummary(props: { readonly environmentId: EnvironmentId | nu
       <>
         <SummaryText line={meter?.note ?? `${USAGE_NOT_REPORTED}.`} title="No plan limits to show." />
         <p className="mt-2 text-[12.5px] text-muted-foreground max-md:text-[13.5px]" data-testid="plan-recent">
-          <RecentUsage environmentId={props.environmentId} provider={meter?.account.driver === "codex" ? "codex" : "claude"} />
+          {props.recent}
         </p>
       </>
     );
@@ -347,7 +361,7 @@ function PlanRing(props: { readonly title: string; readonly window: PlanWindowVi
       <span className="max-w-full truncate text-[13px] font-medium text-strong" title={props.title}>
         {props.title}
       </span>
-      {reset ? <span className="-mt-1.5 text-[12px] text-faint tabular-nums">{reset}</span> : null}
+      {reset ? <span className="-mt-1.5 max-w-full truncate text-[12px] text-faint tabular-nums" title={reset}>{reset}</span> : null}
     </div>
   );
 }
@@ -359,8 +373,13 @@ function PlanRing(props: { readonly title: string; readonly window: PlanWindowVi
 export function PlanRings(props: { readonly environmentId: EnvironmentId | null }) {
   const nowMs = useMinute();
   const { meter } = usePlan(props.environmentId);
-  const windows = ringWindows(meter);
-  if (props.environmentId === null || windows.length === 0) return null;
+  return props.environmentId === null ? null : <PlanRingsView meter={meter} nowMs={nowMs} />;
+}
+
+export function PlanRingsView(props: { readonly meter: PlanMeter | null; readonly nowMs: number }) {
+  const { nowMs } = props;
+  const windows = ringWindows(props.meter);
+  if (windows.length === 0) return null;
   const rings = windows.slice(0, 3);
   const rest = windows.slice(3);
   return (
