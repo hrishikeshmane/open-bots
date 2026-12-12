@@ -599,7 +599,9 @@ try {
   check("WP4: no hover-expand: a pointer over the dock still shows one card", hovered?.cards.length === 1 && hovered.stackParts === 0, hovered && { cards: hovered.cards.length, stack: hovered.stackParts });
   const keyboard = w("chief-500-keyboard");
   check("WP4 (390×500, keyboard up): the Also waiting line, its Show and the front card's actions stay in view while you type", keyboard?.composer?.focused === true && keyboard.alsoShow?.inView === true && (keyboard.alsoShow?.height ?? 99) <= 24 && (keyboard.cards[0]?.allow[0]?.inView ?? false) && (keyboard.cards[0]?.deny[0]?.inView ?? false), keyboard && { composer: keyboard.composer, show: keyboard.alsoShow, card: keyboard.cards[0] && { allow: keyboard.cards[0].allow, deny: keyboard.cards[0].deny } });
-  check("NIT 10: the dock's live region says what and the count ('Waiting on you: A handoff (1 of 2)')", labels?.live === "Waiting on you: A handoff (1 of 2)", labels?.live);
+  // When the approval lands behind the handoff while the page is open, the region also names it
+  // (bot-kit dockAnnouncement: "… Also waiting: Run a command"); which comes first is the server's timing.
+  check("NIT 10: the dock's live region says what and the count ('Waiting on you: A handoff (1 of 2)')", /^Waiting on you: A handoff \(1 of 2\)(\. Also waiting: Run a command)?$/.test(labels?.live ?? ""), labels?.live);
   // The words ("Chief of Staff needs you: A handoff (1 of 2)") are spoken on a change only; opening
   // the chat is the announcer's silent baseline (research 29 #16; bot-kit nextChatAnnouncement's tests).
   check("NIT 10: the chat's live region is there and silent on open (one region, no role=status)", JSON.stringify(waiting.get("chat-live")) === JSON.stringify([""]), waiting.get("chat-live"));
