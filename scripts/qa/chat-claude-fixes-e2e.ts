@@ -181,7 +181,10 @@ try {
     ...shots("04-denied-1440"),
     // 4. what real Claude leaves after a Stop
     ...send("/script stale-approval"),
-    { sleep: 4_000 },
+    // Its run ends with the request still open: wait for that run's outcome line (a fixed 4 s read the
+    // feed before it, on a loaded host), then read whatever is there.
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const lines = [...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent); if (lines.some((text) => /^\\s*Not answered/.test(text)) || Date.now() - t0 > 20000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 1_000 },
     read("stale"),
     ...shots("05-stale-1440"),
     // 5. Writing: a thought, then a reply written slowly
