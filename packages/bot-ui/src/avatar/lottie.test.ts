@@ -4,14 +4,16 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFs from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 
 import { AVATAR_FAMILIES } from "@open-bots/bot-kit/domain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
-import { BODY_CLASS, buildLottie, EDGE_CLASS, toBeziers } from "./lottie";
+import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
+import { heldFrom, withoutGlints } from "./player";
 import { segmentsOf } from "./segments";
 
 const generated = NodePath.join(import.meta.dirname, "generated");
@@ -39,9 +41,9 @@ describe("the generated animations", () => {
         if (object["cl"] !== undefined) classes.push(object["cl"]);
         if (object["ty"] === "fl") fills.push(String(object["cl"] ?? "white"));
       });
-      expect(classes).toEqual(CHARACTER[id].round === undefined ? [BODY_CLASS] : [EDGE_CLASS, BODY_CLASS]);
-      // One tinted fill (the body); every other fill is the white of the eyes.
-      expect(fills.filter((fill) => fill !== "white")).toEqual([BODY_CLASS]);
+      expect(classes).toEqual(CHARACTER[id].round === undefined ? [GLINT_CLASS, BODY_CLASS] : [EDGE_CLASS, BODY_CLASS]);
+      // One tinted fill (the body); every other fill is the eyes' own colour or their glints' white.
+      expect(fills.filter((fill) => fill !== "white" && fill !== GLINT_CLASS)).toEqual([BODY_CLASS]);
     }
   });
 
@@ -61,7 +63,7 @@ describe("the generated animations", () => {
     }
   });
 
-  it("steps the pixel family (every key holds, on a whole frame, 12 a second) and eases the flat one", () => {
+  it("snaps the pixel family: 24 frames a second, every key a hold on a whole frame, and eases the flat one", () => {
     const keysOf = (id: "kit" | "squircle") => {
       const keys: Array<Record<string, unknown>> = [];
       everything(buildLottie(id).layers, (object) => {
@@ -69,9 +71,9 @@ describe("the generated animations", () => {
       });
       return keys;
     };
-    expect(buildLottie("kit").fr).toBe(12);
+    expect(buildLottie("kit").fr).toBe(24);
     const pixel = keysOf("kit");
-    expect(pixel.length).toBeGreaterThan(50);
+    expect(pixel.length).toBeGreaterThan(100);
     for (const key of pixel) {
       expect(Number.isInteger(key["t"])).toBe(true);
       expect(key["o"]).toBeUndefined();
@@ -79,11 +81,76 @@ describe("the generated animations", () => {
     expect(keysOf("squircle").some((key) => key["o"] !== undefined)).toBe(true);
   });
 
-  it("stays small: a pixel character under 30 kB, a flat one under 110 kB", () => {
+  it("moves the pixel family on the grid, through its in-betweens: no move skips more than two cells a frame, a look one, a turn a quarter", () => {
+    const { keys, segments } = timelineOf(MOTION.pixel);
+    const limits = { x: 2, y: 2, lookX: 1, lookY: 1, spin: 90, scale: 2 / 24 + 2e-3 } as const;
+    for (const [channel, limit] of Object.entries(limits) as ReadonlyArray<[keyof typeof limits, number]>) {
+      const list = keys[channel];
+      for (const [index, key] of list.entries()) {
+        const values = typeof key.value === "object" ? key.value : [key.value as number];
+        // On the grid: whole cells, whole steps of scale, quarter turns.
+        const step = channel === "spin" ? 90 : channel === "scale" ? 1 / 24 : 1;
+        for (const value of values) expect(Math.abs(value / step - Math.round(value / step)), `${channel} ${value}`).toBeLessThan(1e-2);
+        const before = list[index - 1];
+        if (before === undefined || key.t - before.t !== 1 || !segments.some((segment) => before.t >= segment.from && key.t <= segment.from + segment.frames)) continue;
+        const was = typeof before.value === "object" ? before.value : [before.value as number];
+        for (const [at, value] of values.entries()) expect(Math.abs(value - was[at]!), `${channel} at frame ${key.t}`).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("closes a pixel blink in steps, and changes state behind one: the old face closes in two, the new one opens in two", () => {
+    const { keys, segments } = timelineOf(MOTION.pixel);
+    // The face each frame of a segment shows (a held value comes from the last key at or before it), in turn.
+    const faces = (name: string) => {
+      const segment = segments.find((each) => each.name === name)!;
+      const shown: Array<unknown> = [];
+      for (let frame = segment.from; frame <= segment.from + segment.frames; frame += 1) {
+        const face = keys.eye.findLast((key) => key.t <= frame)!.value;
+        if (shown.at(-1) !== face) shown.push(face);
+      }
+      return shown;
+    };
+    expect(faces("idle/blink")).toEqual(["half", "shut", "open"]);
+    // A row's blink is one step each way: its few pixels cannot show a half lid.
+    expect(faces("idle/blink-small")).toEqual(["shut", "open"]);
+    expect(faces("idle/leave")).toEqual(["open", "half", "shut"]);
+    expect(faces("needs-you/enter")).toEqual(["shut", "half", "open", "wide"]);
+    expect(faces("done/enter")).toEqual(["shut", "happy"]);
+    // Behind the lids: the look reaches the new pose before the eyes open past half.
+    const enter = segments.find((each) => each.name === "working/enter")!;
+    const looks = keys.lookY.filter((key) => key.t >= enter.from && key.t <= enter.from + enter.frames);
+    expect(looks.at(-1)!.t - enter.from).toBeLessThanOrEqual(2);
+  });
+
+  it("lists a pixel character's frames where anything changes, so the player draws only those", () => {
+    const animation = buildLottie("kit") as { changes?: ReadonlyArray<number> };
+    const { keys } = timelineOf(MOTION.pixel);
+    const times = new Set(Object.values(keys).flatMap((list) => list.map((key) => key.t)));
+    expect(animation.changes).toEqual([...times].toSorted((a, b) => a - b));
+    expect((buildLottie("squircle") as { changes?: unknown }).changes).toBeUndefined();
+    // Too small for glints: their group is gone, so nothing writes to it.
+    const groups = (data: unknown) => {
+      const names: Array<unknown> = [];
+      everything(data, (object) => object["ty"] === "gr" && names.push(object["nm"]));
+      return names;
+    };
+    expect(groups(buildLottie("kit"))).toContain("glint");
+    const stripped = groups(withoutGlints(structuredClone(buildLottie("kit"))));
+    expect(stripped).not.toContain("glint");
+    expect(stripped).toContain("open");
+    expect(heldFrom([0, 4, 9], 0)).toBe(0);
+    expect(heldFrom([0, 4, 9], 8)).toBe(4);
+    expect(heldFrom([0, 4, 9], 9)).toBe(9);
+    expect(heldFrom([0, 4, 9], 30)).toBe(9);
+  });
+
+  it("stays small: a pixel character under 50 kB (8 kB gzipped), a flat one under 110 kB", () => {
     for (const [name, text] of generatedFiles()) {
       if (!name.endsWith(".json")) continue;
       const pixel = (AVATAR_FAMILIES.pixel as ReadonlyArray<string>).includes(name.replace(".json", ""));
-      expect(text.length, name).toBeLessThan(pixel ? 30_000 : 110_000);
+      expect(text.length, name).toBeLessThan(pixel ? 50_000 : 110_000);
+      if (pixel) expect(NodeZlib.gzipSync(text).length, name).toBeLessThan(8_000);
     }
   });
 });

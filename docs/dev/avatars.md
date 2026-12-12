@@ -1,15 +1,14 @@
 # Avatars
 
-Every Bot avatar is a character: one body in the Bot's colour and two white eyes, animated with
-Lottie. Everything is in `packages/bot-ui/src/avatar/`; the look a Bot stores (`avatar.shape`,
+Every Bot avatar is a character: one body in the Bot's colour and two eyes, animated with Lottie. Everything is in `packages/bot-ui/src/avatar/`; the look a Bot stores (`avatar.shape`,
 `avatar.color`) and the palette are bot-kit's (`domain/primitives.ts`, `bots/avatar.ts`).
 
 ## Two families, one switch
 
 | Family | Characters | Drawn as |
 | --- | --- | --- |
-| `pixel` (shipped) | 20 creatures and objects of our own | 12×12 grids of cells, eyes one cell wide and two tall, frame-stepped at 12 frames a second |
-| `flat` | the 9 flat shapes of the first design | paths on a 40-unit grid, pill eyes, eased motion |
+| `pixel` (shipped) | 20 creatures and objects of our own | a few shapes each, filled cell by cell on a 24×24 grid; a shadow side, a highlight band and a fine grain over the body; ink eyes two cells wide and three tall, each with a white glint; eased motion at 24 frames a second, every frame snapped to whole cells |
+| `flat` | the 9 flat shapes of the first design | paths on a 40-unit grid, white pill eyes, eased motion at 60 |
 
 `AVATAR_FAMILY` in `packages/bot-kit/src/domain/primitives.ts` is the one switch. It picks the
 family the picker offers and every avatar draws. A stored shape of the other family stays valid
@@ -20,11 +19,12 @@ After changing it, run the tests: nothing else needs editing.
 
 | File | What it is |
 | --- | --- |
-| `characters.ts` | The art, as data: each pixel character's 12 rows, each flat character's path, and where the eyes are. The one source. |
-| `motion.ts` | The motion, as data: each state's pose, intro, loop and beats, and the reactions, per family. |
+| `art.ts` | The pixel drawings, as data: each character's shapes (ellipses, rounded rectangles, polygons) in grid units and where its eyes are, plus how they are filled and shaded. Only the generator runs it. |
+| `characters.ts` | Every character as the app reads it: the pixel bodies and form from `generated/pixel.ts`, each flat character's path, the eyes, and the grain (made per character on first use). |
+| `motion.ts` | The motion, as data: each state's pose, intro, loop, beats and leave, and the reactions, per family. |
 | `still.ts` | A character in a pose as plain geometry. The still avatar, the sheet and the generator all use it. |
 | `segments.ts`, `lottie.ts`, `files.ts` | The timeline (every clip of every state as a named segment) and the Lottie JSON built from it. |
-| `generate.mjs` | Writes `generated/<id>.json` and `generated/index.ts`. Nobody edits those by hand. |
+| `generate.mjs` | Writes `generated/pixel.ts` (each pixel character's cells, body and form), `generated/<id>.json` and `generated/index.ts`. Nobody edits those by hand. |
 | `performer.ts` | Which frame to show at a given time: state changes, beats with seeded rests, loops. Pure. |
 | `player.ts` | Draws frames with the vendored player (`../vendor/lottie-light.js`); one `requestAnimationFrame` loop for every avatar. |
 | `machine.ts` | The state shown for the state asked (a finished run shows `done`, then `idle`). |
@@ -33,13 +33,13 @@ After changing it, run the tests: nothing else needs editing.
 
 ## Changing a character or its motion
 
-1. Edit `characters.ts` or `motion.ts`.
+1. Edit `art.ts` (a pixel drawing), `characters.ts` (a flat one) or `motion.ts`.
 2. `node packages/bot-ui/src/avatar/generate.mjs` (the web's animations) and
    `node apps/bot-mobile/scripts/sync-avatar-art.mjs` (the phone's still copy).
 3. Look at it: `node packages/bot-ui/src/avatar/sheet.mjs --out /tmp/sheet.html`, then
    `node scripts/qa/browser.mjs --url file:///tmp/sheet.html --screenshot /tmp/sheet.png`.
    `--view families` puts both families side by side; `--view strips --shapes kit,squircle` lays
-   every clip out frame by frame; `--view live` plays the generated Lottie files with the vendored
+   every clip out frame by frame (`--states idle,done` for fewer); `--view live` plays the generated Lottie files with the vendored
    player (`?segment=done/cheer&frame=3` holds one frame). In a dev build, `/dev/avatars` shows
    every state at every size in the app itself.
 4. Measure it when the motion or the player changed: `node scripts/qa/avatar-perf.mjs --slug <bot>`
@@ -57,13 +57,35 @@ bot-ui test compares the files on disk with what the generator writes.
 - **Tiers by size:** under 20 px one still svg and never a player; 20 to 47 px still unless a
   `state` is given; from 48 px it idles unasked and a click pokes it.
 - **Colour:** one animation per character, never one per colour. The body's fill carries a class
-  and the player points it at `currentColor`.
+  and the player points it at `currentColor`. A pixel body's form is black and white at low alpha
+  over it (`PAINT` in `still.ts`: shadow 18%, light 20%, grain 7%), so it suits all 12 colours in
+  both themes. The eyes are ink (`EYE_INK`) with white glints, at least 3.5:1 against every colour
+  (a test checks).
+- **Form and grain:** the Lottie files carry the body and the eyes only. After loading, the player
+  lays the form (shadow, light, grain) into the body's own group (`dressAnimation` in `lottie.ts`).
+  It moves with the body, never animates, and no frame touches it. The grain is static: half-cell
+  flecks from a noise seeded by the character's id, the same on every screen.
+- **Detail by size:** `detailOf` in `still.ts` keeps the grain from 2 device pixels a cell (48 px
+  on a 1x screen, 24 on a 2x), where a half-cell fleck covers a whole device pixel: smaller, it
+  reads as dirt and still costs raster time. Glints show from 48 px (`GLINT_FROM`).
+  On a row avatar a glint would show and hide with every blink for a pixel or two, and with a
+  sidebar of them that doubled what the page repaints (measured with
+  `scripts/qa/avatar-perf.mjs --paint`). For the same reason a row's blink shuts and opens in one
+  step each (`blink-small`); from 48 px it closes in two.
 - **Loading:** the player script and each character's animation are separate chunks, fetched when
   an avatar first comes into view. Until the player has drawn a frame, and whenever motion is off,
   the avatar is the still drawing of the same pose, so the first paint never waits.
 - **Rest costs nothing:** between beats an avatar has one timer and no frame callback. Off screen
-  or in a hidden tab it holds its pose. Reduced motion shows the state's still frame.
+  or in a hidden tab it holds its pose. Reduced motion (Settings ›
+  Motion, or the computer's own setting) shows the state's still frame.
+- **Motion stays on the grid:** the pixel family's keys ease (`motion.ts`). The generator samples
+  every frame at 24 a second and snaps it: moves and looks to whole cells, a squash to whole
+  steps of 1/24, a turn to a quarter. Each frame is a hold, and each animation lists the frames
+  where anything changes (`changes`), so the player draws only those. A blink closes in two frames
+  and snaps open; the working loop bobs a cell with no squash, because it runs as long as a Bot
+  works. A change of state is one blink: the old face closes (`leave`), the look moves behind the
+  closed lids, and the new face opens (`enter`).
 - **Pixel art stays crisp:** `shape-rendering: crispEdges` always, and where it costs under 15% of
-  the box the art is drawn at a whole number of device pixels per cell (28 px draws at 24).
+  the box the art is drawn at a whole number of device pixels per cell (28 px draws at 24, 52 at 48).
   To judge small sizes, screenshot at a true 1:1 scale: `scripts/qa/browser.mjs` emulates a phone
   for windows under 768 px wide, which scales a page with no viewport meta and blurs the result.

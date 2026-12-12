@@ -1,7 +1,7 @@
 /**
  * A Bot's avatar, the one bot-web draws when it is still (packages/bot-ui/src/avatar/BotAvatar.tsx
  * `StillAvatar`; SYNC.md: adapted): one of OpenBots' characters (./avatarArt, copied from bot-ui), a
- * body in the Bot's color with two white eyes, else the color its `seed` hashes to (bot-kit
+ * body in the Bot's color with its form and two eyes, else the color its `seed` hashes to (bot-kit
  * `lookFor`). Still at every size (bot-web plays the characters' Lottie animations; the phone does
  * not yet); the state picks the pose, as bot-web's does. `RosterAvatar` adds the row's status badge
  * in bot-web's roster colors.
@@ -13,13 +13,13 @@ import { StyleSheet, View } from "react-native";
 import Svg, { G, Path, Rect } from "react-native-svg";
 
 import type { Theme } from "../theme";
-import { STILLS, type Pose } from "./avatarArt";
+import { PAINT, STILLS, type Pose } from "./avatarArt";
 
 /** What the Bot is doing (bot-ui motion.ts AVATAR_STATES), as the pose it holds. */
 export type AvatarState = Exclude<Pose, "rest">;
 
-/** The eyes: white in both themes, as bot-web's. */
-const EYE = "#ffffff";
+/** A glint: white in both themes, as bot-web's (the eyes' own colour is in the art). */
+const GLINT = "#ffffff";
 
 export interface BotAvatarProps {
   readonly shape?: string | null | undefined;
@@ -41,11 +41,17 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
     <Svg width={size} height={size} viewBox={`0 0 ${still.box} ${still.box}`}>
       <G {...(body.transform === null ? {} : { transform: body.transform })}>
         <Path d={body.d} fill={look.color} {...(body.round === null ? {} : { stroke: look.color, strokeWidth: body.round, strokeLinejoin: "round" as const })} />
+        {(PAINT[look.shape] ?? []).map((layer, index) => (
+          <Path key={`paint${index}`} d={layer.d} fill={layer.fill} fillOpacity={layer.opacity} />
+        ))}
         <G {...(eyes.transform === null ? {} : { transform: eyes.transform })}>
           {eyes.rects.map((rect, index) => (
-            <Rect key={index} x={rect.x} y={rect.y} width={rect.w} height={rect.h} {...(rect.r > 0 ? { rx: rect.r } : {})} fill={EYE} />
+            <Rect key={index} x={rect.x} y={rect.y} width={rect.w} height={rect.h} {...(rect.r > 0 ? { rx: rect.r } : {})} fill={eyes.color} />
           ))}
-          {eyes.happy === null ? null : eyes.happy.stroke === null ? <Path d={eyes.happy.d} fill={EYE} /> : <Path d={eyes.happy.d} fill="none" stroke={EYE} strokeWidth={eyes.happy.stroke} strokeLinecap="round" />}
+          {eyes.glints.map((rect, index) => (
+            <Rect key={`glint${index}`} x={rect.x} y={rect.y} width={rect.w} height={rect.h} fill={GLINT} />
+          ))}
+          {eyes.happy === null ? null : eyes.happy.stroke === null ? <Path d={eyes.happy.d} fill={eyes.color} /> : <Path d={eyes.happy.d} fill="none" stroke={eyes.color} strokeWidth={eyes.happy.stroke} strokeLinecap="round" />}
         </G>
       </G>
     </Svg>
