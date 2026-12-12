@@ -138,6 +138,15 @@ A push carries a summary or only a title: never message text, email contents, to
 names or secrets. Quiet hours, a per-hour limit and per-Bot mute are in **Settings ›
 Notifications**. Nothing is pushed about a Bot while you're using its chat.
 
+Quiet hours are drawn as a line of your day: drag either end of the dark band, or the band itself,
+in steps of 15 minutes (at least 30 minutes long), or type the two times under it. With a handle
+focused, the arrow keys move it 15 minutes and Page Up and Page Down an hour. A paired phone shows
+the hours but changes them only from your computer.
+
+If this browser hasn't been allowed to show notifications, the page says so first, with **Allow**.
+If the browser blocks them, it says where to allow them in the browser's settings, and the note goes
+away by itself once you do.
+
 A card that still waits, and that you haven't worked with (no key or tap on its chat since it
 arrived), gets a reminder 15 minutes after it arrived and another after 2 hours, then no more
 (**Settings › Notifications**, "Remind me when a card still waits"). The card itself says "Waiting

@@ -119,7 +119,7 @@ const fromState = (state: PermissionState): NotificationPermission => (state ===
  * that query is missing (or refused), a focus or a return to the tab reads `Notification.permission`
  * again: that is when it can have changed.
  */
-export function browserPermissionSource(win: Window & typeof globalThis = window): PermissionSource & { readonly refresh: () => void } {
+export function browserPermissionSource(win: Window & typeof globalThis = window): PermissionSource & { readonly refresh: () => void; readonly start: () => void } {
   const listeners = new Set<() => void>();
   let status: PermissionStatus | null = null;
   let started = false;
@@ -157,11 +157,25 @@ export function browserPermissionSource(win: Window & typeof globalThis = window
       return () => listeners.delete(listener);
     },
     refresh: changed,
+    start,
   };
 }
 
 let shared: ReturnType<typeof browserPermissionSource> | null = null;
 const browserPermission = () => (shared ??= browserPermissionSource());
+
+/**
+ * The permission now, for a reader that doesn't re-render on its own (deviceSupport's default). The
+ * query starts on the first read, and from then on its state is the browser's live answer: where
+ * `Notification.permission` lags or never moves (a headless browser keeps it at "denied"), the
+ * Permissions API still reports what the browser's settings say.
+ */
+export function currentPermission(): PushPermission {
+  if (typeof window === "undefined") return "unsupported";
+  const source = browserPermission();
+  source.start();
+  return source.read();
+}
 
 /** This browser's notification permission, kept current (no reload). A test passes its own source. */
 export function usePushPermission(source?: PermissionSource): PushPermission {
@@ -186,7 +200,7 @@ export function deviceSupport(worker: ServiceWorkerState = serviceWorkerState(),
     ios: isIos(),
     standalone: window.matchMedia?.("(display-mode: standalone)").matches === true || (navigator as { standalone?: boolean }).standalone === true,
     worker,
-    permission: permission ?? (typeof Notification === "undefined" ? "unsupported" : Notification.permission),
+    permission: permission ?? currentPermission(),
   });
 }
 
