@@ -16,7 +16,8 @@ test("a real shell prints what the capture command asks for, between markers", (
 test("a profile's DEBUG trap that echoes every command doesn't print the markers into the capture", () => {
   const names = ["PATH", "AWS_REGION"];
   const echoing = `trap 'echo "$BASH_COMMAND"' DEBUG; ${captureCommand(names, "/bin/bash")}`;
-  const output = execFileSync("/bin/bash", ["-c", echoing], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
+  // No startup files: bash reads ~/.bashrc by itself when its stdin is a network socket (an agent's shell, ssh).
+  const output = execFileSync("/bin/bash", ["--norc", "--noprofile", "-c", echoing], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" } });
   assert.deepEqual(extractEnvironment(output, names), { PATH: "/usr/bin:/bin", AWS_REGION: "us-west-2" });
 });
 
@@ -30,7 +31,10 @@ test("the shell's PATH comes first, and the app keeps what it was opened with", 
   assert.equal(environmentPatch({}, { PATH: "/usr/bin" }).LC_CTYPE, "en_US.UTF-8", "a Finder launch has no locale");
   assert.equal(mergePaths("/a:/b", "/b:/c"), "/a:/b:/c");
   assert.deepEqual(loginShellCandidates("darwin", "/bin/bash", "/bin/zsh"), ["/bin/bash", "/bin/zsh"]);
-  assert.deepEqual(loginShellCandidates("darwin", undefined, undefined), ["/bin/zsh"]);
+  // null: no account shell (undefined would look up this machine's, bash on most Linux).
+  assert.deepEqual(loginShellCandidates("darwin", undefined, null), ["/bin/zsh"]);
+  assert.deepEqual(loginShellCandidates("linux", undefined, null), ["/bin/bash"]);
+  assert.deepEqual(loginShellCandidates("linux", "/usr/bin/fish", "/bin/bash"), ["/usr/bin/fish", "/bin/bash"]);
 });
 
 test("an app opened from the Finder finds claude in a version manager's folder through the login shell", async () => {
@@ -44,7 +48,7 @@ test("an app opened from the Finder finds claude in a version manager's folder t
     const shell = path.join(home, "loginsh");
     fs.writeFileSync(shell, `#!/bin/sh\n. "${profile}"\nshift\nexec /bin/sh -c "$1"\n`, { mode: 0o755 });
     const finder = { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", SHELL: shell, HOME: home };
-    const { patch, from } = await captureShellEnvironment({ env: finder, platform: "darwin" });
+    const { patch, from } = await captureShellEnvironment({ env: finder, platform: "darwin", shells: [shell] });
     assert.equal(from, "login-shell");
     assert.equal(patch.PATH.split(":")[0], nvmBin);
     assert.equal(patch.CLAUDE_CODE_USE_BEDROCK, "1");
@@ -60,7 +64,7 @@ test("a shell that never answers costs at most the timeout, and launchd's PATH i
     calls.push(command);
     return command === "/bin/launchctl" ? "/opt/homebrew/bin:/usr/bin\n" : "";
   };
-  const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin", SHELL: "/bin/zsh" }, platform: "darwin", exec });
+  const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin", SHELL: "/bin/zsh" }, platform: "darwin", exec, shells: ["/bin/zsh"] });
   assert.equal(from, "launchctl");
   assert.equal(patch.PATH, "/opt/homebrew/bin:/usr/bin");
   assert.ok(calls.includes("/bin/launchctl"));
@@ -73,7 +77,8 @@ test("a login shell that ignores SIGTERM and waits on input never holds the app 
     // Ignores TERM, then a child of its own runs on while it waits: only killing the group ends both.
     fs.writeFileSync(shell, '#!/bin/sh\ntrap "" TERM\nsleep 30 &\nread line\nwait\n', { mode: 0o755 });
     const began = Date.now();
-    const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin:/bin", SHELL: shell }, platform: "linux", timeoutMs: 400 });
+    // Only this shell: the account's own login shell would answer after it.
+    const { patch, from } = await captureShellEnvironment({ env: { PATH: "/usr/bin:/bin", SHELL: shell }, platform: "linux", timeoutMs: 400, shells: [shell] });
     assert.ok(Date.now() - began < 3000, `gave up in ${Date.now() - began} ms`);
     assert.equal(from, null);
     assert.equal(patch.PATH, undefined);

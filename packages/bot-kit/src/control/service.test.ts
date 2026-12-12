@@ -30,4 +30,11 @@ describe("normalizeServiceStatus (Settings' always-on switch)", () => {
     expect(normalizeServiceStatus({ on: false, available: true, dev: true }).switchable).toBe(false);
     expect(normalizeServiceStatus({ on: false, available: false }).switchable).toBe(false);
   });
+
+  it("why it can't be turned on here (the desktop app run from its disk image): no switch, the launcher's reason", () => {
+    const status = normalizeServiceStatus({ on: false, available: false, kind: null, reason: "OpenBots is running from its disk image. Move OpenBots to Applications" });
+    expect([status.switchable, status.reason]).toEqual([false, "OpenBots is running from its disk image. Move OpenBots to Applications"]);
+    expect(normalizeServiceStatus({ on: false, available: true, reason: "stale" }).reason).toBe(null);
+    expect(normalizeServiceStatus({ on: false, available: false, reason: 7 }).reason).toBe(null);
+  });
 });

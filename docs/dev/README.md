@@ -22,6 +22,7 @@ beside a live T3. Each guide below holds the detail for one area. The user guide
 | [qa.md](qa.md) | Unit tests, the fake provider, browser QA and the e2e scripts |
 | [worktrees.md](worktrees.md) | Several checkouts against one shared dev server |
 | [t3-bump.md](t3-bump.md) | Moving the T3 pin |
+| [release.md](release.md) | Cutting a release, the release workflow, the installer, the desktop builds, signing |
 
 ## Keep facts where they belong
 

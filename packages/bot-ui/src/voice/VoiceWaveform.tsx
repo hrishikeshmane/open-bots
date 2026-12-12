@@ -12,6 +12,7 @@
 import { useEffect, useRef } from "react";
 
 import { cn } from "../lib/utils";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 
 const BAR_WIDTH = 2;
 const BAR_GAP = 2;
@@ -32,7 +33,6 @@ export function VoiceWaveform(props: { readonly readLevel: () => number; readonl
     const element = canvas.current;
     const context = element?.getContext("2d");
     if (!element || !context) return;
-    const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     let width = 0;
     let height = 0;
     let color = "currentColor";
@@ -64,7 +64,7 @@ export function VoiceWaveform(props: { readonly readLevel: () => number; readonl
       last = now;
       const target = Math.max(0, Math.min(1, readLevel.current()));
       drawn += (target - drawn) * (1 - Math.exp(-elapsed / (target > drawn ? RISE_MS : FALL_MS)));
-      const still = reduced?.matches === true;
+      const still = prefersReducedMotion();
       sinceBar += elapsed;
       while (sinceBar >= BAR_INTERVAL_MS) {
         sinceBar -= BAR_INTERVAL_MS;

@@ -59,6 +59,7 @@ import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
 import { textDirection } from "@open-bots/bot-ui/lib/textDirection";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn, isMacPlatform } from "@open-bots/bot-ui/lib/utils";
 import { FileIcon, FileVideoIcon, PlayIcon, PlusIcon, ShieldAlertIcon, ShieldCheckIcon, SparklesIcon, XIcon } from "lucide-react";
 import { forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -186,7 +187,7 @@ function leaveTile(element: Element | null, done: () => void): void {
     done();
     return;
   }
-  const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const reduce = prefersReducedMotion();
   const styles = getComputedStyle(document.documentElement);
   const timing = { duration: readCssDuration("--duration-exit", 150, styles), easing: styles.getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23, 1, 0.32, 1)" };
   const others = [...row.children].filter((child): child is HTMLElement => child instanceof HTMLElement && child !== element);

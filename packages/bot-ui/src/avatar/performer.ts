@@ -3,8 +3,9 @@
  * motion data (./motion.ts) and whatever draws frames (./player.ts). It is pure (time comes in as
  * an argument), so it runs in tests and could drive any Lottie player.
  *
- * - A change of state passes through the rest pose: the old state's `enter` backwards (an eased
- *   family only), then the new one's `enter`, its intro, then its loop or its beats.
+ * - A change of state passes through the rest pose: the old state's `enter` backwards (the flat
+ *   family) or its `leave` (the pixel family's closing eyes), then the new one's `enter`, its
+ *   intro, then its loop or its beats.
  * - Beats play one at a time with a seeded rest between them. While it rests the performer reports
  *   `busy: false`, and nothing needs to run until `nextBeat()` ms have passed.
  * - A loop reads the clock itself, offset by the Bot's own phase, so Bots never move in step and a
@@ -97,8 +98,11 @@ export class Performer {
       if (state !== null && intro !== undefined && HOLDS[state] !== undefined) plays.push({ segment: this.segment(`${state}/${intro}`) });
     } else {
       if (before !== null && this.motion.leaves) plays.push({ segment: this.segment(`${before}/enter`), reverse: true });
+      else if (before !== null && this.motion.leave) plays.push({ segment: this.segment(`${before}/leave`) });
       if (state === null) {
-        if (!this.motion.leaves) this.frame = this.poseFrame(null);
+        // The rest pose: a family that closed its eyes to leave opens them on it.
+        if (before !== null && this.motion.leave) plays.push({ segment: this.segment("idle/enter") });
+        else if (!this.motion.leaves) this.frame = this.poseFrame(null);
       } else {
         plays.push({ segment: this.segment(`${state}/enter`) });
         if (intro !== undefined) plays.push({ segment: this.segment(`${state}/${intro}`) });
@@ -132,12 +136,12 @@ export class Performer {
       const { from, frames } = play.segment;
       if (play.loop) {
         const at = (now / perFrame + this.tempo.phase * frames) % frames;
-        this.frame = from + (this.motion.stepped ? Math.floor(at) : at);
+        this.frame = from + (this.motion.snap !== null ? Math.floor(at) : at);
         return { frame: this.frame, busy: true };
       }
       const at = (now - this.startedAt) / perFrame;
       if (at < frames) {
-        const shown = this.motion.stepped ? Math.floor(at + 1e-6) : at;
+        const shown = this.motion.snap !== null ? Math.floor(at + 1e-6) : at;
         this.frame = play.reverse ? from + frames - shown : from + shown;
         return { frame: this.frame, busy: true };
       }

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vite-plus/test";
 
 // index.html paints before any stylesheet's tokens exist, so its boot shell spells three colours
-// out. They must stay the theme's: --canvas light and dark, and --bot.
+// out. They must stay the theme's: --canvas of each palette, and --bot.
 const here = path.dirname(fileURLToPath(import.meta.url));
 const html = fs.readFileSync(path.join(here, "../../index.html"), "utf8");
 const theme = fs.readFileSync(path.join(here, "../../../../packages/bot-ui/src/styles/theme.css"), "utf8");
@@ -18,6 +18,15 @@ describe("the boot shell in index.html", () => {
     expect(html).toContain(`html.dark body { background: ${dark}; }`);
     expect(html).toContain(`media="(prefers-color-scheme: light)" content="${light}"`);
     expect(html).toContain(`media="(prefers-color-scheme: dark)" content="${dark}"`);
+  });
+
+  it("paints Black and Warm in their own canvas, so a chosen palette never flashes another", () => {
+    const [light, dark, black, warm] = tokens("canvas");
+    expect([black, warm]).toEqual(["#000000", "#faf7f1"]);
+    expect(html).toContain(`html[data-palette="black"] body { background: ${black}; }`);
+    expect(html).toContain(`html[data-palette="warm"] body { background: ${warm}; }`);
+    // The pre-paint script points the phone's status bar at the same canvas.
+    expect(html).toContain(`{ light: "${light}", dark: "${dark}", black: "${black}", warm: "${warm}" }`);
   });
 
   it("draws the mark in the theme's --bot", () => {

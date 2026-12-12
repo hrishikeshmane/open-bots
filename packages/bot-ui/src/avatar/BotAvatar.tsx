@@ -15,12 +15,13 @@
 import { currentColor, lookFor } from "@open-bots/bot-kit/bots";
 import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 
+import { prefersReducedMotion, watchReducedMotion } from "../lib/reducedMotion";
 import { cn } from "../lib/utils";
 import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
 import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
 import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
-import { artFit, stillFor, viewBoxAt, type Still } from "./still";
+import { artFit, atDetail, detailOf, EYE_COLOR, stillFor, viewBoxAt, type Still } from "./still";
 
 export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
 export { setAvatarSpeed } from "./player";
@@ -38,15 +39,8 @@ export const FULL_FROM = 48;
 /** Below this it is one still svg: motion this small doesn't read, and a player costs a little. */
 export const STILL_BELOW = 20;
 
-const REDUCED = "(prefers-reduced-motion: reduce)";
-const subscribeReduced = (onChange: () => void) => {
-  if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
-  const query = window.matchMedia(REDUCED);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const readReduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(REDUCED).matches;
-const useReducedMotion = () => useSyncExternalStore(subscribeReduced, readReduced, () => false);
+/** Settings › Motion › Reduced or the computer's own setting (../lib/reducedMotion): either holds every avatar still. */
+const useReducedMotion = () => useSyncExternalStore(watchReducedMotion, prefersReducedMotion, () => false);
 
 interface BotAvatarProps {
   readonly shape?: string | null | undefined;
@@ -76,17 +70,23 @@ const screenDpr = () => (typeof window === "undefined" ? 1 : window.devicePixelR
 
 const a11y = (label: string | undefined) => (label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const });
 
-/** A still's drawing, inside an svg whose viewBox is the character's grid. The eyes are white in both themes. */
+/** A still's drawing, inside an svg whose viewBox is the character's grid: the body, its form, then the eyes. */
 function StillArt(props: { readonly still: Still }) {
-  const { body, eyes } = props.still;
+  const { body, paint, eyes } = props.still;
   return (
     <g transform={body.transform ?? undefined}>
       <path d={body.d} fill="currentColor" stroke={body.round === null ? undefined : "currentColor"} strokeLinejoin={body.round === null ? undefined : "round"} strokeWidth={body.round ?? undefined} />
-      <g className="fill-white" transform={eyes.transform ?? undefined}>
+      {paint.map((layer, index) => (
+        <path d={layer.d} fill={layer.fill} fillOpacity={layer.opacity} key={index} />
+      ))}
+      <g fill={eyes.color} transform={eyes.transform ?? undefined}>
         {eyes.rects.map((rect, index) => (
           <rect height={rect.h} key={index} rx={rect.r > 0 ? rect.r : undefined} width={rect.w} x={rect.x} y={rect.y} />
         ))}
-        {eyes.happy === null ? null : eyes.happy.stroke === null ? <path d={eyes.happy.d} /> : <path className="fill-none stroke-white" d={eyes.happy.d} strokeLinecap="round" strokeWidth={eyes.happy.stroke} />}
+        {eyes.glints.map((rect, index) => (
+          <rect fill={EYE_COLOR} height={rect.h} key={`glint${index}`} width={rect.w} x={rect.x} y={rect.y} />
+        ))}
+        {eyes.happy === null ? null : eyes.happy.stroke === null ? <path d={eyes.happy.d} /> : <path d={eyes.happy.d} fill="none" stroke={eyes.color} strokeLinecap="round" strokeWidth={eyes.happy.stroke} />}
       </g>
     </g>
   );
@@ -98,7 +98,7 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
 
 function StillAvatar(props: BotAvatarProps) {
   const { name, family, color, size } = lookOf(props);
-  const still = stillFor(name, props.state ?? null);
+  const still = atDetail(stillFor(name, props.state ?? null), detailOf(size, screenDpr()));
   const fit = artFit(family, size, screenDpr());
   return (
     <svg
@@ -119,6 +119,8 @@ function LiveAvatar(props: BotAvatarProps) {
   const { seed, name, family, color, size } = lookOf(props);
   const tier: Tier = size >= FULL_FROM ? "full" : "row";
   const reduced = useReducedMotion();
+  const detail = detailOf(size, screenDpr());
+  const [grain, glint] = [detail.grain, detail.glint];
 
   const asked = props.state === undefined ? (tier === "full" ? "idle" : null) : props.state;
   const [machine, setMachine] = useState(() => startMachine(asked));
@@ -150,7 +152,7 @@ function LiveAvatar(props: BotAvatarProps) {
     const unwatch = watchVisibility(frame, (visible) => {
       if (made !== null) return made.setVisible(visible);
       if (!visible) return;
-      made = new AvatarPlayer(canvas, name, tier, seed, () => setReady(true));
+      made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true));
       made.setState(latest.current, true);
       if (waiting.current !== null) made.react(waiting.current);
       waiting.current = null;
@@ -162,7 +164,7 @@ function LiveAvatar(props: BotAvatarProps) {
       player.current = null;
       setReady(false);
     };
-  }, [plays, name, tier, seed]);
+  }, [plays, name, tier, seed, grain, glint]);
   useEffect(() => {
     player.current?.setState(shown, false);
   }, [shown]);
@@ -181,7 +183,7 @@ function LiveAvatar(props: BotAvatarProps) {
   const pokes = useRef(0);
   const poke = tier === "full" ? () => react(POKES[pokes.current++ % POKES.length]!) : undefined;
 
-  const still = stillFor(name, shown);
+  const still = atDetail(stillFor(name, shown), detail);
   const fit = artFit(family, size, screenDpr());
   // The animation's canvas is the character's grid plus a margin for motion, so the stage reaches past the frame.
   const reach = `${((1 - (fit.scale * (still.box + 2 * MOTION[family].margin)) / still.box) / 2) * 100}%`;

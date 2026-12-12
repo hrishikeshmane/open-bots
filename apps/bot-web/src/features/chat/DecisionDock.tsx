@@ -14,10 +14,12 @@ import { DockedCard } from "@open-bots/bot-ui/chat/ChatCard";
 import { ComposerBanner } from "@open-bots/bot-ui/chat/ComposerBanner";
 import { DockAlsoWaiting } from "@open-bots/bot-ui/chat/DockAlsoWaiting";
 import type { BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { fingerprint, lostPress, sendRemembered, type Press } from "../../connection/pressedAnswers";
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
 import { readCssDuration } from "../../lib/cssTime";
 import { toast } from "../../lib/toast";
@@ -140,30 +142,79 @@ export function DockFrame(props: { readonly cardKey: string; readonly kind?: str
 
 const NO_ANSWERS: ReadonlySet<string> = new Set();
 
+/** The request a docked card answers, for a remembered press (connection/pressedAnswers.ts). */
+export function requestIdOf(row: DockedRow): string | null {
+  return row.kind === "approval" || row.kind === "draft" ? row.approval.requestId : row.kind === "question" ? row.request.requestId : null;
+}
+
+/** What a docked card asks, as the person saw it: a press is only ever said again on a card that asks exactly this. */
+export function askedOf(row: DockedRow): string {
+  if (row.kind === "approval") return fingerprint([row.kind, row.title, row.detail, row.request]);
+  if (row.kind === "draft") return fingerprint([row.kind, row.draft, row.request]);
+  if (row.kind === "question") return fingerprint([row.kind, row.request.questions]);
+  return fingerprint([row.kind, row.key]);
+}
+
+/** The card's own label for a decision ("Allow once", "Not now"; a draft's Send or Discard), as pressed. */
+function choiceOf(row: DockedRow | undefined, decision: string): string | null {
+  if (row?.kind === "draft") return decision === "accept" ? "Send" : decision === "decline" ? "Discard" : null;
+  return row?.kind === "approval" ? (row.actions.find((action) => action.decision === decision)?.label ?? null) : null;
+}
+
+/** On a card whose answer never left this browser (a press remembered from a page that went away): what was pressed, and what to do. */
+export function lostPressNote(press: Pick<Press, "choice" | "edited">): string {
+  if (press.edited) return `You pressed ${press.choice ?? "Send"} with your edit, but it didn't reach your computer, and the edit wasn't kept. Edit it again, then send.`;
+  if (press.choice === null) return "Your answer didn't reach your computer. Answer it again.";
+  return `You pressed ${press.choice}, but it didn't reach your computer. Press it again.`;
+}
+
 /**
  * Allow once, Deny or Send leave the dock on the press (MOTION-REVIEW F7: the card used to sit
  * unchanged for the server's round trip): the answer goes on behind the leaving card, and a failure
  * brings the card back, said once in a toast in plain words (adversary O4: never the transport's
  * own text, and not again on the card: its caller gets "", a failure that shows nothing). The
  * answered request ids, until the server closes them.
+ *
+ * The answer goes over the app's socket, which nothing keeps alive past the page: a tab that closes
+ * or a phone that sleeps right after the press can lose it. So every press is remembered first
+ * (pressedAnswers.ts) and forgotten once the answer has left or failed here; one still remembered
+ * on the next load is a lost press, said on its card (`lost`). Never sent again on its own.
  */
-function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<DockedRow>) {
+function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<DockedRow>, environmentId: string) {
   const [answered, setAnswered] = useState(NO_ANSWERS);
-  const { respond, respondEdited } = controller;
-  const optimistic = useCallback(async (requestId: string, send: () => Promise<string | null>): Promise<string | null> => {
-    setAnswered((current) => new Set(current).add(requestId));
-    const failure = await send();
-    if (failure === null) return null;
-    setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
-    toast({ type: "error", title: "Couldn't send your answer. Try again." });
-    return "";
-  }, []);
-  const answer = useMemo(
+  // Pressed on this page: its own press is in flight or settled here, never a lost one.
+  const pressedHere = useRef(new Set<string>());
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
+  const { respond, respondEdited, answer, dismiss, alwaysAllow } = controller;
+  const remembered = useCallback(
+    async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
+      const row = latestRows.current.find((candidate) => requestIdOf(candidate) === requestId);
+      pressedHere.current.add(requestId);
+      return row === undefined ? send() : sendRemembered({ environmentId, requestId, choice: choice(row), edited, what: askedOf(row), at: Date.now() }, send);
+    },
+    [environmentId],
+  );
+  const optimistic = useCallback(
+    async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
+      setAnswered((current) => new Set(current).add(requestId));
+      const failure = await remembered(requestId, choice, edited, send);
+      if (failure === null) return null;
+      setAnswered((current) => new Set([...current].filter((id) => id !== requestId)));
+      toast({ type: "error", title: "Couldn't send your answer. Try again." });
+      return "";
+    },
+    [remembered],
+  );
+  const handlers = useMemo(
     () => ({
-      respond: (...args: Parameters<ChatController["respond"]>) => optimistic(args[0], () => respond(...args)),
-      respondEdited: (...args: Parameters<ChatController["respondEdited"]>) => optimistic(args[0], () => respondEdited(...args)),
+      respond: (...args: Parameters<ChatController["respond"]>) => optimistic(args[0], (row) => choiceOf(row, args[1]), false, () => respond(...args)),
+      respondEdited: (...args: Parameters<ChatController["respondEdited"]>) => optimistic(args[0], (row) => choiceOf(row, "accept"), true, () => respondEdited(...args)),
+      answer: (...args: Parameters<ChatController["answer"]>) => remembered(args[0], () => null, false, () => answer(...args)),
+      dismiss: (...args: Parameters<ChatController["dismiss"]>) => remembered(args[0], () => "Not now", false, () => dismiss(...args)),
+      alwaysAllow: (...args: Parameters<ChatController["alwaysAllow"]>) => remembered(args[0], () => "Always allow", false, () => alwaysAllow(...args)),
     }),
-    [optimistic, respond, respondEdited],
+    [optimistic, remembered, respond, respondEdited, answer, dismiss, alwaysAllow],
   );
   const waiting = useMemo(() => new Set(rows.flatMap((row) => (row.kind === "approval" || row.kind === "draft" ? [row.approval.requestId] : []))), [rows]);
   // The server closed them: forgotten (a request id never comes back).
@@ -171,7 +222,15 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
     if ([...answered].some((id) => !waiting.has(id))) setAnswered((current) => new Set([...current].filter((id) => waiting.has(id))));
   }, [answered, waiting]);
   const shown = useMemo(() => (answered.size === 0 ? rows : rows.filter((row) => !((row.kind === "approval" || row.kind === "draft") && answered.has(row.approval.requestId)))), [rows, answered]);
-  return { shown, ...answer };
+  /** A lost press on this card, or null: another page's, on a request that still asks what it asked then. */
+  const lost = useCallback(
+    (row: DockedRow): Press | null => {
+      const requestId = requestIdOf(row);
+      return requestId === null || pressedHere.current.has(requestId) ? null : lostPress(environmentId, requestId, askedOf(row));
+    },
+    [environmentId],
+  );
+  return { shown, lost, ...handlers };
 }
 
 export function DecisionDock(props: {
@@ -189,7 +248,7 @@ export function DecisionDock(props: {
   readonly noteTestId?: string | undefined;
 }) {
   const { controller } = props;
-  const { shown: rows, respond, respondEdited } = useAnsweredOnPress(controller, props.rows);
+  const { shown: rows, lost, respond, respondEdited, answer, dismiss, alwaysAllow } = useAnsweredOnPress(controller, props.rows, props.environmentId);
   const viewportHeight = useVisualViewportHeight();
   // The room measured where it is: from the chat header's bottom to the composer's top, less what
   // sits above the dock (the queue tray, notices), its note and the "Also waiting" line (review r1 MUST 3).
@@ -220,7 +279,7 @@ export function DecisionDock(props: {
     window.addEventListener(DOCK_FRONT_EVENT, onFront);
     return () => window.removeEventListener(DOCK_FRONT_EVENT, onFront);
   }, []);
-  const { answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh, fullFetch, ruleOffers } = controller;
+  const { answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, undoFresh, fullFetch, ruleOffers, dropEdit } = controller;
   const handlers: RowController = useMemo(
     () => ({ respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh }),
     [respond, respondEdited, answer, dismiss, answerSecret, toggleRun, loadWork, retryLocal, discardLocal, retryFullInput, stop, alwaysAllow, undoFresh],
@@ -336,6 +395,17 @@ export function DecisionDock(props: {
   const next = rest[0];
   const also = alsoWaitingText(rest.map(labelOf));
   const present = ordered.length > 0;
+  // The front card's lost press (pressed on a page that went away before the answer left), said above it.
+  const frontRow = ordered[0]?.kind === "single" ? ordered[0].row : null;
+  const lostHere = frontRow === null ? null : lost(frontRow);
+  const lostEdit = lostHere?.edited === true && frontRow !== null && (frontRow.kind === "draft" || frontRow.kind === "approval") ? (frontRow.editable ?? null) : null;
+  // Its edit may still be held by the launcher for this exact call: withdrawn, so the next Send goes as the card shows it.
+  const editsDropped = useRef(new Set<string>());
+  useEffect(() => {
+    if (lostEdit === null || lostHere === null || editsDropped.current.has(lostHere.requestId)) return;
+    editsDropped.current.add(lostHere.requestId);
+    dropEdit({ tool: lostEdit.tool, input: lostEdit.input });
+  }, [lostEdit, lostHere, dropEdit]);
   const leaving = useDockExit(present);
   // A card that left (answered here, or closed by the server) tells the feed a reply is on its way,
   // so it holds the room the card leaves; any other change in size (folding a card) just glides.
@@ -354,6 +424,11 @@ export function DecisionDock(props: {
       {props.note ? (
         <p className="mb-1.5 px-3 text-xs text-muted-foreground max-md:text-[13px]" data-testid={props.noteTestId ?? "dock-sent-note"} role="status">
           {props.note}
+        </p>
+      ) : null}
+      {lostHere !== null ? (
+        <p className="mb-1.5 px-3 text-xs text-foreground max-md:text-[13px]" data-testid="dock-not-sent" role="status">
+          {lostPressNote(lostHere)}
         </p>
       ) : null}
       {next !== undefined && also !== null ? <DockAlsoWaiting next={labelOf(next)} onShow={() => setFront(next.key)} text={also} /> : null}
@@ -436,7 +511,7 @@ export function useDockExit(present: boolean): { readonly last: ReactNode; reado
  * (Feed) while it fades.
  */
 export function dockLeaving(testId: string) {
-  const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+  const reduce = prefersReducedMotion();
   return {
     "aria-hidden": true,
     className: "pointer-events-none relative flex h-0 flex-col justify-end *:shrink-0",

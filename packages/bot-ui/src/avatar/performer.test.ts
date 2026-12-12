@@ -48,7 +48,7 @@ describe("which frame an avatar shows", () => {
     performer.setState("done", 0, true);
     const cheer = at(pixel, "done/cheer");
     expect(performer.step(0)).toEqual({ frame: cheer.from, busy: true });
-    expect(performer.step(250).frame).toBe(cheer.from + 3);
+    expect(performer.step(250).frame).toBe(cheer.from + 6);
     expect(performer.step(5000)).toEqual({ frame: cheer.from + cheer.frames, busy: false });
   });
 
@@ -88,16 +88,28 @@ describe("which frame an avatar shows", () => {
     expect(tempoFor("ana").phase).toBe(tempoFor("ana").phase);
   });
 
-  it("cuts to a new state through a blink in the pixel family", () => {
+  it("changes state in the pixel family with one blink, on whole frames: the old face closes, then the new one opens", () => {
     const performer = new Performer("pixel", "row", "ana");
-    performer.setState("idle", 0, true);
+    performer.setState("asleep", 0, true);
     performer.setState("needs-you", 1000);
+    const perFrame = 1000 / 24;
+    const leave = at(pixel, "asleep/leave");
+    expect(performer.step(1000).frame).toBe(leave.from);
+    expect(performer.step(1000 + perFrame + 1).frame).toBe(leave.from + 1);
     const enter = at(pixel, "needs-you/enter");
-    expect(performer.step(1000).frame).toBe(enter.from);
+    expect(performer.step(1000 + leave.frames * perFrame + 1).frame).toBe(enter.from);
     // Then its intro (the hop that calls for you), ending on the state's pose.
     const hey = at(pixel, "needs-you/hey");
-    expect(performer.step(1000 + 1000 / 12 + 1).frame).toBe(hey.from);
+    expect(performer.step(1000 + (leave.frames + enter.frames) * perFrame + 1).frame).toBe(hey.from);
     expect(performer.step(4000)).toEqual({ frame: hey.from + hey.frames, busy: false });
+  });
+
+  it("opens its eyes again on the rest pose when a pixel avatar stops showing a state", () => {
+    const performer = new Performer("pixel", "row", "ana");
+    performer.setState("working", 0, true);
+    performer.setState(null, 1000);
+    expect(performer.step(1000).frame).toBe(at(pixel, "working/leave").from);
+    expect(performer.step(3000)).toEqual({ frame: performer.poseFrame(null), busy: false });
   });
 
   it("leaves a state the way it came in the flat family: its enter, backwards, then the next one's", () => {

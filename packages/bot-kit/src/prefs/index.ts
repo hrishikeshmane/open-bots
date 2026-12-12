@@ -43,6 +43,17 @@ export interface RosterPrefs {
 export const ACCENTS = ["bot", "neutral"] as const;
 export type Accent = (typeof ACCENTS)[number];
 
+/**
+ * Settings › General › Chat width (settings-plus §1.3): how wide the feed and the composer may get
+ * on a computer or tablet (bot-ui theme.css `data-chat-width`). A phone is always full width.
+ */
+export const CHAT_WIDTHS = ["narrow", "medium", "wide"] as const;
+export type ChatWidth = (typeof CHAT_WIDTHS)[number];
+
+/** Settings › General › Motion (§1.4): as this computer asks, or reduced here whatever it asks. */
+export const MOTIONS = ["system", "reduced"] as const;
+export type Motion = (typeof MOTIONS)[number];
+
 export interface Prefs {
   readonly version: typeof PREFS_VERSION;
   /** Provider instance and model for new Bots; null means the bots instance's own default. */
@@ -64,6 +75,10 @@ export interface Prefs {
   readonly accent: Accent;
   /** The browser checks spelling in text fields (Settings › Appearance). Added in v1: older documents read true. */
   readonly spellcheck: boolean;
+  /** Added in v1: older documents read "medium". */
+  readonly chatWidth: ChatWidth;
+  /** Added in v1: older documents read "system". */
+  readonly motion: Motion;
 }
 
 export interface PrefsPatch {
@@ -73,6 +88,8 @@ export interface PrefsPatch {
   readonly roster?: Partial<RosterPrefs>;
   readonly accent?: Accent;
   readonly spellcheck?: boolean;
+  readonly chatWidth?: ChatWidth;
+  readonly motion?: Motion;
 }
 
 export const DEFAULT_PREFS: Prefs = Object.freeze({
@@ -83,6 +100,8 @@ export const DEFAULT_PREFS: Prefs = Object.freeze({
   roster: Object.freeze({ showRawT3Projects: false, sectionOrder: Object.freeze([]), pinOrder: Object.freeze([]), sidebarOrder: "recent" as SidebarOrder }),
   accent: "bot",
   spellcheck: true,
+  chatWidth: "medium",
+  motion: "system",
 });
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -135,6 +154,8 @@ export function decodePrefs(value: unknown): Prefs {
     roster: decodeRoster(value.roster),
     accent: ACCENTS.find((accent) => accent === value.accent) ?? DEFAULT_PREFS.accent,
     spellcheck: typeof value.spellcheck === "boolean" ? value.spellcheck : DEFAULT_PREFS.spellcheck,
+    chatWidth: CHAT_WIDTHS.find((width) => width === value.chatWidth) ?? DEFAULT_PREFS.chatWidth,
+    motion: MOTIONS.find((motion) => motion === value.motion) ?? DEFAULT_PREFS.motion,
   };
 }
 
@@ -157,6 +178,8 @@ export function mergePrefs(current: Prefs, patch: PrefsPatch): Prefs {
     roster: { ...current.roster, ...patch.roster },
     ...(patch.accent === undefined ? {} : { accent: patch.accent }),
     ...(patch.spellcheck === undefined ? {} : { spellcheck: patch.spellcheck }),
+    ...(patch.chatWidth === undefined ? {} : { chatWidth: patch.chatWidth }),
+    ...(patch.motion === undefined ? {} : { motion: patch.motion }),
   });
 }
 

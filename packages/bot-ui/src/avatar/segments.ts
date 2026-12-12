@@ -3,6 +3,7 @@
  * (./lottie.ts) writes them into each animation as markers and the sequencer (./performer.ts)
  * plays them by name, both from this one table.
  *   `<state>/enter`      the rest pose to the state's pose (played backwards, it leaves the state)
+ *   `<state>/leave`      a family with `leave`: what plays as the state ends, in its pose
  *   `<state>/<clip>`     the state's intro, loop and beats
  *   `<state>/!<name>`    a reaction, played over the state
  * A segment of N frames starts at `from`; frame `from + N` holds the pose it ends on, and one more
@@ -25,6 +26,7 @@ export function clipsOf(motion: FamilyMotion): ReadonlyArray<{ readonly name: st
     const definition = motion.states[state];
     const pose: Pose = { ...REST, ...definition.pose };
     out.push({ name: `${state}/enter`, clip: motion.enter(pose), pose });
+    if (motion.leave) out.push({ name: `${state}/leave`, clip: motion.leave(pose), pose });
     const names = new Set<string>();
     if (definition.intro) names.add(definition.intro);
     if (definition.loop) names.add(definition.loop);

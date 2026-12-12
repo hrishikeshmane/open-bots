@@ -65,8 +65,24 @@ export function loopbackListeners(port, { procRoot = "/proc", v6Loopback = false
   return found;
 }
 
-/** A `netstat -anv -p tcp` row: proto, the queues, the local and foreign address, the state, four counters, then `<process>:<pid>` (a name may hold spaces). */
-const NETSTAT_ROW = /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(\S+)\s+\S+\s+LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+.*?:(\d+)\s/;
+/**
+ * A `netstat -anv -p tcp` row: proto, the queues, the local and foreign address, the state, four
+ * counters, then who holds it. macOS prints that two ways, and the header says which:
+ *   `process:pid`  `<process>:<pid>` in one column (a name may hold spaces); macOS 26
+ *   `pid   epid`   the pid and the effective pid in two columns; macOS 15 and older
+ */
+const NETSTAT_ROWS = Object.freeze({
+  named: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(\S+)\s+\S+\s+LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+.*?:(\d+)\s/,
+  columns: /^tcp(?:4|6|46)?\s+\d+\s+\d+\s+(\S+)\s+\S+\s+LISTEN\s+\d+\s+\d+\s+\d+\s+\d+\s+(\d+)\s+\d+\s/,
+});
+
+/** Which row shape a netstat table has, from its header; null for a header this doesn't know (the caller then can't tell, and refuses). */
+function netstatRowShape(table) {
+  const header = table.split("\n").find((line) => /\bLocal Address\b/.test(line)) ?? "";
+  if (/\bprocess:pid\b/.test(header)) return NETSTAT_ROWS.named;
+  if (/\bpid\s+epid\b/.test(header)) return NETSTAT_ROWS.columns;
+  return null;
+}
 
 /** netstat's local address (`127.0.0.1.4773`, `*.4773`, `::1.4773`) taking 127.0.0.1:`port` (and [::1] with `v6Loopback`). */
 function netstatTakesLoopback(local, port, { v6Loopback = false } = {}) {
@@ -79,14 +95,16 @@ function netstatTakesLoopback(local, port, { v6Loopback = false } = {}) {
 /**
  * macOS: LISTEN sockets that take 127.0.0.1:`port` (and [::1] with `v6Loopback`), every user's,
  * from `netstat -anv -p tcp`: `[{ uid, pid }]`, `uid` from `ps` (null: the process is gone). null
- * when netstat can't be run or prints no table.
+ * when netstat can't be run, prints no table, or prints one whose columns this doesn't know.
  */
 export function netstatListeners(port, { v6Loopback = false, run = spawnSync } = {}) {
   const table = run("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8", timeout: 5000, env: { PATH: "/usr/bin:/bin:/usr/sbin" } });
   if (table.status !== 0 || typeof table.stdout !== "string" || !/\bLocal Address\b/.test(table.stdout)) return null;
+  const row = netstatRowShape(table.stdout);
+  if (row === null) return null;
   const pids = [];
   for (const line of table.stdout.split("\n")) {
-    const match = NETSTAT_ROW.exec(line.trim());
+    const match = row.exec(line.trim());
     if (match && netstatTakesLoopback(match[1], port, { v6Loopback })) pids.push(Number(match[2]));
   }
   if (pids.length === 0) return [];

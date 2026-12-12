@@ -36,7 +36,7 @@ pins.
 
 | Local file | Source | Note
 | --- | --- | ---
-| `src/components/avatarArt.ts` | `packages/bot-ui/src/avatar/characters.ts`, `motion.ts`, `still.ts` | A copy of every character of both families at rest and in each state's pose (a body path and two white eyes), written by `scripts/sync-avatar-art.mjs`: run it after a change there (`--check` fails when it is stale; `npm run check` runs it).
+| `src/components/avatarArt.ts` | `packages/bot-ui/src/avatar/characters.ts`, `motion.ts`, `still.ts` | A copy of every character of both families at rest and in each state's pose (a body path and two eyes), and each pixel character's form once (`PAINT`), written by `scripts/sync-avatar-art.mjs`: run it after a change there (`--check` fails when it is stale; `npm run check` runs it).
 | `src/components/Avatar.tsx` | `packages/bot-ui/src/avatar/BotAvatar.tsx` (`StillAvatar`), `apps/bot-web/src/features/roster/parts.tsx` (`RosterAvatar`, `BADGE`, `AVATAR_STATE`), `features/chat/ChatPill.tsx` | The still avatar with react-native-svg (the web plays the characters' Lottie animations; the phone does not yet) and the status badge; bot-kit `lookFor` for the look a Bot didn't choose.
 | `src/lib/color.ts` | `packages/bot-ui/src/styles/theme.css` (bubble accent, Polish 18) | The linear-light darkening of your bubble's fill, as a function.
 | `src/theme.ts` | `packages/bot-ui/src/styles/theme.css` | Light `:root` and `.dark` values (`--bot-bubble` and `--user-bubble` are the surface in dark).

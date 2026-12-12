@@ -29,8 +29,8 @@
 
 /* The decisions dock under reduced motion (review r1 SHOULD 7): its card and "Also waiting" line
    only fade, never slide; a wrapper rule over the copied banner parts, which stay verbatim. */
-@media (prefers-reduced-motion: reduce) {
-  [data-testid="decision-dock"] * {
+[data-testid="decision-dock"] * {
+  @variant motion-reduce {
     translate: none !important;
     transform: none !important;
     transition-property: opacity !important;

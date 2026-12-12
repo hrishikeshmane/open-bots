@@ -191,7 +191,7 @@ identity is its `KeyboardEvent.code` (`canonicalChord`, e.g. `mod+shift+KeyL`): 
 typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
 1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
 startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
-`mod+,` settings, `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
+`mod+,` settings, `mod+shift+l` theme (Light and Dark swap, so do Warm and Black), `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
 `ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bots, then group chats, 1…9, `mod+[`/`mod+]`
 back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` New Bot (bots), `mod+d` Dictate (voice, not in the palette), `mod+f` find in chat
 (only while a chat is on screen, else the browser's find). Reserved for chat:
@@ -271,9 +271,13 @@ browser isn't allowed to push, read live through lib/webpush `usePushPermission(
 Notifications banner `PushBanner.tsx` and the device row read too). Each page has a one-line subtitle (`usePageSubtitle`).
 Notifications' quiet hours are the day line (bot-ui `DayLine.tsx` over bot-kit `notify/dayLine.ts`,
 mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch.
-Rows another unit still builds (chat width, motion, open at login, Quick ask,
-plan rings) are in `sections.ts` with `until`, hidden until their
-unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
+Rows another unit still builds (chat width, motion) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`usage` and `desktop` have: Models and usage opens with Usage, `account/PlanCard.tsx`
+`UsageSummary` over `usePlan.ts` `useUsageForecast` and bot-kit `usage/forecast.ts`, whose numbers
+[usage-forecast.md](usage-forecast.md) explains, then Limits, `PlanRings`, a ring per plan window drawn with
+bot-ui's `MeterRing` from `ContextWindowMeter`; General ends with the Desktop app group,
+`DesktopSettings.tsx` over lib/desktop `desktopSettings`, only inside the desktop app: its rows carry
+`only: "desktop"` and a browser's search, palette and links never see them; `proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`; SP2's day line and banner have landed). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
 `SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
@@ -489,6 +493,13 @@ mockup; `scripts/qa/roster-measure.mjs --manifest …` counts the wire cost (Web
 thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsStats": …}` step).
 
 ## Search
+
+**Tasks** (`features/tasks/`, docs/design/tasks.md): `/tasks`, one list of what waits on you, what works
+and what finished today across every Bot, built by bot-kit `tasks` `buildTasks` from live browser data
+(`useTasks`); a sidebar `main` section (`tasks-nav`, order 60) with the waiting count, ⌥T / `g t`, the
+palette's "Tasks". `useTasks().waitingCount` is the page's and the row's count; `useTasks().botsWaiting` (Bots that need you, the launcher's push count) is the tab badge (`features/pwa/PwaOverlay`). Test ids
+`tasks-page` (`data-waiting`), `tasks-waiting|working|done`, `task-row` (`data-kind`, `data-slug`),
+`task-line`, `task-option`, `task-allow`, `task-stop`, `tasks-empty`, `tasks-next`. E2E: `scripts/qa/tasks-e2e.ts`.
 
 **Search** (`features/search/`): ⌘K's Messages group (a `matchesQuery` palette source over the
 adapter's `t3.search`, Bots mapped by project with bot-kit `messageResults`; other projects' chats

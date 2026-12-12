@@ -95,9 +95,13 @@ One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook wi
 Settings › Computer › **Keeps running after a restart** (`apps/openbots/src/control/serviceApi.mjs`),
 both `admin`: a phone gets 403 `local_only`. The answer is read from the service manager on every
 call (`systemctl --user is-enabled`, `launchctl print-disabled`, the crontab's two lines), never
-assumed: `{ on, available, kind: "systemd-user" | "launchd" | "cron" | null, installed, installedAt,
+assumed: `{ on, available, reason, kind: "systemd-user" | "launchd" | "cron" | null, installed, installedAt,
 notes: [{ id, text, command }], command, failure }`. `on`: OpenBots starts by itself after a
-restart; `available`: this computer has a manager OpenBots can use; `notes`: what is left, as text
+restart; `available`: this computer has a manager OpenBots can use, and a service could run this
+OpenBots; `reason` (with `available: false`): why one couldn't, from `serviceCli.mjs`
+`serviceNodeProblem`: the desktop app run from its disk image, from the copy macOS makes of a
+downloaded app, or from an AppImage's mount, all gone after a restart (a PUT `on` then changes
+nothing and answers that as `failure`, with no command); `notes`: what is left, as text
 with a command (`linger`: `sudo loginctl enable-linger <you>`; `secret`: a key the service won't
 keep, `openbots setup --service`). The PUT body is exactly `{ on: true | false }` (400 otherwise;
 the kind, name and every path come from the install). Neither way stops OpenBots: on starts the

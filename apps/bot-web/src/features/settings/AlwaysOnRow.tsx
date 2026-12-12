@@ -20,6 +20,8 @@ type Read = { readonly kind: "loading" } | { readonly kind: "ready"; readonly st
 /** The row's one line for a status the launcher read. */
 export function alwaysOnLine(status: ServiceStatus): string {
   if (status.dev) return "A dev stack doesn't keep itself running after a restart (npm run dev starts it).";
+  // The launcher's own sentence: why it can't be on from here, and what to do (serviceCli.mjs serviceNodeProblem).
+  if (!status.available && !status.on && status.reason) return `Off: ${status.reason.replace(/\.$/u, "")}.`;
   if (!status.available && !status.on) return "This computer has no service manager OpenBots can use, so OpenBots runs until it restarts.";
   if (status.on) {
     if (status.kind === "launchd") return "On: OpenBots starts again by itself when you log in to this Mac.";

@@ -1,0 +1,111 @@
+// What a release holds and how its tag is cut (scripts/release/): the names the workflow checks,
+// install.sh downloads and `openbots update` asks for must be one list.
+import assert from "node:assert/strict";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+import { checkAssets, expectedAssets, releaseNotes, releaseVersion } from "../release/assets.mjs";
+import { SCAN_TRAILER, tagMessage, tagProblem } from "../release/tag.mjs";
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
+const names = (version) => expectedAssets(version).map((asset) => asset.name);
+
+describe("a release's files", () => {
+  it("the launcher, the web app and the desktop app share one version", () => {
+    assert.match(releaseVersion(root), /^\d+\.\d+\.\d+/);
+  });
+
+  it("are the package, the installer and the desktop app for each target", () => {
+    assert.deepEqual(names("1.2.3"), [
+      "openbots-1.2.3.tgz",
+      "install.sh",
+      "OpenBots-1.2.3-arm64.dmg",
+      "OpenBots-1.2.3-arm64-mac.zip",
+      "OpenBots-1.2.3-x86_64.AppImage",
+      "OpenBots-1.2.3-amd64.deb",
+      "OpenBots-1.2.3-arm64.AppImage",
+      "OpenBots-1.2.3-arm64.deb",
+    ]);
+  });
+
+  it("a folder that lacks one, or holds something else, is refused", () => {
+    assert.deepEqual(checkAssets([...names("1.2.3"), "SHA256SUMS"], "1.2.3"), { missing: [], extra: [] });
+    assert.deepEqual(checkAssets(names("1.2.3").slice(1), "1.2.3").missing, ["openbots-1.2.3.tgz"]);
+    assert.deepEqual(checkAssets([...names("1.2.3"), "builder-debug.yml"], "1.2.3").extra, ["builder-debug.yml"]);
+    assert.deepEqual(checkAssets(names("1.2.2"), "1.2.3").missing.length, 7, "another version's files are not this release's");
+  });
+
+  it("install.sh asks for the names the release publishes", () => {
+    const installer = read("install.sh");
+    for (const asset of ["openbots-$version.tgz", "OpenBots-$version-arm64-mac.zip", "OpenBots-$version-x86_64.AppImage", "OpenBots-$version-arm64.AppImage"]) {
+      assert.ok(installer.includes(asset), `install.sh doesn't name ${asset}`);
+      assert.ok(names("9.9.9").includes(asset.replace("$version", "9.9.9")), `${asset} isn't a release file`);
+    }
+  });
+
+  it("the notes say how to install and what a Mac asks, in words a person reads", () => {
+    const notes = releaseNotes("1.2.3", expectedAssets("1.2.3").map((asset) => ({ ...asset, size: 2 * 1048576 })));
+    assert.match(notes, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/hrishikeshmane\/open-bots\/main\/install\.sh \| sh/);
+    assert.match(notes, /Open Anyway/);
+    // A Mac person is told what is missing there, rather than left to look for it.
+    assert.match(notes, /A Bot's own browser works on Linux only today/);
+    assert.doesNotMatch(notes, /playwright|headless/i);
+    assert.match(notes, /\| \[OpenBots-1\.2\.3-amd64\.deb\]\(https:\/\/github\.com\/hrishikeshmane\/open-bots\/releases\/download\/v1\.2\.3\/OpenBots-1\.2\.3-amd64\.deb\) \| 2\.0 MB \|/);
+    assert.doesNotMatch(notes, /\bT3\b/);
+  });
+});
+
+describe("a release's tag", () => {
+  const commit = "a".repeat(40);
+  const ok = { tag: "v1.2.3", type: "tag", message: tagMessage("1.2.3", commit), commit, version: "1.2.3" };
+
+  it("records the private-word scan of the commit it points at", () => {
+    assert.equal(tagMessage("1.2.3", commit), `OpenBots 1.2.3\n\n${SCAN_TRAILER}: passed on ${commit}\n`);
+    assert.equal(tagProblem(ok), null);
+  });
+
+  it("is refused when it is another version's, lightweight, unrecorded, or recorded for another commit", () => {
+    assert.match(tagProblem({ ...ok, tag: "v1.2.4" }), /a release's tag is v1\.2\.3/);
+    assert.match(tagProblem({ ...ok, type: "commit", message: "" }), /lightweight tag/);
+    assert.match(tagProblem({ ...ok, message: "OpenBots 1.2.3\n" }), /doesn't record the private-word scan/);
+    assert.match(tagProblem({ ...ok, commit: "b".repeat(40) }), /cut it again on the commit it tags/);
+    assert.match(tagProblem({ ...ok, message: `${SCAN_TRAILER}: skipped\n` }), /doesn't record/);
+  });
+});
+
+describe("the release workflow", () => {
+  const workflow = read(".github/workflows/release.yml");
+
+  it("pins every action to a full commit", () => {
+    const uses = [...workflow.matchAll(/^\s*(?:- )?uses:\s*(\S+)/gm)].map((match) => match[1]);
+    assert.ok(uses.length > 5);
+    for (const action of uses) assert.match(action, /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/, `${action} isn't pinned to a commit`);
+  });
+
+  it("writes to the repo in one job only, and only on a version tag, as a draft", () => {
+    const grants = [...workflow.matchAll(/^\s+contents: write$/gm)];
+    assert.equal(grants.length, 1);
+    const release = workflow.slice(workflow.indexOf("\n  release:\n"));
+    assert.ok(release.includes("contents: write"));
+    assert.match(release, /if: github\.event_name == 'push' && startsWith\(github\.ref, 'refs\/tags\/v'\)/);
+    assert.match(release, /gh release create "\$TAG" release-assets\/\* --draft --verify-tag/);
+    assert.doesNotMatch(workflow, /--draft=false"?\s*$/m, "nothing publishes the draft");
+    assert.doesNotMatch(workflow, /npm publish|id-token: write/);
+  });
+
+  it("never skips the private-word scan by weakening it: the tag carries the record, and the workflow checks it", () => {
+    assert.match(workflow, /node scripts\/release\/tag\.mjs --verify "\$TAG"/);
+    assert.doesNotMatch(workflow, /--publishable/);
+    assert.doesNotMatch(workflow, /OPEN_BOTS_PRIVATE_SCAN/);
+  });
+
+  it("hands signing secrets to a tag or manual run only, never to a pull request", () => {
+    for (const name of ["CSC_LINK", "CSC_KEY_PASSWORD", "APPLE_API_KEY", "APPLE_API_KEY_ID", "APPLE_API_ISSUER"]) {
+      assert.ok(workflow.includes(`github.event_name != 'pull_request' && secrets.${name} || ''`), name);
+    }
+    assert.doesNotMatch(workflow, /pull_request_target/);
+  });
+});

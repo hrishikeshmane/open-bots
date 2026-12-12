@@ -10,6 +10,7 @@ import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, Out
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ArrowDownIcon, HourglassIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
@@ -83,7 +84,6 @@ function naturalHeight(root: HTMLElement): number {
   // The root's will-change makes it the rows' offsetParent, so their offsets already start at its top.
   return last.offsetTop + last.offsetHeight - (last.offsetParent === root ? 0 : root.offsetTop);
 }
-const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface FeedActions {
   readonly onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => void;

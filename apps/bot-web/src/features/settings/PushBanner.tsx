@@ -13,6 +13,7 @@
  */
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "@open-bots/bot-ui/components/popover";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
@@ -53,8 +54,7 @@ export function howToAllow(userAgent: string): { readonly browser: string; reado
   return { browser: "your browser", steps: ["Open this site's settings (often the icon left of the address).", "Allow notifications."] };
 }
 
-const reducedMotion = () =>
-  typeof window !== "undefined" && (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true || document.documentElement.dataset.motion === "reduced");
+const reducedMotion = prefersReducedMotion;
 
 /** The banner, live. `source` lets a test stand in for the browser's permission. */
 export function PushBanner(props: { readonly source?: PermissionSource; readonly userAgent?: string }) {
