@@ -225,7 +225,7 @@ Phone: full screen, the nav becomes chips. Opens from `--motion-dialog-from` ove
 | | Computer | this computer, remote access, devices, sandbox and tools |
 | This app | | |
 | | Updates | check for updates, versions |
-| | Advanced | show other chats, diagnostics, apps runtime, sign-in keys, servers |
+| | Advanced | Sidebar (Sidebar order, then show other chats; Sidebar order moved here from General, which had 11 rows against the 10 before a fold), diagnostics, apps runtime, sign-in keys, servers |
 
 Merged: Usage & providers becomes Models and usage. Moved: Channels out of Notifications, Keyboard
 shortcuts to the account menu's Help. Old anchors (`#usage`, `#safety`, `#channels`) keep working.
