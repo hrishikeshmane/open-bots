@@ -90,13 +90,20 @@ Create that dir and (re)write its `settings.json` (idempotent); then the AGENTS.
 
 One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook with the guard's own token (above; `control/t3Guard/api.mjs`, the policy in `t3Guard/index.mjs` and its groups). The launcher finds the calling Bot, chat and run (`t3Guard/context.mjs`) and answers `{ decision, reason, mac }`: `deny` (the call would leave the Bot, or its group refuses it), `ask` (T3's own card goes to the owner) or `none` (T3 runs it), by the Bot's permission level. `mac` signs the verdict over the hook's nonce. Only claude-bots sessions call it; Codex Bots get no guarded tools
 
-### `GET /v1/service`
+### `GET /v1/service`, `PUT /v1/service` `{ on }`
 
-Whether the always-on service is installed (`apps/openbots/src/control/serviceApi.mjs`), read from
-`config/install.json`'s `service` record: `{ installed, kind: "systemd-user" | "launchd" | "cron" | null,
-installedAt, command }`. Admin and read-only; a phone gets 403 `local_only`. Settings › Computer ›
-Always on shows it with the command to copy (`openbots service install`): installing stays the CLI's,
-because it stops and restarts the process serving this API.
+Settings › Computer › **Keeps running after a restart** (`apps/openbots/src/control/serviceApi.mjs`),
+both `admin`: a phone gets 403 `local_only`. The answer is read from the service manager on every
+call (`systemctl --user is-enabled`, `launchctl print-disabled`, the crontab's two lines), never
+assumed: `{ on, available, kind: "systemd-user" | "launchd" | "cron" | null, installed, installedAt,
+notes: [{ id, text, command }], command, failure }`. `on`: OpenBots starts by itself after a
+restart; `available`: this computer has a manager OpenBots can use; `notes`: what is left, as text
+with a command (`linger`: `sudo loginctl enable-linger <you>`; `secret`: a key the service won't
+keep, `openbots setup --service`). The PUT body is exactly `{ on: true | false }` (400 otherwise;
+the kind, name and every path come from the install). Neither way stops OpenBots: on starts the
+service beside the running process, whose `openbots run` watches it; off disables it for the next
+restart. A change that failed answers 200 with what is true and `failure: { message, command }`, the
+command that does it in a terminal. A dev stack answers `dev: true` and its PUT 409 `dev_stack`.
 
 ### `GET /v1/providers/claude`, `POST …/install` `{}`, `POST …/sign-in` `{}`, `POST …/sign-in/code` `{ code }`, `POST …/sign-in/cancel` `{}`
 
