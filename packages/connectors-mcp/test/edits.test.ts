@@ -6,7 +6,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
-import * as os from "node:os";
 import * as path from "node:path";
 import { FakeBackend } from "../src/backend/fake.ts";
 import { ConnectorGateway, type GatewayOptions } from "../src/gateway.ts";
@@ -27,13 +26,14 @@ import { parseAllowlist } from "../src/scope.ts";
 import { serverKeys } from "../src/rules.ts";
 import { fixture } from "./fixtures.ts";
 import { ALL_APPS, gateFor, installedFor } from "./helpers.ts";
+import { scratchDir } from "./scratch.ts";
 
 const NOW = new Date("2026-10-21T12:00:00.000Z");
 const SEND = "gmail_users_messages_send";
 const ORIGINAL = { to: "lilet@northwind.example", subject: "Re: Q4 renewal", body: "Hi Lilet, we can sign this week." };
 
 const tempStore = () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "connectors-edits-"));
+  const dir = scratchDir("connectors-edits-");
   return { dir, store: new FileEditStore(dir) };
 };
 

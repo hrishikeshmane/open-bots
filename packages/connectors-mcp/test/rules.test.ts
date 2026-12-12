@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FakeBackend } from "../src/backend/fake.ts";
 import { buildCatalog } from "../src/catalog.ts";
@@ -21,6 +20,7 @@ import {
 } from "../src/rules.ts";
 import { fixture } from "./fixtures.ts";
 import { context } from "./helpers.ts";
+import { scratchDir } from "./scratch.ts";
 
 const catalog = async () => {
   const overrides = parseOverrides({ rules: [{ match: "gmail/users.messages.batchDelete", deny: true }] });
@@ -139,7 +139,7 @@ test("bundle: every file from one snapshot, indexed with hashes, written atomica
     assert.equal(hash, `sha256:${createHash("sha256").update(files.get(name) ?? "").digest("hex")}`, name);
   }
 
-  const root = mkdtempSync(join(tmpdir(), "connectors-bundle-"));
+  const root = scratchDir("connectors-bundle-");
   const out = join(root, "chief");
   mkdirSync(out);
   writeFileSync(join(out, "stale.json"), "old");

@@ -7,7 +7,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,6 +18,7 @@ import { grantableCatalog } from "../src/catalog.ts";
 import { LAUNCH_ENV_KEYS, repeatedOptions, resolveConfig } from "../src/config.ts";
 import { checkClaudeConfigDir, checkMcpJson, type SelfLaunch } from "../src/installed-rules.ts";
 import { fixture } from "./fixtures.ts";
+import { scratchDir } from "./scratch.ts";
 
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 type Entry = { command: string; args: string[]; env: Record<string, string> };
@@ -40,7 +41,7 @@ const rules = (root: string, bot: string, apps: string, fixturePath: string) => 
 };
 
 const setup = (apps = "gmail:read+outbound,notes") => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-wiring-"));
+  const root = scratchDir("connectors-wiring-");
   const bot = join(root, "bots", "chief");
   mkdirSync(join(bot, ".claude"), { recursive: true });
   const fixturePath = fixtureFile(root);
@@ -97,7 +98,7 @@ const session = (entry: Entry, cwd: string) => {
 };
 
 test("a repeated single-value option is refused (parseArgs would keep the last one)", () => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-wiring-"));
+  const root = scratchDir("connectors-wiring-");
   const base = ["serve", "--bot", "chief", "--bot-dir", root, "--backend", "fake", "--fixture", "f.json", "--audit-file", join(tmpdir(), "a.jsonl")];
   assert.throws(() => resolveConfig([...base, "--apps", "gmail:read", "--apps", "gmail:read+outbound"], {}, root), /--apps is given more than once/);
   assert.throws(() => resolveConfig([...base, "--mode=interactive", "--mode", "unattended"], {}, root), /--mode is given more than once/);
@@ -247,7 +248,7 @@ test("catalog lists every grantable app with the names and classes a Bot granted
   assert.equal(gmail.classes.read, 2);
   assert.equal(catalog.apps.find((app) => app.slug === "stripe")!.classes.financial, 2, "every mutation of a payments app is financial");
 
-  const root = mkdtempSync(join(tmpdir(), "connectors-wiring-"));
+  const root = scratchDir("connectors-wiring-");
   const cli = spawnSync(process.execPath, [CLI, "catalog", "--backend", "fake", "--fixture", fixtureFile(root)], { cwd: root, encoding: "utf8", env: { PATH: process.env.PATH ?? "" } });
   assert.equal(cli.status, 0, cli.stderr);
   assert.deepEqual((JSON.parse(cli.stdout) as { apps: { slug: string }[] }).apps.map((app) => app.slug), ["github", "gmail", "notes", "slack", "stripe"]);
