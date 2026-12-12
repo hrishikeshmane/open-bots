@@ -392,8 +392,6 @@ ssh -N -L 5174:127.0.0.1:5174 -L 4773:127.0.0.1:4773 -L 4779:127.0.0.1:4779 <hos
 
 ### Set up, only if something needs you
 
-<img src="../showcase/setup-1440-dark.png" width="620" alt="Set up OpenBots: one card, Connect Claude, with one button and a line saying OpenBots gets Claude Code for your Bots, then you sign in">
-
 When something keeps Bots from running, the app opens one screen that shows only that one thing,
 with one button. When nothing does, you never see it: the first Bot's chat opens. **Not now**
 closes it; **Details** opens every check (**Settings › Advanced › Diagnostics**).
@@ -468,11 +466,11 @@ Codex ([Bring in](import.md)). It reads nothing until you tap **See what's there
 would bring as counts, and after **Bring it in** says what came over as its next message. **Not
 now** hides the offer; the same thing stays in **Settings › General**.
 
-<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: a hello, a line about what it sees on this install, and a card asking what to take on first with three starter jobs and I'll type my own, the message box ready underneath">
+<img src="../showcase/openbot-first-run-1440-dark.png" width="560" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
 
 ### More Bots
 
-<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot page: a search, categories, the model they run on, the 14 templates from Chief of Staff to Home Admin, then Start blank, Describe the Bot you want and New room">
+<img src="../showcase/new-bot-templates-1440-dark.png" width="560" alt="The New Bot dialog: Import, a search, categories, the model the Bots run on, then the templates, starting with Chief of Staff, Inbox Triage, Expense Manager and Research Analyst">
 
 1. Press **+** (New Bot), next to Search at the top of the sidebar.
 2. Tap a template (12 of them, like Chief of Staff, Inbox Triage or Travel Planner; search or pick
@@ -484,10 +482,11 @@ now** hides the offer; the same thing stays in **Settings › General**.
    nothing and makes no model call, so just write to it when you're ready. **Skip intro** (in
    **More options**, or for every new Bot in **Settings › New Bots**) opens the chat empty instead.
 
-A template's routines start paused, so nothing runs until you say so. With Bots, Home stays quiet:
-your Bots in the sidebar, and a banner only when something needs you.
+A template's routines start paused, so nothing runs until you say so. With Bots, OpenBots opens
+on a Bot's chat (your starred one, else the first in the sidebar), and **Tasks**, at the top of the
+sidebar, gathers everything that needs you.
 
-<img src="../showcase/home-1440-dark.png" width="620" alt="Home on a desktop: Search and + at the top of the sidebar, four Bots with what they are doing, two with a badge that needs you, your name and the Connect apps plug at the bottom, and an empty main pane with New Bot">
+<img src="../showcase/tasks-1440-dark.png" width="620" alt="The Tasks page: three things waiting on you, with Allow once on a command; Expense Manager working, with Stop; and replies done today. The sidebar lists six Bots in Daily, Personal and Work">
 
 ## Always on
 

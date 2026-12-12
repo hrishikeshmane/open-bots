@@ -10,7 +10,7 @@ time, that run is skipped and the routine says so, unless you turn on **Catch up
 (below).
 
 <p>
-  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's panel: a row saying Morning brief failed, its screen (Computer is off), then its routines: Morning brief marked Failed, End-of-day wrap and Weekly review paused, and Asks first at the foot">
+  <img src="../showcase/details-routines-1440-dark.png" width="280" alt="Chief of Staff's panel, on Details: Waiting for you, Morning brief failed; its routines: Morning brief marked Failed, End-of-day wrap and Weekly review paused, and This week and costs; then its model, apps, chats and files">
 </p>
 
 ## Make one
