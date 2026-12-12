@@ -17,7 +17,13 @@
 //   5. Start the stack, send keeper a turn while the page is still cut off from the server, then let
 //      it reconnect: the first subscribe frames carry a non-zero cursor, the new turn appears, no row
 //      is doubled, and gate's card is back (live).
-//   6. Disconnect this browser: the cache database is empty and no Bot directory is kept.
+//   6. A second browser signs every other browser out: the first says so at once and deletes its
+//      chats, shell, server config, Bot directory and Bot names; reloaded with the computer up, and
+//      again with it stopped, it shows the signed-out screen and no chat text or Bot name.
+//   7. The second browser, still signed in, with the computer stopped: a copy confirmed a minute
+//      ago paints; the same copy last confirmed 8 days ago is deleted on load and shows nothing.
+//   8. The computer back: it keeps again; Disconnect this browser leaves the cache database empty
+//      and no Bot directory.
 //
 //   node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]
 import { execFileSync } from "node:child_process";
@@ -163,6 +169,7 @@ const until = async (page: Page, expression: string, ms: number) => {
 
 let exitCode = 0;
 let chrome: Chrome | null = null;
+let otherChrome: Chrome | null = null;
 let current: Page | null = null;
 const failures: Array<string> = [];
 const frames: Array<{ readonly at: number; readonly phase: string; readonly payload: string }> = [];
@@ -356,20 +363,108 @@ try {
   const cardBack = await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 }).catch(() => false);
   check("back: gate's card is answerable again once the server confirms it", cardBack === true);
 
-  // ---- 6. disconnect this browser: the cache goes ----
+  // ---- 6. signed out from another browser: everything kept goes, and nothing shows after ----
+  const KEPT_JS = `JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith("openbots:bot-directory:") || key === "openbots:roster-names" || key === "openbots:roster-looks"))`;
+  const SIGNED_OUT_JS = `!!document.querySelector('[data-testid=signed-out] [data-testid=connection-notice][data-state=unauthorized], [data-testid=connection-notice][data-state=unauthorized]')`;
+  /** Any of a chat's words or a Bot's name anywhere in the page (behind an overlay too). */
+  const LEAKS_JS = `(() => { const text = document.body.innerText; return ${JSON.stringify([...TURNS, MISSED, APPROVE])}.filter((words) => text.includes(words)).concat(/\\b(Keeper|Gate)\\b/.test(text) ? ["a Bot's name"] : []); })()`;
+  const emptied = async (target: Page) => {
+    for (const started = Date.now(); Date.now() - started < 10_000; await sleep(300)) {
+      db = await target.evaluate(DB_JS);
+      if (db.kinds.length === 0 && db.meta === 0) break;
+    }
+    return db.kinds.length === 0 && db.meta === 0;
+  };
+  phase = "signout";
+  // A second browser (its own profile) pairs, opens both chats so it keeps them too, and signs every other browser out.
+  otherChrome = (await launchChrome()) as Chrome;
+  const other = await otherChrome.newPage({ width: 1440, height: 900 });
+  const otherLink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!otherLink) throw new Error("no pairing link for the second browser");
+  await other.goto(otherLink);
+  await other.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
+  await other.goto(`${web}${gatePath}`);
+  await until(other, `${feedText}.includes(${JSON.stringify(APPROVE)})`, 30_000);
+  await other.goto(`${web}${keeperPath}`);
+  await until(other, `${feedText}.includes(${JSON.stringify(MISSED)})`, 30_000);
+  await page.goto(`${web}${keeperPath}`);
+  await until(page, `${feedText}.includes(${JSON.stringify(MISSED)})`, 30_000);
+  db = await page.evaluate(DB_JS);
+  check("before the sign-out: the first browser keeps its chats and its Bot directory", db.kinds.filter((kind: string) => kind === "thread").length >= 2 && (JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>).length >= 1, db);
+  await other.goto(`${web}/settings#devices`);
+  await other.waitFor("[data-testid=devices-sign-out-others]", { timeout: 30_000 });
+  await other.evaluate(pressJs("[data-testid=devices-sign-out-others]"));
+  await other.waitFor("[data-testid=devices-sign-out-others-confirm]", { timeout: 10_000 });
+  await other.evaluate(pressJs("[data-testid=devices-sign-out-others-confirm]"));
+  const saidSignedOut = await until(page, SIGNED_OUT_JS, 20_000);
+  await page.screenshot(path.join(out, "signed-out-live.png"));
+  check("signed out from another browser: this one says so, with no reload", saidSignedOut === true);
+  check("signed out: the cache database is empty (every chat, the shell, the server config)", await emptied(page), db);
+  await sleep(2_500);
+  const keptAfterSignOut = JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>;
+  check("signed out: no Bot directory and no Bot names are kept", keptAfterSignOut.length === 0, keptAfterSignOut);
+  // A reload while the computer still answers: the server refuses the session on the first try.
+  await page.goto(`${web}${keeperPath}`);
+  const refusedOnBoot = await until(page, SIGNED_OUT_JS, 20_000);
+  await sleep(1_500);
+  let leaks: Array<string> = await page.evaluate(LEAKS_JS);
+  check("signed out, reloaded with the computer up: the signed-out screen, no chat text, no Bot names", refusedOnBoot === true && leaks.length === 0, leaks);
+  check("…and still nothing kept", (await emptied(page)) && (JSON.parse(await page.evaluate(KEPT_JS)) as Array<string>).length === 0, db);
+
+  // The computer stops: the signed-out browser shows nothing of what it had.
+  runtimeJson = await (await fetch(`${web}/openbots.json`)).text();
+  openbots("stop");
+  await new Promise<void>((resolve) => server.listen(Number(values["web-port"]), "127.0.0.1", resolve));
+  await sleep(500);
+  phase = "signout-down";
+  await page.goto(`${web}${keeperPath}`);
+  const signedOutDown = await until(page, SIGNED_OUT_JS, 15_000);
+  await sleep(2_000);
+  leaks = await page.evaluate(LEAKS_JS);
+  await page.screenshot(path.join(out, "signed-out-computer-stopped.png"));
+  check("signed out, reloaded with the computer stopped: the signed-out screen, no chat text, no Bot names", signedOutDown === true && leaks.length === 0, leaks);
+  await page.goto(`${web}/`);
+  await sleep(2_500);
+  leaks = await page.evaluate(LEAKS_JS);
+  check("…and the same on Home", (await page.evaluate(SIGNED_OUT_JS)) === true && leaks.length === 0, leaks);
+
+  // ---- 7. a copy this browser could not confirm for more than a week is dropped on load ----
+  // The second browser is still signed in and keeps both chats. With the computer stopped it
+  // cannot know whether it was signed out, so what it keeps has an age limit.
+  phase = "aged";
+  await other.goto(`${web}${keeperPath}`);
+  const freshPaints = await until(other, `${feedText}.includes(${JSON.stringify(MISSED)})`, 15_000);
+  check("computer stopped, confirmed a minute ago: the second browser still shows its last chat", freshPaints === true);
+  const aged = await other.evaluate(`(() => { const key = "openbots:kept:v1"; const all = JSON.parse(localStorage.getItem(key) ?? "{}"); for (const id of Object.keys(all)) all[id] = { confirmedAt: Date.now() - 8 * 24 * 60 * 60 * 1000 }; localStorage.setItem(key, JSON.stringify(all)); return Object.keys(all).length; })()`);
+  await other.goto(`${web}${keeperPath}`);
+  await sleep(4_000);
+  leaks = await other.evaluate(LEAKS_JS);
+  await other.screenshot(path.join(out, "aged-computer-stopped.png"));
+  check("computer stopped, last confirmed 8 days ago: no chat text and no Bot names on load", aged >= 1 && leaks.length === 0, { aged, leaks });
+  check("…and that copy is deleted, not just hidden", (await emptied(other)) && (JSON.parse(await other.evaluate(KEPT_JS)) as Array<string>).length === 0, db);
+  check("…and it says the computer is out of reach, not that it was signed out", (await other.evaluate(SIGNED_OUT_JS)) === false);
+
+  // ---- 8. the computer is back: the second browser keeps again; Disconnect this browser deletes it ----
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  startStack();
+  cached = null;
   phase = "forget";
-  await page.evaluate(pressJs("[data-testid=account-button]"));
-  await page.waitFor("[data-testid=account-forget]", { timeout: 10_000 });
-  await page.evaluate(pressJs("[data-testid=account-forget]"));
-  await page.waitFor("[data-testid=forget-confirm]", { timeout: 10_000 });
-  await page.evaluate(pressJs("[data-testid=forget-confirm]"));
-  for (const started = Date.now(); Date.now() - started < 10_000; await sleep(300)) {
-    db = await page.evaluate(DB_JS);
-    if (db.kinds.length === 0 && db.meta === 0) break;
+  await other.goto(`${web}${keeperPath}`);
+  const backAgain = await until(other, `${feedText}.includes(${JSON.stringify(MISSED)})`, 45_000);
+  for (const started = Date.now(); Date.now() - started < 15_000; await sleep(500)) {
+    db = await other.evaluate(DB_JS);
+    if (db.kinds.includes("shell") && db.kinds.includes("thread")) break;
   }
-  check("disconnect: the cache database is empty", db.kinds.length === 0 && db.meta === 0, db);
-  const keptDirectories = JSON.parse(await page.evaluate(`JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith("openbots:bot-directory:")))`)) as Array<string>;
-  check("disconnect: no Bot directory is kept", keptDirectories.length === 0, keptDirectories);
+  check("computer back: the second browser shows the chat and keeps it again", backAgain === true && db.kinds.includes("shell") && db.kinds.includes("thread"), db);
+  await other.evaluate(pressJs("[data-testid=account-button]"));
+  await other.waitFor("[data-testid=account-forget]", { timeout: 10_000 });
+  await other.evaluate(pressJs("[data-testid=account-forget]"));
+  await other.waitFor("[data-testid=forget-confirm]", { timeout: 10_000 });
+  await other.evaluate(pressJs("[data-testid=forget-confirm]"));
+  check("disconnect: the cache database is empty", await emptied(other), db);
+  const keptDirectories = JSON.parse(await other.evaluate(`JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith("openbots:bot-directory:") || key === "openbots:kept:v1"))`)) as Array<string>;
+  check("disconnect: no Bot directory and no record of the server is kept", keptDirectories.length === 0, keptDirectories);
   check("no page errors", page.consoleErrors.filter((text) => !/ERR_BLOCKED_BY_CLIENT|ERR_CONNECTION_REFUSED|Failed to load resource|WebSocket/i.test(text)).length === 0, page.consoleErrors.slice(0, 8));
   fs.writeFileSync(path.join(out, "observed.json"), JSON.stringify(observed, null, 2));
   say(`screenshots and observed.json in ${out}`);
@@ -387,6 +482,7 @@ try {
   }
 } finally {
   chrome?.close();
+  otherChrome?.close();
   try {
     openbots("stop");
   } catch {

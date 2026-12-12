@@ -4,6 +4,7 @@ import { TooltipProvider } from "@open-bots/bot-ui/components/tooltip";
 import { RouterProvider, type AnyRoute } from "@tanstack/react-router";
 import { useEffect } from "react";
 
+import { watchKeptData } from "../connection/keptDataGuard";
 import { appAtomRegistry } from "../lib/atomRegistry";
 import { router } from "./router";
 
@@ -25,6 +26,8 @@ export function App() {
     const idle = window.requestIdleCallback(preload, { timeout: 5000 });
     return () => window.cancelIdleCallback(idle);
   }, []);
+  // A server that signs this browser out deletes what the browser kept of it, on any screen.
+  useEffect(() => watchKeptData(), []);
   return (
     <RegistryContext.Provider value={appAtomRegistry}>
       <TooltipProvider>

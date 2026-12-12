@@ -21,11 +21,13 @@ import { useEffect, useMemo } from "react";
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "../../connection/control";
+import { isSignedOut, mayKeep } from "../../connection/keptData";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { launcherCli } from "../../connection/launcherCli";
 import { appAtomRegistry } from "../atomRegistry";
 import { botJsonOutcome, botJsonReadable, readBotJson } from "./botJson";
 import { dropDirectorySnapshot, readDirectorySnapshot, writeDirectorySnapshot } from "./directorySnapshot";
+import { forgetKnownNames } from "./knownNames";
 import { makeSpecCache, type SpecRead } from "./specCache";
 
 type ListingState =
@@ -72,6 +74,12 @@ const restoredListings = new WeakSet<BotsListing>();
 const restoredSpecs = new Map<string, ReadonlyArray<SpecRead>>();
 
 function restoreDirectory(environmentId: string): ListingState {
+  // Signed out, or too long without a connection the server accepted: nothing kept is shown, and it goes.
+  if (!mayKeep(environmentId)) {
+    dropDirectorySnapshot(environmentId);
+    forgetKnownNames();
+    return IDLE;
+  }
   const snapshot = readDirectorySnapshot(environmentId);
   if (snapshot === null) return IDLE;
   restoredListings.add(snapshot.listing);
@@ -93,7 +101,7 @@ function saveDirectorySoon(environmentId: string): void {
       const state = listingState(environmentId);
       // Only the launcher's own answer, only for the Bots last joined with it, and only while this
       // browser still holds the server's launcher token (a drop removes the copy: never put it back).
-      if (state.status !== "ready" || latest?.environmentId !== environmentId || readLauncherControl(environmentId) === null) return;
+      if (state.status !== "ready" || latest?.environmentId !== environmentId || readLauncherControl(environmentId) === null || !mayKeep(environmentId)) return;
       const folders = new Set(latest.records.map((record) => record.workspaceRoot));
       // Without the install's salt: the next page load needs it only once the launcher answers.
       const { destinationSalt: _salt, ...listing } = state.listing;
@@ -111,6 +119,9 @@ export function refreshBotDirectory(
   environmentId: string | null = readLauncherControl()?.environmentId ?? null,
 ): Promise<void> {
   if (control === null || environmentId === null) return Promise.resolve();
+  // Signed out of this server: its Bots are not listed here until it accepts this browser again
+  // (the connection coming back reads the listing: `recover`).
+  if (isSignedOut(environmentId)) return Promise.resolve();
   const running = inflight.get(environmentId);
   if (running) return running;
   const previous = previousListing(listingState(environmentId));

@@ -19,6 +19,7 @@ import { useSyncExternalStore } from "react";
 
 import { dropDirectorySnapshot } from "../lib/bots/directorySnapshot";
 import { readActiveEnvironmentPreference, subscribeActiveEnvironment } from "./hooks";
+import { forgetKept } from "./keptData";
 import { remoteConfig, runtimeConfigReady } from "./runtimeConfig";
 
 /** `{ [environmentId]: { url, token } }`. */
@@ -190,7 +191,10 @@ export function onLauncherControlSavedElsewhere(callback: () => void): () => voi
 /** Saves (or with null, forgets) the launcher control token of one paired server. */
 export function setLauncherControl(environmentId: string, control: { readonly url: string; readonly token: string; readonly device?: boolean } | null): void {
   // Without the token nothing of that server's Bots is kept in this browser either.
-  if (control === null) dropDirectorySnapshot(environmentId);
+  if (control === null) {
+    dropDirectorySnapshot(environmentId);
+    forgetKept(environmentId);
+  }
   const { [environmentId]: _previous, ...rest } = readEntries();
   writeEntries(control === null ? rest : { ...rest, [environmentId]: { url: control.url, token: control.token, ...(control.device === true ? { device: true } : {}) } });
 }

@@ -93,6 +93,45 @@ const threadIds = async (store: ReturnType<typeof open>, env: EnvironmentId, ids
   return found;
 };
 
+describe("the cache behind the host's rule (signed out, or too long unconfirmed)", () => {
+  it("while the host says no: a load finds nothing and deletes what is there; a save writes nothing", async () => {
+    const idb = fakeIndexedDb();
+    const kept = open(idb);
+    await run(kept.saveShell(envA, shell, origin));
+    await run(kept.saveThread(envA, detail(waiting)));
+    await run(kept.saveServerConfig(envA, serverConfig));
+    expect(committed(idb).size).toBe(3);
+
+    let allowed = false;
+    const gated = makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, CACHE_LIMITS), CACHE_LIMITS, () => allowed);
+    expect(Option.isNone(await run(gated.loadThread(envA, waiting.thread.id)))).toBe(true);
+    // The first read under "no" emptied the server's rows: nothing of it is on disk any more.
+    expect(committed(idb).size).toBe(0);
+    expect(Option.isNone(await run(gated.loadShell(envA)))).toBe(true);
+    expect(Option.isNone(await run(gated.loadServerConfig(envA)))).toBe(true);
+    await run(gated.saveShell(envA, shell, origin));
+    await run(gated.saveThread(envA, detail(waiting)));
+    await run(gated.saveServerConfig(envA, serverConfig));
+    expect(committed(idb).size).toBe(0);
+
+    // The server accepts this browser again: it keeps again.
+    allowed = true;
+    await run(gated.saveThread(envA, detail(waiting)));
+    expect(Option.isSome(await run(gated.loadThread(envA, waiting.thread.id)))).toBe(true);
+  });
+
+  it("asks per server: one signed-out server's rows go, another's stay", async () => {
+    const idb = fakeIndexedDb();
+    const kept = open(idb);
+    await run(kept.saveServerConfig(envA, serverConfig));
+    await run(kept.saveServerConfig(envB, { ...serverConfig, environment: { ...serverConfig.environment, environmentId: envB } }));
+    const gated = makeEnvironmentCache(makeIndexedDbCacheDatabase(idb.factory, CACHE_LIMITS), CACHE_LIMITS, (environmentId) => environmentId !== envA);
+    expect(Option.isNone(await run(gated.loadServerConfig(envA)))).toBe(true);
+    expect(Option.isSome(await run(gated.loadServerConfig(envB)))).toBe(true);
+    expect(committed(idb).size).toBe(1);
+  });
+});
+
 describe("the IndexedDB orchestration cache", () => {
   it("brings back the shell, a thread and the server config on the next load", async () => {
     const idb = fakeIndexedDb();

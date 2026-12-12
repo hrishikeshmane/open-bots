@@ -178,6 +178,34 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 
 A Bot you share exports as an `.openbots.json` file without memory or secrets.
 
+### What a paired browser keeps
+
+So a reload shows your Bots and your last chat at once, and still shows them while your computer is
+asleep, each browser you pair keeps a copy in its own storage, readable by anyone who can open that
+browser's profile:
+
+- your most recent chats with their text, the sidebar's list of chats and the server's settings:
+  at most 200 chats and 32 MB together, 512 KB per chat (a longer chat is not kept);
+- your Bots' names, looks and settings (each `bot.json`), at most 2 MB;
+- what the page itself needs: the browser's sign-in for your computer, your preferences, unsent
+  drafts and your reactions.
+
+A request waiting for your approval is never answerable from that copy: its card shows only once
+your computer has confirmed it.
+
+The copy of your chats and Bots is deleted:
+
+- when you choose **Forget**, **Disconnect this browser** or a phone's **Sign out**;
+- the moment the browser learns it was signed out: **Sign out others**, a browser or phone you
+  revoked (`openbots sessions --revoke`, `openbots devices --revoke`), or a session that ran out.
+  It then shows only "This browser was signed out" until you connect it again;
+- on its next load, when it has not reached your computer for 7 days.
+
+One limit to know: a browser can only learn it was signed out by asking your computer. If you sign
+out a lost phone or laptop while your computer is off or out of its reach, that device keeps
+showing what it last had for up to 7 days after its last successful connection, then deletes it.
+To clear it sooner, clear that browser's site data, or have it reach your computer once.
+
 ## What leaves your computer
 
 Every day:

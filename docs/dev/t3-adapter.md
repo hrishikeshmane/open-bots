@@ -97,6 +97,16 @@ tests) the store keeps nothing and every load resynchronizes from zero.
   no cache. A database that will not open stays off for the page's life.
 - It clears with the server: T3's registry calls `clear` when a server is removed, which is what
   Forget, Disconnect this browser and a phone's Sign out do. Deleted chats go by `removeThread`.
+- It asks the host before every read and write: `T3Host.mayKeep(environmentId)`. While that says
+  no, a load finds nothing and deletes the server's rows, and a save writes nothing. bot-web's rule
+  is `connection/keptData.ts`: no once the server refused this browser's session, and no after
+  `KEEP_DAYS` (7) without a connection the server accepted. `connection/keptDataGuard.ts` watches
+  every saved server's connection: an accepted one is written down, a refused one (live, or on the
+  first try after a load) calls `t3.servers.dropCache` and drops the Bot directory and the
+  remembered names and looks. The Bot directory asks the same rule (`docs/dev/bots.md`), and
+  `useServerHealth` keeps reading `unauthorized` for a signed-out server that is out of reach, so
+  the signed-out screen shows instead of an empty app. A browser cannot learn it was signed out
+  while its computer is unreachable: `KEEP_DAYS` bounds that.
 - Safety rule: an open approval, question or secret request the server has not confirmed is never
   answerable. Until a thread's state is `live` (`chat.sync.status`), `chatView.ts` leaves its open
   requests out of the chat view: no card, no dock entry, no answerable row. Answered requests keep

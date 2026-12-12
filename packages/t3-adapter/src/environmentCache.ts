@@ -42,7 +42,16 @@ function quietly<A, E, B>(operation: string, effect: Effect.Effect<A, E>, fallba
   );
 }
 
-export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<CacheLimits, "threadBytes" | "shellBytes"> = CACHE_LIMITS) {
+/**
+ * `mayKeep(environmentId)`: may this browser read and write what it keeps of that server now (the
+ * host's rule: false once signed out, or too long without a connection the server accepted)? While
+ * it says no, a load finds nothing and deletes what is there, and a save writes nothing.
+ */
+export function makeEnvironmentCache(
+  database: CacheDatabase,
+  limits: Pick<CacheLimits, "threadBytes" | "shellBytes"> = CACHE_LIMITS,
+  mayKeep: (environmentId: string) => boolean = () => true,
+) {
   const encodeStoredShellSnapshot = makeStoredShellSnapshotEncoder();
   // Compact (T3 mobile's format): local rows are stored once, so more of a chat fits the cap.
   const encodeStoredThreadSnapshot = makeStoredThreadSnapshotEncoder({ format: "compact", maxJsonLength: limits.threadBytes });
@@ -75,7 +84,16 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
       ),
     );
 
-  return Persistence.EnvironmentCacheStore.of({
+  const clearNow = (environmentId: EnvironmentId) => {
+    threadWriteOrder.clearEnvironment(environmentId);
+    clearedAt.set(environmentId, ++ticket);
+    return quietly("clear", database.clearEnvironment(environmentId), undefined);
+  };
+  const reading = <A, E, R>(environmentId: EnvironmentId, load: Effect.Effect<Option.Option<A>, E, R>): Effect.Effect<Option.Option<A>, E, R> =>
+    Effect.suspend(() => (mayKeep(environmentId) ? load : clearNow(environmentId).pipe(Effect.as(Option.none<A>()))));
+  const writing = <E, R>(environmentId: EnvironmentId, save: Effect.Effect<void, E, R>): Effect.Effect<void, E, R> => Effect.suspend(() => (mayKeep(environmentId) ? save : Effect.void));
+
+  const store = Persistence.EnvironmentCacheStore.of({
     loadShell: Effect.fn("OpenBotsEnvironmentCache.loadShell")((environmentId) =>
       quietly(
         "load shell",
@@ -158,10 +176,16 @@ export function makeEnvironmentCache(database: CacheDatabase, limits: Pick<Cache
     saveVcsRefs: Effect.fn("OpenBotsEnvironmentCache.saveVcsRefs")(() => Effect.void),
     removeVcsRefs: Effect.fn("OpenBotsEnvironmentCache.removeVcsRefs")(() => Effect.void),
     clearVcsRefs: Effect.fn("OpenBotsEnvironmentCache.clearVcsRefs")(() => Effect.void),
-    clear: Effect.fn("OpenBotsEnvironmentCache.clear")((environmentId) => {
-      threadWriteOrder.clearEnvironment(environmentId);
-      clearedAt.set(environmentId, ++ticket);
-      return quietly("clear", database.clearEnvironment(environmentId), undefined);
-    }),
+    clear: Effect.fn("OpenBotsEnvironmentCache.clear")((environmentId) => clearNow(environmentId)),
+  });
+  // The same store behind the host's rule: every read and write asks it first.
+  return Persistence.EnvironmentCacheStore.of({
+    ...store,
+    loadShell: Effect.fn("OpenBotsEnvironmentCache.kept.loadShell")((environmentId) => reading(environmentId, store.loadShell(environmentId))),
+    saveShell: Effect.fn("OpenBotsEnvironmentCache.kept.saveShell")((environmentId, snapshot, origin) => writing(environmentId, store.saveShell(environmentId, snapshot, origin))),
+    loadThread: Effect.fn("OpenBotsEnvironmentCache.kept.loadThread")((environmentId, threadId) => reading(environmentId, store.loadThread(environmentId, threadId))),
+    saveThread: Effect.fn("OpenBotsEnvironmentCache.kept.saveThread")((environmentId, snapshot) => writing(environmentId, store.saveThread(environmentId, snapshot))),
+    loadServerConfig: Effect.fn("OpenBotsEnvironmentCache.kept.loadServerConfig")((environmentId) => reading(environmentId, store.loadServerConfig(environmentId))),
+    saveServerConfig: Effect.fn("OpenBotsEnvironmentCache.kept.saveServerConfig")((environmentId, config) => writing(environmentId, store.saveServerConfig(environmentId, config))),
   });
 }

@@ -3,6 +3,7 @@
  * retry/remove/enable, server info (version, providers) and version skew.
  */
 import { ConnectionBlockedError, ConnectionOnboarding, type ConnectionCatalogEntry, type SupervisorConnectionState, connectionProjectionPhase } from "@t3tools/client-runtime/connection";
+import { Persistence } from "@t3tools/client-runtime/platform";
 import { createAtomCommandScheduler, createRuntimeCommand } from "@t3tools/client-runtime/state/runtime";
 import { ProviderInstanceId, type EnvironmentId } from "@t3tools/contracts";
 import { resolveRemotePairingTarget, stripPairingTokenFromUrl } from "@t3tools/shared/remote";
@@ -110,6 +111,13 @@ export function makeServers(rt: T3Runtime) {
     },
   });
 
+  /** Deletes the chats, shell and server config this browser keeps of a server; the saved server stays. */
+  const dropCacheCommand = createRuntimeCommand(atomRuntime, {
+    label: "t3-adapter:servers:dropCache",
+    scheduler,
+    execute: (environmentId: EnvironmentId) => Persistence.EnvironmentCacheStore.pipe(Effect.flatMap((cache) => cache.clear(environmentId))),
+  });
+
   return {
     /** Saved servers. */
     listAtom,
@@ -124,6 +132,8 @@ export function makeServers(rt: T3Runtime) {
       (environmentId) => environmentId as EnvironmentId,
     ),
     remove: wrapCommand(catalog.remove, (environmentId: EnvironmentId) => environmentId, () => undefined),
+    /** Deletes what this browser keeps of a server's chats (a browser that learns it is signed out); `remove` does it too. */
+    dropCache: wrapCommand(dropCacheCommand, (environmentId: EnvironmentId) => environmentId, () => undefined),
     retry: wrapCommand(catalog.retryNow, (environmentId: EnvironmentId) => environmentId, () => undefined),
     /**
      * Re-probes one provider instance (install, login, models), or every instance without

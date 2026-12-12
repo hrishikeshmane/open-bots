@@ -108,7 +108,10 @@ nothing that acts on "the directory is ready" (OpenBot's first run, Bring in) ru
 may be old. Each kept bot.json is read again once when the server's connection is up. A folder the
 server said has no bot.json is never kept: "none" always comes from this page load. The copy goes
 with the launcher token (`setLauncherControl(environmentId, null)`: Forget, Disconnect this
-browser, a phone's Sign out) and when the launcher refuses the token; an answer that is neither a
+browser, a phone's Sign out), when the launcher refuses the token, when the server signs this
+browser out, and on a load more than 7 days after the last connection the server accepted
+(`connection/keptData.ts`, the one rule the chat cache asks too; a signed-out browser reads no
+listing either); an answer that is neither a
 listing nor "out of reach" stops showing it. Tests: `lib/bots/directorySnapshot.test.tsx`; end to
 end, `scripts/qa/cold-cache-e2e.ts` with the computer stopped.
 

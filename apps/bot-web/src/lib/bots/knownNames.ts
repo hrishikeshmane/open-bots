@@ -4,7 +4,11 @@
  * Every place that names a Bot goes through `botName`. The faces keep their own last look
  * (roster parts.tsx).
  */
+import { anySignedOut } from "../../connection/keptData";
+
 const NAMES_KEY = "openbots:roster-names";
+/** The looks the sidebar's rows last showed, per slug (roster parts.tsx keeps them; they go with the names). */
+export const LOOKS_KEY = "openbots:roster-looks";
 let names: Record<string, string> | null = null;
 
 function storedNames(): Record<string, string> {
@@ -27,10 +31,23 @@ export function rememberName(slug: string, name: string): void {
   const all = storedNames();
   if (all[slug] === name) return;
   all[slug] = name;
+  // A signed-out browser writes no Bot's name down (a page still open behind the signed-out screen would put them back).
+  if (anySignedOut()) return;
   try {
     window.localStorage.setItem(NAMES_KEY, JSON.stringify(all));
   } catch {
     // storage full or unavailable: this tab still has it
+  }
+}
+
+/** Forgets every remembered name and look (this browser was signed out, or kept them too long: keptDataGuard.ts). */
+export function forgetKnownNames(): void {
+  names = {};
+  try {
+    window.localStorage.removeItem(NAMES_KEY);
+    window.localStorage.removeItem(LOOKS_KEY);
+  } catch {
+    // storage unavailable: nothing was kept
   }
 }
 

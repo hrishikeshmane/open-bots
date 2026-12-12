@@ -137,7 +137,7 @@ const memoryEnvironmentCache = Persistence.EnvironmentCacheStore.of({
   clear: Effect.fn("Persistence.EnvironmentCacheStore.clear")(() => Effect.void),
 });
 
-export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactory) =>
+export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactory, mayKeep?: (environmentId: string) => boolean) =>
   Layer.effectContext(
     Effect.gen(function* () {
       const catalog = yield* makeCatalogStore(storage);
@@ -249,7 +249,7 @@ export const layerWithStorage = (storage: KeyValueStorage, indexedDb?: IDBFactor
         Context.add(TokenStore.RemoteDpopAccessTokenStore, remoteTokenStore),
         Context.add(
           Persistence.EnvironmentCacheStore,
-          indexedDb === undefined ? memoryEnvironmentCache : makeEnvironmentCache(makeIndexedDbCacheDatabase(indexedDb)),
+          indexedDb === undefined ? memoryEnvironmentCache : makeEnvironmentCache(makeIndexedDbCacheDatabase(indexedDb), undefined, mayKeep),
         ),
       );
     }),

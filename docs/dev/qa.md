@@ -363,9 +363,14 @@ origin: keeper's last message must paint from the cache, the roster must show bo
 no Bot called", and gate must show no card to tap. It starts
 the stack again, sends keeper a turn while the page is still cut off (`Network.setBlockedURLs`), lets
 it reconnect and checks the first shell and thread subscribe frames carry a non-zero
-`afterSequence`, the turn appears once and gate's card comes back. Last, Disconnect this browser
-must leave the cache database empty and no kept Bot directory. Check lines, `observed.json` and
-shots go to `--out`.
+`afterSequence`, the turn appears once and gate's card comes back. Then a second browser (its own
+Chrome profile) pairs and chooses Sign out others: the first must say so with no reload and hold no
+chat, shell, server config, Bot directory or Bot name; reloaded with the computer up, and again
+with it stopped, it must show the signed-out screen and none of the chats' words or the Bots'
+names. The second browser, still signed in and with the computer stopped, must paint its last chat;
+with its last confirmed connection set 8 days back it must show nothing and hold nothing. Last,
+with the computer back, it keeps again, and Disconnect this browser must leave the cache database
+empty and no kept Bot directory. 28 checks; lines, `observed.json` and shots go to `--out`.
 
 ## Every e2e script in one run, and exploratory walks
 
