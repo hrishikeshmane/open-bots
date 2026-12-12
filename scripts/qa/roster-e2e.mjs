@@ -191,11 +191,12 @@ try {
     { waitFor: "[data-testid=command-palette]" },
     sleep(400),
     // Grok's short list until you type: every Bot (the sidebar's order, ⌘1…9 on the first nine), then
-    // the actions (New Bot first; Stop all while something runs), then Settings.
+    // the actions (New Bot first; Stop all while something runs), then Settings, then Tasks (the
+    // Tasks page's own entry, `rest: 5` in features/tasks/register.tsx, since d35f379b).
     check(
-      "the empty palette lists every Bot, then Actions (New Bot first, Stop all while Bots run), then Settings",
+      "the empty palette lists every Bot, then Actions (New Bot first, Stop all while Bots run), then Settings, then Tasks",
       `(() => { const pop = document.querySelector("[data-testid=command-palette]"); const groups = [...pop.querySelectorAll("[role=group]")]; const label = (g) => g.firstElementChild?.textContent; const titles = (name) => [...(groups.find((g) => label(g) === name)?.querySelectorAll("[role=option]") ?? [])].map((o) => o.textContent); const names = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => r.querySelector("[data-testid=roster-name]")?.textContent); const bots = titles("Bots"); const actions = titles("Actions"); return [groups.map(label), bots.length === names.length && names.every((name) => bots.some((t) => t.startsWith(name))), actions[0]?.startsWith("New Bot") ?? false, actions.some((t) => t.startsWith("Stop all running Bots"))]; })()`,
-      [["Bots", "Actions", "Settings"], true, true, true],
+      [["Bots", "Actions", "Settings", "Navigation"], true, true, true],
     ),
     { type: ["[data-testid=command-palette] input", "talsc"] },
     sleep(400),
