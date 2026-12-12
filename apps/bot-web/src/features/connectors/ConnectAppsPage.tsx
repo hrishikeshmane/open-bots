@@ -334,17 +334,7 @@ function Grid(props: {
   }, [props.focus]);
   useEffect(() => setShown(PAGE), [query, group]);
   const url = pastedUrl(query);
-  // Searching for an app before apps are set up (QA Q-12): only the one-tap apps are listed, so
-  // "Apps are getting ready" must be true. Set them up now, as the launcher does as it starts and a
-  // first Connect does; "Getting apps ready… N%" shows above, then the whole catalog.
   const searching = query.trim().length > 0;
-  // Not set up and not setting up; never apps the owner turned off, or a computer that can't run them.
-  const idle = appsPower(props.status) === "off" && props.status.off !== true && canTurnOn(props.status);
-  useEffect(() => {
-    if (!searching || !idle || phone || setupTried || url !== null) return;
-    setupTried = true;
-    void turnOnApps();
-  }, [searching, idle, phone, url]);
   // Recommended as the grid opened: connecting one there keeps it in place (Connected) until the next open.
   const [pinned, setPinned] = useState<ReadonlyArray<string> | null>(null);
   if (pinned === null && props.cards !== null && props.cards.length > ONE_LIST_MAX) setPinned(recommendedCards(props.cards).map((card) => card.key));
@@ -357,6 +347,17 @@ function Grid(props: {
   const short = props.cards !== null && props.cards.length <= ONE_LIST_MAX;
   const only = sections.length === 1 ? sections[0] : undefined;
   const single = only !== undefined && only.id !== "recommended" ? only : null;
+  // A search that finds nothing before apps are set up (QA Q-12): only the one-tap apps are listed,
+  // so "Apps are getting ready" must be true. Set them up now, as the launcher does as it starts and
+  // a first Connect does; "Getting apps ready… N%" shows above, then the whole catalog.
+  const nothingFound = searching && url === null && single !== null && single.cards.length === 0;
+  // Not set up and not setting up; never apps the owner turned off, or a computer that can't run them.
+  const idle = appsPower(props.status) === "off" && props.status.off !== true && canTurnOn(props.status);
+  useEffect(() => {
+    if (!nothingFound || !idle || phone || setupTried) return;
+    setupTried = true;
+    void turnOnApps();
+  }, [nothingFound, idle, phone]);
   const sentinel = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = sentinel.current;
