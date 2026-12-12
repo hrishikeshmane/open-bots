@@ -39,7 +39,7 @@
 **Tasks**, at the top of the sidebar (**Alt+T**, ⌥T on a Mac, or **Tasks** in the command
 palette), is one page for all your Bots and group chats:
 
-<img src="../showcase/tasks-1440-dark.png" width="620" alt="The Tasks page: Waiting on you, 3: Inbox Triage's answer for Research Analyst, Inbox Triage wanting to run mkdir -p receipts/2026-10 with Allow once and Open, Chief of Staff wanting to edit notes/today.md; Working: Expense Manager, with Stop; Done today: two finished replies">
+<img src="../showcase/tasks-1440-dark.png" width="620" alt="The Tasks page: Waiting on you, 3: Inbox Triage's answer for Research Analyst, Inbox Triage wanting to run mkdir -p receipts/2026-10 with Allow once and Open, Chief of Staff wanting to edit notes/today.md; Working: Expense Manager, with Stop; Done today: four finished replies">
 
 - **Waiting on you**, oldest first: questions, approvals, sign-ins, handoffs and answers waiting
   for your Send, held channel messages, a reply that asks you something, and a reply that failed.

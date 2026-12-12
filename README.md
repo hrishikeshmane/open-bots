@@ -83,13 +83,13 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 <img src="docs/showcase/handoff-02-answer-waits-1440-dark.png" width="600" alt="Research Analyst handed a task to Inbox Triage; Inbox Triage's draft email to Ana waits, with Keep here and Send back to Research Analyst">
 
-**A friendly first run.** Your first Bot speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
+**A friendly first run.** Your first Bot, OpenBot, speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
 
 <img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
 
 **Make it yours.** Five looks (Light, Warm, System, Dark and a true Black), how wide the chat gets, and how much things move.
 
-<img src="docs/showcase/settings-appearance-1440-warm.png" width="720" alt="Settings, General, in the Warm theme: your name, Alex, with What your Bots call you; the five theme tiles with Warm chosen; then Chat width, Motion, Your messages and Sidebar order">
+<img src="docs/showcase/settings-appearance-1440-warm.png" width="720" alt="Settings, General, in the Warm theme: Bring in from Claude Code and Codex; your name, Alex, with What your Bots call you on openbots-demo; the five theme tiles, Light, Warm, System, Dark and Black, with Warm chosen; then Chat width">
 
 **On your phone.** A chat with a card to approve, and a group chat.
 

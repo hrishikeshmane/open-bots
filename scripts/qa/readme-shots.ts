@@ -34,7 +34,7 @@
 //   copied into docs/showcase with --write-docs. Read every one before committing it.
 //
 //   node scripts/qa/readme-shots.ts --out /tmp/readme-shots [--t3-port 4861 --control-port 4862 --web-port 5261]
-//     [--stack-step 10] [--write-docs] [--keep] [--stacks 1,2,3]   (--stacks 2,3: only those, to iterate; --write-docs needs all three)
+//     [--stack-step 10] [--write-docs] [--keep] [--stacks 1,2,3]   (--stacks 2,3: only those; --write-docs copies what the run took)
 //   (stack 2 runs on those ports + the step, stack 3 on + twice the step)
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
@@ -260,6 +260,10 @@ const stub = http.createServer((req, res) => {
     res.end();
   });
 });
+// Longer than the client keeps an idle socket: a socket the stub closed while Claude still holds it
+// fails its next request ("Provider recovered (1/3 retries)" in the chat).
+stub.keepAliveTimeout = 600_000;
+stub.headersTimeout = 610_000;
 const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
 const STUB_ENV: Record<string, string> = {
   ANTHROPIC_BASE_URL: stubUrl,
@@ -914,7 +918,7 @@ try {
     execFileSync("convert", [path.join(out, name), "-strip", "-define", "png:compression-level=9", "-define", "png:compression-filter=5", "-define", "png:compression-strategy=1", path.join(showcase, name)]);
     const size = fs.statSync(path.join(showcase, name)).size;
     say(`${name}: ${Math.round(size / 1024)} kB${size > 400 * 1024 ? " (over 400 kB)" : ""}`);
-    if (values["write-docs"] && stacks.size === 3) fs.copyFileSync(path.join(showcase, name), path.join(repo, "docs/showcase", name));
+    if (values["write-docs"]) fs.copyFileSync(path.join(showcase, name), path.join(repo, "docs/showcase", name));
   }
   say(`shots in ${out}${values["write-docs"] ? "; docs/showcase updated (read every picture before committing it)" : ""}`);
 } finally {
