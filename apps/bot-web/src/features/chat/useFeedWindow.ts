@@ -32,6 +32,8 @@ export interface FeedWindow {
   readonly onPointerDown: () => void;
   readonly onFocus: (event: SyntheticEvent) => void;
   readonly onBlur: (event: SyntheticEvent) => void;
+  /** The first row of `list` in view and its top's distance from the view's top (read the layout: call before a commit changes it). */
+  readonly anchorIn: (list: ReadonlyArray<KeyedRow>) => { readonly key: string; readonly offset: number } | null;
   /** Call in the feed's last layout effect, after its own scroll work for the commit. */
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
@@ -45,7 +47,7 @@ const STATEFUL = "button, a, input, textarea, select, summary, details, [role=bu
 const SELECTION_ROWS = 200;
 
 /** The element's top in its scroller's content (px), through the offset parents between them. */
-function topIn(element: HTMLElement, scroller: HTMLElement): number {
+export function topIn(element: HTMLElement, scroller: HTMLElement): number {
   let top = 0;
   let node: HTMLElement | null = element;
   while (node !== null && node !== scroller) {
@@ -312,8 +314,12 @@ export function useFeedWindow(options: {
   const onPointerDown = useCallback(() => {
     pointerDown.current = true;
   }, []);
+  // The focus moving to another row: render, so its neighbours and the first rows fill (↑, ↓, Home).
   const onFocus = useCallback((event: SyntheticEvent) => {
-    focused.current = keyOf(event.target);
+    const key = keyOf(event.target);
+    if (key === focused.current) return;
+    focused.current = key;
+    if (key !== null) setVersion((value) => value + 1);
   }, []);
   const onBlur = useCallback(
     (event: SyntheticEvent) => {
@@ -324,5 +330,14 @@ export function useFeedWindow(options: {
     [schedule],
   );
 
-  return { mounted, heightOf, rowRef, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  const anchorIn = useCallback(
+    (list: ReadonlyArray<KeyedRow>) => {
+      const element = scroller.current;
+      return element === null || list.length === 0 ? null : hold(element, list);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scroller],
+  );
+
+  return { mounted, heightOf, rowRef, anchorIn, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }

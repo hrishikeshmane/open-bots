@@ -40,7 +40,7 @@ import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { useTypingHold } from "./typingHold";
-import { useFeedWindow } from "./useFeedWindow";
+import { topIn, useFeedWindow } from "./useFeedWindow";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
@@ -941,13 +941,27 @@ export function Feed(props: {
     scrollToBottom(true);
   }, [rows, sentHere, scrollToBottom]);
 
-  // Older rows were prepended: keep the reader's position.
+  // Older rows were prepended: keep the reader's position. The row in view is read as the page
+  // renders, before the commit adds it (a scroll that went on after the load was asked for, by
+  // keyboard, a phone's pull or momentum, is where the reader is now), and held there after.
+  const committedRows = useRef(rows);
+  const prependFrom = useRef<{ readonly firstKey: string | null; readonly anchor: { readonly key: string; readonly offset: number } | null } | null>(null);
+  if (prepend.current !== null && prepend.current.firstKey !== firstKey && prependFrom.current?.firstKey !== firstKey) {
+    prependFrom.current = { firstKey, anchor: view.anchorIn(committedRows.current) };
+  }
+  useLayoutEffect(() => {
+    committedRows.current = rows;
+  });
   useLayoutEffect(() => {
     const element = scroller.current;
     const saved = prepend.current;
     if (!element || !saved || saved.firstKey === firstKey) return;
-    element.scrollTop = saved.top + (element.scrollHeight - saved.height);
+    const anchor = prependFrom.current?.firstKey === firstKey ? prependFrom.current.anchor : null;
+    const row = anchor === null ? null : element.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(anchor.key)}"]`);
+    if (anchor !== null && row !== null) element.scrollTop += topIn(row, element) - element.scrollTop - anchor.offset;
+    else element.scrollTop = saved.top + (element.scrollHeight - saved.height);
     prepend.current = null;
+    prependFrom.current = null;
   }, [firstKey]);
 
   // A new last row: follow it while anchored, else badge the jump pill. (Older rows arriving at
