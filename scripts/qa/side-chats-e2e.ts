@@ -85,13 +85,17 @@ const light = [{ dark: false }, { eval: "document.documentElement.classList.togg
 /** Types a message into the chat's composer and sends it (Enter), as the owner does. */
 const compose = (text: string): Array<Step> => [{ waitFor: "[data-testid=composer-input]" }, { type: ["[data-testid=composer-input]", text] }, { press: "Enter" }];
 const sentMessage = (text: string) => `[...document.querySelectorAll('[data-testid=user-message]')].some((node) => node.textContent.includes(${JSON.stringify(text)}))`;
-/** The phone chat header (chat-phone-header): Back, the Bot's name whole (the title menu's trigger), the chat's title on its own line, the toggle, inside the screen. */
+/**
+ * The phone chat header (chat-phone-header): Back, then the Bot's pill, which holds the name whole and
+ * a side chat's title on its own line, and is the panel's toggle (shell-s2: a phone header has no
+ * separate details-toggle; the pill opens the panel's sheet), inside the screen.
+ */
 const headerJson = (label: string): Step =>
   json(
     label,
-    `const header = document.querySelector('[data-testid=chat-phone-header]'); const name = header?.querySelector('[data-testid=chat-header-name]'); const title = header?.querySelector('[data-testid=side-chat-title]'); const back = header?.querySelector('[data-testid=chat-back]'); const trigger = header?.querySelector('[data-testid=chat-title]'); const toggle = header?.querySelector('[data-testid=details-toggle]'); const box = (node) => node ? node.getBoundingClientRect() : null;
-     const parts = [back, trigger?.parentElement, toggle];
-     return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, title: title?.textContent ?? null, titleShown: title?.hasAttribute('data-shown') ?? false, titleBelow: name && title && title.hasAttribute('data-shown') ? box(title).top >= box(name).bottom - 1 : null, back: Boolean(back) && box(back).width >= 44, toggle: Boolean(toggle) && box(toggle).width >= 44 && box(toggle).height >= 44, label: trigger?.getAttribute('aria-label') ?? null, shield: Boolean(document.querySelector('[data-testid=chat-access]')), pill: Boolean(document.querySelector('[data-testid=bot-pill], [data-testid=chat-pill]')), inside: header ? parts.every((node) => node && box(node).left >= 0 && box(node).right <= window.innerWidth) : null };`,
+    `const header = document.querySelector('[data-testid=chat-phone-header]'); const name = header?.querySelector('[data-testid=chat-header-name]'); const title = header?.querySelector('[data-testid=side-chat-title]'); const back = header?.querySelector('[data-testid=chat-back]'); const toggle = header?.querySelector('[data-testid=chat-pill-toggle]'); const box = (node) => node ? node.getBoundingClientRect() : null;
+     const parts = [back, toggle];
+     return { name: name?.textContent ?? null, nameWhole: name ? name.scrollWidth <= name.clientWidth + 1 : null, title: title?.textContent ?? null, titleShown: title?.hasAttribute('data-shown') ?? false, titleBelow: name && title && title.hasAttribute('data-shown') ? box(title).top >= box(name).bottom - 1 : null, back: Boolean(back) && box(back).width >= 44, toggle: Boolean(toggle) && box(toggle).width >= 44 && box(toggle).height >= 44 && toggle.getAttribute('aria-pressed') === 'false', label: toggle?.getAttribute('aria-label') ?? null, shield: Boolean(document.querySelector('[data-testid=chat-access]')), pill: Boolean(document.querySelector('[data-testid=bot-pill], [data-testid=chat-pill]')), inside: header ? parts.every((node) => node && box(node).left >= 0 && box(node).right <= window.innerWidth) : null };`,
   );
 /** The desktop home chat's header (chat-header): the Bot's face and name in a pill that opens its panel, Share at the end. */
 const desktopHeader = (label: string): Step =>
@@ -289,8 +293,9 @@ try {
     { screenshot: path.join(out, "03-new-chat-1440-dark.png") },
     // The panel's Chats marks the chat on screen; rename it there.
     ...openAllChats,
-    json("new-chat-current", "return document.querySelector('[data-testid=details-chats] [aria-current=page]')?.parentElement?.className ?? null;"),
-    press(`${rowOf("New chat")}?.querySelector('[data-testid=chat-menu]')`),
+    json("new-chat-current", "const open = document.querySelector('[data-testid=details-chats] [aria-current=page]'); const tint = open?.parentElement ? getComputedStyle(open.parentElement).backgroundColor : null; return open ? { className: open.parentElement?.className ?? null, tint, thread: open.closest('[data-testid=chat-row]')?.getAttribute('data-thread') ?? null, rows: document.querySelectorAll('[data-testid=details-chats] [aria-current=page]').length } : null;"),
+    // The new chat has no name of its own yet ("Chat, 2:44 AM"): its row is the one marked current.
+    press("[...document.querySelectorAll('[data-testid=details-chats] [data-testid=chat-row]')].find((row) => row.querySelector('[aria-current=page]'))?.querySelector('[data-testid=chat-menu]')"),
     { waitFor: "[data-testid=chat-rename]" },
     press("document.querySelector('[data-testid=chat-rename]')"),
     { waitFor: "[data-testid=chat-rename-input]" },
@@ -408,11 +413,16 @@ try {
   check("presence names the side chat it shows", JSON.stringify(first.get("presence-run")) === JSON.stringify({ kind: "bot", slug, threadId: runId }), first.get("presence-run"));
   const newChat = first.get("new-chat") as { path: string; title: string; empty: boolean; hint: string | null; pending: boolean; modal: boolean } | undefined;
   const sideId = newChat?.path.split("/").at(-1) ?? "";
-  check("+ in the panel's Chats shows a New chat… row at once, then starts a side chat named New chat and opens it (no modal over it)", newChat?.title === "New chat" && newChat.empty === true && newChat.pending === true && newChat.modal === false && sideId.length > 8, newChat);
+  // Until its first message names it, a new chat shows as "Chat, <time>", never "New chat" over the
+  // New chat action (bot-kit chats.ts chatName, FLOW-WALK-2 N8).
+  check("+ in the panel's Chats shows a New chat… row at once, then starts a side chat shown as \"Chat, <time>\" and opens it (no modal over it)", newChat !== undefined && /^Chat(?:, .+)?$/.test(newChat.title) && newChat.empty === true && newChat.pending === true && newChat.modal === false && sideId.length > 8, newChat);
   check("…ready to type in: its composer has focus (QA pass 2, shot 52)", first.get("new-chat-focus") === "composer-input", first.get("new-chat-focus"));
   check("a new side chat says it is separate, with the same instructions, memory, apps and rules", newChat?.hint === "A separate chat. Same instructions, memory, apps and rules; it doesn't see the home chat.", newChat?.hint);
-  const current = first.get("new-chat-current") as string | null | undefined;
-  check("the panel's Chats marks the chat on screen with the panel's pressed-row tint", current?.includes("bg-(--panel-row-press)") === true, current);
+  const current = first.get("new-chat-current") as { className: string | null; tint: string | null; thread: string | null; rows: number } | null | undefined;
+  // Its Chats sub-page marks the open chat as Settings' lists do ("bg-row-active", shell-s3's sub-pages):
+  // one row, the chat on screen, with a tint a person sees.
+  const tinted = (color: string | null | undefined) => typeof color === "string" && color !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(color);
+  check("the panel's Chats marks the chat on screen, and only it, with a visible tint", current?.rows === 1 && current.thread !== null && chatPathSegment(current.thread) === sideId && tinted(current.tint), current);
   const archived = first.get("archived") as { banner: string | null; toggle: string | null; open: string | null; composer: boolean | null; placeholder: string | null; prompt: boolean; toast: boolean; undo: boolean } | undefined;
   check("an archived chat says so, takes no message (\"Archived\"), has no prompt, and sits under Archived, opened", archived?.banner?.includes("This chat is archived") === true && archived.composer === true && archived.placeholder === "Archived" && archived.prompt === false && archived.toggle?.includes("Archived (1)") === true && archived.open === "true", archived);
   check("Archive says so in a toast with Undo", archived?.toast === true && archived.undo === true, archived);
@@ -430,7 +440,7 @@ try {
   const titledFromMenu = menuNew?.path.split("/").at(-1) ?? "";
   check(
     "the title menu's New chat starts a new side chat and opens it, empty and ready to type in",
-    menuNew?.title === "New chat" && menuNew.empty && !menuNew.menu && menuNew.path !== first.get("menu-side-path") && titledFromMenu.length > 8 && titledFromMenu !== sideId && menuNew.focus === "composer-input",
+    menuNew !== undefined && /^Chat(?:, .+)?$/.test(menuNew.title ?? "") && menuNew.empty && !menuNew.menu && menuNew.path !== first.get("menu-side-path") && titledFromMenu.length > 8 && titledFromMenu !== sideId && menuNew.focus === "composer-input",
     menuNew,
   );
   const titledTitle = first.get("titled-title") as { path: string; title: string | null } | undefined;
@@ -570,7 +580,8 @@ try {
   check("the routine's row (the panel's Details › Routines) says it runs in its own chat", String(second.get("routine-row") ?? "").includes("· own chat"), second.get("routine-row"));
   check("the routine dialog shows Run in a fresh chat each time, on", ["true", ""].includes(String(second.get("fresh-toggle"))), second.get("fresh-toggle"));
   const dialogEsc = second.get("dialog-esc") as { tab: string | null; page: string | null; path: string } | undefined;
-  check("Esc closes the routine dialog first; the panel stays open on Details", dialogEsc?.tab === "details" && dialogEsc.page === null && dialogEsc.path === `/bots/${slug}`, dialogEsc);
+  // The old link opens Details › Routines, a sub-page (shell-s3): one Esc closes only the dialog, so the panel stays there.
+  check("Esc closes the routine dialog first; the panel stays open on Details › Routines", dialogEsc?.tab === "details" && dialogEsc.page === "routines" && dialogEsc.path === `/bots/${slug}`, dialogEsc);
   const chats1 = (second.get("chats") as Array<{ thread: string }> | undefined) ?? [];
   check("Delete (asked first) takes the chat off the list, and nothing stayed", !chats1.some((chat) => chat.thread === sideId) && second.get("note") === null, { chats1, note: second.get("note") });
   check("a deleted chat's address says it isn't one of the Bot's", String(second.get("deleted-page") ?? "").includes("isn't one of Chief of Staff's"), second.get("deleted-page"));
@@ -669,14 +680,14 @@ try {
   type Header = { name: string | null; nameWhole: boolean | null; title: string | null; titleShown: boolean; titleBelow: boolean | null; back: boolean; toggle: boolean; label: string | null; shield: boolean; pill: boolean; inside: boolean | null };
   const headerSide = phone.get("header-side") as Header | undefined;
   check(
-    "at 390 a side chat's header (chat-phone-header) shows the Bot's name whole, the chat's title on the line under it, the back button and the toggle, inside the screen",
-    headerSide?.name === "Chief of Staff" && headerSide.nameWhole === true && headerSide.title === "Lisbon offsite" && headerSide.titleShown && headerSide.titleBelow === true && headerSide.back && headerSide.toggle && headerSide.label === "Chief of Staff chats, Lisbon offsite" && headerSide.inside === true,
+    "at 390 a side chat's header (chat-phone-header) shows the back button and the Bot's pill: its name whole, the chat's title on the line under it, a 44px toggle of the panel, inside the screen",
+    headerSide?.name === "Chief of Staff" && headerSide.nameWhole === true && headerSide.title === "Lisbon offsite" && headerSide.titleShown && headerSide.titleBelow === true && headerSide.back && headerSide.toggle && headerSide.label === "Chief of Staff, Lisbon offsite: show panel" && headerSide.inside === true,
     headerSide,
   );
   const headerHome = phone.get("header-home") as Header | undefined;
   check(
-    "…and the home chat's, the name whole between the back button and the toggle; no shield or old pill",
-    headerHome?.name === "Chief of Staff" && headerHome.nameWhole === true && headerHome.back && headerHome.toggle && headerHome.label === "Chief of Staff chats" && !headerHome.shield && !headerHome.pill && headerHome.inside === true,
+    "…and the home chat's, the back button and the pill with the name whole, toggling the panel; no shield or old pill",
+    headerHome?.name === "Chief of Staff" && headerHome.nameWhole === true && headerHome.back && headerHome.toggle && headerHome.label === "Chief of Staff: show panel" && !headerHome.shield && !headerHome.pill && headerHome.inside === true,
     headerHome,
   );
   const held = phone.get("long-press") as { rename: boolean; archive: boolean; delete: boolean; path: string; library: boolean; open: boolean } | undefined;

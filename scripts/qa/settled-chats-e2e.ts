@@ -93,8 +93,12 @@ const paletteState = (label: string) =>
   );
 /** Waits for the palette's search to finish (a result naming `text`, an empty state, or the timeout). */
 const paletteSettles = (text: string, ms = 15_000) => until(`(() => { const p = document.querySelector('[data-testid=command-palette]'); return !!p && (p.textContent.includes(${JSON.stringify(text)}) && !p.querySelector('[data-testid=palette-status]')?.textContent?.match(/Searching/i)); })()`, ms);
-/** The Chats list in the Bot panel's Library, where All chats… and the /bots/<slug>/edit?section=chats deep link open it. */
-const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]";
+/**
+ * The Chats list: Details › Library › Chats opens it as a sub-page of the Bot panel, and so do All
+ * chats… and the /bots/<slug>/edit?section=chats deep link (shell-s3: the Library tab became a group
+ * of Details whose rows open sub-pages).
+ */
+const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=chats] [data-testid=details-chats]";
 /** Bot A's Chats list: every row, and the "Show all N" button. */
 const chatsState = json(
   "chats",

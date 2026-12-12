@@ -271,7 +271,8 @@ describe("while approvals wait", () => {
       const ref = createRef<Handle>();
       const view = render({ phone, runtimeLocked: true, ref, extra: { running: true, held: true, redirecting: true } });
       // The Bot waits on you: the field says what a send does before you type (QA Q-02), no red Stop (the card has Deny).
-      expect(field(view).placeholder).toBe(phone ? "Deny and redirect Chief of St…" : "Deny and redirect Chief of Staff…");
+      // A phone keeps the whole line short enough for its field (bot-kit PHONE_PLACEHOLDER_CHARS).
+      expect(field(view).placeholder).toBe(phone ? "Deny and redirect Chief of…" : "Deny and redirect Chief of Staff…");
       expect(offered(view, "composer-stop")).toHaveLength(0);
       act(() => ref.current!.setText("No, just list them"));
       expect(offered(view, "composer-stop")).toHaveLength(0);

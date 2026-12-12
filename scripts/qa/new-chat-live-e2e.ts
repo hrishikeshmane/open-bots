@@ -177,17 +177,23 @@ try {
   }
   const seen = await browse("live", [
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=chat-header] [data-testid=chat-title]" },
+    // The home chat's header is the Bot's pill (shell-s2): the chats live in its panel.
+    { waitFor: "[data-testid=chat-header] [data-testid=chat-pill-toggle]" },
+    { waitFor: "[data-testid=composer-input]" },
     { sleep: 1_000 },
     // H. the home chat's first message.
     ...compose("home first"),
     until("h", replied("home first")),
     feedTail("h.feed"),
-    // S. a new side chat's first message: the header's title menu › New chat.
-    press("document.querySelector('[data-testid=chat-header] [data-testid=chat-title]')"),
-    { waitFor: "[data-testid=title-menu] [data-testid=title-menu-new]" },
+    // S. a new side chat's first message: the panel's Details › Chats › New chat (shell-s3: with the
+    // panel's ⌄ gone, that is where a home chat starts another).
+    press("document.querySelector('[data-testid=chat-header] [data-testid=chat-pill-toggle]')"),
+    { waitFor: "[data-testid=details-pane] [data-testid=library-chats]" },
+    { sleep: 500 },
+    press("document.querySelector('[data-testid=details-pane] [data-testid=library-chats]')"),
+    { waitFor: "[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]" },
     { sleep: 400 },
-    press("document.querySelector('[data-testid=title-menu-new]')"),
+    press("document.querySelector('[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]')"),
     until("s.open", "location.pathname.includes('/chats/') && /^Chat(?:, .+)?$/.test(document.querySelector('[data-testid=side-chat-title]')?.textContent ?? '')"),
     { sleep: 800 },
     ...compose("side first"),

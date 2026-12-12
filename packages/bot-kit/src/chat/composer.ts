@@ -87,14 +87,35 @@ export function shortBotName(name: string, max: number): string {
 }
 
 /**
- * The composer's hint, "Message Chief of Staff", or while the Bot works "Steer …" or "Queue a
- * follow-up for …"; `maxName` keeps it on one line where the box is narrow (phones).
+ * The most characters a phone's composer placeholder holds on its one line: at 390 the field is
+ * 234px and the hint's type about 8px a character, so 29 fit and 27 leave room for wide letters.
  */
-export function composerPlaceholder(botName: string, dispatch: ComposerDispatch, maxName = 48): string {
-  const name = shortBotName(botName, maxName);
-  if (dispatch === "steer") return `Steer ${name}…`;
-  if (dispatch === "queue") return `Queue a follow-up for ${name}…`;
-  return `Message ${name}`;
+export const PHONE_PLACEHOLDER_CHARS = 27;
+/** Fewer characters than this of a name say nothing: the line drops the name instead. */
+const MIN_NAME_CHARS = 6;
+
+/**
+ * `prefix` + the Bot's name + `ellipsis`, on one line of at most `maxLine` characters: the name cut
+ * (its own "…" ends the line), or dropped when too little of it would show ("Deny and redirect…").
+ */
+function placeholderLine(prefix: string, botName: string, ellipsis: boolean, maxName: number, maxLine: number): string {
+  const whole = Array.from(botName.trim()).length;
+  const room = maxLine - Array.from(prefix).length - 1;
+  if (whole <= Math.min(maxName, room - (ellipsis ? 1 : 0))) return `${prefix} ${botName.trim()}${ellipsis ? "…" : ""}`.replace(/…{2,}$/u, "…");
+  const cut = Math.min(maxName, room);
+  if (cut < MIN_NAME_CHARS) return `${prefix}${ellipsis ? "…" : ""}`;
+  return `${prefix} ${shortBotName(botName, cut)}`;
+}
+
+/**
+ * The composer's hint, "Message Chief of Staff", or while the Bot works "Steer …" or "Queue a
+ * follow-up for …"; `maxName` keeps it on one line where the box is narrow (phones), and so does
+ * `maxLine` for the whole line (PHONE_PLACEHOLDER_CHARS: a long lead-in leaves the name less room).
+ */
+export function composerPlaceholder(botName: string, dispatch: ComposerDispatch, maxName = 48, maxLine = Number.POSITIVE_INFINITY): string {
+  if (dispatch === "steer") return placeholderLine("Steer", botName, true, maxName, maxLine);
+  if (dispatch === "queue") return placeholderLine("Queue a follow-up for", botName, true, maxName, maxLine);
+  return placeholderLine("Message", botName, false, maxName, maxLine);
 }
 
 /**
@@ -107,10 +128,10 @@ export const REDIRECT_SEND_LABEL = "Deny and send";
  * The empty field's words while a send would deny the waiting cards (QA Q-02): said before you type,
  * as the guide and the README shot promise, "Deny and redirect Chief of Staff…".
  */
-export function redirectPlaceholder(botName: string, maxName = 48, targets?: RedirectTargets): string {
+export function redirectPlaceholder(botName: string, maxName = 48, targets?: RedirectTargets, maxLine = Number.POSITIVE_INFINITY): string {
   // Some cards stay (a handoff in front): it says how many of the waiting ones the send denies.
   const which = targets !== undefined && targets.leaves > 0 && targets.denies.length > 0 ? `Deny ${targets.denies.length} of ${targets.denies.length + targets.leaves}` : "Deny";
-  return `${which} and redirect ${shortBotName(botName, maxName)}…`.replace(/…{2,}$/u, "…");
+  return placeholderLine(`${which} and redirect`, botName, true, maxName, maxLine);
 }
 /** The phone's visible cue while a send would deny (it has no keyboard hint and no ⌘↵). */
 export const REDIRECT_PHONE_HINT = "Sending denies the waiting request";

@@ -211,7 +211,7 @@ export type BotFeedRow =
       readonly expanded: boolean;
       readonly stepCount: number;
       readonly failed: boolean;
-      /** Every step of the run, folded or not: the line says what ran ("Worked for 1s · Edited MEMORY.md"). */
+      /** Every step of the run, folded or not: the line says what ran ("Worked for 1s · Memory updated"). */
       readonly steps: ReadonlyArray<StepRow>;
     } & BotRowLayout)
   | ({
