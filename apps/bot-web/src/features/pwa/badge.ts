@@ -1,37 +1,10 @@
 /**
- * The count of Bots that need you, everywhere the app can show it (docs/hld/phone-loop.md §5.5):
+ * The count of Bots that need you (features/tasks `useTasks().botsWaiting`: the Tasks page's rows by status needsYou's rule, the launcher's push count too), everywhere the app can show it (docs/hld/phone-loop.md §5.5):
  * the tab title ("(2) Chief of Staff · OpenBots", the page named after it: `pageTitle`), a dot on the favicon, and the installed app's icon badge
  * (`navigator.setAppBadge`, where the browser has it). The service worker sets the icon badge from
  * each push too; this keeps it right while the app is open.
  */
-import { needsYouCount } from "@open-bots/bot-kit/notify";
-import { needsYou } from "@open-bots/bot-kit/status";
-import type { AttentionInput } from "@open-bots/t3-adapter/types";
-
 import { APP_NAME } from "../../app/version";
-
-/**
- * Bots that need you, one each, by bot-kit status `needsYou` (the launcher's badge, the push title
- * and the digest use the same rule): one of its chats waits on a request, a handoff or an answer
- * waits for your tap (`handoffWaiting`, from the ledger: bot-kit handoffs `botsWaitingOnOwner`), a
- * channel message is held for you (`held`, by Bot), or its last reply handed back within a day
- * (`handBackAt`).
- */
-export function botsNeedingYou(
-  records: ReadonlyArray<{ readonly slug: string; readonly project: { readonly id: string } | null; readonly homeThread: AttentionInput | null }>,
-  threads: ReadonlyArray<AttentionInput & { readonly projectId: string }>,
-  handoffWaiting: ReadonlySet<string> = new Set(),
-  more: { readonly now?: number; readonly held?: ReadonlyMap<string, number>; readonly handBackAt?: (slug: string) => number | null } = {},
-): number {
-  const byProject = new Map<string, Array<AttentionInput>>();
-  for (const thread of threads) byProject.set(thread.projectId, [...(byProject.get(thread.projectId) ?? []), thread]);
-  const now = more.now ?? Date.now();
-  return records.filter((record) => {
-    const mine = record.project ? (byProject.get(record.project.id) ?? []) : [];
-    const cards = needsYouCount(mine.length > 0 ? mine : record.homeThread ? [record.homeThread] : []);
-    return needsYou({ cards, handoffs: handoffWaiting.has(record.slug) ? 1 : 0, heldMessages: more.held?.get(record.slug) ?? 0, handBackAt: more.handBackAt?.(record.slug) ?? null }, now);
-  }).length;
-}
 
 /** "(2) Chief of Staff · OpenBots": the count (none at zero), then the page, then the app. */
 export function badgeTitle(count: number, page: string | null = null, base = APP_NAME): string {
@@ -53,6 +26,7 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
   "/connect": "Connect",
   "/welcome": "Set up",
   "/bring-in": "Bring in",
+  "/tasks": "Tasks",
 };
 
 /** A Bot's pages under `/bots/<slug>/…`, said after its name. */
