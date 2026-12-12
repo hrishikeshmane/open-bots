@@ -1,4 +1,4 @@
-/** `/bots/hidden`: the hidden Bots, with Show and Edit. */
+/** `/bots/hidden`: the hidden Bots, with Show (a toast says it's back) and Edit. */
 import type { BotRecord } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -9,7 +9,9 @@ import { useState } from "react";
 import { PageBody, PageHeader } from "../../app/shell/PageHeader";
 import { useShell } from "../../app/shell/ShellContext";
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
-import { launcherControlClient } from "../../connection/control";
+import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
+import { botName } from "../../lib/bots/knownNames";
+import { toast } from "../../lib/toast";
 import { PILL } from "../settings/rows";
 import { BotAvatar } from "./Avatar";
 import { placeBot, useBotDirectory } from "../../lib/bots";
@@ -20,12 +22,14 @@ export function HiddenBotsPage() {
   const directory = useBotDirectory();
   const shell = useShell();
   const hidden = hiddenBots(directory.records);
+  const phone = useIsPhoneCredential();
   const [error, setError] = useState<string | null>(null);
   const show = async (record: BotRecord) => {
     const control = launcherControlClient();
     if (directory.environmentId === null || control === null) return;
     const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: false } });
     setError(result.ok ? null : result.error);
+    if (result.ok) toast({ title: `${botName(record)} is back in the sidebar` });
   };
   return (
     <>
@@ -41,11 +45,23 @@ export function HiddenBotsPage() {
             directory.status === "loading" ? null : (
               // An empty list is a sentence in its place, with the way to fill it (grok-visual-gap §11).
               <p className="text-[14px] text-muted-foreground max-md:text-[15px]" data-testid="hidden-bots-empty">
-                No hidden Bots. Hide one from its menu in the sidebar, or with Hide in the{" "}
-                <button className="font-medium text-foreground underline-offset-4 hover:underline" onClick={shell.openPalette} type="button">
-                  command palette
-                </button>
-                <span className={KEY_HINT_CLASS}> ({formatChord("mod+k")})</span>.
+                {phone ? (
+                  "No hidden Bots. Long-press a Bot on the home screen, then Hide."
+                ) : (
+                  <>
+                    No hidden Bots. Hide one from its menu in the sidebar, or with Hide in the{" "}
+                    {/* Inline in the line; on a narrow window its padding makes a 44px tap without a taller line. */}
+                    <button
+                      className="font-medium text-foreground underline-offset-4 hover:underline max-md:-mx-1.5 max-md:-my-3.5 max-md:inline-block max-md:px-1.5 max-md:py-3.5 max-md:leading-4"
+                      data-testid="hidden-bots-palette"
+                      onClick={shell.openPalette}
+                      type="button"
+                    >
+                      command palette
+                    </button>
+                    <span className={KEY_HINT_CLASS}> ({formatChord("mod+k")})</span>.
+                  </>
+                )}
               </p>
             )
           ) : (
@@ -58,11 +74,11 @@ export function HiddenBotsPage() {
                 >
                   <BotAvatar color={record.spec?.avatar.color} shape={record.spec?.avatar.shape} size={36} />
                   <div className="min-w-0">
-                    <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[16px] max-md:font-semibold">{record.spec?.name}</div>
+                    <div className="truncate text-[13.5px] font-medium text-strong max-md:text-[16px] max-md:font-semibold">{botName(record)}</div>
                     <div className="truncate text-[12.5px] text-muted-foreground max-md:text-[14.5px]">{record.spec?.description || record.slug}</div>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button aria-label={`Edit ${record.spec?.name}`} className="max-md:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">
+                    <Button aria-label={`Edit ${botName(record)}`} className="max-md:size-11" render={<Link params={{ slug: record.slug }} to="/bots/$slug/edit" />} size="icon-sm" variant="ghost">
                       <PencilIcon />
                     </Button>
                     <Button className={cn(PILL, "bg-control")} data-testid={`show-${record.slug}`} onClick={() => void show(record)} size="sm" variant="ghost">

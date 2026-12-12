@@ -551,7 +551,7 @@ try {
   check(evals3.filter((value) => value === JSON.stringify({ asked: false, disabled: false })).length === 3, "with its routines paused and no apps, Delete asks for no slug and is enabled at once (the slug guards only a Bot with work under way)");
   const landed = evals3.filter((value): value is string => typeof value === "string" && value.startsWith("/"));
   const deleted = [importedSlug, duplicateSlug, slug];
-  check(landed.length === 3 && landed.every((where, index) => where === "/" || (where.startsWith("/bots/") && where.split("/")[2] !== deleted[index])), `each delete leaves at once for the next Bot's chat, or / when none is left (${landed.join(", ")})`);
+  check(landed.length === 3 && landed.every((where, index) => where === "/" || (where.startsWith("/bots/") && where.split("/")[2] !== deleted[index])), `each delete lands on Home at once (/, or the Bot Home opens), never on the deleted Bot (${landed.join(", ")})`);
   check(evals3.filter((value) => typeof value === "string" && value.startsWith("Deleted")).length === 3, "each delete ends with its Deleted toast");
   const threadsAfter = new Set((await listThreads()).map((thread) => thread.id));
   const tasksAfter = new Set((await listTasks()).map((task) => task.id));

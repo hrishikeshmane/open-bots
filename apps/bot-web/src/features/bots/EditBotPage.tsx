@@ -61,9 +61,7 @@ import { VoiceRow } from "../voice/VoiceRow";
 import { BotForm, Field, FormSection } from "./BotForm";
 import { deleteKeptLines, hasAppSettings, localStateLine, channelDeleteLines, transcriptsLine } from "./deleteCopy";
 import { useChannels } from "../channels/store";
-import { botPath } from "../roster/model";
-import { currentRoster } from "../roster/useRoster";
-import { botAfterDelete, finishDelete } from "./deleteFlow";
+import { startDelete } from "./deleteFlow";
 import {
   botProviderProblem,
   botsInstanceModel,
@@ -620,7 +618,7 @@ const DIALOG_PILL = "rounded-full before:rounded-full";
 /**
  * Delete (FLOW-WALK A22): one sentence and a red "Delete {name}", what goes and stays folded under
  * "What's removed". Typing the slug guards only a Bot with work under way: connected apps or a
- * routine that is on. Confirming closes the dialog and the modal on the next Bot at once; the
+ * routine that is on. Confirming closes the dialog and the modal on Home at once; the
  * delete finishes behind it and a toast says how it ended (./deleteFlow).
  */
 export function DeleteDialog(props: { readonly directory: BotDirectory; readonly record: BotRecord; readonly open: boolean; readonly onOpenChange: (open: boolean) => void }) {
@@ -646,9 +644,8 @@ export function DeleteDialog(props: { readonly directory: BotDirectory; readonly
     const control = launcherControlClient();
     const environmentId = directory.environmentId;
     if (!confirmed || environmentId === null || control === null) return;
-    const next = botAfterDelete(currentRoster().view.order, record.slug);
-    void navigate({ to: next === null ? "/" : botPath(next), replace: true });
-    void finishDelete({
+    void startDelete({
+      navigate,
       name,
       slug: record.slug,
       remove: () => deleteBot({ environmentId, control, record: lastBotRecord(record.slug)?.record ?? record, roots: knownBotRoots(environmentId) ?? directory.roots }),

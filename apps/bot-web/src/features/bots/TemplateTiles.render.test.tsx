@@ -8,7 +8,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[] };
+const state = { defaultModel: null as { instanceId: string; model: string } | null, path: "/bots/new", control: false, plans: [] as unknown[], records: [] as Array<{ slug: string; spec: { name: string; avatar: { color: string } } | null }> };
 const MODELS = [
   { slug: "claude-sonnet-5-5", name: "Sonnet 5.5", isDefault: true },
   { slug: "claude-haiku-5-5", name: "Haiku 5.5", isDefault: false },
@@ -29,7 +29,7 @@ vi.mock("./providers", () => ({
   }),
 }));
 vi.mock("../../lib/bots", () => ({
-  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: [], taken: [] }),
+  useBotDirectory: () => ({ status: "ready", environmentId: "env", root: "/bots", records: state.records, taken: state.records.map((record) => record.slug) }),
   createBot: async (input: { readonly plan: unknown }) => {
     state.plans.push(input.plan);
     return { ok: false, error: "no" };
@@ -150,6 +150,38 @@ describe("New Bot's tiles", () => {
     expect(JSON.stringify(state.plans[0])).toContain("claude-haiku-5-5");
     expect(JSON.stringify(state.plans[0])).not.toContain("claude-sonnet-5-5");
     state.control = false;
+  });
+
+  it("say in the preview what a repeat template is called (Chief of Staff 3 here), and make it so (QA Q-15)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    state.path = "/bots/new";
+    state.control = true;
+    state.plans = [];
+    // One read, one whose bot.json isn't read yet but this browser named before.
+    state.records = [
+      { slug: "chief-of-staff", spec: { name: "Chief of Staff", avatar: { color: "blue" } } },
+      { slug: "chief-of-staff-2", spec: null },
+    ];
+    window.localStorage.setItem("openbots:roster-names", JSON.stringify({ "chief-of-staff-2": "Chief of Staff 2" }));
+    const view = await render();
+    await act(async () => view.querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!.click());
+    expect(document.querySelector("[data-testid=template-preview-name]")?.textContent).toBe("Chief of Staff 3 with its own chat and memory, on Sonnet 5.5.");
+    expect(document.querySelector("[data-testid=template-preview-twin]")?.textContent).toBe("You already have a Bot called “Chief of Staff”.");
+    const create = document.querySelector<HTMLButtonElement>("[data-testid=template-preview-create]")!;
+    expect(create.textContent).toBe("Create Chief of Staff 3");
+    await act(async () => create.click());
+    expect(state.plans.length).toBe(1);
+    expect(JSON.stringify(state.plans[0])).toContain('"name":"Chief of Staff 3"');
+    // No twin: the template's own name and no line about it.
+    await act(async () => root?.unmount());
+    host?.remove();
+    state.records = [];
+    const fresh = await render();
+    await act(async () => fresh.querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!.click());
+    expect(document.querySelector("[data-testid=template-preview-create]")?.textContent).toBe("Create Chief of Staff");
+    expect(document.querySelector("[data-testid=template-preview-twin]")).toBeNull();
+    state.control = false;
+    window.localStorage.clear();
   });
 
   it("show exactly the rows asked for (the catalog's search)", async () => {
