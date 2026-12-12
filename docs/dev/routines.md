@@ -19,7 +19,9 @@ the Bot's answer, in every run. The persona's working rules (`OPEN_BOTS_RULES`) 
 ## Routine rows
 
 **Routine rows** (`routineMarker` with `routineRunOutcomes`, `missedRun`, `overdueRun`): Missed (a
-slot T3 skipped, with Run now), Overdue (a next run 15 minutes past, or a run past its window),
+slot T3 skipped, with Run now; the server also stamps the skip as a failed run, "Missed a
+scheduled run because the server was not running at that time.", so a skipped slot newer than
+the last run reads Missed, not Failed), Overdue (a next run 15 minutes past, or a run past its window),
 Failed, Plan limit, Limit (paused by the cap), on top of T3's own states. A fire T3 queued
 behind another run is never "Running": `RoutineRunOutcome.waitsOn` says what holds it, "you" (a
 card in the chat: Needs you) or "work" (a reply working: Queued). T3's `runCount` counts fires it
@@ -82,9 +84,11 @@ bot-kit `routines/clock.ts` gives T3 the server's `fixed_time` for the next occu
 (`t3ScheduleFor`), and the limits worker re-times the row when DST (either zone's) moves it
 (`clockActions`, only enabled rows: re-timing a paused one would change the `updatedAt` the
 midnight resume reads), and only once T3's own next run for the new time is the routine's next
-occurrence (T3 recomputes from now: on the day DST ends it would run twice). A once routine is a
-T3 interval of the time left; the worker pauses it after it ran (again if anything resumes it),
-marks it missed when its time passed, and corrects a drifted interval. `saveRoutine` writes the
+occurrence (T3 recomputes from now: on the day DST ends it would run twice). A once routine is
+T3's own one-time task; the server removes it once its turn completed (server 0.1.15), and the
+worker then records it done (a once row gone at or after its time ran; gone before it, it was
+deleted), so its card still says it was created and ran. It marks one paused past its time
+missed; an earlier build's interval once row is still paused after it ran. `saveRoutine` writes the
 row paused, saves the record, then resumes it (a failed create deletes the row), and a card is
 claimed with the launcher first (`claimProposal`). The pane and the
 dialog show times on the routine's own clock (older routines read from the server's zone exactly,
@@ -208,7 +212,8 @@ limits worker pauses the Bot, then declines a routine's card while nobody is the
 (a private throwaway stack, its launcher serving the built web app, stopped across a slot: a real
 T3 skip, ~14 min, 11 checks); `node scripts/qa/routine-proposals-e2e.ts
 --web-port N [--t3-port 4831 --control-port 4832] --out DIR` (a private server, the owner in New
-York: cards, Create, the server's wall clock, a once reminder run and paused, markup, the cap;
+York: cards, Create, the server's wall clock, a once reminder run, removed and its card still
+Created after a reload, markup, the cap;
 ~8 min, dark shots at 1440 and 390); `node scripts/qa/routine-calendar-e2e.ts [--t3-port 4921
 --control-port 4922 --web-port 5321] --out DIR` (a private stack with 20 routines, stopped across a
 slot: the switch on runs once at start and counts, off is the quiet chip; the week at 1440 and 390

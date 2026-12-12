@@ -10,7 +10,9 @@
 //     clock for 7:30 AM New York, the launcher keeps its zone and the card; after a reload the card
 //     says it was created; the panel's Routines row says "Weekdays 7:30 AM" and Bot settings ›
 //     Routines "Weekdays · 7:30 AM", never the server's zone;
-//   - a once reminder three minutes ahead is T3's own once task: it runs once and the launcher records it done;
+//   - a once reminder four minutes ahead is T3's own once task: it runs once, the server then removes
+//     it (server 0.1.15, T3 #37991), the launcher records it done, and after a reload its card still
+//     says it was created and that it ran, with nothing to create again;
 //   - markup in a proposal stays text; one that runs more than the cap can't be created.
 // Screenshots at 1440x900 and 390x844, dark.
 //
@@ -227,31 +229,36 @@ try {
     json("settings-zone", "return document.querySelector('[data-testid=routine-zone-setting]')?.title ?? null;"),
     { screenshot: path.join(out, "06-settings-zone-1440-dark.png") },
   ];
-  const stepsFile = path.join(scratch, "steps.json");
-  fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
-  const stdout = await new Promise<string>((resolve) => {
-    const child = spawn(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "60000"], { stdio: ["ignore", "pipe", "inherit"] });
-    let text = "";
-    child.stdout.on("data", (chunk) => (text += chunk));
-    child.on("close", () => resolve(text));
-  });
-  let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> } = {};
-  try {
-    report = JSON.parse(stdout);
-  } catch {
-    report = { error: `unreadable browser report: ${stdout.slice(0, 400)}` };
-  }
+  type Report = { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly pageErrors?: ReadonlyArray<string> };
+  const browse = async (name: string, list: ReadonlyArray<Record<string, unknown>>) => {
+    const stepsFile = path.join(scratch, `${name}.json`);
+    fs.writeFileSync(stepsFile, JSON.stringify(list), { mode: 0o600 });
+    const stdout = await new Promise<string>((resolve) => {
+      const child = spawn(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", stepsFile, "--timeout", "60000"], { stdio: ["ignore", "pipe", "inherit"] });
+      let text = "";
+      child.stdout.on("data", (chunk) => (text += chunk));
+      child.on("close", () => resolve(text));
+    });
+    let report: Report = {};
+    try {
+      report = JSON.parse(stdout);
+    } catch {
+      report = { error: `unreadable browser report: ${stdout.slice(0, 400)}` };
+    }
+    const labelled = new Map(
+      (report.evals ?? [])
+        .filter((value) => value !== "noop")
+        .map((value) => {
+          const parsed = JSON.parse(value) as { label: string; value: unknown };
+          return [parsed.label, parsed.value] as const;
+        }),
+    );
+    fs.writeFileSync(path.join(out, `${name}.json`), JSON.stringify(Object.fromEntries(labelled), null, 2));
+    return { report, seen: labelled };
+  };
+  const { report, seen } = await browse("seen", steps);
   check("the browser run finished", !report.error, report.error);
   check("no page errors", (report.pageErrors ?? []).length === 0, report.pageErrors);
-  const seen = new Map(
-    (report.evals ?? [])
-      .filter((value) => value !== "noop")
-      .map((value) => {
-        const parsed = JSON.parse(value) as { label: string; value: unknown };
-        return [parsed.label, parsed.value] as const;
-      }),
-  );
-  fs.writeFileSync(path.join(out, "seen.json"), JSON.stringify(Object.fromEntries(seen), null, 2));
   type Card = { state: string; title: string | null; when: string | null; next: string | null; perDay: string | null; prompt: string | null; problem: string | null; blocked: string | null; warning: string | null; images: number; bold: number };
   const shown = (seen.get("cards") as Array<Card> | undefined) ?? [];
   const byTitle = (list: ReadonlyArray<Card>, title: string) => list.find((card) => card.title === title);
@@ -291,24 +298,49 @@ try {
   check("the panel's compact row says Weekdays 7:30 AM too, never the server's zone", panel.some((text) => text.includes("Morning brief") && text.includes("Weekdays 7:30 AM")) && !panel.some((text) => /\bUTC\b/.test(text)), panel);
   check("Settings shows the install's time zone", seen.get("settings-zone") === OWNER_ZONE, seen.get("settings-zone"));
 
-  // The once reminder: T3 fires it at its time, the launcher pauses it after.
+  // The once reminder: T3 fires it at its time, then removes the task once its turn completed
+  // (server 0.1.15, T3 #37991); the launcher's next look records it done (bot-kit clockActions).
   const ana = rows.find((row) => row.title === "Call Ana");
   check("the once reminder is T3's own once task at its time", ana?.schedule.type === "once" && Math.abs(Date.parse(ana.schedule.runAt) - onceAtMs) < 90_000 && Math.abs(Date.parse(ana.nextRunAt ?? "") - onceAtMs) < 90_000, { schedule: ana?.schedule, nextRunAt: ana?.nextRunAt, onceAt });
+  const ranPrompt = () => withT3Script(t3(), (client) => client.thread(threadId)).then((view) => view.messages.filter((message) => message.role === "user" && message.text === "Remind me to call Ana about the venue.").length);
   let after = ana;
-  const deadline = onceAtMs + 3 * 60_000;
+  let recorded: string | null = null;
+  // The launcher's worker looks every minute or so; a loaded host gets five.
+  const deadline = onceAtMs + 5 * 60_000;
   while (Date.now() < deadline) {
     await sleep(5_000);
     after = (await withT3Script(t3(), (client) => client.listScheduledTasks)).find((row) => row.id === ana?.id);
-    if (after && after.runCount > 0) {
-      const clockNow = await control.routineClock();
-      if (clockNow.ok && clockNow.value.routines[after.id]?.state === "done") break;
-    }
+    const clockNow = await control.routineClock();
+    recorded = clockNow.ok && ana ? (clockNow.value.routines[ana.id]?.state ?? null) : null;
+    if (after === undefined && recorded === "done") break;
   }
-  const afterClock = await control.routineClock();
-  // T3's own once task never repeats, so it stays as it is; only an earlier build's interval row is paused (bot-kit clockActions).
-  check("it ran once, as T3's once task, and the launcher records it done", after !== undefined && after.runCount === 1 && after.schedule.type === "once" && afterClock.ok && afterClock.value.routines[after.id]?.state === "done", { runCount: after?.runCount, schedule: after?.schedule, enabled: after?.enabled, state: afterClock.ok && after ? afterClock.value.routines[after.id]?.state : null });
-  const view = await withT3Script(t3(), (client) => client.thread(threadId));
-  check("its prompt reached the chat once", view.messages.filter((message) => message.role === "user" && message.text === "Remind me to call Ana about the venue.").length === 1);
+  check("it ran once, the server then removed it, and the launcher records it done", after === undefined && recorded === "done" && (await ranPrompt()) === 1, { row: after ?? null, state: recorded });
+  check("its prompt reached the chat once", (await ranPrompt()) === 1);
+  // A pairing link is good once: a fresh one for this browser.
+  const relink = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!relink) throw new Error("no pairing link");
+  const ran = await browse("after-ran", [
+    { timezone: OWNER_ZONE },
+    { goto: relink },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_200 },
+    { viewport: [1440, 900] },
+    { goto: `${web}/bots/${slug}` },
+    { waitFor: "[data-testid=proposal-card]" },
+    createdCount(2),
+    { sleep: 1_200 },
+    json(
+      "ana",
+      `const card = [...document.querySelectorAll('[data-testid=proposal-card]')].find((node) => node.querySelector('[data-testid=proposal-title]')?.textContent === 'Call Ana');
+       return card ? { state: card.getAttribute('data-state'), when: card.querySelector('[data-testid=proposal-when]')?.textContent ?? null, create: !!card.querySelector('[data-testid=proposal-create]'), open: !!card.querySelector('[data-testid=proposal-open]') } : null;`,
+    ),
+    ...dark,
+    { eval: "[...document.querySelectorAll('[data-testid=proposal-card]')].find((node) => node.querySelector('[data-testid=proposal-title]')?.textContent === 'Call Ana')?.scrollIntoView({ block: 'center' }), 'noop'" },
+    { sleep: 600 },
+    { screenshot: path.join(out, "07-once-ran-1440-dark.png") },
+  ]);
+  const anaCard = ran.seen.get("ana") as { state: string; when: string | null; create: boolean; open: boolean } | null | undefined;
+  check("after it ran, a reload: its card still says Created and that it ran once, with nothing to create or open", ran.report.error === undefined && anaCard?.state === "created" && /^WhenRan once/.test(anaCard.when ?? "") && !anaCard.create && !anaCard.open, { error: ran.report.error, card: anaCard });
   say(`screenshots in ${out}`);
 } catch (error) {
   exitCode = 1;

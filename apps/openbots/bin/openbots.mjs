@@ -41,6 +41,7 @@ import { checkListener, processGroup, processInfo } from "../src/listener.mjs";
 import { withLock } from "../src/lock.mjs";
 import { redactLog, redactShared, serverLogText } from "../src/logRedact.mjs";
 import { APP_DIR, REPO_ROOT, assertIsolated, canonicalPath, ensureDirs, hardenStateTree, resetRefusal, resolveLayout } from "../src/paths.mjs";
+import { ourLivePid, readPidFile, writeWhole } from "../src/pidFile.mjs";
 import { busyPorts, busyPortsMessage, describeConflicts, firstStartPorts, listenersSettled, otherInstallPorts, portConflicts, portHolder, readRecordedPorts, resolvePorts, sharedPorts, sharedPortsMessage, startupProblem, writeRecordedPorts } from "../src/ports.mjs";
 import { installServerRuntime, pruneRuntimes, resolveT3 } from "../src/runtime.mjs";
 import { offlineArchive } from "../src/serverFetch.mjs";
@@ -516,26 +517,12 @@ function fakeAgentPath() {
 }
 
 function readPid() {
-  try {
-    return Number(fs.readFileSync(pidFile, "utf8").trim()) || null;
-  } catch {
-    return null;
-  }
+  return readPidFile(pidFile);
 }
 
 /** True for a live process that is our supervisor for this state directory. */
 function supervisorAlive(pid) {
-  if (pid === null) return false;
-  try {
-    process.kill(pid, 0);
-  } catch {
-    return false;
-  }
-  try {
-    return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes(path.join(layout.runDir, "supervisor.json"));
-  } catch {
-    return true; // no /proc (macOS): trust the pidfile
-  }
+  return ourLivePid(pid, path.join(layout.runDir, "supervisor.json")) !== null;
 }
 
 async function descriptor() {
@@ -1083,7 +1070,7 @@ async function startUnlocked({ justStopped = false, foreground = false } = {}) {
   if (!foreground) supervisor.unref();
   // The supervisor writes the pidfile itself; write it too so a concurrent
   // `start` sees it immediately.
-  fs.writeFileSync(pidFile, `${supervisor.pid}\n`);
+  writeWhole(pidFile, `${supervisor.pid}\n`);
   const started = await waitForStart(supervisor.pid, { keys: waitKeys, serverLogFrom });
   if (!started.env) {
     // Never leave a half-started install behind (a supervisor on the web and launcher ports, a
