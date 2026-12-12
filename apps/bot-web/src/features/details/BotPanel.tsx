@@ -1,274 +1,191 @@
 /**
- * The Bot panel (docs/design/grok-visual-gap.md §7, Grok's agent panel): the Bot's face and name,
- * then two tabs. Activity is what it does and what comes next: Needs you, Suggested, its Computer,
- * Routines, Recent (its app receipts), Voice and Permissions. Library is what it keeps: Memory,
- * Files and Chats. Every group is a quiet label over one borderless card, and a group with nothing
- * to say isn't there. The panel arrives with its content in place: nothing in it has an entrance
- * of its own. The tabs stick to the top of the panel once its hero scrolls away, and each tab keeps
- * its place there. A pointer switch slides the tab's pill (transform); the pane swaps at once, and
- * a key switches without the slide. The ⌄ by the Bot's name is the chats menu (the chat header's,
- * features/chat/ChatHeader `TitleMenu`), with the Bot's settings at its end.
+ * The Bot panel (shell design §4): everything about one Bot, in one place. Its face (a tap opens
+ * the avatar picker under the name), its name and role, then three tabs. Details is what needs you
+ * and what it works with: Waiting for you, its routines, Model and Apps, its chats and
+ * files. Computer is its browser (unit S6's tab, ./mounts). Advanced is the settings, grouped: This
+ * Bot, Access, Reach it from, In the sidebar, Actions. A row shows its value and opens its editor
+ * one level deeper, a sub-page inside the panel (./panelPages) under Back and its title in the
+ * panel's header row (app/shell/DetailsPane). Where the panel is lives in ./panelNav, so a
+ * `/bots/$slug/edit?section=` link, the palette and the header all reach the same place.
+ *
+ * Motion: the tab's pill slides (transform, --duration-enter, --ease-in-out) and the page under it
+ * rises in; a sub-page enters from 24px along the reading direction with a fade (--duration-enter,
+ * --ease-out). From the keyboard nothing moves (<html data-modality>); reduced motion keeps the fades.
  */
-import { useAtomValue } from "@effect/atom-react";
-import { auditRow } from "@open-bots/bot-kit/connectors";
 import { PERMISSION_LEVEL_COPY } from "@open-bots/bot-kit/permissions";
 import type { RosterStatus } from "@open-bots/bot-kit/roster";
-import { botRoutines } from "@open-bots/bot-kit/routines";
 import { voiceLabel } from "@open-bots/bot-kit/voice";
 import { BotAvatar, type AvatarState } from "@open-bots/bot-ui/avatar/BotAvatar";
-import { MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { Toggle, ToggleGroup } from "@open-bots/bot-ui/components/toggle-group";
-import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { chatIdOfSegment } from "@open-bots/bot-kit/bots";
-import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { BlocksIcon, ChevronDownIcon, ChevronRightIcon, ClockIcon, Settings2Icon, Volume2Icon } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { PencilIcon } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import type { ShellSelection } from "../../app/shell/selection";
 import { appModalOf } from "../../app/shell/appModal";
 import { useShell } from "../../app/shell/ShellContext";
-import { t3 } from "../../connection/client";
 import { useIsPhoneCredential } from "../../connection/control";
-import { useComputerAvailable } from "../../connection/launcherComputer";
+import { useComputerAvailable, useLauncherComputer } from "../../connection/launcherComputer";
 import { useBotRecord } from "../../lib/bots";
-import { readCssDuration } from "../../lib/cssTime";
-import { revealAppsSection, revealDetailsSection, useBotAccess, useBotAudit } from "../../lib/connectors";
+import { useBotChats } from "../../lib/bots/chats";
+import { useBotAccess } from "../../lib/connectors";
+import { useBotFiles } from "../../lib/files";
+import { usePermissions } from "../../lib/permissions";
+import { levelOf } from "@open-bots/bot-kit/permissions";
+import { useBotRules } from "../../lib/savedRules";
+import { AvatarPicker } from "../bots/Avatar";
+import { DeleteDialog, DuplicateDialog, useAvatarSave, useToggleHidden } from "../bots/EditBotPage";
 import { boundSurfacesOf, useChannels } from "../channels/store";
-import { SURFACE_ICONS } from "../channels/surfaceIcon";
-import { formatAuditTime } from "../connectors/AppsDetails";
 import { AppMark } from "../connectors/parts";
-import { TitleMenu } from "../chat/ChatHeader";
-import { FilesSection } from "../files/FilesSection";
-import { ChatsSection } from "./ChatsSection";
-import { clearPanelTab, requestRoutineDialog, usePanelTabIntent, useRoutineIntent } from "./intents";
-import { MemorySection } from "./MemorySection";
 import { useRosterSnapshot } from "../roster/useRoster";
+import { useRoutineIntent } from "./intents";
+import { BotModelPicker, ComputerTab, SHOW_FALLBACK_ROW } from "./mounts";
+import {
+  cancelPanelReset,
+  clearPanelOpening,
+  leavePanel,
+  peekPanelPlace,
+  schedulePanelReset,
+  setPanelPlace,
+  usePanelOpening,
+  usePanelPlace,
+  type PanelPageId,
+  type PanelPlace,
+  type PanelTab,
+} from "./panelNav";
+import { PANEL_PAGE_COMPONENTS, PANEL_PAGE_TITLES } from "./panelPages";
 import { NeedsYouSection } from "./panelParts";
-import { LevelGlyph, LevelMenu, levelFailedText, useLevelChoice } from "./PermissionLevel";
 import { RoutinesSection } from "./RoutinesSection";
-import { ComputerTab } from "./ComputerTab";
-import { suggestedSteps, type Readiness, type SuggestionId } from "./suggested";
-import { hideSuggestions, useSuggestionsHidden } from "./suggestedHidden";
-import { PANEL_ROW, PanelGroup, PanelRow, PanelRowText, PanelTypeContext } from "./ui";
+import { PageTitleContext, PanelGroup, PanelValueRow } from "./ui";
 import type { DetailsBot } from "./useDetailsBot";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 
-export type PanelTab = "activity" | "library";
-
 export function BotPanelSection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
+  const slug = props.selection.kind === "bot" ? props.selection.slug : "";
+  const place = usePanelPlace(slug);
+  // A bot.json that doesn't read: its repair view is the Profile page (features/bots/EditBotPage).
+  if (state.status === "invalid" && place.page === "profile") return <SubPage bot={null} place={place} selection={props.selection} slug={slug} />;
   if (state.status !== "ready") return <DetailsLoading state={state} />;
   return <BotPanel bot={state.bot} key={state.bot.slug} selection={props.selection} />;
 }
 
 const PANEL_TABS: ReadonlyArray<{ readonly id: PanelTab; readonly label: string }> = [
-  { id: "activity", label: "Activity" },
-  { id: "library", label: "Library" },
+  { id: "details", label: "Details" },
+  { id: "computer", label: "Computer" },
+  { id: "advanced", label: "Advanced" },
 ];
 
-/** What the hero acts out, from the Bot's roster status (as its sidebar row does): a failure asks for you like a card. */
+/** What the face acts out, from the Bot's roster status (as its sidebar row does): a failure asks for you like a card. */
 const HERO_STATE: Readonly<Record<RosterStatus, AvatarState>> = { "needs-you": "needs-you", error: "failed", unread: "idle", working: "working", idle: "idle" };
 
 function BotPanel(props: { readonly bot: DetailsBot; readonly selection: ShellSelection }) {
   const { bot, selection } = props;
-  const navigate = useNavigate();
-  const router = useRouter();
-  // The settings modal's code loads while the pointer heads for its row, so it opens with its page drawn.
-  const preloadSettings = () => void router.preloadRoute({ to: "/bots/$slug/edit", params: { slug: bot.slug } }).catch(() => {});
-  // "All chats…" asks for the Library (./intents): the panel opens on it, or switches to it.
-  const tabIntent = usePanelTabIntent();
-  const askedTab = tabIntent?.slug === bot.slug ? tabIntent.tab : null;
-  const [tab, setTab] = useState<PanelTab>(() => askedTab ?? "activity");
-  const place = useTabPlaces(tab);
-  // Library mounts ahead of the switch (the pointer heading for its tab, focus on it, or the first
-  // idle moment after the panel opens) and stays mounted: its memory and files are read by the time
-  // it shows, so it opens on them instead of on "Reading…", and a second visit is instant.
-  const [library, setLibrary] = useState(askedTab === "library");
-  useLayoutEffect(() => {
-    if (askedTab === null) return;
-    if (askedTab === "library") setLibrary(true);
-    setTab(askedTab);
-    clearPanelTab();
-  }, [askedTab]);
+  const place = usePanelPlace(bot.slug);
+  // Closed, it opens on Details next time (a deep link may land elsewhere).
+  // Deferred: a remount at once (React's StrictMode, a sheet's handoff) keeps the place.
   useEffect(() => {
-    const idle = window.requestIdleCallback?.(() => setLibrary(true), { timeout: 4000 }) ?? window.setTimeout(() => setLibrary(true), 1000);
-    return () => (window.cancelIdleCallback ? window.cancelIdleCallback(idle) : window.clearTimeout(idle));
-  }, []);
-  const pick = (next: PanelTab) => {
-    if (next === tab) return;
-    place.leave(tab, next);
-    if (next === "library") setLibrary(true);
-    setTab(next);
-  };
-  // The palette's "New routine…" / "Edit …" open their dialog from Activity's Routines.
+    cancelPanelReset(bot.slug);
+    return () => schedulePanelReset(bot.slug);
+  }, [bot.slug]);
+  // The palette's "New routine…" / "Edit …" open their dialog from Details' Routines.
   const intent = useRoutineIntent(bot.slug);
   useEffect(() => {
-    if (intent) setTab("activity");
-  }, [intent]);
-  // A sheet (tablet, phone) is itself the dark surface: its cards go one step lighter to show.
+    if (intent !== null && (place.tab !== "details" || place.page !== null)) setPanelPlace({ ...place, tab: "details", page: null });
+  }, [intent, place]);
+  // Computer mounts the first time it is shown, then stays (its frames keep).
+  const [computerSeen, setComputerSeen] = useState(place.tab === "computer");
+  useEffect(() => {
+    if (place.tab === "computer") setComputerSeen(true);
+  }, [place.tab]);
+  const scroll = useScrollMemory(place);
+  const pick = (tab: PanelTab) => {
+    if (tab === place.tab) return;
+    setPanelPlace({ ...place, tab, page: null });
+  };
+  // Esc pops the sub-page, ahead of the frame's own Esc (the column's closes the panel, a sheet's
+  // dismisses itself at the document): only for a key in the panel, its header's Back or the page
+  // itself, never one a popup or dialog over it owns. With no sub-page open, the frame closes the panel.
+  const page = place.page;
+  useEffect(() => {
+    if (page === null) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      const target = event.target instanceof Element ? event.target : null;
+      const inPanel = target === null || target === document.body || target.closest("[data-testid=bot-panel], [data-testid=panel-back]") !== null;
+      if (!inPanel || document.querySelector("[data-slot=alert-dialog-popup], [data-slot=dialog-popup]") !== null) return;
+      event.preventDefault();
+      event.stopPropagation();
+      leavePanel(() => setPanelPlace({ ...peekPanelPlace()!, page: null }));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [page]);
   const sheet = useShell().mode !== "desktop";
-  const status = useRosterSnapshot().view.order.find((row) => row.slug === bot.slug)?.status ?? "idle";
-  const shownThread = useShownThread(bot);
   return (
     <div
-      className={cn("flex flex-col px-1 [--panel-bg:var(--canvas)]", sheet && "[--panel-bg:var(--surface)] dark:[--panel-card:var(--control)]")}
+      className={cn("flex flex-col [--panel-bg:var(--canvas)]", sheet && "[--panel-bg:var(--surface)]")}
       data-testid="bot-panel"
+      ref={scroll.root}
       style={bot.color ? ({ "--bot": bot.color } as CSSProperties) : undefined}
     >
-      <div className="flex flex-col items-center gap-3 px-3 pt-5 pb-4 text-center" data-testid="bot-panel-hero">
-        {/* The face opens its Profile (grok-visual-gap §7): where the name, the look and the persona change. */}
-        <button
-          aria-label={`${bot.name}'s profile`}
-          className="press rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          data-testid="bot-panel-face"
-          onClick={() => revealDetailsSection(navigate, bot.slug, "profile")}
-          type="button"
-        >
-          <BotAvatar color={bot.color} seed={bot.slug} shape={bot.shape} size={72} state={HERO_STATE[status]} />
-        </button>
-        {/* The name stays centred: the chats menu's ⌄ hangs off its end. */}
-        <div className="relative max-w-[calc(100%-4rem)]">
-          <h2 className="text-[18px] leading-tight font-medium text-balance break-words text-strong">{bot.name}</h2>
-          <TitleMenu
-            name={bot.name}
-            settings
-            slug={bot.slug}
-            threadId={shownThread}
-            trigger={
-              <MenuTrigger
-                render={
-                  <button
-                    aria-label={`${bot.name} chats`}
-                    className="press absolute start-full top-1/2 ms-0.5 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted-foreground outline-none hover:bg-row-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-row-hover"
-                    data-testid="bot-panel-chats"
-                    type="button"
-                  />
-                }
-              >
-                <ChevronDownIcon aria-hidden="true" className="size-4" />
-              </MenuTrigger>
-            }
-          />
-        </div>
-      </div>
-      <div aria-hidden="true" ref={place.sentinel} />
-      {/* Stuck at the top once the hero scrolls away; the content fades out under it. */}
-      <div className="sticky top-0 z-10 mb-3 bg-(--panel-bg) py-2 after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-linear-to-b after:from-(--panel-bg) after:to-transparent">
-        <PanelTabs label={`${bot.name}'s panel`} onIntent={(next) => (next === "library" ? setLibrary(true) : undefined)} onPick={pick} tab={tab} />
-      </div>
-      <TabPane hidden={tab !== "activity"} pane={tab === "activity" ? place.pane : undefined} tab="activity">
-        <Activity bot={bot} selection={selection} />
-      </TabPane>
-      {library ? (
-        <TabPane hidden={tab !== "library"} pane={tab === "library" ? place.pane : undefined} tab="library">
-          <Library selection={selection} />
+      {place.page !== null ? <SubPage bot={bot} place={place} selection={selection} slug={bot.slug} /> : null}
+      <div className="flex flex-col" data-testid="bot-panel-root" hidden={place.page !== null}>
+        <Head bot={bot} />
+        <PanelTabs label={`${bot.name}'s panel`} onPick={pick} tab={place.tab} />
+        <TabPane hidden={place.tab !== "details"} tab="details">
+          <DetailsTab bot={bot} selection={selection} />
         </TabPane>
-      ) : null}
-      {/* The panel's last row, under either tab: the Bot's settings (its rename lives in Profile). */}
-      <div className="mt-6 pb-4">
-        <PanelGroup hideLabel label={`${bot.name} settings`} testId="bot-panel-settings">
-          <PanelRow
-            data-testid="bot-panel-settings-row"
-            heading={`${bot.name} settings`}
-            icon={<Settings2Icon />}
-            onClick={() => void navigate({ to: "/bots/$slug/edit", params: { slug: bot.slug } })}
-            onFocus={preloadSettings}
-            onPointerEnter={preloadSettings}
-          />
-        </PanelGroup>
+        {computerSeen || place.tab === "computer" ? (
+          <TabPane hidden={place.tab !== "computer"} tab="computer">
+            <ComputerTab selection={selection} variant="panel" />
+          </TabPane>
+        ) : null}
+        <TabPane hidden={place.tab !== "advanced"} tab="advanced">
+          <AdvancedTab bot={bot} />
+        </TabPane>
       </div>
+      <ActionDialogs bot={bot} place={place} />
     </div>
   );
 }
 
-/** Opens the panel for a pending tab intent once its Bot's chat is on screen (no modal over it): the panel then takes the intent. */
-export function PanelTabOpener() {
-  const intent = usePanelTabIntent();
-  const { selection, setDetailsOpen } = useShell();
-  // A route modal (Settings, New Bot) over the chat: the panel waits until it closes (app/shell/appModal).
-  const modalOpen = useRouterState({ select: (state) => state.matches.some((match) => appModalOf(match) !== null) });
-  const settled = intent !== null && !modalOpen;
-  const onScreen = settled && selection.kind === "bot" && selection.slug === intent.slug;
+/** Each tab's and the root's place in the panel's scroller: a sub-page opens at its top, Back returns to the row. */
+function useScrollMemory(place: PanelPlace) {
+  const root = useRef<HTMLDivElement>(null);
+  const saved = useRef(0);
+  const opener = useRef<string | null>(null);
+  const lastPage = useRef<PanelPageId | null>(place.page);
+  useLayoutEffect(() => {
+    const scroller = scrollerOf(root.current);
+    const was = lastPage.current;
+    lastPage.current = place.page;
+    if (scroller === null || was === place.page) return;
+    if (was === null && place.page !== null) {
+      scroller.scrollTop = 0;
+    } else if (place.page === null) {
+      scroller.scrollTop = saved.current;
+      // Back lands on the row that opened the page (keyboard users keep their place).
+      const row = opener.current === null ? null : root.current?.querySelector<HTMLElement>(`[data-page="${opener.current}"]`);
+      if (row && document.activeElement?.closest("[data-testid=bot-panel]") !== null) row.focus({ preventScroll: true });
+    }
+  }, [place.page]);
+  // Remember where the root was, and which row opened the page, just before a sub-page opens.
   useEffect(() => {
-    // Another page took over before the panel could open: the ask is stale.
-    if (settled && !onScreen) clearPanelTab();
-    else if (onScreen) setDetailsOpen(true);
-  }, [settled, onScreen, setDetailsOpen]);
-  return null;
-}
-
-/** One tab's content, kept mounted while hidden. It swaps in at once: switched tens of times a day, only the tab's pill moves. */
-function TabPane(props: { readonly tab: PanelTab; readonly hidden: boolean; readonly pane: RefObject<HTMLDivElement | null> | undefined; readonly children: ReactNode }) {
-  return (
-    <div
-      className="flex flex-col gap-6"
-      data-tab={props.tab}
-      data-testid="bot-panel-pane"
-      hidden={props.hidden}
-      ref={props.pane}
-    >
-      {props.children}
-    </div>
-  );
-}
-
-/**
- * Activity | Library as one segmented pill (Grok's): the two halves are equal, so the selected
- * pill slides between them on `transform` alone, in 180ms (`--duration-popover`, Grok's
- * selection slide) on `--ease-in-out` (it moves on screen). A key
- * (the group's arrows) switches at once ([data-pointer-motion]); reduced motion jumps.
- */
-function PanelTabs(props: { readonly tab: PanelTab; readonly label: string; readonly onPick: (tab: PanelTab) => void; readonly onIntent: (tab: PanelTab) => void }) {
-  const index = PANEL_TABS.findIndex((entry) => entry.id === props.tab);
-  return (
-    <ToggleGroup
-      aria-label={props.label}
-      className="relative mx-auto grid grid-cols-2 gap-0 rtl:[--tab-dir:-1]"
-      data-testid="bot-panel-tabs"
-      onValueChange={(value) => {
-        const next = PANEL_TABS.find((entry) => entry.id === value[0]);
-        if (next) props.onPick(next.id);
-      }}
-      value={[props.tab]}
-      variant="pill"
-    >
-      <span
-        aria-hidden="true"
-        className="absolute inset-y-0 start-0 w-1/2 rounded-full bg-control transition-transform duration-(--duration-popover) ease-(--ease-in-out) motion-reduce:transition-none"
-        data-pointer-motion=""
-        data-testid="bot-panel-tab-indicator"
-        style={{ transform: `translateX(calc(var(--tab-dir, 1) * ${index * 100}%))` }}
-      />
-      {PANEL_TABS.map((entry) => (
-        <Toggle
-          className="h-[26px] min-w-0 rounded-full! bg-transparent px-2 text-[14px] max-md:h-11 transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent"
-          data-pointer-motion=""
-          data-testid={`bot-panel-tab-${entry.id}`}
-          key={entry.id}
-          onFocus={() => props.onIntent(entry.id)}
-          onPointerDown={() => props.onIntent(entry.id)}
-          onPointerEnter={() => props.onIntent(entry.id)}
-          value={entry.id}
-        >
-          {entry.label}
-        </Toggle>
-      ))}
-    </ToggleGroup>
-  );
-}
-
-/** The chat on screen (the shell's shown page, so the one behind a route modal): the side chat its path names, else the Bot's home chat. */
-function useShownThread(bot: DetailsBot): string | null {
-  const parts = useShell().pathname.split("/");
-  const segment = parts[1] === "bots" && parts[3] === "chats" && parts[4] ? parts[4] : null;
-  if (segment === null) return bot.homeThread?.id ?? null;
-  try {
-    return chatIdOfSegment(decodeURIComponent(segment));
-  } catch {
-    return null;
-  }
+    const element = root.current;
+    if (element === null) return;
+    const note = (event: Event) => {
+      const row = (event.target as HTMLElement | null)?.closest<HTMLElement>("[data-page]");
+      if (row === null || row === undefined) return;
+      opener.current = row.dataset.page ?? null;
+      saved.current = scrollerOf(element)?.scrollTop ?? 0;
+    };
+    element.addEventListener("click", note, true);
+    return () => element.removeEventListener("click", note, true);
+  }, []);
+  return { root };
 }
 
 /** The nearest ancestor that scrolls (the desktop pane's, a sheet's content). */
@@ -280,240 +197,369 @@ function scrollerOf(element: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-/**
- * Each tab's place in the panel's scroller. Above the point where the tabs stick, a switch leaves
- * the view where it is (the tabs never jump from under the pointer); once they are stuck, each tab
- * comes back to where it was, or to its top. The new pane is at least the scroller's height there,
- * so the stuck place is always reachable.
- */
-function useTabPlaces(tab: PanelTab): { readonly sentinel: RefObject<HTMLDivElement | null>; readonly pane: RefObject<HTMLDivElement | null>; readonly leave: (from: PanelTab, to: PanelTab) => void } {
-  const sentinel = useRef<HTMLDivElement>(null);
-  const pane = useRef<HTMLDivElement>(null);
-  const places = useRef<Partial<Record<PanelTab, number>>>({});
-  const target = useRef<{ readonly top: number; readonly stuck: boolean } | null>(null);
-  const leave = (from: PanelTab, to: PanelTab) => {
-    const scroller = scrollerOf(sentinel.current);
-    if (scroller === null || sentinel.current === null) return;
-    const top = scroller.scrollTop;
-    const stickAt = sentinel.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top + top;
-    places.current[from] = top;
-    const stuck = top >= stickAt - 1;
-    target.current = { top: stuck ? Math.max(stickAt, places.current[to] ?? stickAt) : top, stuck };
+/** The face, its name and its role. On the computer the face opens the avatar picker card in its place; a tap applies, Done or Esc closes it. */
+function Head(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const phone = useIsPhoneCredential();
+  const status = useRosterSnapshot().view.order.find((row) => row.slug === bot.slug)?.status ?? "idle";
+  const [picking, setPicking] = useState(false);
+  // The look on screen leads the save (a tap applies at once); the record catches up.
+  const [shown, setShown] = useState<{ readonly shape: string; readonly color: string } | null>(null);
+  const { record } = useBotRecord(bot.slug);
+  const save = useAvatarSave(bot.slug);
+  const shape = shown?.shape ?? bot.shape;
+  const color = shown?.color ?? bot.color;
+  const face = <BotAvatar color={color} seed={bot.slug} shape={shape} size={80} state={HERO_STATE[status]} />;
+  const done = () => {
+    setPicking(false);
+    // Back on the face it came from (the card's own controls are gone).
+    requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=bot-panel-face]")?.focus({ preventScroll: true }));
   };
-  useLayoutEffect(() => {
-    const next = target.current;
-    target.current = null;
-    const scroller = scrollerOf(sentinel.current);
-    if (next === null || scroller === null) return;
-    if (next.stuck && pane.current !== null) pane.current.style.minHeight = `${scroller.clientHeight}px`;
-    scroller.scrollTop = next.top;
-  }, [tab]);
-  return { sentinel, pane, leave };
+  // The picker card (the avatars unit's) takes the face's place: its avatar on top is the preview.
+  const card =
+    picking && record?.spec ? (
+      <div
+        className="enter-rise w-full rounded-card border border-group-border bg-group p-4"
+        data-testid="bot-panel-avatar"
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          done();
+        }}
+      >
+        <AvatarPicker
+          color={color ?? record.spec.avatar.color}
+          onChange={(avatar) => {
+            setShown(avatar);
+            save({ ...record.spec!.avatar, ...avatar });
+          }}
+          shape={(shape ?? record.spec.avatar.shape) as Parameters<typeof AvatarPicker>[0]["shape"]}
+        />
+        <button
+          className="press mx-auto mt-3 flex h-8 items-center rounded-full bg-pill px-4 text-[13px] font-medium text-foreground outline-none hover:bg-pill-hover focus-visible:ring-2 focus-visible:ring-ring max-md:h-11"
+          data-testid="bot-panel-avatar-done"
+          onClick={done}
+          type="button"
+        >
+          Done
+        </button>
+      </div>
+    ) : null;
+  return (
+    <div className="flex flex-col items-center px-3 pt-1 pb-5 text-center" data-testid="bot-panel-hero">
+      {card ?? (phone ? (
+        <span data-testid="bot-panel-face">{face}</span>
+      ) : (
+        <button
+          aria-expanded={false}
+          aria-label={`Change ${bot.name}'s look`}
+          className="group/face press relative rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          data-testid="bot-panel-face"
+          onClick={() => setPicking(true)}
+          title="Change its look"
+          type="button"
+        >
+          {face}
+          {/* The pencil mark shows on hover and on keyboard focus. */}
+          <span
+            aria-hidden="true"
+            className="absolute -end-1 -bottom-1 grid size-[30px] place-items-center rounded-full bg-strong text-background opacity-0 shadow-popover transition-opacity duration-(--duration-color) group-hover/face:opacity-100 group-focus-visible/face:opacity-100"
+          >
+            <PencilIcon className="size-3.5" />
+          </span>
+        </button>
+      ))}
+      <h2 className="mt-3 w-full truncate text-[18px] leading-6 font-semibold text-strong" data-testid="bot-panel-name" title={bot.name}>
+        {bot.name}
+      </h2>
+      {bot.role ? (
+        <p className="mt-0.5 w-full truncate text-[13px] text-muted-foreground" data-testid="bot-panel-role" title={bot.role}>
+          {bot.role}
+        </p>
+      ) : null}
+    </div>
+  );
 }
 
-function Activity(props: { readonly bot: DetailsBot; readonly selection: ShellSelection }) {
+/**
+ * Details · Computer · Advanced as one segmented control (bot-ui toggle-group): the three are equal,
+ * so the active fill slides between them on `transform` (--duration-enter, --ease-in-out). A key
+ * (the group's arrows) switches at once ([data-pointer-motion]); reduced motion jumps.
+ */
+function PanelTabs(props: { readonly tab: PanelTab; readonly label: string; readonly onPick: (tab: PanelTab) => void }) {
+  const index = PANEL_TABS.findIndex((entry) => entry.id === props.tab);
+  return (
+    <div className="sticky top-0 z-10 mb-4 bg-(--panel-bg) px-2 py-1.5">
+      <ToggleGroup
+        aria-label={props.label}
+        className="relative mx-auto grid w-full max-w-[16.5rem] grid-cols-3 gap-0 rtl:[--tab-dir:-1]"
+        data-testid="bot-panel-tabs"
+        variant="default"
+        onValueChange={(value) => {
+          const next = PANEL_TABS.find((entry) => entry.id === value[0]);
+          if (next) leavePanel(() => props.onPick(next.id));
+        }}
+        value={[props.tab]}
+      >
+        <span
+          aria-hidden="true"
+          className="absolute inset-y-0 start-0 w-1/3 rounded-[10px] bg-control transition-transform duration-(--duration-enter) ease-(--ease-in-out) motion-reduce:transition-none"
+          data-pointer-motion=""
+          data-testid="bot-panel-tab-indicator"
+          style={{ transform: `translateX(calc(var(--tab-dir, 1) * ${index * 100}%))` }}
+        />
+        {PANEL_TABS.map((entry) => (
+          <Toggle
+            className="relative h-8 min-w-0 rounded-[10px]! bg-transparent px-2 text-[14px] font-medium text-muted-foreground transition-colors duration-(--duration-color) hover:bg-transparent hover:text-foreground data-pressed:bg-transparent data-pressed:text-strong max-md:h-11"
+            data-pointer-motion=""
+            data-testid={`bot-panel-tab-${entry.id}`}
+            key={entry.id}
+            value={entry.id}
+          >
+            {entry.label}
+          </Toggle>
+        ))}
+      </ToggleGroup>
+    </div>
+  );
+}
+
+/** One tab's content, kept mounted while hidden. Shown, it rises in (the pointer's switch only). */
+function TabPane(props: { readonly tab: PanelTab; readonly hidden: boolean; readonly children: ReactNode }) {
+  return (
+    <div className="enter-rise flex flex-col gap-6 px-2 pb-6" data-pointer-motion="" data-tab={props.tab} data-testid="bot-panel-pane" hidden={props.hidden}>
+      {props.children}
+    </div>
+  );
+}
+
+/** A sub-page: its editor, one level deeper (Back and its title are the header row's). */
+function SubPage(props: { readonly bot: DetailsBot | null; readonly place: PanelPlace; readonly selection: ShellSelection; readonly slug: string }) {
+  const { place } = props;
+  const page = place.page!;
+  const Page = PANEL_PAGE_COMPONENTS[page];
+  const back = () => leavePanel(() => setPanelPlace({ ...place, page: null }));
+  const fallback: DetailsBot | null = props.bot;
+  // The row that opened it is hidden now: the focus moves into the page, so Esc and Tab start here.
+  const element = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body || element.current?.closest("[data-testid=bot-panel]")?.contains(active)) element.current?.focus({ preventScroll: true });
+  }, [page]);
+  return (
+    <div
+      ref={element}
+      tabIndex={-1}
+      className="flex flex-col gap-6 px-2 pt-2 pb-6 outline-none transition-[opacity,translate] duration-(--duration-enter) ease-(--ease-out) starting:translate-x-6 starting:opacity-0 motion-reduce:transition-opacity rtl:starting:-translate-x-6 [&_[data-settings-scroll-target]_h2]:text-[12px] [&_[data-settings-scroll-target]_h2]:font-medium [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-group [&_[data-slot=settings-group]]:border-group-border [&_[data-slot=settings-group]]:bg-group [&_[data-slot=settings-group]]:shadow-none [&_[data-testid=bot-voice-select]]:min-w-0 [&_[data-testid=bot-voice-select]]:flex-1"
+      data-page={page}
+      data-pointer-motion=""
+      data-testid="bot-panel-subpage"
+      key={page}
+    >
+      {/* The header says the title: a section of the same name doesn't say it again (./ui PaneSection). */}
+      <PageTitleContext value={PANEL_PAGE_TITLES[page]}>
+        {fallback === null ? (
+          PANEL_PAGE_COMPONENTS.profile === Page ? <ProfileRepair back={back} slug={props.slug} /> : null
+        ) : (
+          <Page back={back} bot={fallback} selection={props.selection} />
+        )}
+      </PageTitleContext>
+    </div>
+  );
+}
+
+/** The repair view of a Bot whose bot.json doesn't read (no DetailsBot to hand). */
+function ProfileRepair(props: { readonly slug: string; readonly back: () => void }) {
+  const Profile = PANEL_PAGE_COMPONENTS.profile;
+  // The form parts read only the slug; the rest of DetailsBot isn't there for an unreadable Bot.
+  return <Profile back={props.back} bot={{ slug: props.slug } as DetailsBot} selection={{ kind: "bot", slug: props.slug }} />;
+}
+
+const open = (slug: string, tab: PanelTab, page: PanelPageId) => setPanelPlace({ slug, tab, page, dialog: null });
+
+/** Details: what needs you, its routines, what it works with, and what it keeps. */
+function DetailsTab(props: { readonly bot: DetailsBot; readonly selection: ShellSelection }) {
   const { bot, selection } = props;
-  const computer = useComputerAvailable(bot.slug);
   return (
     <>
       <NeedsYouSection selection={selection} />
-      <Suggested bot={bot} />
-      {/* S6's Computer tab, here until S3's panel mounts it as its own tab. Hidden only where this
-          install has no computer for Bots (not macOS today); unknown or off, the tab says why. */}
-      {computer !== false ? (
-        <section aria-label="Computer" className="grid gap-1.5" data-testid="panel-computer">
-          <h3 className="truncate ps-3 text-[13.5px] text-muted-foreground">Computer</h3>
-          <ComputerTab selection={selection} variant="panel" />
-        </section>
-      ) : null}
       <RoutinesSection selection={selection} variant="panel" />
-      <Recent slug={bot.slug} />
-      <Voice slug={bot.slug} />
-      <Permissions slug={bot.slug} />
+      <WorksWith bot={bot} />
+      <Library bot={bot} />
     </>
   );
 }
 
-/** Reads what Suggested decides on: apps, routines and channels, each null until known. */
-function useReadiness(bot: DetailsBot): Readiness {
-  const onComputer = !useIsPhoneCredential();
+function WorksWith(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
   const access = useBotAccess(bot.slug);
-  const list = useAtomValue(t3.routines.listAtom(bot.environmentId));
-  const channels = useChannels();
-  return {
-    onComputer,
-    apps: access === null ? null : access.apps.length,
-    routines: list.status === "loading" || list.status === "error" ? null : botRoutines(list.routines, bot.projectId).length,
-    channels:
-      channels.status === "ready" && channels.list !== null
-        ? { bound: boundSurfacesOf(channels, bot.slug).length > 0, connected: channels.list.surfaces.filter((view) => view.connected).map((view) => view.surface) }
-        : null,
-  };
+  const apps = access?.apps ?? [];
+  return (
+    <PanelGroup label="Works with" testId="details-works-with">
+      <PanelValueRow control={<BotModelPicker bot={bot} />} label="Model" testId="works-with-model" />
+      {SHOW_FALLBACK_ROW ? <PanelValueRow control={<BotModelPicker bot={bot} role="fallback" />} label="Fallback" testId="works-with-fallback" /> : null}
+      <div data-page="apps">
+        <PanelValueRow
+          label="Apps"
+          onClick={() => open(bot.slug, "details", "apps")}
+          testId="works-with-apps"
+          title={access?.line}
+          value={
+            apps.length === 0 ? (
+              access?.state === "paused" ? "Paused" : "None yet"
+            ) : (
+              <span className="flex items-center gap-1" data-testid="works-with-app-marks">
+                {apps.slice(0, 4).map((app) => (
+                  <AppMark key={app.slug} size={16} slug={app.slug} />
+                ))}
+                {apps.length > 4 ? <span className="tabular-nums">+{apps.length - 4}</span> : null}
+              </span>
+            )
+          }
+        />
+      </div>
+    </PanelGroup>
+  );
 }
 
-const SUGGESTION_ICON: Readonly<Record<SuggestionId, ReactNode>> = {
-  "connect-apps": <BlocksIcon />,
-  "create-routine": <ClockIcon />,
-  "add-to-slack": <SURFACE_ICONS.slack />,
-  "add-to-telegram": <SURFACE_ICONS.telegram />,
-};
+/** What it keeps: Chats (with New chat) and Files. */
+function Library(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const chats = useBotChats(bot.slug, { archived: true });
+  const phone = useIsPhoneCredential();
+  const out = useBotFiles(bot.slug, "out");
+  const inbox = useBotFiles(bot.slug, "inbox", { enabled: !phone });
+  const chatCount = chats.chats.length + chats.archived.length;
+  const fileCount = (out.list.status === "ready" ? out.list.files.length : 0) + (inbox.list.status === "ready" ? inbox.list.files.length : 0);
+  const filesKnown = out.list.status === "ready";
+  return (
+    <PanelGroup label="Library" testId="details-library">
+      {/* Always there: with one chat it is where a new one starts (the header's chats menu is a side chat's). */}
+      <div data-page="chats">
+        <PanelValueRow label="Chats" onClick={() => open(bot.slug, "details", "chats")} testId="library-chats" value={chatCount >= 2 ? <span className="tabular-nums">{chatCount}</span> : "New chat"} />
+      </div>
+      <div data-page="files">
+        <PanelValueRow label="Files" onClick={() => open(bot.slug, "details", "files")} testId="library-files" value={filesKnown ? <span className="tabular-nums">{fileCount === 0 ? "None yet" : fileCount}</span> : null} />
+      </div>
+    </PanelGroup>
+  );
+}
 
-function Suggested(props: { readonly bot: DetailsBot }) {
+/** A row of the Advanced tab that opens one of its sub-pages. */
+function PageRow(props: { readonly slug: string; readonly page: PanelPageId; readonly label: string; readonly value?: ReactNode }) {
+  return (
+    <div data-page={props.page}>
+      <PanelValueRow label={props.label} onClick={() => open(props.slug, "advanced", props.page)} testId={`advanced-${props.page}`} value={props.value} />
+    </div>
+  );
+}
+
+/** Advanced: every setting, grouped, each row with its value. */
+function AdvancedTab(props: { readonly bot: DetailsBot }) {
+  const { bot } = props;
+  const { slug } = bot;
+  const phone = useIsPhoneCredential();
+  const { record } = useBotRecord(slug);
+  const { view: permissions } = usePermissions();
+  const level = permissions === null ? null : levelOf(permissions, slug);
+  const rules = useBotRules(slug);
+  const activeRules = rules.view?.status === "ok" ? rules.view.rules.filter((rule) => rule.suspended === null).length : null;
+  const computerAvailable = useComputerAvailable(slug) === true;
+  const voice = record?.state?.voice ?? null;
+  const placement = record?.state?.placement;
+  const sidebarValue = [placement?.section, placement?.pinned ? "Pinned" : null].filter(Boolean).join(" · ") || "No section";
+  return (
+    <>
+      <PanelGroup label="This Bot" testId="advanced-group-this-bot">
+        <PageRow label="Profile" page="profile" slug={slug} />
+        <PageRow label="Instructions" page="instructions" slug={slug} />
+        <PageRow label="Memory" page="memory" slug={slug} />
+        <PageRow label="Skills" page="skills" slug={slug} />
+        <PageRow label="Helpers" page="helpers" slug={slug} />
+        <PageRow label="Pages" page="pages" slug={slug} />
+      </PanelGroup>
+      <PanelGroup label="Access" testId="advanced-group-access">
+        <PageRow label="Permissions" page="permissions" slug={slug} value={level === null ? null : PERMISSION_LEVEL_COPY[level].line} />
+        <PageRow label="Saved rules" page="rules" slug={slug} value={activeRules === null ? null : activeRules === 0 ? "None" : <span className="tabular-nums">{activeRules}</span>} />
+        <PageRow label="Its folder" page="folder" slug={slug} value="Its own folder" />
+        {computerAvailable ? <ComputerRow slug={slug} /> : null}
+      </PanelGroup>
+      <PanelGroup label="Reach it from" testId="advanced-group-reach">
+        <ChannelRows slug={slug} />
+        <PageRow label="Notifications" page="notifications" slug={slug} />
+        <PageRow label="Read replies aloud" page="voice" slug={slug} value={voice === null ? "Default voice" : voiceLabel(voice)} />
+      </PanelGroup>
+      <PanelGroup label="In the sidebar" testId="advanced-group-sidebar">
+        <PageRow label="Section, tag and pin" page="sidebar" slug={slug} value={sidebarValue} />
+      </PanelGroup>
+      {phone ? null : <Actions bot={bot} />}
+    </>
+  );
+}
+
+function ComputerRow(props: { readonly slug: string }) {
+  const computer = useLauncherComputer(props.slug);
+  const info = computer.status === "ready" || computer.status === "error" ? computer.info : null;
+  return <PageRow label="Computer" page="computer" slug={props.slug} value={info === null ? null : info.enabled ? "On" : "Off"} />;
+}
+
+/** Slack and Telegram: whether this Bot answers there; both are set up in Settings › Channels. */
+function ChannelRows(props: { readonly slug: string }) {
+  const navigate = useNavigate();
+  const channels = useChannels();
+  const bound = channels.status === "ready" ? boundSurfacesOf(channels, props.slug) : null;
+  const value = (surface: "slack" | "telegram") => (bound === null ? null : bound.includes(surface) ? "Added" : "Not added");
+  return (
+    <>
+      <PanelValueRow label="Slack" onClick={() => void navigate({ to: "/settings", hash: "slack" })} testId="advanced-slack" value={value("slack")} />
+      <PanelValueRow label="Telegram" onClick={() => void navigate({ to: "/settings", hash: "telegram" })} testId="advanced-telegram" value={value("telegram")} />
+    </>
+  );
+}
+
+/** Duplicate, Export, Hide and Delete (the roster's row menu has them too). */
+function Actions(props: { readonly bot: DetailsBot }) {
   const { bot } = props;
   const navigate = useNavigate();
-  const readiness = useReadiness(bot);
-  const hidden = useSuggestionsHidden(bot.slug);
-  const group = useRef<HTMLElement>(null);
-  const steps = hidden ? [] : suggestedSteps(readiness);
-  if (steps.length === 0) return null;
-  const run = (id: SuggestionId) => {
-    if (id === "connect-apps") revealAppsSection(navigate, bot.slug);
-    else if (id === "create-routine") requestRoutineDialog({ slug: bot.slug, routineId: "new" });
-    else void navigate({ to: "/settings", hash: id === "add-to-telegram" ? "telegram" : "slack" });
-  };
+  const { directory, record } = useBotRecord(bot.slug);
+  const hidden = useToggleHidden(directory, record);
+  const dialog = (which: "duplicate" | "delete") => setPanelPlace({ slug: bot.slug, tab: "advanced", page: null, dialog: which });
   return (
-    <PanelGroup
-      action={
-        <button
-          // A phone gets a 44px tall hit area around the same 28px label.
-          className="press relative h-7 rounded-full px-2 text-[13.5px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:after:absolute max-md:after:inset-x-0 max-md:after:top-1/2 max-md:after:h-11 max-md:after:-translate-y-1/2"
-          data-testid="suggested-hide"
-          onClick={() => collapseThen(group.current, () => hideSuggestions(bot.slug))}
-          type="button"
-        >
-          Hide
-        </button>
-      }
-      label="Suggested"
-      ref={group}
-      testId="details-suggested"
-    >
-      {steps.map((step) => (
-        <PanelRow data-suggestion={step.id} data-testid="suggested-row" heading={step.title} icon={SUGGESTION_ICON[step.id]} key={step.id} onClick={() => run(step.id)} />
-      ))}
+    <PanelGroup label="Actions" testId="advanced-group-actions">
+      <PanelValueRow chevron={false} label="Duplicate…" onClick={() => dialog("duplicate")} testId="open-duplicate" />
+      <PanelValueRow chevron={false} label="Export…" onClick={() => void navigate({ to: "/bots/$slug/export", params: { slug: bot.slug } })} testId="open-export" />
+      <PanelValueRow chevron={false} label={hidden.hidden ? "Show in the sidebar" : "Hide from the sidebar"} onClick={() => void hidden.toggle()} testId="toggle-hidden" />
+      <PanelValueRow chevron={false} label={`Delete ${bot.name}…`} onClick={() => dialog("delete")} testId="open-delete" title={`Delete ${bot.name}`} tone="danger" />
     </PanelGroup>
   );
 }
 
-/**
- * A group leaving the panel steps out of the layout where it is drawn and fades (--duration-exit),
- * while everything under it in the panel glides up into its place (transform, --duration-enter,
- * --ease-out): the leaveRow pattern, nothing animates a height. Then `done` removes it. A key press,
- * reduced motion or no element: `done` at once.
- */
-function collapseThen(element: HTMLElement | null, done: () => void): void {
-  const root = element?.closest<HTMLElement>("[data-testid=bot-panel]") ?? null;
-  if (element === null || root === null || !lastInputWasPointer() || window.matchMedia("(prefers-reduced-motion: reduce)").matches || typeof element.animate !== "function") return done();
-  const below: Array<{ readonly element: HTMLElement; readonly top: number }> = [];
-  for (let level: HTMLElement | null = element; level !== null && level !== root; level = level.parentElement) {
-    for (let next = level.nextElementSibling; next instanceof HTMLElement; next = next.nextElementSibling) below.push({ element: next, top: next.getBoundingClientRect().top });
-  }
-  const styles = getComputedStyle(document.documentElement);
-  const easing = styles.getPropertyValue("--ease-out").trim() || "cubic-bezier(0.23, 1, 0.32, 1)";
-  const exitMs = readCssDuration("--duration-exit", 150, styles);
-  Object.assign(element.style, { position: "absolute", top: `${element.offsetTop}px`, left: `${element.offsetLeft}px`, width: `${element.offsetWidth}px`, pointerEvents: "none" });
-  element.animate([{ opacity: 1 }, { opacity: 0 }], { duration: exitMs, easing, fill: "forwards" });
-  for (const { element: moved, top } of below) {
-    const offset = top - moved.getBoundingClientRect().top;
-    if (Math.abs(offset) >= 0.5) moved.animate([{ transform: `translateY(${offset}px)` }, { transform: "none" }], { duration: readCssDuration("--duration-enter", 200, styles), easing });
-  }
-  window.setTimeout(done, exitMs);
-}
-
-/** What it did through its apps lately (the connectors audit: its receipts), newest first. */
-function Recent(props: { readonly slug: string }) {
-  const navigate = useNavigate();
-  const audit = useBotAudit(props.slug, 3, 30_000);
-  const entries = "value" in audit ? (audit.value?.entries ?? []) : [];
-  if (entries.length === 0) return null;
-  const open = () => void navigate({ to: "/bots/$slug/apps/activity", params: { slug: props.slug } });
-  return (
-    <PanelGroup label="Recent" testId="details-recent">
-      {entries.map((entry, index) => {
-        const row = auditRow(entry, index);
-        return (
-          <PanelRow
-            data-testid="recent-row"
-            end={<span className="shrink-0 text-[13px] text-muted-foreground tabular-nums">{formatAuditTime(row.at)}</span>}
-            heading={`${row.app}: ${row.action}`}
-            icon={<AppMark size={16} slug={row.appSlug ?? "other"} />}
-            key={row.key}
-            onClick={open}
-            subtitle={<span className={row.tone === "bad" ? "text-error-foreground" : row.tone === "warning" ? "text-warning-foreground" : undefined}>{row.label}</span>}
-          />
-        );
-      })}
-    </PanelGroup>
-  );
-}
-
-/** The voice it reads its replies in (BotState `voice`), set in Bot settings › Profile. */
-function Voice(props: { readonly slug: string }) {
-  const navigate = useNavigate();
-  const { record } = useBotRecord(props.slug);
+/** Duplicate and Delete, open while the place says so (Actions, Share, `/bots/$slug/duplicate`, `/delete`). */
+function ActionDialogs(props: { readonly bot: DetailsBot; readonly place: PanelPlace }) {
+  const { directory, record } = useBotRecord(props.bot.slug);
   if (record === null) return null;
-  const voice = record.state?.voice ?? null;
+  const set = (dialog: "duplicate" | "delete" | null) => setPanelPlace({ ...props.place, dialog });
   return (
-    <PanelGroup label="Voice" testId="details-voice">
-      <PanelRow
-        data-testid="voice-row"
-        end={
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted-foreground">
-            <span className="truncate">{voice === null ? "Default" : voiceLabel(voice)}</span>
-            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0" />
-          </span>
-        }
-        heading="Read aloud"
-        icon={<Volume2Icon />}
-        onClick={() => revealDetailsSection(navigate, props.slug, "profile")}
-      />
-    </PanelGroup>
+    <>
+      <DuplicateDialog directory={directory} onOpenChange={(next) => set(next ? "duplicate" : null)} open={props.place.dialog === "duplicate"} record={record} />
+      <DeleteDialog directory={directory} onOpenChange={(next) => set(next ? "delete" : null)} open={props.place.dialog === "delete"} record={record} />
+    </>
   );
 }
 
-/**
- * How much it does without asking (./PermissionLevel, the same control as Bot settings ›
- * Permissions): the row opens the three levels. A phone's token can't change it: the row opens
- * Settings › Permissions there.
- */
-function Permissions(props: { readonly slug: string }) {
-  const navigate = useNavigate();
-  const choice = useLevelChoice(props.slug);
-  const { level } = choice;
-  if (level === null) return null;
-  const heading = PERMISSION_LEVEL_COPY[level].line;
-  if (!choice.editable) {
-    return (
-      <PanelGroup label="Permissions" testId="details-permissions">
-        <PanelRow data-level={level} data-testid="permissions-row" heading={heading} onClick={() => void navigate({ to: "/settings", hash: "bot-permissions" })} title={PERMISSION_LEVEL_COPY[level].summary} />
-      </PanelGroup>
-    );
-  }
-  return (
-    <PanelGroup label="Permissions" testId="details-permissions">
-      <LevelMenu
-        choice={{ ...choice, level }}
-        trigger={<button className={PANEL_ROW} data-level={level} data-saved={choice.saved || undefined} data-testid="permissions-row" title={PERMISSION_LEVEL_COPY[level].summary} type="button" />}
-      >
-        <PanelRowText heading={heading} subtitle={choice.failed !== null ? <span className="text-error-foreground">{levelFailedText(choice.failed)}</span> : undefined} />
-        <LevelGlyph saved={choice.saved} />
-      </LevelMenu>
-    </PanelGroup>
-  );
-}
-
-/** What it keeps: its memory, the files it made and got, and its chats (each section's own rows). */
-function Library(props: { readonly selection: ShellSelection }) {
-  return (
-    // The sections are T3's settings markup: in the panel their headings read as group labels, their
-    // cards lose the border and the hairlines between their rows (the grey card is the edge), and
-    // their rows take the panel's type.
-    <PanelTypeContext value={true}>
-      <div className="flex flex-col gap-6 [--panel-row-hover:color-mix(in_srgb,var(--foreground)_6%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_10%,transparent)] [&_[data-settings-scroll-target]_h2]:text-[13.5px] [&_[data-settings-scroll-target]_h2]:font-normal [&_[data-settings-scroll-target]_h2]:text-muted-foreground [&_[data-slot=settings-group]]:rounded-[16px] [&_[data-slot=settings-group]]:border-0 [&_[data-slot=settings-group]]:bg-[var(--panel-card,var(--bot-bubble))] [&_[data-slot=settings-group]]:shadow-none [&_[data-slot=settings-group]>*+*]:border-t-0 [&_[data-testid=memory-featured]>*+*]:border-t-0">
-        <MemorySection selection={props.selection} variant="panel" />
-        <FilesSection selection={props.selection} variant="panel" />
-        <ChatsSection selection={props.selection} variant="panel" />
-      </div>
-    </PanelTypeContext>
-  );
+/** Opens the panel for a pending request once its Bot's chat is on screen (no modal over it): the panel then shows the place. */
+export function PanelOpener() {
+  const opening = usePanelOpening();
+  const { selection, setDetailsOpen } = useShell();
+  // A route modal (Settings, New Bot) over the chat: the panel waits until it closes (app/shell/appModal).
+  const modalOpen = useRouterState({ select: (state) => state.matches.some((match) => appModalOf(match) !== null) });
+  const settled = opening !== null && !modalOpen;
+  const onScreen = settled && selection.kind === "bot" && selection.slug === opening;
+  useEffect(() => {
+    if (!settled) return;
+    // Another page took over before the panel could open: the ask is stale.
+    if (onScreen) setDetailsOpen(true);
+    clearPanelOpening();
+  }, [settled, onScreen, setDetailsOpen]);
+  return null;
 }

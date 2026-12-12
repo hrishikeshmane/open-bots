@@ -13,21 +13,22 @@
   again**; on your last one, **Edit as a new message**. Nothing is taken back: both add a new
   message.
 - The Bot's face and name sit in a pill at the top of its chat. Press it, or the round panel
-  button at the top right (or **Ctrl+\\**), to open the Bot's panel. The **⌄** by its name in the
-  panel is the chat menu: the home chat, the newest side chats, **New chat** and **All chats…**.
-  The same menu holds **Copy link to this chat**, **Export chat** and **Export {Name}…**.
+  button at the top right (or **Ctrl+\\**), to open the Bot's panel: everything about this Bot in one
+  place. Tap its face to change its look. **Share** in the panel's top bar has **Copy link to this
+  chat**, **Export chat**, **Export {Name}…** and **Duplicate…**.
 - A small time stamp ("Today 3:38 PM") opens each stretch of messages more than an hour apart.
-- In the panel, **Activity** has what
-  needs you, the Bot's screen ("Computer is off" until you turn it on), its routines and its
-  permission level; **Library** has its memory, files, Pages and chats. Its last row, **{Name} settings**,
-  opens Profile, Permissions, Apps, Computer, Routines and Notifications.
-- **Permissions** in the panel names the Bot's permission level ("Asks for important things" by
-  default). Tap it to pick another level for this Bot. The chat's safety line says the same, with
+- **Details** has what's waiting for you, its routines, the model and apps it works with, and its
+  chats (with **New chat**) and files. **Computer** is its browser. **Advanced** has every setting,
+  one row each: Profile, Instructions, Memory, Skills, Helpers, Pages, Permissions, Saved rules,
+  Computer, Slack, Telegram, Notifications, Read replies aloud, where it sits in the sidebar, and
+  Duplicate, Export, Hide and Delete. A row opens its page; **Back** (or **Esc**) returns.
+- **Advanced › Permissions** names the Bot's permission level ("Asks for important things" by
+  default). Pick another level for this Bot there. The chat's safety line says the same, with
   the saved rules and **Allow edits this session** that also let it act without asking.
 - Short notices show top-right (on a phone, across the top). Some have an action, like **Undo**.
   They close by themselves.
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
-  **Memory** in the Bot's settings shows them, with search and edit.
+  **Advanced › Memory** in the Bot's panel shows them, with search and edit.
 
 <img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right: a row saying Morning brief failed, its screen (Computer is off), its routines, and Asks first at the foot; the sidebar is a rail of Bot faces">
 
@@ -80,14 +81,14 @@ last row, opens a field for your own answer.
 - **Without a card:** read-only work (listing files, reading its own folder, reading your granted
   apps) at every level, and whatever else the Bot's level runs. Every command shows in the work log
   ("Worked for 12s ›"), and a request its level allowed says so in the chat.
-- **Saved rules:** see and revoke them in **Settings › Permissions › Allow without asking**, or in the Bot's settings › Permissions.
+- **Saved rules:** see and revoke them in **Settings › Permissions › Allow without asking**, or in the Bot's panel › Advanced › Saved rules.
 - How rules are matched, and what never qualifies: [Safety](safety.md#the-rules-bots-run-under).
 
 ## Side chats
 
 Besides its home chat, a Bot can have more chats: **New chat** in the chat menu (the **⌄** by the
 Bot's name). A side chat has the same persona, memory, apps and rules, but doesn't see the home
-chat. Rename, archive or delete side chats in **All chats…** (the Bot's settings › Chats); the
+chat. Rename, archive or delete side chats in **All chats…** (the Bot's panel › Details › Chats); the
 home chat can't be archived or deleted.
 Deleting a chat removes its messages; what the Bot saved to memory or files stays.
 
@@ -114,7 +115,7 @@ Claude Bots only.
   takes them.
 - **Out:** a Bot saves files in its `out/` folder and links them in its reply. They show as file
   cards with **Preview** and **Download**.
-- The Bot's **Files** page (and **Files** in the Bot's settings) lists both, newest first,
+- The Bot's **Files** page (and **Files** in the Bot's panel) lists both, newest first,
   with previews for images, PDF, text, Markdown and CSV. Everything else downloads.
 - A Bot may keep 200 MB and 300 files in `inbox/`.
 - Codex Bots write text files only ([Codex Bots](codex-bots.md)).
