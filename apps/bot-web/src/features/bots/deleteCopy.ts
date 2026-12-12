@@ -52,8 +52,10 @@ export function deleteKeptLines(input: { readonly managed: boolean; readonly tra
   else if (input.transcripts === undefined) lines.push(`${logs}: OpenBots on your computer is too old to remove them (update it, then delete)`);
   else if (input.transcripts === null) lines.push(`Possibly ${logs}: OpenBots couldn't list them`);
   else if (input.transcripts.kept.length > 0) lines.push(`Part of its transcripts: ${input.transcripts.kept.length === 1 ? input.transcripts.kept[0] : `${input.transcripts.kept.length} entries OpenBots won't remove (a link or a non-file on the way)`}`);
-  // T3's thread delete sets deleted_at; its event store and projections keep the messages.
-  lines.push("The chat's copy in the server's database: the server hides a deleted chat but doesn't erase it");
+  // T3's thread delete (server 0.1.15) sets deleted_at and runs its thread-content.purge effect:
+  // the chat's events, messages, runs and title go; its ids and times (the thread row, run attempts,
+  // provider turns, checkpoints) stay.
+  lines.push("A note in the server's database that the chat existed (its ids and times): the server erases a deleted chat's messages");
   // Codex indexes each thread (title, first message) and keeps its items in its own SQLite files
   // under the codex-bots home; it has no delete (only archive), and they are shared by every Codex Bot.
   if (codex) lines.push("Its chats' copy in Codex's own databases (chat list and history, in the codex-bots home): Codex can't erase a chat, and OpenBots doesn't edit them");
