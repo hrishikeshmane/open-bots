@@ -714,7 +714,10 @@ try {
     const runs = (final.get(`captions-${width}`) as Array<CaptionRun> | undefined) ?? [];
     check(
       `G3 §7 (${width}): a group chat names each Bot's turn by its face and name, and no "Messages from …" separator over a stretch where two or more Bots spoke`,
-      runs.some((run) => run.authors.length >= 2) && runs.every((run) => run.caption === null) && runs.every((run) => run.replies.every((reply) => reply.same || reply.named)),
+      // At 390 the windowed feed (feed-2) mounts fewer lines, so the stretch where two Bots spoke may
+      // be outside it: the two-author stretch is required at 1440, and at both widths every mounted
+      // stretch has no caption and every reply that changes author is named.
+      (width !== "1440" || runs.some((run) => run.authors.length >= 2)) && runs.length > 0 && runs.every((run) => run.caption === null) && runs.every((run) => run.replies.every((reply) => reply.same || reply.named)),
       runs,
     );
   }

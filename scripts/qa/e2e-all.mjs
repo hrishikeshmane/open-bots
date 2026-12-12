@@ -69,7 +69,8 @@ const SPECIAL = {
   "fresh-install-app-e2e.ts": { serve: "dev" },
   "missed-run-e2e.ts": { minutes: 20 },
   "package-e2e.mjs": { notRun: "packs and installs the release file: run it by hand (`--ports`)" },
-  "quiet-e2e.ts": { minutes: 25 },
+  // About 22 minutes when it passes (measured 1312-1329 s at load 3-36).
+  "quiet-e2e.ts": { minutes: 35 },
   "remote-e2e.ts": { notRun: "its fake Serve listens on fixed ports 18651/18652, outside any lane" },
   "restart-mid-reply-e2e.ts": { notRun: "restarts a stack that is already up (`--root`, `--port`): run it by hand" },
   "routine-calendar-e2e.ts": { minutes: 20 },
