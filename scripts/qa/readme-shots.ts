@@ -117,6 +117,21 @@ const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Repl
     when: /Prepare my morning brief/,
     reply: () => ({ text: "[ROUTINE_FAILURE] Google Calendar isn't connected\n\nI couldn't read today's calendar, so there's no brief yet. Give me Google Calendar in Apps and I'll run it again." }),
   },
+  // Between the failed brief and today's plan, so the hero's first visible row is not the failure
+  // (the failed brief belongs in the Bot panel and Tasks pictures, where it is the point).
+  {
+    when: /What did I say I'd read this week/,
+    reply: () => ({
+      text: [
+        "Two things, from your notes:",
+        "",
+        "- The Q3 retro notes, before Thursday's planning",
+        "- Research Analyst's venue shortlist for the offsite, when it lands",
+        "",
+        "Neither is due today.",
+      ].join("\n"),
+    }),
+  },
   {
     when: /What does my day look like/,
     reply: () => ({
@@ -261,7 +276,7 @@ const stub = http.createServer((req, res) => {
   });
 });
 // Longer than the client keeps an idle socket: a socket the stub closed while Claude still holds it
-// fails its next request ("Provider recovered (1/3 retries)" in the chat).
+// fails its next request (a retry, or "Couldn't reach Claude", in the chat).
 stub.keepAliveTimeout = 600_000;
 stub.headersTimeout = 610_000;
 const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
@@ -638,6 +653,8 @@ try {
 
     await send("inbox-triage", "Make a folder for October's receipts.");
     await cardIn("inbox-triage");
+    await send("chief-of-staff", "What did I say I'd read this week?");
+    await quiet("chief-of-staff");
     await send("chief-of-staff", "What does my day look like?");
     await quiet("chief-of-staff");
     await send("chief-of-staff", "Yes, save it as today's plan.");
@@ -650,6 +667,10 @@ try {
     await sleep(4000);
     await asDefaultInstall(page, devSwaps);
     await sleep(300);
+    // The hero opens on work, not on a failure: its first row in view must not be the failed brief.
+    const firstRow = (await page.evaluate(`(() => { const top = document.querySelector('[data-testid=chat-pill-toggle]')?.getBoundingClientRect().bottom ?? 56; const row = [...document.querySelectorAll('[data-testid=main-pane] [data-row]')].find((el) => { const r = el.getBoundingClientRect(); return r.height > 0 && r.bottom > top + 8; }); return row ? { kind: row.getAttribute('data-row'), text: row.innerText.slice(0, 200) } : null; })()`)) as { kind: string | null; text: string } | null;
+    if (firstRow === null || firstRow.kind === "error" || /failed|couldn't/i.test(firstRow.text)) throw new Error(`the hero's first visible row is a failure or missing: ${JSON.stringify(firstRow)}`);
+    say(`hero's first row: ${firstRow.kind}: ${firstRow.text.split("\n")[0]}`);
     const hero = path.join(out, "web-chat-approval-1440-dark.png");
     await page.screenshot(hero);
     // The card is docked on the composer: the crop takes both, so its foot isn't cut.

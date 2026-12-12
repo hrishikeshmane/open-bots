@@ -5,7 +5,7 @@
 **A free, open-source alternative to Grok Bot, Meta Muse and OpenAI Dots.**
 
 <p>
-  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: the sidebar has Tasks with 3 waiting, then six Bots in Daily, Personal and Work, each with its face, its last line and the time; Chief of Staff's chat shows today's plan as a table, and a card on the composer asks to change notes/today.md, with Deny and Allow once">
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: the sidebar has Tasks with 3 waiting, then six Bots in Daily, Personal and Work, each with its face, its last line and the time; Chief of Staff's chat shows a short list of what to read this week, then today's plan as a table, and a card on the composer asks to change notes/today.md, with Deny and Allow once">
   <img src="docs/showcase/phone-home-390-dark.png" height="380" alt="The phone home: Tasks with 3 waiting, three pinned Bots as large faces with a dot that says they need you, then Expense Manager working, Travel Planner and Project Tracker with their last messages">
 </p>
 
