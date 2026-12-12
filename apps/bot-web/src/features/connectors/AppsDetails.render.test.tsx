@@ -49,7 +49,16 @@ describe("a Bot's Apps with no app yet", () => {
       { app: "google_calendar", classes: ["read"], reason: "" },
       { app: "slack", classes: ["read"], reason: "" },
     ];
-    const row = await render();
+    let row = await render();
+    expect(row.textContent).toContain("Give it Gmail, Google Calendar, Slack");
+    await act(async () => root?.unmount());
+    // Not in the catalog yet: named as its template names it ("Google Calendar", not "Calendar").
+    bot.spec.requiredConnectors = [
+      { app: "gmail", classes: ["read"], reason: "" },
+      { app: "google-calendar", classes: ["read"], reason: "" },
+      { app: "slack", classes: ["read"], reason: "" },
+    ];
+    row = await render();
     expect(row.textContent).toContain("Give it Gmail, Google Calendar, Slack");
     expect(row.querySelector("[data-icon]")).toBeNull();
     expect(row.querySelector("svg")).not.toBeNull();

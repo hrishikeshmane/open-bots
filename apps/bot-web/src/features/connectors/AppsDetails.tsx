@@ -5,6 +5,7 @@
  * Paused apps, or a granted app that isn't connected, open the fold and name it.
  */
 import { auditRow, CLASS_ORDER, connectAppsRowLine, connectorApp, connectorSupport, draftFromAllowlist, noAppsYetLine, suggestedApps } from "@open-bots/bot-kit/connectors";
+import { appName } from "@open-bots/bot-kit/bots";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
 import { BlocksIcon, ChevronRightIcon } from "lucide-react";
@@ -126,8 +127,8 @@ function BotApps(props: { readonly slug: string }) {
               <AppsIcon />
               <span className="min-w-0 space-y-0.5">
                 <b className="block truncate text-sm font-medium text-foreground">No apps yet</b>
-                {/* Its own suggested apps (its template's), not anyone's. */}
-                <span className="block truncate text-xs text-muted-foreground">{noAppsYetLine(suggestedApps(record.spec, apps, []).map((app) => app.label))}</span>
+                {/* Its own suggested apps (its template's), named as its template names them; not anyone's. */}
+                <span className="block truncate text-xs text-muted-foreground">{noAppsYetLine(suggestedApps(record.spec, apps, []).map((app) => app.app?.name ?? appName(app.slug)))}</span>
               </span>
               <ChevronRightIcon className="size-4 text-muted-foreground" />
             </Link>
