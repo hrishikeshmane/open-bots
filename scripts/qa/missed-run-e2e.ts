@@ -29,6 +29,7 @@ import { parseArgs } from "node:util";
 
 import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { sinceAt } from "../../packages/bot-kit/src/routines/markers.ts";
 import { missedRun } from "../../packages/bot-kit/src/routines/timing.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 
@@ -171,7 +172,8 @@ try {
   }
   check("the browser run finished", !report.error, report.error);
   const [before, after] = (report.evals ?? []).filter((value) => value !== "noop").map((value) => JSON.parse(value) as Record<string, string | null>);
-  const clock = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", timeZone: zone }).format(slotMs);
+  // "Missed 9:17 PM" the same day, "Missed yesterday at 11:50 PM" when the run crossed midnight.
+  const clock = sinceAt(new Date(slotMs).toISOString(), { nowMs: Date.now(), timeZone: zone, locale: "en-US" });
   check(`the row says "Missed ${clock}"`, before?.marker === "missed" && before.label === `Missed ${clock}`, before);
   // No routine clock record: Catch up on start is off, so the line is the quiet chip.
   check("the missed line offers Run now (quietly: Catch up on start is off)", typeof before?.line === "string" && before.line.includes("Morning scan· Missed") && before.line.includes("Run now"), before?.line);
