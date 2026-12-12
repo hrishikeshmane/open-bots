@@ -62,7 +62,9 @@ import { BotForm, Field, FormSection } from "./BotForm";
 import { deleteKeptLines, hasAppSettings, localStateLine, channelDeleteLines, transcriptsLine } from "./deleteCopy";
 import { useChannels } from "../channels/store";
 import { startDelete } from "./deleteFlow";
+import { hideBot } from "../roster/actions";
 import {
+  botName,
   botProviderProblem,
   botsInstanceModel,
   type BotDirectory,
@@ -119,14 +121,20 @@ export function ProfilePartPage(props: { readonly slug: string; readonly part: P
   return phone ? <IdentitySection selection={{ kind: "bot", slug: props.slug }} /> : <BotProfileSettings {...props} />;
 }
 
-/** Hides the Bot from the sidebar, or shows it again (BotState placement; the roster's row menu does the same). */
+/** Hides the Bot from the sidebar (the roster's `hideBot`: its toast with Undo), or shows it again (BotState placement). */
 export function useToggleHidden(directory: BotDirectory, record: BotRecord | null): { readonly hidden: boolean; readonly toggle: () => Promise<void> } {
   const hidden = record?.state?.placement.hidden === true;
   const toggle = async () => {
     const control = launcherControlClient();
     if (record === null || directory.environmentId === null || control === null) return;
-    const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: !hidden } });
-    if (!result.ok) toast({ type: "error", title: hidden ? "Couldn't show it" : "Couldn't hide it", description: result.error });
+    if (!hidden) {
+      // The sidebar's own Hide: "{Name} is hidden" with Undo (features/roster/actions).
+      const result = await hideBot({ slug: record.slug, name: botName(record) });
+      if (!result.ok) toast({ type: "error", title: "Couldn't hide it", description: result.error });
+      return;
+    }
+    const result = await placeBot({ environmentId: directory.environmentId, control, record, placement: { hidden: false } });
+    if (!result.ok) toast({ type: "error", title: "Couldn't show it", description: result.error });
   };
   return { hidden, toggle };
 }
