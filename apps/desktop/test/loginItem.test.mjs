@@ -4,7 +4,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { test } from "node:test";
 
-import { AT_LOGIN_FLAG, AUTOSTART_MARKER, LOGIN_ERRORS, autostartExec, configHome, createLoginItem } from "../src/loginItem.mjs";
+import { AT_LOGIN_FLAG, AUTOSTART_MARKER, LOGIN_ERRORS, autostartExec, configHome, createLoginItem, transientAppProblem } from "../src/loginItem.mjs";
 
 /** Reads an Exec line back the way a desktop reads it (the Desktop Entry spec): the string's escapes, then the quoted arguments, then `%%`. */
 function execArguments(line) {
@@ -165,4 +165,24 @@ test("nothing is offered on any other platform", () => {
   assert.equal(item.supported, false);
   assert.equal(item.isOn(), false);
   assert.equal(item.set(true).ok, false);
+});
+
+test("never a login item on a path that is gone after a restart (as the launcher's service refuses)", (t) => {
+  // macOS: the disk image, App Translocation. Off still works.
+  for (const execPath of ["/Volumes/OpenBots/OpenBots.app/Contents/MacOS/OpenBots", "/private/var/folders/x/AppTranslocation/ABC/d/OpenBots.app/Contents/MacOS/OpenBots"]) {
+    const calls = [];
+    const app = { getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: (value) => calls.push(value) };
+    const item = createLoginItem({ app, platform: "darwin", dev: false, execPath });
+    assert.deepEqual(item.set(true), { ok: false, on: false, error: LOGIN_ERRORS.macTransient }, execPath);
+    assert.deepEqual(calls, [], "nothing registered");
+    assert.equal(item.set(false).ok, true);
+  }
+  assert.equal(transientAppProblem({ platform: "darwin", execPath: "/Applications/OpenBots.app/Contents/MacOS/OpenBots" }), null);
+  // Linux: a binary inside an AppImage's mount with no AppImage file to name.
+  const home = scratch(t);
+  const item = createLoginItem({ app: null, platform: "linux", dev: false, env: {}, home, execPath: "/tmp/.mount_OpenBoXy/openbots" });
+  assert.deepEqual(item.set(true), { ok: false, on: false, error: LOGIN_ERRORS.linuxMount });
+  assert.equal(fs.existsSync(item.file), false);
+  assert.equal(transientAppProblem({ platform: "linux", execPath: "/tmp/.mount_OpenBoXy/openbots", appImage: "/home/a/OpenBots.AppImage" }), null, "with the AppImage file, Exec names the file");
+  assert.equal(transientAppProblem({ platform: "linux", execPath: "/opt/OpenBots/openbots" }), null, "a .deb");
 });

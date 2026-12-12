@@ -12,25 +12,25 @@ const palette = (dark) => ({
   warn: dark ? "#f5b544" : "#a15c00",
 });
 
-function page(appName, dark, body, extraCss = "") {
+function page(appName, dark, body, extraCss = "", reduced = false) {
   const { background, ink, faint } = palette(dark);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>${escape(appName)}</title><style>
 html,body{margin:0;height:100%}body{background:${background};color:${ink};font:14px/1.45 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;-webkit-app-region:drag;user-select:none;text-align:center;padding:0 48px}
 h1{font-size:17px;font-weight:600;margin:0}p{margin:0;color:${faint};max-width:440px}button{-webkit-app-region:no-drag;margin-top:8px;font:inherit;padding:6px 14px;border-radius:999px;border:1px solid ${faint};background:transparent;color:inherit}
-.dot{width:8px;height:8px;border-radius:50%;background:${faint};animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.dot{animation:none}}
+.dot{width:8px;height:8px;border-radius:50%;background:${faint};animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.25}}@media (prefers-reduced-motion:reduce){.dot{animation:none}}${reduced ? ".dot{animation:none}" : ""}
 ${extraCss}</style></head><body>${body}</body></html>`;
   return `data:text/html;charset=utf-8,${encodeURIComponent(html)}`;
 }
 
 /** "Starting OpenBots…" with a pulsing dot, or a failure with its detail and Try again. */
-export function statusPage({ appName, dark, title, detail = null, retry = false }) {
-  return page(appName, dark, `${retry ? "" : '<div class="dot"></div>'}<h1>${escape(title)}</h1>${detail ? `<p>${escape(detail)}</p>` : ""}${retry ? '<button onclick="window.openbotsDesktop.retry()">Try again</button>' : ""}`);
+export function statusPage({ appName, dark, title, detail = null, retry = false, reduced = false }) {
+  return page(appName, dark, `${retry ? "" : '<div class="dot"></div>'}<h1>${escape(title)}</h1>${detail ? `<p>${escape(detail)}</p>` : ""}${retry ? '<button onclick="window.openbotsDesktop.retry()">Try again</button>' : ""}`, "", reduced);
 }
 
 const GLYPH = { done: "✓", warn: "!", active: "", pending: "" };
 
 /** Setup's progress (firstRun.mjs setupProgress): one row per step, the running one pulsing. */
-export function progressPage({ appName, dark, title, line, steps }) {
+export function progressPage({ appName, dark, title, line, steps, reduced = false }) {
   const { faint, warn } = palette(dark);
   const rows = steps
     .map(
@@ -42,5 +42,5 @@ export function progressPage({ appName, dark, title, line, steps }) {
 li{display:grid;grid-template-columns:18px 1fr;gap:10px;align-items:start}li[data-state=pending]{color:${faint}}
 .mark{display:flex;justify-content:center;align-items:center;height:20px;font-weight:600}li[data-state=warn] .mark{color:${warn}}
 .title{display:block}.detail{display:block;font-size:12.5px;color:${faint};max-width:380px}`;
-  return page(appName, dark, `<h1>${escape(title)}</h1><p>${escape(line)}</p><ul data-testid="setup-steps">${rows}</ul>`, css);
+  return page(appName, dark, `<h1>${escape(title)}</h1><p>${escape(line)}</p><ul data-testid="setup-steps">${rows}</ul>`, css, reduced);
 }

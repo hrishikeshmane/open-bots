@@ -123,7 +123,7 @@ const originOf = (url) => {
 };
 const isAppUrl = (url) => state.webUrl !== null && originOf(url) === originOf(state.webUrl);
 
-const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry });
+const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry, reduced: readDesktop().reducedMotion });
 const showPage = (url) => {
   if (mainWindow !== null && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
 };
@@ -215,7 +215,7 @@ async function runSetupScreen(plan) {
     const key = JSON.stringify(steps);
     if (key === shown) return;
     shown = key;
-    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps }));
+    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps, reduced: readDesktop().reducedMotion }));
   };
   render([]);
   log(`setup (${plan}):`, args.join(" "));
@@ -472,7 +472,7 @@ function toggleQuickAsk() {
     quickWindow.on("blur", () => closeQuickAsk());
     quickWindow.webContents.on("will-navigate", (event) => event.preventDefault());
     quickWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"));
+    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"), readDesktop().reducedMotion ? { query: { motion: "reduced" } } : {});
     quickWindow.once("ready-to-show", () => {
       quickWindow.show();
       quickWindow.focus();
@@ -685,6 +685,10 @@ function installIpc() {
     quickAsk,
     store: desktopStore,
     onLoginItemChanged: updateTray,
+    // The Quick ask panel reads its motion when it loads: a change takes effect on its next open.
+    onMotionChanged: () => {
+      if (quickWindow !== null && !quickWindow.isDestroyed() && !quickWindow.isVisible()) quickWindow.destroy();
+    },
     log,
   });
   ipcMain.handle("openbots:get-open-at-login", settings.getOpenAtLogin);
@@ -692,6 +696,7 @@ function installIpc() {
   ipcMain.handle("openbots:get-quick-ask", settings.getQuickAsk);
   ipcMain.handle("openbots:set-quick-ask", settings.setQuickAsk);
   ipcMain.on("openbots:window-background", settings.setWindowBackground);
+  ipcMain.on("openbots:reduced-motion", settings.setReducedMotion);
 }
 
 /**

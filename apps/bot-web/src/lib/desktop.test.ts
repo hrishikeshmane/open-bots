@@ -113,8 +113,10 @@ describe("hexColour (the window's background)", () => {
 
   it("follows the page: sends the canvas once per change, nothing in a browser", async () => {
     const setWindowBackground = vi.fn();
-    const bridge = { version: 1 as const, platform: "linux", role: "main" as const, report: () => undefined, notify: () => undefined, popOut: () => undefined, onNavigate: () => () => undefined, onSend: () => () => undefined, setWindowBackground };
-    const doc = { body: {}, documentElement: {}, defaultView: { getComputedStyle: () => ({ backgroundColor: colour }) } } as unknown as Document;
+    const setReducedMotion = vi.fn();
+    const bridge = { version: 1 as const, platform: "linux", role: "main" as const, report: () => undefined, notify: () => undefined, popOut: () => undefined, onNavigate: () => () => undefined, onSend: () => () => undefined, setWindowBackground, setReducedMotion };
+    const root = { dataset: {} as Record<string, string> };
+    const doc = { body: {}, documentElement: root, defaultView: { getComputedStyle: () => ({ backgroundColor: colour }) } } as unknown as Document;
     let colour = "rgb(18, 18, 18)";
     const observed: Array<() => void> = [];
     vi.stubGlobal("MutationObserver", class { constructor(callback: () => void) { observed.push(callback); } observe() {} disconnect() {} });
@@ -124,6 +126,11 @@ describe("hexColour (the window's background)", () => {
     colour = "rgb(0, 0, 0)";
     observed[0]!();
     expect(setWindowBackground.mock.calls).toEqual([["#121212"], ["#000000"]]);
+    // Settings › Motion › Reduced reaches the app once per change.
+    root.dataset.motion = "reduced";
+    observed[0]!();
+    observed[0]!();
+    expect(setReducedMotion.mock.calls).toEqual([[false], [true]]);
     stop();
     vi.unstubAllGlobals();
     expect(followPalette(null, doc)).toBeTypeOf("function");

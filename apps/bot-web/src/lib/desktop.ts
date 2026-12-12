@@ -13,7 +13,8 @@
  *                                   or null in a browser or a desktop build from before them
  *   acceleratorFromKeys(press, platform) / acceleratorCaps(accelerator, platform)
  *                                   a pressed shortcut as the app's accelerator, and back as key caps
- *   followPalette(bridge)           the window's background follows the page's canvas colour
+ *   followPalette(bridge)           the window's background follows the page's canvas colour, and the
+ *                                   app's own pages follow Settings › Motion
  *
  * The rules are the roster announcer's (bot-kit `nextRosterAnnouncement`), so a screen reader, the
  * sidebar and a notification agree on what changed.
@@ -68,6 +69,8 @@ export interface DesktopBridge {
   setQuickAsk?(accelerator: string): Promise<QuickAskResult>;
   /** "#rrggbb": the window's own background (behind the page while it loads or resizes). */
   setWindowBackground?(colour: string): void;
+  /** Settings › Motion › Reduced: the app's own pages (startup, setup, Quick ask) follow it. */
+  setReducedMotion?(reduced: boolean): void;
 }
 
 export type OpenAtLoginResult = { readonly ok: true; readonly on: boolean } | { readonly ok: false; readonly on: boolean; readonly error: string };
@@ -183,8 +186,20 @@ export function followPalette(bridge: DesktopBridge | null = desktop, doc: Docum
     set.call(bridge, colour);
   };
   sync();
-  const observer = new MutationObserver(sync);
-  observer.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "data-palette", "style"] });
+  // Settings › Motion › Reduced is `<html data-motion="reduced">` (bot-web prefs); "System" leaves the app's pages on the system's own setting.
+  let motion: boolean | null = null;
+  const syncMotion = () => {
+    const reduced = doc.documentElement.dataset?.motion === "reduced";
+    if (reduced === motion) return;
+    motion = reduced;
+    bridge.setReducedMotion?.(reduced);
+  };
+  syncMotion();
+  const observer = new MutationObserver(() => {
+    sync();
+    syncMotion();
+  });
+  observer.observe(doc.documentElement, { attributes: true, attributeFilter: ["class", "data-palette", "data-motion", "style"] });
   return () => observer.disconnect();
 }
 

@@ -67,6 +67,7 @@ export function createDesktopStore({ file, platform = process.platform, fs = nod
       lastSlug: typeof value.lastSlug === "string" ? value.lastSlug : null,
       quickAsk: parseAccelerator(value.quickAsk, platform),
       background: parseColour(value.background),
+      reducedMotion: value.reducedMotion === true,
     };
   };
   const save = (patch) => {
@@ -147,7 +148,7 @@ export const REFUSED = "This window can't change OpenBots' settings.";
  * remembered when it comes from the main one. An untrusted `invoke` is rejected; an untrusted
  * `send` does nothing.
  */
-export function createSettingsHandlers({ trust, loginItem, quickAsk, store, onLoginItemChanged = () => {}, log = () => {} }) {
+export function createSettingsHandlers({ trust, loginItem, quickAsk, store, onLoginItemChanged = () => {}, onMotionChanged = () => {}, log = () => {} }) {
   const fromMain = (event) => {
     const sender = trust(event);
     if (sender === null || !sender.main) throw new Error(REFUSED);
@@ -173,6 +174,14 @@ export function createSettingsHandlers({ trust, loginItem, quickAsk, store, onLo
     setQuickAsk(event, accelerator) {
       fromMain(event);
       return quickAsk.change(accelerator);
+    },
+    /** Settings › Motion › Reduced in the main window (`<html data-motion>`): the app's own pages (status, setup, Quick ask) follow it. */
+    setReducedMotion(event, value) {
+      const sender = trust(event);
+      if (sender === null || !sender.main || typeof value !== "boolean") return;
+      if (store.read().reducedMotion === value) return;
+      store.save({ reducedMotion: value });
+      onMotionChanged(value);
     },
     setWindowBackground(event, value) {
       const sender = trust(event);

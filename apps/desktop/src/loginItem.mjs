@@ -27,7 +27,21 @@ export const LOGIN_ERRORS = {
   notBoolean: "Open at login is on or off.",
   foreign: "Another program's autostart entry is in the way, so OpenBots left it alone.",
   macRefused: "macOS didn't change the login item. Try again, or check System Settings > General > Login Items.",
+  macTransient: "OpenBots is running from its disk image or from a copy macOS made for this one open, which is gone after a restart. Move OpenBots to Applications, open it from there, then turn this on.",
+  linuxMount: "OpenBots is running from its AppImage's mount, which is gone when the app quits. Open the AppImage again, then turn this on.",
 };
+
+/**
+ * Why a login item here would point at a path that is gone after a restart, else null: the same
+ * cases the launcher's service refuses (apps/openbots/src/serviceCli.mjs `serviceNodeProblem`): a
+ * Mac app on its disk image or in App Translocation, a Linux binary inside an AppImage's mount with
+ * no AppImage file to name instead.
+ */
+export function transientAppProblem({ platform, execPath, appImage = null }) {
+  if (platform === "darwin" && typeof execPath === "string" && (execPath.startsWith("/Volumes/") || execPath.includes("/AppTranslocation/"))) return LOGIN_ERRORS.macTransient;
+  if (platform === "linux" && appImage === null && typeof execPath === "string" && /\/\.mount_[^/]+\//u.test(execPath)) return LOGIN_ERRORS.linuxMount;
+  return null;
+}
 
 /** `$XDG_CONFIG_HOME` when it is an absolute path, else `~/.config`. */
 export const configHome = (env, home) => (typeof env.XDG_CONFIG_HOME === "string" && path.isAbsolute(env.XDG_CONFIG_HOME) ? env.XDG_CONFIG_HOME : path.join(home, ".config"));
@@ -60,7 +74,7 @@ export function autostartEntry({ name, exec }) {
  * Returns `{ supported, file, isOn(), set(on), refresh(), openedAtLogin(argv) }`.
  */
 export function createLoginItem({ app, platform, dev, env = {}, home, execPath, appImage = null, mainScript = null, name = "OpenBots", fs = nodeFs }) {
-  if (platform === "darwin") return macLoginItem({ app, dev });
+  if (platform === "darwin") return macLoginItem({ app, dev, problem: transientAppProblem({ platform, execPath, appImage }) });
   if (platform === "linux") return linuxLoginItem({ fs, dev, env, home, execPath, appImage, mainScript, name });
   return unsupported();
 }
@@ -76,7 +90,7 @@ function unsupported() {
   };
 }
 
-function macLoginItem({ app, dev }) {
+function macLoginItem({ app, dev, problem = null }) {
   if (dev) return unsupported();
   const isOn = () => app.getLoginItemSettings().openAtLogin === true;
   return {
@@ -84,6 +98,8 @@ function macLoginItem({ app, dev }) {
     file: null,
     isOn,
     set(on) {
+      // Turning on from a path that goes away would leave a login item that opens nothing; off always works.
+      if (on && problem !== null) return { ok: false, on: isOn(), error: problem };
       try {
         app.setLoginItemSettings({ openAtLogin: on });
       } catch {
@@ -94,13 +110,14 @@ function macLoginItem({ app, dev }) {
     },
     // A login item names the app where it was when it was turned on: register it again from here (the app may have moved).
     refresh() {
-      if (isOn()) app.setLoginItemSettings({ openAtLogin: true });
+      if (isOn() && problem === null) app.setLoginItemSettings({ openAtLogin: true });
     },
     openedAtLogin: () => app.getLoginItemSettings().wasOpenedAtLogin === true,
   };
 }
 
 function linuxLoginItem({ fs, dev, env, home, execPath, appImage, mainScript, name }) {
+  const problem = transientAppProblem({ platform: "linux", execPath, appImage });
   const file = path.join(configHome(env, home), "autostart", dev ? DEV_AUTOSTART_FILE : AUTOSTART_FILE);
   const text = autostartEntry({ name, exec: autostartExec({ appImage, execPath, mainScript: dev ? mainScript : null }) });
 
@@ -136,6 +153,7 @@ function linuxLoginItem({ fs, dev, env, home, execPath, appImage, mainScript, na
       try {
         if (on) {
           if (found.kind === "foreign") return { ok: false, on: false, error: LOGIN_ERRORS.foreign };
+          if (problem !== null) return { ok: false, on: found.kind === "ours", error: problem };
           if (found.text !== text) write();
         } else if (found.kind === "ours") {
           fs.rmSync(file);
@@ -148,7 +166,7 @@ function linuxLoginItem({ fs, dev, env, home, execPath, appImage, mainScript, na
     // The app may have moved since it was turned on: point our entry at it again. Never creates one.
     refresh() {
       const found = inspect();
-      if (found.kind === "ours" && found.text !== text) write();
+      if (found.kind === "ours" && found.text !== text && problem === null) write();
     },
     openedAtLogin: (argv) => Array.isArray(argv) && argv.includes(AT_LOGIN_FLAG),
   };

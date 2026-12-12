@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("openbotsDesktop", {
   getQuickAsk: () => ipcRenderer.invoke("openbots:get-quick-ask"),
   setQuickAsk: (accelerator) => ipcRenderer.invoke("openbots:set-quick-ask", accelerator),
   setWindowBackground: (colour) => ipcRenderer.send("openbots:window-background", colour),
+  setReducedMotion: (reduced) => ipcRenderer.send("openbots:reduced-motion", reduced),
   onNavigate: (callback) => listen("openbots:navigate", callback),
   onSend: (callback) =>
     listen("openbots:send", (request) => {

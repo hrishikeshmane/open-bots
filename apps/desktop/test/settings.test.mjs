@@ -75,17 +75,17 @@ test("a colour is #rrggbb and nothing else", () => {
 test("desktop.json keeps every key it knows, drops what fails its check, and is replaced whole", (t) => {
   const file = path.join(scratch(t), "user-data", "desktop.json");
   const store = createDesktopStore({ file, platform: "linux" });
-  assert.deepEqual(store.read(), { webUrl: null, lastSlug: null, quickAsk: null, background: null });
+  assert.deepEqual(store.read(), { webUrl: null, lastSlug: null, quickAsk: null, background: null, reducedMotion: false });
   store.save({ webUrl: "http://127.0.0.1:5174" });
   store.save({ lastSlug: "ana" });
   store.save({ quickAsk: "CmdOrCtrl+Shift+K", background: "#101010" });
   store.save({ lastSlug: "ben" });
-  assert.deepEqual(store.read(), { webUrl: "http://127.0.0.1:5174", lastSlug: "ben", quickAsk: "CmdOrCtrl+Shift+K", background: "#101010" });
+  assert.deepEqual(store.read(), { webUrl: "http://127.0.0.1:5174", lastSlug: "ben", quickAsk: "CmdOrCtrl+Shift+K", background: "#101010", reducedMotion: false });
   assert.deepEqual(fs.readdirSync(path.dirname(file)), ["desktop.json"]);
   fs.writeFileSync(file, JSON.stringify({ webUrl: "http://x", quickAsk: "K", background: "red", other: 1 }));
-  assert.deepEqual(store.read(), { webUrl: "http://x", lastSlug: null, quickAsk: null, background: null });
+  assert.deepEqual(store.read(), { webUrl: "http://x", lastSlug: null, quickAsk: null, background: null, reducedMotion: false });
   fs.writeFileSync(file, "[1]");
-  assert.deepEqual(store.read(), { webUrl: null, lastSlug: null, quickAsk: null, background: null });
+  assert.deepEqual(store.read(), { webUrl: null, lastSlug: null, quickAsk: null, background: null, reducedMotion: false });
 });
 
 test("Quick ask starts on the saved keys, else the variable, else Alt+Shift+Space", (t) => {
@@ -208,4 +208,16 @@ test("the window background: #rrggbb only, on the sender's window, remembered fr
   handlers.setWindowBackground(event("popout"), "#fafafa");
   assert.deepEqual(windows.popout.colours, ["#fafafa"]);
   assert.equal(store.read().background, "#0b0b0b", "a popped-out chat isn't remembered");
+});
+
+test("Settings › Motion › Reduced: a boolean from the main window only, remembered for the app's own pages", (t) => {
+  const { handlers, event, store } = fakeApp(t);
+  for (const bad of ["true", 1, null, undefined, {}]) handlers.setReducedMotion(event(), bad);
+  handlers.setReducedMotion(event("popout"), true);
+  handlers.setReducedMotion(event("main", { frame: "sub" }), true);
+  assert.equal(store.read().reducedMotion, false);
+  handlers.setReducedMotion(event(), true);
+  assert.equal(store.read().reducedMotion, true);
+  handlers.setReducedMotion(event(), false);
+  assert.equal(store.read().reducedMotion, false);
 });
