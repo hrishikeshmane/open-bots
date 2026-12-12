@@ -152,7 +152,7 @@ shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `
 `--stack-step`s) takes every picture in `docs/showcase/` again. Stack 1 runs the native Claude
 binary against a local Anthropic stub the script serves (real model names, scripted words, no
 model call): six Bots from the templates, a failed routine, chats, a handoff, an app request, a group
-chat, and Chief of Staff and Inbox Triage on Ask first so their cards wait. Stack 2 is a fresh
+chat, and Chief of Staff and Inbox Triage on Ask first so their cards wait. The hero opens on work, not the failed routine: the run stops if its first row in view is a failure. Stack 2 is a fresh
 install (setup, then the saved app with OpenBots stopped); stack 3 is the fake agent's first run
 and Connect apps on the fake Executor serving Executor's public catalog. The computer is called
 `openbots-demo` (a `hostnamectl` stub; T3's server reads `/etc/machine-info` first, so on a host

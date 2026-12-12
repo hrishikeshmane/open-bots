@@ -46,7 +46,7 @@ and how to check each claim yourself.
   commands that reach outside the folder. Payments, edits outside the folder and commands outside
   the sandbox ask at every level ([the levels](chat.md#approvals)). Read-only commands (`ls`,
   `cat`, `uname`) run inside the sandbox without a card at every level; the work log shows every
-  command. Codex Bots ask for every command and every file change. Handoff runs, rooms, and Slack
+  command. Codex Bots ask for every command and every file change. Handoffs, group chats, and Slack
   or Telegram chats always ask.
 - **A Bot can't approve itself.** The server tool that answers approval cards is denied to Bots, as
   are the tools that message or launch other chats. A Bot runs only when you message it, a routine
@@ -56,7 +56,7 @@ and how to check each claim yourself.
   launcher first, which pins it to the Bot's own project and folder and refuses the rest: at most
   10 routines of its own, 15 minutes apart, no webhooks; at most 3 helpers at once and 24 a day, one
   level deep; a Page's images only from the Bot's folder. Only your own chat can save routines;
-  routine runs can start helpers and refresh Pages; handoffs, rooms and Slack or Telegram chats can
+  routine runs can start helpers and refresh Pages; handoffs, group chats and Slack or Telegram chats can
   do none of these. The server's tool that asks you for a secret on a card stays closed: secrets
   live only in Executor.
 - **The shell runs in the sandbox.** Bash runs in Claude Code's sandbox (bubblewrap and socat on
@@ -99,9 +99,9 @@ and how to check each claim yourself.
 - **Handoffs carry nothing but text and files.** The Bot that receives a handoff runs with its own
   folder, apps and approvals. Its cards in that run offer only Allow once and Deny, no saved rule
   answers them, and its answer waits for you before it goes back. See [Handoffs](handoffs.md).
-- **Bots in a room keep apart.** In a room each Bot works in a folder of its own. It can't read the
-  other Bots' files, other rooms or your private memory (`USER.md`, `MEMORY.md`), and it has no
-  apps there. See [Rooms](rooms.md).
+- **Bots in a group chat keep apart.** In a group chat each Bot works in a folder of its own. It can't read the
+  other Bots' files, other group chats or your private memory (`USER.md`, `MEMORY.md`), and it has no
+  apps there. See [Group chats](rooms.md).
 - **A cap on automatic work.** Routines and handoffs count against a per-Bot daily cap (48 by
   default). At the cap the launcher pauses the Bot's routines.
 - **Every app call is logged.** See below.
@@ -176,8 +176,8 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 | Bot state (pins, sections, the Bot's chats) | `~/.openbots/bots-state/` |
 | App grants and their activity logs | `~/.openbots/connectors/` |
 | Saved approval rules and their audit | `~/.openbots/rules/` |
-| The launcher's token, routine clock, limits, permission levels and handoff records; each room's messages | `~/.openbots/control/` |
-| Each Bot's folder in a room: its persona copy and room notes (`NOTES.md`) | `~/.openbots/rooms/<room>/<bot>/` |
+| The launcher's token, routine clock, limits, permission levels and handoff records; each group chat's messages | `~/.openbots/control/` |
+| Each Bot's folder in a group chat: its persona copy and its notes there (`NOTES.md`) | `~/.openbots/rooms/<room>/<bot>/` |
 | Executor's vault (app tokens) | `~/.openbots/executor/` |
 | Push settings | `~/.openbots/notifications/` |
 | Logs (secrets redacted in `openbots logs`) | `~/.openbots/logs/` |

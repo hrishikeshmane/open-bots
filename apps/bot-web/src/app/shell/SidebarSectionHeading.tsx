@@ -1,7 +1,7 @@
 import { cn } from "@open-bots/bot-ui/lib/utils";
 
 /**
- * A sidebar section's label ("Work", "Bots", "Rooms", T3's threads; shell design §2): on the desktop
+ * A sidebar section's label ("Work", "Bots", "Group chats", T3's threads; shell design §2): on the desktop
  * 12px medium in the faint tier, 22px above it (8px for the first, under the controls' 14px) and
  * 8px below, inset to the row's text; the phone home keeps its 14px label. The roster labels its
  * sections once the sidebar holds more than one group (bot-kit `showsSectionHeadings`).

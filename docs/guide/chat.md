@@ -72,7 +72,7 @@ every Bot, or one Bot's own level, in **Settings › Permissions** (or the Bot's
 
 No level lets a Bot read your own passwords and keys, and a Page runs at every level. Levels count
 in your chats and in routine runs, for Claude Bots. A Codex Bot asks for every command and file
-change. Handoff runs, rooms, and Slack or Telegram chats always ask.
+change. Handoffs, group chats, and Slack or Telegram chats always ask.
 
 When a Bot needs your yes, a card docks above the composer with exactly what it will
 do (**View full request** shows all of it). It stays there until you answer; with more than one

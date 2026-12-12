@@ -70,7 +70,7 @@ export function roomSlugOf(name, taken) {
   const used = new Set(taken);
   if (!used.has(base) && SLUG.test(base)) return base;
   for (let n = 2; n < 100; n += 1) if (!used.has(`${base}-${n}`)) return `${base}-${n}`;
-  throw conflict("Too many rooms with that name.");
+  throw conflict("Too many group chats with that name.");
 }
 
 /**
@@ -226,12 +226,12 @@ export function createRoomHost({
       const chat = await lookups.threadChat(bot.homeThreadId);
       const model = chat?.model ?? null;
       if (model === null || typeof model.instanceId !== "string") throw conflict(`OpenBots couldn't tell which model ${bot.name} uses.`);
-      if (model.instanceId === CODEX_BOTS_INSTANCE_ID) throw conflict(`${bot.name} runs on Codex. Rooms take Claude Bots for now.`);
+      if (model.instanceId === CODEX_BOTS_INSTANCE_ID) throw conflict(`${bot.name} runs on Codex. Group chats take Claude Bots for now.`);
       // Claude Bots only: a room's budget needs each turn's tokens, which T3 records for Claude
       // (and Codex) but not for an ACP agent (rooms pause after two unreadable turns). QA's fake
       // agent is ACP: a dev launcher lets it in.
       const allowed = model.instanceId === BOTS_INSTANCE_ID || (fakeAgentAllowed && model.instanceId === FAKE_INSTANCE_ID);
-      if (!allowed) throw conflict(`${bot.name} doesn't run on Claude. Rooms take Claude Bots for now.`);
+      if (!allowed) throw conflict(`${bot.name} doesn't run on Claude. Group chats take Claude Bots for now.`);
       out.push({ ...bot, model: { instanceId: model.instanceId, model: model.model } });
     }
     return out;
@@ -266,7 +266,7 @@ export function createRoomHost({
     // folder is still on disk (a delete that left something) isn't reused.
     const slug = await enqueue(async () => {
       const existing = listRoomSlugs(paths);
-      if (existing.length + creating.size >= MAX_ROOMS) throw conflict(`You have ${MAX_ROOMS} rooms already. Delete one to make another.`);
+      if (existing.length + creating.size >= MAX_ROOMS) throw conflict(`You have ${MAX_ROOMS} group chats already. Delete one to make another.`);
       const picked = roomSlugOf(name, [...existing, ...creating, ...roomDirs(paths).map((dir) => path.basename(dir))]);
       creating.add(picked);
       return picked;
@@ -561,7 +561,7 @@ export function createRoomHost({
       let replyAuthor = null;
       if (replyTo !== undefined) {
         const quoted = recent.lines.find((line) => line.id === replyTo) ?? (await readRoomLog(paths, slug, { limit: 2000, days: 14 })).lines.find((line) => line.id === replyTo);
-        if (quoted === undefined || quoted.kind !== "reply" || quoted.author.kind !== "bot") throw new GuardError(400, "That message isn't a member's reply in this room.");
+        if (quoted === undefined || quoted.kind !== "reply" || quoted.author.kind !== "bot") throw new GuardError(400, "That message isn't a member's reply in this group chat.");
         replyAuthor = quoted.author.slug;
       }
       const scan = kit.roomWakes(text, botMembers(spec).map((member) => ({ slug: member.slug, mentionName: member.mentionName, lead: member.role === "lead" })), { replyTo: replyAuthor });
@@ -633,7 +633,7 @@ export function createRoomHost({
     const member = state.members.find((candidate) => candidate.slug === turn.slug);
     if (member === undefined || member.memberThreadId === null) return `${name} isn't in this group chat any more.`;
     const truncated = seatsNotIsolated(paths);
-    if (truncated === null || truncated.includes(seatFolder(paths, spec.slug, turn.slug))) return `OpenBots couldn't keep ${name} apart from your other Bots here (too many Bots and rooms), so it was skipped.`;
+    if (truncated === null || truncated.includes(seatFolder(paths, spec.slug, turn.slug))) return `OpenBots couldn't keep ${name} apart from your other Bots here (too many Bots and group chats), so it was skipped.`;
     const notes = seatNotesSize(paths, spec.slug, turn.slug);
     if (notes === null || notes > MAX_SEAT_NOTES_BYTES) return `${name}'s notes for this group chat are full (512 KB). Trim them to keep it here.`;
     // No link in a seat's folder (security review M2): one could point its files at what its denies keep out.

@@ -7,7 +7,7 @@
 - [Routines](routines.md): schedules, the week view, catching up.
 - [Your morning brief and check-ins](brief.md): your primary Bot writes first, only when it's worth it.
 - [Handoffs between Bots](handoffs.md)
-- [Rooms](rooms.md): several Bots in one conversation.
+- [Group chats](rooms.md): several Bots in one conversation.
 - [A Bot's own browser](computer.md): browsing, Take over, downloads.
 - [Connected apps](connectors.md): about 1,800 apps, sign-in, Google and Microsoft keys.
 - [Your phone](remote-access.md): the app, pushes and remote access over Tailscale.
