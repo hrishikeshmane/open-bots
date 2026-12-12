@@ -10,6 +10,11 @@
 //
 // Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
 // APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
+//
+// Always on (D83): the app's first run keeps no "no" for the person, and the service Settings'
+// switch would write for this install runs with the app closed. Never on the runner's own service
+// manager: a throwaway HOME, and on Linux scripts/qa/fake-systemctl.mjs first on PATH (it runs the
+// unit's ExecStart as systemd would); on macOS the agent's ProgramArguments are run by hand.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -67,6 +72,46 @@ const results = [];
 const check = (name, ok, detail = "") => {
   results.push(ok);
   say(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+};
+
+/** systemd's words of a unit value: bare, or "quoted" with \\ and \" inside (service.mjs quoteSystemdValue). */
+function unitWords(text) {
+  const out = [];
+  let word = null;
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quoted) {
+      if (char === "\\" && index + 1 < text.length) word += text[(index += 1)];
+      else if (char === '"') quoted = false;
+      else word += char;
+    } else if (char === '"') {
+      quoted = true;
+      word ??= "";
+    } else if (/\s/.test(char)) {
+      if (word !== null) out.push(word);
+      word = null;
+    } else word = (word ?? "") + char;
+  }
+  if (word !== null) out.push(word);
+  return out;
+}
+/** The command a service runs: the unit's ExecStart, or the agent's ProgramArguments. */
+function serviceProgram(text) {
+  const execStart = /^ExecStart=(.*)$/m.exec(text)?.[1];
+  if (execStart !== undefined) return unitWords(execStart);
+  const array = /<key>ProgramArguments<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(text)?.[1] ?? "";
+  const unescape = (value) => value.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  return [...array.matchAll(/<string>([\s\S]*?)<\/string>/g)].map((match) => unescape(match[1]));
+}
+/** The agent's PATH (EnvironmentVariables), or null. */
+const plistPath = (text) => /<key>PATH<\/key>\s*<string>([\s\S]*?)<\/string>/.exec(text)?.[1] ?? null;
+const realOrSelf = (file) => {
+  try {
+    return NodeFS.realpathSync(file);
+  } catch {
+    return file;
+  }
 };
 
 let output = "";
@@ -176,6 +221,11 @@ async function cdp(target, method, params = {}) {
 
 let step = "waiting for the app's DevTools port";
 let failure = null;
+// Always on's throwaway HOME and stand-ins (see the header), and the login item's command run by hand.
+const serviceHome = NodePath.join(scratch, "home");
+const fakeBin = NodePath.join(scratch, "fake-bin");
+let serviceEnv = null;
+let byHand = null;
 try {
   const endpoint = await until(() => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(output)?.[1], step);
   const pages = async () => (await (await fetch(`http://127.0.0.1:${endpoint}/json/list`)).json()).filter((target) => target.type === "page");
@@ -242,6 +292,30 @@ try {
   }
   check("OpenBots keeps running after the app quits, and its command answers", status.status === 0 && running === true, `${status.stdout}${status.stderr}`.trim().slice(0, 200));
 
+  // The first run decided nothing about always on for the person (setup --service-later): no "no"
+  // kept, no service installed, so Settings reads Off with its switch and a later setup turns it on.
+  let install = {};
+  try {
+    install = JSON.parse(NodeFS.readFileSync(NodePath.join(state, "config", "install.json"), "utf8"));
+  } catch {
+    // none: the check below says so
+  }
+  check("the app's first run kept no \"no\" to always on, and installed no service", Object.keys(install).length > 0 && !install.serviceOff && !install.service, `serviceOff ${JSON.stringify(install.serviceOff ?? null)}, service ${JSON.stringify(install.service ?? null)}`);
+  // The switch runs in this supervisor (the one the app's setup started): the Node it would write
+  // into a service is its OPEN_BOTS_NODE, the install's node shim, never the app's binary.
+  const nodeShim = NodePath.join(state, "node", "bin", "node");
+  if (process.platform === "linux") {
+    let environ = "";
+    try {
+      const pid = NodeFS.readFileSync(NodePath.join(state, "run", "supervisor.pid"), "utf8").trim();
+      environ = NodeFS.readFileSync(`/proc/${pid}/environ`, "utf8");
+    } catch (error) {
+      environ = `unreadable: ${error.message}`;
+    }
+    const given = environ.split("\0").find((pair) => pair.startsWith("OPEN_BOTS_NODE="))?.slice("OPEN_BOTS_NODE=".length) ?? null;
+    check("the supervisor the app started hands services the install's node shim", given === nodeShim, `OPEN_BOTS_NODE=${given}`);
+  }
+
   // The launcher's own start, again and again: a start that takes its new supervisor for gone
   // ("the server stopped while starting") fails here. Each restart is a stop and a start.
   if (starts > 0) {
@@ -285,13 +359,102 @@ try {
       check("… and a second call finds it installed already", got?.secondAlready === true);
     }
   }
+
+  // Always on, with the app closed: the service the switch writes for this install, started by a
+  // service manager of this run's own (Linux) or by hand (macOS), in a throwaway HOME.
+  step = "starting OpenBots as the always-on service would, with the app closed";
+  NodeFS.mkdirSync(serviceHome, { recursive: true, mode: 0o700 });
+  NodeFS.mkdirSync(fakeBin, { recursive: true });
+  const managerDir = NodePath.join(scratch, "manager");
+  const standIn = (name, body) => NodeFS.writeFileSync(NodePath.join(fakeBin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  const fakeSystemctl = NodePath.join(import.meta.dirname, "..", "..", "..", "scripts", "qa", "fake-systemctl.mjs");
+  standIn("systemctl", `FAKE_SYSTEMD_DIR=${JSON.stringify(managerDir)} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(fakeSystemctl)} "$@"`);
+  standIn("loginctl", ['case "$1" in', "  show-user) echo Linger=yes ;;", "  enable-linger) ;;", "  *) exit 1 ;;", "esac"].join("\n"));
+  for (const name of ["launchctl", "crontab", "sudo"]) standIn(name, `echo "${name}: not part of this check" >&2\nexit 1`);
+  serviceEnv = { ...env, HOME: serviceHome, PATH: `${fakeBin}${NodePath.delimiter}${process.env.PATH}` };
+  const cli = (args, timeout = 180_000) => NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), args, { env: serviceEnv, encoding: "utf8", timeout });
+  const said = (result) => `${result.stdout}${result.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300);
+  const isRunning = () => {
+    try {
+      return JSON.parse(cli(["status", "--json"], 60_000).stdout).running === true;
+    } catch {
+      return false;
+    }
+  };
+  const shimTarget = NodeFS.existsSync(nodeShim) ? (/exec '([^']+)' "\$@"/.exec(NodeFS.readFileSync(nodeShim, "utf8"))?.[1] ?? null) : null;
+  const staysPut =
+    shimTarget !== null &&
+    NodeFS.existsSync(shimTarget) &&
+    !/\/\.mount_|appimage_extracted/.test(shimTarget) &&
+    (executable.endsWith(".AppImage") ? shimTarget.startsWith(NodePath.join(env.XDG_DATA_HOME, "openbots", "runtime") + NodePath.sep) : realOrSelf(shimTarget) === realOrSelf(executable));
+  check("the node shim runs the app's binary where it stays (an AppImage: its unpacked copy, never its mount)", staysPut, `${nodeShim} -> ${shimTarget}`);
+  const launcherFile = NodePath.join(state, "app", "current", "bin", "openbots.mjs");
+  if (process.platform === "linux") {
+    // `openbots service install`, as a person types it: the running OpenBots hands over, the manager starts the unit.
+    const installed = cli(["service", "install"]);
+    check("openbots service install, with a service manager of this run's own", installed.status === 0, said(installed));
+    const unitText = NodeFS.readFileSync(NodePath.join(serviceHome, ".config", "systemd", "user", "openbots.service"), "utf8");
+    const program = serviceProgram(unitText);
+    check("the unit runs the install's launcher on the node shim", JSON.stringify(program) === JSON.stringify([nodeShim, launcherFile, "run"]), `ExecStart ${JSON.stringify(program)}`);
+    let unitPid = null;
+    try {
+      unitPid = Number(NodeFS.readFileSync(NodePath.join(managerDir, "pid-openbots.service"), "utf8").trim());
+    } catch {
+      // never started: the checks below say so
+    }
+    const unitExe = unitPid ? realOrSelf(`/proc/${unitPid}/exe`) : null;
+    check("OpenBots runs from the unit, on the app's binary as Node, with the app closed", exited !== null && isRunning() && unitExe !== null && unitExe === realOrSelf(shimTarget ?? ""), `unit pid ${unitPid}, exe ${unitExe}`);
+    // As systemd stops a unit: SIGTERM to its process, which stops the supervisor first.
+    if (unitPid) {
+      process.kill(unitPid, "SIGTERM");
+      const by = Date.now() + 40_000;
+      while (Date.now() < by && NodeFS.existsSync(`/proc/${unitPid}`)) await NodeTimers.setTimeout(250);
+    }
+    check("… and a stop of the unit stops OpenBots", unitPid !== null && !NodeFS.existsSync(`/proc/${unitPid}`) && !isRunning());
+    const removed = cli(["service", "uninstall"]);
+    check("openbots service uninstall removes the unit", removed.status === 0 && !NodeFS.existsSync(NodePath.join(serviceHome, ".config", "systemd", "user", "openbots.service")), said(removed));
+  } else {
+    const shown = cli(["service", "show"], 60_000);
+    const program = serviceProgram(shown.stdout);
+    check("the login item runs the install's launcher on the node shim", shown.status === 0 && JSON.stringify(program) === JSON.stringify(["/usr/bin/caffeinate", "-i", "-s", "--", nodeShim, launcherFile, "run"]), `ProgramArguments ${JSON.stringify(program)} ${shown.status === 0 ? "" : said(shown)}`);
+    // By hand, as launchd would start it: its PATH, OPEN_BOTS_HOME and the home folder, nothing of this shell.
+    const stopped = cli(["stop"]);
+    check("OpenBots stopped before the login item's command runs", stopped.status === 0 && !isRunning(), said(stopped));
+    const logFile = NodeFS.openSync(NodePath.join(scratch, "service-by-hand.log"), "a");
+    const user = NodeOS.userInfo().username;
+    byHand = NodeChildProcess.spawn(program[0], program.slice(1), {
+      cwd: serviceHome,
+      detached: true,
+      stdio: ["ignore", logFile, logFile],
+      env: { HOME: serviceHome, USER: user, LOGNAME: user, PATH: plistPath(shown.stdout) ?? "/usr/bin:/bin", OPEN_BOTS_HOME: state },
+    });
+    let up = false;
+    for (const by = Date.now() + 150_000; Date.now() < by && !up; ) {
+      await NodeTimers.setTimeout(2_000);
+      up = isRunning();
+    }
+    check("OpenBots runs from the login item's command, with the app closed", exited !== null && up && byHand.exitCode === null, `pid ${byHand.pid}`);
+    const stoppedAgain = cli(["stop"]);
+    const by = Date.now() + 40_000;
+    while (Date.now() < by && byHand.exitCode === null && byHand.signalCode === null) await NodeTimers.setTimeout(250);
+    check("… and openbots stop stops it", stoppedAgain.status === 0 && !isRunning() && (byHand.exitCode !== null || byHand.signalCode !== null), said(stoppedAgain));
+  }
 } catch (error) {
   failure = `${error.message} (while ${step})`;
   check("the app opened and connected", false, failure);
 } finally {
   endApp();
+  // The by-hand login item's command, if it is still up: only the process this script started.
+  if (byHand !== null && byHand.exitCode === null && byHand.signalCode === null) {
+    try {
+      process.kill(byHand.pid, "SIGTERM");
+    } catch {
+      // gone already
+    }
+  }
   if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
-    const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env, encoding: "utf8", timeout: 120_000 });
+    // With the service's stand-ins once they are in play: never the runner's own service manager.
+    const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env: serviceEnv ?? env, encoding: "utf8", timeout: 120_000 });
     say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
   }
   NodeFS.mkdirSync(artifacts, { recursive: true });

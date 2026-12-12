@@ -340,6 +340,8 @@ try {
       yes: { type: "boolean", short: "y", default: false },
       check: { type: "boolean", default: false },
       "no-service": { type: "boolean", default: false },
+      // setup, for the desktop app only (not in the help): no service now, and no "no" kept (setup.mjs serviceChoice)
+      "service-later": { type: "boolean", default: false },
       "bin-dir": { type: "string" },
       name: { type: "string" },
       cron: { type: "boolean", default: false },

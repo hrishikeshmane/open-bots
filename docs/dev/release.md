@@ -156,6 +156,17 @@ it runs on. Its header lists the options; a release build is
   signs nothing; its own ad hoc path is skipped on a pull request's build, which leaves a bundle
   Apple silicon refuses as damaged). The bundle is sealed, so it opens, and macOS asks once
   before opening a downloaded copy.
+- **Always on.** The app's first run passes setup `--service-later` (`src/firstRun.mjs`
+  `SETUP_ARGS`; for the app only, so not in `openbots --help` or the user guide): no service now,
+  and, unlike a typed `--no-service`, no "no" kept in `install.json` (`serviceOff`), so Settings ›
+  Computer reads Off with its switch and a later `openbots setup` installs the service by default
+  (D64). The app doesn't install it itself until a service on the app's own binary has run on a
+  real Mac and a real Linux desktop. What that service runs: `<state>/node/bin/node` (the node
+  shim, `install.mjs` `writeNodeShim`: `ELECTRON_RUN_AS_NODE=1 exec <the app's binary>`, written
+  again by every launcher run on the app, so it follows the app) on
+  `<state>/app/current/bin/openbots.mjs run`; an AppImage's binary there is its unpacked copy,
+  never its mount. `serviceCli.mjs` `serviceNodeProblem` refuses a service the app's binary can't
+  run after a restart (no shim, a disk image, a translocated copy, an AppImage mount).
 - **Launch check.** `node scripts/launchCheck.mjs --executable <the app>` opens a packaged app on
   a throwaway state dir and private ports, waits for its window to connect to the server, checks
   that setup ran from the bundled archive and that nothing downloaded it, that what the app
@@ -163,7 +174,14 @@ it runs on. Its header lists the options; a release build is
   still answers. `--starts N` then restarts the launcher N times in a row (a start that loses its
   own supervisor fails here), and `--browser` fetches the browser a Bot's computer runs with the
   launcher the app installed: `openbots tools install` on Linux, the packaged installer itself on
-  a Mac (no Bot browser there yet), each the pinned archive for that system. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
+  a Mac (no Bot browser there yet), each the pinned archive for that system. Last, always on with
+  the app closed, in a throwaway HOME: the first run kept no "no"; on Linux the supervisor the
+  app started hands services the node shim (`/proc/<pid>/environ`), `openbots service install`
+  writes the unit and `scripts/qa/fake-systemctl.mjs` starts its ExecStart, which must run
+  OpenBots on the app's binary, stop on SIGTERM, and be removed by `service uninstall`; on macOS
+  the login item's ProgramArguments (`openbots service show`) are run by hand with launchd's
+  environment and must start OpenBots, and `openbots stop` must stop them. Never the runner's own
+  service manager. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
 
 Building the Linux app needs glibc 2.28 or newer and, for the `.deb`, `ar` (binutils). On an older
 host build it in a container: Ubuntu 24.04 with Node, `xvfb`, `binutils`, `libatomic1` and the
