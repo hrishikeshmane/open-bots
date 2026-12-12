@@ -189,7 +189,7 @@ export function writeSeatFolder(paths, kit, { room, roomName, purpose, bot, rost
 }
 
 /** bot-kit rooms persona's SEAT_FILES_VERSION (kept in step by a test): a new shape rewrites every seat. */
-export const SEAT_FILES_VERSION = 3;
+export const SEAT_FILES_VERSION = 4;
 
 /**
  * The links in a seat's folder (security review M2), walked with lstat (never following one), at most

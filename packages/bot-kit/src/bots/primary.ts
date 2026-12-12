@@ -68,8 +68,8 @@ export function lookAheadPrompt(team: ReadonlyArray<Teammate>): string {
     "Using our recent chat, MEMORY.md, USER.md and the apps you can read, find at most three things I said I'd do, am waiting on, or have coming up that you could take off my plate.",
     "For each one, say in one line what you'd do and why now, and end with a routine, handoff or app card when one fits.",
     ...(mates === null ? [] : [`Your teammates: ${mates}.`]),
-    "Skip anything you offered before unless something changed. Don't write or send anything.",
-    "If nothing is worth my attention, reply with just NO_REPLY.",
+    "Check that an old promise is still open before you offer it, and skip anything you offered before unless something changed. Don't write or send anything.",
+    "If nothing is worth my attention, reply with just NO_REPLY. If you can't read our chat or your notes, start with [ROUTINE_FAILURE] and the reason.",
   ].join(" ");
 }
 

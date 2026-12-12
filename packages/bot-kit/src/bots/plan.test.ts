@@ -454,19 +454,17 @@ describe("persona files", () => {
     expect(plan.files["USER.md"]!.startsWith(GENERATED_STAMP)).toBe(false);
   });
 
-  it("tell the Bot to say what it's about to do before a multi-step run, once, on Claude and Codex", () => {
-    const line = "- Before work that will take more than one tool call, say in one short sentence what you're about to do";
+  it("tell the Bot to say what it's about to do before multi-step work, once, on Claude and Codex", () => {
+    const line = "- Before work that takes more than one tool call, say in one short sentence what you'll do";
     for (const driver of [undefined, "codex"] as const) {
       const agents = renderPersonaFiles(plan.spec, driver ? { driver } : {})["AGENTS.md"]!;
       expect(agents.split(line).length - 1, driver ?? "claude").toBe(1);
-      expect(agents).toMatch(/Say it once, not before each step, and skip it for a single quick tool call/);
-      // Right after the approvals bullet, and not an ask (Codex's rules say not to ask in chat).
+      expect(agents).toMatch(/Skip it for one quick call\. After that, write only when you learn something that matters, need a decision or change the plan\./);
+      // After the approvals bullet, and not an ask (Codex's rules say not to ask in chat).
       expect(agents.indexOf(line)).toBeGreaterThan(agents.indexOf("- You act within the permission level the owner set for you:"));
       expect(agents).toMatch(/it doesn't ask permission\./);
       // The rule's one-emoji form (the feed folds a lone 👍 into a reaction on the owner's message).
-      expect(agents).toContain(
-        "When the owner gives a go-ahead or an instruction you will simply carry out, you may answer with 👍 alone instead of the sentence, then do it and report.",
-      );
+      expect(agents).toContain("For a go-ahead you will simply carry out, 👍 alone is enough.");
     }
   });
 });

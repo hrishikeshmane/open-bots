@@ -80,10 +80,10 @@ describe("the room envelope", () => {
     // The owner asked everyone: the lead always answers (a silent lead reads as ignoring them).
     expect(LEAD_AFTER_OTHERS_LINE).toMatch(/When your owner asked everyone, always answer them, never NO_REPLY/);
     expect(LEAD_AFTER_OTHERS_LINE).toMatch(/never restate a member's answer/);
-    expect(LEAD_AFTER_OTHERS_LINE).toMatch(/add what they missed, or decide, or sum up in one line what your owner should do next/);
+    expect(LEAD_AFTER_OTHERS_LINE).toMatch(/add what they missed, settle a disagreement or decide, and when they already settled it, sum up in one line what your owner should do next/);
     // Before the room's closing rules, after what the others said.
     expect(text.indexOf(LEAD_AFTER_OTHERS_LINE)).toBeGreaterThan(text.indexOf("Tuesday: the copy is ready."));
-    expect(text.indexOf(LEAD_AFTER_OTHERS_LINE)).toBeLessThan(text.indexOf("Reply for the room"));
+    expect(text.indexOf(LEAD_AFTER_OTHERS_LINE)).toBeLessThan(text.indexOf("Reply for the group chat"));
     // Not for a member, nor for the lead answering first (nobody else spoke yet): NO_REPLY stays theirs.
     expect(roomEnvelope({ ...everyone, you: "Writer" })).not.toContain(LEAD_AFTER_OTHERS_LINE);
     expect(roomEnvelope({ ...everyone, digest: [] })).not.toContain(LEAD_AFTER_OTHERS_LINE);
@@ -169,7 +169,7 @@ describe("the catch-up (<since>)", () => {
 
 describe("the seat files", () => {
   it("only the lead's AGENTS.md copy has the lead line; the version moved so every seat is written again", () => {
-    expect(SEAT_FILES_VERSION).toBe(3);
+    expect(SEAT_FILES_VERSION).toBe(4);
     expect(seatAgentsMd("# Chief", { lead: true })).toContain(SEAT_LEAD_RULE);
     expect(seatAgentsMd("# Writer")).not.toContain(SEAT_LEAD_RULE);
   });
