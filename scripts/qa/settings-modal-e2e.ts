@@ -688,7 +688,8 @@ try {
   say(`guest sharing turned back off after ${Math.round((Date.now() - flippedAt) / 1000)} s`);
   const textOf = (selector: string) => desk.evaluate(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? null`) as Promise<string | null>;
   await desk.goto(`${web}/settings#diagnostics`);
-  const row = await until("Diagnostics shows the server-links error", () => textOf("[data-testid=check-server-links][data-status=error]"), (text) => text !== null, 30_000).catch(() => null);
+  // The launcher records when it turned it back off a moment after the flip: wait for that line, not only the row.
+  const row = await until("Diagnostics shows the server-links error", () => textOf("[data-testid=check-server-links][data-status=error]"), (text) => text !== null && /turned it off again/.test(text), 30_000).catch(() => textOf("[data-testid=check-server-links][data-status=error]"));
   check("Diagnostics: an error row says it in one line, with when it was turned back off", row !== null && /Someone outside could watch your chats: OpenBots turned it off again today at \d/.test(row), row);
   await shots(desk, "server-links-diagnostics-1440");
   await desk.goto(`${web}/settings#permissions`);
