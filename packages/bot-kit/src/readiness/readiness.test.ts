@@ -1,3 +1,9 @@
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as fs from "node:fs";
+// @effect-diagnostics-next-line nodeBuiltinImport:off
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+
 import type { BotsProviderStatus, ProviderView, ServerConnectionView } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -20,6 +26,7 @@ import {
   readinessReport,
   reviewOptIns,
   safetyCheckNeedingLook,
+  SANDBOX_TOOLS_STATUS,
   sandboxState,
   serverLinksHomeNotice,
   settingsWarnings,
@@ -28,6 +35,8 @@ import {
   type ReadinessInput,
 } from "./index.ts";
 import { setupWizard } from "./wizard.ts";
+
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../..");
 
 const connection = (overrides: Partial<ServerConnectionView>): ServerConnectionView => ({
   phase: "connected",
@@ -930,7 +939,9 @@ describe("the 80% plan-window warning", () => {
 });
 
 describe("run failures a readiness blocker explains (QA-045)", () => {
-  const SANDBOX = "The sandbox isn't available, so Bots can't start. See Settings › Computer › Sandbox and tools.";
+  // The launcher's words (`openbots status`: "the sandbox isn't ready"; TOOLS_MISSING's next step), with the command readiness offers.
+  const SANDBOX = "Bots can't start until the sandbox is ready. Install bubblewrap and socat, or run npm run t3 -- tools install on the computer your Bots run on, then try again.";
+  const TOOLS_MISSING = "TOOLS_MISSING: Install bubblewrap and socat, or run `openbots tools install` (docs/guide/sandbox-without-root.md).";
 
   const AUTH = "Claude could not authenticate. For subscription login, run `claude auth login` on this environment's machine, then start a new thread.";
   const SINCE = "2026-10-14T18:50:00.000Z";
@@ -938,9 +949,30 @@ describe("run failures a readiness blocker explains (QA-045)", () => {
 
   it("names the missing sandbox, the reason a Bot session refused to start", () => {
     const report = readinessReport(input({ control: okControl(devInfo()) }));
-    expect(botRunBlocker(report, { sandbox: SINCE })).toEqual({ checkId: "sandbox", title: "Sandbox unavailable", message: SANDBOX, action: "sandbox", since: SINCE });
+    expect(botRunBlocker(report, { sandbox: SINCE })).toEqual({ checkId: "sandbox", title: "The sandbox isn't ready", message: SANDBOX, details: TOOLS_MISSING, action: "sandbox", since: SINCE });
     // T3 reported the refused start as a login failure: on the bots instance it reads as the blocker.
     expect(explainRunFailure(auth("2026-10-14T18:55:00.000Z"), botRunBlocker(report, { sandbox: SINCE }), "claude-bots")?.message).toBe(SANDBOX);
+  });
+
+  it("says the launcher's status word and next step for missing sandbox tools, word for word (H7)", () => {
+    const words = fs.readFileSync(path.join(repoRoot, "apps/openbots/src/statusWords.mjs"), "utf8");
+    const step = /^\s*TOOLS_MISSING: "([^"]+)",$/mu.exec(words)?.[1];
+    expect(step).toBeTruthy();
+    expect(SANDBOX_TOOLS_STATUS).toBe(`TOOLS_MISSING: ${step}`);
+    expect(TOOLS_MISSING).toBe(SANDBOX_TOOLS_STATUS);
+  });
+
+  it("explains the server's own start failure while the sandbox isn't ready: what 0.1.15 sends when Claude refuses to start (H7)", () => {
+    // Captured from a claude-bots turn with no bwrap (claude-stale-session step 1, T3 0.1.15).
+    const START_FAILED = "The provider could not start this turn. Retry the turn; if it keeps failing, check the provider setup and server logs.";
+    const blocker = botRunBlocker(readinessReport(input({ control: okControl(devInfo()) })), { sandbox: SINCE });
+    expect(explainRunFailure(auth("2026-10-14T19:00:00.000Z", { message: START_FAILED }), blocker, "claude-bots")?.message).toBe(SANDBOX);
+    // Only that sentence, only for the sandbox: any other blocker, or no blocker, keeps the server's text.
+    expect(matchesBlocker("sandbox", START_FAILED)).toBe(true);
+    expect(matchesBlocker("bots-login", START_FAILED)).toBe(false);
+    expect(matchesBlocker("mcp", START_FAILED)).toBe(false);
+    expect(explainRunFailure(auth("2026-10-14T19:00:00.000Z", { message: START_FAILED }), null, "claude-bots")).toBeNull();
+    expect(matchesBlocker("sandbox", "The provider event stream closed unexpectedly. Retry the turn; if it keeps failing, check the provider and server logs.")).toBe(false);
   });
 
   it("explains only a failure from while the blocker stood, with its signature; history keeps its text (R3-013)", () => {
