@@ -6,8 +6,9 @@
  * What it costs:
  * - One `requestAnimationFrame` loop serves every avatar, and runs only while one of them is in the
  *   middle of a clip. A resting avatar has a timer for its next beat and nothing else.
- * - A frame is drawn only when it differs from the one shown, so a frame-stepped character updates
- *   12 times a second at most, and the player touches only the attributes that changed.
+ * - A frame is drawn only when it differs from the one shown, so a snapped character updates 24
+ *   times a second at most, and the player touches only the attributes that changed. The body's
+ *   form (shade, light, grain) is static art laid in once (lottie.ts `dressAnimation`).
  * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers. One that
  *   has never been in view has no player at all (BotAvatar makes it when it first comes into view).
  */
@@ -15,9 +16,11 @@ import { AVATAR_FAMILIES, type AvatarFamily, type AvatarShapeId } from "@open-bo
 
 import type { LottieAnimation } from "../vendor/lottie-light.js";
 import { ANIMATIONS } from "./generated/index.ts";
-import { BODY_CLASS, EDGE_CLASS } from "./lottie.ts";
+import { CHARACTER } from "./characters.ts";
+import { dressAnimation } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
 import { Performer } from "./performer.ts";
+import { paintLayers } from "./still.ts";
 
 let speed = 1;
 let base = 0;
@@ -120,9 +123,8 @@ export class AvatarPlayer {
           });
           // (Whether its edges snap to pixels is inherited from the avatar: BotAvatar sets `shape-rendering`.)
           stage.querySelector("svg")?.setAttribute("aria-hidden", "true");
-          // The body wears the Bot's colour: one animation serves every colour.
-          for (const body of stage.querySelectorAll<SVGElement>(`.${BODY_CLASS}`)) body.style.fill = "currentColor";
-          for (const edge of stage.querySelectorAll<SVGElement>(`.${EDGE_CLASS}`)) edge.style.stroke = "currentColor";
+          // The body wears the Bot's colour and its form: one animation serves every colour.
+          dressAnimation(stage, paintLayers(CHARACTER[shape].paint));
           this.animation = animation;
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;

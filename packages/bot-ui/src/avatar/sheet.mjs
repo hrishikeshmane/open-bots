@@ -17,10 +17,10 @@ import { parseArgs } from "node:util";
 import { AVATAR_FAMILIES, AVATAR_FAMILY } from "../../../bot-kit/src/domain/primitives.ts";
 import { BOT_COLORS } from "../../../bot-kit/src/bots/avatarColors.ts";
 import { CHARACTER } from "./characters.ts";
-import { canvasOf } from "./lottie.ts";
+import { canvasOf, dressAnimation } from "./lottie.ts";
 import { AVATAR_STATES, MOTION } from "./motion.ts";
 import { segmentsOf } from "./segments.ts";
-import { artFit, stillFor, stillMarkup, viewBoxAt } from "./still.ts";
+import { artFit, paintLayers, stillFor, stillMarkup, viewBoxAt } from "./still.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({
@@ -91,12 +91,13 @@ function withPlayer(shapes, stages) {
   const meta = Object.fromEntries(
     shapes.map((shape) => {
       const character = CHARACTER[shape];
-      return [shape, { box: character.box, canvas: canvasOf(character), margin: MOTION[character.family].margin, family: character.family, segments: segmentsOf(MOTION[character.family]) }];
+      return [shape, { box: character.box, canvas: canvasOf(character), margin: MOTION[character.family].margin, family: character.family, paint: paintLayers(character.paint), segments: segmentsOf(MOTION[character.family]) }];
     }),
   );
   return `${stages}<script>${player}</script><script>
 const DATA = ${JSON.stringify(data)};
 const META = ${JSON.stringify(meta)};
+const dressAnimation = ${dressAnimation.toString()};
 const params = new URLSearchParams(location.search);
 const size = Number(params.get("size") ?? 96);
 // ?segment=done/cheer plays that one segment in a loop; ?frame=12 holds one frame of it.
@@ -114,8 +115,7 @@ for (const stage of document.querySelectorAll(".stage")) {
   const art = inner.querySelector("svg");
   Object.assign(art.style, { display: "block", width: "100%", height: "100%", overflow: "visible" });
   if (meta.family === "pixel") art.setAttribute("shape-rendering", "crispEdges");
-  for (const body of inner.querySelectorAll(".bot-avatar-body")) body.style.fill = "currentColor";
-  for (const edge of inner.querySelectorAll(".bot-avatar-edge")) edge.style.stroke = "currentColor";
+  dressAnimation(inner, meta.paint);
   // A stage with a frame of its own holds it (the film strips); the others play.
   if (stage.dataset.frame !== undefined) { animation.goToAndStop(Number(stage.dataset.frame), true); continue; }
   const segments = wanted ? meta.segments.filter((segment) => segment.name === wanted) : meta.segments.filter((segment) => !segment.name.includes("/!"));
@@ -130,7 +130,7 @@ function frameAt(avatar, ms) {
       const length = (segment.frames / fpsOf(avatar)) * 1000 + 500;
       if (t < length) {
         const at = Math.min(segment.frames, (t / 1000) * fpsOf(avatar));
-        return segment.from + (avatar.meta.family === "pixel" ? Math.floor(at) : at);
+        return segment.from + (avatar.meta.family === "pixel" ? Math.floor(at + 1e-6) : at);
       }
       t -= length;
     }

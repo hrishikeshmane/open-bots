@@ -4,13 +4,14 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFs from "node:fs";
 // @effect-diagnostics-next-line nodeBuiltinImport:off
 import * as NodePath from "node:path";
+import * as NodeZlib from "node:zlib";
 
 import { AVATAR_FAMILIES } from "@open-bots/bot-kit/domain";
 import { describe, expect, it } from "vite-plus/test";
 
 import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
-import { BODY_CLASS, buildLottie, EDGE_CLASS, toBeziers } from "./lottie";
+import { BODY_CLASS, buildLottie, EDGE_CLASS, timelineOf, toBeziers } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
 import { segmentsOf } from "./segments";
 
@@ -61,7 +62,7 @@ describe("the generated animations", () => {
     }
   });
 
-  it("steps the pixel family (every key holds, on a whole frame, 12 a second) and eases the flat one", () => {
+  it("snaps the pixel family: 24 frames a second, every key a hold on a whole frame, and eases the flat one", () => {
     const keysOf = (id: "kit" | "squircle") => {
       const keys: Array<Record<string, unknown>> = [];
       everything(buildLottie(id).layers, (object) => {
@@ -69,9 +70,9 @@ describe("the generated animations", () => {
       });
       return keys;
     };
-    expect(buildLottie("kit").fr).toBe(12);
+    expect(buildLottie("kit").fr).toBe(24);
     const pixel = keysOf("kit");
-    expect(pixel.length).toBeGreaterThan(50);
+    expect(pixel.length).toBeGreaterThan(100);
     for (const key of pixel) {
       expect(Number.isInteger(key["t"])).toBe(true);
       expect(key["o"]).toBeUndefined();
@@ -79,11 +80,37 @@ describe("the generated animations", () => {
     expect(keysOf("squircle").some((key) => key["o"] !== undefined)).toBe(true);
   });
 
-  it("stays small: a pixel character under 30 kB, a flat one under 110 kB", () => {
+  it("moves the pixel family on the grid, through its in-betweens: no move skips more than two cells a frame, a look one, a turn a quarter", () => {
+    const { keys, segments } = timelineOf(MOTION.pixel);
+    const limits = { x: 2, y: 2, lookX: 1, lookY: 1, spin: 90, scale: 2 / 24 + 2e-3 } as const;
+    for (const [channel, limit] of Object.entries(limits) as ReadonlyArray<[keyof typeof limits, number]>) {
+      const list = keys[channel];
+      for (const [index, key] of list.entries()) {
+        const values = typeof key.value === "object" ? key.value : [key.value as number];
+        // On the grid: whole cells, whole steps of scale, quarter turns.
+        const step = channel === "spin" ? 90 : channel === "scale" ? 1 / 24 : 1;
+        for (const value of values) expect(Math.abs(value / step - Math.round(value / step)), `${channel} ${value}`).toBeLessThan(1e-2);
+        const before = list[index - 1];
+        if (before === undefined || key.t - before.t !== 1 || !segments.some((segment) => before.t >= segment.from && key.t <= segment.from + segment.frames)) continue;
+        const was = typeof before.value === "object" ? before.value : [before.value as number];
+        for (const [at, value] of values.entries()) expect(Math.abs(value - was[at]!), `${channel} at frame ${key.t}`).toBeLessThanOrEqual(limit);
+      }
+    }
+  });
+
+  it("closes a pixel blink in steps: open, half, shut, half, open", () => {
+    const { keys, segments } = timelineOf(MOTION.pixel);
+    const blink = segments.find((segment) => segment.name === "idle/blink")!;
+    const faces = keys.eye.filter((key) => key.t >= blink.from && key.t <= blink.from + blink.frames).map((key) => key.value);
+    expect(faces).toEqual(["half", "shut", "half", "open"]);
+  });
+
+  it("stays small: a pixel character under 50 kB (8 kB gzipped), a flat one under 110 kB", () => {
     for (const [name, text] of generatedFiles()) {
       if (!name.endsWith(".json")) continue;
       const pixel = (AVATAR_FAMILIES.pixel as ReadonlyArray<string>).includes(name.replace(".json", ""));
-      expect(text.length, name).toBeLessThan(pixel ? 30_000 : 110_000);
+      expect(text.length, name).toBeLessThan(pixel ? 50_000 : 110_000);
+      if (pixel) expect(NodeZlib.gzipSync(text).length, name).toBeLessThan(8_000);
     }
   });
 });

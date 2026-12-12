@@ -48,7 +48,7 @@ describe("which frame an avatar shows", () => {
     performer.setState("done", 0, true);
     const cheer = at(pixel, "done/cheer");
     expect(performer.step(0)).toEqual({ frame: cheer.from, busy: true });
-    expect(performer.step(250).frame).toBe(cheer.from + 3);
+    expect(performer.step(250).frame).toBe(cheer.from + 6);
     expect(performer.step(5000)).toEqual({ frame: cheer.from + cheer.frames, busy: false });
   });
 
@@ -88,15 +88,19 @@ describe("which frame an avatar shows", () => {
     expect(tempoFor("ana").phase).toBe(tempoFor("ana").phase);
   });
 
-  it("cuts to a new state through a blink in the pixel family", () => {
+  it("passes through a blink between states in the pixel family, on whole frames: the old state's enter backwards, then the new one's", () => {
     const performer = new Performer("pixel", "row", "ana");
-    performer.setState("idle", 0, true);
+    performer.setState("asleep", 0, true);
     performer.setState("needs-you", 1000);
+    const leave = at(pixel, "asleep/enter");
+    expect(performer.step(1000).frame).toBe(leave.from + leave.frames);
+    const mid = performer.step(1000 + 2.5 * (1000 / 24)).frame;
+    expect(mid).toBe(leave.from + leave.frames - 2);
     const enter = at(pixel, "needs-you/enter");
-    expect(performer.step(1000).frame).toBe(enter.from);
+    expect(performer.step(1000 + leave.frames * (1000 / 24) + 1).frame).toBe(enter.from);
     // Then its intro (the hop that calls for you), ending on the state's pose.
     const hey = at(pixel, "needs-you/hey");
-    expect(performer.step(1000 + 1000 / 12 + 1).frame).toBe(hey.from);
+    expect(performer.step(1000 + (leave.frames + enter.frames) * (1000 / 24) + 1).frame).toBe(hey.from);
     expect(performer.step(4000)).toEqual({ frame: hey.from + hey.frames, busy: false });
   });
 

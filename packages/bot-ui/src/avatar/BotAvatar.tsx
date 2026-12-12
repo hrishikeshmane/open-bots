@@ -20,7 +20,7 @@ import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
 import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
 import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
-import { artFit, stillFor, viewBoxAt, type Still } from "./still";
+import { artFit, EYE_COLOR, stillFor, viewBoxAt, type Still } from "./still";
 
 export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
 export { setAvatarSpeed } from "./player";
@@ -76,17 +76,23 @@ const screenDpr = () => (typeof window === "undefined" ? 1 : window.devicePixelR
 
 const a11y = (label: string | undefined) => (label ? { role: "img", "aria-label": label } : { "aria-hidden": true as const });
 
-/** A still's drawing, inside an svg whose viewBox is the character's grid. The eyes are white in both themes. */
+/** A still's drawing, inside an svg whose viewBox is the character's grid: the body, its form, then the eyes. */
 function StillArt(props: { readonly still: Still }) {
-  const { body, eyes } = props.still;
+  const { body, paint, eyes } = props.still;
   return (
     <g transform={body.transform ?? undefined}>
       <path d={body.d} fill="currentColor" stroke={body.round === null ? undefined : "currentColor"} strokeLinejoin={body.round === null ? undefined : "round"} strokeWidth={body.round ?? undefined} />
-      <g className="fill-white" transform={eyes.transform ?? undefined}>
+      {paint.map((layer, index) => (
+        <path d={layer.d} fill={layer.fill} fillOpacity={layer.opacity} key={index} />
+      ))}
+      <g fill={eyes.color} transform={eyes.transform ?? undefined}>
         {eyes.rects.map((rect, index) => (
           <rect height={rect.h} key={index} rx={rect.r > 0 ? rect.r : undefined} width={rect.w} x={rect.x} y={rect.y} />
         ))}
-        {eyes.happy === null ? null : eyes.happy.stroke === null ? <path d={eyes.happy.d} /> : <path className="fill-none stroke-white" d={eyes.happy.d} strokeLinecap="round" strokeWidth={eyes.happy.stroke} />}
+        {eyes.glints.map((rect, index) => (
+          <rect fill={EYE_COLOR} height={rect.h} key={`glint${index}`} width={rect.w} x={rect.x} y={rect.y} />
+        ))}
+        {eyes.happy === null ? null : eyes.happy.stroke === null ? <path d={eyes.happy.d} /> : <path d={eyes.happy.d} fill="none" stroke={eyes.color} strokeLinecap="round" strokeWidth={eyes.happy.stroke} />}
       </g>
     </g>
   );

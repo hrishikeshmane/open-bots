@@ -11,8 +11,10 @@
  * backwards it leaves the state, so every change of state passes through the rest pose.
  *
  * Values are in the family's grid units (a pixel character's cells, a flat one's 40-unit grid),
- * +y down. The pixel family is frame-stepped at 12 frames a second: every key holds until the next
- * and everything moves in whole cells, so the art stays on the grid. The flat family eases.
+ * +y down. Both families ease. The pixel family plays 24 frames a second and every frame is
+ * snapped (`snap`): moves land on whole cells, a squash on whole cells of the grid, a turn on a
+ * quarter, and the frame holds until the next one, so the art never leaves the grid. The flat
+ * family is drawn at 60 and never snaps.
  */
 import type { AvatarFamily } from "@open-bots/bot-kit/domain";
 
@@ -42,8 +44,8 @@ export const EASES: Readonly<Record<Exclude<Ease, "step">, readonly [number, num
   linear: [0, 0, 1, 1],
 };
 
-/** `happy` is two arcs; every other eye is the character's own eye, resized. */
-export type EyeName = "open" | "shut" | "wide" | "low" | "dash" | "happy";
+/** `happy` is two arcs (two carets in the pixel family); every other eye is the character's own eye, resized. `half` is a blink on its way. */
+export type EyeName = "open" | "half" | "shut" | "wide" | "low" | "dash" | "happy";
 
 export interface Pose {
   /** The body's offset. */
@@ -102,13 +104,20 @@ export interface EyeBox {
   readonly out: number;
 }
 
+/** What a snapped family's frames land on: grid units for moves and looks, a scale step, degrees for a turn. */
+export interface Snap {
+  readonly cell: number;
+  readonly scale: number;
+  readonly turn: number;
+}
+
 export interface FamilyMotion {
   readonly fps: number;
-  /** Frame-stepped: every key holds until the next. */
-  readonly stepped: boolean;
+  /** Every frame sampled from the eased keys and snapped, held until the next frame; null draws the curve itself. */
+  readonly snap: Snap | null;
   /** Room around the art for motion past the avatar's box, in grid units. */
   readonly margin: number;
-  /** Leaving a state plays its `enter` backwards first; a stepped family cuts instead. */
+  /** Leaving a state plays its `enter` backwards first. */
   readonly leaves: boolean;
   readonly eyes: Readonly<Record<Exclude<EyeName, "happy">, EyeBox>>;
   readonly enter: (pose: Pose) => Clip;
@@ -120,48 +129,75 @@ export interface FamilyMotion {
 const both = (beats: Beats): Readonly<Record<Tier, Beats>> => ({ row: beats, full: beats });
 
 /** One frame of the pixel family, in ms. */
-const F = 1000 / 12;
+const F = 1000 / 24;
+
+/** A pixel blink from `at`: the lid comes down in two frames, rests, and goes up in two. */
+const lidsAt = (at: number): ReadonlyArray<Key> => [{ at, eye: "half" }, { at: at + F, eye: "shut" }, { at: at + 3 * F, eye: "half" }, { at: at + 4 * F }];
+
+/** A pixel face a gesture wears: on at once, off as it ends. */
+const wear = (eye: EyeName, ms: number): ReadonlyArray<Key> => [{ at: 0, eye }, { at: ms - 2 * F }];
+
+/**
+ * A hop of `height` cells from `at`: a squash to load it, a stretch on the way up, a squash as it
+ * lands, then it settles. Snapped, each of those is a whole cell.
+ */
+const hopAt = (at: number, height: number, ms: number): ReadonlyArray<Key> => [
+  { at, ease: "out" },
+  { at: at + ms * 0.16, sx: 1.08, sy: 0.92, ease: "out" },
+  { at: at + ms * 0.46, y: -height, sx: 0.96, sy: 1.06, ease: "fall" },
+  { at: at + ms * 0.72, sx: 1.08, sy: 0.92, ease: "out" },
+  { at: at + ms * 0.9, sx: 1, sy: 1 },
+];
 
 const PIXEL: FamilyMotion = {
-  fps: 12,
-  stepped: true,
-  margin: 2,
-  leaves: false,
+  fps: 24,
+  snap: { cell: 1, scale: 1 / 24, turn: 90 },
+  margin: 4,
+  leaves: true,
   eyes: {
     open: { w: 1, h: 1, dy: 0, out: 0 },
-    shut: { w: 1, h: 0.5, dy: 0.5, out: 0 },
-    wide: { w: 1, h: 1.5, dy: -0.5, out: 0 },
-    low: { w: 1, h: 0.5, dy: 0.5, out: 0 },
-    dash: { w: 2, h: 0.5, dy: 0.5, out: 0.5 },
+    half: { w: 1, h: 2 / 3, dy: 0.5, out: 0 },
+    shut: { w: 1, h: 1 / 3, dy: 1, out: 0 },
+    wide: { w: 1, h: 4 / 3, dy: -0.5, out: 0 },
+    low: { w: 1, h: 2 / 3, dy: 0.5, out: 0 },
+    dash: { w: 1.5, h: 1 / 3, dy: 1, out: 0.5 },
   },
-  // A change of face is a blink: one frame with the eyes shut.
-  enter: (pose) => ({ ms: F, tracks: [[{ at: 0, ...REST, eye: "shut" }, { at: F, ...pose }]] }),
+  // A change of face passes through a blink, and the look and the body ease over to the new pose.
+  enter: (pose) => ({
+    ms: 7 * F,
+    tracks: [
+      [{ at: 0, eye: "open" }, { at: F, eye: "half" }, { at: 2 * F, eye: "shut" }, { at: 4 * F, eye: pose.eye === "open" ? "half" : pose.eye }, { at: 5 * F, eye: pose.eye }],
+      [{ at: 0, lookX: 0, lookY: 0, ease: "inOut" }, { at: 6 * F, lookX: pose.lookX, lookY: pose.lookY }],
+      [{ at: 0, x: 0, y: 0, sx: 1, sy: 1, rot: 0, spin: 0, ease: "out" }, { at: 6 * F, x: pose.x, y: pose.y, sx: pose.sx, sy: pose.sy, rot: pose.rot, spin: pose.spin }],
+    ],
+  }),
   clips: {
-    blink: { ms: 2 * F, tracks: [[{ at: 0, eye: "shut" }]] },
-    "blink-twice": { ms: 6 * F, tracks: [[{ at: 0, eye: "shut" }, { at: 2 * F }, { at: 4 * F, eye: "shut" }]] },
-    "look-down": { ms: 8 * F, tracks: [[{ at: 0, lookY: 1 }]] },
-    "look-left": { ms: 10 * F, tracks: [[{ at: 0, lookX: -1 }]] },
-    "look-right": { ms: 10 * F, tracks: [[{ at: 0, lookX: 1 }]] },
-    bob: { ms: 3 * F, tracks: [[{ at: 0, y: -1 }]] },
-    // Reads along a line and back, with a small hop each second.
+    blink: { ms: 5 * F, tracks: [lidsAt(0)] },
+    "blink-twice": { ms: 12 * F, tracks: [[...lidsAt(0), ...lidsAt(7 * F)]] },
+    "look-down": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookY: 1 }, { at: 900, lookY: 1, ease: "inOut" }]] },
+    "look-left": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: -1 }, { at: 900, lookX: -1, ease: "inOut" }]] },
+    "look-right": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: 1 }, { at: 900, lookX: 1, ease: "inOut" }]] },
+    bob: { ms: 640, tracks: [hopAt(0, 1.4, 640)] },
+    breath: { ms: 2000, tracks: [[{ at: 0, ease: "sine" }, { at: 1000, sx: 0.97, sy: 1.04, ease: "sine" }]] },
+    // Reads along a line and back, with a small hop each time it turns.
     think: {
-      ms: 24 * F,
+      ms: 2000,
       tracks: [
-        [{ at: 0, lookX: -1, lookY: 1 }, { at: 6 * F, lookX: 0, lookY: 1 }, { at: 12 * F, lookX: 1, lookY: 1 }, { at: 18 * F, lookX: 0, lookY: 1 }],
-        [{ at: 0, y: 0 }, { at: 9 * F, y: -1 }, { at: 11 * F, y: 0 }, { at: 21 * F, y: -1 }, { at: 23 * F, y: 0 }],
+        [{ at: 0, lookX: -1, lookY: 1 }, { at: 700, lookX: -1, lookY: 1, ease: "inOut" }, { at: 900, lookX: 1, lookY: 1 }, { at: 1700, lookX: 1, lookY: 1, ease: "inOut" }, { at: 1900, lookX: -1, lookY: 1 }],
+        [...hopAt(560, 1.4, 440), ...hopAt(1560, 1.4, 440)],
       ],
     },
-    hey: { ms: 7 * F, tracks: [[{ at: 0, y: -1 }, { at: F, y: -2 }, { at: 3 * F, y: -1 }, { at: 4 * F, y: 0 }, { at: 5 * F, y: -1 }]] },
-    cheer: { ms: 9 * F, tracks: [[{ at: 0, y: -1 }, { at: F, y: -2 }, { at: 3 * F, y: -1 }, { at: 4 * F, y: 0 }, { at: 6 * F, y: -1 }, { at: 8 * F, y: 0 }]] },
-    shake: { ms: 5 * F, tracks: [[{ at: 0, x: -1 }, { at: F, x: 1 }, { at: 2 * F, x: -1 }, { at: 3 * F, x: 1 }, { at: 4 * F, x: 0 }]] },
-    doze: { ms: 9 * F, tracks: [[{ at: 0, y: 1 }]] },
+    hey: { ms: 760, tracks: [hopAt(0, 3, 640)] },
+    cheer: { ms: 1100, tracks: [[...hopAt(0, 4, 720), ...hopAt(720, 1.4, 360)]] },
+    shake: { ms: 520, tracks: [[{ at: 0, ease: "sine" }, { at: 80, x: -1, ease: "sine" }, { at: 200, x: 1, ease: "sine" }, { at: 320, x: -1, ease: "sine" }, { at: 430, x: 0.6, ease: "sine" }]] },
+    doze: { ms: 3200, tracks: [[{ at: 0, ease: "sine" }, { at: 1600, sx: 1.03, sy: 0.96, ease: "sine" }]] },
   },
   states: {
     idle: {
       pose: {},
       beats: {
         row: { gap: [2600, 5200], picks: [[60, "blink"], [12, "blink-twice"], [14, "look-left"], [14, "look-right"]] },
-        full: { gap: [1500, 3400], picks: [[40, "blink"], [10, "blink-twice"], [16, "look-left"], [16, "look-right"], [18, "bob"]] },
+        full: { gap: [1500, 3400], picks: [[36, "blink"], [10, "blink-twice"], [14, "look-left"], [14, "look-right"], [12, "bob"], [14, "breath"]] },
       },
     },
     working: { pose: { lookX: -1, lookY: 1 }, loop: "think" },
@@ -174,16 +210,19 @@ const PIXEL: FamilyMotion = {
       },
     },
     done: { pose: { eye: "happy" }, intro: "cheer" },
-    asleep: { pose: { eye: "dash" }, beats: both({ gap: [2200, 3800], picks: [[1, "doze"]] }) },
-    failed: { pose: { eye: "low" }, intro: "shake", beats: both({ gap: [3000, 6000], picks: [[1, "look-down"]] }) },
+    asleep: { pose: { eye: "dash", lookY: 1 }, beats: both({ gap: [600, 1400], picks: [[1, "doze"]] }) },
+    failed: { pose: { eye: "low", lookY: 1 }, intro: "shake", beats: both({ gap: [3000, 6000], picks: [[1, "blink"]] }) },
   },
   reactions: {
-    pop: { ms: 3 * F, tracks: [[{ at: 0, eye: "wide" }], [{ at: 0, y: -1 }, { at: 2 * F, y: 0 }]] },
-    nod: { ms: 7 * F, tracks: [[{ at: 0, eye: "happy" }], [{ at: 0, y: 1 }, { at: 2 * F, y: 0 }, { at: 4 * F, y: 1 }, { at: 6 * F, y: 0 }]] },
-    hop: { ms: 6 * F, tracks: [[{ at: 0, eye: "happy" }], [{ at: 0, y: -1 }, { at: F, y: -2 }, { at: 3 * F, y: -1 }, { at: 4 * F, y: 0 }]] },
-    wiggle: { ms: 6 * F, tracks: [[{ at: 0, eye: "shut" }], [{ at: 0, x: -1 }, { at: F, x: 1 }, { at: 2 * F, x: -1 }, { at: 3 * F, x: 1 }, { at: 4 * F, x: 0 }]] },
-    // A quarter turn at a time: a square grid turned 90° is still on the grid.
-    spin: { ms: 8 * F, tracks: [[{ at: 0, eye: "happy" }], [{ at: 0, spin: 90 }, { at: 2 * F, spin: 180 }, { at: 4 * F, spin: 270 }, { at: 6 * F, spin: 0 }]] },
+    pop: { ms: 420, tracks: [wear("wide", 420), [{ at: 0, ease: "out" }, { at: 110, sx: 0.92, sy: 0.92, ease: "out" }, { at: 260, sx: 1.08, sy: 1.08, ease: "sine" }]] },
+    nod: { ms: 620, tracks: [wear("happy", 620), [{ at: 0, ease: "sine" }, { at: 130, y: 1, ease: "sine" }, { at: 290, y: 0, ease: "sine" }, { at: 420, y: 1, ease: "sine" }]] },
+    hop: { ms: 720, tracks: [wear("happy", 720), hopAt(0, 4, 680)] },
+    wiggle: { ms: 560, tracks: [wear("shut", 560), [{ at: 0, ease: "sine" }, { at: 90, x: -1, ease: "sine" }, { at: 210, x: 1, ease: "sine" }, { at: 330, x: -1, ease: "sine" }, { at: 440, x: 0.6, ease: "sine" }]] },
+    // A quarter turn at a time (a square grid turned 90° is still on the grid), eased, over a little hop.
+    spin: {
+      ms: 760,
+      tracks: [wear("happy", 760), [{ at: 0, spin: 0, ease: "inOut" }, { at: 620, spin: 360 }, { at: 760, spin: 360 }], [{ at: 0, ease: "out" }, { at: 300, y: -2, ease: "fall" }, { at: 620, y: 0 }]],
+    },
   },
 };
 
@@ -202,11 +241,12 @@ const bobAt = (at: number): ReadonlyArray<Key> => [
 
 const FLAT: FamilyMotion = {
   fps: 60,
-  stepped: false,
+  snap: null,
   margin: 8,
   leaves: true,
   eyes: {
     open: { w: 1, h: 1, dy: 0, out: 0 },
+    half: { w: 1.05, h: 0.55, dy: 0.25, out: 0 },
     shut: { w: 1.1, h: 0.17, dy: 0.5, out: 0 },
     wide: { w: 1.14, h: 1.14, dy: -0.3, out: 0 },
     low: { w: 1, h: 0.64, dy: 1.6, out: 0 },

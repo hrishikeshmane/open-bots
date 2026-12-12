@@ -132,12 +132,12 @@ export class Performer {
       const { from, frames } = play.segment;
       if (play.loop) {
         const at = (now / perFrame + this.tempo.phase * frames) % frames;
-        this.frame = from + (this.motion.stepped ? Math.floor(at) : at);
+        this.frame = from + (this.motion.snap !== null ? Math.floor(at) : at);
         return { frame: this.frame, busy: true };
       }
       const at = (now - this.startedAt) / perFrame;
       if (at < frames) {
-        const shown = this.motion.stepped ? Math.floor(at + 1e-6) : at;
+        const shown = this.motion.snap !== null ? Math.floor(at + 1e-6) : at;
         this.frame = play.reverse ? from + frames - shown : from + shown;
         return { frame: this.frame, busy: true };
       }
