@@ -18,7 +18,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { BOTS_PROVIDER_INSTANCE_ID, type ModelRef } from "@open-bots/t3-adapter";
 import { ChevronDownIcon, MessageCircleIcon, PlugIcon, Repeat2Icon, ShieldCheckIcon, SparklesIcon } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
@@ -200,15 +200,27 @@ export function TemplateTiles(props: {
   const [preview, setPreview] = useState<BotTemplate | null>(null);
   const intro = usePrefs().newBotIntro;
 
-  // The first row takes the focus as the gallery opens and whenever its rows change (they can land
-  // after the modal took the focus), but never out of a text field: a search that narrows the rows
-  // keeps its focus mid-word. A ring only for keyboard entry: none at rest (focusVisible: false).
-  useEffect(() => {
-    if (props.autoFocus !== true) return;
+  const disabled = oneTap.busy !== null || !oneTap.ready;
+  // The first row takes the focus New Bot's modal would give its frame, once per set of rows: as
+  // the gallery opens, and when the rows change. In a layout effect, so it is there before Base UI's
+  // open effect looks (focus already inside: it leaves it). Opened cold, the rows land disabled
+  // while the providers load: the row takes it once it can. Never from something inside the modal
+  // (the search mid-word, a chip, the X) or from a dialog above it; the composer behind it is no
+  // such thing. A ring only for keyboard entry: none at rest (focusVisible: false).
+  const focusOwed = useRef(true);
+  useLayoutEffect(() => {
+    focusOwed.current = true;
+  }, [count]);
+  useLayoutEffect(() => {
+    const first = refs.current[0];
+    if (props.autoFocus !== true || disabled || !focusOwed.current || !first) return;
+    if (document.querySelector("[role=dialog]:not([data-app-modal]),[role=alertdialog]") !== null) return;
+    focusOwed.current = false;
+    const scope = first.closest<HTMLElement>("[data-app-modal]") ?? document.body;
     const active = document.activeElement;
-    if (active instanceof HTMLElement && (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName))) return;
-    refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
-  }, [props.autoFocus, count]);
+    if (active !== null && active !== scope && scope.contains(active)) return;
+    first.focus({ focusVisible: false } as FocusOptions);
+  }, [props.autoFocus, count, disabled]);
 
   useEffect(() => {
     if (!props.keys) return;
@@ -237,7 +249,6 @@ export function TemplateTiles(props: {
     event.preventDefault();
     refs.current[Math.min(count - 1, Math.max(0, index + step))]?.focus();
   };
-  const disabled = oneTap.busy !== null || !oneTap.ready;
   // A tap can't create yet: the rows say so by looking it, and one line says what to do.
   const unavailable = oneTap.signedOut || oneTap.noProvider;
   // Creating is the computer's (the New Bot pages are computer-only, LocalOnly.tsx).
