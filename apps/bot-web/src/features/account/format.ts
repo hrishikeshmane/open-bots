@@ -1,4 +1,7 @@
 /** Display helpers for plan and usage numbers (account sheet, plan card). */
+import type { PlanMeter, UsageForecast } from "@open-bots/bot-kit/usage";
+import type { PlanWindowView } from "@open-bots/t3-adapter";
+
 
 /** 1234 → "1.2k", 1_234_567 → "1.2M". */
 export function formatTokens(count: number): string {
@@ -69,3 +72,86 @@ export function windowPeriod(kind: string, label: string): string {
       return `of ${label}`;
   }
 }
+
+/** "Sat 3:30 AM" within the next week, "Oct 30" beyond: when a window resets, inside a sentence. */
+export function resetMoment(atMs: number, nowMs: number, options: { readonly locale?: string; readonly timeZone?: string } = {}): string {
+  const base = { ...(options.timeZone ? { timeZone: options.timeZone } : {}) };
+  if (atMs - nowMs < 7 * 24 * 3600_000) return new Intl.DateTimeFormat(options.locale, { ...base, weekday: "short", hour: "numeric", minute: "2-digit" }).format(atMs);
+  return new Intl.DateTimeFormat(options.locale, { ...base, month: "short", day: "numeric" }).format(atMs);
+}
+
+/** The forecast's two lines (settings-plus §1.9): a title that answers "does it fit", and the numbers. */
+export interface ForecastWords {
+  readonly title: string;
+  readonly line: string;
+}
+
+const routinesCount = (count: number) => (count === 1 ? "1 routine" : `${count} routines`);
+const runsCount = (count: number) => (count === 1 ? "1 routine run is" : `${count} routine runs are`);
+
+/**
+ * The words for a weekly forecast (bot-kit usage `usageForecast`). Always an estimate, said as
+ * one ("going by recent runs", "about"); never a promise. With nothing to go by, it says so.
+ */
+export function forecastWords(
+  forecast: Pick<UsageForecast, "basis" | "planned" | "used" | "left" | "fits" | "atLimit" | "resetsAtMs" | "runs" | "unmeasured">,
+  nowMs: number,
+  options: { readonly locale?: string; readonly timeZone?: string } = {},
+): ForecastWords {
+  const when = resetMoment(forecast.resetsAtMs, nowMs, options);
+  const left = formatPercent(forecast.left);
+  if (forecast.atLimit) {
+    return { title: "This week's limit is used up.", line: `Routines stop with a plan-limit notice until it resets ${when}, and so do your own messages.` };
+  }
+  switch (forecast.basis) {
+    case "nothing-due":
+      return { title: "No routines are due before the limit resets.", line: `${left} of this week's limit is left. It resets ${when}.` };
+    case "no-history":
+      return {
+        title: "Not enough to tell yet.",
+        line: `${runsCount(forecast.runs)} due before ${when}, but no routine has finished one yet that says what it costs. ${left} of the week is left.`,
+      };
+    case "no-ratio":
+      return {
+        title: "Not enough to tell yet.",
+        line:
+          forecast.used <= 0
+            ? `None of this week's limit is used yet, so there's no rate to turn a routine's run into a share of it. It resets ${when}.`
+            : `This computer hasn't recorded what used the plan this week, so a routine's run can't be turned into a share of it. ${left} is left.`,
+      };
+    case "estimate": {
+      const planned = formatPercent(forecast.planned ?? 0);
+      const without = forecast.unmeasured.length > 0 ? ` Not counting ${routinesCount(forecast.unmeasured.length)} with no runs to go by yet.` : "";
+      if (forecast.fits) {
+        const after = formatPercent(Math.max(0, forecast.left - (forecast.planned ?? 0)));
+        return { title: "Scheduled work should fit this week.", line: `Going by recent runs, routines need about ${planned} before ${when}, which leaves about ${after} for you.${without}` };
+      }
+      return {
+        title: "Scheduled work may not fit this week.",
+        line: `Going by recent runs, routines need about ${planned} before ${when}, and ${left} is left. At the limit, routines stop with a plan-limit notice.${without}`,
+      };
+    }
+  }
+}
+
+/** The weekly window of a meter: its primary when weekly, else the first weekly one. */
+export const weeklyWindowOf = (meter: PlanMeter | null): PlanWindowView | null =>
+  meter?.window?.kind === "weekly" ? meter.window : (meter?.windows.find((window) => window.kind === "weekly") ?? null);
+
+const RING_TITLES: Readonly<Record<string, string>> = { session: "This session", weekly: "This week", monthly: "This month" };
+
+/** The meter's windows in ring order: session, the weekly window the card plans against, then the rest as reported. */
+export function ringWindows(meter: PlanMeter | null): ReadonlyArray<{ readonly window: PlanWindowView; readonly title: string }> {
+  if (meter === null) return [];
+  const weekly = weeklyWindowOf(meter);
+  const order = [...meter.windows.filter((window) => window.kind === "session"), ...(weekly ? [weekly] : []), ...meter.windows.filter((window) => window.kind !== "session" && window.id !== weekly?.id)];
+  const firstOfKind = new Set<string>();
+  return order.map((window) => {
+    const plain = RING_TITLES[window.kind];
+    // The first of a kind is "This week"; a second weekly window (a model's own) keeps the provider's name.
+    const title = plain !== undefined && !firstOfKind.has(window.kind) ? plain : window.label;
+    firstOfKind.add(window.kind);
+    return { window, title };
+  });
+}
+

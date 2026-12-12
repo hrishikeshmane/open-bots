@@ -465,3 +465,6 @@ export function tokenCoverageNotes(
   if (usage.runsWithoutTokens > 0) notes.push(`${count(usage.runsWithoutTokens, "older reply", "older replies")} not in the tokens: ${olderRuns}`);
   return notes;
 }
+
+// The weekly forecast (settings-plus §1.9).
+export * from "./forecast.ts";

@@ -25,10 +25,12 @@ import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady,
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
 import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
+import { AT_LOGIN_FLAG, createLoginItem } from "./loginItem.mjs";
 import { menuTemplate } from "./menu.mjs";
 import { createNotices, parseNotice } from "./notices.mjs";
 import { progressPage, statusPage as renderStatusPage } from "./pages.mjs";
 import { parseReport, quickAskTarget } from "./report.mjs";
+import { createDesktopStore, createQuickAskShortcut, createSettingsHandlers, senderWindow } from "./settings.mjs";
 import { captureShellEnvironment, environmentPatch, readShellCache, shellCacheKey, writeShellCache } from "./shellEnv.mjs";
 import { signInCommand } from "./signIn.mjs";
 import { needsYouCount, trayTemplate } from "./tray.mjs";
@@ -40,7 +42,6 @@ const DEV = !app.isPackaged;
 const IS_MAC = process.platform === "darwin";
 const APP_NAME = DEV ? "OpenBots (Dev)" : "OpenBots";
 const SCHEME = DEV ? "openbots-dev" : "openbots";
-const QUICK_ASK_SHORTCUT = process.env.OPEN_BOTS_DESKTOP_QUICK_ASK ?? "Alt+Shift+Space";
 const PARTITION = "persist:openbots";
 // The traffic lights sit in the web app's 52px top bar (bot-ui windowControlsOverlay MACOS_TITLEBAR_HEIGHT).
 const TRAFFIC_LIGHTS = { x: 18, y: 19 };
@@ -60,22 +61,10 @@ const files = {
   window: path.join(app.getPath("userData"), "window-state.json"),
 };
 
-/** What the app remembers (desktop.json): the web app's address and the last Bot. */
-function readDesktop() {
-  let value = {};
-  try {
-    value = JSON.parse(fs.readFileSync(files.desktop, "utf8")) ?? {};
-  } catch {
-    // none yet
-  }
-  return { webUrl: typeof value.webUrl === "string" ? value.webUrl : null, lastSlug: typeof value.lastSlug === "string" ? value.lastSlug : null };
-}
-
-function saveDesktop(patch) {
-  const next = { ...readDesktop(), ...patch };
-  fs.mkdirSync(path.dirname(files.desktop), { recursive: true });
-  fs.writeFileSync(files.desktop, `${JSON.stringify(next)}\n`);
-}
+/** What the app remembers (desktop.json, settings.mjs): the web app's address, the last Bot, the Quick ask keys and the window background. */
+const desktopStore = createDesktopStore({ file: files.desktop });
+const readDesktop = desktopStore.read;
+const saveDesktop = desktopStore.save;
 
 /**
  * The app's one state. `phase`: connecting (asking the launcher), setting-up (the launcher's setup
@@ -123,7 +112,8 @@ let trayItems = [];
 const popOuts = new Set();
 const pendingSends = new Map();
 
-const background = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc");
+// The page's palette as it last said (setWindowBackground), so a new window doesn't flash; the system's light or dark before it has.
+const background = () => readDesktop().background ?? (nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc");
 const originOf = (url) => {
   try {
     return new URL(url).origin;
@@ -133,7 +123,7 @@ const originOf = (url) => {
 };
 const isAppUrl = (url) => state.webUrl !== null && originOf(url) === originOf(state.webUrl);
 
-const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry });
+const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry, reduced: readDesktop().reducedMotion });
 const showPage = (url) => {
   if (mainWindow !== null && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
 };
@@ -225,7 +215,7 @@ async function runSetupScreen(plan) {
     const key = JSON.stringify(steps);
     if (key === shown) return;
     shown = key;
-    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps }));
+    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps, reduced: readDesktop().reducedMotion }));
   };
   render([]);
   log(`setup (${plan}):`, args.join(" "));
@@ -482,7 +472,7 @@ function toggleQuickAsk() {
     quickWindow.on("blur", () => closeQuickAsk());
     quickWindow.webContents.on("will-navigate", (event) => event.preventDefault());
     quickWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"));
+    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"), readDesktop().reducedMotion ? { query: { motion: "reduced" } } : {});
     quickWindow.once("ready-to-show", () => {
       quickWindow.show();
       quickWindow.focus();
@@ -503,18 +493,33 @@ function closeQuickAsk() {
 }
 
 /**
- * Whether the app opens at login (a packaged app on macOS only; a dev build would register
- * Electron itself), or null where the menu doesn't offer it.
+ * Open at login (loginItem.mjs): a packaged Mac app's login item, or a Linux autostart entry (a dev
+ * build's too). `startsAtLogin()` is null where it isn't offered (a Mac dev build would register
+ * Electron itself).
  */
-const startsAtLogin = () => (IS_MAC && !DEV ? app.getLoginItemSettings().openAtLogin : null);
+const loginItem = createLoginItem({ app, platform: process.platform, dev: DEV, env: process.env, home: app.getPath("home"), execPath: process.execPath, appImage: APP_IMAGE, mainScript: path.join(here, "main.mjs"), name: APP_NAME });
+const startsAtLogin = () => (loginItem.supported ? loginItem.isOn() : null);
 
 function toggleStartAtLogin() {
   const on = startsAtLogin();
   if (on === null) return;
-  app.setLoginItemSettings({ openAtLogin: !on });
-  log(`start at login: ${startsAtLogin() ? "on" : "off"}`);
+  const result = loginItem.set(!on);
+  log(`start at login: ${result.ok ? (result.on ? "on" : "off") : result.error}`);
   updateTray();
 }
+
+/** The global Quick ask keys (settings.mjs): the saved ones, a change from Settings, shown in the menu and the tray. */
+const quickAsk = createQuickAskShortcut({
+  globalShortcut,
+  store: desktopStore,
+  env: process.env,
+  onPress: () => toggleQuickAsk(),
+  onChange: () => {
+    installMenu();
+    updateTray();
+  },
+  log,
+});
 
 /**
  * Quit and Stop Bots: the launcher's `stop` (server, web app, launcher API, Executor), then quit.
@@ -533,8 +538,8 @@ function updateTray() {
   const bots = state.report?.bots ?? [];
   const count = needsYouCount(bots);
   const actions = { open: openPath, quickAsk: toggleQuickAsk, quit: () => app.quit(), quitAndStop: DEV ? null : () => void quitAndStopBots(), toggleStartAtLogin };
-  const template = trayTemplate(bots, actions, { quickAskAccelerator: QUICK_ASK_SHORTCUT, startAtLogin: startsAtLogin() });
-  const key = JSON.stringify([count, template.map((item) => [item.label ?? item.type, item.checked ?? null])]);
+  const template = trayTemplate(bots, actions, { quickAskAccelerator: quickAsk.current().accelerator, startAtLogin: startsAtLogin() });
+  const key = JSON.stringify([count, template.map((item) => [item.label ?? item.type, item.checked ?? null, item.accelerator ?? null])]);
   if (tray === null || key === trayKey) return;
   trayKey = key;
   trayItems = template;
@@ -592,15 +597,12 @@ function installMenu() {
     external: (url) => void shell.openExternal(url),
     quitAndStop: DEV ? null : () => void quitAndStopBots(),
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(actions, { appName: APP_NAME, isMac: IS_MAC, quickAskAccelerator: QUICK_ASK_SHORTCUT })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(actions, { appName: APP_NAME, isMac: IS_MAC, quickAskAccelerator: quickAsk.current().accelerator })));
 }
 
-/** Only the web app's own pages (the main window and popped-out chats) talk to the app. */
-function trustedSender(event) {
-  const url = event.senderFrame?.url ?? "";
-  const owner = BrowserWindow.fromWebContents(event.sender);
-  return isAppUrl(url) && owner !== null && (owner === mainWindow || popOuts.has(owner));
-}
+/** Only the web app's own pages (the main window and popped-out chats, their top frame) talk to the app (settings.mjs senderWindow). */
+const trustedWindow = (event) => senderWindow(event, { isAppUrl, windowOf: (contents) => BrowserWindow.fromWebContents(contents), windows: () => [mainWindow, ...popOuts] });
+const trustedSender = (event) => trustedWindow(event) !== null;
 
 function handleReport(value) {
   const report = parseReport(value);
@@ -673,6 +675,28 @@ function installIpc() {
   ipcMain.on("quick-ask:close", (event) => {
     if (fromQuickAsk(event)) closeQuickAsk();
   });
+  // Settings › General's Desktop app rows (preload.cjs; settings.mjs checks each sender and argument).
+  const settings = createSettingsHandlers({
+    trust: (event) => {
+      const window = trustedWindow(event);
+      return window === null ? null : { window, main: window === mainWindow };
+    },
+    loginItem,
+    quickAsk,
+    store: desktopStore,
+    onLoginItemChanged: updateTray,
+    // The Quick ask panel reads its motion when it loads: a change takes effect on its next open.
+    onMotionChanged: () => {
+      if (quickWindow !== null && !quickWindow.isDestroyed() && !quickWindow.isVisible()) quickWindow.destroy();
+    },
+    log,
+  });
+  ipcMain.handle("openbots:get-open-at-login", settings.getOpenAtLogin);
+  ipcMain.handle("openbots:set-open-at-login", settings.setOpenAtLogin);
+  ipcMain.handle("openbots:get-quick-ask", settings.getQuickAsk);
+  ipcMain.handle("openbots:set-quick-ask", settings.setQuickAsk);
+  ipcMain.on("openbots:window-background", settings.setWindowBackground);
+  ipcMain.on("openbots:reduced-motion", settings.setReducedMotion);
 }
 
 /**
@@ -717,7 +741,7 @@ app.on("open-url", (event, url) => {
 app.on("second-instance", (_event, argv) => {
   const link = deepLinkInArgv(argv, SCHEME);
   if (link !== null) handleLink(link);
-  else showMain();
+  else if (!argv.includes(AT_LOGIN_FLAG)) showMain();
 });
 
 app.on("before-quit", () => {
@@ -742,10 +766,16 @@ app.whenReady().then(() => {
   createTray();
   registerAppImage();
   // A login item names the app where it was when it was turned on: register it again from here (the app may have moved).
-  if (startsAtLogin()) app.setLoginItemSettings({ openAtLogin: true });
-  if (!globalShortcut.register(QUICK_ASK_SHORTCUT, toggleQuickAsk)) log(`quick ask: ${QUICK_ASK_SHORTCUT} is taken by another app`);
-  // Opened at login (Start at Login): Bots come up, the window waits in the menu bar.
-  mainWindow = createMainWindow({ hidden: IS_MAC && !DEV && app.getLoginItemSettings().wasOpenedAtLogin === true });
+  try {
+    loginItem.refresh();
+  } catch (error) {
+    log("open at login:", error?.message ?? error);
+  }
+  quickAsk.start();
+  // Opened at login: Bots come up, the window waits in the menu bar (on Linux only when there is a tray to open it from).
+  const atLogin = loginItem.openedAtLogin(process.argv);
+  if (atLogin) log("opened at login");
+  mainWindow = createMainWindow({ hidden: atLogin && (IS_MAC || tray !== null) });
   void openApp();
   // scripts/qa.mjs drives these through the main process's inspector (dev only).
   if (DEV && process.env.OPEN_BOTS_DESKTOP_QA === "1") {

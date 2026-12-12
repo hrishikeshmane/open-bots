@@ -1,4 +1,5 @@
 // The quick-ask panel: type, Enter sends to the last Bot, Esc closes, Shift+Enter is a new line.
+if (new URLSearchParams(location.search).get("motion") === "reduced") document.documentElement.dataset.motion = "reduced";
 const form = document.getElementById("form");
 const text = document.getElementById("text");
 const to = document.getElementById("to");

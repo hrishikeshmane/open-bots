@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { ALL_SETTINGS_ROWS, LANDED, PENDING_ROWS, SETTINGS_GROUPS, SETTINGS_ROWS, SETTINGS_SECTIONS, searchSettings, settingsLink, settingsTarget } from "./sections";
+import { ALL_SETTINGS_ROWS, ELSEWHERE_ROWS, inDesktopApp, LANDED, PENDING_ROWS, rowsHere, SETTINGS_GROUPS, SETTINGS_ROWS, SETTINGS_SECTIONS, searchSettings, settingsLink, settingsTarget } from "./sections";
 
 describe("Settings addresses", () => {
   it("lists the pages in their three groups, in order (README §7)", () => {
@@ -117,13 +117,25 @@ describe("Settings addresses", () => {
   });
 
   it("hides a row whose unit hasn't landed: no search, no link, its page instead", () => {
-    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["appearance", "voice", "proactive"]);
-    expect(PENDING_ROWS.map((entry) => entry.id).toSorted()).toEqual(["desktop-app", "open-at-login", "plan-limits", "quick-ask"].toSorted());
+    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["appearance", "voice", "usage", "desktop", "proactive"]);
+    expect(PENDING_ROWS.map((entry) => entry.id)).toEqual([]);
     for (const entry of PENDING_ROWS) {
       expect(SETTINGS_ROWS.some((live) => live.id === entry.id)).toBe(false);
       if (entry.title !== undefined) expect(searchSettings(entry.title).some((result) => result.id === entry.id), entry.id).toBe(false);
       expect(settingsTarget("", entry.id)).toEqual({ section: entry.section, row: null });
     }
-    expect(ALL_SETTINGS_ROWS.length).toBe(SETTINGS_ROWS.length + PENDING_ROWS.length);
+    expect(ALL_SETTINGS_ROWS.length).toBe(SETTINGS_ROWS.length + PENDING_ROWS.length + ELSEWHERE_ROWS.length);
+  });
+
+  it("the desktop app's rows exist only inside the app: a browser can't find or link to them", () => {
+    // These tests run outside the app, as a browser would.
+    expect(inDesktopApp()).toBe(false);
+    expect(ELSEWHERE_ROWS.map((entry) => entry.id)).toEqual(["desktop-app", "open-at-login", "quick-ask"]);
+    expect(searchSettings("Open at login").some((result) => result.id === "open-at-login")).toBe(false);
+    expect(searchSettings("Quick ask").some((result) => result.id === "quick-ask")).toBe(false);
+    // In the app they are rows like any other.
+    expect(inDesktopApp({ openbotsDesktop: { role: "main", getQuickAsk: () => undefined } })).toBe(true);
+    expect(inDesktopApp({ openbotsDesktop: { role: "popout", getQuickAsk: () => undefined } })).toBe(false);
+    expect(rowsHere(ALL_SETTINGS_ROWS, true).some((entry) => entry.id === "quick-ask")).toBe(true);
   });
 });

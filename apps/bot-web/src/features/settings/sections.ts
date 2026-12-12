@@ -57,8 +57,8 @@ export type PendingUnit = "appearance" | "voice" | "usage" | "desktop" | "proact
 export const LANDED: Readonly<Record<PendingUnit, boolean>> = {
   appearance: true,
   voice: true,
-  usage: false,
-  desktop: false,
+  usage: true,
+  desktop: true,
   proactive: true,
 };
 
@@ -70,14 +70,17 @@ export interface SettingsRowEntry {
   readonly keywords?: ReadonlyArray<string>;
   /** Waits for this unit's behaviour: hidden everywhere until `LANDED[until]`. */
   readonly until?: PendingUnit;
+  /** Only where it applies: "desktop" rows exist only inside the desktop app (absent from a browser's search, palette and links). */
+  readonly only?: "desktop";
 }
 
-const row = (section: SettingsSectionId, id: string, title?: string, keywords?: ReadonlyArray<string>, until?: PendingUnit): SettingsRowEntry => ({
+const row = (section: SettingsSectionId, id: string, title?: string, keywords?: ReadonlyArray<string>, until?: PendingUnit, only?: "desktop"): SettingsRowEntry => ({
   id,
   section,
   ...(title === undefined ? {} : { title }),
   ...(keywords === undefined ? {} : { keywords }),
   ...(until === undefined ? {} : { until }),
+  ...(only === undefined ? {} : { only }),
 });
 
 /** Every row, live or waiting, in page order. */
@@ -95,9 +98,9 @@ export const ALL_SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("general", "default-model", "Starting model", ["default model", "model", "new bots", "sonnet", "opus"]),
   row("general", "new-bot-intro", "Intro chat", ["new bots", "first chat", "questions"]),
   row("general", "routines", "Time zone", ["routines", "schedule", "zone"]),
-  row("general", "desktop-app", undefined, undefined, "desktop"),
-  row("general", "open-at-login", "Open at login", ["desktop app", "startup", "login item", "autostart"], "desktop"),
-  row("general", "quick-ask", "Quick ask", ["desktop app", "shortcut", "global", "hotkey"], "desktop"),
+  row("general", "desktop-app", undefined, undefined, "desktop", "desktop"),
+  row("general", "open-at-login", "Open at login", ["desktop app", "startup", "login item", "autostart"], "desktop", "desktop"),
+  row("general", "quick-ask", "Quick ask", ["desktop app", "shortcut", "global", "hotkey"], "desktop", "desktop"),
   row("notifications", "quiet-hours", "Quiet hours", ["night", "do not disturb", "hold", "overnight"]),
   row("notifications", "morning-brief", "Morning brief", ["brief", "morning", "primary bot", "quiet hours end", "proactive"], "proactive"),
   row("notifications", "check-ins", "Check-ins", ["daytime", "urgent", "primary bot", "every hour", "proactive"], "proactive"),
@@ -154,10 +157,21 @@ export const ALL_SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
 
 const live = (entry: SettingsRowEntry) => entry.until === undefined || LANDED[entry.until];
 
-/** The rows on screen today: every link, the palette and the search use these. */
-export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = ALL_SETTINGS_ROWS.filter(live);
+/** Inside the desktop app's window with its Settings bridge (apps/desktop preload; `~/lib/desktop`). */
+export function inDesktopApp(scope: unknown = typeof window === "undefined" ? undefined : window): boolean {
+  const bridge = (scope as { readonly openbotsDesktop?: { readonly role?: string; readonly getQuickAsk?: unknown } } | undefined)?.openbotsDesktop;
+  return bridge?.role === "main" && typeof bridge.getQuickAsk === "function";
+}
+
+/** The rows that apply on this device: a desktop-app row only inside the app. */
+export const rowsHere = (rows: ReadonlyArray<SettingsRowEntry>, desktopApp: boolean): ReadonlyArray<SettingsRowEntry> => rows.filter((entry) => entry.only !== "desktop" || desktopApp);
+
+/** The rows on screen today, on this device: every link, the palette and the search use these. */
+export const SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = rowsHere(ALL_SETTINGS_ROWS.filter(live), inDesktopApp());
 /** The rows still waiting for their unit (hidden). */
 export const PENDING_ROWS: ReadonlyArray<SettingsRowEntry> = ALL_SETTINGS_ROWS.filter((entry) => !live(entry));
+/** Live rows that don't apply on this device (the desktop app's, in a browser). */
+export const ELSEWHERE_ROWS: ReadonlyArray<SettingsRowEntry> = ALL_SETTINGS_ROWS.filter((entry) => live(entry) && !SETTINGS_ROWS.includes(entry));
 
 /** Is this row on screen today (its unit landed, or it never waited)? */
 export function rowIsLive(id: string): boolean {

@@ -18,7 +18,7 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useState, type ReactNode } from "react";
 
 import { t3 } from "../../connection/client";
-import { PlanCard, ProviderUsage } from "../account/PlanCard";
+import { ProviderUsage } from "../account/PlanCard";
 import { usePlan } from "../account/usePlan";
 import { launcherInfo } from "../connection/launcher";
 import { ConnectClaude } from "../onboarding/ConnectClaude";
@@ -98,16 +98,6 @@ function ProviderEntry(props: {
         </div>
       ) : null}
     </div>
-  );
-}
-
-/** Models and usage's first section: the account menu's figure (its "Usage · 38% used"), here whole. */
-export function PlanUsageSection() {
-  const { environment } = useReadiness();
-  return (
-    <Section id="plan-usage" title="Usage">
-      <PlanCard className="rounded-none border-0" environmentId={environment?.environmentId ?? null} showRecent />
-    </Section>
   );
 }
 
