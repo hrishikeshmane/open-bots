@@ -42,6 +42,18 @@ on:
       - apps/openbots/src/update.mjs
       - apps/openbots/src/install.mjs
       - t3-pin.json
+      # What the package job's e2e runs and reads beyond itself: a change to any of these once
+      # left this workflow red on main with no PR ever running it (the smoke turn's port name).
+      - scripts/smoke-fake.mjs
+      - scripts/lib/**
+      - scripts/sandbox-tools/**
+      - apps/openbots/bin/**
+      - apps/openbots/src/setup.mjs
+      - apps/openbots/src/uninstall.mjs
+      - apps/openbots/src/service.mjs
+      - apps/openbots/src/serviceCli.mjs
+      - apps/openbots/package.json
+      - package.json
   workflow_dispatch:
 
 # Least privilege: every job reads the repo; only `release` asks for more, on the job.
