@@ -18,8 +18,32 @@ export function setupPlan({ packaged, installed, bundled, newer }) {
 /** A pairing that failed for one of these words needs setup again (a removed server or web app). */
 export const REPAIR_WORDS = Object.freeze(new Set(["SERVER_MISSING", "WEB_APP_MISSING"]));
 
-/** `setup` as the app runs it: no questions, no service (the app keeps Bots running), no phone URL, no link printed. */
-export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--no-service", "--url", "none", "--quiet"]);
+/**
+ * `setup` as the app runs it: no questions, no phone URL, no link printed, and no always-on service
+ * yet: `--service-later` installs none and, unlike `--no-service`, keeps no "no" for the person
+ * (they decided nothing), so Settings › Computer reads Off with its switch, and a later
+ * `openbots setup` installs it by default (D64). Not installed by the app itself until a service on
+ * the app's own binary has run on a real Mac and a real Linux desktop (docs/dev/release.md).
+ */
+export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--service-later", "--url", "none", "--quiet"]);
+
+/**
+ * The chat server archive this app carries (`<resources>/server/<name>`, put there by
+ * scripts/dist.mjs), or null: a build without one downloads it. `name` is the archive the bundled
+ * launcher pins for this computer (serverFetch.mjs archiveName); the launcher checks the file
+ * against that pin's sha256 before anything unpacks it, so a wrong file here installs nothing.
+ */
+export function bundledServerArchive({ resourcesPath, name, exists }) {
+  if (!resourcesPath || !name) return null;
+  const file = `${resourcesPath}/server/${name}`;
+  return exists(file) ? file : null;
+}
+
+/** SETUP_ARGS, with the bundled chat server (`--server-archive`) when the app carries one: a first run then downloads nothing. */
+export const setupArgs = ({ serverArchive = null } = {}) => [...SETUP_ARGS, ...(serverArchive ? ["--server-archive", serverArchive] : [])];
+
+/** SETUP_STEPS as the progress screen shows them: the server step says what really happens. */
+export const setupSteps = ({ serverBundled = false } = {}) => SETUP_STEPS.map((step) => (step.id === "server" && serverBundled ? { ...step, title: "Unpacking the server" } : step));
 
 /**
  * The steps the progress screen shows, each with the labels of setup's own lines (setup.mjs
@@ -42,7 +66,7 @@ const LINE = /^ {2}([✓!-]) (.{15}) ?(.*)$/u;
  * first one that isn't is active (`finished`, a setup that succeeded: none is). A `!` line, or a
  * Claude Code that isn't found or signed in (`-`), makes its step warn with that line as the detail.
  */
-export function setupProgress(lines, { finished = false } = {}) {
+export function setupProgress(lines, { finished = false, serverBundled = false } = {}) {
   const seen = new Set();
   const ended = new Set();
   const warnings = new Map();
@@ -59,7 +83,7 @@ export function setupProgress(lines, { finished = false } = {}) {
   }
   const over = (index) => finished || ended.has(index) || [...seen].some((later) => later > index);
   const active = SETUP_STEPS.findIndex((_, index) => !over(index));
-  return SETUP_STEPS.map((step, index) => ({
+  return setupSteps({ serverBundled }).map((step, index) => ({
     id: step.id,
     title: step.title,
     state: warnings.has(index) ? "warn" : over(index) ? "done" : index === active ? "active" : "pending",

@@ -216,12 +216,25 @@ export function writeCrontab(text, run = defaultRun) {
 /** How many crontab backups a state dir keeps (config/crontab.backup-<time>). */
 export const CRONTAB_BACKUPS = 5;
 
-/** Saves `text` (the crontab before a change) as config/crontab.backup-<time> (0600), keeping the newest few. Returns the file. */
+/**
+ * Saves `text` (the crontab before a change) as config/crontab.backup-<time> (0600, created new,
+ * never over another), keeping the newest few. A second change in the same millisecond gets
+ * `-01`, `-02`…, so the names still sort by time. Returns the file.
+ */
 export function backupCrontab(root, text, now = new Date()) {
   const dir = path.join(root, "config");
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, `crontab.backup-${now.toISOString().replaceAll(":", "-")}`);
-  fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
+  const stamp = `crontab.backup-${now.toISOString().replaceAll(":", "-")}`;
+  let file = null;
+  for (let index = 0; file === null; index += 1) {
+    const candidate = path.join(dir, index === 0 ? stamp : `${stamp}-${String(index).padStart(2, "0")}`);
+    try {
+      fs.writeFileSync(candidate, text, { mode: 0o600, flag: "wx" });
+      file = candidate;
+    } catch (error) {
+      if (error?.code !== "EEXIST" || index >= 99) throw error;
+    }
+  }
   const backups = fs.readdirSync(dir).filter((name) => name.startsWith("crontab.backup-")).sort();
   for (const old of backups.slice(0, Math.max(0, backups.length - CRONTAB_BACKUPS))) fs.rmSync(path.join(dir, old), { force: true });
   return file;
@@ -283,6 +296,8 @@ export function serviceProblemText(problem, { name = SERVICE_NAME } = {}) {
       return `the service isn't running. See \`openbots logs --service\`, then: openbots start`;
     case "cron-missing":
       return `the crontab no longer has OpenBots' lines (# ${name} state=…). Run: openbots service install`;
+    case "boot-off":
+      return "turned off for restarts (Settings › Computer): it runs until this computer restarts. `openbots service install` turns it back on";
     case "stopped-by-user":
       return "stopped with `openbots stop`: it starts again with `openbots start`, or at the next boot";
     default:
@@ -304,6 +319,11 @@ export function managerCommands(kind, name, { uid = process.getuid?.() ?? 0, fil
     const unit = unitFile(name);
     return {
       activate: [["systemctl", ["--user", "daemon-reload"]], ["systemctl", ["--user", "enable", unit]], ["systemctl", ["--user", "restart", unit]]],
+      // Settings' switch and setup's default: on at boot, and started now without a restart (a
+      // running OpenBots is adopted: the unit's `openbots run` watches it, bin/openbots.mjs runForeground).
+      adopt: [["systemctl", ["--user", "daemon-reload"]], ["systemctl", ["--user", "enable", unit]], ["systemctl", ["--user", "start", unit]]],
+      // Not at the next boot; what runs now keeps running (no --now).
+      bootOff: [["systemctl", ["--user", "disable", unit]]],
       start: [["systemctl", ["--user", "start", unit]]],
       stop: [["systemctl", ["--user", "stop", unit]]],
       restart: [["systemctl", ["--user", "restart", unit]]],
@@ -319,6 +339,12 @@ export function managerCommands(kind, name, { uid = process.getuid?.() ?? 0, fil
     // As T3's launchdManager: bootout --wait before a bootstrap; bootstrap is also the start.
     return {
       activate: [["launchctl", ["bootout", "--wait", target], { optional: true }], ["launchctl", ["enable", target], { optional: true }], ["launchctl", ["bootstrap", domain, file]]],
+      // No bootout (it would stop a loaded job): enabled, then loaded unless it is already.
+      adopt: [["launchctl", ["enable", target]], ["launchctl", ["bootstrap", domain, file], { optional: true }]],
+      // `disable` keeps a loaded job running and stops launchd loading it at the next login.
+      bootOff: [["launchctl", ["disable", target]]],
+      disabled: ["launchctl", ["print-disabled", domain]],
+      label: launchdLabel(name),
       start: [["launchctl", ["bootstrap", domain, file]]],
       stop: [["launchctl", ["bootout", "--wait", target]]],
       restart: [["launchctl", ["kickstart", "-k", target]]],
@@ -329,6 +355,38 @@ export function managerCommands(kind, name, { uid = process.getuid?.() ?? 0, fil
     };
   }
   return null;
+}
+
+/** Whether `launchctl print-disabled` lists `label` as disabled (`=> disabled`, or `=> true` on older macOS). */
+export function launchdDisabled(text, label) {
+  const line = String(text).split("\n").find((each) => each.includes(`"${label}"`));
+  return line !== undefined && /=>\s*(disabled|true)\b/.test(line);
+}
+
+/**
+ * Whether OpenBots starts by itself after a restart, read from the manager (never from the record
+ * alone): systemd's `is-enabled`, launchd's plist and its disabled list, or cron's two lines.
+ */
+export function startsAtBoot(record, { run = defaultRun, root, uid } = {}) {
+  if (!record || !KINDS.includes(record.kind)) return false;
+  if (record.kind === "cron") {
+    const crontab = readCrontab(run);
+    return crontab !== null && cronLinesOf(crontab, root).length === 2;
+  }
+  if (record.file && !fs.existsSync(record.file)) return false;
+  const commands = managerCommands(record.kind, record.name, { uid, file: record.file });
+  if (record.kind === "systemd-user") {
+    const enabled = run(...commands.enabled);
+    return enabled.status === 0 && enabled.stdout.trim() === "enabled";
+  }
+  const listed = run(...commands.disabled);
+  return listed.status === 0 && !launchdDisabled(listed.stdout, commands.label);
+}
+
+/** Whether the manager runs `record`'s service now (systemd is-active, launchd print); cron runs nothing. */
+export function managerActive(record, { run = defaultRun, uid } = {}) {
+  if (!record || (record.kind !== "systemd-user" && record.kind !== "launchd")) return false;
+  return run(...managerCommands(record.kind, record.name, { uid, file: record.file }).active).status === 0;
 }
 
 /** Runs a list of manager steps; an `optional` step may fail. Throws with the step that failed. */
@@ -367,13 +425,42 @@ export function serviceStatus(record, { run = defaultRun, runDir, root = runDir 
     if (kind === "systemd-user") {
       problems.push(...systemdProblems(run, uid).filter((problem) => problem !== "user-manager-unavailable" || installed));
       const enabled = run(...commands.enabled);
-      if (installed && (enabled.status !== 0 || enabled.stdout.trim() !== "enabled")) problems.push("service-disabled");
-    }
+      // Turned off for restarts on purpose (Settings' switch): said as that, not as something broken.
+      if (installed && (enabled.status !== 0 || enabled.stdout.trim() !== "enabled")) problems.push(record.boot === false ? "boot-off" : "service-disabled");
+    } else if (record.boot === false) problems.push("boot-off");
     active = run(...commands.active).status === 0;
   }
   if (runDir && stopMarked(runDir) && !supervisorUp) problems.push("stopped-by-user");
   else if (installed && !active && !supervisorUp) problems.push("service-stopped");
   return { kind, name, installed, active: active || supervisorUp, problems: [...new Set(problems)] };
+}
+
+/** The login user's home from the password database (not $HOME), or null where it can't be read. */
+export function loginHome() {
+  try {
+    return os.userInfo().homedir || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Why setup leaves the always-on service off by default here, or null on a real install. A service
+ * belongs to the login user's service manager (their systemd, launchd or crontab), so only an
+ * installed copy in the login user's own `~/.openbots` gets one without being asked: never a dev
+ * stack, a checkout, CI, a throwaway HOME (a test's), or a state dir of its own (OPEN_BOTS_HOME, as
+ * the QA and release scripts run). Every one of those still gets it with `--service` or Settings.
+ * `OPEN_BOTS_SERVICE_DEFAULT=on` lifts the last three for a test with a fake manager, never a dev stack or CI.
+ */
+export function defaultServiceRefusal({ dev = false, packaged, root, env = process.env, home = os.homedir(), login = loginHome() }) {
+  if (dev || env.OPEN_BOTS_DEV_DIR) return "a dev stack";
+  if (env.CI) return "a CI run";
+  // A test that brings its own fake service manager on PATH (docs/dev/qa.md) may count as real.
+  if (env.OPEN_BOTS_SERVICE_DEFAULT === "on") return null;
+  if (!packaged) return "a checkout";
+  if (login === null || path.resolve(home) !== path.resolve(login)) return "a HOME that isn't the login user's";
+  if (path.resolve(root) !== path.join(path.resolve(home), ".openbots")) return "a state dir of its own (OPEN_BOTS_HOME)";
+  return null;
 }
 
 /** How `status` says the kind, in a few words. */

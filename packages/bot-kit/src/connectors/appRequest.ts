@@ -166,6 +166,39 @@ export function appRequestState(input: {
   return { kind: "granted", label, line: `${input.botName} can ${accessList(draft!.classes)} in ${label}.`, app, classes: draft!.classes };
 }
 
+/**
+ * A failed connector call gets a card under it when there is something to do about its app (QA
+ * Q-27a: the Bot says "Reconnect it", so the chat must offer a way): sign in (again), start apps,
+ * or add the app on Connect apps. Not when the app works (the call failed for another reason),
+ * the Bot has no grant for it (taken away on purpose), or it can never be given here.
+ */
+export function failedCallNeedsCard(state: AppRequestState): boolean {
+  switch (state.kind) {
+    case "reconnect":
+    case "sign-in":
+    case "no-executor":
+      return true;
+    case "unavailable":
+      return state.addInExecutor;
+    default:
+      return false;
+  }
+}
+
+/** The card's title under a failed call, by what is wrong with its app. `label`: the app's name. */
+export function failedCallTitle(state: AppRequestState, label: string): string {
+  switch (state.kind) {
+    case "sign-in":
+      return `${label} isn't signed in`;
+    case "no-executor":
+      return `${label} didn't answer`;
+    case "unavailable":
+      return `${label} isn't set up here`;
+    default:
+      return `${label} needs signing in again`;
+  }
+}
+
 const capitalize = (text: string) => (text ? `${text[0]!.toUpperCase()}${text.slice(1)}` : text);
 
 /** The message Continue sends: plain, from the owner, saying what changed. */

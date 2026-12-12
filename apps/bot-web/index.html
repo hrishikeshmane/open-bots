@@ -16,21 +16,46 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <title>OpenBots</title>
     <script>
-      // Apply the stored theme before first paint (mirrors @open-bots/bot-ui/hooks/useTheme).
+      // Before first paint, the look from Settings › General › Appearance (mirrors bot-ui
+      // hooks/useTheme and bot-web lib/prefs): the palette, the chat width and the motion choice.
+      // Storage that can't be read means the defaults: System, Medium, the system's motion.
       (() => {
+        const root = document.documentElement;
+        let theme = null, prefs = null;
         try {
-          const stored = localStorage.getItem("openbots:theme");
-          const dark =
-            stored === "dark" ||
-            ((stored === null || stored === "system") && matchMedia("(prefers-color-scheme: dark)").matches);
-          document.documentElement.classList.toggle("dark", dark);
-          document.documentElement.style.colorScheme = dark ? "dark" : "light";
+          theme = localStorage.getItem("openbots:theme");
+          prefs = JSON.parse(localStorage.getItem("openbots.prefs.v1") || "null");
         } catch {}
+        const palette = ["light", "dark", "black", "warm"].includes(theme) ? theme : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        const dark = palette === "dark" || palette === "black";
+        root.classList.toggle("dark", dark);
+        root.dataset.palette = palette;
+        root.style.colorScheme = dark ? "dark" : "light";
+        const canvas = { light: "#fcfcfc", dark: "#121212", black: "#000000", warm: "#faf7f1" }[palette];
+        for (const meta of document.querySelectorAll('meta[name="theme-color"]')) meta.content = canvas;
+        if (prefs && (prefs.chatWidth === "narrow" || prefs.chatWidth === "wide")) root.dataset.chatWidth = prefs.chatWidth;
+        if (prefs && prefs.motion === "reduced") root.dataset.motion = "reduced";
       })();
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The boot shell: the first frame is the canvas and the mark, not an empty page, while the
+         bundle loads. React replaces #root's children on its first render. Its colours are
+         --canvas of each palette and --bot (bot-ui theme.css; bootShell.test.ts keeps them in step). -->
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      body { background: #fcfcfc; }
+      html.dark body { background: #121212; }
+      html[data-palette="black"] body { background: #000000; }
+      html[data-palette="warm"] body { background: #faf7f1; }
+      #boot-shell { display: flex; height: 100%; align-items: center; justify-content: center; }
+      #boot-shell svg { width: 48px; height: 48px; }
+    </style>
+    <div id="root">
+      <div id="boot-shell" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#7c6cf2" /><circle cx="24" cy="30" r="5" fill="#fff" /><circle cx="40" cy="30" r="5" fill="#fff" /><path d="M22 42c6 5 14 5 20 0" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="4" /></svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

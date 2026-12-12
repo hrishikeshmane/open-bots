@@ -282,11 +282,11 @@ try {
   child.stdin.end();
   await new Promise((resolve) => child.once("exit", resolve));
 
-  // 3. The four screens everywhere. A Bot's Apps live in "{Name} settings" › Apps
-  //    (/bots/<slug>/edit?section=apps), not the panel.
+  // 3. The four screens everywhere. A Bot's Apps are the Bot panel's Details › Apps sub-page
+  //    (/bots/<slug>/edit?section=apps opens it).
   const details = () => [
     { goto: `${web}/bots/${slug}/edit?section=apps` },
-    { waitFor: "[data-testid=bot-settings][data-section=apps] [data-testid=apps-details]" },
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=apps] [data-testid=apps-details]" },
     { sleep: 600 },
   ];
   const second = browse([

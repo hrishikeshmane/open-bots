@@ -2,30 +2,15 @@
  * Stand-ins for the pieces four later units build (settings-plus §5), under the exact names they
  * export, each drawing TODAY's control so Settings is complete now. When a unit lands, it changes
  * the one import in SettingsPage.tsx to its own module and deletes its stand-in here:
- *   ThemeTiles       SP1  @open-bots/bot-ui/components/ThemeTiles  (stand-in: Light / Dark / System)
+ *   ThemeTiles       SP1  landed: @open-bots/bot-ui/components/ThemeTiles, mounted by SettingsPage's ThemeRow
  *   DayLine          SP2  landed: @open-bots/bot-ui/components/DayLine, mounted by ./QuietDayLine
- *   VoiceTiles       SP3  @open-bots/bot-ui/components/VoiceTiles  (not mounted: its row waits, sections.ts)
+ *   VoiceTiles       SP3  landed: Settings › Voice mounts it (./VoiceSettings)
  *   UsageSummary     SP4  ../account/PlanCard                      (stand-in: today's plan card)
  *   PlanRings        SP4  ../account/PlanCard                      (not mounted: its row waits)
  *   DesktopSettings  SP4  ./DesktopSettings                        (not mounted: its rows wait)
  * PushBanner (SP2) is its own file, ./PushBanner.tsx (landed).
  */
-import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
-
 import { PlanUsageSection } from "./ProvidersSettings";
-import { Segmented } from "./rows";
-
-const THEMES: ReadonlyArray<readonly [ThemePreference, string]> = [
-  ["light", "Light"],
-  ["dark", "Dark"],
-  ["system", "System"],
-];
-
-/** Today's three themes as one segmented control (bot-ui `openbots:theme`). */
-export function ThemeTiles() {
-  const theme = useTheme();
-  return <Segmented label="Theme" onChange={(next) => theme.setPreference(next)} options={THEMES} testId="theme-select" value={theme.preference} />;
-}
 
 /** The weekly "does it fit" card and bar: today's plan card. */
 export function UsageSummary() {

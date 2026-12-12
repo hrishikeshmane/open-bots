@@ -565,7 +565,9 @@ export function botsPathReadAllowed(result, { env = process.env } = {}) {
   const shim = typeof env.OPEN_BOTS_NODE === "string" && env.OPEN_BOTS_NODE !== "" ? env.OPEN_BOTS_NODE : null;
   if (shim === null || !process.versions.electron) return prefixes;
   const at = process.execPath.indexOf(".app/");
-  return at === -1 ? prefixes : [...prefixes, process.execPath.slice(0, at + 4)];
+  if (at !== -1) return [...prefixes, process.execPath.slice(0, at + 4)];
+  // Linux: the folder the app's binary and its libraries are in (an AppImage's unpacked copy is under the home a Bot can't read).
+  return process.platform === "linux" ? [...prefixes, path.dirname(process.execPath)] : prefixes;
 }
 
 /** `dir` with its one `*` segment (a version manager's version folders) as each folder there, newest first. */

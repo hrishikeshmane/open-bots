@@ -73,7 +73,8 @@ The launcher:
 
 - `OPEN_BOTS_DEV=1`: the same as `--dev` (`bin/openbots.mjs`). The desktop app's dev build sets it.
 - `OPEN_BOTS_DEDICATED_HOME=0`: T3 and every Bot session run with the user's own `$HOME` instead of `<state>/home` (paths.mjs `dedicatedHomeEnabled`; [Rules](rules.md)).
-- `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`).
+- `OPEN_BOTS_BIN_DIR`: where `openbots setup` puts the `openbots` command (default `~/.local/bin`, install.mjs `defaultBinDir`). `install.sh` reads it and `OPEN_BOTS_HOME` too, and refuses either outside `$HOME`.
+- `OPEN_BOTS_RELEASE_TEST_BASE_URL`: tests only. A copy of the GitHub release site on this computer, exactly `http://127.0.0.1:<port>` (anything else is refused: `install.sh` exits 1, `openbots update` says `BAD_SETTING`), with GitHub's URL shapes: `<base>/releases/latest`, `<base>/api/releases?per_page=30`, `<base>/releases/download/v<version>/<asset>`, and `<base>/node/<tarball>` for install.sh's pinned Node (still checked against the sha256 it pins). Unset, both use https to GitHub (update.mjs `releaseSource`; `scripts/qa/release-server.mjs` serves one).
 - `OPEN_BOTS_CACHE_DIR`: the download cache for the server archive, Executor and the glibc compat (else `$XDG_CACHE_HOME/openbots`, else `~/.cache/openbots`; compatFetch.mjs `cacheDir`).
 - `OPEN_BOTS_SERVER_ARCHIVE`: the chat server's release archive from a file, as `--server-archive`, checked against `t3-pin.json` (serverFetch.mjs).
 - `OPEN_BOTS_EXECUTOR_ARCHIVE`: Executor's release archive from a file, checked against `executor-pin.json` (executorFetch.mjs).
@@ -108,7 +109,7 @@ bot-web and the desktop app:
 - `OPEN_BOTS_DEFAULT_SERVER_URL`: the server Vite's `/openbots.json` names (default `http://127.0.0.1:4773`, `apps/bot-web/vite.config.ts`).
 - `OPEN_BOTS_CONTROL_PORT` (the launcher's, above) also sets the `controlUrl` Vite's `/openbots.json` names (default 4779): where an unpaired browser asks to connect with a code.
 - `OPEN_BOTS_WEB_VERSION`: the version `npm run pack` bakes into the build and `openbots-build.json` (`scripts/lib/webVersion.mjs`).
-- `apps/desktop`: `OPEN_BOTS_DESKTOP_WEB_PORT` (the dev build's bot-web Vite, default 5174), `OPEN_BOTS_DESKTOP_NODE` (the Node that runs the dev launcher), `OPEN_BOTS_DESKTOP_USER_DATA` (Electron's user data folder), `OPEN_BOTS_DESKTOP_QUICK_ASK` (Quick Ask's shortcut, default `Alt+Shift+Space`) and `OPEN_BOTS_DESKTOP_QA=1` (a dev build's QA hooks for `apps/desktop/scripts/qa.mjs`).
+- `apps/desktop`: `OPEN_BOTS_DESKTOP_WEB_PORT` (the dev build's bot-web Vite, default 5174), `OPEN_BOTS_DESKTOP_NODE` (the Node that runs the dev launcher), `OPEN_BOTS_DESKTOP_USER_DATA` (Electron's user data folder), `OPEN_BOTS_DESKTOP_QUICK_ASK` (Quick Ask's shortcut, default `Alt+Shift+Space`) and `OPEN_BOTS_DESKTOP_QA=1` (a dev build's QA hooks for `apps/desktop/scripts/qa.mjs`). A packaged app reads `OPEN_BOTS_DESKTOP_USER_DATA` too (`scripts/launchCheck.mjs` sets it), and on Linux `APPIMAGE` (set by an AppImage's runtime: the app then unpacks its launcher runtime under `$XDG_DATA_HOME/openbots/runtime/`, `src/appImage.mjs`). `npm run dist` reads `OPEN_BOTS_SERVER_ARCHIVE` for the chat server it bundles, and on macOS `CSC_LINK`, `CSC_KEY_PASSWORD`, `APPLE_API_KEY`, `APPLE_API_KEY_ID` and `APPLE_API_ISSUER` ([Releases](release.md)).
 
 Scripts and tests:
 

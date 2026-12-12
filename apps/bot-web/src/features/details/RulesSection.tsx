@@ -12,7 +12,7 @@ import { ArrowRightIcon, FilePenIcon, GlobeIcon, MonitorIcon, SendIcon, ShieldCh
 import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { RULE_DAILY_DELIVERIES } from "@open-bots/bot-kit/handoffs";
 
-import { useHandoffBots } from "../chat/handoffChat";
+import { useHandoffBots } from "../chat/handoffBots";
 import { useState } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";

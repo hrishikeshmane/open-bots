@@ -9,7 +9,7 @@ import { levelOf, PERMISSION_LEVEL_COPY, PERMISSION_LEVELS, isPermissionLevel, t
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CheckIcon, ChevronDownIcon } from "lucide-react";
-import { useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type KeyboardEvent, type ReactElement, type ReactNode } from "react";
 
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { usePermissions } from "../../lib/permissions";
@@ -110,5 +110,57 @@ export function LevelMenu(props: {
         </MenuRadioGroup>
       </MenuPopup>
     </Menu>
+  );
+}
+
+/**
+ * The three levels as radio rows (the panel's Permissions sub-page, shell design §4): each level's
+ * name over what runs and what asks, words unchanged. Arrow keys move and choose, as a native
+ * radio group. A phone's token sees them, unchangeable.
+ */
+export function LevelRadios(props: { readonly choice: LevelChoice & { readonly level: PermissionLevel } }) {
+  const { choice } = props;
+  const pick = (next: PermissionLevel) => {
+    if (choice.editable) choice.choose(next);
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const step = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : event.key === "ArrowUp" || event.key === "ArrowLeft" ? -1 : 0;
+    if (step === 0) return;
+    event.preventDefault();
+    const index = PERMISSION_LEVELS.indexOf(choice.level);
+    const next = PERMISSION_LEVELS[(index + step + PERMISSION_LEVELS.length) % PERMISSION_LEVELS.length]!;
+    pick(next);
+    const group = event.currentTarget.parentElement;
+    group?.querySelector<HTMLButtonElement>(`[data-level="${next}"]`)?.focus();
+  };
+  return (
+    <div aria-label="Permission level" className="grid" data-testid="permissions-levels" role="radiogroup">
+      {PERMISSION_LEVELS.map((option) => {
+        const checked = option === choice.level;
+        return (
+          <button
+            aria-checked={checked}
+            aria-disabled={!choice.editable || undefined}
+            className="flex w-full items-start gap-3 px-3.5 py-3 text-start outline-none transition-[background-color] duration-(--duration-color) enabled:hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset max-md:min-h-11"
+            data-level={option}
+            data-testid={`permissions-level-${option}`}
+            key={option}
+            onClick={() => pick(option)}
+            onKeyDown={onKeyDown}
+            role="radio"
+            tabIndex={checked ? 0 : -1}
+            type="button"
+          >
+            <span aria-hidden="true" className={cn("mt-0.5 grid size-4 shrink-0 place-items-center rounded-full border border-muted-foreground/60", checked && "border-strong bg-strong")}>
+              {checked ? <span className="size-1.5 rounded-full bg-background" /> : null}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] font-medium text-foreground">{PERMISSION_LEVEL_COPY[option].line}</span>
+              <span className="mt-0.5 block text-[13px] text-pretty text-muted-foreground">{PERMISSION_LEVEL_COPY[option].summary}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }

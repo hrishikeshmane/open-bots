@@ -98,21 +98,21 @@ export function RowStatic(props: ComponentProps<"div"> & { readonly icon: ReactN
 }
 
 /**
- * A group of the Bot panel (Grok's: a quiet label, an optional action at its right, then one
- * borderless card in the bubble grey, `bg-bot-bubble`: #f2f2f4 light, the surface dark), on T3's ThreadDetailsSection shape: a group whose card renders
- * nothing collapses, label and all. Its rows hover and press a step away from the card's own grey
- * (`--panel-row-hover`, `--panel-row-press`), whichever theme: the app's row greys sit below it in dark.
+ * A group of the Bot panel (shell design §0): a 12px medium muted label above it, never inside it
+ * (an optional action at its right), then one rounded group on the `--group` tint with its
+ * hairline in dark only. A group whose card renders nothing collapses, label and all. Its rows
+ * hover and press a step away from the group's own tint (`--panel-row-hover`, `--panel-row-press`).
  */
 export function PanelGroup(props: { readonly label: string; readonly hideLabel?: boolean; readonly action?: ReactNode; readonly children: ReactNode; readonly testId?: string; readonly ref?: Ref<HTMLElement> }) {
   return (
-    <section aria-label={props.label} className="grid gap-1.5 has-[>div:last-child:empty]:hidden" data-testid={props.testId} ref={props.ref}>
+    <section aria-label={props.label} className="grid gap-2 has-[>div:last-child:empty]:hidden" data-testid={props.testId} ref={props.ref}>
       {props.hideLabel ? null : (
-        <div className="flex min-h-7 items-center justify-between gap-2 ps-3 pe-1">
-          <h3 className="truncate text-[13.5px] text-muted-foreground">{props.label}</h3>
+        <div className="flex min-h-5 items-center justify-between gap-2 ps-1 pe-0.5">
+          <h3 className="truncate text-[12px] font-medium text-muted-foreground">{props.label}</h3>
           {props.action}
         </div>
       )}
-      <div className="overflow-hidden rounded-[16px] bg-[var(--panel-card,var(--bot-bubble))] [--panel-row-hover:color-mix(in_srgb,var(--foreground)_6%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_10%,transparent)]">
+      <div className="overflow-hidden rounded-group border border-group-border bg-group [--panel-row-hover:color-mix(in_srgb,var(--foreground)_5%,transparent)] [--panel-row-press:color-mix(in_srgb,var(--foreground)_9%,transparent)]">
         {props.children}
       </div>
     </section>
@@ -120,11 +120,11 @@ export function PanelGroup(props: { readonly label: string; readonly hideLabel?:
 }
 
 /**
- * A panel row's box (PanelRow, the Routines and Computer rows): 36px as Grok's (44px on a phone),
- * full bleed in its card. The hover fades in; a press darkens at once and lets go on the same fade.
+ * A panel row's box (PanelRow, the Routines and Computer rows): 40px (44px on a phone), full bleed
+ * in its group. The hover fades in; a press darkens at once and lets go on the same fade.
  */
 export const PANEL_ROW =
-  "flex min-h-9 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 max-md:min-h-11";
+  "flex min-h-10 w-full items-center gap-3 px-3.5 py-1.5 text-start outline-none transition-[background-color] duration-(--duration-color) hover:bg-(--panel-row-hover) focus-visible:bg-(--panel-row-hover) focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-inset active:bg-(--panel-row-press) active:duration-0 max-md:min-h-11";
 
 /** A row's leading icon in the panel: 18px, muted. */
 export function PanelRowIcon(props: { readonly children: ReactNode }) {
@@ -139,7 +139,7 @@ export function PanelRowIcon(props: { readonly children: ReactNode }) {
 export function PanelRowText(props: { readonly heading: ReactNode; readonly subtitle?: ReactNode; readonly wrap?: boolean | undefined }) {
   return (
     <span className="min-w-0 flex-1">
-      <span className={cn("block text-[15px] text-foreground", props.wrap ? "text-pretty" : "truncate")}>{props.heading}</span>
+      <span className={cn("block text-[14px] text-foreground", props.wrap ? "text-pretty" : "truncate")}>{props.heading}</span>
       {props.subtitle ? <span className="block truncate text-[13px] text-muted-foreground">{props.subtitle}</span> : null}
     </span>
   );
@@ -152,7 +152,42 @@ export function PanelRow(props: Omit<ComponentProps<"button">, "children"> & { r
     <button className={cn(PANEL_ROW, className)} type="button" {...rest}>
       {icon ? <PanelRowIcon>{icon}</PanelRowIcon> : null}
       <PanelRowText heading={heading} subtitle={subtitle} wrap={wrap} />
-      {end === undefined ? <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" /> : end}
+      {end === undefined ? <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint rtl:-scale-x-100" /> : end}
+    </button>
+  );
+}
+
+/**
+ * One setting as a row (shell design §0): its label, its current value (13px muted, the first to
+ * yield to a long label), and a chevron. The editor is one tap deeper. `control`: the value is a
+ * control of its own (the Model row's picker pill) and the row itself isn't a button.
+ */
+export function PanelValueRow(props: {
+  readonly label: ReactNode;
+  readonly value?: ReactNode;
+  readonly onClick?: () => void;
+  readonly control?: ReactNode;
+  readonly tone?: "danger";
+  readonly testId?: string;
+  readonly chevron?: boolean;
+  readonly title?: string | undefined;
+}) {
+  const labelClass = cn("min-w-0 shrink-0 truncate text-[14px]", props.tone === "danger" ? "text-error-foreground" : "text-foreground");
+  if (props.control !== undefined) {
+    return (
+      <div className={cn(PANEL_ROW, "hover:bg-transparent active:bg-transparent")} data-testid={props.testId}>
+        <span className={labelClass}>{props.label}</span>
+        <span className="ms-auto flex min-w-0 justify-end">{props.control}</span>
+      </div>
+    );
+  }
+  return (
+    <button className={PANEL_ROW} data-testid={props.testId} onClick={props.onClick} title={props.title} type="button">
+      <span className={cn(labelClass, "max-w-[70%]")}>{props.label}</span>
+      <span className="ms-auto flex min-w-0 items-center justify-end gap-1.5 text-[13px] text-muted-foreground">
+        {props.value === undefined || props.value === null ? null : <span className="min-w-0 truncate">{props.value}</span>}
+        {props.chevron === false ? null : <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0 text-faint rtl:-scale-x-100" />}
+      </span>
     </button>
   );
 }

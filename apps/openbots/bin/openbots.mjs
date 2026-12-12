@@ -31,7 +31,7 @@ import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
+import { fetchRelease, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -87,15 +87,17 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--check] [--verbose] [--service | --cron] [--url tailscale] [--no-apps] [--yes]
+  setup [--check] [--verbose] [--service | --cron | --no-service] [--url tailscale] [--no-apps] [--yes]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
                         install this copy, set it up and open it in your browser, signed in. It
                         asks nothing: the server is downloaded once (checked against this release's
                         sha256), the sandbox and Claude Code are found, and what is missing is
                         offered on the first screen. Run it again to repair; --check only reports;
-                        --verbose says every step. Off unless asked for: --service keeps OpenBots
-                        running after a restart (--cron: with your crontab), --url tailscale turns
-                        on your phone URL. --tools-from: another copy of OpenBots' prebuilt sandbox
+                        --verbose says every step. It keeps OpenBots running after a restart (a
+                        user service, or your crontab where there is none; --no-service: not;
+                        --service also asks to keep an API key for it; --cron: with your crontab).
+                        Off unless asked for: --url tailscale turns on your phone URL.
+                        --tools-from: another copy of OpenBots' prebuilt sandbox
                         tools than the package's; --forget-env drops a variable the service kept;
                         --server-archive: the server's release archive from a file, not a download
   start                 start the server, the web app and the launcher API, then print a pairing link
@@ -111,10 +113,13 @@ Commands:
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
                         a macOS login item, or cron where there is neither)
-  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes] [--server-archive FILE]
-                        install another release beside this one (and the chat server it pins,
-                        checked by sha256), switch to it, and go back to this one if it doesn't come
-                        up within 2 minutes (updates from npm come once the package is published)
+  update [<version>] [--yes] [--server-archive FILE]
+                        the newest release from GitHub (stable ones only while this one is stable),
+                        or exactly <version> (an older one goes back), checked against the release's
+                        SHA256SUMS: installed beside this one with the chat server it pins, switched
+                        to, and back to this one if it doesn't come up within 2 minutes
+  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
+                        the same from a release file you have
   uninstall [--yes] [--purge]
                         remove the service, the command and the installed copies; your Bots, chats
                         and logins stay unless --purge
@@ -335,6 +340,8 @@ try {
       yes: { type: "boolean", short: "y", default: false },
       check: { type: "boolean", default: false },
       "no-service": { type: "boolean", default: false },
+      // setup, for the desktop app only (not in the help): no service now, and no "no" kept (setup.mjs serviceChoice)
+      "service-later": { type: "boolean", default: false },
       "bin-dir": { type: "string" },
       name: { type: "string" },
       cron: { type: "boolean", default: false },
@@ -1351,7 +1358,7 @@ async function status() {
     for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
   }
   if (!values.json && service !== null) {
-    show(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
+    show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
     for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
   if (!running) process.exitCode = 1;
@@ -1541,13 +1548,20 @@ async function runningNow() {
   return env !== null && (own === null || env.environmentId === own);
 }
 
-/** The service commands (serviceCli.mjs), with this CLI's own start, stop and waits. */
-const serviceCli = () =>
+/**
+ * The service commands (serviceCli.mjs), with this CLI's own start, stop and waits. `throwing`:
+ * a failure throws instead of ending the process (setup's default install goes on without it).
+ */
+const serviceCli = ({ throwing = false } = {}) =>
   createServiceCli({
     layout,
     values,
     say,
-    die,
+    die: throwing
+      ? (message, word) => {
+          throw Object.assign(new Error(message), { word });
+        }
+      : die,
     ops: {
       running: () => supervisorAlive(readPid()),
       waitRunning: async (timeoutMs) => {
@@ -1688,7 +1702,7 @@ switch (command) {
         install: async (options) => {
           hushed = calm;
           try {
-            return await serviceCli().install(options);
+            return await serviceCli({ throwing: options?.adopt === true }).install(options);
           } finally {
             hushed = false;
           }
@@ -1770,6 +1784,20 @@ switch (command) {
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const launcherOf = (version) => versionLauncher(layout, version);
     try {
+      // No argument: the newest release; a version (not a path that exists): that release. Both
+      // come from GitHub with the tarball's sha256 from the release's SHA256SUMS.
+      const spec = positionals[1] ?? null;
+      const wanted = spec === null || (versionSpec(spec) !== null && !fs.existsSync(spec)) ? spec : undefined;
+      let release = null;
+      if (wanted !== undefined) {
+        if (values.sha256 !== undefined) die("--sha256 goes with a release file, folder or URL: a release found by version is checked against its own SHA256SUMS", "USAGE");
+        const installed = currentVersion(layout) ?? VERSION;
+        release = await resolveRelease({ spec: wanted, installed });
+        if (release.version === null) {
+          say(`OpenBots ${installed} is the newest ${installed.includes("-") ? "release" : "stable release"}: nothing to update`);
+          break;
+        }
+      }
       const result = await runUpdate({
         layout,
         say,
@@ -1780,7 +1808,10 @@ switch (command) {
           return supervisorAlive(pid) ? supervisorVersion(layout, pid) : null;
         },
         // Checked (sha256, links, version, SHA256SUMS) before any of it or npm runs.
-        fetch: () => fetchRelease(positionals[1] ?? null, { sha256: values.sha256 }),
+        fetch: () =>
+          release === null
+            ? fetchRelease(spec, { sha256: values.sha256 })
+            : fetchRelease(release.url, { sha256: release.sha256, loopbackBase: release.loopbackBase, expectedFrom: "the one the release's SHA256SUMS lists" }),
         // The release's pinned server first (downloaded, or --server-archive, and checked by its
         // sha256; a failure leaves nothing installed), then the release beside the current one.
         install: async (release) => {
@@ -1870,7 +1901,7 @@ switch (command) {
       const status = cli.status();
       if (values.json) process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       else {
-        say(`always on: ${status.kind === null ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
+        say(`always on: ${status.kind === null || status.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
         for (const problem of status.problems) say(`  ! ${serviceProblemText(problem, { name: status.name })}`);
       }
     } else die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`, "USAGE");

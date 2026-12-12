@@ -29,6 +29,56 @@ HTML, the router's parsing). `node scripts/qa/channels-telegram-e2e.ts [--t3-por
 agent (no bot-web bundle: `--no-web`). `node scripts/qa/channels-real.ts --surface telegram` is the
 real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 without it).
 
+## Speed (`scripts/qa/perf.ts`)
+
+`node scripts/ws.mjs build @open-bots/bot-web`, then
+`node scripts/qa/perf.ts --label NAME [--runs 5] [--profiles fast,slow] [--only bundle,load,open,scroll,stream,ws]`
+measures the built app on a private stack (its own state dir and ports, the fake agent) in headless
+Chrome over the DevTools protocol, at full speed (`fast`) and with 4x CPU throttling (`slow`). It
+prints each metric's median and range over `--runs`, an error count and a count of the work done
+(loads, chats opened, replies streamed, rows paged in), writes `<out>/NAME.json`, and exits
+non-zero on an error (a timeout, a page error, a missing or doubled reply after a reconnect).
+`node scripts/qa/perf.ts --ab before=DIR --ab after=apps/bot-web/dist` measures two builds in one
+run, interleaved (before, after, before, after …) on the same stack and data, and prints one row
+per metric, marking a change that sits inside either side's own range;
+`--compare before.json --compare after.json` prints the same table from two saved reports.
+
+What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
+
+- **bundle**: what `index.html` makes a cold load fetch (the entry, its modulepreloads, the CSS),
+  raw and gzip, per chunk, and what the largest chunks hold, from their source maps.
+- **load**, cold (empty HTTP cache) and warm: first contentful paint, a usable roster, the chat's
+  last message in view, interactive (no long task for 1 s after that), requests and bytes.
+- **open**: a tap on a roster row until that chat's last message is in view, the first time and on
+  a later switch, for chats of 6, 200 and 2,000 messages, in a roster of 60 Bots.
+- **scroll**: the 2,000-message chat, frame times and long tasks in the first window, paging to the
+  very top, then again with every row in the DOM (style and layout time per second too).
+- **stream**: main-thread time per second of a streamed reply, with style recalculation apart
+  from layout, frame times, React commits, how many feed rows render per commit (one pass with a
+  devtools-hook walk; the timed passes run without it), send to first reply text, and typing in
+  the composer during a stream.
+- **ws**: sockets, subscriptions and bytes on a load; a server restart and a network drop (time to
+  reconnect, duplicate subscriptions, a reply sent meanwhile shown exactly once).
+- **soak** (`--only soak --soak-ms 600000`): ten minutes of switching, scrolling and streaming, heap
+  and DOM nodes sampled each minute.
+
+The numbers a reference app publishes for itself map to these rows: "switch chat" is `switch to
+6-message chat`, "open a 200-message chat" is `open 200-message chat, first time`, "sidebar with 50
+Bots" is `load: usable roster` (60 Bots here), "send to first text frame" is `stream: send to your
+message shown` (your own words) and `send to first reply text` (the reply, which waits for the
+server and the agent), and "scroll a 2,000-message chat to the top" is `page to the top of 2000
+messages: longest task`. `--ab` takes two or more builds; with three or more, compare any two saved
+reports with `--compare`.
+
+The seeded Bots live in `--state` (default `<tmp>/openbots-perf-state`; seeding 1,103 fake turns
+takes several minutes, once), so a before and an after run read the same data. For a before side,
+build the base commit and copy its `apps/bot-web/dist` aside, then use `--ab`: a busy machine moves
+every number, and only interleaved runs see the same noise. Loopback has no network cost: bundle
+bytes show up only as parse and compile time, so read `bundle` beside `load`. The report records
+the core count and load average. A wait that gives up saves a screenshot in `--out` and counts as
+an error; a page load that says "There's no Bot called …" for a Bot that exists is loaded again
+and counted under "work done" instead of timed.
+
 ## Unit tests
 
 Vitest via T3's toolchain (`vp test`), files `src/**/*.test.ts(x)` next to the
@@ -61,6 +111,22 @@ only dev builds have, so it stays on `npm run dev:web`. **Read a duration token 
 minute, private stack, real CDP touches at 390×844) checks taps against the built bundle: a tap
 on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
 the actions sheet, and a message opens its sheet on a long press only.
+
+## Appearance: themes, chat width, motion
+
+`node scripts/qa/appearance-e2e.ts [--t3-port 5645 --control-port 5651 --web-port 5656] [--out DIR]
+[--themes black,warm] [--keep]` on the built app and a private stack (fake agent; about 6 min):
+each theme tile applies its palette in the same task with no transition running, the arrows move
+and choose, Ctrl+Shift+L swaps Warm and Black; a cold and a warm load with each palette stored is that
+palette from the first frame (an in-page trace from the first script, `frames-*.json`); Narrow,
+Medium and Wide give the feed's column and the composer 608, 736 and 960 px at 1440 and nothing at
+390, where Settings has no row; Motion › Reduced sets the distances to 0 and 1 and entrances to a
+fade, and the computer's own reduced setting still wins under System; a signed-out browser and a
+browser whose storage throws still paint. It also shoots the surfaces calm-shots doesn't (a code
+block and a table, the panel's three tabs, the model and avatar pickers, a toast, the palette over
+Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts --themes black,warm`
+shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
+`ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
 
 ## A Bot's chat on every load (qa-fresh L-01)
 
@@ -105,7 +171,7 @@ Settings › Advanced › Diagnostics. New Bot is the catalog (bot-kit `catalog.
 defaults (`template-preview-create`, `bots/TemplateTiles.tsx` `useOneTapCreate`) and Customize opens the short
 form (`template-preview-customize`; `BotForm fold`: the rest under More options). Where an install has no
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
-a create. Edit's Hide/Duplicate/Export/Delete are the header's "⋯" (`edit-more`).
+a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
 
 ## The model picker
 
@@ -116,16 +182,16 @@ writes one Bot only, High effort is stored on the home chat and reaches the agen
 trace), Every Bot asks, then sets the starting model and moves the Bots on the old one, and Set up opens its flow (Connect Claude in setup, Settings for Codex).
 Shots at 1440 and 390, dark and light. About 2 min.
 
-## Bot settings pages
+## The Bot panel (shell design §4)
 
-`node scripts/qa/bot-settings-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969
---web-port 5361] [--keep]` on the built app and a private stack with the app's offline copy on (two Bots: one
-on the fake agent, one whose BotState says Claude Bots, never sent a turn; about 4 min): at 1440 and 390, every
-"{Name} settings" page (nothing wider than the screen, "Apps" said once), the Routines, Helpers, Pages and Skills
-cards closed and open, Permissions' level menu (each level described) and a change saved in place that the
-Helpers card follows, Notifications on an iPhone in Safari (why, and a link to This device, whose copy says
-what to do) and on the computer (the switch runs this browser's push set-up in place), and Settings ›
-Advanced › Diagnostics opened by its link (its label in view, nothing cut under the title).
+`node scripts/qa/bot-panel-e2e.ts --out DIR [--state-root DIR] [--t3-port 4961 --control-port 4969
+--web-port 5361] [--keep]` on the built app and a private stack (two Bots on the fake agent's server;
+about 5 min): at 1440 and 390, the panel opens on Details; every row of §4's table opens its editor in two
+taps, titled, nothing wider than the panel, Back landing on its tab; Esc pops a sub-page; the permission
+level's radio rows save through the launcher; Profile saves a role through the form's Save and the head
+follows; a tap in the head's avatar picker saves; Actions › Delete opens its confirmation; every old
+`/bots/$slug/edit?section=` link and `/bots/$slug/duplicate` land on the same editor or dialog in the
+panel; light, and a long name (worst case). Shots: `details-*`, `advanced-*`, `subpage-*`, `avatar-*`.
 
 ## Quiet hours and the notifications banner
 
@@ -287,7 +353,7 @@ Useful test ids: `app-shell` (has `data-layout`), `sidebar`, `main-pane`, `detai
 `wizard-passed`, `wizard-passed-list`, `wizard-skip`, `setup-checking`, New Bot `template-tiles` (has
 `data-instance`: the instance a tap creates on), `template-create-<id>`, `template-preview` (`template-preview-create`,
 `template-preview-customize`), `template-blank`, the form's `more-options-toggle`, `avatar-button`, `bot-model` (has `data-instance`),
-Edit's `edit-more` (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete` inside), Settings
+the Bot panel's Actions rows (`toggle-hidden`, `open-duplicate`, `open-export`, `open-delete`), Settings
 `settings` (has `data-section`), `settings-nav` (the modal's left column), `settings-chips` (phones), `app-modal-close`, `settings-nav-item` (has `data-section`), `fold-<id>` (has `data-open`),
 `safety-warning` (has `data-check`), `account-row`, `account-popover`, `account-sheet`,
 `plan-card`, `connection-notice`, `server-list`, `settings`, `roster`, `roster-section` (has
@@ -313,6 +379,40 @@ and `push-field-error` (have `data-code` and `data-reason`: the launcher's refus
 Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-link-closed`,
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
+
+## An answer lost with the page
+
+`node scripts/qa/lost-answer-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--rounds 3] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent's `/approve`, the built bot-web) and one
+headless Chrome profile, each page a new tab in it. A: Allow once pressed with the page's sockets
+muted (a wrapper the script installs before load: CDP's offline emulation does not reliably stop a
+socket already open), the tab closed at once; reopened, the card is back with "You pressed Allow
+once, but it didn't reach your computer. Press it again." (`dock-not-sent`), the request stays open,
+and a second press answers it. B: press and close in the same moment, `--rounds` times: the request
+is either answered or shown with that line. C: the remembered hash no longer matches what the request
+asks: no line, and nothing is answered. Shots `a-not-sent-<1440|390>-<light|dark>.png`. The press
+store is `apps/bot-web/src/connection/pressedAnswers.ts`.
+
+## The cold-start cache
+
+`node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent, the built bot-web) and one headless Chrome
+profile. Two Bots: `keeper` with three echo turns, `gate` with an open `/approve` card. It measures
+reloads with the server up (navigation to the roster row and to the last message, with the cache and
+with the database deleted first), then stops the stack and serves the page itself on the same
+origin: keeper's last message must paint from the cache, the roster must show both Bots by name
+(the kept Bot directory, `docs/dev/bots.md`), `/bots/keeper` must show its chat and never "There's
+no Bot called", and gate must show no card to tap. It starts
+the stack again, sends keeper a turn while the page is still cut off (`Network.setBlockedURLs`), lets
+it reconnect and checks the first shell and thread subscribe frames carry a non-zero
+`afterSequence`, the turn appears once and gate's card comes back. Then a second browser (its own
+Chrome profile) pairs and chooses Sign out others: the first must say so with no reload and hold no
+chat, shell, server config, Bot directory or Bot name; reloaded with the computer up, and again
+with it stopped, it must show the signed-out screen and none of the chats' words or the Bots'
+names. The second browser, still signed in and with the computer stopped, must paint its last chat;
+with its last confirmed connection set 8 days back it must show nothing and hold nothing. Last,
+with the computer back, it keeps again, and Disconnect this browser must leave the cache database
+empty and no kept Bot directory. 28 checks; lines, `observed.json` and shots go to `--out`.
 
 ## Every e2e script in one run, and exploratory walks
 
@@ -377,9 +477,33 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## The installer and `openbots update`
+
+`node scripts/qa/package-e2e.mjs --only installer,update [--release-port 4963] [--node-cache DIR]`
+runs `install.sh` and `openbots update` for real against a copy of the GitHub release site:
+`scripts/qa/release-server.mjs` serves the packed tarball as release `v<version>` with its
+`SHA256SUMS`, GitHub's release list (newest first, a draft on top that must never be picked) and
+`releases/latest` (empty: no stable release yet) on 127.0.0.1, read from disk on every request and
+logged to `requests.log`, so the stage changes what is published by writing files and checks what
+was downloaded. `OPEN_BOTS_RELEASE_TEST_BASE_URL` points both at it. Each run gets a throwaway
+`HOME` (the default `~/.openbots` and `~/.local/bin` inside it), the run's private ports and the
+blocked network of the other stages; everything after `--` reaches `openbots setup`
+(`--no-service --url none --no-apps --server-archive F`; every setup this script runs passes `--no-service`, so a run never installs a service or a crontab line on the machine it runs on). It checks: a non-loopback override is
+refused; `--dry-run` writes nothing; a tarball that fails `SHA256SUMS` installs nothing and leaves
+no staging; the first run ends set up and running and the installed server answers a fake-agent
+turn (this checkout's agent, registered like `smoke-fake.mjs --worktree-agent` with
+`OPEN_BOTS_DEV_DIR=<state>`, `OPEN_BOTS_SERVER_HOME=<state>/t3`); a second run downloads no
+package and changes nothing; `openbots update` with nothing newer says so in one line, refuses a
+bad `SHA256SUMS` (`HASH_MISMATCH`), moves to `<v>-qa.1` and `openbots update <v>` goes back, each
+naming both versions; then with no `node` on `PATH` the installer refuses a tampered Node, installs
+the pinned one from the mirror under `<state>/node-runtime/`, sets up and runs on it, and
+`openbots uninstall` removes it. The Node tarball comes from `--node-cache` (default `<download
+cache>/node-runtime`), downloaded once and checked against the sha256 `install.sh` pins when it
+is missing. The desktop-app mode (`--app`) is not covered here.
+
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -390,14 +514,31 @@ compare a change the same way on the same machine.
 
 - Claude Code is this machine's native binary pointed at a local stub model
   (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
-- `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
+- `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins first on `PATH`: no
   service, package or browser of the machine is touched, and "opened in the browser" is observed.
+- Setup leaves the always-on service off here by its own rule (a `HOME` that isn't the login
+  user's; `defaultServiceRefusal` in `apps/openbots/src/service.mjs`: also a dev stack, a checkout,
+  `CI`, an `OPEN_BOTS_HOME` other than `~/.openbots`). A run that brings stand-ins for every service
+  manager may set `OPEN_BOTS_SERVICE_DEFAULT=on` to see the default install; never without them.
+  `--service-default` is that run: `scripts/qa/fake-systemctl.mjs` stands in for `systemctl --user`
+  (it records every call in `<scratch>/manager/calls.log`, runs the unit's `ExecStart` on `start`
+  and ends that one process on `stop`, and never restarts a unit that exits), with stand-ins for
+  `loginctl`, `launchctl`, `crontab` and `sudo`. It fails unless, on the packaged install: the unit
+  is written and enabled, setup asked nothing, the Running line ends ", and it starts by itself
+  after a restart", the last line is "Next time: openbots open", `openbots stop` exits 0 through
+  the manager and OpenBots is still stopped 12 s later with the service still enabled, and no
+  `sudo`, `launchctl` or crontab line was used. `summary.json` `service` has each fact.
 - `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
   once without it to see the real download.
 - On a setup screen it stops and records the one button the screen offers. It never presses a
   button that installs a program or signs in (`scripts/qa/connect-claude-e2e.ts` covers that with
   a stand-in CLI and release host).
 - A pairing link is a credential: transcripts keep only its address up to `/pair`.
+- `--installer --release-port N` types the one-line installer instead
+  (`curl -fsSL <site>/install.sh | sh`), against a copy of the release site on 127.0.0.1
+  (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
+  `install.sh`). `summary.json` then lists what the installer fetched, in order
+  (`installerRequests`).
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 

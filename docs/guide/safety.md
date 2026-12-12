@@ -188,6 +188,40 @@ On your machine, under `~/.openbots/` (or `OPEN_BOTS_HOME`), owner-only (0700 di
 
 A Bot you share exports as an `.openbots.json` file without memory or secrets.
 
+### What a paired browser keeps
+
+So a reload shows your Bots and your last chat at once, and still shows them while your computer is
+asleep, each browser you pair keeps a copy in its own storage, readable by anyone who can open that
+browser's profile:
+
+- your most recent chats with their text, the sidebar's list of chats and the server's settings:
+  at most 200 chats and 32 MB together, 512 KB per chat (a longer chat is not kept);
+- your Bots' names, looks and settings (each `bot.json`), at most 2 MB;
+- what the page itself needs: the browser's sign-in for your computer, your preferences (its voice
+  settings among them: the reading voice, speed, dictation language and microphone), unsent
+  drafts and your reactions;
+- for a card you just answered, until your answer reaches your computer: which request, the button
+  you pressed and a hash of what it asked (no words from it). If the tab closes or the phone sleeps
+  before the answer leaves, the card comes back saying "You pressed Allow once, but it didn't reach
+  your computer", and nothing is sent until you press again. It is deleted after 10 minutes, and
+  with the rest on sign-out.
+
+A request waiting for your approval is never answerable from that copy: its card shows only once
+your computer has confirmed it.
+
+The copy of your chats and Bots is deleted:
+
+- when you choose **Forget**, **Disconnect this browser** or a phone's **Sign out**;
+- the moment the browser learns it was signed out: **Sign out others**, a browser or phone you
+  revoked (`openbots sessions --revoke`, `openbots devices --revoke`), or a session that ran out.
+  It then shows only "This browser was signed out" until you connect it again;
+- on its next load, when it has not reached your computer for 7 days.
+
+One limit to know: a browser can only learn it was signed out by asking your computer. If you sign
+out a lost phone or laptop while your computer is off or out of its reach, that device keeps
+showing what it last had for up to 7 days after its last successful connection, then deletes it.
+To clear it sooner, clear that browser's site data, or have it reach your computer once.
+
 ## What leaves your computer
 
 Every day:
@@ -199,6 +233,9 @@ Every day:
 - app calls through Executor to the services you connected;
 - pushes, if you turn them on: to the ntfy server you chose, and Web Push (encrypted for the
   browser) to the push service of each browser you turned **This device** on in.
+- the text a reply's Read aloud speaks, only in a voice marked **Online** (Settings › Voice says so
+  when you choose one): that browser sends it to the voice's maker. Other voices speak on the device.
+  Dictation that isn't on this device asks first, once per browser.
 
 Once:
 

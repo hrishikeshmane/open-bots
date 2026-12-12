@@ -202,18 +202,16 @@ describe("the chat header", () => {
     remote = { status: "loading" };
   });
 
-  it("carries Share's items in the Bot panel's chats menu (the header has no Share), never a second Export chat", async () => {
+  it("Share (the Bot panel's top bar) holds Copy link, Export chat and Export {Bot}…, then the panel's own items", async () => {
     host = document.createElement("div");
     document.body.append(host);
     root = createRoot(host);
-    const trigger = createElement(MenuTrigger, { "data-testid": "panel-chats" } as never, "⌄");
-    act(() => root!.render(createElement(TitleMenu, { name: "Sales Outbound", settings: true, slug: "sales", threadId: "t-home", trigger })));
+    const extra = createElement("button", { "data-testid": "panel-extra" }, "Duplicate…");
+    act(() => root!.render(createElement(ChatShareMenu, { name: "Sales Outbound", slug: "sales", threadId: "t-home", extra })));
     await settle();
-    act(() => q("[data-testid=panel-chats]")!.click());
+    act(() => q("[data-testid=chat-share]")!.click());
     await settle();
-    expect(q("[data-testid=title-menu] [data-testid=title-menu-new]")).not.toBeNull();
-    expect(q("[data-testid=title-menu] [data-testid=title-menu-export]")).toBeNull();
-    expect(["chat-share-link", "chat-share-export-chat", "chat-share-export"].map((id) => q(`[data-testid=title-menu] [data-testid=${id}]`)?.textContent?.trim())).toEqual(["Copy link to this chat", "Export chat", "Export Sales Outbound…"]);
+    expect(["chat-share-link", "chat-share-export-chat", "chat-share-export", "panel-extra"].map((id) => q(`[data-testid=${id}]`)?.textContent?.trim())).toEqual(["Copy link to this chat", "Export chat", "Export Sales Outbound…", "Duplicate…"]);
   });
 
   it("lists no Computer where Bots have none on this install (or while that isn't known)", async () => {

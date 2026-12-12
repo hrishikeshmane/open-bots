@@ -68,9 +68,15 @@
   pointer-events: none;
   animation: settings-target 650ms var(--ease-in-out) 2;
 }
+/* Reduced motion, from this computer or Settings › Motion (`<html data-motion>`; this file is plain
+   CSS, outside theme.css's motion-reduce variant): one slow pulse instead of two. */
 @media (prefers-reduced-motion: reduce) {
   [data-settings-target]::after {
     animation-duration: 1300ms;
     animation-iteration-count: 1;
   }
+}
+:where([data-motion="reduced"]) [data-settings-target]::after {
+  animation-duration: 1300ms;
+  animation-iteration-count: 1;
 }

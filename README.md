@@ -16,15 +16,24 @@ Mobile app, desktop app, web app and CLI, all included.
 
 ## Install
 
-You need Linux x64 or an Apple-silicon Mac, Node 24.13.1 or newer, and [Claude Code](https://code.claude.com/) signed in.
-Then run this on the release file you were sent:
+**Desktop app.** Download it and open it. It needs nothing else installed.
+
+| | |
+| --- | --- |
+| Mac (Apple silicon) | [Download for Mac](https://github.com/hrishikeshmane/open-bots/releases) (`.dmg`) |
+| Linux | [Download for Linux](https://github.com/hrishikeshmane/open-bots/releases) (`.deb` for Debian and Ubuntu, `.AppImage` for the rest; x64 and arm64) |
+
+**In a terminal**, on a server or a computer without a desktop:
 
 ```sh
-npx --yes --package=./openbots-<version>.tgz openbots
+curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
-It takes about a minute and opens OpenBots in your browser.
-Checking the sha256, building from source and other options are in [Install in detail](docs/guide/install.md).
+It takes about a minute and opens OpenBots in your browser. Later, `openbots update` moves to the newest release.
+
+Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
+The Mac app isn't signed by Apple yet, so macOS asks before it opens: [what to click](docs/guide/install.md#the-desktop-app).
+Everything else is in [Install in detail](docs/guide/install.md).
 
 OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guide](docs/beta.md).
 
@@ -32,7 +41,7 @@ OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guid
 
 - Chat with your Bots on your computer or phone. [Chats](docs/guide/chat.md)
 - Connect about 1,800 apps, like Gmail, Notion and Linear. [Connected apps](docs/guide/connectors.md)
-- Give a Bot its own browser. [A Bot's own browser](docs/guide/computer.md)
+- Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - Put several Bots in one chat. [Rooms](docs/guide/rooms.md)
 - Use OpenBots from your phone or laptop. [Your phone](docs/guide/remote-access.md)

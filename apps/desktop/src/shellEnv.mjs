@@ -76,14 +76,17 @@ export function extractEnvironment(output, names) {
   return env;
 }
 
-/** The shells to try: $SHELL, the account's login shell, then the platform's default. */
-export function loginShellCandidates(platform, shell, userShell = (() => {
+/** The account's login shell, or undefined where the account has no entry (a container's bare uid). */
+function accountShell() {
   try {
-    return os.userInfo().shell;
+    return os.userInfo().shell ?? undefined;
   } catch {
     return undefined;
   }
-})()) {
+}
+
+/** The shells to try: $SHELL, the account's login shell, then the platform's default. `userShell` null: no account lookup. */
+export function loginShellCandidates(platform, shell, userShell = accountShell()) {
   const fallback = platform === "darwin" ? "/bin/zsh" : platform === "linux" ? "/bin/bash" : undefined;
   return [...new Set([shell, userShell, fallback].map((value) => value?.trim()).filter(Boolean))];
 }
@@ -164,10 +167,10 @@ export const runProbe = (command, args, { env, timeoutMs }) =>
  * Reads the login shell (5 s, as T3) and, without a PATH from it, launchd's. Returns `{ patch,
  * from }`: the patch for process.env, and which probe answered ("login-shell", "launchctl" or null).
  */
-export async function captureShellEnvironment({ env = process.env, platform = process.platform, timeoutMs = 5000, exec = runProbe } = {}) {
+export async function captureShellEnvironment({ env = process.env, platform = process.platform, timeoutMs = 5000, exec = runProbe, shells = loginShellCandidates(platform, env.SHELL) } = {}) {
   const names = SHELL_ENV_NAMES;
   let captured = {};
-  for (const shell of loginShellCandidates(platform, env.SHELL)) {
+  for (const shell of shells) {
     captured = { ...captured, ...extractEnvironment(await exec(shell, ["-ilc", captureCommand(names, shell)], { env, timeoutMs }), names) };
     if (captured.PATH) break;
   }

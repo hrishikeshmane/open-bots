@@ -239,13 +239,13 @@ async function main() {
       await page.evaluate(`(() => { const el = ${q(selector)}; el.focus(); const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(proto, "value").set.call(el, ""); el.dispatchEvent(new Event("input", { bubbles: true })); })()`);
       await page.send("Input.insertText", { text });
     };
-    // Bot settings › Routines (shell design §5: the full section, its "+" and rows; a route modal
-    // over the chat on a computer, full screen on a phone). Reads are scoped to the modal.
-    const S = "[data-testid=bot-settings]";
+    // The old Bot settings › Routines link opens the Bot panel's Details tab (shell design §4: its
+    // Routines, their "+" and rows; the panel's sheet on a phone). Reads are scoped to that tab.
+    const S = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=routines]";
     const openRoutines = async () => {
       await page.goto(`${stack.web}/bots/${bot.slug}/edit?section=routines`);
       await page.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
-      await page.waitFor(`${S}[data-section=routines] [data-testid=details-routines]`, { timeout: 20_000 });
+      await page.waitFor(`${S} [data-testid=details-routines]`, { timeout: 20_000 });
       await sleep(1_000);
       await page.evaluate(`document.querySelector('${S} [data-testid=details-routines]')?.scrollIntoView({ block: 'start' }), 'noop'`);
       await sleep(400);

@@ -23,6 +23,7 @@
 //
 //   node scripts/qa/calm-shots.ts --out DIR [--t3-port 4615 --control-port 4616 --web-port 5015] [--keep]
 //     [--widths 1440,1180,900,390] [--surfaces home,chat,bot-panel]   (default: 1440 and 390, every surface)
+//     [--themes dark,light,black,warm]   (default: dark,light; Black and Warm are Settings' other two looks)
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -49,8 +50,11 @@ const { values } = parseArgs({
     keep: { type: "boolean", default: false },
     widths: { type: "string", default: "1440,390" },
     surfaces: { type: "string" },
+    themes: { type: "string", default: "dark,light" },
   },
 });
+const THEMES = values.themes!.split(",").map((name) => name.trim());
+if (THEMES.some((name) => !["dark", "light", "black", "warm"].includes(name))) throw new Error(`--themes: dark, light, black or warm (got ${values.themes})`);
 const widths = values.widths!.split(",").map((width) => Number(width.trim()));
 if (widths.some((width) => !Number.isInteger(width) || width < 320)) throw new Error(`--widths: whole pixel widths, comma-separated (got ${values.widths})`);
 const only = values.surfaces ? new Set(values.surfaces.split(",").map((name) => name.trim())) : null;
@@ -380,9 +384,14 @@ try {
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) for (const [from, to] of swaps) if (node.nodeValue.includes(from)) node.nodeValue = node.nodeValue.split(from).join(to);
     })()`);
-  const theme = async (page: Page, dark: boolean) => {
+  /** A look: its family as the system's colour scheme and `.dark`, and its palette (bot-ui useTheme) on <html>. */
+  const theme = async (page: Page, name: boolean | string) => {
+    const palette = typeof name === "string" ? name : name ? "dark" : "light";
+    const dark = palette === "dark" || palette === "black";
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });
-    await page.evaluate(`document.documentElement.classList.toggle('dark', ${dark}), 'noop'`);
+    // Stored too: the app follows a system change for "system", which would put back Light or Dark.
+    const stored = typeof name === "string" && name !== "dark" && name !== "light" ? `(() => { try { localStorage.setItem('openbots:theme', ${JSON.stringify(palette)}); } catch {} })(), ` : "";
+    await page.evaluate(`(${stored}document.documentElement.classList.toggle('dark', ${dark}), document.documentElement.dataset.palette = ${JSON.stringify(palette)}, 'noop')`);
     await sleep(600);
   };
   /** Waits for any of these selectors to show; returns the one that did, or null. */
@@ -450,9 +459,10 @@ try {
         return open !== null;
       },
     },
-    { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit` : null, ready: () => ["[data-testid=save-bot]", "[data-testid=edit-more]", "[data-testid=main-pane]"] },
-    // "{Name} settings" › Rules (shell design §5): the modal over the chat, its nav and the safety line.
-    { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-settings-safety]", "[data-testid=bot-settings]", "[data-testid=main-pane]"] },
+    // The edit form's Profile part: a sub-page of the Bot panel over the chat (shell design §4).
+    { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit?section=profile` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=profile] [data-testid=save-bot]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
+    // The old "{Name} settings" › Rules link: the panel's Permissions page (the levels, then the saved rules).
+    { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=notifications]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },
@@ -466,7 +476,7 @@ try {
         shots.push({ surface: surface.name, width, theme, file: `${surface.name}-${width}-${theme}.png`, status, notes: [...notes], ...extra });
       if (surface.path === null) {
         notes.push("not seeded (see seeding)");
-        for (const name of ["dark", "light"]) record(name, "failed");
+        for (const name of THEMES) record(name, "failed");
         say(`shot FAIL ${surface.name}-${width}: not seeded`);
         writeManifest();
         continue;
@@ -474,7 +484,7 @@ try {
       try {
         // The Bot panel is closed at rest; a stored "open" from an earlier shot would leak into this one.
         await page.evaluate("(() => { try { localStorage.removeItem('openbots:details-open'); localStorage.removeItem('openbots:theme'); } catch {} return 'noop'; })()").catch(() => undefined);
-        await theme(page, true);
+        await theme(page, THEMES[0]!);
         await page.goto(`${web}${surface.path}`);
         const shell = await firstOf(page, ["[data-testid=app-shell]"], 30_000);
         if (!shell) throw new Error("the app shell never showed");
@@ -485,8 +495,8 @@ try {
         await sleep(2200);
         if (surface.prepare && !(await surface.prepare(page, width, notes))) status = "degraded";
         await asDefaultInstall(page);
-        for (const name of ["dark", "light"] as const) {
-          await theme(page, name === "dark");
+        for (const name of THEMES) {
+          await theme(page, name);
           await asDefaultInstall(page);
           const file = path.join(out, `${surface.name}-${width}-${name}.png`);
           await page.screenshot(file);
@@ -503,7 +513,7 @@ try {
         }
       } catch (error) {
         notes.push(errorText(error));
-        for (const name of ["dark", "light"]) {
+        for (const name of THEMES) {
           const file = `${surface.name}-${width}-${name}.png`;
           if (!shots.some((shot) => shot.file === file)) record(name, "failed", { url: surface.path });
         }

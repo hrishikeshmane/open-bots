@@ -9,7 +9,7 @@ import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 
-import { itemEndedUnreported, onlyStreamingTextChanged, providerReportedAt, requestEndedWithRun, requestInterruption, runWorkStartedAt, toChatItem, toThreadChatView, toToolInput, toChatQuestions } from "./chatView.ts";
+import { createChatViewMapper, itemEndedUnreported, onlyStreamingTextChanged, providerReportedAt, requestEndedWithRun, requestInterruption, runWorkStartedAt, toChatItem, toThreadChatView, toToolInput, toChatQuestions } from "./chatView.ts";
 import { UNREPORTED_STATUS } from "./types.ts";
 import { chatReplayMapper, replayThreadChat, replayThreadChatSteps } from "./fixtures.ts";
 import { approvalsStopLeavesOpen, checkApprovalDecision, leftOpenRefusal, stopPlan } from "./thread.ts";
@@ -480,5 +480,62 @@ describe("requests T3 left pending on a run that ended (RC-05)", () => {
     expect(requestEndedWithRun(live, undefined)).toBeNull();
     expect(requestEndedWithRun({ status: "pending", responseCapability: { type: "message" } } as never, "completed")).toBeNull();
     expect(requestEndedWithRun({ status: "resolved", responseCapability: { type: "live", providerSessionId: "s" } } as never, "interrupted")).toBeNull();
+  });
+});
+
+describe("open requests the server has not confirmed (a reload from the cache)", () => {
+  const decodeItem = Schema.decodeUnknownSync(Schema.toCodecJson(OrchestrationV2ThreadStreamItem));
+  let waiting: OrchestrationV2ThreadProjection | null = null;
+  for (const raw of recording.stream) {
+    const item = decodeItem(raw);
+    if (item.kind === "snapshot") waiting = item.projection;
+    else if (item.kind === "event") waiting = applyOrchestrationV2ProjectionEvent(waiting, item.event);
+    if (waiting !== null && toThreadChatView(waiting).pending.approvals.length > 0) break;
+  }
+  const projection = waiting!;
+  const requestId = toThreadChatView(projection).pending.approvals[0]!.requestId;
+  const meta = (status: string) => ({ status, error: null, history: { hasMoreHistory: false, loading: false, error: null } });
+  const hasCard = (chat: ReturnType<typeof toThreadChatView>) =>
+    chat.pending.approvals.some((approval) => approval.requestId === requestId) || chat.items.some((item) => item.kind === "approval" && item.requestId === requestId);
+  // A secret request still waiting, as its turn item (the same row shape the server sends).
+  const lastRow = projection.visibleTurnItems.at(-1)!;
+  const secretRow = {
+    ...lastRow,
+    position: lastRow.position + 1,
+    sourceItemId: "secret-item",
+    item: { ...lastRow.item, id: "secret-item", type: "secret_request", label: "API key", reason: "to call the API", secretStatus: "pending" },
+  } as never;
+  const withSecret: OrchestrationV2ThreadProjection = { ...projection, visibleTurnItems: [...projection.visibleTurnItems, secretRow] };
+
+  it("shows no card and no answerable row until the thread is live, then shows them", () => {
+    const mapper = createChatViewMapper();
+    for (const status of ["empty", "cached", "synchronizing"]) {
+      const chat = mapper(withSecret, meta(status));
+      expect(chat.sync.status).toBe(status);
+      expect(chat.pending).toEqual({ approvals: [], questions: [] });
+      expect(hasCard(chat)).toBe(false);
+      expect(chat.items.some((item) => item.kind === "secret")).toBe(false);
+      // The rest of the chat paints from the cache as it was.
+      expect(chat.items.some((item) => item.kind === "user")).toBe(true);
+    }
+    const live = mapper(withSecret, meta("live"));
+    expect(hasCard(live)).toBe(true);
+    expect(live.items.some((item) => item.kind === "secret" && item.secretStatus === "pending")).toBe(true);
+    // A reconnect after that is not the server's word either.
+    expect(hasCard(mapper(withSecret, meta("synchronizing")))).toBe(false);
+  });
+
+  it("keeps answered requests' outcome rows while cached", () => {
+    const done = replayThreadChat(recording.stream)!;
+    const answered = done.items.filter((item) => item.kind === "approval");
+    expect(answered).toHaveLength(2);
+    let finalProjection: OrchestrationV2ThreadProjection | null = null;
+    for (const raw of recording.stream) {
+      const item = decodeItem(raw);
+      if (item.kind === "snapshot") finalProjection = item.projection;
+      else if (item.kind === "event") finalProjection = applyOrchestrationV2ProjectionEvent(finalProjection, item.event);
+    }
+    const cached = createChatViewMapper()(finalProjection!, meta("cached"));
+    expect(cached.items.filter((item) => item.kind === "approval").map((item) => item.id)).toEqual(answered.map((item) => item.id));
   });
 });

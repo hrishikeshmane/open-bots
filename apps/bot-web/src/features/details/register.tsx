@@ -2,7 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import { botRoutines, routineTitle, scheduleText } from "@open-bots/bot-kit/routines";
 import { toast } from "~/lib/toast";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
-import { BellIcon, LayoutDashboardIcon, MonitorIcon, PuzzleIcon, Repeat2Icon, ShieldIcon, UsersIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
@@ -12,21 +11,17 @@ import { t3 } from "../../connection/client";
 import { runRoutineNowChecked } from "../../lib/codexBots";
 import { runCommand } from "../../lib/commands";
 import { useHostModels } from "../connection/launcher";
-import { BotHelpersPage, BotPagesPage, BotRoutinesPage, BotSkillsPage } from "./abilityPages";
-import { BotPanelSection, PanelTabOpener } from "./BotPanel";
+import { BotPanelSection, PanelOpener } from "./BotPanel";
 import { requestRoutineDialog } from "./intents";
-import { BotComputerPage, BotRulesPage, BotUsagePage } from "./settingsPages";
 import { useDetailsBot } from "./useDetailsBot";
 
 /**
- * F3, the Bot panel and its settings (shell design §5). The panel (the shell places it: desktop
- * column, tablet sheet, phone sheet) is Grok's: the Bot's face and name, then Activity (what it
- * does and what comes next) and Library (what it keeps: Memory, Files and Chats, one door each),
- * ./BotPanel. What the Bot *is* goes in "{Name} settings" (features/bots/BotSettingsPage.tsx), the
- * panel's last row: Permissions (the safety line and its level, then the saved rules), Computer,
- * Routines, Helpers, Pages, Skills (./abilityPages: what it was given and made) and Notifications
- * (with the Bot's usage). Plus two pages under the Bot: `/bots/:slug/memory` (every memory entry: search, view, edit
- * as text) and `/bots/:slug/computer` (the Bot's browser, live).
+ * F3, the Bot panel (shell design §4). The shell places it (desktop column, tablet sheet, phone
+ * sheet); it holds everything about one Bot: Details (what needs you, routines, what it works
+ * with, what it keeps), Computer, and Advanced (every setting, each row opening its editor as a
+ * sub-page: ./BotPanel, ./panelPages). The old "{Name} settings" links open the same editors there
+ * (features/bots/BotSettingsPage.tsx, ./panelNav). Plus two pages under the Bot: `/bots/:slug/memory`
+ * (every memory entry: search, view, edit as text) and `/bots/:slug/computer` (the Bot's browser, live).
  * Routines are in the palette for the selected Bot.
  */
 const isBot = (selection: ShellSelection) => selection.kind === "bot";
@@ -81,18 +76,8 @@ export default defineFeature({
     // A full-screen overlay (fixed, above the frame) inside the shell, so it can jump back to cards.
     createRoute({ getParentRoute: () => shell, path: "/bots/$slug/computer", component: lazyRouteComponent(() => import("./ComputerPage"), "ComputerPage") }),
   ],
-  // The panel (grok-visual-gap §7): the Bot's face and name, then Activity and Library (./BotPanel).
+  // The panel (shell design §4): the Bot's face, name and role, then Details, Computer and Advanced (./BotPanel).
   details: [{ id: "details.bot", order: 10, title: "Bot", bare: true, when: isBot, component: BotPanelSection }],
-  // Profile 10 (bots), Apps 30 (connectors) and Files 70 (files) are their features' own.
-  botSettings: [
-    { id: "rules", order: 20, title: "Permissions", icon: ShieldIcon, component: BotRulesPage },
-    { id: "computer", order: 40, title: "Computer", icon: MonitorIcon, component: BotComputerPage, requires: "computer" },
-    { id: "routines", order: 50, title: "Routines", icon: Repeat2Icon, component: BotRoutinesPage },
-    { id: "helpers", order: 55, title: "Helpers", icon: UsersIcon, component: BotHelpersPage },
-    { id: "pages", order: 60, title: "Pages", icon: LayoutDashboardIcon, component: BotPagesPage },
-    { id: "skills", order: 65, title: "Skills", icon: PuzzleIcon, component: BotSkillsPage },
-    { id: "usage", order: 90, title: "Notifications", icon: BellIcon, component: BotUsagePage },
-  ],
   commands: [
     {
       id: "details.new-routine",
@@ -113,11 +98,10 @@ export default defineFeature({
       when: (context) => isBot(context.selection),
       run: (context) => context.navigate(`/bots/${slugOf(context)}/memory`),
     },
-    // No "Open this Bot's computer" command: Computer is a Bot settings page, listed only where
-    // Bots have one (`requires: "computer"`).
+    // No "Open this Bot's computer" command: Computer is the panel's own tab.
   ],
-  // "All chats…" (the chat's title menu) opens the panel on its Library (./intents requestPanelTab).
-  overlays: [{ id: "details.panel-tab", component: PanelTabOpener }],
+  // A link into a Bot's settings, or "All chats…", opens the panel at that place (./panelNav).
+  overlays: [{ id: "details.panel-tab", component: PanelOpener }],
   // Three entries per routine: with nothing typed, only the first few show (F1's emptyLimit).
   paletteSources: [{ id: "details.routines", group: "Routines", placement: "bottom", emptyLimit: 3, useCommands: useRoutineCommands }],
 });

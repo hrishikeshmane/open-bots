@@ -10,8 +10,8 @@
 //   2. the stack stops before that slot and starts again 10.5 minutes after it (T3 skips both);
 //   3. the launcher's worker runs Morning brief ONCE at its start (counted as automatic work, a
 //      catch-up), never Evening wrap, and not again at its next look;
-//   4. in headless Chrome, in Bot settings › Routines (/bots/<slug>/edit?section=routines; the panel
-//      keeps only compact rows, checked too): Evening wrap's quiet "missed … while off" chip, none
+//   4. in headless Chrome, in the Bot panel's Routines sub-page (/bots/<slug>/edit?section=routines, or
+//      Details › Routines › This week and costs; the Details rows stay compact, checked too): Evening wrap's quiet "missed … while off" chip, none
 //      for Morning brief; the week (from the Routines heading) at 1440 and 390 in both themes: seven columns on the wide
 //      screen and one on the phone, every block inside its column, every routine's first block at
 //      T3's next run, and a tapped block opens its routine, whose next three runs are T3's (its next
@@ -280,12 +280,12 @@ try {
   const waitFor = (expression: string, ms = 20_000) => ({
     eval: `new Promise((resolve) => { const started = Date.now(); const tick = () => { if (${expression}) resolve('noop'); else if (Date.now() - started > ${ms}) resolve('noop'); else setTimeout(tick, 200); }; tick(); })`,
   });
-  // Bot settings › Routines (shell design §5): the full section. The panel underneath has its own
-  // compact Routines, so every read is scoped to the modal.
-  const S = "[data-testid=bot-settings]";
+  // The old Bot settings › Routines link opens the panel's Routines sub-page (shell design §4): the full
+  // section (week, zones, costs), so every read is scoped to it.
+  const S = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=routines]";
   const settingsRoutines = `${web}/bots/${slug}/edit?section=routines`;
-  const chips = (label: string) => json(label, "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-missed]')].map((el) => ({ id: el.dataset.routineId, quiet: el.hasAttribute('data-quiet'), text: el.textContent.replace(/\\s+/g, ' ').trim(), inside: (() => { const pane = el.closest('[data-testid=details-routines]').getBoundingClientRect(); const button = el.querySelector('[data-testid=routine-run-now]').getBoundingClientRect(); return button.right <= pane.right + 1 && button.left >= pane.left - 1; })(), fits: [...el.querySelectorAll('span.shrink-0')].every((span) => span.scrollWidth <= span.clientWidth + 1), nameCut: (() => { const name = el.querySelector('span.truncate'); return name === null || name.scrollWidth > name.clientWidth + 1; })() }));");
-  const markers = (label: string) => json(label, "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]')].map((row) => { const marker = row.querySelector('[data-testid=routine-marker]'); return { id: row.dataset.routineId, label: marker?.textContent ?? null, dot: Boolean(marker?.querySelector('.bg-warning')), warn: marker?.classList.contains('text-warning-foreground') ?? null }; });");
+  const chips = (label: string) => json(label, "return [...document.querySelectorAll('" + S + " [data-testid=routine-missed]')].map((el) => ({ id: el.dataset.routineId, quiet: el.hasAttribute('data-quiet'), text: el.textContent.replace(/\\s+/g, ' ').trim(), inside: (() => { const pane = el.closest('[data-testid=details-routines]').getBoundingClientRect(); const button = el.querySelector('[data-testid=routine-run-now]').getBoundingClientRect(); return button.right <= pane.right + 1 && button.left >= pane.left - 1; })(), fits: [...el.querySelectorAll('span.shrink-0')].every((span) => span.scrollWidth <= span.clientWidth + 1), nameCut: (() => { const name = el.querySelector('span.truncate'); return name === null || name.scrollWidth > name.clientWidth + 1; })() }));");
+  const markers = (label: string) => json(label, "return [...document.querySelectorAll('" + S + " [data-testid=routine-row]')].map((row) => { const marker = row.querySelector('[data-testid=routine-marker]'); return { id: row.dataset.routineId, label: marker?.textContent ?? null, dot: Boolean(marker?.querySelector('.bg-warning')), warn: marker?.classList.contains('text-warning-foreground') ?? null }; });");
   const weekRead = (label: string) =>
     json(
       label,
@@ -315,7 +315,7 @@ try {
   const costsRead = (label: string) =>
     json(label, `return { rows: [...document.querySelectorAll('${S} [data-testid=routine-row]')].map((row) => ({ id: row.dataset.routineId, cost: row.querySelector('[data-testid=routine-cost]')?.textContent ?? null, title: row.getAttribute('title') })), week: document.querySelector('${S} [data-testid=routines-week-total]')?.textContent ?? null };`);
   // The panel's Routines (G2): compact rows (the name, the when or today's marker), no week button,
-  // zone, week total, limits line or cost line: those live in Bot settings › Routines.
+  // zone, week total, limits line or cost line (the full section with them was Bot settings › Routines, gone: see the checks below).
   const panelRead = (label: string, scope: string) =>
     json(label, `const section = document.querySelector('${scope} [data-testid=details-routines]'); return section ? { rows: section.querySelectorAll('[data-testid=routine-row]').length, ends: [...section.querySelectorAll('[data-testid=routine-row]')].filter((row) => row.querySelector('[data-testid=routine-when], [data-testid=routine-marker], [data-testid=routine-model-unavailable]')).length, extras: ['routines-week-open', 'routines-week-total', 'limits-usage', 'routines-zone', 'routine-cost'].filter((id) => section.querySelector('[data-testid=' + id + ']')), wrapMarker: section.querySelector('[data-testid=routine-row][data-routine-id="${wrapId}"] [data-testid=routine-marker]')?.textContent ?? null } : null;`);
   const weekCostRead = (label: string) =>
@@ -347,19 +347,19 @@ try {
     { viewport: [1440, 900] },
     // The panel first (the header's toggle): its compact Routines.
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=chat-header] [data-testid=chat-pill-toggle]" },
     { sleep: 800 },
-    { click: "[data-testid=chat-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-header] [data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-pane] [data-testid=details-routines]" },
     waitFor("document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]').length >= 20"),
     { sleep: 800 },
     panelRead("panel-1440", "[data-testid=details-pane]"),
     { screenshot: path.join(out, "00-panel-routines-1440-dark.png") },
-    // Bot settings › Routines: the full section (a route modal over the chat).
+    // The old Bot settings › Routines link: now the panel's Details tab, the same compact Routines.
     { goto: settingsRoutines },
     { waitFor: `${S} [data-testid=details-routines]` },
-    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]').length >= 20"),
-    waitFor("document.querySelector('[data-testid=bot-settings] [data-testid=routine-missed]')"),
+    waitFor("document.querySelectorAll('" + S + " [data-testid=routine-row]').length >= 20"),
+    waitFor("document.querySelector('" + S + " [data-testid=routine-missed]')"),
     { sleep: 1_000 },
     toRoutines,
     chips("chips"),
@@ -380,7 +380,7 @@ try {
     { viewport: [1440, 900] },
     { goto: settingsRoutines },
     { waitFor: `${S} [data-testid=details-routines]` },
-    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]').length >= 20"),
+    waitFor("document.querySelectorAll('" + S + " [data-testid=routine-row]').length >= 20"),
     { sleep: 1_000 },
     { click: `${S} [data-testid=routines-week-open]` },
     { waitFor: "[data-testid=week-run]" },
@@ -424,16 +424,16 @@ try {
     { viewport: [390, 844] },
     // The phone's Bot sheet (the header's toggle): the same compact rows.
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { waitFor: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     { sleep: 1_200 },
-    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     { waitFor: "[data-testid=details-drawer] [data-testid=details-routines]" },
     waitFor("document.querySelectorAll('[data-testid=details-drawer] [data-testid=routine-row]').length >= 20"),
     { sleep: 900 },
     panelRead("panel-390", "[data-testid=details-drawer]"),
     { goto: settingsRoutines },
     { waitFor: `${S} [data-testid=details-routines]` },
-    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]').length >= 20"),
+    waitFor("document.querySelectorAll('" + S + " [data-testid=routine-row]').length >= 20"),
     { sleep: 1_000 },
     toRoutines,
     costsRead("costs-390"),

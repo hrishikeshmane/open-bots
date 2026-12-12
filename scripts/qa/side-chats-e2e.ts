@@ -6,11 +6,11 @@
 //   - a routine that runs in a fresh chat each time: Run now makes a new chat of the Bot (its
 //     folder, its model), the home chat shows a chip for it that opens it, the routine dialog has
 //     the option on, and a push about it opens that chat (an allowed push path);
-//   - the chat header (shell design §3): the home chat's pill opens the panel, whose ⌄ by the Bot's
-//     name is the chats menu (a side chat's title opens it too); it lists Home chat first, then the
-//     side chats newest first (never a routine's runs), New chat (starts one) and All chats… (the
-//     panel's Library, where Chats live);
-//   - "+" in the Library's Chats starts a side chat (recorded in BotState before it exists), Rename
+//   - the chat header (shell design §3): the home chat's pill opens the panel, whose Details ›
+//     Chats lists the chats (two or more); a side chat's title opens the chats menu: Home chat first,
+//     then the side chats newest first (never a routine's runs), New chat (starts one) and All
+//     chats… (the panel's Details › Chats sub-page);
+//   - "+" in the panel's Chats starts a side chat (recorded in BotState before it exists), Rename
 //     names it, Archive puts it under Archived (its chat says so and takes no message), Unarchive
 //     brings it back; the side chat's breadcrumb leads back to the home chat; presence names the chat;
 //   - a new chat takes its title from its first message, typed in the composer (a short summary
@@ -21,7 +21,7 @@
 //   - two more runs: Chats shows the routine as one row ("3 runs · last …") that unfolds its runs,
 //     (tapping it unfolds the runs, named by when they ran, with how they ended), and the home chat
 //     one chip ("ran 3 times, each in its own chat · Open latest");
-//   - phones: the title menu as a bottom sheet, the Library in the panel's sheet, the phone header
+//   - phones: the panel's Chats in its sheet (no title menu on a phone any more), the phone header
 //     (chat-phone-header); on touch a long press on a chat's row opens its ⋯ menu (the shared hold)
 //     and opens no chat.
 // Screenshots at 1440x900 and 390x844, dark (the titled chat and the long press in light too).
@@ -105,14 +105,28 @@ const titleMenu = (label: string): Step =>
     label,
     "const menu = document.querySelector('[data-testid=title-menu]'); return menu ? { rows: [...menu.querySelectorAll('[data-testid=title-menu-chat]')].map((row) => ({ thread: row.getAttribute('data-thread'), home: row.hasAttribute('data-home'), current: row.hasAttribute('data-current'), text: row.textContent.trim() })), handoffs: Boolean(menu.querySelector('[data-testid=title-menu-handoffs]')), newChat: Boolean(menu.querySelector('[data-testid=title-menu-new]')), all: Boolean(menu.querySelector('[data-testid=title-menu-all]')) } : null;",
   );
-/** The Chats list in the Bot panel's Library (the desktop pane or the phone's sheet), where All chats… opens it. */
-const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]";
-/** A side chat's title menu (its breadcrumb); its All chats… opens the panel's Library. */
+/** The Chats list: the Bot panel's Details › Chats sub-page (the desktop pane or the phone's sheet), where All chats… opens it. */
+const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=chats] [data-testid=details-chats]";
+/** The panel's Details tab, shown. */
+const ROUTINES_PAGE = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=routines]";
+const DETAILS_TAB = "[data-testid=bot-panel-pane][data-tab=details]:not([hidden])";
+/** A side chat's title menu (its breadcrumb); its All chats… opens the panel's Chats. */
 const openTitleMenu: Array<Step> = [press("document.querySelector('[data-testid=chat-header] [data-testid=chat-title]')"), { waitFor: "[data-testid=title-menu] [data-testid=title-menu-all]" }, { sleep: 400 }];
-/** The home chat's chats menu: the ⌄ by the Bot's name in its panel (the header's pill opens the panel). */
-const openHomeChatsMenu: Array<Step> = [{ eval: "document.querySelector('[data-testid=chat-pill-toggle][aria-pressed=false]')?.click(), 'noop'" }, { waitFor: "[data-testid=bot-panel-chats]" }, press("document.querySelector('[data-testid=bot-panel-chats]')"), { waitFor: "[data-testid=title-menu] [data-testid=title-menu-all]" }, { sleep: 400 }];
+/**
+ * The home chat's chats: the panel's Details › Chats row (shown with two or more chats), which the
+ * header's pill opens. The ⌄ chats menu by the Bot's name in the panel is gone (shell design §4).
+ */
+const openHomeChats: Array<Step> = [
+  { eval: "[...document.querySelectorAll('[data-testid=chat-pill-toggle][aria-pressed=false]')].find((el) => el.checkVisibility())?.click(), 'noop'" },
+  { waitFor: "[data-testid=details-pane] [data-testid=library-chats]" },
+  { sleep: 500 },
+  press("document.querySelector('[data-testid=details-pane] [data-testid=library-chats]')"),
+  { waitFor: LIBRARY_CHATS },
+  { sleep: 700 },
+];
 const openAllChats: Array<Step> = [...openTitleMenu, press("document.querySelector('[data-testid=title-menu-all]')"), { waitFor: LIBRARY_CHATS }, { sleep: 700 }];
-const closeModal: Array<Step> = [{ press: "Escape" }, until("!document.querySelector('[data-testid=bot-settings]')", 5_000), { sleep: 500 }];
+/** Closes the Bot panel the Chats list is in (its close; there is no Bot settings modal any more). */
+const closeModal: Array<Step> = [{ eval: "[...document.querySelectorAll('[data-testid=details-close], [data-testid=sheet-done]')].find((el) => el.checkVisibility())?.click(), 'noop'" }, until("!document.querySelector('[data-testid=bot-panel]')", 5_000), { sleep: 500 }];
 // A new side chat's first message, and the title it takes from it (bot-kit chatTitleFromMessage).
 const FIRST_MESSAGE = "can you plan a long weekend in Lisbon for the team offsite in November?";
 const TITLED = "can you plan a long weekend in Lisbon…";
@@ -226,8 +240,8 @@ try {
 
   const web = `http://127.0.0.1:${values["web-port"]}`;
   // 1. Desktop: the chip, the header and its title menu, a new side chat, rename, archive, unarchive.
-  // The chat list is in the Bot panel's Library, reached from the chats menu's "All chats…"; the menu
-  // itself is the quick way to switch chats and start one.
+  // The chat list is the Bot panel's Details › Chats (also a side chat's title menu's "All chats…");
+  // the menu itself is the quick way to switch chats and start one.
   const first = await browse("desktop", [
     { viewport: [1440, 900] },
     { goto: `${web}/bots/${slug}` },
@@ -238,16 +252,11 @@ try {
     json("chip", "const chip = document.querySelector('[data-testid=chat-link]'); return { text: chip?.textContent ?? null, href: chip?.getAttribute('href') ?? null, status: chip?.getAttribute('data-status') ?? null };"),
     json("created-chips", "return [...document.querySelectorAll('[data-testid=event-chip][data-icon=routine-created]')].map((chip) => chip.textContent ?? '');"),
     desktopHeader("header-desktop"),
-    // The home chat's chats menu is the ⌄ by the name in its panel.
-    ...openHomeChatsMenu,
-    titleMenu("menu-home"),
-    json("menu-home-panel", "return Boolean(document.querySelector('[data-testid=details-pane]'));"),
-    { screenshot: path.join(out, "01a-title-menu-1440-dark.png") },
-    // All chats… opens the panel's Library beside the chat.
-    press("document.querySelector('[data-testid=title-menu-all]')"),
-    { waitFor: LIBRARY_CHATS },
-    { sleep: 800 },
-    json("all-chats", `return { path: location.pathname, library: Boolean(document.querySelector('${LIBRARY_CHATS}')), modal: Boolean(document.querySelector('[data-testid=bot-settings]')), behind: Boolean(document.querySelector('[data-testid=chat-link]')) };`),
+    // The home chat's chats: its panel's Details › Chats (the run's chat makes two). The ⌄ chats
+    // menu by the name is gone; the side chat's title menu is checked below.
+    ...openHomeChats,
+    { sleep: 100 },
+    json("all-chats", `return { path: location.pathname, library: Boolean(document.querySelector('${LIBRARY_CHATS}')), modal: Boolean(document.querySelector('[data-app-modal]')), behind: Boolean(document.querySelector('[data-testid=chat-link]')) };`),
     chatsState("chats"),
     json("home-menu", "return Boolean(document.querySelector('[data-testid=chat-row][data-home] [data-testid=chat-menu]'));"),
     { screenshot: path.join(out, "01-home-chip-and-chats-1440-dark.png") },
@@ -269,16 +278,16 @@ try {
     { sleep: 1_500 },
     json("presence-run", "return (window.__presence ?? []).at(-1)?.view ?? null;"),
     { screenshot: path.join(out, "02-routine-run-chat-1440-dark.png") },
-    // A new side chat from the Library's Chats: a "New chat…" row at once, then the chat.
+    // A new side chat from the panel's Chats: a "New chat…" row at once, then the chat.
     ...openAllChats,
     { eval: "(() => { window.__pending = false; new MutationObserver(() => { if (document.querySelector('[data-testid=chat-pending]')) window.__pending = true; }).observe(document.body, { childList: true, subtree: true }); return 'noop'; })()" },
     press("document.querySelector('[data-testid=chat-new]')"),
-    until("location.pathname.includes('/chats/') && /^Chat(?:, .+)?$/.test(document.querySelector('[data-testid=side-chat-title]')?.textContent ?? '') && !document.querySelector('[data-testid=bot-settings]')"),
+    until("location.pathname.includes('/chats/') && /^Chat(?:, .+)?$/.test(document.querySelector('[data-testid=side-chat-title]')?.textContent ?? '') && !document.querySelector('[data-app-modal]')"),
     { sleep: 800 },
     json("new-chat-focus", "return document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null;"),
-    json("new-chat", "return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, empty: Boolean(document.querySelector('[data-testid=chat-empty]')), hint: document.querySelector('[data-testid=side-chat-hint]')?.textContent ?? null, pending: window.__pending === true, modal: Boolean(document.querySelector('[data-testid=bot-settings]')) };"),
+    json("new-chat", "return { path: location.pathname, title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, empty: Boolean(document.querySelector('[data-testid=chat-empty]')), hint: document.querySelector('[data-testid=side-chat-hint]')?.textContent ?? null, pending: window.__pending === true, modal: Boolean(document.querySelector('[data-app-modal]')) };"),
     { screenshot: path.join(out, "03-new-chat-1440-dark.png") },
-    // The Library's Chats marks the chat on screen; rename it there.
+    // The panel's Chats marks the chat on screen; rename it there.
     ...openAllChats,
     json("new-chat-current", "return document.querySelector('[data-testid=details-chats] [aria-current=page]')?.parentElement?.className ?? null;"),
     press(`${rowOf("New chat")}?.querySelector('[data-testid=chat-menu]')`),
@@ -342,7 +351,7 @@ try {
     until(sentMessage("And book the hotel near Chiado")),
     { sleep: 2500 },
     json("titled-again", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
-    // The owner renames it (the Library's Chats): their name stays.
+    // The owner renames it (the panel's Chats): their name stays.
     ...openAllChats,
     press(`${rowOf(TITLED)}?.querySelector('[data-testid=chat-menu]')`),
     { waitFor: "[data-testid=chat-rename]" },
@@ -385,14 +394,10 @@ try {
   );
   type MenuRow = { thread: string | null; home: boolean; current: boolean; text: string };
   type TitleMenu = { rows: Array<MenuRow>; handoffs: boolean; newChat: boolean; all: boolean } | null;
-  const menuHome = first.get("menu-home") as TitleMenu | undefined;
-  check(
-    "the panel's ⌄ by the name opens the chats menu: Home chat (current), New chat and All chats…; a routine's runs aren't listed there",
-    menuHome?.rows[0]?.home === true && menuHome.rows[0].thread === homeId && menuHome.rows[0].current && menuHome.rows[0].text === "Home chat" && !menuHome.rows.some((row) => row.thread === runId) && menuHome.newChat && menuHome.all && first.get("menu-home-panel") === true,
-    { menuHome, panel: first.get("menu-home-panel") },
-  );
+  // Dropped: "the panel's ⌄ by the name opens the chats menu" (the ⌄ is gone with the panel's
+  // redesign; the side chat's title menu below still lists Home chat first and never a routine's runs).
   const allChats = first.get("all-chats") as { path: string; library: boolean; modal: boolean; behind: boolean } | undefined;
-  check("All chats… opens the panel's Library beside the chat (Bot settings has no Chats page; no modal, the address stays the chat's)", allChats?.path === `/bots/${slug}` && allChats.library && !allChats.modal && allChats.behind, allChats);
+  check("the panel's Details › Chats opens the chats list beside the chat (no modal, the address stays the chat's)", allChats?.path === `/bots/${slug}` && allChats.library && !allChats.modal && allChats.behind, allChats);
   const toggleOpen = first.get("toggle-open") as { pane: boolean; pressed: string | null } | undefined;
   check("the header's pill opens the panel (pressed while open)", toggleOpen?.pane === true && toggleOpen.pressed === "true", toggleOpen);
   const chats0 = (first.get("chats") as Array<{ thread: string; home: boolean; text: string; menu: boolean }> | undefined) ?? [];
@@ -403,11 +408,11 @@ try {
   check("presence names the side chat it shows", JSON.stringify(first.get("presence-run")) === JSON.stringify({ kind: "bot", slug, threadId: runId }), first.get("presence-run"));
   const newChat = first.get("new-chat") as { path: string; title: string; empty: boolean; hint: string | null; pending: boolean; modal: boolean } | undefined;
   const sideId = newChat?.path.split("/").at(-1) ?? "";
-  check("+ in the Library's Chats shows a New chat… row at once, then starts a side chat named New chat and opens it (no modal over it)", newChat?.title === "New chat" && newChat.empty === true && newChat.pending === true && newChat.modal === false && sideId.length > 8, newChat);
+  check("+ in the panel's Chats shows a New chat… row at once, then starts a side chat named New chat and opens it (no modal over it)", newChat?.title === "New chat" && newChat.empty === true && newChat.pending === true && newChat.modal === false && sideId.length > 8, newChat);
   check("…ready to type in: its composer has focus (QA pass 2, shot 52)", first.get("new-chat-focus") === "composer-input", first.get("new-chat-focus"));
   check("a new side chat says it is separate, with the same instructions, memory, apps and rules", newChat?.hint === "A separate chat. Same instructions, memory, apps and rules; it doesn't see the home chat.", newChat?.hint);
   const current = first.get("new-chat-current") as string | null | undefined;
-  check("the Library's Chats marks the chat on screen with the panel's pressed-row tint", current?.includes("bg-(--panel-row-press)") === true, current);
+  check("the panel's Chats marks the chat on screen with the panel's pressed-row tint", current?.includes("bg-(--panel-row-press)") === true, current);
   const archived = first.get("archived") as { banner: string | null; toggle: string | null; open: string | null; composer: boolean | null; placeholder: string | null; prompt: boolean; toast: boolean; undo: boolean } | undefined;
   check("an archived chat says so, takes no message (\"Archived\"), has no prompt, and sits under Archived, opened", archived?.banner?.includes("This chat is archived") === true && archived.composer === true && archived.placeholder === "Archived" && archived.prompt === false && archived.toggle?.includes("Archived (1)") === true && archived.open === "true", archived);
   check("Archive says so in a toast with Undo", archived?.toast === true && archived.undo === true, archived);
@@ -431,7 +436,7 @@ try {
   const titledTitle = first.get("titled-title") as { path: string; title: string | null } | undefined;
   const titled = first.get("titled") as { row: boolean; current: boolean } | undefined;
   check(
-    `a new chat takes its title from its first message (its first line, cut on a word, no model call): "${TITLED}" in the header and the Library's Chats`,
+    `a new chat takes its title from its first message (its first line, cut on a word, no model call): "${TITLED}" in the header and the panel's Chats`,
     titledTitle?.title === TITLED && titledTitle.path === menuNew?.path && titled?.row === true && titled.current,
     { titledTitle, titled },
   );
@@ -482,7 +487,7 @@ try {
   }
   const latestRun = runIds.at(-1)!;
 
-  // 2. Desktop again: the grouped runs (the panel's Library, opened cold by the
+  // 2. Desktop again: the grouped runs (the panel's Chats, opened cold by the
   // /bots/<slug>/edit?section=chats deep link: beside the home chat), the routine dialog (Bot settings › Routines), a deep link, and Delete.
   const second = await browse("delete", [
     { viewport: [1440, 900] },
@@ -503,12 +508,13 @@ try {
     ...dark,
     { sleep: 800 },
     json("deep-link", "return document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null;"),
+    // The old Routines link opens the panel's Details tab, where the routines are.
     { goto: `${web}/bots/${slug}/edit?section=routines` },
-    { waitFor: "[data-testid=bot-settings] [data-testid=routine-row]" },
+    { waitFor: `${ROUTINES_PAGE} [data-testid=routine-row]` },
     ...dark,
     { sleep: 600 },
-    json("routine-row", "return document.querySelector('[data-testid=bot-settings] [data-testid=routine-row]')?.textContent ?? null;"),
-    press("document.querySelector('[data-testid=bot-settings] [data-testid=routine-row]')"),
+    json("routine-row", `return document.querySelector('${ROUTINES_PAGE} [data-testid=routine-row]')?.textContent ?? null;`),
+    press(`document.querySelector('${ROUTINES_PAGE} [data-testid=routine-row]')`),
     { waitFor: "[data-testid=routine-fresh-chat]" },
     { sleep: 600 },
     json("fresh-toggle", "const toggle = document.querySelector('[data-testid=routine-fresh-chat]'); return toggle?.getAttribute('aria-checked') ?? toggle?.getAttribute('data-checked') ?? null;"),
@@ -516,8 +522,8 @@ try {
     { press: "Escape" },
     until("!document.querySelector('[data-testid=routine-fresh-chat]')", 5_000),
     { sleep: 600 },
-    json("dialog-esc", "return { modal: document.querySelector('[data-testid=bot-settings]')?.getAttribute('data-section') ?? null, path: location.pathname };"),
-    // Back to Chats: the panel's Library (Bot settings has no Chats page).
+    json("dialog-esc", "return { tab: [...document.querySelectorAll('[data-testid=bot-panel-pane]')].find((el) => !el.hidden)?.getAttribute('data-tab') ?? null, page: document.querySelector('[data-testid=bot-panel-subpage]')?.getAttribute('data-page') ?? null, path: location.pathname };"),
+    // Back to Chats: the panel's Details › Chats.
     { goto: `${web}/bots/${slug}/edit?section=chats` },
     { waitFor: LIBRARY_CHATS },
     { sleep: 600 },
@@ -549,7 +555,7 @@ try {
   check("the delete asks plainly", second.get("delete-copy") === "The chat and its messages are deleted for good. What Chief of Staff saved to memory or files stays. Archive keeps it out of the way instead.", second.get("delete-copy"));
   const runs = second.get("runs") as { path: string; library: boolean; expanded: string | null; rows: Array<string> } | undefined;
   check(
-    "tapping the routine's row unfolds its runs (it opens none: the Library stays open on the home chat), each named by when it ran, with how it ended",
+    "tapping the routine's row unfolds its runs (it opens none: the Chats list stays open on the home chat), each named by when it ran, with how it ended",
     runs?.path === `/bots/${slug}` && runs.library && runs.expanded === "true" && runs.rows.length === 3 && runs.rows.every((text) => /^Today \d{1,2}:\d{2}(:\d{2})?\s?[AP]M( · \d+(st|nd|rd|th) run)?(Done|Failed|Running)$/.test(text.trim())),
     runs,
   );
@@ -561,10 +567,10 @@ try {
     new Set(headings).size === headings.length && headings.every((text) => /:\d{2}:\d{2}/.test(text) === headings.some((other) => other !== text && sameMinute(other) === sameMinute(text))),
     headings,
   );
-  check("the routine's row (Bot settings › Routines) says it runs in its own chat", String(second.get("routine-row") ?? "").includes("· own chat"), second.get("routine-row"));
+  check("the routine's row (the panel's Details › Routines) says it runs in its own chat", String(second.get("routine-row") ?? "").includes("· own chat"), second.get("routine-row"));
   check("the routine dialog shows Run in a fresh chat each time, on", ["true", ""].includes(String(second.get("fresh-toggle"))), second.get("fresh-toggle"));
-  const dialogEsc = second.get("dialog-esc") as { modal: string | null; path: string } | undefined;
-  check("Esc closes the routine dialog first; Bot settings stays open", dialogEsc?.modal === "routines" && dialogEsc.path === `/bots/${slug}/edit`, dialogEsc);
+  const dialogEsc = second.get("dialog-esc") as { tab: string | null; page: string | null; path: string } | undefined;
+  check("Esc closes the routine dialog first; the panel stays open on Details", dialogEsc?.tab === "details" && dialogEsc.page === null && dialogEsc.path === `/bots/${slug}`, dialogEsc);
   const chats1 = (second.get("chats") as Array<{ thread: string }> | undefined) ?? [];
   check("Delete (asked first) takes the chat off the list, and nothing stayed", !chats1.some((chat) => chat.thread === sideId) && second.get("note") === null, { chats1, note: second.get("note") });
   check("a deleted chat's address says it isn't one of the Bot's", String(second.get("deleted-page") ?? "").includes("isn't one of Chief of Staff's"), second.get("deleted-page"));
@@ -579,25 +585,19 @@ try {
   const homeDelete = await control.deleteBotChat(slug, homeId);
   check("the launcher refuses to delete the home chat", !homeDelete.ok && homeDelete.status === 409, homeDelete);
 
-  // 3. Phone: the title menu (a bottom sheet), the Library's Chats (the panel's sheet), a side chat's header.
-  const openPhoneTitleMenu: Array<Step> = [press("document.querySelector('[data-testid=chat-phone-header] [data-testid=chat-title]')"), { waitFor: "[data-testid=title-menu] [data-testid=title-menu-all]" }, { sleep: 700 }];
-  const phoneAllChats: Array<Step> = [...openPhoneTitleMenu, press("document.querySelector('[data-testid=title-menu-all]')"), { waitFor: LIBRARY_CHATS }, { sleep: 700 }];
+  // 3. Phone: the panel's Chats (in its sheet), a side chat's header. A phone has no title menu any
+  // more (it was the panel's ⌄ by the name): the pill opens the sheet, Details › Chats the list.
+  const phoneAllChats: Array<Step> = openHomeChats;
   const phone = await browse("phone", [
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=chat-link]" },
-    { waitFor: "[data-testid=chat-phone-header] [data-testid=chat-title]" },
+    { waitFor: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     ...dark,
     { sleep: 800 },
     { screenshot: path.join(out, "08-home-chip-390-dark.png") },
-    ...openPhoneTitleMenu,
-    titleMenu("phone-menu"),
-    json("phone-menu-rows", "return Math.min(...[...document.querySelectorAll('[data-testid=title-menu] [data-testid=title-menu-chat], [data-testid=title-menu-new], [data-testid=title-menu-all]')].map((row) => Math.round(row.getBoundingClientRect().height)));"),
-    { screenshot: path.join(out, "09a-title-menu-390-dark.png") },
-    press("document.querySelector('[data-testid=title-menu-all]')"),
-    { waitFor: LIBRARY_CHATS },
-    { sleep: 700 },
-    json("phone-settings", `return { library: Boolean(document.querySelector('[data-testid=details-drawer] ${LIBRARY_CHATS}')), modal: Boolean(document.querySelector('[data-testid=bot-settings]')), menu: Boolean(document.querySelector('[data-testid=title-menu]')) };`),
+    ...phoneAllChats,
+    json("phone-settings", `return { library: Boolean(document.querySelector('[data-testid=details-drawer] ${LIBRARY_CHATS}')), modal: Boolean(document.querySelector('[data-app-modal]')), menu: Boolean(document.querySelector('[data-testid=title-menu]')) };`),
     chatsState("chats"),
     { screenshot: path.join(out, "09-chats-settings-390-dark.png") },
     press("document.querySelector('[data-testid=chat-group-row] [data-testid=chat-open]')"),
@@ -609,7 +609,7 @@ try {
     until("location.pathname.includes('/chats/')"),
     { waitFor: "[data-testid=side-chat-title]" },
     { sleep: 900 },
-    json("phone-side", "return { title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, back: document.querySelector('[data-testid=chat-back]')?.getAttribute('href') ?? null, modal: Boolean(document.querySelector('[data-testid=bot-settings]')), sheet: Boolean(document.querySelector('[data-testid=details-drawer]')) };"),
+    json("phone-side", "return { title: document.querySelector('[data-testid=side-chat-title]')?.textContent ?? null, back: document.querySelector('[data-testid=chat-back]')?.getAttribute('href') ?? null, modal: Boolean(document.querySelector('[data-app-modal]')), sheet: Boolean(document.querySelector('[data-testid=details-drawer]')) };"),
     { screenshot: path.join(out, "10-side-chat-390-dark.png") },
     // QA v0.2: the phone header cut names ("Research An…"). The Bot's name first, the chat's title under it.
     { goto: `${web}/bots/${slug}/chats/${titledId}` },
@@ -623,7 +623,7 @@ try {
     { screenshot: path.join(out, "13-side-chat-header-390-light.png") },
     ...dark,
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=chat-phone-header] [data-testid=chat-title]" },
+    { waitFor: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
     ...dark,
     { sleep: 900 },
     headerJson("header-home"),
@@ -632,7 +632,7 @@ try {
     { sleep: 400 },
     { screenshot: path.join(out, "14-home-chat-header-390-light.png") },
     ...dark,
-    // On touch, a long press on a chat's row (the Library's Chats) opens its menu (the ⋯ button's), and opens no chat.
+    // On touch, a long press on a chat's row (the panel's Chats) opens its menu (the ⋯ button's), and opens no chat.
     ...phoneAllChats,
     { eval: `document.querySelector('[data-testid=chat-row][data-thread="${titledId}"]')?.scrollIntoView({ block: 'center' }), 'noop'` },
     { sleep: 400 },
@@ -660,16 +660,12 @@ try {
     json("pen-hold", `return { rename: Boolean(document.querySelector('[data-testid=chat-rename]')), delete: Boolean(document.querySelector('[data-testid=chat-delete]')), path: location.pathname, library: Boolean(document.querySelector('${LIBRARY_CHATS}')) };`),
     { screenshot: path.join(out, "12b-chat-row-pen-hold-390-dark.png") },
   ]);
-  const phoneMenu = phone.get("phone-menu") as TitleMenu | undefined;
-  check(
-    "on a phone the name opens the title menu as a bottom sheet: Home chat first, the side chats, New chat, All chats…; rows 44px+",
-    phoneMenu?.rows[0]?.home === true && phoneMenu.rows.some((row) => row.thread === titledId) && phoneMenu.newChat && phoneMenu.all && Number(phone.get("phone-menu-rows")) >= 44,
-    { phoneMenu, min: phone.get("phone-menu-rows") },
-  );
+  // Dropped: "on a phone the name opens the title menu as a bottom sheet" (a phone's title menu was
+  // the panel's ⌄ by the name, gone with the panel's redesign).
   const phoneSettings = phone.get("phone-settings") as { library: boolean; modal: boolean; menu: boolean } | undefined;
-  check("…its All chats… opens the panel's sheet on its Library (no Bot settings page), the title menu's sheet gone", phoneSettings?.library === true && !phoneSettings.modal && !phoneSettings.menu, phoneSettings);
+  check("on a phone the pill opens the panel's sheet, whose Details › Chats lists the chats (no modal, no menu)", phoneSettings?.library === true && !phoneSettings.modal && !phoneSettings.menu, phoneSettings);
   const phoneSide = phone.get("phone-side") as { title: string | null; back: string | null; modal: boolean; sheet: boolean } | undefined;
-  check("on a phone, a chat opened from the Library's Chats closes the sheet; its header names the chat and goes back to the home chat", phoneSide?.title === "Morning brief" && phoneSide.back === `/bots/${slug}` && phoneSide.modal === false && phoneSide.sheet === false, phoneSide);
+  check("on a phone, a chat opened from the panel's Chats closes the sheet; its header names the chat and goes back to the home chat", phoneSide?.title === "Morning brief" && phoneSide.back === `/bots/${slug}` && phoneSide.modal === false && phoneSide.sheet === false, phoneSide);
   type Header = { name: string | null; nameWhole: boolean | null; title: string | null; titleShown: boolean; titleBelow: boolean | null; back: boolean; toggle: boolean; label: string | null; shield: boolean; pill: boolean; inside: boolean | null };
   const headerSide = phone.get("header-side") as Header | undefined;
   check(

@@ -18,6 +18,8 @@ import { useSyncExternalStore } from "react";
 import { t3 } from "../../connection/client";
 import { runCommand } from "../../lib/commands";
 import { liveRecording } from "./liveRecording";
+import { microphoneToOpen } from "./microphones";
+import { readVoicePrefs } from "./voicePrefs";
 
 export type ServerSpeechStatus = SpeechStatusView | "unreachable" | "unknown";
 
@@ -61,8 +63,12 @@ export function useServerSpeech(environmentId: EnvironmentId | null): ServerSpee
   );
 }
 
-/** The language dictated in: the browser's own (the server picks the nearest its model has). */
-export function speechLanguage(): string {
+/**
+ * The language dictated in: the one chosen in Settings › Voice, else ("auto") the browser's own.
+ * The server picks the nearest its model has.
+ */
+export function speechLanguage(chosen: string = readVoicePrefs().language): string {
+  if (chosen !== "auto") return chosen;
   return (typeof navigator !== "undefined" && navigator.language) || "auto";
 }
 
@@ -149,7 +155,8 @@ export function createServerCapture(input: {
 }) {
   return createBrowserPcmCapture(
     {
-      getMicrophoneId: () => "",
+      // The microphone chosen in Settings › Voice when it is plugged in, else the default (no error).
+      getMicrophoneId: () => microphoneToOpen(readVoicePrefs().microphone.id),
       onLevel: liveRecording.setLevel,
       onDurationLimit: input.onDurationLimit,
       onError: input.onError,

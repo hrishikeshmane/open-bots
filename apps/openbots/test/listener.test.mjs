@@ -125,6 +125,37 @@ describe("who listens on a loopback port (/proc; security review of FI-03)", () 
     assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: () => ({ status: 1, stdout: "" }) }).supported, false, "no netstat: unsupported");
   });
 
+  it("on macOS 15 reads netstat's older table, with the pid in its own column", () => {
+    // `netstat -anv -p tcp` on macOS 15.8: `pid epid` columns where macOS 26 prints `process:pid`.
+    const me = 501;
+    const header = "Proto Recv-Q Send-Q  Local Address          Foreign Address        (state)          rxbytes      txbytes  rhiwat  shiwat    pid   epid state  options           gencnt    flags   flags1 usecnt rtncnt fltrs";
+    const rest = "00080 00000006 0000000000002614 00000001 00000900      1      0 000000";
+    const netstat = [
+      "Active Internet connections (including servers)",
+      header,
+      `tcp4       0      0  127.0.0.1.4861         *.*                    LISTEN                 0            0  131072  131072    700      0 ${rest}`,
+      `tcp4       0      0  127.0.0.1.4862         *.*                    LISTEN                 0            0  131072  131072    900    900 ${rest}`,
+      `tcp46      0      0  *.4863                 *.*                    LISTEN                 0            0  131072  131072    333      0 ${rest}`,
+      `tcp6       0      0  ::1.4864               *.*                    LISTEN                 0            0  131072  131072    701      0 ${rest}`,
+      `tcp4       0      0  127.0.0.1.4861         127.0.0.1.50000        ESTABLISHED            0            0  131072  131072    702      0 ${rest}`,
+    ].join("\n");
+    const owners = { 700: me, 701: me, 900: me, 333: 4242 };
+    const run = (command, args) => {
+      if (command === "/usr/sbin/netstat") return { status: 0, stdout: netstat };
+      if (command === "/bin/ps" && args[1] === "pid=,uid=") return { status: 0, stdout: args[3].split(",").filter((pid) => pid in owners).map((pid) => `${pid} ${owners[pid]}`).join("\n") };
+      return { status: 1, stdout: "" };
+    };
+    const at = (port, pids) => checkListener(port, { pids, uid: me, platform: "darwin", run });
+    assert.deepEqual(at(4861, [700]), { supported: true, listening: true, ok: true, reason: null, holders: [] }, "this install's server is seen, and an ESTABLISHED row is no listener");
+    assert.deepEqual(at(4862, [700]).holders, [900], "the pid column, not the effective pid's");
+    assert.match(at(4863, [700]).reason, /a process of another user \(uid 4242\) listens on 127\.0\.0\.1:4863/);
+    assert.equal(at(4864, [701]).listening, false, "[::1] doesn't take 127.0.0.1");
+    assert.equal(at(4999, [700]).listening, false, "a free port");
+    // A table whose columns it doesn't know: it can't tell, so it refuses instead of reading "nothing listens".
+    const unknown = netstat.replace("    pid   epid state", "  owner  other state");
+    assert.equal(checkListener(4861, { pids: [700], uid: me, platform: "darwin", run: (command) => (command === "/usr/sbin/netstat" ? { status: 0, stdout: unknown } : { status: 1, stdout: "" }) }).supported, false);
+  });
+
   it("reads a command name with spaces and parentheses in /proc/<pid>/stat", () => {
     const procRoot = fakeProc({ pids: { 800: { pgrp: 800, comm: "t3 (main) x" }, 801: { pgrp: 800, comm: "a) 9 9 9" } } });
     assert.deepEqual(processGroup(800, { procRoot, platform: "linux" }).toSorted(), [800, 801]);
