@@ -22,6 +22,7 @@ concurrency:
 
 jobs:
   launcher:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
     name: Launcher tests and file modes (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 80
@@ -84,6 +85,7 @@ jobs:
           echo "modes=${{ steps.modes.outcome }} setup=${{ steps.setup.outcome }} launcher_tests=${{ steps.launcher_tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   workspace:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
     name: Setup, typecheck, package tests, server (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 60
@@ -186,6 +188,7 @@ jobs:
           echo "setup=${{ steps.setup.outcome }} typecheck=${{ steps.typecheck.outcome }} package_tests=${{ steps.package_tests.outcome }} guards=${{ steps.guards.outcome }} server_fetch=${{ steps.server_fetch.outcome }} setup_server=${{ steps.setup_server.outcome }} launcher_start=${{ steps.launcher_start.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   desktop:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
     name: Desktop app tests (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 30
@@ -218,6 +221,7 @@ jobs:
   # Can the Linux build run in WSL2 here, and does a 127.0.0.1 listener inside WSL answer on the
   # Windows side? Ubuntu from Microsoft's own store feed; nothing else is installed or started.
   wsl:
+    if: ${{ !contains(github.event.head_commit.message, '[packages-only]') }}
     name: WSL2 facts (Windows x64)
     runs-on: windows-latest
     timeout-minutes: 30
@@ -259,3 +263,66 @@ jobs:
         shell: bash
         run: |
           echo "install=${{ steps.install.outcome }} inside=${{ steps.inside.outcome }} forward=${{ steps.forward.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # One package at a time, so one failing package does not hide the others (pnpm's recursive run
+  # stops at the first), and the pinned server's Windows binary run once by itself.
+  packages:
+    name: Each package's typecheck and tests, and t3.exe itself (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false && git config --global core.longpaths true
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          submodules: false
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.14.0
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
+      - name: npm run setup (the workspace install; the server step is expected to stop)
+        continue-on-error: true
+        timeout-minutes: 15
+        run: npm run setup
+      - name: Typecheck and tests, one package at a time
+        continue-on-error: true
+        timeout-minutes: 25
+        shell: bash
+        run: |
+          for pkg in bot-kit bot-ui bot-web t3-adapter fake-agent connectors-mcp; do
+            for task in typecheck test; do
+              if node scripts/ws.mjs "$task" "@open-bots/$pkg" > "$RUNNER_TEMP/$pkg-$task.log" 2>&1; then r=PASS; else r=FAIL; fi
+              counts=$(grep -aE "Tests +[0-9]+|Test Files +[0-9]+|^ℹ (tests|pass|fail) [0-9]+|error TS[0-9]+" "$RUNNER_TEMP/$pkg-$task.log" | sed 's/\x1b\[[0-9;]*m//g' | sort | uniq -c | sort -rn | head -n 6 | tr '\n' ';')
+              echo "$r $pkg $task :: $counts"
+            done
+          done
+          for pkg in bot-kit bot-web t3-adapter; do echo "=== first failures: $pkg test"; grep -aE "FAIL |✗|×|Error:" "$RUNNER_TEMP/$pkg-test.log" | head -n 12; echo "=== first errors: $pkg typecheck"; grep -a "error TS" "$RUNNER_TEMP/$pkg-typecheck.log" | head -n 5; done
+      - name: The pinned server's Windows binary runs (checked against the pinned SHA256SUMS)
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $tag = node -p "require('./t3-pin.json').tag"; $ver = $tag.TrimStart('v'); $base = "https://github.com/pingdotgg/t3code/releases/download/$tag"
+          $d = Join-Path $env:RUNNER_TEMP "srv"; New-Item -ItemType Directory -Force $d | Out-Null
+          Invoke-WebRequest -UseBasicParsing "$base/SHA256SUMS" -OutFile "$d\SHA256SUMS"
+          $sums = (Get-FileHash "$d\SHA256SUMS" -Algorithm SHA256).Hash.ToLower(); $pinned = node -p "require('./t3-pin.json').server.sumsSha256"
+          "SHA256SUMS $sums pinned $pinned"; if ($sums -ne $pinned) { throw "sums differ" }
+          $name = "t3-$ver-win32-x64.zip"; $want = ((Get-Content "$d\SHA256SUMS") | Where-Object { $_ -match " $name$" }).Split(" ")[0]
+          Invoke-WebRequest -UseBasicParsing "$base/$name" -OutFile "$d\$name"
+          $got = (Get-FileHash "$d\$name" -Algorithm SHA256).Hash.ToLower(); "archive $got want $want"; if ($got -ne $want) { throw "archive differs" }
+          New-Item -ItemType Directory -Force "$d\x" | Out-Null
+          & "$env:SystemRoot\System32\tar.exe" -xzf "$d\$name" -C "$d\x"; "tar.exe exit $LASTEXITCODE (a .zip given -xzf)"
+          Get-ChildItem "$d\x" | Select-Object -First 10 | Format-Table -AutoSize Name, Length
+          $exe = Get-ChildItem "$d\x" -Recurse -Filter t3.exe | Select-Object -First 1
+          "t3.exe: $($exe.FullName)"; (Get-AuthenticodeSignature $exe.FullName) | Format-List Status, SignerCertificate
+          & $exe.FullName --version; "t3.exe --version exit $LASTEXITCODE"
