@@ -58,13 +58,11 @@ const { values } = parseArgs({
 // SPECIAL holds only what the source can't say. `ports`: the port flags, when they are not the
 // lane's (server-offline runs in a network namespace with its own). `serve`: a bot-web the script
 // wants running first ("preview" the built app, "dev" Vite), pointed at its T3. `minutes`: its
-// timeout. `laneDir`: a flag that takes the lane's state dir. `portRun`: it takes `--port-base` and that many ports in a row from it. `notRun`: why this
+// timeout. `portRun`: it takes `--port-base` and that many ports in a row from it. `notRun`: why this
 // runner leaves it out.
 const SPECIAL = {
   "chat-claude-fixes-e2e.ts": { serve: "preview" },
   "codex-bots-stub-e2e.ts": { serve: "preview" },
-  // Its --state is a dev state dir it wipes but for runtime/ and compat/: the lane's own.
-  "connect-claude-e2e.ts": { laneDir: "state" },
   "codex-honesty-e2e.ts": { serve: "preview" },
   "env-pointers-e2e.ts": { serve: "preview" },
   "fresh-install-app-e2e.ts": { serve: "dev" },
@@ -163,7 +161,6 @@ function argsFor(script, lane, shots) {
   if (SPECIAL[script]?.portRun) return ["--port-base", String(lane.ports[0])];
   const args = ports.flatMap((name, index) => [`--${name}`, String(lane.ports[index])]);
   if (outFlag) args.push(`--${outFlag}`, shots);
-  if (SPECIAL[script]?.laneDir) args.push(`--${SPECIAL[script].laneDir}`, lane.devDir);
   return args;
 }
 
