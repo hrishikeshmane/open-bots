@@ -64,6 +64,8 @@ export interface ChatStateMeta {
   readonly history: { readonly hasMoreHistory: boolean; readonly loading: boolean; readonly error: string | null };
 }
 
+const NO_PENDING: ThreadChatView["pending"] = { approvals: [], questions: [] };
+
 export const LIVE_META: ChatStateMeta = { status: "live", error: null, history: { hasMoreHistory: false, loading: false, error: null } };
 
 const str = (value: unknown): string | null => (typeof value === "string" ? value : null);
@@ -579,6 +581,14 @@ export function createChatViewMapper() {
     }
     const open = <T extends { readonly requestId: string }>(list: ReadonlyArray<T>) => (endedWithRun.size === 0 ? list : list.filter((entry) => !endedWithRun.has(entry.requestId)));
     const pendingRequests = derivePendingThreadRequests(projection);
+    // An open request read from the cache (or held over a reconnect) is not the server's word that
+    // it is still open: until the thread is live it has no card, so nothing can answer it.
+    const confirmed = meta.status === "live";
+    const unconfirmed = confirmed ? null : new Set<string>([...pendingRequests.approvals, ...pendingRequests.userInputs].map((request) => request.requestId));
+    const shownItems =
+      unconfirmed === null
+        ? viewItems
+        : viewItems.filter((item) => !(((item.kind === "approval" || item.kind === "question") && unconfirmed.has(item.requestId)) || (item.kind === "secret" && item.secretStatus === "pending")));
     const queue = deriveThreadQueueWorkflowState(projection);
     const session = projection.providerSessions.findLast((candidate) => candidate.providerInstanceId === projection.thread.providerInstanceId);
     const turns = session?.capabilities.turns;
@@ -597,6 +607,41 @@ export function createChatViewMapper() {
       };
     };
 
+    const pending: ThreadChatView["pending"] = !confirmed
+      ? NO_PENDING
+      : {
+          approvals: open(pendingRequests.approvals).map((approval) => {
+            const link = requestLink(approval.requestId);
+            return {
+              requestId: approval.requestId,
+              requestKind: approval.requestKind,
+              createdAt: approval.createdAt,
+              prompt: approval.detail ?? null,
+              appName: approval.appName ?? null,
+              options: toApprovalOptions(approval.options),
+              nativeId: link.nativeId,
+              providerTurnId: link.providerTurnId,
+              runId: link.runId,
+              live: approval.responseCapability === "live",
+              providerSessionId: link.providerSessionId,
+              reason: approval.reason ?? null,
+              fullAccessOverride: approval.fullAccessOverride ?? null,
+              feedback: link.feedback,
+            };
+          }),
+          questions: open(pendingRequests.userInputs).map((question) => {
+            const link = requestLink(question.requestId);
+            return {
+              requestId: question.requestId,
+              createdAt: question.createdAt,
+              questions: toChatQuestions(question.questions),
+              dismissible: question.dismissible,
+              nativeId: link.nativeId,
+              runId: link.runId,
+              live: question.responseCapability === "live" || question.responseCapability === "message",
+            };
+          }),
+        };
     const view: ThreadChatView = {
       threadId: projection.thread.id,
       projectId: projection.thread.projectId,
@@ -617,46 +662,14 @@ export function createChatViewMapper() {
         lastError: runtime?.lastError ?? null,
         providerReportedAt: working && activityRun ? providerReportedAt(projection, activityRun.runId) : null,
       },
-      items: viewItems,
+      items: shownItems,
       // T3's ChatView: the newest live turn report, the active provider thread, the compactions.
       context: contextWindowView(
         rows,
         latestProviderTurnTokenUsage(projection.providerTurns),
         projection.providerThreads.find((thread) => thread.id === projection.thread.activeProviderThreadId),
       ),
-      pending: {
-        approvals: open(pendingRequests.approvals).map((approval) => {
-          const link = requestLink(approval.requestId);
-          return {
-            requestId: approval.requestId,
-            requestKind: approval.requestKind,
-            createdAt: approval.createdAt,
-            prompt: approval.detail ?? null,
-            appName: approval.appName ?? null,
-            options: toApprovalOptions(approval.options),
-            nativeId: link.nativeId,
-            providerTurnId: link.providerTurnId,
-            runId: link.runId,
-            live: approval.responseCapability === "live",
-            providerSessionId: link.providerSessionId,
-            reason: approval.reason ?? null,
-            fullAccessOverride: approval.fullAccessOverride ?? null,
-            feedback: link.feedback,
-          };
-        }),
-        questions: open(pendingRequests.userInputs).map((question) => {
-          const link = requestLink(question.requestId);
-          return {
-            requestId: question.requestId,
-            createdAt: question.createdAt,
-            questions: toChatQuestions(question.questions),
-            dismissible: question.dismissible,
-            nativeId: link.nativeId,
-            runId: link.runId,
-            live: question.responseCapability === "live" || question.responseCapability === "message",
-          };
-        }),
-      },
+      pending,
       requests: projection.runtimeRequests.map((request) => {
         const ended = endedWithRun.get(request.id);
         // The provider's id for what it asks about: the codex-bots gate refuses a second request for one call.
@@ -701,7 +714,7 @@ export function createChatViewMapper() {
     const shared = shareStructure(previousView, view);
     // A new row object with the same content: remember the shared item, so it is not compared again.
     // (Not an `unreported` copy: the row's own item stays what T3 sent.)
-    for (let index = 0; index < items.length; index += 1) {
+    for (let index = 0; shownItems === viewItems && index < items.length; index += 1) {
       if (viewItems[index] === items[index] && shared.items[index] !== items[index]) itemCache.set(rows[index]!, shared.items[index]!);
     }
     previousView = shared;

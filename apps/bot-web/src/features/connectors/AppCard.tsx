@@ -7,7 +7,7 @@
  * last in place (`Crossfade`): one pill width, one line, so nothing in the row moves.
  * `line` replaces the card's own line (Manage's "alex@example.com · 12 actions").
  */
-import { addAppErrorText, cardLine, entrySignIn, signInMethods, type AppCard as Card } from "@open-bots/bot-kit/connectors";
+import { addAppErrorText, appsSetupLine, cardLine, entrySignIn, signInMethods, type AppCard as Card } from "@open-bots/bot-kit/connectors";
 import type { ExecutorStatus } from "@open-bots/bot-kit/control";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
@@ -52,15 +52,23 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
   return null;
 }
 
-/** Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. */
-const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px]";
+/**
+ * Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. Below md it
+ * is 44px tall (SmallButton's phone size, said again in this same argument: bot-ui's cn lets a
+ * later plain `h-[26px]` replace SmallButton's own `max-md:h-11`, QA Q-17), still 97 wide.
+ */
+const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px] max-md:h-11 max-md:px-4 max-md:text-[15px]";
 
 /** What a card shows, by its sign-in flow first (it knows sooner than the catalog does), then its state. */
 export type CardEnd = "connect" | "add" | "sign-in-again" | "cancel" | "try-again" | "connected" | "none";
-export type CardLine = { readonly face: "line" | "error" | "quiet-error"; readonly text: string } | { readonly face: "opening" } | { readonly face: "waiting" } | { readonly face: "done"; readonly label: string };
+/** `opening` with `text`: apps are being set up first (the first Connect), and how far that is. */
+export type CardLine = { readonly face: "line" | "error" | "quiet-error"; readonly text: string } | { readonly face: "opening"; readonly text?: string } | { readonly face: "waiting" } | { readonly face: "done"; readonly label: string };
 
-export function cardFaces(input: { readonly card: Card; readonly flow: ConnectFlow; readonly busy: boolean; readonly error: string | null; readonly phone: boolean; readonly line?: string | undefined }): { readonly end: CardEnd; readonly line: CardLine } {
+export function cardFaces(input: { readonly card: Card; readonly flow: ConnectFlow; readonly busy: boolean; readonly error: string | null; readonly phone: boolean; readonly line?: string | undefined; readonly status?: ExecutorStatus | null }): { readonly end: CardEnd; readonly line: CardLine } {
   const { card, flow, phone } = input;
+  // A first Connect sets apps up before it can sign in (QA Q-12): the card says how far, not just "Connecting…".
+  const settingUp = input.busy && input.status !== undefined && !(input.status?.configured === true && input.status.reachable);
+  if (settingUp) return { end: "cancel", line: { face: "opening", text: appsSetupLine(input.status ?? null) ?? "Getting apps ready…" } };
   if (input.busy || flow.status === "starting") return { end: "cancel", line: { face: "opening" } };
   if (flow.status === "waiting") return { end: "cancel", line: { face: "waiting" } };
   // Signed in: Connected now, before the catalog read again says so.
@@ -107,7 +115,7 @@ export function AppCardView(props: { readonly card: Card; readonly status: Execu
     if (problem) setError(problem);
   };
   const signedOut = card.app?.accounts.find((account) => account.signIn === "reconnect" || account.health === "credentials_rejected" || account.health === "forbidden") ?? card.app?.accounts[0];
-  const faces = cardFaces({ card, flow, busy, error, phone, line: props.line });
+  const faces = cardFaces({ card, flow, busy, error, phone, line: props.line, status: props.status });
   const working = faces.end === "cancel";
   const open = () => pushView({ kind: "detail", key: card.key });
   const end = (() => {
@@ -196,7 +204,7 @@ function Line(props: { readonly line: CardLine; readonly onShowWindow: () => voi
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground" data-testid="card-connecting">
           <Spinner className="size-3.5 shrink-0" />
           <span className="truncate" data-testid="app-card-line">
-            Connecting…
+            {line.text ?? "Connecting…"}
           </span>
         </span>
       );

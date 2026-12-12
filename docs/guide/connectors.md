@@ -41,7 +41,10 @@ Everything happens in the web app. No terminal, no commands.
    It's a catalog of about 1,800 apps, each with its own icon. Search, pick a category (Email &
    chat, Calendar, Docs & files, Work, Code, More), or start with **Recommended**.
 2. **Press Connect.** Apps are on by default: OpenBots gets them ready by itself as it starts.
-   While it does, one quiet line says how far it is ("Getting apps ready… 40%"). It downloads the
+   While it does, one quiet line says how far it is ("Getting apps ready… 40%"), and so does the
+   app you pressed Connect on. Until then only Notion, Linear and Atlassian are listed: a search
+   for another app says "Apps are getting ready" (and gets them ready, if nothing has yet), and
+   its results show up when they are. It downloads the
    pinned Executor release, checked by sha256; a download that doesn't match installs nothing.
    If you turned apps off, the line says "Apps are off." with **Turn on**.
 3. **Sign in.** A small window opens at the service. Sign in and allow; it comes back to OpenBots,
@@ -161,7 +164,8 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 Two ways:
 
 - **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: **Apps** in its
-  panel (**Details › Apps**). Pick an app and an account, choose the classes, and **Save**.
+  panel (**Details › Apps**). Before it has any, that page names the apps it works best with (its
+  template's). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever
@@ -169,7 +173,8 @@ Two ways:
   **Continue** tells the Bot to carry on.
 
 If an app's sign-in expires, the failed call shows a card under it, "<App> needs signing in
-again", with **Reconnect**.
+again", with **Reconnect**. If the app isn't on this computer at all, the card says "<App> isn't
+set up here" with **Open Connect apps**; while apps aren't running, it offers **Start apps**.
 
 <p>
   <img src="../showcase/connect-01b-app-request-card-1440-light.png" width="560" alt="Expense Manager asks for Gmail in the chat: its reason in its own words, what it asks to do, and a Give Expense Manager Gmail button">

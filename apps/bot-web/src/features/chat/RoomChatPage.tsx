@@ -33,8 +33,9 @@ import { botName, useBotDirectory } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { scrollToMessage } from "../../lib/cards";
 import { postToRoom, resumeRoom, roomMessageId, shortTokens, stopRoom, useRoom, useRooms, type RoomLine, type RoomMemberView, type RoomView } from "../../lib/rooms";
+import { PHONE_TAP } from "../connection/ui";
 import { RoomFaces } from "../rooms/RoomFaces";
-import { roomFeedLayout } from "../rooms/roomFeed";
+import { pauseLineInCard, roomFeedLayout } from "../rooms/roomFeed";
 import { animateRoomRow, enteringKeys, type RoomRowKind } from "../rooms/roomMotion";
 import { RoomHeader } from "../rooms/RoomHeader";
 import { roomFaces, useMemberIdentities } from "../rooms/RoomPanel";
@@ -257,8 +258,9 @@ export function RoomChatPage(props: { readonly slug: string }) {
     observer.observe(element);
     return () => observer.disconnect();
   }, [hasRoom]);
-  // A pause is said once, in its card: its own chip gives way to the card.
+  // A pause is said once, in its card: its own chip gives way to the card (only this pause's: earlier ones stay in the history).
   const pauseCard = room?.state === "paused" && (room.pausedReason === "budget" || room.pausedReason === "usage") ? room.pausedReason : null;
+  const pauseLine = useMemo(() => pauseLineInCard(page.lines, pauseCard), [page.lines, pauseCard]);
   // The owner's queued messages wait under the card (RoomQueue), not in the feed above it.
   const queuedIds = useMemo(() => new Set<string>(room?.queued ?? []), [room?.queued]);
   // What you sent, until the log has it (then the same key carries on: nothing enters twice).
@@ -268,10 +270,10 @@ export function RoomChatPage(props: { readonly slug: string }) {
   if (pendingOut.length !== outgoing.length) setOutgoing(pendingOut);
   const shown = useMemo(
     () => [
-      ...page.lines.filter((line) => (line.kind === "owner" ? !queuedIds.has(line.id) : line.kind !== "event" || (eventChip(line) !== null && line.event?.code !== pauseCard))),
+      ...page.lines.filter((line) => (line.kind === "owner" ? !queuedIds.has(line.id) : line.kind !== "event" || (eventChip(line) !== null && line.id !== pauseLine))),
       ...pendingOut.filter((entry) => !entry.queued).map((entry) => entry.line),
     ],
-    [page.lines, pauseCard, queuedIds, pendingOut],
+    [page.lines, pauseLine, queuedIds, pendingOut],
   );
   const sendingIds = useMemo(() => new Set(pendingOut.map((entry) => entry.line.id)), [pendingOut]);
   // The DM's rhythm and time captions (bot-kit feed): 20px between blocks, 4px within a run.
@@ -382,7 +384,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
       <div className="grid min-h-0 flex-1 place-items-center" data-testid="room-missing">
         <EmptyState
           action={
-            <Button className="rounded-full" render={<Link to="/" />} size="sm" variant="outline">
+            <Button className={cn("rounded-full", PHONE_TAP)} render={<Link to="/" />} size="sm" variant="outline">
               Back home
             </Button>
           }

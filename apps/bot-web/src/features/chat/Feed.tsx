@@ -3,7 +3,7 @@
  * bottom while you are there, a "Jump to latest" pill when you are not, and older history loaded
  * from a top sentinel without moving what you are reading.
  */
-import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
+import { alwaysAllowLabel, assessDestination, folderRelativeTarget, linkIdOf, memoryEditLine, reactionKey, waitingSince, waitingSinceChangesAt, type BotFeedRow, type DestinationView } from "@open-bots/bot-kit/chat";
 import { RULE_DAILY_CAP, visibleRuleBytes } from "@open-bots/bot-kit/control";
 import { DraftCard, ApprovalCard, NextTimeOffer, PlanCard, QuestionCard, SecretCard } from "@open-bots/bot-ui/chat/Cards";
 import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, OutcomeLine, StepList, UserBubble, WorkedToggle, type BotIdentity } from "@open-bots/bot-ui/chat/FeedRows";
@@ -34,7 +34,9 @@ import { ProposalRow, type ProposalContext } from "./ProposalRow";
 import { AppRequestRow } from "./AppRequestRow";
 import { HandoffAnswerRow, HandoffRow, PeerRow, type HandoffChatContext } from "./handoffChat";
 import type { AppChatContext } from "./appChat";
+import { useReactions } from "./reactions";
 import { useRowElements } from "./rowElements";
+import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { useTypingHold } from "./typingHold";
@@ -581,6 +583,16 @@ export function Feed(props: {
     }
     return open;
   };
+  // Which bubbles the row under them joins, and which of those have a reaction hanging under
+  // them (rowJoin.ts): written on the row, so the stylesheet never asks a row what it has.
+  const reactions = useReactions();
+  const reactionThread = props.messageActions?.threadId ?? "";
+  const joins = useMemo(
+    () => rowJoins(rows, (row) => (row.kind === "user" && row.reaction !== undefined) || reactions[reactionKey(props.environmentId, reactionThread, row.key)] !== undefined),
+    [rows, reactions, props.environmentId, reactionThread],
+  );
+  // 1: the row under it joins it. 2: and a reaction hangs under it. A row's element is made again when this changes.
+  const joinOf = (key: string) => (joins.joinsNext.has(key) ? (joins.reacted.has(key) ? 2 : 1) : 0);
   const rowElements = useRowElements(
     rows,
     [props.actions, props.bot, handlers, props.environmentId],
@@ -592,15 +604,19 @@ export function Feed(props: {
           : row.kind === "approval" || (row.kind === "outcome" && row.closedRequestId)
             ? approvalInputs
             : row.kind === "user"
-              ? row.key === lastUserKey
+              ? (row.key === lastUserKey ? 4 : 0) + joinOf(row.key)
               : row.kind === "assistant"
-                ? openReply(row.key)
-                : null,
+                ? (openReply(row.key) ? 4 : 0) + joinOf(row.key)
+                : row.kind === "first-run"
+                  ? joinOf(row.key)
+                  : null,
     (row, above) => (
       <div
         className={cn("flex flex-col", rowSpacing(row, above))}
-        // A reply right under another of the same turn, or your message under yours: the two bubbles join (theme.css, Grok's run).
-        data-joined={(row.kind === "assistant" && above?.kind === "assistant" && row.continues) || (row.kind === "user" && above?.kind === "user") || undefined}
+        // A reply right under another of the same turn, your message under yours, a first-run line under one: the two bubbles join (theme.css, Grok's run).
+        data-joined={joinsAbove(row, above) || undefined}
+        data-joins-next={joins.joinsNext.has(row.key) || undefined}
+        data-reacted={joins.reacted.has(row.key) || undefined}
         data-message-id={linkIdOf(row) ?? undefined}
         data-row={row.kind}
         data-row-key={row.key}
