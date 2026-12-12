@@ -40,6 +40,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+// @ts-ignore: plain JS helpers
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -105,7 +107,7 @@ const stub = http.createServer((req, res) => {
   req.on("end", () => {
     requests += 1;
     if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 10 }));
+      res.writeHead(200, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ input_tokens: 10 }));
       return;
     }
     let body: { messages?: Array<{ role: string; content: unknown }>; tools?: Array<unknown> } = {};
@@ -121,7 +123,7 @@ const stub = http.createServer((req, res) => {
     const name = at < 0 ? null : /SCRIPT-(\w+)/.exec(textOf(messages[at]!.content))![1]!;
     const steps = name !== null && SCRIPTS[name] && Array.isArray(body.tools) && body.tools.length > 0 ? SCRIPTS[name]!() : [];
     const step = at < 0 ? 0 : messages.slice(at + 1).reduce((count, message) => count + toolResults(message.content), 0);
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     send("message_start", { type: "message_start", message: { id: `msg_stub_${requests}`, type: "message", role: "assistant", model: "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
@@ -139,6 +141,8 @@ const stub = http.createServer((req, res) => {
     res.end();
   });
 });
+// Every answer closes its connection: Claude must never reuse a socket the stub's keep-alive timer
+// (5 s) is closing, which it reads as "Connection dropped (ECONNRESET)" and, with no retries, ends the turn.
 const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
 /** Claude at the stub, nothing else: what both the instance environment and the bots settings say. */
 const STUB_ENV: Record<string, string> = {
@@ -156,9 +160,9 @@ const STUB_ENV: Record<string, string> = {
 // ---- a private launcher and T3 ---------------------------------------------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rules-e2e-")));
 fs.chmodSync(scratch, 0o700);
-// The sandbox tools (bwrap, socat and their manifest) from the dev install: the sandbox is required.
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
-if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+// The sandbox tools (bwrap, socat and their manifest), writable as the launcher keeps them: the
+// sandbox is required. None on a host with a system bwrap.
+seedSandboxTools(scratch);
 // `claude` on every PATH below is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper.
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), process.env.PATH ?? "");
 const env: Record<string, string | undefined> = {
@@ -215,6 +219,11 @@ try {
   const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
   const saved = await control.putBotState(slug, botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot: folder, homeThreadId: threadId, spec: spec as never, model: MODEL, now: new Date().toISOString() })), { create: true });
   check("setup: BotState saved", saved.ok, saved.ok ? undefined : saved.error);
+  // The Bot asks for everything (permission level "ask"): a saved rule is then the only thing that
+  // answers a card for it. At the default ("important") its level would allow these edits, commands
+  // and fetches itself before any card waited (docs/design/permissions-v07.md).
+  const asks = await control.permissions.setBot(slug, "ask");
+  check('setup: the Bot\'s permission level is "ask"', asks.ok && asks.value.bots[slug] === "ask", asks.ok ? asks.value : asks.error);
   // The Bot folder's own settings and shell (an ensure after the folder exists).
   await control.ensureBotsProvider();
 
@@ -243,8 +252,14 @@ try {
     return false;
   };
   const seen = new Set<string>();
-  const ruleFlow = async (label: string, prompt: string, expectKind: string) => {
+  /** Sends `prompt` once the last turn has ended, as a person does after its reply (a send into a turn still ending is queued behind it). */
+  const sendWhenIdle = async (prompt: string) => {
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline && (await chatNow()).activity.working) await sleep(300);
     await withT3Script(t3(), (client) => client.send(threadId, prompt));
+  };
+  const ruleFlow = async (label: string, prompt: string, expectKind: string) => {
+    await sendWhenIdle(prompt);
     const first = await nextCard(seen);
     check(`${label}: the first card arrives (${expectKind})`, first?.card.requestKind === expectKind, first?.card ?? "no card");
     if (!first) return null;
@@ -325,7 +340,7 @@ try {
   };
 
   // A Stop while the card waits, the way bot-web's Stop does it (interrupt, then `cancel` to the card T3 leaves open).
-  await withT3Script(t3(), (client) => client.send(threadId, "SCRIPT-next"));
+  await sendWhenIdle("SCRIPT-next");
   const stopped = await nextCard(seen);
   check("next: the card arrives (command)", stopped?.card.requestKind === "command", stopped?.card ?? "no card");
   if (stopped) {
@@ -344,7 +359,7 @@ try {
     check("next: notes/next.txt was not made by the Stopped card", !fs.existsSync(path.join(folder, "notes", "next.txt")));
     // The same command next turn: the rule answers it, with no one touching it.
     const ruleId = saved?.ok ? saved.value.rule?.id : undefined;
-    await withT3Script(t3(), (client) => client.send(threadId, "SCRIPT-next"));
+    await sendWhenIdle("SCRIPT-next");
     const deadline = Date.now() + 30_000;
     let use = null as null | { requestId: string };
     while (Date.now() < deadline && use === null) {
@@ -361,7 +376,7 @@ try {
   }
 
   // A server restart while the card waits: T3 closes it ("the server restarted").
-  await withT3Script(t3(), (client) => client.send(threadId, "SCRIPT-restart"));
+  await sendWhenIdle("SCRIPT-restart");
   const cut = await nextCard(seen);
   check("restart: the card arrives (command)", cut?.card.requestKind === "command", cut?.card ?? "no card");
   if (cut) {
@@ -395,7 +410,7 @@ try {
   }
   // A WebSearch whose query reads like a URL (QA-2 item 4): T3 shows it exactly like a WebFetch
   // (prompt and pattern are the query, no tool name), so only Claude's own record tells them apart.
-  await withT3Script(t3(), (client) => client.send(threadId, "SCRIPT-search"));
+  await sendWhenIdle("SCRIPT-search");
   const searched = await nextCard(seen, 45_000);
   check("search: the WebSearch card arrives (command)", searched?.card.requestKind === "command", searched?.card ?? "no card");
   if (searched) {
