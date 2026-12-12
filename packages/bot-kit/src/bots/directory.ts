@@ -430,6 +430,12 @@ export function toRosterEntry(record: BotRecord, attention: Attention, lastActiv
   return { kind: "bot", key: botKey(record.slug), slug: record.slug, spec: record.spec, state: record.state, attention, lastActivityAt };
 }
 
+/** A Bot as the name checks read it: its slug and its spec's name (null: not read yet). */
+export interface NamedRecord {
+  readonly slug: string;
+  readonly spec: { readonly name: string } | null;
+}
+
 const nameKeys = new Map<string, string>();
 /** How a name reads, for "is that the same name": hidden characters, width, spacing, case and look-alike letters aside (once per name). */
 const nameKey = (name: string): string =>
@@ -440,7 +446,7 @@ const nameKey = (name: string): string =>
  * Staff" with a Cyrillic С). Allowed (each Bot gets its own slug), but the roster, the palette
  * and ⌘1…9 show Bots by name, so the forms say so. `exceptSlug`: the Bot being edited.
  */
-export function botsNamed(name: string, records: ReadonlyArray<Pick<BotRecord, "slug" | "spec">>, exceptSlug?: string): ReadonlyArray<string> {
+export function botsNamed(name: string, records: ReadonlyArray<NamedRecord>, exceptSlug?: string): ReadonlyArray<string> {
   const key = nameKey(name);
   if (key === "") return [];
   return records.flatMap((record) => (record.slug !== exceptSlug && record.spec && nameKey(record.spec.name) === key ? [record.spec.name] : []));
@@ -450,7 +456,7 @@ export function botsNamed(name: string, records: ReadonlyArray<Pick<BotRecord, "
  * A name no other Bot has (the same comparison as `botsNamed`): the name itself, else "Name 2",
  * "Name 3"… One tap on a template never makes a second "Inbox Triage" silently.
  */
-export function freeBotName(name: string, records: ReadonlyArray<Pick<BotRecord, "slug" | "spec">>): string {
+export function freeBotName(name: string, records: ReadonlyArray<NamedRecord>): string {
   const taken = new Set(records.flatMap((record) => (record.spec ? [nameKey(record.spec.name)] : [])));
   if (!taken.has(nameKey(name))) return name;
   for (let n = 2; ; n += 1) {
