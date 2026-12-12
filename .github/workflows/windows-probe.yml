@@ -57,6 +57,15 @@ jobs:
           icacls $env:USERPROFILE
       # The launcher's tests import bot-kit, which needs the workspace install (as on Linux CI).
       - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
       - name: npm run setup (installs the workspace; stops at the chat server)
         id: setup
         continue-on-error: true
@@ -90,6 +99,15 @@ jobs:
           node-version: 26.14.0
       # The runner image ships a global yarn shim that corepack would overwrite (EEXIST): a runner quirk.
       - run: npm install -g --force corepack@0.36.0 && corepack enable
+      # RUNNER-ONLY PATCH, never committed: the dev scripts spawn `corepack`, which on Windows is
+      # corepack.cmd, and Node starts a .cmd only through a shell (run 2: "spawn corepack ENOENT").
+      # Without it nothing in the workspace installs, so the probe patches scripts/lib/common.mjs
+      # here to learn what comes after. The report names this as a finding, not a fix.
+      - name: Runner-only patch so the dev scripts can start corepack.cmd
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
+          git diff --stat
       # Expected to install the workspace, then stop at the chat server: the pin names no win32 archive.
       - name: npm run setup, unchanged
         id: setup
@@ -125,11 +143,11 @@ jobs:
           tag=$(node -p "require('./t3-pin.json').tag"); ver=${tag#v}; base="https://github.com/pingdotgg/t3code/releases/download/$tag"
           d="$RUNNER_TEMP/server"; mkdir -p "$d"
           curl -fsSL --proto '=https' -o "$d/SHA256SUMS" "$base/SHA256SUMS"
-          want=$(node -p "require('./t3-pin.json').server.sumsSha256"); got=$(sha256sum "$d/SHA256SUMS" | cut -d' ' -f1)
+          want=$(node -p "require('./t3-pin.json').server.sumsSha256"); got=$(sha256sum < "$d/SHA256SUMS" | cut -d' ' -f1)
           echo "SHA256SUMS sha256 $got (pinned $want)"; test "$got" = "$want"
           name="t3-$ver-win32-x64.zip"; sha=$(grep " $name\$" "$d/SHA256SUMS" | cut -d' ' -f1)
           curl -fsSL --proto '=https' -o "$d/$name" "$base/$name"
-          echo "$sha  $d/$name" | sha256sum -c -
+          test "$(sha256sum < "$d/$name" | cut -d' ' -f1)" = "$sha" && echo "archive sha256 ok: $sha"
           size=$(stat -c %s "$d/$name")
           node -e "const fs=require('fs');const p=JSON.parse(fs.readFileSync('t3-pin.json','utf8'));p.server.archives['win32-x64']={sha256:process.argv[1],size:Number(process.argv[2])};fs.writeFileSync('t3-pin.json',JSON.stringify(p,null,2)+'\n')" "$sha" "$size"
           echo "archive=$d/$name" >> "$GITHUB_OUTPUT"
