@@ -87,15 +87,17 @@ const USAGE = `openbots: runs OpenBots (its own chat server, the web app and the
 Usage: openbots <command> [options]
 
 Commands:
-  setup [--check] [--verbose] [--service | --cron] [--url tailscale] [--no-apps] [--yes]
+  setup [--check] [--verbose] [--service | --cron | --no-service] [--url tailscale] [--no-apps] [--yes]
         [--bin-dir DIR] [--tools-from DIR|URL] [--forget-env NAME]... [--server-archive FILE] [--executor-port N]
                         install this copy, set it up and open it in your browser, signed in. It
                         asks nothing: the server is downloaded once (checked against this release's
                         sha256), the sandbox and Claude Code are found, and what is missing is
                         offered on the first screen. Run it again to repair; --check only reports;
-                        --verbose says every step. Off unless asked for: --service keeps OpenBots
-                        running after a restart (--cron: with your crontab), --url tailscale turns
-                        on your phone URL. --tools-from: another copy of OpenBots' prebuilt sandbox
+                        --verbose says every step. It keeps OpenBots running after a restart (a
+                        user service, or your crontab where there is none; --no-service: not;
+                        --service also asks to keep an API key for it; --cron: with your crontab).
+                        Off unless asked for: --url tailscale turns on your phone URL.
+                        --tools-from: another copy of OpenBots' prebuilt sandbox
                         tools than the package's; --forget-env drops a variable the service kept;
                         --server-archive: the server's release archive from a file, not a download
   start                 start the server, the web app and the launcher API, then print a pairing link
@@ -1351,7 +1353,7 @@ async function status() {
     for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
   }
   if (!values.json && service !== null) {
-    show(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
+    show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
     for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
   if (!running) process.exitCode = 1;
@@ -1541,13 +1543,20 @@ async function runningNow() {
   return env !== null && (own === null || env.environmentId === own);
 }
 
-/** The service commands (serviceCli.mjs), with this CLI's own start, stop and waits. */
-const serviceCli = () =>
+/**
+ * The service commands (serviceCli.mjs), with this CLI's own start, stop and waits. `throwing`:
+ * a failure throws instead of ending the process (setup's default install goes on without it).
+ */
+const serviceCli = ({ throwing = false } = {}) =>
   createServiceCli({
     layout,
     values,
     say,
-    die,
+    die: throwing
+      ? (message, word) => {
+          throw Object.assign(new Error(message), { word });
+        }
+      : die,
     ops: {
       running: () => supervisorAlive(readPid()),
       waitRunning: async (timeoutMs) => {
@@ -1688,7 +1697,7 @@ switch (command) {
         install: async (options) => {
           hushed = calm;
           try {
-            return await serviceCli().install(options);
+            return await serviceCli({ throwing: options?.adopt === true }).install(options);
           } finally {
             hushed = false;
           }
@@ -1870,7 +1879,7 @@ switch (command) {
       const status = cli.status();
       if (values.json) process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       else {
-        say(`always on: ${status.kind === null ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
+        say(`always on: ${status.kind === null || status.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
         for (const problem of status.problems) say(`  ! ${serviceProblemText(problem, { name: status.name })}`);
       }
     } else die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`, "USAGE");
