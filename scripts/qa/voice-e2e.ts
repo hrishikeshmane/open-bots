@@ -584,25 +584,18 @@ try {
   });
 
   // ---- 5. Edit Bot's Voice row ------------------------------------------------------------------------------
-  const selectedVoice = () =>
-    evaluate<string | null>(`(() => { const el = ${q("[data-testid=bot-voice-select]")}; if (!el) return null; if (el instanceof HTMLSelectElement) return el.selectedOptions[0]?.textContent ?? null; return el.textContent ?? null; })()`);
+  // The Bot panel's voice page is the same tiles as Settings › Voice (polish-1: VoiceRow mounts bot-ui
+  // VoiceTiles, testId bot-voice-tiles): a radio per voice, "Same as Settings" first ([data-voice=same]),
+  // each with its own play button.
+  const TILES = "[data-testid=bot-voice-tiles]";
+  const tileOf = (label: string) => `[...document.querySelectorAll(${js(`${TILES} [data-voice]`)})].find((node) => node.querySelector('[data-testid=voice-tile]')?.textContent.includes(${js(label)}))`;
+  const selectedVoice = () => evaluate<string | null>(`document.querySelector(${js(`${TILES} [data-testid=voice-tile][aria-checked=true]`)})?.textContent ?? null`);
   const pickVoice = async (label: string) => {
-    const kind = await evaluate<string>(`(() => { const el = ${q("[data-testid=bot-voice-select]")}; return el ? (el instanceof HTMLSelectElement ? 'native' : 'custom') : 'missing'; })()`);
-    if (kind === "missing") throw new Error("no bot-voice-select");
-    if (kind === "native") {
-      const ok = await evaluate<boolean>(
-        `(() => { const el = ${q("[data-testid=bot-voice-select]")}; const option = [...el.options].find((o) => o.textContent.includes(${js(label)})); if (!option) return false; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(el, option.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`,
-      );
-      if (!ok) throw new Error(`no ${label} option`);
-      return;
-    }
-    await evaluate(pointer(q("[data-testid=bot-voice-select]")));
-    if (!(await waitTrue(`[...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes(${js(label)}))`, 5_000))) throw new Error(`no ${label} option`);
-    await evaluate(pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes(${js(label)}))`));
+    if (!(await waitTrue(`!!(${tileOf(label)})`, 5_000))) throw new Error(`no ${label} tile`);
+    await evaluate(pointer(`(${tileOf(label)}).querySelector('[data-testid=voice-tile]')`));
     await sleep(400);
   };
-  const voiceOptions = () =>
-    evaluate<Array<string>>(`(async () => { const el = ${q("[data-testid=bot-voice-select]")}; if (!el) return []; if (el instanceof HTMLSelectElement) return [...el.options].map((o) => o.textContent.trim()); ${pointer(q("[data-testid=bot-voice-select]"))}; await new Promise((r) => setTimeout(r, 500)); return [...document.querySelectorAll('[role=option]')].map((o) => o.textContent.trim()); })()`);
+  const voiceOptions = () => evaluate<Array<string>>(`[...document.querySelectorAll(${js(`${TILES} [data-voice]`)})].map((node) => (node.getAttribute('data-voice') === 'same' ? 'Same as Settings' : '') + (node.querySelector('[data-testid=voice-tile]')?.textContent.trim() ?? ''))`);
   const openEdit = async (slug: string) => {
     // The Bot's settings are its panel's pages (shell S3): an old Edit link with ?section=voice opens
     // the panel on "Read replies aloud" (details/panelNav.ts placeOfSection).
@@ -619,24 +612,18 @@ try {
     await openEdit(tofu.slug);
     check("5: Edit Bot shows the Voice row (bot-voice)", true);
     const options = await voiceOptions();
-    // Closed by a real Escape while the list has focus; never a page-level Escape: on the Bot
-    // panel's page that goes Back.
-    if (await exists("[role=listbox]")) {
-      await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
-      await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape" });
-    }
-    await sleep(300);
-    check('5: the voices: "Default voice" first, then this device\'s (Alex, Samantha, Google UK English Female)', /Default voice/.test(options[0] ?? "") && ["Alex", "Samantha", "Google UK English Female"].every((name) => options.some((option) => option.includes(name))), options);
+    check('5: the voices: "Same as Settings" first, then this device\'s (Alex, Samantha, Google UK English Female)', /^Same as Settings/.test(options[0] ?? "") && ["Alex", "Samantha", "Google UK English Female"].every((name) => options.some((option) => option.includes(name))), options);
     check("5: no short-list or missing note with three voices", !(await exists("[data-testid=bot-voice-note]")), await evaluate(`${q("[data-testid=bot-voice-note]")}?.outerHTML ?? null`));
     await pickVoice("Samantha");
-    if (await exists("[data-testid=bot-voice-preview]")) {
+    check("5: tapping Samantha's tile chooses it", (await selectedVoice() ?? "").includes("Samantha"), await selectedVoice());
+    if (await evaluate<boolean>(`!!(${tileOf("Samantha")})?.querySelector('[data-testid=voice-tile-play]')`)) {
       await resetRecords();
       await setFake({ utteranceMs: 30 });
-      await tap("[data-testid=bot-voice-preview]");
+      await evaluate(pointer(`(${tileOf("Samantha")}).querySelector('[data-testid=voice-tile-play]')`));
       await waitTrue(`window.__voiceFake.spoken.length > 0`, 5_000);
       const preview = (await fakeState()).spoken;
-      check("5: Preview speaks with Samantha", preview.length > 0 && preview.every((entry) => entry.voice === "Samantha"), preview);
-    } else check("5: Preview (bot-voice-preview) is there", false);
+      check("5: Samantha's play button speaks with Samantha", preview.length > 0 && preview.every((entry) => entry.voice === "Samantha"), preview);
+    } else check("5: Samantha's tile has its play button (voice-tile-play)", false);
     check("5: Save is enabled", !(await evaluate<boolean>(`!!${q("[data-testid=save-bot]")}?.disabled`)), await evaluate(`${q("[data-testid=spec-drift]")}?.textContent ?? null`));
     await tap("[data-testid=save-bot]");
     await waitTrue(`!!${q("[data-testid=saved]")}`, 15_000);
