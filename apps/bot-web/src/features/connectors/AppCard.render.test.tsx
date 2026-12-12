@@ -99,3 +99,15 @@ describe("an app card signing in", () => {
     expect(shown("card-cancel")).toBeNull();
   });
 });
+
+describe("an app card on a phone-sized screen", () => {
+  // QA Q-17: 97x26 at 390. bot-ui's cn lets a later plain h-[26px] replace SmallButton's max-md:h-11.
+  it("keeps Connect a 44px tap target below md", async () => {
+    // Its own app: the sign-in above left Drive's flow Connected.
+    const sheets = buildAppCards({ entries: [], apps: [{ ...DRIVE, id: "app_sheets", slug: "google-sheets", name: "Google Sheets" } as CatalogApp] })[0]!;
+    await act(async () => root!.render(createElement(AppCardView, { card: sheets, status: ON })));
+    const classes = shown("card-connect")!.className.split(/\s+/);
+    expect(classes).toContain("max-md:h-11");
+    expect(classes).toContain("max-md:min-w-11");
+  });
+});

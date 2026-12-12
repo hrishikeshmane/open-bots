@@ -17,7 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import { useIsPhoneCredential } from "../../connection/control";
 import { addCardApp } from "./appsModel";
 import { pushView } from "./dialogStore";
-import { AppMark, Crossfade, SmallButton } from "./parts";
+import { AppMark, Crossfade, PHONE_TAP, SmallButton } from "./parts";
 import { openSignInPopup, resetConnectFlow, startAppConnect, useConnectFlow, type ConnectFlow } from "./useConnectFlow";
 
 /** What a card's Connect does: add it when needed, then sign in (a popup opened during the click). */
@@ -52,8 +52,12 @@ export async function connectCard(card: Card, status: ExecutorStatus | null, { a
   return null;
 }
 
-/** Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. */
-const PILL = "h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px]";
+/**
+ * Grok's grey pill (97 × 26, 13px): one width for Connect, Add, Try again and Cancel. Below md it
+ * is a 44px tap target (PHONE_TAP, in this same argument: bot-ui's cn lets a later plain
+ * `h-[26px]` replace SmallButton's own `max-md:h-11`, QA Q-17).
+ */
+const PILL = `h-[26px] min-w-[97px] rounded-full bg-control px-3 text-[13px] font-normal before:rounded-full [:hover,[data-pressed]]:bg-[color-mix(in_srgb,var(--control),var(--foreground)_7%)] sm:h-[26px] sm:text-[13px] ${PHONE_TAP}`;
 
 /** What a card shows, by its sign-in flow first (it knows sooner than the catalog does), then its state. */
 export type CardEnd = "connect" | "add" | "sign-in-again" | "cancel" | "try-again" | "connected" | "none";
