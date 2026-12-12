@@ -116,6 +116,21 @@ describe("the seccomp trial", () => {
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(noRenderer), waitMs: 0 }), new RegExp(CANT_ISOLATE));
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ extra: ["--no-sandbox"] })), waitMs: 0 }), /without its protections/);
   });
+  it("waits for a renderer read before it installed its filter, and fails closed if it never does", async () => {
+    // Chrome retitles a forked renderer a moment before the renderer installs its filter.
+    const procRoot = fakeProc(boxTree({ renderer: 0 }));
+    let reads = 0;
+    const filterOnSecondLook = async () => {
+      reads += 1;
+      fs.writeFileSync(path.join(procRoot, "14", "status"), "Name:\tx\nSeccomp:\t2\n");
+    };
+    const procs = await seccompTrial(10, { procRoot, waitMs: 10_000, sleep: filterOnSecondLook });
+    assert.equal(reads, 1);
+    assert.equal(procs.find((proc) => proc.type === "renderer").seccomp, 2);
+    let waited = 0;
+    await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ renderer: 0 })), waitMs: 300, sleep: async (ms) => { waited += ms; await new Promise((resolve) => setTimeout(resolve, ms)); } }), /its pages run without a seccomp filter/);
+    assert.ok(waited >= 200, "it looked again until the deadline");
+  });
   it("finds the box by the profile its bwrap binds", () => {
     const procRoot = fakeProc({ 1: { children: [10, 20], cmdline: ["node"] }, 20: { cmdline: ["/b/bwrap", "--unshare-net", "--bind", "/other", "/other"] }, ...boxTree() });
     assert.equal(findBoxPid("/p", { parent: 1, procRoot }), 10);
