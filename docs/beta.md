@@ -39,8 +39,10 @@ Honest list. If one of these blocks you, say so: it helps us decide what comes n
   macOS's own sandbox, checked at setup and every start, with a home of their own: they can't read
   your home folder or your keychain ([On a Mac](guide/install.md#on-a-mac)). The Bots' browser (the
   Computer) is Linux only.
-- **The Mac app isn't signed by Apple yet.** macOS asks once before it opens
-  ([what to click](guide/install.md#the-desktop-app)).
+- **The Mac app isn't signed by Apple yet.** The first time, macOS says "OpenBots" Not Opened:
+  click **Done**, not the highlighted Move to Trash, then **Open Anyway** in System Settings ›
+  Privacy & Security ([step by step](guide/install.md#open-it-on-a-mac)). Installing the app with
+  `install.sh --app` skips that.
 - **Not on the npm registry.** You install from a GitHub release: the desktop app, or one line in
   a terminal. `openbots update` moves to the next one.
 - **Claude replies arrive whole**, not word by word, until the chat server we build on streams them.

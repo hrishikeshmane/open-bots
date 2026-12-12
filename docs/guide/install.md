@@ -56,23 +56,44 @@ machine instead and open it from the Mac's browser ([From your laptop](#from-you
 
 ### Open it on a Mac
 
-Open the `.dmg` and drag OpenBots into Applications.
+Open the `.dmg` and drag OpenBots into Applications. Then open OpenBots from Applications.
 
-The app isn't signed with an Apple developer certificate yet, so the first time you open a copy
-your browser downloaded, macOS says it can't check it and doesn't open it. Do this once:
+**The first time, macOS stops it, and its default button throws the app away.** OpenBots isn't
+signed by an Apple developer account yet, so macOS can't check who made it, and it holds back any
+such app your browser downloaded. You'll see:
 
-1. Open **System Settings**, then **Privacy & Security**.
-2. Scroll down to "OpenBots was blocked to protect your Mac" and click **Open Anyway**.
-3. Confirm with your password or Touch ID.
+> **"OpenBots" Not Opened**
+> Apple could not verify "OpenBots" is free of malware that may harm your Mac or compromise your
+> privacy.
+>
+> [ **Move to Trash** ]  [ Done ]
 
-From then on it opens like any other app. Or skip that step by letting the installer fetch the
-app: a file a terminal downloads isn't held back, and the installer checks its sha256 first.
+**Click Done.** Don't press Return: the highlighted button is Move to Trash, which puts the app in
+the Trash. Then, once:
+
+1. Open **System Settings** (in the Apple menu), then **Privacy & Security** in the
+   sidebar.
+2. Scroll down to **Security**. It says "OpenBots" was blocked to protect your Mac. Click
+   **Open Anyway** beside it. (The button is there for about an hour after macOS stopped the app;
+   if it's gone, open OpenBots once more, click Done, and come back.)
+3. Type your password or use Touch ID.
+4. Open OpenBots from Applications again. If macOS asks once more whether to open it, choose
+   **Open Anyway**, not Move to Trash.
+
+OpenBots then opens on your first Bot, and from then on it opens like any other app. If it went
+to the Trash, drag it from the Trash back into Applications (or download it again) and start
+from the top.
+
+**Or skip all of that** and let a terminal fetch the app. A file `curl` downloads isn't marked as
+coming from the internet, so macOS doesn't hold it back; the installer checks the app's sha256
+against the release before it unpacks it:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app
 ```
 
-It puts `OpenBots.app` in `~/Applications` and opens it.
+It puts `OpenBots.app` in `~/Applications` and opens it. The one-line installer without `--app`
+installs the `openbots` command instead of the app, so macOS has nothing to ask about there either.
 
 One thing a Mac doesn't have yet: [a Bot's own browser](computer.md) works on Linux only today.
 Chats, connected apps, routines and group chats all work on a Mac.
