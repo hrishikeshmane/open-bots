@@ -410,6 +410,9 @@ try {
       const bubble = "[data-testid=user-message]:has([data-testid=folded-message-header])";
       const target = await read<{ x: number; y: number } | null>(page, `const body = document.querySelector(${JSON.stringify(header)}); if (!body) return null; body.scrollIntoView({ block: "center" }); const r = body.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 12 };`);
       if (width >= 768) {
+        // A message's tray mounts once the pointer comes to it (MessageRows useTrayIntent): the mouse goes there first, as a person's would.
+        if (target) await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
+        await sleep(300);
         await read(page, `document.querySelector(${JSON.stringify(bubble)}).closest("[data-row-key]").querySelector("[data-testid=message-quote]").click(); return null;`);
         await sleep(500);
         const quote = await read<string | null>(page, `return document.querySelector("[data-testid=composer-quote]")?.innerText ?? null;`);
