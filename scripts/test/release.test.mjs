@@ -50,6 +50,14 @@ describe("a release's files", () => {
     const notes = releaseNotes("1.2.3", expectedAssets("1.2.3").map((asset) => ({ ...asset, size: 2 * 1048576 })));
     assert.match(notes, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/hrishikeshmane\/open-bots\/main\/install\.sh \| sh/);
     assert.match(notes, /Open Anyway/);
+    // The dialog's highlighted button deletes the download: the notes say which one to press.
+    assert.match(notes, /Click Done, not Move to Trash/);
+    assert.ok(notes.indexOf("Click Done") < notes.indexOf("Open Anyway"), "Done comes before Open Anyway");
+    // What nobody has tried on the real thing is said, not left out.
+    assert.match(notes, /## What this alpha hasn't been tried on/);
+    for (const untried of [/Always on, across a restart, on Linux/, /Linux desktop app on a real desktop/, /An iPhone/, /Windows/]) assert.match(notes, untried);
+    assert.match(notes, /On Linux it has no network at all/);
+    assert.doesNotMatch(notes, /\brooms?\b/i);
     // A Mac person is told what is missing there, rather than left to look for it.
     assert.match(notes, /A Bot's own browser works on Linux only today/);
     assert.doesNotMatch(notes, /playwright|headless/i);
