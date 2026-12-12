@@ -18,7 +18,7 @@ The commands you use day to day. `openbots help` lists every command and option.
 | `openbots update` | Move to the newest release: it is checked against the release's `SHA256SUMS`, installed beside this one and switched to, and OpenBots goes back by itself if it doesn't come up within 2 minutes. It says the version it moved from and to. |
 | `openbots update <version>` | Install exactly that release, an older one included. |
 | `openbots update <.tgz, folder or URL> --sha256 <sha256>` | The same from a release file you have. |
-| `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`. |
+| `openbots uninstall [--purge]` | Remove the service, the command and the installed versions. Your data stays unless `--purge`, or you answer yes when it asks (at a terminal, with its size). |
 | `openbots open` | Open OpenBots in this computer's browser with a new signed-in link. Where there is no browser, or with `--print`, it prints the link and a QR code. |
 | `openbots pair` | Print a new signed-in link, for a machine with no browser (the same as `open --print`). `--json` prints its parts as one line (what `openbots connect` reads). |
 | `openbots connect [user@]host` | From your Mac or Linux laptop: reach OpenBots on another computer over SSH. It starts OpenBots there if it's stopped, forwards its three ports to the same ports on your laptop and opens a pairing link in your browser. Ctrl-C disconnects. `--remote-home DIR` names a non-default install there; `--print` prints the link and a QR code instead. |

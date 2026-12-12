@@ -65,7 +65,7 @@ export const PROVIDER_CLIS = Object.freeze({ claude: "Claude Code", codex: "Code
  * state dir) the folder the app's Connect Claude installs Claude Code into: the way the launcher
  * picks it up later (providerInstall.mjs findProviderCliIn).
  */
-export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir(), root = null } = {}) => findProviderCliIn(command, { root, pathValue, home });
+export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir(), root = null, installDirs } = {}) => findProviderCliIn(command, { root, pathValue, home, ...(installDirs ? { installDirs } : {}) });
 
 /** The scopes of setup's short server session: register the Bots' instance and read its probe. */
 export const SETUP_SCOPES = Object.freeze(["orchestration:read", "orchestration:operate", "providers:manage"]);
@@ -198,6 +198,27 @@ export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli 
 }
 
 /**
+ * A line a terminal redraws in place (`\r`, erase the line, the text), written only when its text
+ * changes: a download's progress comes once per chunk (mac-pass: 19,666 redraws for the server's
+ * 143 MB, about 1 MB of output, for 143 different lines). `write(text)` writes to the terminal.
+ */
+export function liveLine(write) {
+  let shown = null;
+  return {
+    show(text) {
+      if (text === shown) return false;
+      write(`\r\x1b[2K${text}`);
+      shown = text;
+      return true;
+    },
+    clear() {
+      if (shown !== null) write("\r\x1b[2K");
+      shown = null;
+    },
+  };
+}
+
+/**
  * `ctx` (from the launcher's CLI): `layout`, `version`, `values` (the flags), `interactive` (stdin
  * and stdout are a terminal), `askYes(question, yes)`, `ports`, `webUrl`, `t3Url`, `running()`,
  * `portsProblem()`, `startServer()`, `verifyTargets()` (before the launcher's token goes anywhere),
@@ -226,15 +247,11 @@ export async function runSetup(ctx) {
   const short = (target) => (target && (target === home || target.startsWith(`${home}${path.sep}`)) ? `~${target.slice(home.length)}` : target);
   // One line redrawn in place while something takes time (a terminal only): the next row replaces it.
   const tty = ctx.out === undefined && Boolean(process.stdout.isTTY);
-  let liveShown = false;
-  const live = (label, text) => {
-    if (!tty) return;
-    process.stdout.write(`\r\x1b[2K  … ${label.padEnd(15)} ${text}`);
-    liveShown = true;
-  };
+  const liveRow = tty ? liveLine((text) => process.stdout.write(text)) : null;
+  const live = (label, text) => void liveRow?.show(`  … ${label.padEnd(15)} ${text}`);
+  const clearLive = () => liveRow?.clear();
   const print = (line = "") => {
-    if (liveShown) process.stdout.write("\r\x1b[2K");
-    liveShown = false;
+    clearLive();
     out(line);
   };
   const row = (mark, label, text) => {
@@ -250,15 +267,13 @@ export async function runSetup(ctx) {
   };
   const note = (label, text, news = true) => void ((news || full) && row("-", label, text));
   const stop = (message, word = "SETUP_FAILED") => {
-    if (liveShown) process.stdout.write("\r\x1b[2K");
-    liveShown = false;
+    clearLive();
     return { changes, ok: false, failure: { message, word } };
   };
   /** A question, only at a terminal and never with `--yes` or `--check`: else `fallback`. */
   const ask = async (question, defaultYes, fallback) => {
     if (check || !ctx.interactive || values.yes) return fallback;
-    if (liveShown) process.stdout.write("\r\x1b[2K");
-    liveShown = false;
+    clearLive();
     return ctx.askYes(`  ${question} ${defaultYes ? "[Y/n]" : "[y/N]"} `, defaultYes);
   };
 
@@ -367,7 +382,7 @@ export async function runSetup(ctx) {
   // Credential-looking folders Bots may still read: a hint (`openbots status` lists each one).
   const credentialDirs = credentialLookingDirs({ home, skip: [layout.root] });
   if (full) for (const found of credentialDirs) note("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
-  else if (credentialDirs.length > 0 && changes.length > 0) note("Secrets", `${credentialDirs.length === 1 ? "a folder in your home looks" : `${credentialDirs.length} folders in your home look`} like sign-ins Bots could read: \`openbots status\` says which`);
+  else if (credentialDirs.length > 0 && changes.length > 0) note("Secrets", `${credentialDirs.length === 1 ? "a folder in your home looks" : `${credentialDirs.length} folders in your home look`} like sign-ins Bots could read: \`openbots status --verbose\` says which`);
 
   // 3. Claude Code and Codex: found, never asked about; the app's first screen installs Claude Code.
   const claude = findProviderCli("claude", { home, root: layout.root });

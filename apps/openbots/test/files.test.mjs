@@ -3,7 +3,7 @@
 // request), hard link, FIFO or protected name gets a write or a read out of the Bot folder.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import * as fs from "node:fs";
+import fsDefault, * as fs from "node:fs";
 import * as http from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import * as os from "node:os";
@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadName } from "../src/control/files.mjs";
+import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_DIRS, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadName } from "../src/control/files.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -212,23 +212,43 @@ describe("files API", () => {
     fs.mkdirSync(path.join(bot, "out"));
     fs.writeFileSync(path.join(bot, "out", "real.txt"), "hello");
     for (let n = 0; n < 100_000; n += 1) fs.mkdirSync(path.join(bot, "out", `d${n}`));
-    // The best of three (the test runner runs other files beside this one).
-    const timed = () => {
-      const started = performance.now();
-      const result = listFiles(paths, "chief", "out");
-      return { result, took: performance.now() - started };
+    // The work counted, not timed: a clock budget failed on a loaded Mac (APFS, 134 ms for 100 ms)
+    // and says nothing a count doesn't. Every folder opened and every entry read goes through
+    // fs.opendirSync, so the count is the walk's whole cost.
+    const counted = () => {
+      const work = { dirs: 0, entries: 0 };
+      const original = fsDefault.opendirSync;
+      fsDefault.opendirSync = (...args) => {
+        work.dirs += 1;
+        const handle = original(...args);
+        const readSync = handle.readSync.bind(handle);
+        handle.readSync = () => {
+          const dirent = readSync();
+          if (dirent !== null) work.entries += 1;
+          return dirent;
+        };
+        return handle;
+      };
+      syncBuiltinESMExports();
+      try {
+        return { result: listFiles(paths, "chief", "out"), work };
+      } finally {
+        fsDefault.opendirSync = original;
+        syncBuiltinESMExports();
+      }
     };
-    const runs = [timed(), timed(), timed()];
-    const took = Math.min(...runs.map((run) => run.took));
-    assert.ok(runs.every((run) => run.result.truncated === true));
-    assert.ok(took < 100, `listed in ${Math.round(took)} ms`);
+    // The budget's own check reads one entry past it per folder before it stops.
+    const withinBudget = ({ work }) => work.dirs <= WALK_DIRS + 1 && work.entries <= WALK_ENTRIES + work.dirs;
+    const flat = counted();
+    assert.equal(flat.result.truncated, true);
+    assert.ok(withinBudget(flat), `read ${flat.work.entries} entries in ${flat.work.dirs} folders, of 100,001`);
     // Nested too: a few folders, each full of folders.
     fs.rmSync(path.join(bot, "out"), { recursive: true });
     fs.mkdirSync(path.join(bot, "out"));
     for (let a = 0; a < 40; a += 1) for (let b = 0; b < 300; b += 1) fs.mkdirSync(path.join(bot, "out", `a${a}`, `b${b}`), { recursive: true });
-    const nested = [timed(), timed(), timed()];
-    assert.ok(nested.every((run) => run.result.truncated === true));
-    assert.ok(Math.min(...nested.map((run) => run.took)) < 100, "nested folders share the budget");
+    const nested = counted();
+    assert.equal(nested.result.truncated, true);
+    assert.ok(withinBudget(nested), `nested folders share the budget: read ${nested.work.entries} entries in ${nested.work.dirs} folders, of 12,040`);
   });
 
   it("keeps the newest when it caps, and looks up a linked file the cap left out", async () => {

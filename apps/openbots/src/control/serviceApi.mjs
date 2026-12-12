@@ -32,7 +32,9 @@ export const ON_COMMAND = "openbots service install";
 /** The command that turns it off for restarts by hand, per kind (none stops OpenBots). */
 export function offCommand(kind, name, uid = process.getuid?.() ?? 0) {
   if (kind === "systemd-user") return `systemctl --user disable ${unitFile(name)}`;
-  if (kind === "launchd") return `launchctl disable gui/${uid}/${launchdLabel(name)}`;
+  // Not `launchctl disable`: its override outlives OpenBots (service.mjs managerCommands). Moving
+  // the plist out of LaunchAgents is what Off does; the job keeps running until the next restart.
+  if (kind === "launchd") return `rm ~/Library/LaunchAgents/${launchdLabel(name)}.plist`;
   return "openbots service uninstall";
 }
 

@@ -17,10 +17,12 @@ import {
   cronLinesOf,
   defaultRun,
   detectKind,
+  launchdDisabled,
   launchdLabel,
   managerActive,
   managerCommands,
   markStopped,
+  parkedPlistFile,
   readCrontab,
   renderCronLines,
   renderLaunchdPlist,
@@ -190,6 +192,14 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       fs.renameSync(tmp, planned.file);
       writeInstall(layout, { service: { kind, name, file: planned.file, lingerEnabled: linger.enabled, installedAt: before?.kind === kind && before?.name === name && before.installedAt ? before.installedAt : new Date().toISOString() } });
       markStopped(layout.runDir, false);
+      // A label an older OpenBots turned off with `launchctl disable` can't be loaded until it is
+      // enabled again; that override exists already, so this adds nothing new to launchd.
+      if (kind === "launchd") {
+        const listed = run(...planned.commands.disabled);
+        if (listed.status === 0 && launchdDisabled(listed.stdout, planned.commands.label)) runSteps(planned.commands.enable, run);
+      }
+      // Turned off before (turnOff): the copy it kept in the state dir isn't needed now.
+      if (kind === "launchd" && before?.file && before.file !== planned.file && before.file === parkedPlistFile(layout.root, launchdLabel(name))) fs.rmSync(before.file, { force: true });
       if (adopt) runSteps(planned.commands.adopt, run);
       else {
         if (ops.running()) {
@@ -207,10 +217,14 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
 
   /**
    * Settings' switch off: OpenBots won't start by itself after the next restart, and what runs now
-   * keeps running. cron: its two lines go (the watchdog with them). systemd and launchd: disabled
-   * (`systemctl --user disable`, `launchctl disable`), never stopped; the unit or plist and the
-   * record stay (`boot: false`), so `openbots stop` and `restart` still go through the manager and
-   * a stop sticks. The owner's "no" is kept (`serviceOff`) so setup never turns it back on itself.
+   * keeps running. cron: its two lines go (the watchdog with them). systemd: disabled
+   * (`systemctl --user disable`), never stopped. launchd: the plist moves out of
+   * ~/Library/LaunchAgents into the state dir (parkedPlistFile), never stopped and never
+   * `launchctl disable`d (that writes an override in launchd's database that only root can
+   * remove); a loaded job doesn't read its plist again, so it keeps running until the next
+   * restart, and at login launchd finds nothing to start. The unit or plist and the record stay
+   * (`boot: false`), so `openbots stop` and `restart` still go through the manager and a stop
+   * sticks. The owner's "no" is kept (`serviceOff`) so setup never turns it back on itself.
    */
   async function turnOff({ by = "settings" } = {}) {
     const recorded = record();
@@ -222,7 +236,17 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
         return die(`${error.message}. Remove the lines ending in "state=${stateId(layout.root)}" with \`crontab -e\`.`, "SERVICE_FAILED");
       }
     }
-    if (MANAGED.has(recorded?.kind)) {
+    if (recorded?.kind === "launchd") {
+      const parked = parkedPlistFile(layout.root, launchdLabel(recorded.name));
+      if (recorded.file && recorded.file !== parked && fs.existsSync(recorded.file)) {
+        fs.mkdirSync(path.dirname(parked), { recursive: true, mode: 0o700 });
+        // Copied, then removed: the state dir may be on another disk than the home.
+        fs.copyFileSync(recorded.file, parked);
+        fs.chmodSync(parked, 0o644);
+        fs.rmSync(recorded.file, { force: true });
+      }
+      writeInstall(layout, { service: { ...recorded, file: fs.existsSync(parked) ? parked : recorded.file, boot: false } });
+    } else if (MANAGED.has(recorded?.kind)) {
       runSteps(managerCommands(recorded.kind, recorded.name, { uid, file: recorded.file }).bootOff, run);
       writeInstall(layout, { service: { ...recorded, boot: false } });
     } else if (recorded) writeInstall(layout, { service: null });
@@ -270,6 +294,9 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
       const commands = managerCommands(kind, name, { uid, file: recorded.file });
       runSteps(commands.deactivate.map(([command, args]) => [command, args, { optional: true }]), run);
       if (recorded.file && fs.existsSync(recorded.file)) fs.rmSync(recorded.file, { force: true });
+      // Turned off first: the plist was in the state dir; one put back in LaunchAgents goes too.
+      const loginFile = serviceFile(kind, name, home);
+      if (loginFile && loginFile !== recorded.file && fs.existsSync(loginFile)) fs.rmSync(loginFile, { force: true });
       runSteps(commands.finalize.map(([command, args]) => [command, args, { optional: true }]), run);
       removed = true;
     }
