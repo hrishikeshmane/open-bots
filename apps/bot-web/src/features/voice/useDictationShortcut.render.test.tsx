@@ -9,6 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { RELEASE_SEND_OFF, stepReleaseSend, type ReleaseSendState } from "./releaseSend";
 import { HOLD_MS, isDictationChord, useDictationShortcut, type ShortcutSpeech } from "./useDictationShortcut";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -25,7 +26,7 @@ afterEach(() => {
 });
 
 /** A dictation whose phase follows start and stop, as the controller's does. */
-function mount() {
+function mount(onHold?: ShortcutSpeech["onHold"]) {
   const speech = { phase: "idle" as VoiceInputPhase, starts: 0, stops: 0, cancels: 0 };
   function Harness() {
     const value: ShortcutSpeech = {
@@ -43,6 +44,7 @@ function mount() {
         speech.cancels += 1;
         speech.phase = "idle";
       },
+      onHold,
     };
     useDictationShortcut(new Proxy(value, { get: (target, key) => (key === "phase" ? speech.phase : target[key as keyof ShortcutSpeech]) }));
     return null;
@@ -88,6 +90,41 @@ describe("⌘D dictation", () => {
     press("keyup", { code: "MetaLeft", key: "Meta", metaKey: false });
     await flush();
     expect(speech).toMatchObject({ starts: 1, stops: 1 });
+  });
+
+  it("tells Send when you let go about the press and the release: a hold arms it, a tap doesn't", async () => {
+    vi.useFakeTimers();
+    let state: ReleaseSendState = RELEASE_SEND_OFF;
+    const sends: Array<boolean> = [];
+    const feed = (event: Parameters<NonNullable<ShortcutSpeech["onHold"]>>[0]) => {
+      state = stepReleaseSend(state, event.type === "blur" ? { type: "input" } : { type: event.type, at: event.at }, true).state;
+    };
+    const finish = () => {
+      state = stepReleaseSend(state, { type: "commit", added: true }, true).state;
+      const next = stepReleaseSend(state, { type: "finished" }, true);
+      state = next.state;
+      sends.push(next.send);
+    };
+    const speech = mount(feed);
+    // A hold: down, past the threshold, up.
+    press("keydown");
+    await flush();
+    vi.advanceTimersByTime(HOLD_MS + 100);
+    press("keyup");
+    await flush();
+    expect(speech.stops).toBe(1);
+    finish();
+    // A tap starts; the second tap stops; neither arms it.
+    speech.phase = "idle";
+    press("keydown");
+    vi.advanceTimersByTime(40);
+    press("keyup");
+    await flush();
+    press("keydown");
+    press("keyup");
+    await flush();
+    finish();
+    expect(sends).toEqual([true, false]);
   });
 
   it("Esc cancels while it listens", async () => {

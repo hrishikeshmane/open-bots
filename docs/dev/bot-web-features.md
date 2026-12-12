@@ -272,12 +272,23 @@ Notifications banner `PushBanner.tsx` and the device row read too). Each page ha
 Notifications' quiet hours are the day line (bot-ui `DayLine.tsx` over bot-kit `notify/dayLine.ts`,
 mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch.
 Rows another unit still builds (chat width, motion, open at login, Quick ask,
-the device voice rows, plan rings) are in `sections.ts` with `until`, hidden until their
-unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group); their pieces mount through stand-ins named as settings-plus §5 names them
+plan rings) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`; SP2's day line and banner have landed). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
 `SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
 prefs `roster.sidebarOrder` ("recent" | "yours", this device), passed to `buildRosterView` by `useRoster`.
+**Settings › Voice** (`VoiceSettings.tsx`, settings-plus §1.8) is this browser's own, in localStorage
+`openbots.voice-prefs.v1` beside the consent document (`features/voice/voicePrefs.ts`): the reading
+voice (bot-ui `VoiceTiles`, four tiles for the speech language, `voiceChoices.ts`; a Bot's own voice
+still wins, and one missing on this device falls back to it), Speed (rate 0.85 / 1 / 1.2,
+`readAloud.ts`), Every voice on this browser, the dictation Language (bot-ui `SpeechLanguageSelect`,
+T3's adapted: the server model's languages when it reports them, else the browser's), the Microphone
+(`microphones.ts`; one that isn't plugged in falls back to the default through bot-ui
+`voice/requestMicrophone`, T3's; Test is T3's `MicrophoneTest`, adapted) and Send when you let go
+(`releaseSend.ts`, a pure state machine: only a held ⌘D, let go, that wrote words, sends, through the
+composer's own send passed as `onReleaseSend`). An audition (`toggleAudition`) is one more reading
+key: another replaces it, and leaving the page stops it.
 **Addresses** (`sections.ts`): `/settings#<section>`, `/settings?row=<row>#<section>`, and the older
 `/settings#<row>` (#handoffs, #devices, #phone…) all resolve through `settingsTarget`; `settingsLink(id)`
 writes one. Every row a link can name is in `SETTINGS_ROWS` with its page (and a palette title:

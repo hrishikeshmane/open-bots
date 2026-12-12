@@ -4,13 +4,14 @@
  */
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { readAloudSupported, readingKey, stopReading, toggleReadAloud } from "./readAloud";
+import { auditionName, readAloudSupported, readingKey, stopAudition, stopReading, toggleAudition, toggleReadAloud } from "./readAloud";
 import { stopAllVoice } from "./stopSignal";
 
 class Utterance {
   text: string;
   lang = "";
   voice: { name: string; lang: string } | null = null;
+  rate = 1;
   onend: (() => void) | null = null;
   onerror: (() => void) | null = null;
   constructor(text: string) {
@@ -94,5 +95,47 @@ describe("read aloud", () => {
       delete global.speechSynthesis;
       delete global.SpeechSynthesisUtterance;
     }
+  });
+
+  it("a Bot without its own voice reads in this device's reading voice, at its speed", () => {
+    const { scope, queue } = fakeSpeech();
+    toggleReadAloud("row:1", "Hello there.", null, scope, { rate: 1.2, fallback: { name: "Daniel", lang: "en-GB" } });
+    expect(queue[0]!.voice?.name).toBe("Daniel");
+    expect(queue[0]!.rate).toBe(1.2);
+    // The Bot's own voice wins; one missing here falls back to the reading voice.
+    stopReading(scope);
+    toggleReadAloud("row:2", "Hello there.", { name: "Alex", lang: "en-US" }, scope, { fallback: { name: "Daniel", lang: "en-GB" } });
+    expect(queue.at(-1)!.voice?.name).toBe("Alex");
+    stopReading(scope);
+    toggleReadAloud("row:3", "Hello there.", { name: "Samantha", lang: "en-US" }, scope, { fallback: { name: "Daniel", lang: "en-GB" } });
+    expect(queue.at(-1)!.voice?.name).toBe("Daniel");
+  });
+
+  it("an audition plays at the chosen rate, stops when another starts, and closing Settings stops it", () => {
+    const { scope, queue, log } = fakeSpeech();
+    expect(toggleAudition("en-GB|Daniel", { name: "Daniel", lang: "en-GB" }, 0.85, scope)).toBe(true);
+    expect(readingKey()).toBe("audition:en-GB|Daniel");
+    expect(queue[0]!).toMatchObject({ rate: 0.85, text: "Hi, I'm Daniel. This is how I'll read replies to you." });
+    const cancels = log.cancels;
+    toggleAudition("en-US|Alex", { name: "Alex", lang: "en-US" }, 1, scope);
+    expect(log.cancels).toBeGreaterThan(cancels);
+    expect(readingKey()).toBe("audition:en-US|Alex");
+    // Its own play again stops it.
+    expect(toggleAudition("en-US|Alex", { name: "Alex", lang: "en-US" }, 1, scope)).toBe(false);
+    toggleAudition("en-US|Alex", { name: "Alex", lang: "en-US" }, 1, scope);
+    stopAudition(scope);
+    expect(readingKey()).toBeNull();
+    // A reply being read is not an audition: closing Settings leaves it.
+    toggleReadAloud("row:1", "A reply.", null, scope);
+    stopAudition(scope);
+    expect(readingKey()).toBe("row:1");
+  });
+
+  it("a sample names the voice only by a short first name", () => {
+    expect(auditionName("Microsoft Aleksandra Online (Natural)")).toBe("Aleksandra");
+    expect(auditionName("Bartholomew Fitzgerald (Enhanced)")).toBe("Bartholomew Fitzgerald");
+    expect(auditionName("Google português do Brasil")).toBeNull();
+    expect(auditionName("Google UK English Female")).toBeNull();
+    expect(auditionName("Ava")).toBe("Ava");
   });
 });
