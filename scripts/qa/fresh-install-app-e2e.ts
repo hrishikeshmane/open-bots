@@ -145,9 +145,21 @@ try {
   // ---- the browser -------------------------------------------------------------------------------
   const out = path.resolve(values.out!);
   fs.mkdirSync(out, { recursive: true });
+  const web = `http://127.0.0.1:${values["web-port"]}`;
+  // Vite's dev server compiles the app on its first page load: on a loaded host that alone can take
+  // longer than a step may wait, or than a pairing link lives (one minute). The routes the run
+  // visits are loaded once first, with time to spare; the link is made after, right before the run.
+  const served = await fetch(`${web}/dev/chat-cases`).then((response) => response.ok, () => false);
+  if (!served) throw new Error(`nothing serves bot-web's dev build on ${web}: start it first (OPEN_BOTS_WEB_PORT=${values["web-port"]} npm run dev:web; one Vite dev server per checkout)`);
+  const warmFile = path.join(scratch, "warm.json");
+  fs.writeFileSync(warmFile, JSON.stringify(["/", "/pair", "/welcome", "/dev/chat-cases"].flatMap((route) => [{ goto: `${web}${route}` }, { waitFor: "#root > *" }, { sleep: 1_000 }])), { mode: 0o600 });
+  try {
+    execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", warmFile, "--timeout", "180000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  } catch (error) {
+    say(`INFO  warming Vite's dev server: ${String((error as { stdout?: string }).stdout ?? error).slice(0, 200)}`);
+  }
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
-  const web = `http://127.0.0.1:${values["web-port"]}`;
   const theme = (dark: boolean) => [{ dark }, { eval: `document.documentElement.classList.toggle('dark', ${dark}), 'noop'` }];
   const shots = (name: string) => [{ screenshot: path.join(out, `${name}-light.png`) }, ...theme(true), { sleep: 400 }, { screenshot: path.join(out, `${name}-dark.png`) }, ...theme(false), { sleep: 300 }];
   const toBottom = { eval: "document.querySelector('[data-testid=chat-feed]')?.scrollTo({ top: 1e9 }), 'noop'" };
@@ -293,15 +305,6 @@ try {
     read("answered-phone"),
     ...shots("08-you-answered-390"),
   ];
-  // Vite's dev server compiles the app on its first page load: on a loaded host that alone can take
-  // longer than a step may wait. One load first, with time to spare, so the run's steps meet a warm server.
-  const warmFile = path.join(scratch, "warm.json");
-  fs.writeFileSync(warmFile, JSON.stringify(["/", "/pair", "/welcome", "/dev/chat-cases"].flatMap((route) => [{ goto: `${web}${route}` }, { waitFor: "#root > *" }, { sleep: 1_000 }])), { mode: 0o600 });
-  try {
-    execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", warmFile, "--timeout", "180000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
-  } catch (error) {
-    say(`INFO  warming Vite's dev server: ${String((error as { stdout?: string }).stdout ?? error).slice(0, 200)}`);
-  }
   const stepsFile = path.join(scratch, "steps.json");
   fs.writeFileSync(stepsFile, JSON.stringify(steps), { mode: 0o600 });
   let report: { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly console?: ReadonlyArray<string>; readonly pageErrors?: ReadonlyArray<string> } = {};
