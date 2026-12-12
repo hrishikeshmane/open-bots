@@ -28,6 +28,7 @@
 //      message; a member woken later reads what was said since its last turn (the fake agent's /since);
 //      Reply (the chat's toolbar on room rows) quotes a message and wakes only its Bot; Pause handoffs
 //      refuses a member's block in a room, saying so;
+//  12. Room settings renames the room, adds a Bot and takes one out; all of it survives a reload;
 //  G3. a stretch where two or more Bots spoke between the owner's messages opens with "Messages from A
 //      and B" (DESIGN §7), at 1440 and 390;
 // Screenshots at 1440x900 and 390x844 in dark and light, in --out.
@@ -857,6 +858,54 @@ try {
   check("11: while handoffs are paused the lead's block asks nobody, and the room says so", /^Chief of Staff wanted to ask Researcher, but handoffs are paused, so nobody else was asked\.$/.test(pausedRefusal?.text ?? "") && !(await exchange(teamSlug, m11d.id)).some((line) => line.kind === "handoff" || (line.kind === "reply" && line.author.kind === "bot" && line.author.slug === "researcher")), await exchange(teamSlug, m11d.id));
   browse("paused", [...openRoom(teamSlug, "[data-testid=room-event][data-code=refused]"), ...both("11f-handoffs-paused-1440"), { viewport: [390, 844] }, ...openRoom(teamSlug, "[data-testid=room-event][data-code=refused]"), ...both("11f-handoffs-paused-390")]);
   await settled(() => control.handoffs.saveSettings({ paused: false }));
+
+  // ---- 12. Room settings: rename it, add a Bot, take one out; all of it survives a reload (QA automation-09)
+  await idleRoom(slug);
+  const clearName = { eval: `(() => { const input = document.querySelector("[data-testid=room-name-input]"); input.focus(); input.select(); document.execCommand("delete"); return "noop"; })()` };
+  const manageView = browse("manage", [
+    { goto: `${web}/rooms/${slug}/settings` },
+    { waitFor: "[data-testid=room-name-input]:not([disabled])" },
+    ...dark,
+    { sleep: 700 },
+    ...both("12a-room-settings-before-1440"),
+    clearName,
+    { type: ["[data-testid=room-name-input]", "Launch team"] },
+    { press: "Enter" },
+    waitUntil("document.querySelector('[data-testid=room-header-name]')?.textContent === 'Launch team' || document.querySelector('[data-testid=room-settings]')?.textContent?.includes('Launch team settings')"),
+    { waitFor: "[data-testid=room-member-add]:not([disabled])" },
+    { click: "[data-testid=room-member-add]" },
+    { waitFor: "[data-testid=room-member-add-option][data-slug=critic]" },
+    { sleep: 400 },
+    ...both("12b-add-a-bot-1440"),
+    { click: "[data-testid=room-member-add-option][data-slug=critic]" },
+    { waitFor: "[data-testid=room-member-remove][data-slug=critic]" },
+    { click: "[data-testid=room-member-remove][data-slug=editor]" },
+    { waitFor: "[data-testid=room-member-remove-confirm]" },
+    { sleep: 400 },
+    ...both("12c-remove-confirm-1440"),
+    { click: "[data-testid=room-member-remove-confirm]" },
+    waitUntil("!document.querySelector('[data-testid=room-member-row][data-slug=editor]')"),
+    { sleep: 600 },
+    // A fresh load: what the page shows now comes from the launcher, not this tab's state.
+    { goto: `${web}/rooms/${slug}/settings` },
+    { waitFor: "[data-testid=room-settings] [data-testid=room-member-row][data-slug=critic]" },
+    { sleep: 700 },
+    json("after-reload", "return { name: document.querySelector('[data-testid=room-name-input]')?.value ?? null, members: [...document.querySelectorAll('[data-testid=room-settings] [data-testid=room-member-row]')].map((row) => row.getAttribute('data-slug')), header: document.querySelector('[data-testid=room-header-name]')?.textContent ?? null };"),
+    ...both("12d-room-settings-after-1440"),
+    { viewport: [390, 844] },
+    { goto: `${web}/rooms/${slug}/settings` },
+    { waitFor: "[data-testid=room-settings] [data-testid=room-member-row][data-slug=critic]" },
+    { sleep: 700 },
+    ...both("12e-room-settings-390"),
+    ...openRoom(slug),
+    ...both("12f-room-after-390"),
+  ]);
+  const afterReload = manageView.get("after-reload") as { name: string | null; members: Array<string>; header: string | null } | undefined;
+  const managed = await view(slug);
+  const said = (await lines(slug)).filter((line) => line.kind === "event" && (line.event?.code === "joined" || line.event?.code === "left")).map((line) => line.text);
+  check("12: Room settings renames the group chat, and the name survives a reload", afterReload?.name === "Launch team" && managed.name === "Launch team", { afterReload, name: managed.name });
+  check("12: Add a Bot and Remove change the members, and they survive a reload", JSON.stringify(afterReload?.members) === JSON.stringify(["chief", "writer", "critic"]) && JSON.stringify(managed.members.map((member) => member.slug)) === JSON.stringify(["chief", "writer", "critic"]) && managed.members.find((member) => member.slug === "critic")?.threadId !== null, { afterReload, members: managed.members });
+  check("12: the feed says who joined and who left", said.includes("Critic joined.") && said.includes("Editor left."), said);
 
   say(`screenshots in ${out}`);
 } catch (error) {

@@ -1362,6 +1362,8 @@ never read by the router (it reads blocks only).
 | `POST /v1/rooms` | create (spec checked, Claude Bots only, `none` only) | `admin` |
 | `PUT /v1/rooms/:slug` | name, purpose, members, lead, budget | `admin` |
 | `DELETE /v1/rooms/:slug` | remove seats, folders and room state | `admin` |
+| `POST /v1/rooms/:slug/members` | add a Claude Bot (its seat first; a room paused short of Bots goes again) | `admin` |
+| `DELETE /v1/rooms/:slug/members/:bot` | take a Bot out (never below two, never while it answers; its seat goes) | `admin` |
 | `GET /v1/rooms/:slug/log?since=<id>` | log lines for the feed | `read` |
 | `POST /v1/rooms/:slug/messages` | an owner message (fixed client id, idempotent) | `approve` |
 | `POST /v1/rooms/:slug/stop` | Stop room | `limits` (only narrows) |
