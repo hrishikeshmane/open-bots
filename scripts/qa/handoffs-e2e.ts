@@ -85,6 +85,8 @@ delete env.OPEN_BOTS_SERVER_HOME;
 delete env.OPEN_BOTS_SERVER_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
+// Named in the log, so a run that is cut off (e2e-all's timeout) can have its stack stopped by its state dir.
+say(`private stack: server :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratch})`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
 const check = (name: string, ok: boolean, detail?: unknown) => {
   checks.push({ name, ok });
