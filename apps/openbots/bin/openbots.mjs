@@ -1872,6 +1872,8 @@ switch (command) {
         }
         return askYes(`  Remove OpenBots${values.purge ? " and its data" : ""} from this computer? [y/N] `, false);
       },
+      // A second question, "no" by default, at a terminal only: once the command is gone there is no OpenBots left to purge with.
+      askPurge: interactive && !values.yes ? (question) => askYes(question, false) : null,
       stop: async () => {
         // Stopped by hand first, so the cron watchdog can't start it again before its lines go.
         markStopped(layout.runDir, true);

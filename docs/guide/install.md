@@ -799,7 +799,7 @@ elsewhere is yours to delete by hand).
 1. Optional: disconnect your apps under **Connect apps**. If you used Executor, also revoke
    OpenBots' access at each service you connected. Executor's tokens live in
    `~/.openbots/executor/`, and deleting them doesn't revoke them.
-2. `openbots uninstall` lists what it removes and asks once (`--yes` for scripts): it stops
+2. `openbots uninstall` lists what it removes and asks (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
    every installed version. Your Bots, chats, the Codex Bots' sign-in and logs stay in `~/.openbots`,
    and the installer sets it up again. `openbots uninstall --purge` removes those too, and the
@@ -814,10 +814,13 @@ rm -rf ~/openbots-tools                # the no-root sandbox tools' build dir, i
 rm -rf ~/.npm/_npx                     # optional: npm's cache of npx packages (shared with other npx use)
 ```
 
-Removed without `--purge` and want the rest gone later? The `openbots` command is gone by then, so
-download `openbots-<version>.tgz` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
-and run its own: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`
-(uninstall prints that line too).
+At a terminal, `openbots uninstall` without `--purge` asks a second question, "no" by default:
+whether to delete `~/.openbots` and the download cache too, with their size (about 1 GB after a
+while, most of it the chat server). Kept them, and want them gone later? The `openbots` command, and
+the Node the installer brought, are gone by then, so uninstall's last lines say what stayed, its
+size, and the one line that deletes it, which needs nothing of OpenBots:
+`chmod -R u+w ~/.openbots ~/.cache/openbots && rm -rf ~/.openbots ~/.cache/openbots` (the sandbox
+tools dir is read-only on purpose).
 
 From a checkout instead: `openbots stop` (and `openbots service uninstall` if setup installed the
 service), then `npm run install-cli -- --uninstall`. It removes its command, refuses while OpenBots

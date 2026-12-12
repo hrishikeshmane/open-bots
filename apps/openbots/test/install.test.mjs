@@ -30,7 +30,7 @@ import {
   writeShim,
 } from "../src/install.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
-import { defaultCacheDir, nodeRuntimeDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
+import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
 import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
@@ -549,14 +549,62 @@ describe("uninstall.mjs", () => {
     const done = [];
     await runUninstall({ layout, plan, say: (line) => done.push(line), confirm: async () => true, stop: async () => events.push("stop"), removeService: async () => events.push("service") });
     assert.deepEqual(events, ["stop", "service"]);
-    // The command is gone, so the last lines say what stayed and how to remove it later.
-    assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
-    // macOS adds one line after it: the keychain entry Claude may keep.
-    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
-    if (process.platform === "darwin") assert.match(done.at(-1), /keychain/);
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
     assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
+  });
+
+  it("without --purge, says what stays and its size, and how to delete it with nothing of OpenBots left (no npx)", async () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    const layout = layoutFor();
+    install2(layout);
+    writeInstall(layout, { version: "2.0.0" });
+    fs.writeFileSync(path.join(layout.root, "chat.db"), Buffer.alloc(2_500_000));
+    fs.mkdirSync(path.join(home, ".cache", "openbots"), { recursive: true });
+    fs.writeFileSync(path.join(home, ".cache", "openbots", "server.tar.gz"), Buffer.alloc(1_200_000));
+    const plan = uninstallPlan(layout, { home, env: {} });
+    assert.deepEqual(plan.purge, [], "nothing of the data goes without a yes");
+    assert.deepEqual(plan.purgeable, [layout.root, path.join(home, ".cache", "openbots")]);
+    const said = [];
+    await runUninstall({ layout, plan, home, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    const text = said.join("\n");
+    assert.doesNotMatch(text, /npx/, "uninstall just removed the Node npx would need");
+    const stays = said.find((line) => line.startsWith("Still on this computer"));
+    assert.match(stays, /^Still on this computer, \d+ MB in all: /);
+    assert.match(stays, /your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ MB\)/);
+    assert.match(stays, /~\/\.cache\/openbots \(downloads OpenBots can fetch again, 1 MB\)/);
+    const quoted = `'${layout.root}' '${path.join(home, ".cache", "openbots")}'`;
+    assert.ok(said.includes(`To delete it too, which can't be undone: chmod -R u+w ${quoted} && rm -rf ${quoted}`), text);
+    assert.ok(fs.existsSync(layout.root) && fs.existsSync(path.join(home, ".cache", "openbots")), "still there");
+  });
+
+  it("at a terminal it asks, no by default, whether to delete the data too; yes deletes only what --purge would", async () => {
+    const home = path.join(scratch, `home-${(counter += 1)}`);
+    const ask = async (answer) => {
+      const layout = layoutFor();
+      install2(layout);
+      writeInstall(layout, { version: "2.0.0" });
+      const plan = uninstallPlan(layout, { home, env: {} });
+      const asked = [];
+      const said = [];
+      await runUninstall({ layout, plan, home, say: (line) => said.push(line), confirm: async () => true, askPurge: async (question) => (asked.push(question), answer), stop: async () => {}, removeService: async () => {} });
+      return { layout, asked, said };
+    };
+    const no = await ask(false);
+    assert.equal(no.asked.length, 1);
+    assert.match(no.asked[0], /^ {2}Also delete .+ \(your Bots, chats, the Bots' sign-ins, logs, settings and the chat server, \d+ (KB|MB)\)\? This can't be undone\. \[y\/N\] $/);
+    assert.ok(fs.existsSync(no.layout.root), "no keeps it");
+    const yes = await ask(true);
+    assert.equal(fs.existsSync(yes.layout.root), false, "yes deletes it");
+    assert.ok(yes.said.includes(`removed ${yes.layout.root}`));
+    assert.ok(!yes.said.some((line) => line.startsWith("Still on this computer")));
+  });
+
+  it("sizes read as a person reads them", () => {
+    assert.equal(sizeWords(1_034_000_000), "1.0 GB");
+    assert.equal(sizeWords(180_400_000), "180 MB");
+    assert.equal(sizeWords(12_300), "12 KB");
+    assert.equal(sizeWords(0), "1 KB");
   });
 
   it("--purge refuses /, the home dir, its dot-dirs, the temp dir, a link and a live server's dir", () => {

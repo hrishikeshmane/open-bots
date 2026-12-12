@@ -139,14 +139,14 @@ scripts.
 openbots uninstall
 ```
 
-It lists what it removes and asks once. It stops OpenBots and removes its service, the `openbots`
-command and the installed versions, and says what stays: `~/.openbots` (your Bots, chats and
-apps) and the download cache `~/.cache/openbots`, about 500 MB together. Nothing of OpenBots
-keeps running.
+It lists what it removes and asks. It stops OpenBots and removes its service, the `openbots`
+command and the installed versions. Then it asks whether to delete `~/.openbots` (your Bots, chats
+and apps) and the download cache `~/.cache/openbots` too, with their size (about 1 GB together);
+"no" is the default. Nothing of OpenBots keeps running.
 
-To remove everything, use `openbots uninstall --purge` instead. Already uninstalled? Download
-`openbots-<version>.tgz` from the releases page; it still does it:
-`npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`.
+To remove everything without the second question, use `openbots uninstall --purge`. Kept them and
+want them gone later? Uninstall's last line is the command that deletes them:
+`chmod -R u+w ~/.openbots ~/.cache/openbots && rm -rf ~/.openbots ~/.cache/openbots`.
 
 If you connected apps, also revoke OpenBots' access in each service's own settings: deleting the
 files doesn't sign it out there. More: [Remove OpenBots completely](guide/install.md#remove-openbots-completely).
