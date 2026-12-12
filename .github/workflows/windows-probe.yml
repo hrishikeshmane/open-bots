@@ -290,6 +290,15 @@ jobs:
         run: |
           node -e "const fs=require('fs');const f='scripts/lib/common.mjs';let s=fs.readFileSync(f,'utf8');const n=s.length;s=s.replace('const result = spawnSync(command, args, {','const result = spawnSync(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",').replace('const child = spawn(command, args, {','const child = spawn(command, args, { shell: process.platform === \"win32\" && command === \"corepack\",');if(s.length===n)throw new Error('patch did not apply');fs.writeFileSync(f,s)"
           git diff --stat
+      # RUNNER-ONLY PATCH 2, never committed: overlay.mjs makes packages/<x>/node_modules a link
+      # to a folder pnpm has not made yet, so Windows makes a FILE link, and every stat through it
+      # is EPERM (run 6: the supervisor died on "EPERM: operation not permitted, stat
+      # 'D:\a\...\packages\t3-adapter\node_modules'"). Here the link is made as a folder link.
+      - name: Runner-only patch so overlay links to folders are folder links
+        shell: bash
+        run: |
+          node -e "const fs=require('fs');const f='scripts/overlay.mjs';let s=fs.readFileSync(f,'utf8');const a='  fs.symlinkSync(desired, linkPath);';if(!s.includes(a))throw new Error('patch did not apply');s=s.replace(a,'  fs.symlinkSync(desired, linkPath, process.platform === \"win32\" && !fs.statSync(target, { throwIfNoEntry: false })?.isFile() ? \"dir\" : undefined);');fs.writeFileSync(f,s)"
+          git diff --stat
       - name: npm run setup (the workspace install; the server step is expected to stop)
         continue-on-error: true
         timeout-minutes: 15
