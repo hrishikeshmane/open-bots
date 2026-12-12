@@ -8,7 +8,8 @@
  *   pinned    every pinned Bot in pin order (⌘1…9 index it, never capped)
  *   pinnedShown / pinnedMore
  *             the phone home's grid with `phonePinLimit` cells: past the limit the last cell is
- *             a "+N" More tile standing for the rest (Fable's pins decision)
+ *             a "+N" More tile standing for the rest (Fable's pins decision), and the pins
+ *             that need you take the other cells first (still shown in pin order)
  *   order     keyboard order (⌥↑ / ⌥↓): the sections flattened
  *
  * One order on every device: the phone home lists the same sections (`phoneSections`), the rail
@@ -121,7 +122,7 @@ export interface RosterSectionView {
 
 /** The phone grid's More tile: the pins it doesn't show. */
 export interface RosterPinsMore {
-  /** The pins behind the tile, in pin order (its 2×2 cluster shows the first four). */
+  /** The pins behind the tile (the ones no cell went to), in pin order (its 2×2 cluster shows the first four). */
   readonly rows: ReadonlyArray<RosterRow>;
   /** N in "+N". */
   readonly count: number;
@@ -132,7 +133,7 @@ export interface RosterPinsMore {
 export interface RosterView {
   readonly sections: ReadonlyArray<RosterSectionView>;
   readonly pinned: ReadonlyArray<RosterRow>;
-  /** The pins the phone grid shows as tiles (all of them within `phonePinLimit`). */
+  /** The pins the phone grid shows as tiles, in pin order: all of them within `phonePinLimit`, else the ones that need you first. */
   readonly pinnedShown: ReadonlyArray<RosterRow>;
   /** The More tile when there are more pins than `phonePinLimit` cells, else null. */
   readonly pinnedMore: RosterPinsMore | null;
@@ -267,6 +268,19 @@ function byList<T>(items: ReadonlyArray<T>, list: ReadonlyArray<string>, key: (i
 export const showsSectionHeadings = (view: Pick<RosterView, "sectionNames">, others: { readonly rooms?: boolean } = {}): boolean =>
   view.sectionNames.length > 0 || others.rooms === true;
 
+/** How much a pin's tile is owed a cell when the grid is full: waits on you, asks you, failed, the rest. */
+const gridRank = (row: RosterRow): number => (row.status === "needs-you" ? 0 : row.waitingOnYou ? 1 : row.status === "error" ? 2 : 3);
+
+/**
+ * The pins that get the phone grid's `cells` when there are more pins than cells (QA Q-28): the
+ * ones that need you first, then the rest in pin order. The grid shows them in pin order, so a
+ * tile only moves when it comes in or goes out, never to the front.
+ */
+function gridPins(pinned: ReadonlyArray<RosterRow>, cells: number): ReadonlySet<string> {
+  const ranked = pinned.map((row, position) => ({ row, position })).toSorted((a, b) => gridRank(a.row) - gridRank(b.row) || a.position - b.position);
+  return new Set(ranked.slice(0, cells).map((entry) => entry.row.slug));
+}
+
 export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: RosterViewOptions = {}): RosterView {
   const visible = bots.filter((bot) => !bot.placement.hidden).map((bot) => toRosterRow(bot, options));
   const pinOrder = options.pinOrder ?? [];
@@ -313,7 +327,9 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
 
   const limit = options.phonePinLimit;
   const capped = limit !== undefined && limit >= 1 && pinned.length > limit;
-  const behind = capped ? pinned.slice(limit - 1) : [];
+  const inGrid = capped ? gridPins(pinned, limit - 1) : null;
+  const shown = inGrid === null ? pinned : pinned.filter((row) => inGrid.has(row.slug));
+  const behind = inGrid === null ? [] : pinned.filter((row) => !inGrid.has(row.slug));
   const pinnedMore: RosterPinsMore | null = capped
     ? {
         rows: behind,
@@ -325,7 +341,7 @@ export function buildRosterView(bots: ReadonlyArray<RosterBotInput>, options: Ro
   return {
     sections,
     pinned,
-    pinnedShown: capped ? pinned.slice(0, limit - 1) : pinned,
+    pinnedShown: shown,
     pinnedMore,
     order: sections.flatMap((section) => section.rows),
     sectionNames,
