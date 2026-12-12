@@ -5,7 +5,7 @@
  * Continue). Null outside a Bot's own chat.
  */
 import type { BotRecord } from "@open-bots/bot-kit/bots";
-import { appRequestState, connectorSupport, draftFromAllowlist, grantCeiling, type AppRequest, type AppRequestState, type GrantCeiling, type GrantDraft } from "@open-bots/bot-kit/connectors";
+import { appRequestState, connectorSupport, draftFromAllowlist, failedCallNeedsCard, grantCeiling, type AppRequest, type AppRequestState, type GrantCeiling, type GrantDraft } from "@open-bots/bot-kit/connectors";
 import type { CatalogApp, ConnectorSandboxPolicy } from "@open-bots/bot-kit/control";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo } from "react";
@@ -32,7 +32,7 @@ export interface AppChatContext {
   readonly ceiling: GrantCeiling;
   readonly policy: ConnectorSandboxPolicy | null;
   readonly stateFor: (request: Pick<AppRequest, "app" | "access">) => AppRequestState;
-  /** A failed call's app needs a sign-in (again): its Reconnect card shows. */
+  /** A failed call's app needs something of you (a sign-in, apps started, the app added): its card shows. */
   readonly needsAttention: (app: string) => boolean;
   /** Sends a message to the Bot as the owner (Continue). */
   readonly send: (text: string) => Promise<boolean>;
@@ -87,8 +87,7 @@ export function useAppChat(input: {
       stateFor,
       needsAttention: (app: string) => {
         if (loading || grantError !== null) return false;
-        const kind = stateFor({ app, access: ["read"] }).kind;
-        return kind === "reconnect" || kind === "sign-in";
+        return failedCallNeedsCard(stateFor({ app, access: ["read"] }));
       },
       send,
     };

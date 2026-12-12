@@ -7,7 +7,7 @@
  * how far). After a save the Bot's sessions restart (RC-02), so its next turn has the app;
  * Continue says so to it. The block itself grants nothing.
  */
-import { accessList, addAppErrorText, appsElsewhere, appsOffLine, appsSetupLine, canTurnOn, connectorApp, continueMessage, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
+import { accessList, addAppErrorText, appsElsewhere, appsOffLine, appsSetupLine, canTurnOn, connectorApp, continueMessage, failedCallTitle, parseAppRequest, type AppRequestState } from "@open-bots/bot-kit/connectors";
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 import type { ToolClassName } from "@open-bots/bot-kit/control";
 import { AppRequestCard, type AppRequestAction, type AppRequestCardProps } from "@open-bots/bot-ui/chat/AppRequestCard";
@@ -122,14 +122,15 @@ export function AppRequestRow(props: { readonly row: AppRow; readonly context: A
   } else if (state === null || context.loading) {
     view = { title: row.kind === "app-request" ? `${botName} asks for ${tile.label}` : `${tile.label} didn't answer`, subtitle: "Checking your apps…", line: "Checking what it can use…", tone: "ask", actions: [] };
   } else {
-    const title = row.kind === "app-attention" ? (state.kind === "sign-in" ? `${tile.label} isn't signed in` : `${tile.label} needs signing in again`) : `${botName} asks for ${tile.label}`;
+    // Under a failed call: what is wrong with its app (an app unknown here goes by its own name, not the Bot's word).
+    const title = row.kind === "app-attention" ? failedCallTitle(state, state.kind === "unavailable" && state.unknown === true ? look.label : tile.label) : `${botName} asks for ${tile.label}`;
     switch (state.kind) {
       case "unsupported":
       case "unavailable":
       case "above-ceiling":
         view = {
-          title: state.kind === "unavailable" && state.unknown === true ? `${botName} asks for an app that isn't set up` : title,
-          subtitle: "Nothing to give here",
+          title: row.kind === "app-request" && state.kind === "unavailable" && state.unknown === true ? `${botName} asks for an app that isn't set up` : title,
+          subtitle: row.kind === "app-attention" && state.kind === "unavailable" && state.addInExecutor ? "Add it on Connect apps first" : "Nothing to give here",
           line: state.line,
           tone: "blocked",
           actions: state.kind === "unavailable" && state.addInExecutor ? [{ label: "Open Connect apps", onClick: () => void navigate({ to: "/apps" }), tone: "secondary", testId: "app-request-open-apps" }] : [],
