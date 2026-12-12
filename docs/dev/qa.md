@@ -29,6 +29,19 @@ HTML, the router's parsing). `node scripts/qa/channels-telegram-e2e.ts [--t3-por
 agent (no bot-web bundle: `--no-web`). `node scripts/qa/channels-real.ts --surface telegram` is the
 real run (`OPEN_BOTS_QA_TELEGRAM_BOT_TOKEN`, a throwaway @BotFather bot; exit 2 without it).
 
+## The feed's window (`feed-window-e2e.ts`, `feed-reach-e2e.ts`)
+
+Both run on a private stack with a long seeded chat (about 300 turns, kept in `--state` between
+runs) against the production build. `node scripts/qa/feed-window-e2e.ts [--t3-port … --control-port …
+--web-port …] [--only open,paging,window,memory,stream,phone,reduced]`: open with no flash at the
+top, an older page landing with no jump by wheel, touch, PageUp, Home, scrollbar drag and a phone's
+pull, the window moving without a jump, a fast flick with no blank frame, stick to the bottom and
+the pill while a reply streams, five round trips with flat DOM and heap, the phone's keyboard,
+reduced motion. `node scripts/qa/feed-reach-e2e.ts [ports] [--only deep,search,find,keys,select,hover,order,state,joins]`:
+deep links and quote jumps to emptied rows, search and the find bar across far matches, Ctrl+F and
+Meta+F, the keyboard, a selection across messages, hover toolbars, DOM order, kept row state,
+emptied heights, joined corners.
+
 ## Speed (`scripts/qa/perf.ts`)
 
 `node scripts/ws.mjs build @open-bots/bot-web`, then
@@ -52,7 +65,10 @@ What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
 - **open**: a tap on a roster row until that chat's last message is in view, the first time and on
   a later switch, for chats of 6, 200 and 2,000 messages, in a roster of 60 Bots.
 - **scroll**: the 2,000-message chat, frame times and long tasks in the first window, paging to the
-  very top, then again with every row in the DOM (style and layout time per second too).
+  very top, then again with every row loaded (style and layout time per second too; rows in the
+  DOM and mounted rows, `[data-row-key]:not([data-row-empty])`, and DOM nodes after a GC); five
+  round trips top to bottom and back (DOM nodes and JS heap after each); a reply streamed into the
+  fully loaded chat, and typing during it.
 - **stream**: main-thread time per second of a streamed reply, with style recalculation apart
   from layout, frame times, React commits, how many feed rows render per commit (one pass with a
   devtools-hook walk; the timed passes run without it), send to first reply text, and typing in

@@ -7,6 +7,7 @@
 import type { BotFeedRow } from "@open-bots/bot-kit/chat";
 
 import { readCssDuration } from "~/lib/cssTime";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
 /** More new rows than this in one commit is a sync burst, not a live arrival. */
 export const MAX_ENTERING_ROWS = 4;
@@ -130,7 +131,7 @@ export function readRowMotion(root: HTMLElement): RowMotion {
     tokens = readTokens();
     tokensOf.set(document.documentElement, tokens);
   }
-  return { reduced: window.matchMedia("(prefers-reduced-motion: reduce)").matches, rtl: getComputedStyle(root).direction === "rtl", ...tokens };
+  return { reduced: prefersReducedMotion(), rtl: getComputedStyle(root).direction === "rtl", ...tokens };
 }
 
 function readTokens(): Omit<RowMotion, "reduced" | "rtl"> {

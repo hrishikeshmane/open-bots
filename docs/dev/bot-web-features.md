@@ -433,6 +433,32 @@ QA without the lifecycle UI: `node scripts/qa/chat-bot.ts --root <scratch> [--sl
 makes a Bot on :4773 (`--cleanup <projectId>` removes it, `--fill <threadId>` adds history).
 Rendering guide: `docs/research/14-t3-chat-implementation-guide.md`.
 
+### The feed's window
+
+A long chat renders only the rows near the view (`features/chat/feedWindow.ts`, the rules, pure;
+`useFeedWindow.ts`, the measuring; T3's web app virtualizes its timeline with LegendList, which
+reuses absolutely placed slots out of message order: our sibling rules, `[data-row-key]` lookups and
+the feed's own follow and glide need real order, so the feed keeps its own). Every loaded row keeps
+its wrapper, in order, with its key, data marks (`data-joined`, `data-joins-next`, `data-reacted`,
+`data-message-id`) and margins. A row more than 1.5 screens from the view keeps only the wrapper, at
+its measured height, marked `data-row-empty`, with no children; the window moves when the view
+comes within half a screen of an end, and shrinks once it reaches 3 screens past the view. Always
+filled: the newest 4 rows (the streaming reply, the working line), the focused row, rows pressed or
+typed in (Enter, Space: their own state, Show more, an open step group, lives in the row), the rows
+Feed's `keep` names (the find bar's match, an opened result), and every row while text is selected
+in the feed. Rows never measured fill once (a page of history; at most 400 at a time), so a placeholder's
+height is a measured one; a chat opening with more from the cache guesses the rest (the measured
+average) and corrects as they fill. When the window moves while you read, the first row in view is
+held in place (scrollTop takes its shift; nothing where the browser's own scroll anchoring did it).
+A 2,000-message chat holds about 40 filled rows and one empty wrapper per other row.
+
+Code that finds a row by `[data-row-key]` gets the wrapper even when it is empty: its position is
+right, its content comes once it is in view. `lib/cards.ts` jumps straight to an empty row (no
+smooth travel from far away) and rings it once it has filled; the find counts an empty row's
+matches by its text (`find/domFind.ts` `matchIdsInFeed`). The browser's own find (from its menu)
+only sees filled rows; ⌘F / Ctrl+F in a chat is the app's find, which reaches every message.
+Room chats (`RoomChatPage.tsx`) have their own scroller and are not windowed.
+
 ## The Bot details pane
 
 **The Bot details pane** (`features/details/`) registers the Bot panel (above) and Bot settings' Permissions
@@ -486,7 +512,7 @@ adapter's `t3.search`, Bots mapped by project with bot-kit `messageResults`; oth
 only with "Show other chats"), `/bots/search?q=` (the phone home's search field, a sidebar `top`
 section, opens it), and results that open the chat on their message through `requestChatFind`
 (`features/chat/find/intent.ts`). The chat's find bar (`features/chat/find/`, ⌘F) searches the
-DOM of the loaded messages (`data-find-text` on user bubbles and replies, buttons skipped), paints
+DOM of the loaded messages (a row the feed's window emptied counts by its text) (`data-find-text` on user bubbles and replies, buttons skipped), paints
 CSS Custom Highlights (`::highlight(chat-find)`, `chat-find-active` in `styles/index.css`; a row
 ring where the browser has none), counts newest first, and pages back through the Feed's
 `handle.loadEarlier` (the reader's place is kept) until it finds one or the chat's start: 25 pages
