@@ -347,8 +347,9 @@ try {
   check("needs-you: never the command or its arguments", !/rm -rf|exports|\/tmp/.test(push.plaintext), push.plaintext);
   await sleep(2500);
   check("no second push for the same request", received.slice(before).filter((entry) => entry.payload?.kind === "needs-you").length === 1);
-  const titleWithCard = await until("the title counts it", () => page.evaluate("document.title"), (title) => title === "(1) OpenBots");
-  check("the tab title counts the Bot that needs you", titleWithCard === "(1) OpenBots");
+  // The title names the page in front (fix-shell-truth Q-14, features/pwa/badge.ts `pageTitle`): here the Bot's chat.
+  const titleWithCard = await until("the title counts it", () => page.evaluate("document.title"), (title) => title === "(1) Chief of Staff · OpenBots");
+  check("the tab title counts the Bot that needs you", titleWithCard === "(1) Chief of Staff · OpenBots", titleWithCard);
   await deliver(push);
   const shown = await until("the worker shows it", () => notifications(), (list) => list.some((entry) => entry.tag === `bot:${slug}`));
   const note = shown.find((entry) => entry.tag === `bot:${slug}`)!;
@@ -366,8 +367,8 @@ try {
     if (!clicked) break;
     await sleep(1500);
   }
-  const cleared = await until("the title clears", () => page.evaluate("document.title"), (title) => title === "OpenBots", 20_000).catch(() => null);
-  check("answered: the title clears", cleared === "OpenBots", cleared);
+  const cleared = await until("the title clears", () => page.evaluate("document.title"), (title) => title === "Chief of Staff · OpenBots", 20_000).catch(() => null);
+  check("answered: the title clears (no count, still the Bot's chat)", cleared === "Chief of Staff · OpenBots", cleared);
   await until("the run ends", () => withT3Script(t3(), (client) => client.threadChat(threadId)), (chat) => chat.runs.every((run) => run.status !== "running" && run.status !== "waiting" && run.status !== "queued"), 30_000);
 
   // ---- reply ready: a run you didn't watch ----------------------------------------------------
