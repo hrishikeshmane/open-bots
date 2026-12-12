@@ -268,6 +268,9 @@ try {
       await visit(page, route, ready, 2000);
       await shoot(page, name, width);
     }
+    // Tasks (its sidebar row on a computer, the page itself): the chat above waits on nobody, so its empty state.
+    await visit(page, "/tasks", "[data-testid=app-shell]", 2500);
+    await shoot(page, "tasks", width);
     await page.evaluate(`(localStorage.setItem('openbots:details-open', 'true'), 'ok')`);
     await visit(page, chat, "[data-testid=main-pane] [data-testid=composer-input]", 1500);
     if (!((await page.evaluate(`!!document.querySelector('[data-testid=bot-panel]')`)) as boolean)) await page.click("[data-testid=chat-pill-toggle]").catch(() => undefined);
