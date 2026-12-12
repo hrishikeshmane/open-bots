@@ -95,7 +95,7 @@ export function paintLayers(paint: Paint | undefined): ReadonlyArray<PaintLayer>
 
 /** Which fine details a pixel character keeps at a size: each needs room on the screen to read. */
 export interface Detail {
-  /** The grain's half-cell flecks: below a cell of 1.5 device pixels they are dirt, not texture. */
+  /** The grain's half-cell flecks: from a cell of 2 device pixels, so a fleck covers a whole one; smaller, it is dirt, not texture. */
   readonly grain: boolean;
   /** The eyes' one-cell glints: from GLINT_FROM, and never below a cell of one device pixel, where one of the two can vanish. */
   readonly glint: boolean;
@@ -106,7 +106,7 @@ export const GLINT_FROM = 48;
 
 export function detailOf(size: number, dpr = 1): Detail {
   const cell = (size * dpr) / PIXEL_BOX;
-  return { grain: cell >= 1.5, glint: size >= GLINT_FROM && cell >= 1 };
+  return { grain: cell >= 2, glint: size >= GLINT_FROM && cell >= 1 };
 }
 
 /** A still with only the details its size keeps. */

@@ -65,8 +65,9 @@ bot-ui test compares the files on disk with what the generator writes.
   lays the form (shadow, light, grain) into the body's own group (`dressAnimation` in `lottie.ts`).
   It moves with the body, never animates, and no frame touches it. The grain is static: half-cell
   flecks from a noise seeded by the character's id, the same on every screen.
-- **Detail by size:** `detailOf` in `still.ts` keeps the grain from 1.5 device pixels a cell (36 px
-  on a 1x screen, 18 on a 2x): below that it reads as dirt. Glints show from 48 px (`GLINT_FROM`).
+- **Detail by size:** `detailOf` in `still.ts` keeps the grain from 2 device pixels a cell (48 px
+  on a 1x screen, 24 on a 2x), where a half-cell fleck covers a whole device pixel: smaller, it
+  reads as dirt and still costs raster time. Glints show from 48 px (`GLINT_FROM`).
   On a row avatar a glint would show and hide with every blink for a pixel or two, and with a
   sidebar of them that doubled what the page repaints (measured with
   `scripts/qa/avatar-perf.mjs --paint`). For the same reason a row's blink shuts and opens in one
