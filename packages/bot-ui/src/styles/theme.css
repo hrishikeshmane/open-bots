@@ -588,6 +588,19 @@
     }
   }
 
+  /* sp3-voice (Settings › Voice): a voice tile's bars while it auditions (settings-plus.md §3):
+     scaleY .45 to 1 over 900ms, alternating; each bar delays itself (VoiceTiles). Behind
+     motion-safe:, so under reduced motion the bars hold still. Only while one plays. */
+  --animate-voice-talk: voice-talk 900ms var(--ease-in-out) infinite alternate;
+  @keyframes voice-talk {
+    from {
+      scale: 1 0.45;
+    }
+    to {
+      scale: 1 1;
+    }
+  }
+
   --animate-skeleton: skeleton 2.4s infinite;
   @keyframes skeleton {
     0%,

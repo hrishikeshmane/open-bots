@@ -74,7 +74,13 @@ export interface SpeechModelView {
  * has downloaded `model`; or not at all (`reason`, the server's words).
  */
 export type SpeechStatusView =
-  | { readonly kind: "ready"; readonly locale: string }
+  | {
+      readonly kind: "ready";
+      readonly locale: string;
+      /** The languages the server's model transcribes, when it says (Settings › Voice › Language). */
+      readonly languages?: ReadonlyArray<string>;
+      readonly supportsLanguageDetection?: boolean;
+    }
   | { readonly kind: "needs-model"; readonly model: SpeechModelView }
   | { readonly kind: "unavailable"; readonly reason: string };
 
@@ -86,7 +92,7 @@ export function toSpeechStatusView(status: EnvironmentSpeechStatus, language: st
   }
   const intent = language === "auto" ? "auto" : (language.split(/[-_]/u)[0] ?? "auto").toLowerCase();
   const locale = status.languages ? effectiveSpeechLanguage({ languages: status.languages, supportsLanguageDetection: status.supportsLanguageDetection ?? false }, intent) : "auto";
-  return { kind: "ready", locale };
+  return status.languages ? { kind: "ready", locale, languages: status.languages, supportsLanguageDetection: status.supportsLanguageDetection ?? false } : { kind: "ready", locale };
 }
 
 function toSpeechModelView(model: EnvironmentSpeechModel): SpeechModelView {

@@ -197,7 +197,8 @@ browser's profile:
 - your most recent chats with their text, the sidebar's list of chats and the server's settings:
   at most 200 chats and 32 MB together, 512 KB per chat (a longer chat is not kept);
 - your Bots' names, looks and settings (each `bot.json`), at most 2 MB;
-- what the page itself needs: the browser's sign-in for your computer, your preferences, unsent
+- what the page itself needs: the browser's sign-in for your computer, your preferences (its voice
+  settings among them: the reading voice, speed, dictation language and microphone), unsent
   drafts and your reactions;
 - for a card you just answered, until your answer reaches your computer: which request, the button
   you pressed and a hash of what it asked (no words from it). If the tab closes or the phone sleeps
@@ -232,6 +233,9 @@ Every day:
 - app calls through Executor to the services you connected;
 - pushes, if you turn them on: to the ntfy server you chose, and Web Push (encrypted for the
   browser) to the push service of each browser you turned **This device** on in.
+- the text a reply's Read aloud speaks, only in a voice marked **Online** (Settings › Voice says so
+  when you choose one): that browser sends it to the voice's maker. Other voices speak on the device.
+  Dictation that isn't on this device asks first, once per browser.
 
 Once:
 
