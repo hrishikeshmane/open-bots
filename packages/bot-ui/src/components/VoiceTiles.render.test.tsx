@@ -68,7 +68,10 @@ describe("VoiceTiles", () => {
 
   it("a voice's mark is stable and in range", () => {
     expect(voiceBars("Ava")).toEqual(voiceBars("Ava"));
-    expect(voiceBars("Ava").every((height) => height >= 10 && height <= 30)).toBe(true);
+    // Every name, including ones whose hash sets the top bit (a signed shift drew them as nothing).
+    for (const name of ["Ava", "Zuzana", "Microsoft Aleksandra Online (Natural)", "Google português do Brasil", "x".repeat(70)]) {
+      expect(voiceBars(name).every((height) => height >= 10 && height <= 30), name).toBe(true);
+    }
     expect(voiceBars("Ava")).not.toEqual(voiceBars("Daniel"));
   });
 });

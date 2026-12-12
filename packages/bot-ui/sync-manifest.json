@@ -867,7 +867,7 @@
       "local": "src/components/SpeechLanguageSelect.tsx",
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
-      "note": "the language is a prop (value, onValueChange) instead of T3's client settings store, the model's languages a plain type instead of the contracts' speech status; English labels (no useLocale); the trigger takes a className and test id; Auto, the (\u2026 unavailable) entry and the sorted list as upstream"
+      "note": "the language is a prop (value, onValueChange) instead of T3's client settings store, the model's languages a plain type instead of the contracts' speech status; how a code reads is a prop (labelOf, default upstream's languageLabel), and auto reads \"Auto \u00b7 \u2026\" (our names carry their own brackets); the trigger takes a className and test id; Auto, the (\u2026 unavailable) entry and the sorted list as upstream"
     },
     {
       "upstream": "components/settings/MicrophoneTest.tsx",

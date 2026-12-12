@@ -89,6 +89,7 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
   };
   const note = chosen !== null && !chosen.localService ? onlineVoiceSentence(chosen.name) : BOT_VOICES_NOTE;
   return (
+    <>
     <Section id="reading-aloud" title="Reading aloud">
       <div className="min-w-0 scroll-mt-4 outline-none" data-testid="voice-default" id="voice-default" tabIndex={-1}>
         {none ? (
@@ -113,20 +114,20 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
         <Row
           control={<Segmented label="Reading speed" onChange={(speed) => writeVoicePrefs({ speed })} options={READING_SPEEDS} testId="voice-speed" value={prefs.speed} />}
           id="voice-speed"
-          inline
           title="Speed"
         />
       </div>
       {none ? null : <EveryVoice onChoose={choose} onPlay={play} playing={playing} value={chosen ? voiceKey(chosen) : null} voices={voices} />}
-      <p
-        className={cn("scroll-mt-4 px-4 py-3 text-[12.5px] leading-[1.4] outline-none", chosen !== null && !chosen.localService ? "text-warning-foreground" : "text-muted-foreground")}
-        data-testid={chosen !== null && !chosen.localService ? "voice-online-note" : "voice-note"}
-        id="bot-voices"
-        tabIndex={-1}
-      >
-        {note}
-      </p>
     </Section>
+    <p
+      className={cn("-mt-3 scroll-mt-4 px-1.5 text-[12.5px] leading-[1.4] outline-none [overflow-wrap:anywhere]", chosen !== null && !chosen.localService ? "text-warning-foreground" : "text-muted-foreground")}
+      data-testid={chosen !== null && !chosen.localService ? "voice-online-note" : "voice-note"}
+      id="bot-voices"
+      tabIndex={-1}
+    >
+      {note}
+    </p>
+    </>
   );
 }
 
@@ -228,7 +229,8 @@ function Dictation(props: { readonly prefs: VoicePrefs; readonly voices: Readonl
   const denied = useMicrophoneDenied();
   // The server's model languages when it says; else this browser's own and its voices'.
   const ready = server.status !== "unknown" && server.status !== "unreachable" && server.status.kind === "ready" ? server.status : null;
-  const browser = browserSpeechLanguages(typeof navigator === "undefined" ? [] : [navigator.language, ...(navigator.languages ?? [])], props.voices.map((voice) => voice.lang));
+  // The browser's recognition takes any language: the one chosen is always on its list.
+  const browser = browserSpeechLanguages([...(typeof navigator === "undefined" ? [] : [navigator.language, ...(navigator.languages ?? [])]), ...(prefs.language === "auto" ? [] : [prefs.language])], props.voices.map((voice) => voice.lang));
   const model = ready?.languages?.length ? { languages: ready.languages, supportsLanguageDetection: ready.supportsLanguageDetection ?? false } : { languages: browser, supportsLanguageDetection: false };
   const automatic = typeof navigator === "undefined" ? undefined : languageName(navigator.language);
   return (
@@ -237,6 +239,7 @@ function Dictation(props: { readonly prefs: VoicePrefs; readonly voices: Readonl
         control={
           <SpeechLanguageSelect
             automaticLabel={automatic}
+            labelOf={languageName}
             className={cn(SECONDARY, SELECT, "border-0 shadow-none before:hidden")}
             model={model}
             onValueChange={(language) => writeVoicePrefs({ language })}
@@ -289,7 +292,8 @@ function MicrophoneRow(props: { readonly prefs: VoicePrefs; readonly microphones
     // The chosen one stays listed while it is unplugged (the line under the title says so).
     ...(missing ? [{ value: chosen.id, label: `${chosen.label || "Your microphone"} (not plugged in)` }] : []),
   ];
-  const value = chosen.id === "" ? DEFAULT_MIC : chosen.id;
+  // Unplugged, the default is what dictation opens: the pill says so; the chosen one waits in the list.
+  const value = chosen.id === "" || missing ? DEFAULT_MIC : chosen.id;
   const label = items.find((item) => item.value === value)?.label ?? "Default microphone";
   const description = props.denied ? MICROPHONE_DENIED : missing ? `${chosen.label || "Your microphone"} isn't plugged in, so the default is used.` : "If it isn't plugged in, the default is used.";
   return (

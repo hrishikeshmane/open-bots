@@ -35,7 +35,7 @@ export interface VoiceTileOption {
 export function voiceBars(name: string): ReadonlyArray<number> {
   let hash = 0;
   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return [0, 1, 2, 3, 4].map((index) => 10 + ((hash >> (index * 5)) % 21));
+  return [0, 1, 2, 3, 4].map((index) => 10 + ((hash >>> (index * 5)) % 21));
 }
 
 /** Each bar's offset into the cycle, so they move out of step. */
