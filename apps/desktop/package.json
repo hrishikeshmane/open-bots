@@ -3,8 +3,9 @@
   "version": "0.6.0-alpha.13",
   "private": true,
   "type": "module",
-  "description": "OpenBots for macOS: an Electron window on the OpenBots launcher, signed in on open.",
+  "description": "OpenBots for macOS and Linux: an Electron window on the OpenBots launcher, signed in on open.",
   "license": "MIT",
+  "homepage": "https://github.com/hrishikeshmane/open-bots",
   "productName": "OpenBots",
   "main": "src/main.mjs",
   "openBots": {
@@ -14,7 +15,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "test": "node --test \"test/*.test.mjs\"",
-    "dist": "node scripts/dist.mjs"
+    "dist": "node scripts/dist.mjs",
+    "launch-check": "node scripts/launchCheck.mjs"
   },
   "devDependencies": {
     "electron": "44.10.1",

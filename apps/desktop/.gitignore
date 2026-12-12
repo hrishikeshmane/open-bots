@@ -1,2 +1,4 @@
 .electron-runtime/
 release/
+# a crashed app's core dump
+core.[0-9]*

@@ -10,7 +10,7 @@ import { followMobileVersions, mobileVersionDrift } from "../lib/mobileDeps.mjs"
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const json = (file) => JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
 const vendor = json("vendor/t3code/package.json");
-const workflows = [".github/workflows/ci.yml", ".github/workflows/t3-canary.yml"];
+const workflows = [".github/workflows/ci.yml", ".github/workflows/t3-canary.yml", ".github/workflows/release.yml"];
 
 // The dev toolchain follows T3's (research 29 R10): a checkout installs T3's workspace, so it needs
 // the Node and pnpm T3 pins; the installed package needs only the launcher's Node.

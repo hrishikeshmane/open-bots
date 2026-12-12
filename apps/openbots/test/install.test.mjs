@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
+import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
@@ -29,8 +30,8 @@ import {
   writeShim,
 } from "../src/install.mjs";
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
-import { defaultCacheDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, runUpdate, supervisorVersion } from "../src/update.mjs";
+import { defaultCacheDir, nodeRuntimeDir, purgeRefusal, runUninstall, uninstallPlan } from "../src/uninstall.mjs";
+import { fetchRelease, listedSum, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
 import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
@@ -216,12 +217,16 @@ describe("update.mjs: a release is checked before any of it runs", () => {
     return { calls, run: (command, args, options) => (calls.push(command), spawnSync(command, args, options)) };
   };
 
-  it("refuses npm until the package is published, and any release without its expected sha256", async () => {
-    await assert.rejects(fetchRelease(null, {}), /Updates from npm will be enabled once the package is published/);
+  it("refuses no release named, and any release without its expected sha256", async () => {
+    await assert.rejects(fetchRelease(null, {}), /name the release: `openbots update` \(the newest\), `openbots update <version>`/);
     const { file } = tarballOf("3.0.0");
     await assert.rejects(fetchRelease(file, {}), /pass --sha256/);
     await assert.rejects(fetchRelease("http://example.invalid/openbots.tgz", { sha256: "0".repeat(64) }), /must be https/);
-    await assert.rejects(fetchRelease("openbots@1.2.3", { sha256: "0".repeat(64) }), /neither a release tarball/);
+    await assert.rejects(fetchRelease("openbots@1.2.3", { sha256: "0".repeat(64) }), /neither a release version, a release tarball/);
+    // Loopback http only from the test copy of the release site the caller checked, never as typed.
+    await assert.rejects(fetchRelease("http://127.0.0.1:9/x/openbots.tgz", { sha256: "0".repeat(64) }), /must be https/);
+    await assert.rejects(fetchRelease("http://127.0.0.1:9/x/openbots.tgz", { sha256: "0".repeat(64), loopbackBase: "http://127.0.0.1:8" }), /must be https/);
+    await assert.rejects(fetchRelease("http://10.0.0.1:9/x/openbots.tgz", { sha256: "0".repeat(64), loopbackBase: "http://10.0.0.1:9" }), /must be https/);
   });
 
   it("checks the tarball's sha256 before unpacking, then links, the version and SHA256SUMS, and never runs npm", async () => {
@@ -256,6 +261,132 @@ describe("update.mjs: a release is checked before any of it runs", () => {
 
 });
 
+describe("update.mjs: finding the release (GitHub, or its loopback test copy)", () => {
+  const release = (tag, { draft = false, prerelease = tag.includes("-") } = {}) => ({ url: `https://api.github.com/repos/o/r/releases/${tag.length}`, tag_name: tag, draft, prerelease });
+
+  it("takes GitHub over https, or only exactly http://127.0.0.1:<port> for tests", () => {
+    assert.deepEqual(releaseSource({}), { web: "https://github.com/hrishikeshmane/open-bots", api: "https://api.github.com/repos/hrishikeshmane/open-bots", loopbackBase: null });
+    assert.deepEqual(releaseSource({ OPEN_BOTS_RELEASE_TEST_BASE_URL: "http://127.0.0.1:4870" }), { web: "http://127.0.0.1:4870", api: "http://127.0.0.1:4870/api", loopbackBase: "http://127.0.0.1:4870" });
+    for (const bad of ["http://example.com:80", "https://127.0.0.1:4870", "http://127.0.0.1:4870/", "http://127.0.0.1:4870/x", "http://localhost:4870", "http://127.0.0.2:4870", "http://127.0.0.1:", "http://127.0.0.1:4870\n"]) {
+      assert.throws(() => releaseSource({ OPEN_BOTS_RELEASE_TEST_BASE_URL: bad }), (error) => error.word === "BAD_SETTING" && /must be http:\/\/127\.0\.0\.1:<port>/.test(error.message), bad);
+    }
+  });
+
+  it("reads a version as typed, and a SHA256SUMS line by name", () => {
+    assert.deepEqual(["0.6.1", "v0.6.1", "0.6.1-alpha.2", "./0.6.1", "0.6", "openbots-0.6.1.tgz", "v../x"].map(versionSpec), ["0.6.1", "0.6.1", "0.6.1-alpha.2", null, null, null, null]);
+    const sums = `${"a".repeat(64)}  openbots-1.0.0.tgz.sig\n${"b".repeat(64)} *openbots-1.0.0.tgz\n${"c".repeat(64)}  OpenBots-1.0.0-x86_64.AppImage\n`;
+    assert.equal(listedSum(sums, "openbots-1.0.0.tgz"), "b".repeat(64));
+    assert.equal(listedSum(sums, "openbots-2.0.0.tgz"), null);
+  });
+
+  it("picks the highest newer release: stable ones for a stable install, any for a prerelease; never a draft", () => {
+    const list = [release("v9.9.9", { draft: true }), release("v1.3.0-rc.1"), release("v1.2.0"), release("v1.10.0"), release("v1.1.0"), release("x1.20.0"), release("v1.11.0", { prerelease: true })];
+    assert.equal(pickRelease(list, "1.1.0"), "1.10.0", "numeric order, prereleases and drafts skipped, a release marked prerelease too");
+    assert.equal(pickRelease(list, "1.1.0-alpha.1"), "1.11.0", "a prerelease install takes any release");
+    assert.equal(pickRelease([release("v1.3.0-rc.1"), release("v1.2.0")], "1.2.0"), null, "a stable install never moves to a prerelease");
+    assert.equal(pickRelease([release("v1.3.0-rc.1"), release("v1.2.0")], "1.2.0-rc.1"), "1.3.0-rc.1");
+    assert.equal(pickRelease(list, "1.11.0"), null, "nothing newer");
+    assert.equal(pickRelease([release("v2.0.0", { draft: true })], "1.0.0"), null, "only a draft is newer");
+    assert.equal(pickRelease({ message: "Not Found" }, "1.0.0"), null);
+  });
+
+  /** A loopback copy of the release site: `routes` maps a path to [status, body]; `seen` lists the paths asked for. */
+  const site = async (routes) => {
+    const seen = [];
+    const server = http.createServer((request, response) => {
+      seen.push(request.url);
+      const [status, body] = routes[request.url] ?? [404, "Not Found"];
+      response.writeHead(status, { "content-type": typeof body === "string" ? "text/plain" : "application/json" });
+      response.end(typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+    });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}`;
+    return { base, seen, env: { OPEN_BOTS_RELEASE_TEST_BASE_URL: base }, close: () => new Promise((resolve) => server.close(resolve)) };
+  };
+  const tarball = (version, mutate) => {
+    const dir = path.join(scratch, `site-${(counter += 1)}`);
+    fs.mkdirSync(dir);
+    fs.cpSync(fakePackage(version), path.join(dir, "package"), { recursive: true });
+    mutate?.(path.join(dir, "package"));
+    const file = path.join(dir, "release.tgz");
+    execFileSync("tar", ["-czf", file, "-C", dir, "package"]);
+    return fs.readFileSync(file);
+  };
+
+  it("finds the newest release, checks its tarball against the release's SHA256SUMS, and installs nothing on a bad sum", async () => {
+    const good = tarball("1.2.0");
+    const bytes = { "1.2.0": good, "1.3.0": tarball("1.3.0") };
+    const routes = {
+      "/api/releases?per_page=30": [200, [release("v9.0.0", { draft: true }), release("v1.3.0"), release("v1.2.0"), release("v1.1.0")]],
+      "/releases/download/v1.3.0/SHA256SUMS": [200, `${sha(bytes["1.3.0"])}  OpenBots-1.3.0-x86_64.AppImage\n`],
+      "/releases/download/v1.2.0/SHA256SUMS": [200, `${sha(Buffer.from("not it"))}  openbots-1.2.0.tgz\n`],
+      "/releases/download/v1.2.0/openbots-1.2.0.tgz": [200, good],
+      "/releases/download/v1.1.0/SHA256SUMS": [200, `${sha(bytes["1.2.0"])}  openbots-1.1.0.tgz\n`],
+    };
+    const fake = await site(routes);
+    try {
+      // The newest is 1.3.0 (the draft 9.0.0 skipped), whose SHA256SUMS has no line for its tarball: refused, nothing fetched after.
+      await assert.rejects(resolveRelease({ installed: "1.1.0", env: fake.env }), (error) => error.word === "HASH_MISMATCH" && /SHA256SUMS lists no openbots-1\.3\.0\.tgz/.test(error.message));
+      assert.ok(!fake.seen.some((url) => url.includes("v9.0.0")), "the draft is never asked for");
+      // Exactly 1.2.0 (an older one too): its SHA256SUMS names another sha256, so the tarball is refused before it is unpacked.
+      const older = await resolveRelease({ spec: "v1.2.0", installed: "1.3.0", env: fake.env });
+      assert.deepEqual(older, { version: "1.2.0", url: `${fake.base}/releases/download/v1.2.0/openbots-1.2.0.tgz`, sha256: sha(Buffer.from("not it")), loopbackBase: fake.base });
+      const untar = [];
+      await assert.rejects(fetchRelease(older.url, { sha256: older.sha256, loopbackBase: older.loopbackBase, tmpRoot: scratch, expectedFrom: "the one the release's SHA256SUMS lists", run: (...args) => (untar.push(args), spawnSync(...args)) }), (error) => error.word === "HASH_MISMATCH" && /not the one the release's SHA256SUMS lists; nothing was installed/.test(error.message));
+      assert.deepEqual(untar, [], "nothing unpacked");
+      // With the right line it is fetched over the loopback copy and checked like any release.
+      routes["/releases/download/v1.2.0/SHA256SUMS"] = [200, `${sha(good)}  openbots-1.2.0.tgz\n`];
+      const right = await resolveRelease({ spec: "1.2.0", installed: "1.1.0", env: fake.env });
+      const fetched = await fetchRelease(right.url, { sha256: right.sha256, loopbackBase: right.loopbackBase, tmpRoot: scratch });
+      assert.equal(fetched.version, "1.2.0");
+      fetched.cleanup();
+      // A version with no release says so.
+      await assert.rejects(resolveRelease({ spec: "4.0.0", installed: "1.1.0", env: fake.env }), /OpenBots 4\.0\.0 has no release \(the releases are on http:\/\/127\.0\.0\.1:\d+\/releases\)/);
+      // Nothing newer: no download at all.
+      const before = fake.seen.length;
+      assert.deepEqual(await resolveRelease({ installed: "1.3.0", env: fake.env }), { version: null });
+      assert.deepEqual(fake.seen.slice(before), ["/api/releases?per_page=30"]);
+    } finally {
+      await fake.close();
+    }
+  });
+
+  it("a stable install falls back to GitHub's newest stable page when the list doesn't answer; a prerelease install says why", async () => {
+    const fake = await site({
+      "/api/releases?per_page=30": [403, { message: "API rate limit exceeded" }],
+      "/releases/latest": [200, { tag_name: "v1.4.0", update_url: "/x" }],
+      "/releases/download/v1.4.0/SHA256SUMS": [200, `${"d".repeat(64)}  openbots-1.4.0.tgz\n`],
+    });
+    try {
+      assert.equal((await resolveRelease({ installed: "1.2.0", env: fake.env })).version, "1.4.0");
+      assert.deepEqual(await resolveRelease({ installed: "1.4.0", env: fake.env }), { version: null });
+      await assert.rejects(resolveRelease({ installed: "1.2.0-rc.1", env: fake.env }), /answered HTTP 403 for the release list \(GitHub limits how often one address may ask/);
+    } finally {
+      await fake.close();
+    }
+    // GitHub's latest page with no stable release yet: 200 without a tag_name, which is "none".
+    const empty = await site({ "/api/releases?per_page=30": [500, "oops"], "/releases/latest": [200, {}] });
+    try {
+      assert.deepEqual(await resolveRelease({ installed: "1.0.0", env: empty.env }), { version: null });
+    } finally {
+      await empty.close();
+    }
+  });
+
+  it("refuses a test override that isn't loopback before asking anything", async () => {
+    let asked = 0;
+    await assert.rejects(resolveRelease({ installed: "1.0.0", env: { OPEN_BOTS_RELEASE_TEST_BASE_URL: "http://example.com:80" }, download: async () => ((asked += 1), new Response("[]")) }), (error) => error.word === "BAD_SETTING");
+    assert.equal(asked, 0);
+  });
+
+  it("says what failed when GitHub can't be reached", async () => {
+    const offline = async () => {
+      throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+    };
+    await assert.rejects(resolveRelease({ installed: "1.0.0-rc.1", env: {}, download: offline }), /couldn't reach api\.github\.com for the release list \(ECONNREFUSED\): check the connection/);
+  });
+});
+
 describe("update.mjs: switch, restart, roll back", () => {
   const install = (layout, versions) => {
     for (const version of versions) installVersion(layout, { sourceDir: fakePackage(version), version });
@@ -287,6 +418,8 @@ describe("update.mjs: switch, restart, roll back", () => {
     const { log, options } = steps(layout, "1.1.0");
     const result = await runUpdate(options);
     assert.deepEqual(result, { outcome: "updated", from: "1.0.0", to: "1.1.0" });
+    // The first line and the last both name the two versions.
+    assert.deepEqual([log[0], log.at(-1)], ["updating OpenBots 1.0.0 -> 1.1.0", "OpenBots 1.0.0 -> 1.1.0: 1.1.0 is up (1.0.0 is kept for a rollback)"]);
     assert.equal(currentVersion(layout), "1.1.0");
     assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.1.0", "1.0.0"]);
     assert.ok(log.includes("restart 1.1.0"));
@@ -303,6 +436,7 @@ describe("update.mjs: switch, restart, roll back", () => {
     assert.equal(currentVersion(layout), "1.0.0");
     assert.deepEqual(log.filter((line) => line.startsWith("restart")), ["restart 1.1.0", "restart 1.0.0"]);
     assert.match(log.join("\n"), /didn't come up within 2 minutes: going back to 1\.0\.0/);
+    assert.equal(log.at(-1), "OpenBots 1.0.0 is running again (1.1.1 didn't come up)".replace("1.1.1", "1.1.0"));
     assert.deepEqual([readInstall(layout).version, readInstall(layout).previous], ["1.0.0", "1.1.0"]);
   });
 
@@ -365,7 +499,7 @@ describe("update.mjs: switch, restart, roll back", () => {
     const declined = steps(layout, "1.1.0", { confirm: false });
     assert.equal((await runUpdate(declined.options)).outcome, "switched");
     assert.ok(!declined.log.some((line) => line.startsWith("restart")));
-    assert.match(declined.log.join("\n"), /keeps running 1\.0\.0 until `openbots restart`/);
+    assert.equal(declined.log.at(-1), "OpenBots 1.0.0 -> 1.1.0: 1.1.0 is current; 1.0.0 keeps running until `openbots restart`");
     const failing = steps(layout, "1.2.0", { check: false });
     await assert.rejects(runUpdate(failing.options), /its own check failed; 1\.1\.0 stays current/);
     assert.equal(currentVersion(layout), "1.1.0");
@@ -418,7 +552,7 @@ describe("uninstall.mjs", () => {
     // The command is gone, so the last lines say what stayed and how to remove it later.
     assert.ok(done.includes(`Still on this computer: ${layout.root} (your Bots, chats, sign-ins, logs and the chat server)${fs.existsSync(defaultCacheDir()) ? ` and the download cache ${defaultCacheDir()}` : ""}. Nothing of OpenBots runs.`), done.join("\n"));
     // macOS adds one line after it: the keychain entry Claude may keep.
-    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release .tgz> openbots uninstall --purge");
+    assert.equal(done.at(process.platform === "darwin" ? -2 : -1), "To remove those too: npx --yes --package=<the release's openbots-<version>.tgz> openbots uninstall --purge");
     if (process.platform === "darwin") assert.match(done.at(-1), /keychain/);
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(appPaths(layout).appRoot), false);
@@ -503,6 +637,23 @@ describe("uninstall.mjs", () => {
     // A typed command goes as typed, wherever it sits among the flags.
     assert.deepEqual(handOffArgs(["--yes", "setup"], "setup", "setup"), ["--yes", "setup"]);
     assert.deepEqual(handOffArgs(["logs", "20"], "logs", "logs"), ["logs", "20"]);
+  });
+
+  it("removes the private Node install.sh put in <state>/node-runtime with the versions, and keeps the data", async () => {
+    const layout = layoutFor();
+    install2(layout);
+    writeInstall(layout, { version: "2.0.0" });
+    const node = path.join(nodeRuntimeDir(layout), "v26.14.0", "bin");
+    fs.mkdirSync(node, { recursive: true });
+    fs.writeFileSync(path.join(node, "node"), "#!/bin/sh\n", { mode: 0o755 });
+    const plan = uninstallPlan(layout, {});
+    assert.equal(plan.node, nodeRuntimeDir(layout));
+    const said = [];
+    await runUninstall({ layout, plan, say: (line) => said.push(line), confirm: async () => true, stop: async () => {}, removeService: async () => {} });
+    assert.ok(said.includes(`  the Node OpenBots installed for itself, ${nodeRuntimeDir(layout)}`), said.join("\n"));
+    assert.equal(fs.existsSync(nodeRuntimeDir(layout)), false);
+    assert.ok(fs.existsSync(appPaths(layout).installFile), "the data stays");
+    assert.equal(uninstallPlan(layoutFor(), {}).node, null, "none there: nothing to say");
   });
 
   it("after an uninstall without --purge nothing counts as installed (the next npx openbots offers setup)", async () => {

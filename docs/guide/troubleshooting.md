@@ -77,12 +77,14 @@ report.
 ## Common problems
 
 **npm says "404 Not Found" for `openbots`.**
-The npm package isn't published yet. Install from the release file instead:
-`npx --yes --package=./openbots-<version>.tgz openbots`, run in the file's folder ([Install](../../README.md#install)).
+OpenBots isn't on the npm registry. Install the desktop app, or run the one-line installer
+([Install](../../README.md#install)).
 
 **`node` stops with "GLIBC_2.28 not found" (or 2.27).**
-Your Linux is older than the nodejs.org build supports. Use the `linux-x64-glibc-217` build of the
-same Node version from unofficial-builds.nodejs.org ([Get Node](install.md#get-node)).
+Your Linux is older than the nodejs.org build supports. Run the one-line installer: it sees that
+and brings a Node built for older systems, for OpenBots only. To use your own instead, take the
+`linux-x64-glibc-217` build of the same Node version from unofficial-builds.nodejs.org
+([Get Node](install.md#get-node)).
 
 **Apps on an older Linux (glibc older than 2.35) don't start.**
 They run with OpenBots' own system libraries ([Older Linux](install.md#older-linux-glibc-older-than-228)).
