@@ -12,7 +12,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       # Submodules come from `npm run setup` (shallow, not recursive): T3 Code's repo has nested
       # submodule paths with no URL, which make checkout's recursive pass fail.
@@ -40,3 +40,17 @@ jobs:
           npm run smoke:fake
           npm run smoke:fake -- --prompt "/approve ship it"
           npm run t3 -- stop
+      # A sample of the end-to-end scripts (docs/dev/qa.md "Every e2e script in one run"): fast ones,
+      # on the production build, the fake agent and headless Chrome, so the scripts stop rotting
+      # between full runs. The whole suite (about 50 minutes on 4 lanes) is a release's, not a PR's.
+      - name: End-to-end sample
+        env:
+          OPEN_BOTS_CHROME: /usr/bin/google-chrome
+        run: node scripts/qa/e2e-all.mjs --out "$RUNNER_TEMP/e2e" --lanes 2 --port-base 5100 --only connect,fresh-start,hold-tap,long-chat,tiles-signed-out,work-behind-card,shell-truth,failure-cards
+      - name: End-to-end logs and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-sample
+          path: ${{ runner.temp }}/e2e
+          retention-days: 7
