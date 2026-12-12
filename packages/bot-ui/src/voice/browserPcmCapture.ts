@@ -1,5 +1,6 @@
 // Adapted from T3 Code apps/web/src/speech/browserPcmCapture.ts @ 295a0a7332 (see ../../SYNC.md):
-// the voice-input types come through the adapter (the only importer of T3 packages).
+// the voice-input types come through the adapter (the only importer of T3 packages), and the
+// microphone opens through ./requestMicrophone (adapted: no desktop bridge).
 import type {
   PreparedVoiceTranscription,
   VoiceRecorder,
@@ -7,6 +8,7 @@ import type {
   VoiceTranscriptionOptions,
 } from "@open-bots/t3-adapter/voice";
 import workletUrl from "./pcmWorklet.ts?worker&url";
+import { requestMicrophone } from "./requestMicrophone";
 
 type PreparedBrowserTranscription = PreparedVoiceTranscription & {
   readonly streaming?: VoiceStreamingSession & { readonly feed: (pcm: Float32Array) => void };
@@ -14,7 +16,7 @@ type PreparedBrowserTranscription = PreparedVoiceTranscription & {
 
 export function createBrowserPcmCapture(
   input: {
-    readonly getMicrophoneId: () => string;
+    readonly getMicrophoneId: () => string | Promise<string>;
     readonly onLevel: (level: number) => void;
     readonly onDurationLimit: () => void;
     readonly onError: (message: string) => void;
@@ -61,12 +63,11 @@ export function createBrowserPcmCapture(
       if (recordingUri) URL.revokeObjectURL(recordingUri);
       recordingUri = null;
       chunks = [];
-      const microphoneId = input.getMicrophoneId();
+      const microphoneId = await input.getMicrophoneId();
+      captureSignal.throwIfAborted();
       const captured = await new Promise<MediaStream>((resolve, reject) => {
         const onAbort = () => reject(captureSignal.reason);
-        const permission = navigator.mediaDevices.getUserMedia({
-          audio: microphoneId ? { deviceId: { exact: microphoneId } } : true,
-        });
+        const permission = requestMicrophone(microphoneId, captureSignal);
         captureSignal.addEventListener("abort", onAbort, { once: true });
         void permission.then(
           (media) => {

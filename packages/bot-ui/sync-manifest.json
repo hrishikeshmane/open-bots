@@ -821,7 +821,7 @@
       "local": "src/voice/browserPcmCapture.ts",
       "mode": "adapted",
       "commit": "295a0a7332aa1b0cc2f737dae71bd5e607a6ebb9",
-      "note": "the voice-input types imported from @open-bots/t3-adapter/voice; getUserMedia asked directly, not through upstream's requestMicrophone (its fallback from a missing chosen device and its Linux desktop audio retry don't arise: bot-web always asks for the default microphone and has no desktop bridge); otherwise as upstream"
+      "note": "the voice-input types imported from @open-bots/t3-adapter/voice; the microphone opens through ./requestMicrophone (adapted), so a chosen microphone that isn't plugged in falls back to the default as upstream; otherwise as upstream"
     },
     {
       "upstream": "speech/pcmResampler.ts",
@@ -854,6 +854,27 @@
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
       "note": "the logo table (Claude, OpenAI), their colours and the initials fallback as upstream, the driver as a plain string; the ACP-registry icon fetch, provider package icons, custom-endpoint tiles, accent colours and the instance badge dropped (Bots run on Claude, Codex and, in dev, the fake agent)"
+    },
+    {
+      "upstream": "speech/requestMicrophone.ts",
+      "local": "src/voice/requestMicrophone.ts",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "as upstream: the chosen device, else the default when it is missing (OverconstrainedError, NotFoundError); the Linux desktop audio-service retry left out (bot-web has no desktop bridge); `devices` can be passed in (tests)"
+    },
+    {
+      "upstream": "components/settings/SpeechLanguageSelect.tsx",
+      "local": "src/components/SpeechLanguageSelect.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the language is a prop (value, onValueChange) instead of T3's client settings store, the model's languages a plain type instead of the contracts' speech status; how a code reads is a prop (labelOf, default upstream's languageLabel), and auto reads \"Auto \u00b7 \u2026\" (our names carry their own brackets); the trigger takes a className and test id; Auto, the (\u2026 unavailable) entry and the sorted list as upstream"
+    },
+    {
+      "upstream": "components/settings/MicrophoneTest.tsx",
+      "local": "src/components/MicrophoneTest.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "ten seconds recorded and played back on this device, phases, capture, timer and playback as upstream; props in place of T3's settings store and search (microphoneId, onMicrophoneAccess, explainError for a failure's words); it hands its Test button and panel to the caller (children) instead of drawing its own settings row; bot-ui's VoiceWaveform (reads the level)"
     }
   ]
 }

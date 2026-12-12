@@ -174,9 +174,9 @@ describe("toSpeechStatusView", () => {
   };
 
   it("is ready in the person's language where the model has it, else what the model can do", () => {
-    expect(toSpeechStatusView({ ...ready, languages: ["en", "de"], supportsLanguageDetection: true }, "de-AT")).toEqual({ kind: "ready", locale: "de" });
-    expect(toSpeechStatusView({ ...ready, languages: ["en", "de"], supportsLanguageDetection: true }, "ja-JP")).toEqual({ kind: "ready", locale: "auto" });
-    expect(toSpeechStatusView({ ...ready, languages: ["en"] }, "fr-FR")).toEqual({ kind: "ready", locale: "en" });
+    expect(toSpeechStatusView({ ...ready, languages: ["en", "de"], supportsLanguageDetection: true }, "de-AT")).toEqual({ kind: "ready", locale: "de", languages: ["en", "de"], supportsLanguageDetection: true });
+    expect(toSpeechStatusView({ ...ready, languages: ["en", "de"], supportsLanguageDetection: true }, "ja-JP")).toEqual({ kind: "ready", locale: "auto", languages: ["en", "de"], supportsLanguageDetection: true });
+    expect(toSpeechStatusView({ ...ready, languages: ["en"] }, "fr-FR")).toEqual({ kind: "ready", locale: "en", languages: ["en"], supportsLanguageDetection: false });
     expect(toSpeechStatusView(ready, "en-US")).toEqual({ kind: "ready", locale: "auto" });
   });
 
