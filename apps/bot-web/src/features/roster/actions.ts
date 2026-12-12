@@ -13,7 +13,7 @@ import { pauseHandoffs, saveHandoffSettings } from "../../lib/handoffs";
 import { readPrefs, writePrefs } from "../../lib/prefs";
 import { markBotRead, setPrimary, updateBotState, type ActionResult } from "./botData";
 import { stopNotice, stoppableRows, unreadRows } from "./model";
-import { toast } from "~/lib/toast";
+import { toast, type ToastOptions } from "~/lib/toast";
 import { currentRoster } from "./useRoster";
 
 const failed = (what: string, result: ActionResult) => {
@@ -35,12 +35,14 @@ export async function setPrimaryBot(row: Pick<RosterRow, "slug" | "name">, prima
   return failed(primary ? `Couldn't make ${row.name} primary` : `Couldn't remove ${row.name} as primary`, await setPrimary(row.slug, primary));
 }
 
-/** Hides a Bot; the toast offers Undo (motion plan 008), which shows it again. */
-export async function hideBot(row: Pick<RosterRow, "slug" | "name">): Promise<ActionResult> {
+/** Hides a Bot: "Hid Ana · Undo" (QA Q-16); Undo shows it again. Hidden Bots in the account menu lists it. */
+export async function hideBot(row: Pick<RosterRow, "slug" | "name">, notify: (options: ToastOptions) => unknown = toast): Promise<ActionResult> {
   const result = await updateBotState(row.slug, { hidden: true });
-  if (result.ok) toast({ title: `${row.name} is hidden. Hidden Bots lists it.`, actionProps: { children: "Undo", onClick: () => void unhideBot(row) } });
+  if (result.ok) notify({ title: hideNotice(row.name), actionProps: { children: "Undo", onClick: () => void unhideBot(row) } });
   return failed(`Couldn't hide ${row.name}`, result);
 }
+
+export const hideNotice = (name: string): string => `Hid ${name}`;
 
 async function unhideBot(row: Pick<RosterRow, "slug" | "name">): Promise<ActionResult> {
   return failed(`Couldn't show ${row.name} again`, await updateBotState(row.slug, { hidden: false }));

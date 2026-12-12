@@ -146,30 +146,33 @@ export function RoutineProposalCard(props: {
           </p>
         ) : null}
       </ChatCardBody>
-      <ChatCardFooter stack>
-        {state.kind === "created" ? (
-          <ChatCardButton data-testid="proposal-open" onClick={props.onOpen} tone="secondary">
-            Open routine
-          </ChatCardButton>
-        ) : (
-          <>
-            {props.onNotNow ? (
-              <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-not-now" onClick={props.onNotNow} tone="ghost">
-                Not now
-              </ChatCardButton>
-            ) : null}
-            {props.onEdit ? (
-              <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-edit" onClick={props.onEdit} tone="ghost">
-                <PencilIcon className="size-3.5" /> Edit first
-              </ChatCardButton>
-            ) : null}
-            <ChatCardButton data-testid="proposal-create" disabled={state.kind !== "ready"} onClick={props.onCreate} tone="primary">
-              {state.kind === "creating" ? <Spinner className="size-3.5" /> : null}
-              {state.kind === "creating" ? "Creating…" : "Create routine"}
+      {/* A once reminder that ran has no routine left to open, and nothing left to do. */}
+      {state.kind === "created" && !props.onOpen ? null : (
+        <ChatCardFooter stack>
+          {state.kind === "created" ? (
+            <ChatCardButton data-testid="proposal-open" onClick={props.onOpen} tone="secondary">
+              Open routine
             </ChatCardButton>
-          </>
-        )}
-      </ChatCardFooter>
+          ) : (
+            <>
+              {props.onNotNow ? (
+                <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-not-now" onClick={props.onNotNow} tone="ghost">
+                  Not now
+                </ChatCardButton>
+              ) : null}
+              {props.onEdit ? (
+                <ChatCardButton className={cn(state.kind === "creating" && "pointer-events-none opacity-50")} data-testid="proposal-edit" onClick={props.onEdit} tone="ghost">
+                  <PencilIcon className="size-3.5" /> Edit first
+                </ChatCardButton>
+              ) : null}
+              <ChatCardButton data-testid="proposal-create" disabled={state.kind !== "ready"} onClick={props.onCreate} tone="primary">
+                {state.kind === "creating" ? <Spinner className="size-3.5" /> : null}
+                {state.kind === "creating" ? "Creating…" : "Create routine"}
+              </ChatCardButton>
+            </>
+          )}
+        </ChatCardFooter>
+      )}
     </ChatCard>
   );
 }
