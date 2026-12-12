@@ -4,10 +4,11 @@
  * audit (time, action, class, how it went), with links to manage the apps and to the full log.
  * Paused apps, or a granted app that isn't connected, open the fold and name it.
  */
-import { auditRow, CLASS_ORDER, connectAppsRowLine, connectorApp, connectorSupport, draftFromAllowlist } from "@open-bots/bot-kit/connectors";
+import { auditRow, CLASS_ORDER, connectAppsRowLine, connectorApp, connectorSupport, draftFromAllowlist, noAppsYetLine, suggestedApps } from "@open-bots/bot-kit/connectors";
+import { appName } from "@open-bots/bot-kit/bots";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { Link } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
+import { BlocksIcon, ChevronRightIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
@@ -36,6 +37,8 @@ export function formatAuditTime(iso: string, now = Date.now()): string {
 
 /** A row of the Apps card (ui.tsx's divided row: icon · title over a muted line · end). */
 const ROW = "grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 hover:bg-row-hover sm:px-4 max-md:min-h-12";
+/** Apps in general (Connect apps, no app yet): the section's own icon, never an app's letter tile. */
+const AppsIcon = () => <BlocksIcon aria-hidden="true" className="size-4 text-muted-foreground" />;
 
 /**
  * What about a Bot's apps needs you, in words for the panel's Needs you row ("Gmail isn't
@@ -112,7 +115,7 @@ function BotApps(props: { readonly slug: string }) {
         <div className="grid [&>*+*]:border-t [&>*+*]:border-border/50" data-testid="apps-details">
           {connectLine !== null ? (
             <Link className={ROW} data-testid="apps-details-connect" to="/apps">
-              <AppMark size={16} slug="other" />
+              <AppsIcon />
               <span className="min-w-0 space-y-0.5">
                 <b className="block truncate text-sm font-medium text-foreground">Connect apps</b>
                 <span className="block text-xs text-muted-foreground">{connectLine}</span>
@@ -121,10 +124,11 @@ function BotApps(props: { readonly slug: string }) {
             </Link>
           ) : grants.length === 0 ? (
             <Link className={ROW} data-testid="apps-details-empty" params={{ slug: props.slug }} to="/bots/$slug/apps">
-              <AppMark size={16} slug="other" />
+              <AppsIcon />
               <span className="min-w-0 space-y-0.5">
                 <b className="block truncate text-sm font-medium text-foreground">No apps yet</b>
-                <span className="block truncate text-xs text-muted-foreground">Give it Notion, Linear, Jira…</span>
+                {/* Its own suggested apps (its template's), named as its template names them; not anyone's. */}
+                <span className="block truncate text-xs text-muted-foreground">{noAppsYetLine(suggestedApps(record.spec, apps, []).map((app) => app.app?.name ?? appName(app.slug)))}</span>
               </span>
               <ChevronRightIcon className="size-4 text-muted-foreground" />
             </Link>
@@ -143,7 +147,7 @@ function BotApps(props: { readonly slug: string }) {
                   title={connected && app?.accounts[0] ? `${app.name} · ${app.accounts[0].label}` : undefined}
                   to="/bots/$slug/apps"
                 >
-                  <AppMark size={16} slug={grant.slug} />
+                  <AppMark icons={app?.icons} size={16} slug={grant.slug} />
                   <span className="min-w-0 space-y-0.5">
                     <b className="block truncate text-sm font-medium text-foreground">{app?.name ?? connectorApp(grant.slug).label}</b>
                     {/* In the Can access line's words for this app ("Read · Change · Post"). */}
@@ -193,7 +197,7 @@ function BotApps(props: { readonly slug: string }) {
                 const row = auditRow(entry, index);
                 return (
                   <li className="grid grid-cols-[1rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 sm:px-4" data-outcome={row.outcome} data-testid="apps-activity-row" key={row.key}>
-                    <AppMark size={16} slug={row.appSlug ?? "other"} />
+                    <AppMark icons={apps.find((app) => app.slug === row.appSlug)?.icons} size={16} slug={row.appSlug ?? "other"} />
                     <span className="min-w-0 space-y-0.5">
                       <b className="block truncate text-sm font-medium text-foreground">
                         {row.action[0]?.toUpperCase()}

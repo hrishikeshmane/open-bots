@@ -27,7 +27,7 @@ vi.mock("../../lib/connectors/icons", () => ({ useAppIconSrc: () => null }));
 vi.mock("../../connection/control", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../connection/control")>()), useIsPhoneCredential: () => false, launcherControlClient: () => null }));
 vi.mock("../../connection/launcherEvents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../connection/launcherEvents")>()), useLauncherTopic: () => ({ status: "idle" }) }));
 
-const { AppCardView } = await import("./AppCard");
+const { AppCardView, cardFaces } = await import("./AppCard");
 const { SIGN_IN_CHANNEL } = await import("./useConnectFlow");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -97,5 +97,32 @@ describe("an app card signing in", () => {
     expect(shown("app-connected")?.textContent).toBe("Connected");
     expect(shown("app-card-line")?.textContent).toBe("pat@example.com");
     expect(shown("card-cancel")).toBeNull();
+  });
+});
+
+describe("an app card on a phone-sized screen", () => {
+  // QA Q-17: 97x26 at 390. bot-ui's cn lets a later plain h-[26px] replace SmallButton's max-md:h-11.
+  it("keeps Connect a 44px tap target below md", async () => {
+    // Its own app: the sign-in above left Drive's flow Connected.
+    const sheets = buildAppCards({ entries: [], apps: [{ ...DRIVE, id: "app_sheets", slug: "google-sheets", name: "Google Sheets" } as CatalogApp] })[0]!;
+    await act(async () => root!.render(createElement(AppCardView, { card: sheets, status: ON })));
+    const classes = shown("card-connect")!.className.split(/\s+/);
+    expect(classes).toContain("max-md:h-11");
+    // …and as wide as on a computer: one width for every state.
+    expect(classes).toContain("min-w-[97px]");
+    expect(classes.some((name) => name.startsWith("max-md:min-w"))).toBe(false);
+  });
+});
+
+describe("a first Connect while apps get ready", () => {
+  // QA Q-12: the card sat at "Connecting…" while apps were being set up, with no word of how far.
+  const idle = { status: "idle" } as never;
+  it("says how far apps are, in the card, while they are set up", () => {
+    const status = { configured: false, reachable: false, turnOn: { state: "starting", progress: 40 } } as ExecutorStatus;
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status }).line).toEqual({ face: "opening", text: "Getting apps ready… 40%" });
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status: { configured: false, reachable: false } as ExecutorStatus }).line).toEqual({ face: "opening", text: "Getting apps ready…" });
+  });
+  it("with apps answering, it is just Connecting…", () => {
+    expect(cardFaces({ card, flow: idle, busy: true, error: null, phone: false, status: ON }).line).toEqual({ face: "opening" });
   });
 });
