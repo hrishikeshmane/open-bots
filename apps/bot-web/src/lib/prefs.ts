@@ -14,7 +14,16 @@ import { useSyncExternalStore } from "react";
 
 export type { Prefs, PrefsPatch } from "@open-bots/bot-kit/prefs";
 
-const store = makePrefsStore(typeof window === "undefined" ? memoryStorage() : window.localStorage);
+function browserStorage() {
+  try {
+    return typeof window === "undefined" ? memoryStorage() : window.localStorage;
+  } catch {
+    // Site data blocked: this tab's prefs live in memory (the page still draws, in the defaults).
+    return memoryStorage();
+  }
+}
+
+const store = makePrefsStore(browserStorage());
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {

@@ -156,7 +156,7 @@ function ChatWidthRow(props: { readonly width: ChatWidth }) {
     <Row
       className="max-md:hidden"
       control={<Segmented label="Chat width" onChange={(next) => writePrefs({ chatWidth: next })} options={WIDTH_NAMES} testId="chat-width" value={props.width} />}
-      description="How wide messages and the message box can get."
+      description="How wide messages can get on a big screen."
       icon={MoveHorizontalIcon}
       id="chat-width"
       title="Chat width"
