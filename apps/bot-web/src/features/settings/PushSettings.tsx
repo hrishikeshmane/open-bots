@@ -32,7 +32,7 @@ import { botName } from "../../lib/bots/knownNames";
 import { savePush, sendTestPush, usePush, type PushResult } from "../../lib/push";
 import { PHONE_HIT, PHONE_INPUT } from "../connection/ui";
 import { DevicePushRows, GroupLabel } from "./DevicePush";
-import { DayLine } from "./later";
+import { QuietDayLine } from "./QuietDayLine";
 import { ProactiveRows } from "./ProactiveSettings";
 import { Fold, NEEDS_CONTROLS, NEEDS_UPDATE, PILL, Row, SECONDARY, SELECT, Section, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
@@ -328,10 +328,15 @@ function BotToggles(props: { readonly info: NotificationsInfo; readonly save: (p
   );
 }
 
-function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save: (patch: PushConfigInput) => void }) {
+/**
+ * Quiet hours: the day line over the switch and the two time fields, one draft between them (a drag
+ * moves the fields; a field moves the line once it is saved). Every write is the fields' patch.
+ */
+function QuietHoursGroup(props: { readonly info: NotificationsInfo; readonly save: (patch: PushConfigInput) => void }) {
   const quiet = props.info.config.quietHours;
   // A phone switches quiet hours on, never off or moves them (quieter only).
-  const locked = useIsPhoneCredential() && quiet.enabled;
+  const phone = useIsPhoneCredential();
+  const locked = phone && quiet.enabled;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [start, setStart] = useState(quiet.start);
   const [end, setEnd] = useState(quiet.end);
@@ -344,38 +349,50 @@ function QuietHoursRow(props: { readonly info: NotificationsInfo; readonly save:
     props.save({ quietHours: { ...next, timeZone: zone } });
   };
   return (
-    <Row
-      control={
-        <Switch
-          aria-label="Quiet hours"
-          checked={quiet.enabled}
-          className={PHONE_HIT}
-          data-testid="push-quiet"
-          disabled={locked}
-          onCheckedChange={(checked) => props.save({ quietHours: { enabled: checked, start, end, timeZone: zone } })}
-        />
-      }
-      description={
-        quiet.enabled
-          ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
-          : "Hold pushes overnight, then send one."
-      }
-      id="quiet-hours"
-      inline
-      testId="push-quiet-row"
-      title="Quiet hours"
-    >
-      {quiet.enabled && locked ? (
-        <LocalOnlyNote />
-      ) : quiet.enabled ? (
-        <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Input aria-label="Quiet from" className={cn("w-28", PHONE_INPUT)} data-testid="push-quiet-start" onBlur={() => commit({ start })} onChange={(event) => setStart(event.currentTarget.value)} step={60} type="time" value={start} />
-          <span>to</span>
-          <Input aria-label="Quiet until" className={cn("w-28", PHONE_INPUT)} data-testid="push-quiet-end" onBlur={() => commit({ end })} onChange={(event) => setEnd(event.currentTarget.value)} step={60} type="time" value={end} />
-          <span className="text-faint">{quiet.timeZone ?? zone}</span>
-        </div>
-      ) : null}
-    </Row>
+    <>
+      <QuietDayLine
+        draft={{ start, end }}
+        editable={!phone}
+        onDraft={(next) => {
+          setStart(next.start);
+          setEnd(next.end);
+        }}
+        quiet={quiet}
+        save={props.save}
+      />
+      <Row
+        control={
+          <Switch
+            aria-label="Quiet hours"
+            checked={quiet.enabled}
+            className={PHONE_HIT}
+            data-testid="push-quiet"
+            disabled={locked}
+            onCheckedChange={(checked) => props.save({ quietHours: { enabled: checked, start, end, timeZone: zone } })}
+          />
+        }
+        description={
+          quiet.enabled
+            ? `${quietHoursText(quiet, zone)}: what still needs you arrives as one push after.`
+            : "Hold pushes overnight, then send one."
+        }
+        id="quiet-hours"
+        inline
+        testId="push-quiet-row"
+        title="Quiet hours"
+      >
+        {quiet.enabled && locked ? (
+          <LocalOnlyNote />
+        ) : quiet.enabled ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Input aria-label="Quiet from" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-start" onBlur={() => commit({ start })} onChange={(event) => setStart(event.currentTarget.value)} step={60} type="time" value={start} />
+            <span>to</span>
+            <Input aria-label="Quiet until" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-end" onBlur={() => commit({ end })} onChange={(event) => setEnd(event.currentTarget.value)} step={60} type="time" value={end} />
+            <span className="text-faint">{quiet.timeZone ?? zone}</span>
+          </div>
+        ) : null}
+      </Row>
+    </>
   );
 }
 
@@ -411,10 +428,9 @@ export function PushSettings() {
   const muted = info.config.mutedBots?.length ?? 0;
   return (
     <>
-      {/* When pushes may come first (settings-plus §1): the day line (SP2), then today's fields. */}
+      {/* When pushes may come first (settings-plus §1): the day line, then the switch and the two fields. */}
       <Section id="quiet" title="Quiet hours">
-        <DayLine />
-        <QuietHoursRow info={info} save={save} />
+        <QuietHoursGroup info={info} save={save} />
         <ProactiveRows />
       </Section>
       {/* This browser: the push most people want (Notifications = push and This device, merged). */}

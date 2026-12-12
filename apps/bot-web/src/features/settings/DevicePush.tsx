@@ -12,7 +12,7 @@ import { useEffect, useState, type ReactNode } from "react";
 
 import { useServiceWorkerState } from "../../lib/pwa";
 import { devBotProvider } from "../../lib/bots/lifecycle";
-import { deviceSupport, disableDevicePush, enableDevicePush, removeDevice, testDevicePush, thisDevice, useDeviceEntry, type BotPushRow, type DeviceSupport } from "../../lib/webpush";
+import { deviceSupport, disableDevicePush, enableDevicePush, removeDevice, testDevicePush, thisDevice, useDeviceEntry, usePushPermission, type BotPushRow, type DeviceSupport } from "../../lib/webpush";
 import { NEEDS_UPDATE, PILL, Row, SECONDARY, SwitchRow } from "./rows";
 import { useIsPhoneCredential } from "../../connection/control";
 
@@ -65,6 +65,8 @@ function deviceLine(device: WebPushSubscriptionView, now: number): string {
 
 export function DevicePushRows(props: { readonly info: NotificationsInfo; readonly save: (patch: PushConfigInput) => void }) {
   const worker = useServiceWorkerState();
+  // Live, so allowing or blocking in the browser's settings shows here at once (as in the banner).
+  const permission = usePushPermission();
   const phone = useIsPhoneCredential();
   useDeviceEntry();
   const [busy, setBusy] = useState<"toggle" | "test" | string | null>(null);
@@ -79,7 +81,7 @@ export function DevicePushRows(props: { readonly info: NotificationsInfo; readon
   if (webPush === undefined) {
     return <Row description={NEEDS_UPDATE} testId="device-push-old" title="Push to this device" />;
   }
-  const support = worker === "starting" ? "ok" : deviceSupport(worker);
+  const support = worker === "starting" ? "ok" : deviceSupport(worker, permission);
   const mine = thisDevice(props.info);
   const on = mine !== null;
   const replyReady = props.info.config.events.replyReady === true;
