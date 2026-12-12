@@ -111,7 +111,7 @@ const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) =>
 };
 
 type Page = {
-  goto: (url: string, options?: { wait?: boolean }) => Promise<unknown>;
+  goto: (url: string) => Promise<unknown>;
   waitFor: (selector: string | (() => unknown), options?: { timeout?: number }) => Promise<unknown>;
   evaluate: (expression: string) => Promise<unknown>;
   click: (selector: string) => Promise<void>;
@@ -124,25 +124,6 @@ type Page = {
 const SLUG = "inbox-triage";
 let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
 
-/**
- * cdp.mjs `goto` waits for a load event, and a same-document navigation (only the #hash differs)
- * never fires one: every such goto sat out cdp's whole 20 s timeout, so the deep-link loop alone
- * (27 anchors at two widths) ran the script past the runner's 15 minutes. Those navigate without
- * that wait and then wait for the address itself.
- */
-const hashAware = (page: Page): Page => {
-  const goto = page.goto;
-  page.goto = async (url: string) => {
-    const here = new URL(String(await page.evaluate("location.href")));
-    const next = new URL(url);
-    if (next.hash === "" || here.origin !== next.origin || here.pathname !== next.pathname || here.search !== next.search) return goto(url);
-    const result = await goto(url, { wait: false });
-    // The app may rewrite the hash it lands on: any new address (or the asked one) means it moved.
-    await until(`the address leaves ${here.href}`, () => page.evaluate("location.href"), (href) => href === next.href || href !== here.href, 10_000).catch(() => undefined);
-    return result;
-  };
-  return page;
-};
 let up = false;
 let exitCode = 0;
 try {
@@ -180,13 +161,13 @@ try {
 
   // ---- the browser ------------------------------------------------------------------------------
   chrome = (await launchChrome()) as typeof chrome;
-  const desk = hashAware(await chrome!.newPage({ width: 1440, height: 900, dark: true }));
+  const desk = await chrome!.newPage({ width: 1440, height: 900, dark: true });
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", ports.web))?.[0];
   if (!link) throw new Error("no pairing link");
   await desk.goto(link);
   await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 });
   await sleep(2500);
-  const phone = hashAware(await chrome!.newPage({ width: 390, height: 844, dark: true }));
+  const phone = await chrome!.newPage({ width: 390, height: 844, dark: true });
 
   const theme = async (page: Page, dark: boolean) => {
     await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: dark ? "dark" : "light" }] });

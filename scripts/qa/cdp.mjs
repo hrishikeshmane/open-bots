@@ -192,7 +192,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         setTimeout(resolve, timeoutMs).unref();
       });
       const result = await pageSend("Page.navigate", { url: target });
-      if (wait) await loaded;
+      // A same-document navigation (only the #hash differs) fires no load event, and CDP says so by
+      // leaving out loaderId: waiting would sit out the whole timeout.
+      if (wait && result?.loaderId !== undefined) await loaded;
       return result;
     }
     async function click(selector) {
