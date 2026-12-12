@@ -744,7 +744,7 @@ describe("the server's links to other machines and guest sharing", () => {
     expect(serverLinksHomeNotice(home, 0)).toBe("Links to other machines keep turning back on: OpenBots turned them off 3 times in the last hour.");
   });
 
-  it("a pin that fails says restart OpenBots, and reaches Home after about 2 minutes on (review S3)", () => {
+  it("a pin that fails says restart OpenBots, and reaches where you land after about 2 minutes on (review S3)", () => {
     const since = "2026-10-29T12:00:00.000Z";
     const failing = { on: ["guestSharingEnabled"], warning: "on", pinFailingSince: since };
     const row = byId(readinessReport(input({ control: pinned(failing) })), "server-links");
@@ -760,7 +760,7 @@ describe("the server's links to other machines and guest sharing", () => {
     expect(normalizeBotsProviderInfo({ pinnedOff: { on: [], pinFailingSince: since } }).pinnedOff?.pinFailingSince).toBe(since);
   });
 
-  it("reaches Home only when it keeps coming back: 3 times in an hour", () => {
+  it("reaches where you land only when it keeps coming back: 3 times in an hour", () => {
     const info = (count: number) => devInfo({ pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-10-29T11:59:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: count } });
     expect(serverLinksHomeNotice(info(2), 0)).toBeNull();
     expect(serverLinksHomeNotice(info(3), 0)).toBe("Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.");

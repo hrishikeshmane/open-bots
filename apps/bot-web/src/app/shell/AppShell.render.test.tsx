@@ -71,6 +71,15 @@ vi.mock("../../features", () => ({
     ],
   },
 }));
+// The launcher's answer: guest sharing turned back off `turnedOffLastHour` times in the last hour.
+const launcher = vi.hoisted(() => ({ turnedOffLastHour: 0 }));
+vi.mock("../../features/connection/launcher", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useLauncher: () => ({
+    state: "ok",
+    info: { pinnedOff: { on: [], warning: null, lastTurnedOffAt: "2026-12-12T10:00:00.000Z", lastKeys: ["guestSharingEnabled"], turnedOffLastHour: launcher.turnedOffLastHour, pinFailingSince: null } },
+  }),
+}));
 vi.mock("./CommandPalette", () => ({ CommandPalette: () => null }));
 vi.mock("./DetailsPane", () => ({ DetailsPane: () => null, DetailsPanelLead: () => null, DetailsPanelTools: () => null }));
 vi.mock("./Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
@@ -157,6 +166,7 @@ const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid=${id
 const frame = () => q("app-shell");
 
 beforeEach(() => {
+  launcher.turnedOffLastHour = 0;
   voice.stops = 0;
   counts.chat = 0;
   counts.home = 0;
@@ -326,5 +336,25 @@ describe("the keyboard in the shell", () => {
     await settle();
     expect(q("sidebar")).not.toBeNull();
     expect(q("main-pane")?.querySelector("[data-testid=not-found]")?.textContent).toContain("Page not found");
+  });
+});
+
+describe("a safety line where you are", () => {
+  it("guest sharing turned back on 3 times in an hour: above the Bot's chat (where '/' lands with a Bot), opening Diagnostics", async () => {
+    launcher.turnedOffLastHour = 2;
+    await mount("/bots/ana");
+    expect(q("server-links-notice")).toBeNull();
+    act(() => root?.unmount());
+    host?.remove();
+
+    launcher.turnedOffLastHour = 3;
+    await mount("/bots/ana");
+    const notice = q("server-links-notice");
+    expect(notice?.textContent).toBe("Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.");
+    expect(notice?.closest("[data-testid=main-pane]")).not.toBeNull();
+    expect(notice?.getAttribute("href")).toBe("/settings#diagnostics");
+    // Every page has it, Home too.
+    await go("/");
+    expect(q("server-links-notice")).not.toBeNull();
   });
 });

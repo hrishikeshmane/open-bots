@@ -16,7 +16,8 @@
 //     to the same chat, and a cold /bots/$slug/edit?section=rules lands on Permissions in the panel
 //   - keyboard shortcuts show at 1440 and not at 390 (the theme's, the Keyboard row)
 //   - guest sharing turned on in the server's settings (no Claude Bots here): the launcher turns it
-//     back off; Diagnostics and Safety say so with the time, Home only once it came back 3 times in an hour
+//     back off; Diagnostics and Safety say so with the time, and where you land (the Bot's chat, a
+//     phone's home) only once it came back 3 times in an hour
 // Shots in DIR, dark and light: the modal over the chat, sections, the phone's chips.
 //
 //   node scripts/qa/settings-modal-e2e.ts --out DIR [--t3-port 4645 --control-port 4646 --web-port 5045] [--keep]
@@ -598,6 +599,8 @@ try {
         6_000,
       ).catch(() => false);
       if (!found) missing.push(`${entry.section}#${entry.id}`);
+      // Limits with no plan windows here (the fake provider): the link lands on the Usage card, which says why.
+      if (entry.id === "plan-limits") await shots(page, "plan-limits-1440");
     }
     check(`1440: every row in sections.ts is on its page (${SETTINGS_ROWS.length - ELSEWHERE.size} rows; ${ELSEWHERE.size} covered elsewhere)`, missing.length === 0, missing);
 
@@ -697,18 +700,32 @@ try {
   const safetyRow = await until("Permissions says so", () => textOf("[data-testid=safety-warning][data-check=server-links]"), (text) => text !== null, 30_000).catch(() => null);
   check("Permissions: the same line, linking to Diagnostics", safetyRow !== null && /Someone outside could watch your chats/.test(safetyRow), safetyRow);
   await shots(desk, "server-links-safety-1440");
-  await desk.goto(`${web}/`);
-  await desk.waitFor("[data-testid=home]", { timeout: 30_000 }).catch(() => undefined);
+  // Where a person with a Bot lands: "/" opens the Bot's chat (a phone: its home, the roster).
+  const landing = async () => {
+    await desk.goto(`${web}/`);
+    await desk.waitFor("[data-testid=composer-input]", { timeout: 30_000 }).catch(() => undefined);
+    return (await desk.evaluate("location.pathname")) as string;
+  };
+  const landed = await landing();
   await sleep(2500);
-  check("Home: nothing for one turn-off", (await textOf("[data-testid=home-server-links]")) === null);
+  const once = await textOf("[data-testid=server-links-notice]");
+  check("Where you land (the Bot's chat): nothing for one turn-off", landed === `/bots/${SLUG}` && once === null, { landed, once });
   // Twice more within the hour (the log as the supervisor writes it): it keeps coming back.
   const log = JSON.parse(fs.readFileSync(pinnedLog, "utf8")) as { turnedOff: Array<{ at: string; keys: Array<string> }> };
   const recent = (minutes: number) => ({ at: new Date(Date.now() - minutes * 60_000).toISOString(), keys: ["guestSharingEnabled"] });
   fs.writeFileSync(pinnedLog, `${JSON.stringify({ turnedOff: [recent(20), recent(10), ...log.turnedOff] }, null, 2)}\n`, { mode: 0o600 });
-  await desk.goto(`${web}/`);
-  const home = await until("Home says it keeps coming back", () => textOf("[data-testid=home-server-links]"), (text) => text !== null, 30_000).catch(() => null);
-  check("Home: a notice once it came back 3 times in an hour", home === "Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.", home);
+  const keeps = "Guest sharing keeps turning back on: OpenBots turned it off 3 times in the last hour.";
+  const landedAgain = await landing();
+  const notice = await until("the chat says it keeps coming back", () => textOf("[data-testid=server-links-notice]"), (text) => text !== null, 30_000).catch(() => null);
+  check("Where you land (the Bot's chat): a notice once it came back 3 times in an hour", landedAgain === `/bots/${SLUG}` && notice === keeps, { landed: landedAgain, notice });
   await shots(desk, "server-links-home-1440");
+  await desk.click("[data-testid=server-links-notice]").catch(() => undefined);
+  const opened = await until("the notice opens Diagnostics", () => desk.evaluate(`document.querySelector("[data-testid=settings]")?.getAttribute("data-section") ?? null`) as Promise<string | null>, (section) => section === "advanced", 10_000).catch(() => null);
+  check("the notice opens Settings › Diagnostics", opened === "advanced" && (await desk.evaluate(`document.getElementById("diagnostics") !== null`)) === true, opened);
+  await phone.goto(`${web}/`);
+  const phoneNotice = await until("the phone home says it too", () => phone.evaluate(`document.querySelector("[data-testid=roster] [data-testid=server-links-notice]")?.innerText ?? null`) as Promise<string | null>, (text) => text !== null, 30_000).catch(() => null);
+  check("390: the phone home (its roster) says it too", phoneNotice === keeps, phoneNotice);
+  await shots(phone, "server-links-home-390");
 } catch (error) {
   exitCode = 1;
   say(`run failed: ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
