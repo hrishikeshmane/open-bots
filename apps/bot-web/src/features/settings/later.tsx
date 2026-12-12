@@ -4,7 +4,7 @@
  * the one import in SettingsPage.tsx to its own module and deletes its stand-in here:
  *   ThemeTiles       SP1  @open-bots/bot-ui/components/ThemeTiles  (stand-in: Light / Dark / System)
  *   DayLine          SP2  landed: @open-bots/bot-ui/components/DayLine, mounted by ./QuietDayLine
- *   VoiceTiles       SP3  @open-bots/bot-ui/components/VoiceTiles  (not mounted: its row waits, sections.ts)
+ *   VoiceTiles       SP3  landed: Settings › Voice mounts it (./VoiceSettings)
  *   UsageSummary     SP4  ../account/PlanCard                      (stand-in: today's plan card)
  *   PlanRings        SP4  ../account/PlanCard                      (not mounted: its row waits)
  *   DesktopSettings  SP4  ./DesktopSettings                        (not mounted: its rows wait)

@@ -23,6 +23,11 @@ export interface ShortcutSpeech {
   readonly cancel: () => void;
   /** The composer's field: while it has the focus, ⌘D dictates there. */
   readonly field?: RefObject<HTMLElement | null> | undefined;
+  /**
+   * The key that started a dictation went down ("press") and came up ("release"), or the window
+   * lost the focus while it was held ("blur"): Send when you let go reads these (releaseSend.ts).
+   */
+  readonly onHold?: ((event: { readonly type: "press" | "release" | "blur"; readonly at: number }) => void) | undefined;
 }
 
 const targets = new Map<symbol, () => ShortcutSpeech>();
@@ -70,7 +75,9 @@ export function useDictationShortcut(speech: ShortcutSpeech): void {
       const press = pressed;
       if (press === null || (event !== null && event.code !== "KeyD" && event.key !== "Meta" && event.key !== "Control")) return;
       pressed = null;
-      if (performance.now() - press.at < HOLD_MS) return;
+      const at = performance.now();
+      current.current.onHold?.({ type: event === null ? "blur" : "release", at });
+      if (at - press.at < HOLD_MS) return;
       void press.starting.then(() => {
         if (generation === press.generation && current.current.phase === "recording") return current.current.stop();
       });
@@ -100,7 +107,9 @@ export function useDictationShortcut(speech: ShortcutSpeech): void {
         void live.stop();
         return;
       }
-      pressed = { at: performance.now(), generation, starting: live.start({ byKeyboard: true }) };
+      const at = performance.now();
+      live.onHold?.({ type: "press", at });
+      pressed = { at, generation, starting: live.start({ byKeyboard: true }) };
     };
     const onBlur = () => finish(null);
     window.addEventListener("keydown", onKeyDown, true);

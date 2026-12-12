@@ -15,8 +15,9 @@ OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), a
 an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**
-No. Bots and routines run while your computer and OpenBots run. With the service (`openbots service install`),
-OpenBots keeps running when you log out and comes back after a restart, so an always-on machine
+No. Bots and routines run while your computer and OpenBots run. Setup installs a small user service
+so OpenBots keeps running when you log out and comes back after a restart (Settings › Computer ›
+**Keeps running after a restart** turns it off; [Always on](install.md#always-on)), so an always-on machine
 (a home server, a cloud desktop) keeps your Bots available. A daily routine due while the computer was
 off is skipped, unless you turn on **Catch up on start** for it (off by default). Then it runs once
 when OpenBots starts. See [Routines](routines.md#catch-up-on-start).
@@ -36,7 +37,9 @@ Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2
 
 **Is there a native phone app, a voice mode, or Slack and Telegram bridges?**
 No native app: the web app installs on your phone, and pushes come by Web Push or ntfy. Voice is
-dictation and read-aloud in the chat. A Bot can answer in a Slack DM or a Telegram chat
+dictation and read-aloud in the chat; Settings › Voice picks this browser's reading voice and
+speed, the language you dictate in, the microphone, and whether letting go of a held ⌘D sends.
+A voice marked Online sends the text it reads to its maker. A Bot can answer in a Slack DM or a Telegram chat
 ([Channels](channels.md)); approvals still happen in the app.
 
 **Can a Bot schedule its own work?**
