@@ -208,7 +208,7 @@ try {
   check("arrows and Page Up on the end handle: 15 + 15 + 60 minutes, saved once they pause", saved.end === "09:30" && view.end === "09:30" && view.fieldEnd === "09:30", { saved, view });
 
   // ---- reduced motion: no glide on release ------------------------------------------------------
-  const glide = async () => (await desk.evaluate(`getComputedStyle(document.querySelector("[data-testid=day-line-band]")).transitionDuration`)) as string;
+  const glide = async () => (await desk.evaluate(`(() => { const style = getComputedStyle(document.querySelector("[data-testid=day-line-band]")); return style.transitionProperty === "none" ? "0s" : style.transitionDuration; })()`)) as string;
   await drag(desk, "[data-testid=day-line-start]", at(1, 0));
   await sleep(50);
   const full = await glide();

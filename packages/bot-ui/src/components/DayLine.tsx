@@ -71,7 +71,7 @@ interface Drag {
 }
 
 const LABEL: Readonly<Record<"start" | "end", string>> = { start: "Quiet hours start", end: "Quiet hours end" };
-/** Below this the line is a phone's: a mark every 6 hours, not 3. */
+/** Below this (in 16px-text pixels) the line is a phone's: a mark every 6 hours, not 3 (and 12 under 260). */
 const NARROW = 480;
 /** Room the Brief chip takes, to keep it inside the line. */
 const BRIEF_PX = 60;
@@ -82,6 +82,8 @@ const same = (a: QuietSpan, b: QuietSpan) => a.start === b.start && a.end === b.
 export function DayLine(props: DayLineProps) {
   const track = useRef<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(0);
+  // The page's text size against 16px: at 200% text, labels need twice the room.
+  const [scale, setScale] = useState(1);
   // The drag lives in a ref (pointer events read it at once) and in state (what is drawn).
   const dragging = useRef<Drag | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -93,7 +95,11 @@ export function DayLine(props: DayLineProps) {
   useLayoutEffect(() => {
     const element = track.current;
     if (element === null) return;
-    const measure = () => setWidth(element.getBoundingClientRect().width);
+    const measure = () => {
+      setWidth(element.getBoundingClientRect().width);
+      const root = Number.parseFloat(getComputedStyle(element.ownerDocument.documentElement).fontSize);
+      setScale(Number.isFinite(root) && root > 0 ? root / 16 : 1);
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
@@ -165,21 +171,26 @@ export function DayLine(props: DayLineProps) {
 
   const pieces = on ? bands(shown, origin) : [];
   const at = handlePositions(shown, origin);
-  const wide = w >= NARROW;
+  // Labels are laid out in text-sized pixels (the line's width over the text scale), then drawn back.
+  const ew = w / scale;
+  const every = ew >= NARROW ? 180 : ew >= 260 ? 360 : 720;
   // The strong times follow the handles; their words are what a release would save.
   const labels = on
-    ? timeLabels(shown, origin, w).map((label) => ({
+    ? timeLabels(shown, origin, ew).map((label) => ({
         ...label,
+        x: label.x * scale,
         text: label.key === "start" ? minutesToClock(words.start) : label.key === "end" ? minutesToClock(words.end) : `${minutesToClock(words.start)}–${minutesToClock(words.end)}`,
       }))
     : [];
   const marks = ticks(
     origin,
-    w,
-    wide ? 180 : 360,
-    labels.map((label) => label.x),
-  );
+    ew,
+    every,
+    labels.map((label) => label.x / scale),
+  ).map((mark) => ({ ...mark, x: mark.x * scale, labelX: mark.labelX * scale }));
   const middle = dayMiddle(on ? shown : null, origin, w);
+  // The day's larger piece, in px: too thin for the sun (or the Check-ins label) and they stay off.
+  const dayPx = on ? (pieces.length === 1 ? Math.max(at.start, 1 - at.end) : 1 - spanOf(shown) / 1440) * w : w;
   const empty = on && spanOf(shown) === 0;
   const briefLeft = Math.min(at.end * w + 12, w - BRIEF_PX - 4) >= at.end * w + 4 ? at.end * w + 12 : at.end * w - BRIEF_PX - 12;
 
@@ -211,7 +222,7 @@ export function DayLine(props: DayLineProps) {
           </div>
         ))}
         {on ? (
-          <SunIcon aria-hidden className="absolute top-3.5 size-[18px] -translate-x-1/2 text-warning" strokeWidth={1.75} style={{ left: `${middle * 100}%` }} />
+          dayPx < 40 ? null : <SunIcon aria-hidden className="absolute top-3.5 size-[18px] -translate-x-1/2 text-warning" strokeWidth={1.75} style={{ left: `${middle * 100}%` }} />
         ) : (
           <>
             <SunIcon aria-hidden className="absolute top-3.5 left-1/2 size-[18px] -translate-x-1/2 text-warning" strokeWidth={1.75} />
@@ -224,7 +235,7 @@ export function DayLine(props: DayLineProps) {
           <p className="absolute inset-x-0 bottom-2.5 px-4 text-center text-xs text-muted-foreground" dir="auto">
             Start and end are the same, so nothing is held.
           </p>
-        ) : on && props.checkIns ? (
+        ) : on && props.checkIns && dayPx >= 88 * scale ? (
           <span className="absolute bottom-2.5 -translate-x-1/2 text-xs font-medium whitespace-nowrap text-muted-foreground" data-testid="day-line-check-ins" style={{ left: `${middle * 100}%` }}>
             Check-ins
           </span>
@@ -275,7 +286,7 @@ export function DayLine(props: DayLineProps) {
         ))}
         {labels.map((label) => (
           <span
-            className={cn("absolute -translate-x-1/2 text-[13px] font-semibold whitespace-nowrap text-strong", settle && SETTLE)}
+            className={cn("absolute -translate-x-1/2 text-[0.8125rem] font-semibold whitespace-nowrap text-strong", settle && SETTLE)}
             data-testid={`day-line-time-${label.key}`}
             key={label.key}
             style={{ left: label.x }}
