@@ -5,14 +5,14 @@
 **A free, open-source alternative to Grok Bot, Meta Muse and OpenAI Dots.**
 
 <p>
-  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: a sidebar with Search, four Bots with the time of their last message and your name at the bottom; Chief of Staff's chat with today's plan as a table, and a card docked on the composer asking to change notes/today.md, with Deny and Allow once">
-  <img src="docs/showcase/phone-home-390-dark.png" height="380" alt="The phone home: pinned Chief of Staff, Inbox Triage and Research Analyst, then Expense Manager with its last message">
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: the sidebar has Tasks with 3 waiting, then six Bots in Daily, Personal and Work, each with its face, its last line and the time; Chief of Staff's chat shows today's plan as a table, and a card on the composer asks to change notes/today.md, with Deny and Allow once">
+  <img src="docs/showcase/phone-home-390-dark.png" height="380" alt="The phone home: Tasks with 3 waiting, three pinned Bots as large faces with a dot that says they need you, then Expense Manager working, Travel Planner and Project Tracker with their last messages">
 </p>
 
 AI Bots that run on your own computer.
 Each Bot has its own job, memory and apps, plus browser use and computer use.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
-Mobile app, desktop app, web app and CLI, all included.
+A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included.
 
 ## Install
 
@@ -43,7 +43,8 @@ OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guid
 - Connect about 1,800 apps, like Gmail, Notion and Linear. [Connected apps](docs/guide/connectors.md)
 - Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
-- Put several Bots in one chat. [Rooms](docs/guide/rooms.md)
+- See what needs you, what's working and what's done, across every Bot. [Tasks](docs/guide/chat.md#tasks-everything-waiting-working-and-done-today)
+- Put several Bots in one group chat. [Rooms](docs/guide/rooms.md)
 - Use OpenBots from your phone or laptop. [Your phone](docs/guide/remote-access.md)
 
 Bots ask before they send, delete or pay, and your data stays on your machine. [Safety](docs/guide/safety.md)
@@ -54,41 +55,45 @@ Bots ask before they send, delete or pay, and your data stays on your machine. [
 
 ## Showcase
 
+**Everything that needs you, on one page.** Tasks lists what waits on you, what each Bot is doing now, and what finished today. Allow a command right on its row.
+
+<img src="docs/showcase/tasks-1440-dark.png" width="720" alt="The Tasks page: Waiting on you, 3: Inbox Triage's answer for Research Analyst, Inbox Triage wanting to run mkdir -p receipts/2026-10 with Allow once and Open, Chief of Staff wanting to edit notes/today.md; Working: Expense Manager, with Stop; Done today: the Bots' finished replies">
+
+**Start from a template.** Pick one of 14, or start your own.
+
+<img src="docs/showcase/new-bot-templates-1440-dark.png" width="600" alt="The New Bot dialog: Import, a search box, categories from Work to Personal, the model the Bot runs on, then templates such as Chief of Staff, Inbox Triage, Expense Manager, Research Analyst, Meeting Prep and Project Tracker">
+
+**Everything about a Bot, beside its chat.** Three tabs: Details (what needs you, its routines, its model and apps), Computer and Advanced.
+
+<img src="docs/showcase/bot-panel-1440-dark.png" width="720" alt="Chief of Staff's chat with its panel open: Details, Computer and Advanced tabs; Waiting for you, Morning brief failed; its routines, one failed and two paused; its model, Claude Sonnet 5.5, and its apps, chats and files">
+
 **Connect about 1,800 apps.** Search, browse by category, and sign in once.
 
-<img src="docs/showcase/connect-apps-1440-light.png" width="720" alt="Connect apps: a search box, categories, Recommended apps with their icons, then every app A to Z">
+<img src="docs/showcase/connect-apps-1440-light.png" width="720" alt="Connect apps in the light theme: a search box, categories, Recommended for you (Gmail, Google Calendar, Notion, Linear, Slack, Google Drive) with their own icons, then apps by category, such as Email and chat and Calendar">
 
 **A Bot asks for the app it needs.** It says why, and nothing is given until you choose.
 
-<img src="docs/showcase/connect-01b-app-request-card-1440-light.png" width="720" alt="Expense Manager asks for Gmail in its chat: why it wants it, that it asks to read only, and a Give Expense Manager Gmail button">
+<img src="docs/showcase/connect-01b-app-request-card-1440-light.png" width="600" alt="Expense Manager asks for Gmail in its chat: why it wants it, that it asks to read only, and a Give Expense Manager Gmail button">
 
-**Start from a template.** Pick one of 14, start blank, or describe the Bot you want.
+**Several Bots in one group chat.** Two to six Bots. Mention one, or let the lead answer.
 
-<img src="docs/showcase/new-bot-templates-1440-dark.png" width="720" alt="New Bot: a search box, categories, fourteen templates such as Chief of Staff, Inbox Triage and Travel Planner, then Start blank, New room and Describe the Bot you want">
-
-**Make each Bot your own.** Its job, rules and personality, plus its apps, computer, routines, memory and files.
-
-<img src="docs/showcase/bot-settings-1440-dark.png" width="720" alt="Chief of Staff settings, on Profile: name, role, what it does, its operating rules and its soul; the side menu lists Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage">
-
-**Everything about a Bot, one click away.** Its routines, its computer and what needs you, beside the chat.
-
-<img src="docs/showcase/bot-panel-1440-dark.png" width="720" alt="Chief of Staff's chat with today's plan as a table and a card asking to change notes/today.md; the panel beside it shows a failed Morning brief, the Bot's computer (off) and its routines">
-
-**Several Bots in one chat.** A room holds 2 to 6 Bots. Mention one, or let the lead answer.
-
-<img src="docs/showcase/room-1440-dark.png" width="720" alt="A room called Offsite: Research Analyst and Expense Manager answer a question about Lisbon, then Chief of Staff, the lead, works on the next one">
+<img src="docs/showcase/room-1440-dark.png" width="720" alt="A group chat called Offsite: Research Analyst and Expense Manager answer a question about Lisbon in turn, then Chief of Staff, the lead, answers the messages that name nobody">
 
 **Bots hand work to each other.** The answer waits for you before it goes back.
 
-<img src="docs/showcase/handoff-02-answer-waits-1440-dark.png" width="720" alt="Research Analyst hands a task to Inbox Triage; Inbox Triage's draft email to Ana waits, with Send back to Research Analyst and Keep here">
+<img src="docs/showcase/handoff-02-answer-waits-1440-dark.png" width="600" alt="Research Analyst handed a task to Inbox Triage; Inbox Triage's draft email to Ana waits, with Keep here and Send back to Research Analyst">
 
-**A friendly first run.** Your first Bot speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
+**A friendly first run.** Your first Bot, OpenBot, speaks first, says what it sees, and offers three jobs to start with: one tap sends one.
 
-<img src="docs/showcase/openbot-first-run-1440-dark.png" width="720" alt="OpenBot's first run: a hello, a line about what it sees on this install, and a card asking what to take on first with three starter jobs and I'll type my own, the message box ready underneath">
+<img src="docs/showcase/openbot-first-run-1440-dark.png" width="600" alt="OpenBot's first run: Hi, I'm OpenBot, an assistant that runs on your own computer; a line saying no apps are connected yet; a card asking What should I take on first? with three starter jobs and I'll type my own; then offers of a short brief each morning and to bring in your Claude Code or Codex agents">
 
-**On your phone.** A chat with a card to approve, and a room.
+**Make it yours.** Five looks (Light, Warm, System, Dark and a true Black), how wide the chat gets, and how much things move.
+
+<img src="docs/showcase/settings-appearance-1440-warm.png" width="720" alt="Settings, General, in the Warm theme: Bring in from Claude Code and Codex; your name, Alex, with What your Bots call you on openbots-demo; the five theme tiles, Light, Warm, System, Dark and Black, with Warm chosen; then Chat width">
+
+**On your phone.** A chat with a card to approve, and a group chat.
 
 <p>
-  <img src="docs/showcase/phone-chat-approval-390-dark.png" width="300" alt="Chief of Staff's chat on a phone, with a card to approve above the composer">
-  <img src="docs/showcase/phone-room-390-dark.png" width="300" alt="The Offsite room on a phone: Research Analyst and Expense Manager answer, then Chief of Staff">
+  <img src="docs/showcase/phone-chat-approval-390-dark.png" width="300" alt="Chief of Staff's chat on a phone: today's plan, then a card asking to change notes/today.md, with large Allow once and Deny buttons and a ⋯ for the rest">
+  <img src="docs/showcase/phone-room-390-dark.png" width="300" alt="The Offsite group chat on a phone: Research Analyst and Expense Manager answer about Lisbon, then Chief of Staff">
 </p>

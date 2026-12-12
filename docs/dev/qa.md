@@ -144,6 +144,26 @@ Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts
 shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
 `ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
 
+## The README's and the guides' pictures
+
+`node scripts/ws.mjs build @open-bots/bot-web`, then `node scripts/qa/readme-shots.ts --out DIR
+[--t3-port 4861 --control-port 4862 --web-port 5261] [--stack-step 10] [--write-docs] [--keep]`
+(about 15 min; three private stacks, the second and third on the ports plus one and two
+`--stack-step`s) takes every picture in `docs/showcase/` again. Stack 1 runs the native Claude
+binary against a local Anthropic stub the script serves (real model names, scripted words, no
+model call): six Bots from the templates, a failed routine, chats, a handoff, an app request, a group
+chat, and Chief of Staff and Inbox Triage on Ask first so their cards wait. Stack 2 is a fresh
+install (setup, then the saved app with OpenBots stopped); stack 3 is the fake agent's first run
+and Connect apps on the fake Executor serving Executor's public catalog. The computer is called
+`openbots-demo` (a `hostnamectl` stub; T3's server reads `/etc/machine-info` first, so on a host
+whose file sets `PRETTY_HOSTNAME` the privacy check below stops the run) and the owner `Alex`. The
+browser's clock is in a time zone where it is mid-morning. Before every screenshot the page's text,
+fields, titles and labels are checked for this machine's host name, user name and home folder, a
+scratch path and the private-word list: a hit stops the run before the file is written. The pictures
+the docs use are recompressed losslessly into `DIR/showcase` (desktop 1440×900 at 1x, phone 390×844
+at 3x; the run says each size, and any over 400 kB); `--write-docs` also copies them into
+`docs/showcase`. The check reads text, not pixels: open and read every picture before committing it.
+
 ## A Bot's chat on every load (qa-fresh L-01)
 
 `node scripts/qa/bot-load-e2e.ts [--runs 10] [--delay-ms 2500] [--plain 0] [--t3-port 5063
