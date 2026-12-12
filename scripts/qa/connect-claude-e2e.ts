@@ -190,6 +190,10 @@ try {
   await driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
   await driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
   await driver.waitFor(when("document.querySelector('[data-testid=connect-claude]')?.getAttribute('data-step') === 'downloading'"), { timeout: 30_000 });
+  // The progress line while it downloads (read now: by the time the reopened tab is shot the stand-in
+  // download may be done and the line gone).
+  await driver.waitFor(when("/\\d+ of \\d+ MB/.test(document.querySelector('[data-testid=connect-claude-download]')?.innerText ?? '') || document.querySelector('[data-testid=connect-claude]')?.getAttribute('data-step') !== 'downloading'"), { timeout: 10_000 }).catch(() => undefined);
+  const line = (await driver.evaluate("document.querySelector('[data-testid=connect-claude-download]')?.innerText ?? ''")) as string;
   await sleep(1200);
   // reopen: a tab opened mid-download shows the same progress.
   const reopened = pages[3]!;
@@ -199,7 +203,6 @@ try {
   await shootAll("03-downloading", "downloading", 30_000);
   const progress = (await reopened.page.evaluate("document.querySelector('[role=progressbar]')?.getAttribute('aria-valuenow') ?? null")) as string | null;
   check("reopen: a tab opened mid-download shows its progress", progress !== null && Number(progress) > 0 && Number(progress) < 100, progress);
-  const line = (await driver.evaluate("document.querySelector('[data-testid=connect-claude-download]')?.innerText ?? ''")) as string;
   check("install: bytes so far and the total", /\d+ of 25 MB/.test(line), line);
   await shootAll("04-sign-in", "browser", 90_000);
   check("install: Claude Code is in OpenBots' own folder", fs.existsSync(path.join(binDir, "claude")));
