@@ -5,14 +5,40 @@
   "files": ["package.json", "src/**", "resources/**"],
   "extraResources": [{ "from": "release/launcher/package", "to": "openbots" }],
   "protocols": [{ "name": "OpenBots", "schemes": ["openbots"] }],
+  "afterPack": "scripts/afterPack.cjs",
+  "toolsets": { "appimage": "1.0.3" },
   "mac": {
-    "target": ["dmg"],
+    "target": ["dmg", "zip"],
     "icon": "resources/icon.png",
     "category": "public.app-category.productivity",
-    "identity": null,
+    "artifactName": "OpenBots-${version}-${arch}-mac.${ext}",
     "extendInfo": { "NSAutoFillRequiresTextContentTypeForOneTimeCodeOnMac": true }
   },
-  "dmg": { "title": "OpenBots" },
-  "linux": { "target": ["AppImage"], "category": "Utility" },
+  "dmg": { "title": "OpenBots", "artifactName": "OpenBots-${version}-${arch}.${ext}" },
+  "linux": {
+    "target": ["AppImage", "deb"],
+    "executableName": "openbots-desktop",
+    "icon": "resources/icon.png",
+    "category": "Utility",
+    "synopsis": "AI teammates on your own computer",
+    "maintainer": "OpenBots <noreply@openbots.invalid>",
+    "artifactName": "OpenBots-${version}-${arch}.${ext}",
+    "desktop": { "entry": { "StartupWMClass": "OpenBots" } }
+  },
+  "deb": {
+    "depends": [
+      "libasound2t64 | libasound2",
+      "libatspi2.0-0t64 | libatspi2.0-0",
+      "libgbm1",
+      "libgtk-3-0t64 | libgtk-3-0",
+      "libnotify4",
+      "libnss3",
+      "libsecret-1-0",
+      "libuuid1",
+      "libxss1",
+      "libxtst6",
+      "xdg-utils"
+    ]
+  },
   "win": { "target": ["nsis"] }
 }

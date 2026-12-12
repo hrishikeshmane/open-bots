@@ -1,12 +1,16 @@
-// `openbots update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]`
+// `openbots update [<version> | <release .tgz, folder or https URL> --sha256 <its sha256>] [--yes]`
 // (docs/design/install-v04.md §3.7), with the UX of
 // T3's `t3 update` (vendor/t3code/apps/server/src/cli/update.ts: say what a restart interrupts,
 // ask before it, `--yes` for scripts, "not a terminal" keeps the running version) copied as a
 // pattern: `t3 update` manages T3's own versions in ~/.t3, and the server pin moves only inside an
 // OpenBots release (the lockstep), so update never calls it.
 //
-// The release (a tarball, an unpacked folder or an https URL, checked against `--sha256`; a version
-// from npm is refused until the package is published, REGISTRY_REFUSAL) is checked (SHA256SUMS), its pinned server is downloaded and checked against the
+// With no argument it finds the newest release on GitHub (`resolveRelease`: newer than the
+// installed version; stable releases only while that is stable), with a version exactly that one
+// (older ones too: how a person goes back), and checks its tarball against the release's
+// SHA256SUMS; T3's `t3 update` (apps/server/src/cli/update.ts resolveNewestVersion) is the pattern.
+// The release (that tarball, or a tarball, an unpacked folder or an https URL checked against
+// `--sha256`) is checked (its own SHA256SUMS), its pinned server is downloaded and checked against the
 // sha256 in its t3-pin.json and installed as a runtime (runtime.mjs installServerRuntime; keyed by
 // server version, so the running one is untouched), the release is installed beside the current one
 // (install.mjs: `--version`), its own `setup --check` runs, and only then `current` switches,
@@ -19,7 +23,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 
-import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
+import { PAYLOAD, SUMS_FILE, appPaths, archiveServerPin, currentVersion, firstLink, installedServerVersions, installVersion, isReleaseVersion, newerVersion, pruneVersions, readInstall, removeTree, sumMismatches, switchCurrent, writeInstall } from "./install.mjs";
 import { pruneUnpinnedRuntimes } from "./runtime.mjs";
 import { serverArchivePin } from "./serverFetch.mjs";
 import { StatusError } from "./statusWords.mjs";
@@ -27,9 +31,12 @@ import { StatusError } from "./statusWords.mjs";
 export const UPDATE_HEALTHY_MS = 120_000;
 export const RESTART_WARNING = "Restarting stops replies that are in progress and reconnects phones and browsers.";
 
-/** Until the npm package is published and a verified source is configured, updates come from a file or a pinned URL only. */
-export const REGISTRY_REFUSAL =
-  "Updates from npm will be enabled once the package is published. Until then: `openbots update <release .tgz, its unpacked folder, or an https URL> --sha256 <its sha256>` (`npm run pack` prints a tarball's).";
+/** Where releases are published (the installer, install.sh, reads the same). */
+export const RELEASE_REPO = "hrishikeshmane/open-bots";
+/** Tests only: a copy of the release site on this computer, `http://127.0.0.1:<port>` and nothing else. */
+export const RELEASE_TEST_BASE_ENV = "OPEN_BOTS_RELEASE_TEST_BASE_URL";
+export const INSTALL_COMMAND = `curl -fsSL https://raw.githubusercontent.com/${RELEASE_REPO}/main/install.sh | sh`;
+const LOOPBACK_BASE = /^http:\/\/127\.0\.0\.1:[0-9]+$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_RELEASE_BYTES = 256 * 1024 * 1024;
 
@@ -44,11 +51,13 @@ const sha256File = (file) => crypto.createHash("sha256").update(fs.readFileSync(
  * server's release archive (a 0.5 release carried an npm server instead: refused).
  * `{ dir, version, serverPin, cleanup }`, `dir` the package, `serverPin` its t3-pin.json.
  */
-export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tmpRoot = os.tmpdir(), download = fetch } = {}) {
-  if (!spec) throw new Error(REGISTRY_REFUSAL);
-  if (/^[a-z]+:\/\//i.test(spec) && !spec.startsWith("https://")) throw new Error("a release URL must be https://");
-  if (!/^https:\/\//.test(spec) && !/\.(tgz|tar\.gz)$/.test(spec) && !fs.existsSync(path.join(path.resolve(spec), "package.json"))) {
-    throw new Error(`${spec} is neither a release tarball (.tgz), an unpacked release folder, nor an https URL. ${REGISTRY_REFUSAL}`);
+export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tmpRoot = os.tmpdir(), download = fetch, loopbackBase = null, expectedFrom = "the --sha256 given" } = {}) {
+  if (!spec) throw new Error("name the release: `openbots update` (the newest), `openbots update <version>`, or a release .tgz, its unpacked folder or an https URL with --sha256");
+  // http only from the test copy of the release site the caller checked (releaseSource), never from a typed URL.
+  const remote = /^https:\/\//.test(spec) || (loopbackBase !== null && LOOPBACK_BASE.test(loopbackBase) && spec.startsWith(`${loopbackBase}/`));
+  if (/^[a-z]+:\/\//i.test(spec) && !remote) throw new Error("a release URL must be https://");
+  if (!remote && !/\.(tgz|tar\.gz)$/.test(spec) && !fs.existsSync(path.join(path.resolve(spec), "package.json"))) {
+    throw new Error(`${spec} is neither a release version, a release tarball (.tgz), an unpacked release folder, nor an https URL`);
   }
   if (!SHA256.test(String(expected ?? ""))) throw new Error("pass --sha256 <the release's sha256>: OpenBots installs a release only after checking it (`npm run pack` prints a tarball's)");
   const work = fs.mkdtempSync(path.join(tmpRoot, "openbots-update-"));
@@ -57,7 +66,7 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
     const unpacked = path.join(work, "unpacked");
     fs.mkdirSync(unpacked);
     let dir;
-    if (!/^https:\/\//.test(spec) && !/\.(tgz|tar\.gz)$/.test(spec)) {
+    if (!remote && !/\.(tgz|tar\.gz)$/.test(spec)) {
       // An unpacked release: its SHA256SUMS is what the sha256 names; only its payload is copied.
       const source = path.resolve(spec);
       if (sha256File(path.join(source, "SHA256SUMS")) !== expected) throw new StatusError("HASH_MISMATCH", `the SHA256SUMS of ${source} doesn't match --sha256; nothing was installed`);
@@ -70,9 +79,11 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
       }
     } else {
       let tarball;
-      if (/^https:\/\//.test(spec)) {
+      if (remote) {
         const response = await download(spec, { redirect: "follow", signal: AbortSignal.timeout(10 * 60_000) });
         if (!response.ok) throw new Error(`${spec} answered ${response.status}`);
+        // A redirect may not leave https (GitHub sends the file from its own https host).
+        if (typeof response.url === "string" && response.url !== "" && !response.url.startsWith("https://") && !(loopbackBase !== null && response.url.startsWith(`${loopbackBase}/`))) throw new Error(`${spec} was redirected away from https; nothing was installed`);
         const body = Buffer.from(await response.arrayBuffer());
         if (body.length > MAX_RELEASE_BYTES) throw new Error(`${spec} is larger than a release can be`);
         tarball = path.join(work, "release.tgz");
@@ -82,7 +93,7 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
         if (!fs.existsSync(tarball)) throw new Error(`no such file: ${tarball}`);
       }
       const actual = sha256File(tarball);
-      if (actual !== expected) throw new StatusError("HASH_MISMATCH", `the release's sha256 is ${actual}, not the --sha256 given; nothing was installed`);
+      if (actual !== expected) throw new StatusError("HASH_MISMATCH", `the release's sha256 is ${actual}, not ${expectedFrom}; nothing was installed`);
       // Its own empty dir: an archive's contents are data until checked.
       const untar = run("tar", ["-xzf", tarball, "-C", unpacked, "--no-same-owner", "--no-same-permissions"], { encoding: "utf8" });
       if (untar.status !== 0) throw new Error(`tar failed: ${(untar.stderr ?? "").trim().slice(0, 300)}`);
@@ -109,6 +120,108 @@ export async function fetchRelease(spec, { sha256: expected, run = spawnSync, tm
     cleanup();
     throw error;
   }
+}
+
+/**
+ * Where releases come from: GitHub over https (`web` its pages and downloads, `api` its release
+ * list), or, for tests, `$OPEN_BOTS_RELEASE_TEST_BASE_URL` (exactly `http://127.0.0.1:<port>`;
+ * anything else is refused, BAD_SETTING), whose shapes mirror GitHub's (`<base>/api/releases`).
+ * `{ web, api, loopbackBase }`, `loopbackBase` the test base or null.
+ */
+export function releaseSource(env = process.env) {
+  const base = env[RELEASE_TEST_BASE_ENV];
+  if (base === undefined || base === "") return { web: `https://github.com/${RELEASE_REPO}`, api: `https://api.github.com/repos/${RELEASE_REPO}`, loopbackBase: null };
+  if (!LOOPBACK_BASE.test(base)) throw new StatusError("BAD_SETTING", `${RELEASE_TEST_BASE_ENV} must be http://127.0.0.1:<port> (a test copy of the release site on this computer), not ${JSON.stringify(base)}; unset it to update from GitHub`);
+  return { web: base, api: `${base}/api`, loopbackBase: base };
+}
+
+/** A version as a person types it for `openbots update <version>` (`0.6.1` or `v0.6.1`), else null. */
+export function versionSpec(spec) {
+  if (typeof spec !== "string") return null;
+  const version = spec.replace(/^v/, "");
+  return /^v?\d/.test(spec) && isReleaseVersion(version) ? version : null;
+}
+
+/**
+ * The release `openbots update` moves to from `installed`, out of GitHub's release list (newest
+ * first): not a draft, tagged `v<version>`, newer than `installed`, the highest of those; only
+ * stable ones while `installed` is stable (a prerelease install takes any). null: nothing newer.
+ */
+export function pickRelease(releases, installed) {
+  const stableOnly = !String(installed).includes("-");
+  let best = null;
+  for (const release of Array.isArray(releases) ? releases : []) {
+    if (release === null || typeof release !== "object" || release.draft !== false || typeof release.tag_name !== "string" || !release.tag_name.startsWith("v")) continue;
+    const version = release.tag_name.slice(1);
+    if (!isReleaseVersion(version)) continue;
+    if (stableOnly && (release.prerelease !== false || version.includes("-"))) continue;
+    if (!newerVersion(version, installed)) continue;
+    if (best === null || newerVersion(version, best)) best = version;
+  }
+  return best;
+}
+
+const getJson = async (download, url, what) => {
+  let response;
+  try {
+    response = await download(url, { headers: { Accept: "application/json" }, redirect: "follow", signal: AbortSignal.timeout(60_000) });
+  } catch (error) {
+    throw new Error(`couldn't reach ${new URL(url).host} for ${what} (${error?.cause?.code ?? error?.message ?? error}): check the connection, then run \`openbots update\` again`);
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error(`${new URL(url).host} answered HTTP ${response.status} for ${what}${response.status === 403 || response.status === 429 ? " (GitHub limits how often one address may ask: wait a while, or name the version: `openbots update <version>`)" : ""}`);
+  try {
+    return JSON.parse(await response.text());
+  } catch {
+    throw new Error(`${what} from ${new URL(url).host} isn't JSON`);
+  }
+};
+
+/** The sha256 a SHA256SUMS text lists for `name` (`<64 hex>  <name>`, or ` *<name>`), else null. */
+export function listedSum(text, name) {
+  for (const line of String(text).split("\n")) {
+    const match = /^([0-9a-f]{64}) [ *](.+)$/.exec(line.trim() === "" ? "" : line.replace(/\r$/, ""));
+    if (match && match[2] === name) return match[1];
+  }
+  return null;
+}
+
+/**
+ * The release `openbots update [spec]` installs, from `releaseSource(env)`: `spec` a version (that
+ * release), or nothing (the newest one `pickRelease` allows; GitHub's newest stable, by its
+ * `releases/latest`, when the list doesn't answer and `installed` is stable). Its tarball's sha256
+ * comes from the release's SHA256SUMS, so the tarball is checked before anything of it runs
+ * (a missing line is refused: HASH_MISMATCH).
+ * `{ version: null }` (nothing newer), else `{ version, url, sha256, loopbackBase }`.
+ */
+export async function resolveRelease({ spec = null, installed, env = process.env, download = fetch }) {
+  const source = releaseSource(env);
+  let version = versionSpec(spec);
+  if (version === null) {
+    try {
+      version = pickRelease(await getJson(download, `${source.api}/releases?per_page=30`, "the release list"), installed);
+    } catch (error) {
+      if (String(installed).includes("-")) throw error;
+      // A stable install: GitHub's own page for its newest stable release, which no API quota limits.
+      const latest = await getJson(download, `${source.web}/releases/latest`, "the newest release");
+      const tag = typeof latest?.tag_name === "string" ? latest.tag_name.replace(/^v/, "") : null;
+      version = tag !== null && isReleaseVersion(tag) && !tag.includes("-") && newerVersion(tag, installed) ? tag : null;
+    }
+    if (version === null) return { version: null };
+  }
+  const base = `${source.web}/releases/download/v${version}`;
+  const name = `openbots-${version}.tgz`;
+  let response;
+  try {
+    response = await download(`${base}/SHA256SUMS`, { redirect: "follow", signal: AbortSignal.timeout(60_000) });
+  } catch (error) {
+    throw new Error(`couldn't reach ${new URL(base).host} for OpenBots ${version}'s SHA256SUMS (${error?.cause?.code ?? error?.message ?? error}): check the connection, then run \`openbots update\` again`);
+  }
+  if (response.status === 404) throw new Error(`OpenBots ${version} has no release (the releases are on ${source.web}/releases)`);
+  if (!response.ok) throw new Error(`${new URL(base).host} answered HTTP ${response.status} for OpenBots ${version}'s SHA256SUMS`);
+  const sha256 = listedSum(await response.text(), name);
+  if (sha256 === null) throw new StatusError("HASH_MISMATCH", `OpenBots ${version}'s SHA256SUMS lists no ${name}, so it can't be checked; nothing was installed`);
+  return { version, url: `${base}/${name}`, sha256, loopbackBase: source.loopbackBase };
 }
 
 /**
@@ -155,7 +268,7 @@ function prune(layout, keep, runningVersion) {
  */
 export async function runUpdate({ layout, say, fetch, install, check, restart, healthy, confirm, running, runningVersion = () => null }) {
   const from = currentVersion(layout);
-  if (from === null) throw new Error("nothing is installed to update: install from the release file first (`npx --yes --package=./openbots-<version>.tgz openbots`)");
+  if (from === null) throw new Error(`nothing is installed to update: install OpenBots first (\`${INSTALL_COMMAND}\`)`);
   const release = await fetch();
   try {
     if (release.version === from) {
@@ -183,14 +296,14 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   switchCurrent(layout, to);
   writeInstall(layout, { version: to, previous: from, updatedAt: new Date().toISOString() });
   if (!wasRunning || !restartNow) {
-    say(wasRunning ? `${to} is current; OpenBots keeps running ${from} until \`openbots restart\`` : `${to} is current; \`openbots start\` runs it`);
+    say(wasRunning ? `OpenBots ${from} -> ${to}: ${to} is current; ${from} keeps running until \`openbots restart\`` : `OpenBots ${from} -> ${to}: ${to} is current; \`openbots start\` runs it`);
     prune(layout, [to, from], runningVersion);
     return { outcome: "switched", from, to };
   }
   restart(to);
   if (await healthy(to, UPDATE_HEALTHY_MS)) {
     prune(layout, [to, from], runningVersion);
-    say(`OpenBots ${to} is up (${from} is kept for a rollback)`);
+    say(`OpenBots ${from} -> ${to}: ${to} is up (${from} is kept for a rollback)`);
     return { outcome: "updated", from, to };
   }
   say(`OpenBots ${to} didn't come up within ${UPDATE_HEALTHY_MS / 60_000} minutes: going back to ${from}`);
@@ -198,7 +311,7 @@ export async function runUpdate({ layout, say, fetch, install, check, restart, h
   writeInstall(layout, { version: from, previous: to, rolledBackAt: new Date().toISOString() });
   restart(from);
   const back = await healthy(from, UPDATE_HEALTHY_MS);
-  say(back ? `OpenBots ${from} is running again` : `OpenBots ${from} didn't come back either: see \`openbots logs --service\``);
+  say(back ? `OpenBots ${from} is running again (${to} didn't come up)` : `OpenBots ${from} didn't come back either (nor did ${to}): see \`openbots logs --service\``);
   return { outcome: "rolled-back", from, to };
 }
 

@@ -1,0 +1,327 @@
+// Opens a packaged desktop app the way a person's first open does, on a throwaway state dir, and
+// checks it gets all the way: its own setup runs from the chat server it carries (nothing is
+// downloaded for it), the launcher starts, and the window's web app connects to the server.
+// A release job runs it on every app it built, so a build that packages fine but can't open fails
+// before it is attached. After T3 Code's scripts/smoke-desktop-app.ts (the app's DevTools port,
+// since a packaged app has no Node inspector), without its browser driver.
+//
+//   node scripts/launchCheck.mjs --executable <OpenBots.AppImage | /opt/OpenBots/openbots | OpenBots.app/Contents/MacOS/OpenBots>
+//        [--artifacts-dir DIR] [--ports 4983,5383,4989] [--timeout-s 600] [--keep]
+//
+// Linux needs a display (`xvfb-run -a node scripts/launchCheck.mjs …`). An AppImage runs with
+// APPIMAGE_EXTRACT_AND_RUN=1, so the check needs no FUSE. Exit 0 = the app opened and connected.
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeTimers from "node:timers/promises";
+import * as NodeUrl from "node:url";
+import * as NodeUtil from "node:util";
+
+const { values } = NodeUtil.parseArgs({
+  options: {
+    executable: { type: "string" },
+    "artifacts-dir": { type: "string", default: "launch-check" },
+    ports: { type: "string", default: "4983,5383,4989" },
+    "timeout-s": { type: "string", default: "600" },
+    keep: { type: "boolean", default: false },
+    // After the app quit: restart the launcher this many times (each is a stop and a start).
+    starts: { type: "string", default: "0" },
+    // … and fetch the browser a Bot's computer runs, with the launcher the app installed.
+    browser: { type: "boolean", default: false },
+  },
+});
+if (!values.executable) throw new Error("Usage: launchCheck.mjs --executable <the app> [--artifacts-dir DIR] [--ports S,W,C] [--timeout-s N] [--starts N] [--browser] [--keep]");
+const starts = Number(values.starts);
+if (!Number.isInteger(starts) || starts < 0 || starts > 50) throw new Error("--starts takes a count from 0 to 50");
+const executable = NodePath.resolve(values.executable);
+const artifacts = NodePath.resolve(values["artifacts-dir"]);
+const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
+for (const port of [serverPort, webPort, controlPort]) {
+  if (!Number.isInteger(port) || [3773, 3774, 4773, 4779, 5174].includes(port)) throw new Error(`refusing port ${port}: pick private ports`);
+}
+const deadline = Date.now() + Number(values["timeout-s"]) * 1000;
+
+// A short path: the sandbox's sockets live under the state dir, and macOS's own temp folder is long.
+const scratch = NodeFS.mkdtempSync(NodePath.join(process.platform === "win32" ? NodeOS.tmpdir() : "/tmp", "openbots-launch-"));
+const state = NodePath.join(scratch, "state");
+const bin = NodePath.join(scratch, "bin");
+NodeFS.mkdirSync(NodePath.join(scratch, "cache"), { mode: 0o700 });
+const env = {
+  ...process.env,
+  OPEN_BOTS_HOME: state,
+  OPEN_BOTS_BIN_DIR: bin,
+  OPEN_BOTS_CACHE_DIR: NodePath.join(scratch, "cache"),
+  OPEN_BOTS_DESKTOP_USER_DATA: NodePath.join(scratch, "user-data"),
+  OPEN_BOTS_SERVER_PORT: String(serverPort),
+  OPEN_BOTS_WEB_PORT: String(webPort),
+  OPEN_BOTS_CONTROL_PORT: String(controlPort),
+  XDG_DATA_HOME: NodePath.join(scratch, "share"),
+  XDG_CONFIG_HOME: NodePath.join(scratch, "config"),
+  ...(executable.endsWith(".AppImage") ? { APPIMAGE_EXTRACT_AND_RUN: "1" } : {}),
+};
+for (const name of Object.keys(env)) if (/^(OPEN_BOTS_DEV|OPEN_BOTS_DEV_DIR|OPEN_BOTS_T3_PORT|OPEN_BOTS_SERVER_HOME|OPEN_BOTS_T3_HOME|ELECTRON_RUN_AS_NODE)$/.test(name)) delete env[name];
+
+const say = (message) => console.log(`[launch-check] ${message}`);
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push(ok);
+  say(`${ok ? "ok  " : "FAIL"} ${name}${detail ? `: ${detail}` : ""}`);
+};
+
+let output = "";
+// Linux CI runners and containers don't allow the Chromium sandbox's user namespaces.
+const args = [...(process.platform === "linux" ? ["--no-sandbox"] : []), "--remote-debugging-port=0"];
+say(`${executable} ${args.join(" ")} (state ${state})`);
+// Its own process group: an AppImage's runtime starts the app as its child, and both must go at the end.
+// Run from the scratch folder, so nothing the app leaves in its working directory lands in a checkout.
+const child = NodeChildProcess.spawn(executable, args, { env, cwd: scratch, stdio: ["ignore", "pipe", "pipe"], detached: true });
+/** Every process of the app's group, by pid (`ps`, the same on Linux and macOS). */
+function groupPids() {
+  const listed = NodeChildProcess.spawnSync("ps", ["-axo", "pid=,pgid="], { encoding: "utf8" });
+  if (listed.status !== 0) return [child.pid];
+  return listed.stdout
+    .split("\n")
+    .map((line) => line.trim().split(/\s+/).map(Number))
+    .filter(([pid, pgid]) => pgid === child.pid && pid !== process.pid)
+    .map(([pid]) => pid);
+}
+/** Ends what is left of the app, one process at a time, by the pids of the group this script started. */
+const endApp = () => {
+  for (const pid of groupPids()) {
+    try {
+      process.kill(pid, "SIGKILL");
+    } catch {
+      // gone already
+    }
+  }
+};
+/**
+ * The app's main process. On Linux: the process of its group that is neither one of Chromium's
+ * helpers (`--type=gpu-process`, `--type=zygote`, the crash handler; a helper the zygote forked
+ * has its whole command line as ONE string, so this looks in the text, not at each argument) nor
+ * the AppImage's own runtime, which only waits for the app. Elsewhere: the process this script started.
+ */
+function mainProcesses() {
+  if (process.platform !== "linux") return [child.pid];
+  const pids = [];
+  for (const name of NodeFS.readdirSync("/proc").filter((entry) => /^\d+$/.test(entry))) {
+    try {
+      // /proc/<pid>/stat: "pid (comm) state ppid pgrp …"; comm may hold spaces, so read after the last ")".
+      const stat = NodeFS.readFileSync(`/proc/${name}/stat`, "utf8");
+      const pgrp = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[2]);
+      if (pgrp !== child.pid) continue;
+      const commandLine = NodeFS.readFileSync(`/proc/${name}/cmdline`, "utf8");
+      if (commandLine.includes("--type=") || commandLine.includes("crashpad")) continue;
+      if (executable.endsWith(".AppImage") && NodeFS.readlinkSync(`/proc/${name}/exe`) === executable) continue;
+      pids.push(Number(name));
+    } catch {
+      // ended meanwhile
+    }
+  }
+  return pids;
+}
+/**
+ * Quits the app as a person does: SIGTERM to its main process only, which closes its own helpers.
+ * A SIGTERM to the whole group ends the GPU process first, and the main process then aborts.
+ */
+function quitApp() {
+  for (const pid of mainProcesses()) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // gone already
+    }
+  }
+}
+let exited = null;
+child.on("exit", (code, signal) => (exited = { code, signal }));
+child.on("error", (error) => (exited = { code: null, signal: null, error: error.message }));
+for (const stream of [child.stdout, child.stderr]) stream.on("data", (chunk) => (output += chunk));
+
+/** Waits until `test()` is truthy, the app exits, or the time is up. */
+async function until(test, what) {
+  while (Date.now() < deadline) {
+    const value = await test();
+    if (value) return value;
+    if (exited !== null) throw new Error(`the app exited (${JSON.stringify(exited)}) while ${what}`);
+    await NodeTimers.setTimeout(500);
+  }
+  throw new Error(`timed out ${what}`);
+}
+
+/** One DevTools call on a page target. */
+async function cdp(target, method, params = {}) {
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error("the page's DevTools socket didn't open"));
+  });
+  try {
+    socket.send(JSON.stringify({ id: 1, method, params }));
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error(`${method} didn't answer`)), 30_000);
+      socket.onmessage = (event) => {
+        const message = JSON.parse(event.data);
+        if (message.id !== 1) return;
+        clearTimeout(timer);
+        if (message.error) reject(new Error(message.error.message));
+        else resolve(message.result);
+      };
+    });
+  } finally {
+    socket.close();
+  }
+}
+
+let step = "waiting for the app's DevTools port";
+let failure = null;
+try {
+  const endpoint = await until(() => /DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//.exec(output)?.[1], step);
+  const pages = async () => (await (await fetch(`http://127.0.0.1:${endpoint}/json/list`)).json()).filter((target) => target.type === "page");
+  check("the app started", true, `DevTools on 127.0.0.1:${endpoint}`);
+
+  step = "waiting for the window's web app to connect to the server";
+  // main.mjs logs the web app's report: "ready" is a window paired with this install's server.
+  await until(() => {
+    // The app's own words when it gives up (its window then shows them with Try again): no need to wait out the clock.
+    const gaveUp = /\[desktop\] could not connect: (.*)/.exec(output)?.[1];
+    if (gaveUp) throw new Error(`the app said it couldn't start: ${gaveUp}`);
+    return /\[desktop\] web app: ready\b/.test(output);
+  }, step);
+  const origin = `http://127.0.0.1:${webPort}`;
+  const page = await until(async () => (await pages()).find((target) => target.url.startsWith(origin)), "finding the main window");
+  check("the window shows the web app, connected to the server", true, page.url);
+
+  step = "reading the page";
+  const read = await cdp(page, "Runtime.evaluate", { expression: "JSON.stringify({ path: location.pathname, title: document.title, text: document.body.innerText.replace(/\\s+/g, ' ').slice(0, 160) })", returnByValue: true });
+  const shown = JSON.parse(read.result.value);
+  check("the page rendered", shown.text.length > 0 && shown.path !== "/pair", JSON.stringify(shown));
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  const shot = await cdp(page, "Page.captureScreenshot", { format: "png" });
+  NodeFS.writeFileSync(NodePath.join(artifacts, "window.png"), Buffer.from(shot.data, "base64"));
+
+  // The first open's setup, as main.mjs logged it.
+  const setupLine = /\[desktop\] setup \(install\): (.*)/.exec(output)?.[1] ?? "";
+  check("setup ran from the chat server the app carries", setupLine.includes("--server-archive"), setupLine || "no setup line");
+  check("nothing downloaded the chat server", !/downloading the (chat )?server/i.test(output));
+  check("the chat server was installed", NodeFS.existsSync(NodePath.join(state, "runtime")) && NodeFS.readdirSync(NodePath.join(state, "runtime")).some((name) => name.startsWith("t3-")), NodeFS.existsSync(NodePath.join(state, "runtime")) ? NodeFS.readdirSync(NodePath.join(state, "runtime")).join(", ") : "no runtime folder");
+  check("the install's command was written", NodeFS.existsSync(NodePath.join(bin, "openbots")));
+  // What the app installed from the package it carries: the third-party notices and the avatars' animations.
+  const versionsDir = NodePath.join(state, "app", "versions");
+  const installedDirs = NodeFS.existsSync(versionsDir) ? NodeFS.readdirSync(versionsDir).map((name) => NodePath.join(versionsDir, name)) : [];
+  const notices = installedDirs.map((dir) => NodePath.join(dir, "src", "notices", "NOTICES.md")).find((file) => NodeFS.existsSync(file));
+  const assets = installedDirs.flatMap((dir) => (NodeFS.existsSync(NodePath.join(dir, "web", "assets")) ? NodeFS.readdirSync(NodePath.join(dir, "web", "assets")) : []));
+  const animations = NodeFS.readdirSync(NodePath.join(import.meta.dirname, "..", "..", "..", "packages", "bot-ui", "src", "avatar", "generated")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+  const absent = animations.filter((name) => !assets.some((file) => file.startsWith(`${name}-`) && file.endsWith(".js")));
+  check("the app installed NOTICES.md (it names the avatars' player) and every avatar animation", notices !== undefined && /lottie-web/.test(NodeFS.readFileSync(notices, "utf8")) && animations.length > 0 && absent.length === 0, `${animations.length} animations${absent.length ? `, missing: ${absent.slice(0, 5).join(", ")}` : ""}${notices === undefined ? ", no NOTICES.md" : ""}`);
+  if (process.platform === "linux" && executable.endsWith(".AppImage")) {
+    const entry = NodePath.join(env.XDG_DATA_HOME, "applications", "openbots.desktop");
+    const text = NodeFS.existsSync(entry) ? NodeFS.readFileSync(entry, "utf8") : "";
+    check("the AppImage put itself in the applications menu", text.includes(`Exec="${executable}" %U`) || text.includes(`Exec=${executable} %U`), entry);
+    const runtime = NodePath.join(env.XDG_DATA_HOME, "openbots", "runtime");
+    const versions = NodeFS.existsSync(runtime) ? NodeFS.readdirSync(runtime) : [];
+    check("the launcher runs from a copy that outlives the app", versions.length === 1 && NodeFS.existsSync(NodePath.join(runtime, versions[0], ".openbots-runtime-complete")), versions.join(", "));
+  }
+
+  // "Quit, Keep Bots Running": the app goes, the launcher stays up and still answers.
+  step = "quitting the app";
+  quitApp();
+  const quitBy = Date.now() + 30_000;
+  while (exited === null && Date.now() < quitBy) await NodeTimers.setTimeout(250);
+  // Ended by its own exit, never by a crash (Chromium's fatal errors end in SIGTRAP or SIGABRT).
+  const crashed = exited !== null && ["SIGTRAP", "SIGABRT", "SIGSEGV", "SIGBUS", "SIGILL"].includes(exited.signal);
+  check("the app quit by itself when asked, without crashing", exited !== null && !crashed && !/FATAL:/.test(output), exited === null ? "still running after 30 s" : `${JSON.stringify(exited)}${/FATAL:/.exec(output) ? `: ${/.*FATAL:.*/.exec(output)[0].slice(-120)}` : ""}`);
+  endApp();
+  const status = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["status", "--json"], { env, encoding: "utf8", timeout: 60_000 });
+  let running = null;
+  try {
+    running = JSON.parse(status.stdout).running;
+  } catch {
+    // not JSON: the check below says what it printed
+  }
+  check("OpenBots keeps running after the app quits, and its command answers", status.status === 0 && running === true, `${status.stdout}${status.stderr}`.trim().slice(0, 200));
+
+  // The launcher's own start, again and again: a start that takes its new supervisor for gone
+  // ("the server stopped while starting") fails here. Each restart is a stop and a start.
+  if (starts > 0) {
+    step = "restarting the launcher";
+    let good = 0;
+    let bad = "";
+    for (let round = 0; round < starts; round += 1) {
+      const again = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["restart", "--quiet"], { env, encoding: "utf8", timeout: 300_000 });
+      if (again.status === 0) good += 1;
+      else bad ||= `round ${round + 1}: ${`${again.stdout}${again.stderr}`.trim().split("\n").at(-1)?.slice(0, 200)}`;
+    }
+    check(`the launcher starts again ${starts} times in a row`, good === starts, `${good} of ${starts}${bad ? `; ${bad}` : ""}`);
+  }
+
+  // The browser a Bot's computer runs, fetched by the launcher this app installed: the pinned
+  // archive for this system, its size and sha256 checked before it is unpacked. On Linux through
+  // `openbots tools install` (what a person runs). A Mac has no Bot browser yet, so its command
+  // fetches none: there the packaged installer is called directly, into a folder of this run's.
+  if (values.browser) {
+    step = "installing the Bots' browser";
+    const kind = `${process.platform}-${process.arch}`;
+    if (process.platform === "linux") {
+      const tools = () => NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["tools", "install"], { env, encoding: "utf8", timeout: 900_000 });
+      const lineOf = (run) => `${run.stdout}${run.stderr}`.split("\n").filter((line) => /browser for Bots/.test(line)).join(" | ").slice(0, 300);
+      const first = tools();
+      check(`openbots tools install fetched the pinned browser on ${kind}`, /browser for Bots: installed \S+ \(checked against its pinned size and sha256\)/.test(`${first.stdout}${first.stderr}`), lineOf(first) || `${first.stdout}${first.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300));
+      const second = tools();
+      check("… and a second run says it is installed already", /browser for Bots: installed already/.test(`${second.stdout}${second.stderr}`), lineOf(second));
+    } else {
+      const moduleFile = installedDirs.map((dir) => NodePath.join(dir, "src", "computer", "browserInstall.mjs")).find((file) => NodeFS.existsSync(file));
+      const script = `const m = await import(${JSON.stringify(NodeUrl.pathToFileURL(moduleFile ?? "/missing").href)}); const paths = { t3Home: ${JSON.stringify(NodePath.join(scratch, "browser-home"))} }; const release = m.browserRelease(); const a = await m.installBrowser({ paths, release }); const b = await m.installBrowser({ paths, release }); process.stdout.write(JSON.stringify({ platform: release.platform, version: release.version, bytes: release.bytes, path: a.path, firstAlready: a.already === true, secondAlready: b.already === true }));`;
+      const direct = NodeChildProcess.spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 900_000 });
+      let got = null;
+      try {
+        got = JSON.parse(direct.stdout);
+      } catch {
+        // the check below prints what it said
+      }
+      const runs = got !== null && NodeFS.existsSync(got.path) && (NodeFS.statSync(got.path).mode & 0o111) !== 0;
+      check(`the packaged browser installer fetched and unpacked the pinned archive on ${kind}`, direct.status === 0 && runs && got.firstAlready === false, got ? `${got.platform} ${got.version}, ${got.bytes} bytes (size and sha256 as pinned)` : `${direct.stdout}${direct.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300));
+      check("… and a second call finds it installed already", got?.secondAlready === true);
+    }
+  }
+} catch (error) {
+  failure = `${error.message} (while ${step})`;
+  check("the app opened and connected", false, failure);
+} finally {
+  endApp();
+  if (NodeFS.existsSync(NodePath.join(bin, "openbots"))) {
+    const stopped = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["stop"], { env, encoding: "utf8", timeout: 120_000 });
+    say(`stop: ${`${stopped.stdout}${stopped.stderr}`.trim().split("\n").at(-1) ?? ""}`);
+  }
+  NodeFS.mkdirSync(artifacts, { recursive: true });
+  NodeFS.writeFileSync(NodePath.join(artifacts, "app-output.log"), output);
+  const logs = NodePath.join(state, "logs");
+  if (NodeFS.existsSync(logs)) NodeFS.cpSync(logs, NodePath.join(artifacts, "logs"), { recursive: true });
+}
+
+const failed = results.some((ok) => !ok);
+if (failed) {
+  say("the app's last output:");
+  console.log(output.trim().split("\n").slice(-60).join("\n"));
+  for (const name of ["supervisor.log", "server.log"]) {
+    const file = NodePath.join(artifacts, "logs", name);
+    if (!NodeFS.existsSync(file)) continue;
+    say(`${name}, its last lines:`);
+    console.log(NodeFS.readFileSync(file, "utf8").split("\n").filter((line) => /^\[|^===|Listening/.test(line)).slice(-12).join("\n"));
+  }
+  if (process.platform === "darwin") {
+    // What the launcher's own check of the server's port reads on macOS (listener.mjs netstatListeners).
+    const table = NodeChildProcess.spawnSync("/usr/sbin/netstat", ["-anv", "-p", "tcp"], { encoding: "utf8" });
+    say(`netstat -anv -p tcp (exit ${table.status}), its header and LISTEN rows:`);
+    console.log(String(table.stdout ?? "").split("\n").filter((line) => /^Proto|LISTEN/.test(line)).slice(0, 12).join("\n"));
+    say(`sw_vers: ${NodeChildProcess.spawnSync("/usr/bin/sw_vers", ["-productVersion"], { encoding: "utf8" }).stdout?.trim()}`);
+  }
+}
+say(`${results.filter(Boolean).length}/${results.length} checks passed; output in ${artifacts}`);
+if (failed || values.keep) say(`scratch kept: ${scratch}`);
+else {
+  NodeChildProcess.spawnSync("chmod", ["-R", "u+w", scratch]);
+  NodeFS.rmSync(scratch, { recursive: true, force: true });
+}
+process.exit(failed ? 1 : 0);

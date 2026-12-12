@@ -21,8 +21,9 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
-import { REPAIR_WORDS, SETUP_ARGS, setupPlan, setupProgress } from "./firstRun.mjs";
+import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
 import { menuTemplate } from "./menu.mjs";
 import { createNotices, parseNotice } from "./notices.mjs";
@@ -94,7 +95,25 @@ const state = {
   quitting: false,
 };
 
-const launcher = launcherCommand({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot, env: process.env, execPath: process.execPath });
+// An AppImage runs from a mount that goes when the app does, and the launcher outlives the app: it
+// runs from this version's unpacked copy instead (appImage.mjs; `prepareRuntime` unpacks it once).
+const APP_IMAGE = app.isPackaged ? appImageFile() : null;
+/** The launcher package this build carries: its version names the unpacked copy (a build to try has its own, buildVersion.mjs). */
+const carriedVersion = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(process.resourcesPath, "openbots", "package.json"), "utf8")).version;
+  } catch {
+    return app.getVersion();
+  }
+};
+const stableRuntime = APP_IMAGE === null ? null : runtimePaths({ env: process.env, home: app.getPath("home"), version: carriedVersion(), execPath: process.execPath, resourcesPath: process.resourcesPath });
+const launcher = launcherCommand({
+  packaged: app.isPackaged,
+  resourcesPath: stableRuntime?.resourcesPath ?? process.resourcesPath,
+  appRoot,
+  env: process.env,
+  execPath: stableRuntime?.execPath ?? process.execPath,
+});
 
 let mainWindow = null;
 let quickWindow = null;
@@ -159,22 +178,58 @@ function shellEnvironment({ wait = false } = {}) {
   return wait || !shellCached ? shellCapture : Promise.resolve();
 }
 
+/**
+ * An AppImage's launcher runtime (appImage.mjs): unpacked once per version, before anything runs
+ * the launcher. `{ ok, message }`; every other build is ready as it is.
+ */
+async function prepareRuntime() {
+  if (APP_IMAGE === null || stableRuntime === null) return { ok: true };
+  let result = { ok: true };
+  if (!runtimeReady(stableRuntime)) {
+    showPage(statusPage("Getting OpenBots ready…", null));
+    result = await ensureRuntime({ appImage: APP_IMAGE, paths: stableRuntime });
+    log(result.ok ? `unpacked the launcher's runtime into ${stableRuntime.dir}` : `runtime: ${result.message}`);
+  }
+  try {
+    const removed = pruneRuntimes(stableRuntime);
+    if (removed.length > 0) log("removed older runtime copies:", removed.join(", "));
+  } catch (error) {
+    log("runtime copies:", error?.message ?? error);
+  }
+  return result;
+}
+
+/** The chat server archive this app carries for this computer (firstRun.mjs bundledServerArchive), or null. */
+async function carriedServerArchive() {
+  try {
+    const { archiveName, platformKey, readPin } = await launcherModule(launcher, "serverFetch.mjs");
+    const pin = readPin(path.join(launcher.root, "t3-pin.json"));
+    return bundledServerArchive({ resourcesPath: process.resourcesPath, name: archiveName(pin.tag, platformKey()), exists: fs.existsSync });
+  } catch (error) {
+    log("bundled chat server:", error?.message ?? error);
+    return null;
+  }
+}
+
 /** Runs the launcher's setup with its progress on screen (firstRun.mjs). `plan`: install, upgrade or repair. `{ ok, message }`. */
 async function runSetupScreen(plan) {
   state.phase = "setting-up";
+  const serverArchive = await carriedServerArchive();
+  const serverBundled = serverArchive !== null;
+  const args = setupArgs({ serverArchive });
   const title = plan === "upgrade" ? "Updating OpenBots" : plan === "repair" ? "Repairing OpenBots" : "Setting up OpenBots";
-  const line = plan === "install" ? "The first time takes a minute or two: it downloads the server once." : "This takes a moment.";
+  const line = plan === "install" ? (serverBundled ? "The first time takes about a minute." : "The first time takes a minute or two: it downloads the server once.") : "This takes a moment.";
   let shown = "";
   const render = (lines, finished = false) => {
-    const steps = setupProgress(lines, { finished });
+    const steps = setupProgress(lines, { finished, serverBundled });
     const key = JSON.stringify(steps);
     if (key === shown) return;
     shown = key;
     showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps }));
   };
   render([]);
-  log(`setup (${plan}):`, SETUP_ARGS.join(" "));
-  const result = await runSetup(launcher, SETUP_ARGS, {
+  log(`setup (${plan}):`, args.join(" "));
+  const result = await runSetup(launcher, args, {
     onLine: (text, lines) => {
       if (text.trim() !== "") log("setup:", text);
       render(lines);
@@ -199,7 +254,7 @@ async function setUpIfNeeded(repair = false) {
     const layout = resolveLayout({ dev: false });
     const bundled = JSON.parse(fs.readFileSync(path.join(launcher.root, "package.json"), "utf8")).version;
     const installed = install.currentVersion(layout);
-    if (installed !== null && install.linkRuntime(layout, process.execPath)) log("the openbots command now runs", process.execPath);
+    if (installed !== null && install.linkRuntime(layout, launcher.command)) log("the openbots command now runs", launcher.command);
     plan = repair ? "repair" : setupPlan({ packaged: true, installed, bundled, newer: install.newerVersion });
   } catch (error) {
     return { ok: false, message: error?.message ?? String(error), ran: false };
@@ -246,6 +301,8 @@ function failed(message) {
 async function openApp() {
   if (app.isPackaged && !state.setUp) {
     showPage(statusPage("Starting OpenBots…", null));
+    const runtime = await prepareRuntime();
+    if (!runtime.ok) return void failed(runtime.message);
     const setup = await setUpIfNeeded();
     if (!setup.ok) return void failed(setup.message);
     if (setup.ran) state.webUrl = null;
@@ -488,10 +545,29 @@ function updateTray() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(appRoot, "resources", "trayTemplate.png"));
-  icon.setTemplateImage(true);
-  tray = new Tray(icon);
+  // macOS tints a template image for the menu bar; a Linux panel shows the file as it is, so it gets the app's own icon.
+  const icon = IS_MAC ? nativeImage.createFromPath(path.join(appRoot, "resources", "trayTemplate.png")) : nativeImage.createFromPath(path.join(appRoot, "resources", "icon.png")).resize({ width: 22, height: 22 });
+  if (IS_MAC) icon.setTemplateImage(true);
+  try {
+    tray = new Tray(icon);
+  } catch (error) {
+    // A desktop without a tray: the window and the menu still do everything.
+    log("no tray:", error?.message ?? error);
+    return;
+  }
   updateTray();
+}
+
+/** An AppImage has no installer: the app puts itself in the applications menu (appImage.mjs). */
+function registerAppImage() {
+  if (APP_IMAGE === null) return;
+  try {
+    const entry = writeMenuEntry({ appImage: APP_IMAGE, iconSource: path.join(appRoot, "resources", "icon.png"), env: process.env, home: app.getPath("home") });
+    if (entry.changed) log("menu entry:", entry.file);
+    else if (entry.reason) log(`menu entry: ${entry.reason}; left as it is`);
+  } catch (error) {
+    log("menu entry:", error?.message ?? error);
+  }
 }
 
 /** Presses an accelerator ("CmdOrCtrl+K") in the main window's page, as the keyboard would. */
@@ -664,6 +740,7 @@ app.whenReady().then(() => {
   installIpc();
   installMenu();
   createTray();
+  registerAppImage();
   // A login item names the app where it was when it was turned on: register it again from here (the app may have moved).
   if (startsAtLogin()) app.setLoginItemSettings({ openAtLogin: true });
   if (!globalShortcut.register(QUICK_ASK_SHORTCUT, toggleQuickAsk)) log(`quick ask: ${QUICK_ASK_SHORTCUT} is taken by another app`);

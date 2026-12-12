@@ -477,9 +477,33 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## The installer and `openbots update`
+
+`node scripts/qa/package-e2e.mjs --only installer,update [--release-port 4963] [--node-cache DIR]`
+runs `install.sh` and `openbots update` for real against a copy of the GitHub release site:
+`scripts/qa/release-server.mjs` serves the packed tarball as release `v<version>` with its
+`SHA256SUMS`, GitHub's release list (newest first, a draft on top that must never be picked) and
+`releases/latest` (empty: no stable release yet) on 127.0.0.1, read from disk on every request and
+logged to `requests.log`, so the stage changes what is published by writing files and checks what
+was downloaded. `OPEN_BOTS_RELEASE_TEST_BASE_URL` points both at it. Each run gets a throwaway
+`HOME` (the default `~/.openbots` and `~/.local/bin` inside it), the run's private ports and the
+blocked network of the other stages; everything after `--` reaches `openbots setup`
+(`--no-service --url none --no-apps --server-archive F`; every setup this script runs passes `--no-service`, so a run never installs a service or a crontab line on the machine it runs on). It checks: a non-loopback override is
+refused; `--dry-run` writes nothing; a tarball that fails `SHA256SUMS` installs nothing and leaves
+no staging; the first run ends set up and running and the installed server answers a fake-agent
+turn (this checkout's agent, registered like `smoke-fake.mjs --worktree-agent` with
+`OPEN_BOTS_DEV_DIR=<state>`, `OPEN_BOTS_SERVER_HOME=<state>/t3`); a second run downloads no
+package and changes nothing; `openbots update` with nothing newer says so in one line, refuses a
+bad `SHA256SUMS` (`HASH_MISMATCH`), moves to `<v>-qa.1` and `openbots update <v>` goes back, each
+naming both versions; then with no `node` on `PATH` the installer refuses a tampered Node, installs
+the pinned one from the mirror under `<state>/node-runtime/`, sets up and runs on it, and
+`openbots uninstall` removes it. The Node tarball comes from `--node-cache` (default `<download
+cache>/node-runtime`), downloaded once and checked against the sha256 `install.sh` pins when it
+is missing. The desktop-app mode (`--app`) is not covered here.
+
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -490,18 +514,31 @@ compare a change the same way on the same machine.
 
 - Claude Code is this machine's native binary pointed at a local stub model
   (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
-- `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
+- `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins first on `PATH`: no
   service, package or browser of the machine is touched, and "opened in the browser" is observed.
 - Setup leaves the always-on service off here by its own rule (a `HOME` that isn't the login
   user's; `defaultServiceRefusal` in `apps/openbots/src/service.mjs`: also a dev stack, a checkout,
   `CI`, an `OPEN_BOTS_HOME` other than `~/.openbots`). A run that brings stand-ins for every service
   manager may set `OPEN_BOTS_SERVICE_DEFAULT=on` to see the default install; never without them.
+  `--service-default` is that run: `scripts/qa/fake-systemctl.mjs` stands in for `systemctl --user`
+  (it records every call in `<scratch>/manager/calls.log`, runs the unit's `ExecStart` on `start`
+  and ends that one process on `stop`, and never restarts a unit that exits), with stand-ins for
+  `loginctl`, `launchctl`, `crontab` and `sudo`. It fails unless, on the packaged install: the unit
+  is written and enabled, setup asked nothing, the Running line ends ", and it starts by itself
+  after a restart", the last line is "Next time: openbots open", `openbots stop` exits 0 through
+  the manager and OpenBots is still stopped 12 s later with the service still enabled, and no
+  `sudo`, `launchctl` or crontab line was used. `summary.json` `service` has each fact.
 - `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
   once without it to see the real download.
 - On a setup screen it stops and records the one button the screen offers. It never presses a
   button that installs a program or signs in (`scripts/qa/connect-claude-e2e.ts` covers that with
   a stand-in CLI and release host).
 - A pairing link is a credential: transcripts keep only its address up to `/pair`.
+- `--installer --release-port N` types the one-line installer instead
+  (`curl -fsSL <site>/install.sh | sh`), against a copy of the release site on 127.0.0.1
+  (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
+  `install.sh`). `summary.json` then lists what the installer fetched, in order
+  (`installerRequests`).
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 
