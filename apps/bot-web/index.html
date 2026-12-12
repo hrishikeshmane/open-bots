@@ -30,7 +30,21 @@
     </script>
   </head>
   <body>
-    <div id="root"></div>
+    <!-- The boot shell: the first frame is the canvas and the mark, not an empty page, while the
+         bundle loads. React replaces #root's children on its first render. Its two colours are
+         --canvas light/dark and --bot (bot-ui theme.css; bootShell.test.ts keeps them in step). -->
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      body { background: #fcfcfc; }
+      html.dark body { background: #121212; }
+      #boot-shell { display: flex; height: 100%; align-items: center; justify-content: center; }
+      #boot-shell svg { width: 48px; height: 48px; }
+    </style>
+    <div id="root">
+      <div id="boot-shell" aria-hidden="true">
+        <svg viewBox="0 0 64 64"><rect width="64" height="64" rx="18" fill="#7c6cf2" /><circle cx="24" cy="30" r="5" fill="#fff" /><circle cx="40" cy="30" r="5" fill="#fff" /><path d="M22 42c6 5 14 5 20 0" fill="none" stroke="#fff" stroke-linecap="round" stroke-width="4" /></svg>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
