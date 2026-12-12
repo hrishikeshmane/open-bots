@@ -277,6 +277,8 @@ export function TemplateTiles(props: {
                 className={cn("flex min-w-0 flex-1 items-center gap-3 px-3 py-3 text-start outline-none transition-colors duration-(--duration-press) hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset active:bg-accent/60 disabled:cursor-not-allowed sm:px-4", unavailable && "opacity-50")}
                 data-testid={`template-create-${template.id}`}
                 data-tile=""
+                // The route modal opening over the gallery focuses this, not its own frame (AppRouteModal initialFocus).
+                data-autofocus={props.autoFocus === true && index === 0 ? "" : undefined}
                 disabled={disabled}
                 onClick={() => setPreview(template)}
                 onKeyDown={onKeyDown(index)}
