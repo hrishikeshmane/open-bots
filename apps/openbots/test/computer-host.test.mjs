@@ -13,7 +13,7 @@ import { assertSandboxed, BOX_INNER, boxArgs, CANT_ISOLATE, chromeArgs, findBoxP
 import { createDownloadStore, sanitizeDownloadName, saveDownloadTo } from "../src/computer/downloads.mjs";
 import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot, ensureComputerDirs } from "../src/computer/paths.mjs";
-import { shotName } from "../src/computer/snapshot.mjs";
+import { friendlyError, shotName } from "../src/computer/snapshot.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const mode = (file) => fs.statSync(file).mode & 0o777;
@@ -145,6 +145,14 @@ describe("files", () => {
     assert.throws(() => appendAudit(file, { tool: "x", decision: "maybe" }), /audit decision/);
     assert.deepEqual(readAudit(file, { limit: 1 }).map((row) => row.site), ["b.example"]);
   });
+  it("tells a tab between pages from a stale ref, in words for whoever reads it", () => {
+    // Chrome's answer to a Reload sent just after a cross-site address committed (seen in the box test).
+    const between = new Error('page.reload: Protocol error (Page.reload): Not attached to an active page\nCall log:\n  - waiting for navigation until "commit"');
+    assert.equal(friendlyError(between), "The page was still changing. Try again.");
+    for (const stale of ["locator.click: Element is not attached to the DOM", 'locator.click: Selector "aria-ref=e9" does not match any element', "No element matches selector aria-ref=e3"]) {
+      assert.match(friendlyError(new Error(stale)), /^That element is gone or the ref is stale\./, stale);
+    }
+  });
   it("names a shot by its tool call, else by time", () => {
     assert.equal(shotName("toolu_01ABC-x"), "toolu_01ABC-x.jpg");
     assert.match(shotName("../evil"), /^\d+-[A-Za-z0-9]{6}\.jpg$/);
@@ -178,7 +186,13 @@ function fakeOpened() {
     },
     goBack: async () => visits.push(["back"]),
     keyboard: { press: async (combo) => page.onPress?.(combo) },
-    reload: async () => visits.push(["reload"]),
+    /** Errors the next Reloads throw, in order (Chrome's answer while the tab is between pages). */
+    reloadFailures: [],
+    reload: async () => {
+      const failure = page.reloadFailures.shift();
+      if (failure) throw failure;
+      visits.push(["reload"]);
+    },
     title: async () => "Shop",
     ariaSnapshot: async () => '- button "Buy" [ref=e1]',
     waitForLoadState: async () => {},
@@ -461,6 +475,25 @@ describe("the host", () => {
       assert.deepEqual([step.by, step.decision, step.site, step.text], ["owner", "free", "news.example", "You opened https://news.example/today"]);
       await host.input("bot-1", { type: "releaseControl" });
       assert.equal(host.status("bot-1").url, "https://news.example/today", "the Bot's tab stays where the owner left it");
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("sends the owner's Reload again when Chrome refused it because the tab was between pages", async () => {
+    const { host, fake } = setup();
+    try {
+      await host.listen("bot-1");
+      await host.input("bot-1", { type: "takeControl" });
+      await host.input("bot-1", { type: "navigate", url: "https://news.example/today" });
+      const { page } = fake.calls.opened;
+      page.reloadFailures.push(new Error("page.reload: Protocol error (Page.reload): Not attached to an active page"), new Error("page.reload: Protocol error (Page.reload): Not attached to an active page"));
+      assert.deepEqual(await host.input("bot-1", { type: "reload" }), { controller: "you" });
+      assert.deepEqual(page.visits.at(-1), ["reload"], "the page reloaded once its new page was active");
+      assert.equal(page.reloadFailures.length, 0);
+      // Any other failure is the owner's to read at once.
+      page.reloadFailures.push(new Error("page.reload: net::ERR_CONNECTION_REFUSED"));
+      await assert.rejects(host.input("bot-1", { type: "reload" }), (error) => error.status === 502 && error.message === "The site could not be reached.");
     } finally {
       await host.close();
     }

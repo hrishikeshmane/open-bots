@@ -14,7 +14,7 @@ import { classifyUrl, clickSummary, createGates, decideRequest, navigateSummary,
 import { computerPaths, ensureComputerDirs, privateDir } from "./paths.mjs";
 import { createLocalProvider } from "./provider.mjs";
 import { createProxy } from "./proxy.mjs";
-import { clearSecretFields, friendlyError, jpegSize, SHOT_NAME, snapshot, targetLocator } from "./snapshot.mjs";
+import { betweenPages, clearSecretFields, friendlyError, jpegSize, SHOT_NAME, snapshot, targetLocator } from "./snapshot.mjs";
 import { peerInodeOf, peerProblem, serveSocket } from "./socket.mjs";
 
 export const IDLE_STOP_MS = 10 * 60 * 1000;
@@ -40,6 +40,9 @@ const PAYMENT_STUB = `(() => { try { const refuse = function PaymentRequest() { 
 const POPUP_STUB = `(() => { try { const original = window.open; Object.defineProperty(window, "open", { value: function open(...args) { if (navigator.userActivation && !navigator.userActivation.isActive) return null; return Reflect.apply(original, this, args); }, configurable: false, writable: false }); } catch {} })();`;
 /** How long a refused tab Playwright never handed over may wait before the host closes it itself. */
 const TAB_CLOSE_GRACE_MS = 5000;
+/** How long an owner's navigation waits for a tab between pages (ownerGo), and how often it tries. */
+const SWAP_WAIT_MS = 3000;
+const SWAP_RETRY_MS = 100;
 /** Tabs the pages may open besides the Bot's own. */
 export const MAX_EXTRA_TABS = 4;
 const READ_TOOLS = new Set(["preview_status", "preview_snapshot", "preview_wait_for", "preview_scroll", "preview_hover"]);
@@ -1079,12 +1082,25 @@ export function createComputerHost({ paths, log = noop, isEnabled = () => false,
     }
   }
 
-  /** An owner's navigation: its failure (a name that doesn't resolve, a refused address) is theirs to read. */
+  /**
+   * An owner's navigation: its failure (a name that doesn't resolve, a refused address) is theirs to
+   * read. Chrome refuses a navigation sent while the tab is between pages (just after a cross-site
+   * address committed, the tab's old page is no longer active and its new one not yet: "Not
+   * attached to an active page"; seen as Reload just after Go); it did nothing, so it is sent again
+   * once the new page is active.
+   */
   async function ownerGo(run) {
-    try {
-      await run();
-    } catch (error) {
-      throw new HostError("browser_failed", friendlyError(error), { status: 502 });
+    for (let waited = 0; ; waited += SWAP_RETRY_MS) {
+      try {
+        await run();
+        return;
+      } catch (error) {
+        if (betweenPages(error) && waited < SWAP_WAIT_MS) {
+          await sleep(SWAP_RETRY_MS);
+          continue;
+        }
+        throw new HostError("browser_failed", friendlyError(error), { status: 502 });
+      }
     }
   }
 
