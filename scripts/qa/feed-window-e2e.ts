@@ -313,8 +313,20 @@ const PROBE = String.raw`(() => {
     const t0 = performance.now();
     const tops = [];
     let landedAt = null, atCommit = null;
-    const observer = new MutationObserver(() => { if (atCommit === null && fw.rows(feed).length > rows0) atCommit = fw.topOf(anchor.key); });
+    // What each DOM change did, for a failure's detail: rows, the anchor's top, scrollTop, scrollHeight.
+    const trace = [];
+    const note = (what) => { if (trace.length < 60) trace.push([what, Math.round(performance.now() - t0), fw.rows(feed).length, Math.round((fw.topOf(anchor.key) ?? NaN) - anchor.top), Math.round(feed.scrollTop), Math.round(feed.scrollHeight)]); };
+    feed.addEventListener("scroll", () => note("scroll"));
+    const observer = new MutationObserver(() => { note("dom"); if (atCommit === null && fw.rows(feed).length > rows0) atCommit = fw.topOf(anchor.key); });
     observer.observe(feed, { childList: true, subtree: true });
+    // The rows in view before the page lands, with their tops: after it, how far each moved.
+    const viewRows = () => { const view = fw.view(feed); return [...fw.rows(feed)].filter((row) => { const box = row.getBoundingClientRect(); return box.bottom > view.top && box.top < view.bottom; }).slice(0, 8).map((row) => [row.dataset.rowKey.slice(0, 18), row.dataset.row, row.hasAttribute("data-row-empty") ? "e" : "f", Math.round(row.getBoundingClientRect().top - view.top), Math.round(row.getBoundingClientRect().height)]); };
+    const inViewBefore = viewRows();
+    // Every write to the feed's scrollTop while it lands, with the value written and where the anchor was then.
+    const own = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(feed, "scrollTop", { configurable: true, get: () => own.get.call(feed), set: (value) => { note("set:" + Math.round(value) + ":" + (new Error().stack || "").split("\n").slice(2, 4).map((line) => line.trim().slice(0, 60)).join("|")); own.set.call(feed, value); note("after-set"); } });
+    const ownScrollTo = feed.scrollTo;
+    feed.scrollTo = (...args) => { note("scrollTo"); ownScrollTo.apply(feed, args); note("after-scrollTo"); };
     const released = fw.gate.release();
     while (performance.now() - t0 < maxMs) {
       await fw.frame();
@@ -325,6 +337,9 @@ const PROBE = String.raw`(() => {
       if (landedAt !== null && feed.getAttribute("aria-busy") !== "true" && tops.length - landedAt > 20) break;
     }
     observer.disconnect();
+    delete feed.scrollTop;
+    delete feed.scrollTo;
+    fw.lastTrace = { trace, inViewBefore, inViewAfter: viewRows(), firstRows: [...fw.rows(feed)].slice(0, 4).map((row) => [row.dataset.rowKey.slice(0, 18), row.dataset.row]), heldRowsAfter: inViewBefore.map(([key]) => { const row = [...fw.rows(feed)].find((candidate) => candidate.dataset.rowKey.startsWith(key)); return row ? Math.round(row.getBoundingClientRect().top - fw.view(feed).top) : null; }) };
     const devs = tops.filter((top) => top !== null).map((top) => Math.abs(top - anchor.top));
     const worst = devs.length ? devs.indexOf(Math.max(...devs)) : -1;
     return { released, rows0, rows1: fw.rows(feed).length, landed: landedAt !== null, landedMs: landedAt === null ? null : Math.round(performance.now() - t0), atCommit: atCommit === null ? null : atCommit - anchor.top, maxDev: devs.length ? Math.max(...devs) : null, worstFrame: worst, endDev: devs.length ? devs[devs.length - 1] : null, frames: tops.length, lost: tops.some((top) => top === null), lostFrames: tops.filter((top) => top === null).length, lostAtEnd: tops.length > 0 && tops[tops.length - 1] === null, keysNow: fw.row(anchor.key) ? null : [...fw.rows(feed)].map((row) => row.dataset.rowKey).filter((key) => key.includes(anchor.key.split(":").slice(1).join(":").slice(0, 12))) };
@@ -596,6 +611,7 @@ async function pageIn(page: Page, label: string, act: () => Promise<void>, maxSt
     endMove: r1(landing.endDev),
     ...(landing.lost ? { lostFrames: landing.lostFrames, lostAtEnd: landing.lostAtEnd, sameIdNow: landing.keysNow } : {}),
     ...(early ? { error: "the page landed while the input ran (the hold missed it)" } : {}),
+    ...(ok ? {} : { trace: await ev(page, "__fw.lastTrace") }),
   });
   await ev(page, "__fw.settle(1500, 5)");
 }
@@ -1133,6 +1149,7 @@ try {
     await ev(page, "document.activeElement && document.activeElement.blur(), 0");
     // A Reply's quote near the bottom jumps to the far line it quotes: it fills, sits in view and rings.
     await ev(page, `(async () => { const feed = __fw.feed(); for (let i = 0; i < 8; i += 1) { feed.scrollTop = feed.scrollHeight; await __fw.frame(); } await __fw.settle(2000, 5); return 0; })()`);
+    await ev(page, `(async () => { const row = __fw.row(${JSON.stringify(room.quotingId)}); if (row) row.scrollIntoView({ block: "center" }); await __fw.settle(1500, 5); return 0; })()`);
     const jump = await ev<{ clicked: boolean; filled: boolean; inView: boolean; rang: boolean; ms: number }>(page, `(async () => {
       const quoting = __fw.row(${JSON.stringify(room.quotingId)});
       const button = quoting && quoting.querySelector("[data-testid=bubble-quote] button, button[data-testid=bubble-quote], [data-testid=bubble-quote]");

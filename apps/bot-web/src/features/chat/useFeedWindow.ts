@@ -236,19 +236,27 @@ export function useFeedWindow(options: {
       } else low = mid + 1;
     }
     if (found === null) return null;
-    // What the reader sees is held, not a blank wrapper: from the first row in view with its
-    // content (a view that landed in rows not yet filled, measured at another chat width, keeps
-    // the rows it came from still while those fill), else from the first row in view.
+    // The row held is the first whose top is in view and that has its content: a row that starts
+    // above the view can change its own height (a long reply folds as it mounts), and holding its
+    // top would move everything under it; a blank wrapper (a view that landed in rows not yet
+    // filled, measured at another chat width) would move the rows the reader came from. Else the
+    // first row whose top is in view, else the first row the view meets.
     let start = Math.max(0, low);
     const bottom = top + scrollerElement.clientHeight;
+    let topInView = -1;
     for (let index = start; index < list.length; index += 1) {
       const element = at(index);
-      if (element === null || topIn(element, scrollerElement) >= bottom) break;
+      if (element === null) break;
+      const rowTop = topIn(element, scrollerElement);
+      if (rowTop >= bottom) break;
+      if (rowTop < top) continue;
+      if (topInView === -1) topInView = index;
       if (!element.hasAttribute(EMPTY_ATTR)) {
-        start = index;
+        topInView = index;
         break;
       }
     }
+    if (topInView !== -1) start = topInView;
     // A few rows from there: a day's caption is keyed by the message under it and goes when older
     // rows arrive, so the first of these still in the chat after the commit is held.
     const rows: Array<HeldRow> = [];
@@ -297,14 +305,19 @@ export function useFeedWindow(options: {
   // Where the reader is now, kept after every hold, window move and scrolled frame: a row that
   // changes height with no commit (the chat width changed, a reply folded as it mounted, a picture
   // loaded) is held against it as the browser lays it out (the observer below), before it paints.
-  // With the scrollTop it was read at: once the reader has scrolled since, it is theirs, not held.
-  const reading = useRef<{ readonly rows: ReadonlyArray<HeldRow>; readonly top: number } | null>(null);
+  // Once a scroll came since it was read, the place is the reader's, not held. A scroll event, not
+  // a changed scrollTop: content that shrinks clamps scrollTop with no scroll event yet, and that is
+  // just when the row in view must be put back.
+  const reading = useRef<ReadonlyArray<HeldRow> | null>(null);
+  const scrolled = useRef(false);
+  // Where the last commit (its holds and moves) left scrollTop: a scroll event there is that write's echo, not the reader.
+  const committedTop = useRef<number | null>(null);
   const holdNow = useRef(hold);
   holdNow.current = hold;
   const capture = useCallback(() => {
     const element = scroller.current;
-    const rows = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
-    reading.current = rows === null || element === null ? null : { rows, top: element.scrollTop };
+    scrolled.current = false;
+    reading.current = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
   }, [scroller]);
 
   const schedule = useCallback(() => {
@@ -312,8 +325,9 @@ export function useFeedWindow(options: {
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       update(true);
-      // After this frame's scroll events: a resize later in the frame holds where the reader now is.
-      capture();
+      // After this frame's scroll events: a resize later in the frame holds where the reader now is
+      // (the echo of the feed's own write keeps the place the commit held).
+      if (scrolled.current) capture();
     });
   }, [update, capture]);
   useEffect(
@@ -331,7 +345,7 @@ export function useFeedWindow(options: {
       // Rows changed size after the layout the reader last saw: the row in view stays where it was.
       const element = scroller.current;
       const anchor = reading.current;
-      if (anchor !== null && element !== null && !anchored.current() && element.scrollTop === anchor.top && holdAt(anchor.rows, element, (key) => elements.current.get(key) ?? null)) capture();
+      if (anchor !== null && element !== null && !scrolled.current && !anchored.current() && holdAt(anchor, element, (key) => elements.current.get(key) ?? null)) capture();
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
@@ -375,9 +389,21 @@ export function useFeedWindow(options: {
     const anchor = held.current;
     held.current = null;
     committed.current = rowsNow.current;
-    if (anchor !== null && element !== null && !anchored.current()) holdAt(anchor, element, (key) => elements.current.get(key) ?? null);
+    const find = (key: string) => elements.current.get(key) ?? null;
+    if (anchor !== null && element !== null && !anchored.current()) {
+      holdAt(anchor, element, find);
+      // Rows this commit mounted may change height in a render of their own right after it (a long
+      // reply folds once measured): the same place is held again once those have run, before paint.
+      queueMicrotask(() => {
+        if (anchored.current() || !element.isConnected) return;
+        holdAt(anchor, element, find);
+        committedTop.current = element.scrollTop;
+        capture();
+      });
+    }
     update();
     capture();
+    committedTop.current = element?.scrollTop ?? null;
   }, [scroller, update, capture]);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
@@ -446,5 +472,13 @@ export function useFeedWindow(options: {
     [scroller],
   );
 
-  return { mounted, heightOf, rowRef, anchorIn, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  const onScroll = useCallback(() => {
+    if (scroller.current?.scrollTop !== committedTop.current) {
+      committedTop.current = null;
+      scrolled.current = true;
+    }
+    schedule();
+  }, [schedule, scroller]);
+
+  return { mounted, heightOf, rowRef, anchorIn, onScroll, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }
