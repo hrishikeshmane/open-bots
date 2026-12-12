@@ -366,6 +366,12 @@ streams (`npm run smoke:fake -- --all --record`); replay them offline with
 
 ## Driving the app in a browser
 
+The scripts' Chrome (`scripts/qa/findChrome.mjs`, used by `browser.mjs` and `cdp.mjs`):
+`$OPEN_BOTS_CHROME`, else Playwright's browsers (`$PLAYWRIGHT_BROWSERS_PATH`, `~/.cache/ms-playwright`,
+`~/Library/Caches/ms-playwright`; the headless shell first), else an installed Google Chrome or
+Chromium. With none, a script stops with "no Chrome found" and says how to give one: set
+`OPEN_BOTS_CHROME`, or `npx playwright install chromium-headless-shell`.
+
 **Driving the app in a browser** (QA agents):
 1. `npm run openbots -- status` (start it with `npm run dev` if needed) and make sure
    http://127.0.0.1:5174 answers.

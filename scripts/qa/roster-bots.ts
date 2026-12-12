@@ -151,6 +151,8 @@ if (values.cleanup) {
     const model = { instanceId: values.instance!, model: "default" };
     const projectId = await withT3Script(options, (t3) => t3.ensureProject({ workspaceRoot, title: bot.name }));
     await withT3Script(options, (t3) => t3.writeFile(workspaceRoot, "bot.json", botJson));
+    // A Bot's instructions, as a real one has (a group chat copies them into its seat: roomSeats.mjs).
+    await withT3Script(options, (t3) => t3.writeFile(workspaceRoot, "AGENTS.md", `# ${bot.name}\n\n${spec.persona.rules}\n`));
     const threadId = await withT3Script(options, (t3) => t3.launchThread({ projectId, title: bot.name, model, runtimeMode: "approval-required" }));
     await withT3Script(options, (t3) => t3.pinThread(threadId));
     if (environmentId !== null) {
