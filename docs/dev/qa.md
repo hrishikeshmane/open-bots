@@ -112,6 +112,22 @@ minute, private stack, real CDP touches at 390×844) checks taps against the bui
 on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
 the actions sheet, and a message opens its sheet on a long press only.
 
+## Appearance: themes, chat width, motion
+
+`node scripts/qa/appearance-e2e.ts [--t3-port 5645 --control-port 5651 --web-port 5656] [--out DIR]
+[--themes black,warm] [--keep]` on the built app and a private stack (fake agent; about 6 min):
+each theme tile applies its palette in the same task with no transition running, the arrows move
+and choose, Ctrl+Shift+L swaps Warm and Black; a cold and a warm load with each palette stored is that
+palette from the first frame (an in-page trace from the first script, `frames-*.json`); Narrow,
+Medium and Wide give the feed's column and the composer 608, 736 and 960 px at 1440 and nothing at
+390, where Settings has no row; Motion › Reduced sets the distances to 0 and 1 and entrances to a
+fade, and the computer's own reduced setting still wins under System; a signed-out browser and a
+browser whose storage throws still paint. It also shoots the surfaces calm-shots doesn't (a code
+block and a table, the panel's three tabs, the model and avatar pickers, a toast, the palette over
+Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts --themes black,warm`
+shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
+`ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
+
 ## A Bot's chat on every load (qa-fresh L-01)
 
 `node scripts/qa/bot-load-e2e.ts [--runs 10] [--delay-ms 2500] [--plain 0] [--t3-port 5063
@@ -364,6 +380,19 @@ Bot that waits), `connection-notice` `data-state="computer-unreachable"`, `card-
 `card-waiting` ("Waiting since 9:14 AM" under a card that has waited a minute); the
 Update ready toast is a T3 toast (`[data-slot=toast-viewport] > [data-position]`, words in `[data-slot=toast-title]` and `[data-slot=toast-description]`) with a `[data-slot=toast-action]` Reload. Toasts are bot-web `~/lib/toast` (`toast({ type, title, description, actionProps })`, T3's `toastManager.add` with our timing).
 
+## An answer lost with the page
+
+`node scripts/qa/lost-answer-e2e.ts [--t3-port 4961 --control-port 4962 --web-port 5361] [--rounds 3] [--out DIR] [--keep]`
+runs a private stack (scratch state, the fake agent's `/approve`, the built bot-web) and one
+headless Chrome profile, each page a new tab in it. A: Allow once pressed with the page's sockets
+muted (a wrapper the script installs before load: CDP's offline emulation does not reliably stop a
+socket already open), the tab closed at once; reopened, the card is back with "You pressed Allow
+once, but it didn't reach your computer. Press it again." (`dock-not-sent`), the request stays open,
+and a second press answers it. B: press and close in the same moment, `--rounds` times: the request
+is either answered or shown with that line. C: the remembered hash no longer matches what the request
+asks: no line, and nothing is answered. Shots `a-not-sent-<1440|390>-<light|dark>.png`. The press
+store is `apps/bot-web/src/connection/pressedAnswers.ts`.
+
 ## The cold-start cache
 
 `node scripts/qa/cold-cache-e2e.ts [--t3-port 4921 --control-port 4922 --web-port 4925] [--runs 5] [--out DIR] [--keep]`
@@ -448,9 +477,33 @@ any output or ssh argv, and the one-file build (`.cache/pack/openbots-connect.mj
 (`src/connect.mjs`) runs before the launcher reads any layout and may import only Node's
 built-ins and built-in-only modules (`browser.mjs`, `paths.mjs`): package-e2e checks the one file.
 
+## The installer and `openbots update`
+
+`node scripts/qa/package-e2e.mjs --only installer,update [--release-port 4963] [--node-cache DIR]`
+runs `install.sh` and `openbots update` for real against a copy of the GitHub release site:
+`scripts/qa/release-server.mjs` serves the packed tarball as release `v<version>` with its
+`SHA256SUMS`, GitHub's release list (newest first, a draft on top that must never be picked) and
+`releases/latest` (empty: no stable release yet) on 127.0.0.1, read from disk on every request and
+logged to `requests.log`, so the stage changes what is published by writing files and checks what
+was downloaded. `OPEN_BOTS_RELEASE_TEST_BASE_URL` points both at it. Each run gets a throwaway
+`HOME` (the default `~/.openbots` and `~/.local/bin` inside it), the run's private ports and the
+blocked network of the other stages; everything after `--` reaches `openbots setup`
+(`--no-service --url none --no-apps --server-archive F`; every setup this script runs passes `--no-service`, so a run never installs a service or a crontab line on the machine it runs on). It checks: a non-loopback override is
+refused; `--dry-run` writes nothing; a tarball that fails `SHA256SUMS` installs nothing and leaves
+no staging; the first run ends set up and running and the installed server answers a fake-agent
+turn (this checkout's agent, registered like `smoke-fake.mjs --worktree-agent` with
+`OPEN_BOTS_DEV_DIR=<state>`, `OPEN_BOTS_SERVER_HOME=<state>/t3`); a second run downloads no
+package and changes nothing; `openbots update` with nothing newer says so in one line, refuses a
+bad `SHA256SUMS` (`HASH_MISMATCH`), moves to `<v>-qa.1` and `openbots update <v>` goes back, each
+naming both versions; then with no `node` on `PATH` the installer refuses a tampered Node, installs
+the pinned one from the mirror under `<state>/node-runtime/`, sets up and runs on it, and
+`openbots uninstall` removes it. The Node tarball comes from `--node-cache` (default `<download
+cache>/node-runtime`), downloaded once and checked against the sha256 `install.sh` pins when it
+is missing. The desktop-app mode (`--app`) is not covered here.
+
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -461,18 +514,31 @@ compare a change the same way on the same machine.
 
 - Claude Code is this machine's native binary pointed at a local stub model
   (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
-- `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
+- `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins first on `PATH`: no
   service, package or browser of the machine is touched, and "opened in the browser" is observed.
 - Setup leaves the always-on service off here by its own rule (a `HOME` that isn't the login
   user's; `defaultServiceRefusal` in `apps/openbots/src/service.mjs`: also a dev stack, a checkout,
   `CI`, an `OPEN_BOTS_HOME` other than `~/.openbots`). A run that brings stand-ins for every service
   manager may set `OPEN_BOTS_SERVICE_DEFAULT=on` to see the default install; never without them.
+  `--service-default` is that run: `scripts/qa/fake-systemctl.mjs` stands in for `systemctl --user`
+  (it records every call in `<scratch>/manager/calls.log`, runs the unit's `ExecStart` on `start`
+  and ends that one process on `stop`, and never restarts a unit that exits), with stand-ins for
+  `loginctl`, `launchctl`, `crontab` and `sudo`. It fails unless, on the packaged install: the unit
+  is written and enabled, setup asked nothing, the Running line ends ", and it starts by itself
+  after a restart", the last line is "Next time: openbots open", `openbots stop` exits 0 through
+  the manager and OpenBots is still stopped 12 s later with the service still enabled, and no
+  `sudo`, `launchctl` or crontab line was used. `summary.json` `service` has each fact.
 - `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
   once without it to see the real download.
 - On a setup screen it stops and records the one button the screen offers. It never presses a
   button that installs a program or signs in (`scripts/qa/connect-claude-e2e.ts` covers that with
   a stand-in CLI and release host).
 - A pairing link is a credential: transcripts keep only its address up to `/pair`.
+- `--installer --release-port N` types the one-line installer instead
+  (`curl -fsSL <site>/install.sh | sh`), against a copy of the release site on 127.0.0.1
+  (`release-server.mjs`: the tarball under its version, its `SHA256SUMS`, the release list and
+  `install.sh`). `summary.json` then lists what the installer fetched, in order
+  (`installerRequests`).
 
 ## No-terminal QA (connect a browser, remote access without Tailscale, a stopped OpenBots)
 

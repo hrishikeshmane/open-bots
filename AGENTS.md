@@ -70,7 +70,7 @@ apps/openbots/           the launcher (bin `openbots`): runs the pinned T3 serve
   src/proactive/         the morning brief and check-ins (webhook routines on the primary Bot)
   src/channels/          a Bot in a Slack DM or a Telegram chat
   src/notify/            push notifications through ntfy and Web Push
-apps/desktop/            the macOS app (Electron): a window on the launcher, installed with npm in its folder
+apps/desktop/            the desktop app for macOS and Linux (Electron): a window on the launcher, installed with npm in its folder
 packages/t3-adapter/     THE ONLY importer of @t3tools/*: runtime wiring + our plain view types
 packages/bot-kit/        pure TS domain logic (no React or DOM), one folder per area
 packages/bot-ui/         UI primitives copied from T3 + theme tokens (styles/theme.css) + SYNC.md
@@ -110,6 +110,7 @@ Run them from the repo root. A checkout needs Node 26.14.0, T3's development Nod
 | `npm run t3:bump` | Move the T3 pin to the newest nightly and rerun everything. |
 | `npm run overlay -- status` | Show mounts and whether `vendor/t3code` is clean. |
 | `npm run pack` / `npm run install-cli` | The installable npm package; the `openbots` shim in `~/.local/bin`. |
+| `node scripts/release/tag.mjs` | Cuts a release's tag after the private-word scan; the `release` workflow builds every file from it into a draft release. [docs/dev/release.md](docs/dev/release.md) |
 
 After adding a top-level file or folder to one of our packages, run `npm run overlay` so it gets
 mounted. Every option of every command: [docs/dev/commands.md](docs/dev/commands.md). The
@@ -213,6 +214,7 @@ to a section of AGENTS.md by name point here.
 | Testing and QA | [docs/dev/qa.md](docs/dev/qa.md) |
 | Worktrees | [docs/dev/worktrees.md](docs/dev/worktrees.md) |
 | Bumping T3 | [docs/dev/t3-bump.md](docs/dev/t3-bump.md) |
+| Releases: the workflow, the installer, the desktop builds, signing | [docs/dev/release.md](docs/dev/release.md) |
 
 When you add a fact about one area, put it in that area's guide, not here. After moving text out of
 this file, run `node docs/dev/check-coverage.mjs`: it lists every heading, identifier and

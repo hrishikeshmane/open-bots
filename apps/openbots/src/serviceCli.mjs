@@ -41,11 +41,32 @@ import { servicePath } from "./serviceEnv.mjs";
 const MANAGED = new Set(["systemd-user", "launchd"]);
 
 /**
+ * Why a service can't run the Node this launcher runs on, or null. Only the desktop app's binary
+ * (Electron) has a reason: it is Node only through `<state>/node/bin/node` (install.mjs
+ * writeNodeShim, `$OPEN_BOTS_NODE`), which sets ELECTRON_RUN_AS_NODE itself; without that a
+ * service would open the app's window instead, at every boot. And the binary must stay where it
+ * is: a Mac app run from its disk image or from the copy macOS makes of a downloaded app
+ * (App Translocation), or an AppImage's own mount, is gone after the next restart. An AppImage's
+ * launcher runs from its unpacked copy (apps/desktop appImage.mjs), which stays.
+ */
+export function serviceNodeProblem({ electron = Boolean(process.versions.electron), node = nodeCommand(), execPath = process.execPath, platform = process.platform } = {}) {
+  if (!electron) return null;
+  if (node === execPath) return "this OpenBots was started before its command was set up. Quit OpenBots with Quit and Stop Bots, open it again, then turn this on";
+  if (platform === "darwin" && (execPath.startsWith("/Volumes/") || execPath.includes("/AppTranslocation/"))) {
+    return "OpenBots is running from its disk image or from a copy macOS made for this one open, which is gone after a restart. Move OpenBots to Applications, open it from there, then turn this on";
+  }
+  if (platform === "linux" && /\/\.mount_[^/]+\//u.test(execPath)) return "OpenBots is running from its AppImage's mount, which is gone when the app quits. Open the AppImage again, then turn this on";
+  return null;
+}
+
+/**
  * `ops` (from the launcher's CLI): `running()`, `waitRunning(ms)`, `waitStopped(ms)`,
  * `startDetached()`, `stopDetached()`; `ask(question, yes)` for a sudo step. `lockFile`: the
  * crontab lock (per user by default).
  */
-export function createServiceCli({ layout, values = {}, say, die, ops, run = defaultRun, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), lockFile = crontabLockFile() }) {
+export function createServiceCli({ layout, values = {}, say, die, ops, run = defaultRun, home = os.homedir(), platform = process.platform, uid = process.getuid?.(), lockFile = crontabLockFile(), runtime = {} }) {
+  /** serviceNodeProblem for this launcher (`runtime`: a test's `{ electron, node, execPath }`). */
+  const nodeProblem = () => serviceNodeProblem({ platform, ...runtime });
   const logPath = path.join(layout.logDir, "service.log");
   const record = () => {
     const service = readInstall(layout)?.service;
@@ -70,7 +91,10 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   function plan(kind, name = nameOf()) {
     const launcher = launcherPath();
     // The desktop app's Electron needs its `node` shim (env.mjs nodeCommand): launchd and cron start it with no ELECTRON_RUN_AS_NODE.
-    const node = nodeCommand();
+    // Never a service that can't start (serviceNodeProblem): it says why instead.
+    const problem = nodeProblem();
+    if (problem !== null) return die(problem, "SERVICE_FAILED");
+    const node = runtime.node ?? nodeCommand();
     const program = [node, launcher, "run"];
     const file = serviceFile(kind, name, home);
     if (kind === "systemd-user") return { kind, name, file, text: renderSystemdUnit({ program, root: layout.root, logPath }), commands: managerCommands(kind, name, { uid, file }) };
@@ -206,17 +230,20 @@ export function createServiceCli({ layout, values = {}, say, die, ops, run = def
   }
 
   /**
-   * What Settings' switch shows, read from the manager: `{ on, kind, name, available, installedAt,
-   * lingerNeeded }`. `on`: OpenBots starts by itself after a restart. `available`: this computer has
-   * a manager OpenBots can use (an installed record counts).
+   * What Settings' switch shows, read from the manager: `{ on, kind, name, available, blocked,
+   * installedAt, lingerNeeded }`. `on`: OpenBots starts by itself after a restart. `available`: this
+   * computer has a manager OpenBots can use (an installed record counts) and nothing `blocked` it
+   * (serviceNodeProblem: why a service couldn't run this OpenBots, or null).
    */
   function bootState() {
     const recorded = record();
     const kind = recorded && KINDS.includes(recorded.kind) ? recorded.kind : null;
     const on = startsAtBoot(recorded, { run, root: layout.root, uid });
-    const available = kind !== null || detectKind({ platform, run }) !== null;
+    // A service this launcher's Node can't run is never offered (one that is on can still be turned off).
+    const blocked = on ? null : nodeProblem();
+    const available = blocked === null && (kind !== null || detectKind({ platform, run }) !== null);
     const lingerNeeded = on && kind === "systemd-user" && systemdProblems(run, uid).includes("linger-disabled");
-    return { on, kind, name: recorded?.name ?? null, available, installedAt: typeof recorded?.installedAt === "string" ? recorded.installedAt : null, lingerNeeded };
+    return { on, kind, name: recorded?.name ?? null, available, blocked, installedAt: typeof recorded?.installedAt === "string" ? recorded.installedAt : null, lingerNeeded };
   }
 
   /** Removes the service for this state dir (or `--name`'s cron lines). OpenBots itself stops with a systemd or launchd service. */

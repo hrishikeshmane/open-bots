@@ -1984,6 +1984,8 @@ export interface ServiceStatus {
   readonly switchable: boolean;
   /** This computer has a service manager OpenBots can use. */
   readonly available: boolean;
+  /** Why it can't be turned on here although there is one (the desktop app run from a disk image), or null. */
+  readonly reason: string | null;
   /** A dev stack: it never keeps itself running. */
   readonly dev: boolean;
   readonly installed: boolean;
@@ -2017,6 +2019,7 @@ export function normalizeServiceStatus(raw: unknown): ServiceStatus {
     on: modern ? value.on === true : installed,
     switchable: modern && available && !dev,
     available,
+    reason: modern && !available ? text(value.reason) : null,
     dev,
     installed,
     kind,

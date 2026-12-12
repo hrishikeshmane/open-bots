@@ -55,6 +55,44 @@ function formatContextWindowCost(cost: { readonly amount: number; readonly curre
   return `${cost.currency} ${cost.amount.toFixed(fractionDigits)}`;
 }
 
+/**
+ * The ring alone (OpenBots): the meter's two circles, so Settings' plan rings (bot-web PlanRings)
+ * are this drawing and not a second one. `strokeWidth` is in the 24-unit box (3: the meter's);
+ * `animate` keeps the meter's dash transition (a plan ring is a number you read: off).
+ */
+export function MeterRing(props: {
+  readonly percent: number;
+  readonly color: string;
+  readonly className?: string;
+  readonly strokeWidth?: number;
+  readonly trackClassName?: string;
+  readonly animate?: boolean;
+}) {
+  const strokeWidth = props.strokeWidth ?? 3;
+  // The meter's radius (9.75 at a 3-unit stroke): the stroke stays 0.75 inside the box.
+  const radius = 12 - strokeWidth / 2 - 0.75;
+  const circumference = 2 * Math.PI * radius;
+  const percent = Math.max(0, Math.min(100, Number.isFinite(props.percent) ? props.percent : 0));
+  return (
+    <svg viewBox="0 0 24 24" className={`-rotate-90 transform-gpu ${props.className ?? ""}`} aria-hidden="true">
+      <circle cx="12" cy="12" r={radius} fill="none" className={props.trackClassName ?? "stroke-muted-foreground/24"} strokeWidth={strokeWidth} />
+      <circle
+        cx="12"
+        cy="12"
+        r={radius}
+        fill="none"
+        stroke={props.color}
+        strokeWidth={strokeWidth}
+        strokeLinecap="round"
+        strokeDasharray={circumference}
+        strokeDashoffset={circumference * (1 - percent / 100)}
+        // Under the UI's 300 ms, on the token curve (MOTION-REVIEW F15; upstream's was 500 ms).
+        className={props.animate === false ? undefined : "transition-[stroke-dashoffset,stroke] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-none"}
+      />
+    </svg>
+  );
+}
+
 export function ContextWindowMeter(props: {
   usage: ContextWindowView;
   modelDisplayName?: string | null;
@@ -74,9 +112,6 @@ export function ContextWindowMeter(props: {
   const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
   const usedPercentage = formatPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
-  const radius = 9.75;
-  const circumference = 2 * Math.PI * radius;
-  const dashOffset = circumference * (1 - normalizedPercentage / 100);
   const totalProcessedTokens = usage.totalProcessedTokens ?? null;
   const showTotalProcessed = totalProcessedTokens !== null && totalProcessedTokens > 0;
   const isOverloaded = normalizedPercentage > 90;
@@ -108,33 +143,7 @@ export function ContextWindowMeter(props: {
             }
           >
             <span className="relative flex size-5 items-center justify-center">
-              <svg
-                viewBox="0 0 24 24"
-                className="-rotate-90 absolute inset-0 size-full transform-gpu mx-0!"
-                aria-hidden="true"
-              >
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={radius}
-                  fill="none"
-                  className="stroke-muted-foreground/24"
-                  strokeWidth="3"
-                />
-                <circle
-                  cx="12"
-                  cy="12"
-                  r={radius}
-                  fill="none"
-                  stroke={usageColor}
-                  strokeWidth="3"
-                  strokeLinecap="round"
-                  strokeDasharray={circumference}
-                  strokeDashoffset={dashOffset}
-                  // Under the UI's 300 ms, on the token curve (MOTION-REVIEW F15; upstream's was 500 ms).
-                  className="transition-[stroke-dashoffset,stroke] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-none"
-                />
-              </svg>
+              <MeterRing className="absolute inset-0 size-full mx-0!" color={usageColor} percent={normalizedPercentage} />
             </span>
           </Button>
         }

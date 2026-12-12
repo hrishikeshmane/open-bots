@@ -31,7 +31,7 @@ import { browserLauncher, openInBrowser } from "../src/browser.mjs";
 import { DEFAULT_WEB_ROOT, importKit, PACKAGED } from "../src/kit.mjs";
 import { appPaths, currentVersion, defaultBinDir, installVersion, linkRuntime, readInstall, writeNodeShim } from "../src/install.mjs";
 import { runUninstall, uninstallPlan } from "../src/uninstall.mjs";
-import { fetchRelease, runUpdate, supervisorVersion, versionLauncher } from "../src/update.mjs";
+import { fetchRelease, resolveRelease, runUpdate, supervisorVersion, versionLauncher, versionSpec } from "../src/update.mjs";
 import { handOffArgs, installSelf, runSetup, runningFromInstall } from "../src/setup.mjs";
 import { markStopped, serviceProblemText, serviceWords, stopMarked } from "../src/service.mjs";
 import { createServiceCli } from "../src/serviceCli.mjs";
@@ -113,10 +113,13 @@ Commands:
   service install [--cron] | status [--json] | show | restart | uninstall
                         keep OpenBots running across logouts and restarts (a systemd user service,
                         a macOS login item, or cron where there is neither)
-  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes] [--server-archive FILE]
-                        install another release beside this one (and the chat server it pins,
-                        checked by sha256), switch to it, and go back to this one if it doesn't come
-                        up within 2 minutes (updates from npm come once the package is published)
+  update [<version>] [--yes] [--server-archive FILE]
+                        the newest release from GitHub (stable ones only while this one is stable),
+                        or exactly <version> (an older one goes back), checked against the release's
+                        SHA256SUMS: installed beside this one with the chat server it pins, switched
+                        to, and back to this one if it doesn't come up within 2 minutes
+  update <release .tgz, folder or https URL> --sha256 <its sha256> [--yes]
+                        the same from a release file you have
   uninstall [--yes] [--purge]
                         remove the service, the command and the installed copies; your Bots, chats
                         and logins stay unless --purge
@@ -337,6 +340,8 @@ try {
       yes: { type: "boolean", short: "y", default: false },
       check: { type: "boolean", default: false },
       "no-service": { type: "boolean", default: false },
+      // setup, for the desktop app only (not in the help): no service now, and no "no" kept (setup.mjs serviceChoice)
+      "service-later": { type: "boolean", default: false },
       "bin-dir": { type: "string" },
       name: { type: "string" },
       cron: { type: "boolean", default: false },
@@ -1779,6 +1784,20 @@ switch (command) {
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const launcherOf = (version) => versionLauncher(layout, version);
     try {
+      // No argument: the newest release; a version (not a path that exists): that release. Both
+      // come from GitHub with the tarball's sha256 from the release's SHA256SUMS.
+      const spec = positionals[1] ?? null;
+      const wanted = spec === null || (versionSpec(spec) !== null && !fs.existsSync(spec)) ? spec : undefined;
+      let release = null;
+      if (wanted !== undefined) {
+        if (values.sha256 !== undefined) die("--sha256 goes with a release file, folder or URL: a release found by version is checked against its own SHA256SUMS", "USAGE");
+        const installed = currentVersion(layout) ?? VERSION;
+        release = await resolveRelease({ spec: wanted, installed });
+        if (release.version === null) {
+          say(`OpenBots ${installed} is the newest ${installed.includes("-") ? "release" : "stable release"}: nothing to update`);
+          break;
+        }
+      }
       const result = await runUpdate({
         layout,
         say,
@@ -1789,7 +1808,10 @@ switch (command) {
           return supervisorAlive(pid) ? supervisorVersion(layout, pid) : null;
         },
         // Checked (sha256, links, version, SHA256SUMS) before any of it or npm runs.
-        fetch: () => fetchRelease(positionals[1] ?? null, { sha256: values.sha256 }),
+        fetch: () =>
+          release === null
+            ? fetchRelease(spec, { sha256: values.sha256 })
+            : fetchRelease(release.url, { sha256: release.sha256, loopbackBase: release.loopbackBase, expectedFrom: "the one the release's SHA256SUMS lists" }),
         // The release's pinned server first (downloaded, or --server-archive, and checked by its
         // sha256; a failure leaves nothing installed), then the release beside the current one.
         install: async (release) => {

@@ -4,6 +4,7 @@
  * `/bots/<slug>?card=<request id>`, docs/hld/phone-loop.md §8.1), and by a quote card's jump to
  * the message it quotes (`scrollToMessage`), and by a message link (`scrollToLinkedMessage`).
  */
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
 /** The amber "here it is" ring (theme.css `[data-attention]`); a second jump to the card replays it. */
 function flash(card: HTMLElement): void {
@@ -49,7 +50,7 @@ function afterScroll(scroller: HTMLElement, then: () => void): void {
 function reveal(row: HTMLElement, target: HTMLElement): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
   // No travel under reduced motion: jump straight there, and ring it at once.
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || scroller === null) {
+  if (prefersReducedMotion() || scroller === null) {
     row.scrollIntoView({ block: "center", behavior: "auto" });
     flash(target);
   } else {

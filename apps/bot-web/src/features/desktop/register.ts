@@ -1,5 +1,5 @@
 import { defineFeature } from "../../app/registry/types";
-import { desktop } from "../../lib/desktop";
+import { desktop, followPalette } from "../../lib/desktop";
 import { DesktopOverlay } from "./DesktopOverlay";
 import "./desktop.css";
 
@@ -9,6 +9,8 @@ import "./desktop.css";
  */
 if (desktop !== null && typeof document !== "undefined") {
   document.documentElement.classList.add("openbots-desktop", `openbots-desktop-${desktop.platform}`);
+  // The window's own background follows the page's palette (SP4): no OS-coloured flash on resize.
+  followPalette(desktop);
 }
 
 export default defineFeature({

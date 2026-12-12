@@ -1,16 +1,18 @@
 import { useAtomValue } from "@effect/atom-react";
 import { modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotModel, restrictBotsModels } from "@open-bots/bot-kit/prefs";
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
-import { ACCENTS, type Accent } from "@open-bots/bot-kit/prefs";
+import { ACCENTS, CHAT_WIDTHS, MOTIONS, type Accent, type ChatWidth, type Motion } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
+import { THEME_NAMES, ThemeTiles } from "@open-bots/bot-ui/components/ThemeTiles";
 import { resolveTheme, useTheme } from "@open-bots/bot-ui/hooks/useTheme";
+import { REDUCED_MOTION_QUERY } from "@open-bots/bot-ui/lib/reducedMotion";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "@open-bots/bot-kit/roster";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon } from "lucide-react";
-import { memo, useDeferredValue, useState, type ComponentType, type ReactNode } from "react";
+import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MoveHorizontalIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, ZapIcon } from "lucide-react";
+import { memo, useDeferredValue, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
 import { APP_NAME, APP_VERSION, EXPECTED_T3_VERSION } from "../../app/version";
@@ -44,7 +46,9 @@ import { HandoffSettings } from "./HandoffSettings";
 import { OwnerNameSection } from "./OwnerName";
 import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, Section, Segmented, SwitchRow, useSettingsTarget } from "./rows";
 import { SECTION_SUBTITLES, settingsLink, type SettingsSectionId } from "./sections";
-import { ThemeTiles, UsageSummary } from "./later";
+import { PlanRings, UsageSummary } from "../account/PlanCard";
+import { weeklyWindowOf } from "../account/usePlan";
+import { DesktopSettings } from "./DesktopSettings";
 import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
@@ -127,19 +131,62 @@ const ACCENT_NAMES: ReadonlyArray<readonly [Accent, string]> = [
 ];
 const ORDER_NAMES: Readonly<Record<SidebarOrder, string>> = { recent: "Recent", yours: "Yours" };
 
-/** Light, dark or the system's (bot-ui's `openbots:theme`): SP1's tiles, today's three choices until then (./later). */
+/** The five looks as tiles (bot-ui ThemeTiles, `openbots:theme`; settings-plus §1.2): the drawing under the row's text. */
 function ThemeRow() {
   return (
     <Row
-      control={<ThemeTiles />}
       description={
         <>
-          Light, dark, or follow this computer.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
+          Each tile shows the look. System follows this computer between Light and Dark.<span className={KEY_HINT_CLASS}> {formatChord("mod+shift+l")} switches.</span>
         </>
       }
       icon={PaletteIcon}
       id="theme"
       title="Theme"
+    >
+      <ThemeTiles />
+    </Row>
+  );
+}
+
+const WIDTH_NAMES: ReadonlyArray<readonly [ChatWidth, string]> = CHAT_WIDTHS.map((width) => [width, { narrow: "Narrow", medium: "Medium", wide: "Wide" }[width]] as const);
+const MOTION_NAMES: ReadonlyArray<readonly [Motion, string]> = MOTIONS.map((motion) => [motion, { system: "System", reduced: "Reduced" }[motion]] as const);
+
+/** How wide the feed and the composer may get (bot-kit prefs `chatWidth`, theme.css `data-chat-width`). A phone is always full width, so it has no row. */
+function ChatWidthRow(props: { readonly width: ChatWidth }) {
+  return (
+    <Row
+      className="max-md:hidden"
+      control={<Segmented label="Chat width" onChange={(next) => writePrefs({ chatWidth: next })} options={WIDTH_NAMES} testId="chat-width" value={props.width} />}
+      description="How wide messages can get on a big screen."
+      icon={MoveHorizontalIcon}
+      id="chat-width"
+      title="Chat width"
+    />
+  );
+}
+
+const subscribeSystemMotion = (listener: () => void) => {
+  const media = window.matchMedia?.(REDUCED_MOTION_QUERY);
+  media?.addEventListener("change", listener);
+  return () => media?.removeEventListener("change", listener);
+};
+const systemReducesMotion = () => window.matchMedia?.(REDUCED_MOTION_QUERY).matches === true;
+
+/** Motion as this computer asks, or reduced here (bot-kit prefs `motion`, `<html data-motion>`). Under System, the line says what the computer asks for now. */
+function MotionRow(props: { readonly motion: Motion }) {
+  const systemReduced = useSyncExternalStore(subscribeSystemMotion, systemReducesMotion, () => false);
+  return (
+    <Row
+      control={<Segmented label="Motion" onChange={(next) => writePrefs({ motion: next })} options={MOTION_NAMES} testId="motion-select" value={props.motion} />}
+      description={
+        <span data-testid="motion-note">
+          {props.motion === "reduced" ? "Fades only: nothing slides, grows or bounces." : systemReduced ? "Follows this computer: reduced motion now." : "Follows this computer: full motion now."}
+        </span>
+      }
+      icon={ZapIcon}
+      id="motion"
+      title="Motion"
     />
   );
 }
@@ -232,6 +279,8 @@ function GeneralPage() {
       <OwnerNameSection />
       <Section id="appearance" title="Appearance">
         <ThemeRow />
+        <ChatWidthRow width={prefs.chatWidth} />
+        <MotionRow motion={prefs.motion} />
         <AccentRow accent={prefs.accent} />
         <SidebarOrderRow order={prefs.roster.sidebarOrder} />
         <SwitchRow
@@ -256,6 +305,8 @@ function GeneralPage() {
         />
       </Section>
       <RoutineZoneSection />
+      {/* In the desktop app only (settings-plus §1): Open at login and Quick ask. A browser has no group. */}
+      <DesktopSettings />
     </>
   );
 }
@@ -351,10 +402,15 @@ function VoicePage() {
 }
 
 function UsagePage() {
+  const environmentId = useActiveServer().environment?.environmentId ?? null;
   // The Bots' providers are the computer's (a phone's token can't set them up).
   return (
     <>
-      <UsageSummary />
+      {/* SP4 (settings-plus §1.9): does this week's scheduled work fit, then a ring per limit. */}
+      <Section id="plan-usage" title="Usage">
+        <UsageSummary environmentId={environmentId} />
+      </Section>
+      <PlanRings environmentId={environmentId} />
       {useIsPhoneCredential() ? (
         <Section id="providers" title="Providers">
           <Row description="Providers are set up on your computer." title="On your computer" />
@@ -467,8 +523,7 @@ function usePageSubtitle(section: SettingsSectionId): ReactNode {
   const voice = useVoiceSubtitle();
   switch (section) {
     case "general": {
-      const name = (value: "light" | "dark") => (value === "dark" ? "Dark" : "Light");
-      return theme.preference === "system" ? `Light or Dark, as this computer is set. Now ${name(resolveTheme("system"))}.` : `${name(theme.preference)}, always.`;
+      return theme.preference === "system" ? `Light or Dark, as this computer is set. Now ${THEME_NAMES[resolveTheme("system")]}.` : `${THEME_NAMES[theme.preference]}, always.`;
     }
     case "notifications": {
       const quiet = "value" in push ? push.value?.config.quietHours : undefined;
@@ -476,6 +531,8 @@ function usePageSubtitle(section: SettingsSectionId): ReactNode {
       return quiet.enabled ? `Quiet from ${quiet.start} to ${quiet.end}.` : "Quiet hours are off. Pushes arrive any time.";
     }
     case "usage": {
+      const weekly = weeklyWindowOf(meter);
+      if (weekly !== null) return weekly.usedPercent >= 100 ? "This week's limit is used up." : `${formatPercent(weekly.usedPercent)} of this week's limit used.`;
       const used = meter?.window?.usedPercent;
       return used === undefined ? SECTION_SUBTITLES.usage : `${formatPercent(used)} of your plan used.`;
     }

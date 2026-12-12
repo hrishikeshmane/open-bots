@@ -3,14 +3,19 @@
  * generator (./generate.mjs) and the phone's copy all read. Two families (bot-kit `AVATAR_FAMILY`
  * picks the one the product ships):
  *
- * - `pixel`: twenty chunky creatures and objects of our own, each a 12×12 grid of body cells with
- *   two white eyes one cell wide and two tall. 12 divides the sizes the app draws most (24, 36, 48,
- *   72, 96, 192), so a cell is a whole number of screen pixels there.
+ * - `pixel`: twenty creatures and objects of our own on a 24×24 grid, drawn in ./art.ts and
+ *   filled cell by cell by the generator (./generated/pixel.ts): the body, its form (a shadow side
+ *   and an underside, a highlight band) and, made here on first use, a fine grain. Two ink eyes
+ *   two cells wide and three tall, each with a white glint. 24 divides the sizes the app draws
+ *   most (24, 48, 72, 96, 192).
  * - `flat`: the nine flat shapes of the first design, on a 40×40 grid, with two white pill eyes.
  *
- * A character is one body in the Bot's colour and two eyes; nothing else is drawn.
+ * Nothing here knows a colour: the body is the Bot's colour and its form is black and white at
+ * low alpha over it (./still.ts PAINT), so one drawing serves every colour in both themes.
  */
 import type { AvatarFamily, AvatarShapeId, FlatShapeId, PixelShapeId } from "@open-bots/bot-kit/domain";
+
+import { PIXEL_DRAWN } from "./generated/pixel.ts";
 
 export interface Eyes {
   /** The centre of each eye at rest, left then right, in grid units. */
@@ -21,6 +26,18 @@ export interface Eyes {
   readonly r: number;
   /** Both eyes turn together: degrees about a point. */
   readonly tilt?: readonly [number, number, number];
+  /** Ink eyes with a white glint in the top corner (the pixel family); else white eyes. */
+  readonly ink?: true;
+}
+
+/** The body's form, as paths in grid units drawn over its colour (./still.ts PAINT says how strong). */
+export interface Paint {
+  /** The side away from the light (bottom right) and the underside. */
+  readonly shade: string;
+  /** A band just inside the edge that faces the light (top left). */
+  readonly light: string;
+  /** Half-cell flecks, light and dark, inside the silhouette. Static: the grain moves with the body. */
+  readonly grain: { readonly light: string; readonly dark: string };
 }
 
 export interface Character {
@@ -31,180 +48,64 @@ export interface Character {
   readonly d: string;
   /** A stroke in the body's colour with round joins, which rounds the body's corners. */
   readonly round?: number;
+  /** The pixel family's form over the body. */
+  readonly paint?: Paint;
   readonly eyes: Eyes;
 }
 
-export const PIXEL_BOX = 12;
+export const PIXEL_BOX = 24;
 export const FLAT_BOX = 40;
 
-/** Twelve rows of twelve cells, `#` for a body cell; the eyes' top cells sit at `eyes`: [left column, right column, row]. */
-interface PixelArt {
-  readonly rows: ReadonlyArray<string>;
-  readonly eyes: readonly [number, number, number];
+/** The share of half-cells that carry a light fleck, and as many a dark one. */
+const GRAIN_SHARE = 0.08;
+
+/** A deterministic number in [0, 1) for an integer. */
+function noise(n: number): number {
+  let t = (n + 0x6d2b79f5) >>> 0;
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 
-const PIXEL_ART: Readonly<Record<PixelShapeId, PixelArt>> = {
-  /** A chat bubble standing on its tail. */
-  bubble: {
-    rows: ["............", "..########..", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", "..########..", "..###.......", "..##........", "..#........."],
-    eyes: [4, 7, 4],
-  },
-  /** A robot: a bulb on a stalk, a bolt on each side, two feet. */
-  antenna: {
-    rows: ["....####....", "....####....", ".....##.....", ".##########.", ".##########.", "############", "############", "############", ".##########.", ".##########.", ".##########.", "..###..###.."],
-    eyes: [4, 7, 5],
-  },
-  /** A kitten: pointed ears and whiskers. */
-  kit: {
-    rows: ["............", ".#........#.", ".##......##.", ".###....###.", ".##########.", ".##########.", ".##########.", "############", ".##########.", ".##########.", "..########..", "............"],
-    eyes: [4, 7, 5],
-  },
-  /** A bear cub: square ears and round cheeks. */
-  cub: {
-    rows: ["............", ".##......##.", ".##......##.", "..########..", ".##########.", "############", "############", "############", ".##########.", ".##########.", "..########..", "............"],
-    eyes: [4, 7, 5],
-  },
-  /** A seed with two leaves. */
-  sprout: {
-    rows: ["...##..##...", "....####....", ".....##.....", ".....##.....", "..########..", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", "..########..", "............"],
-    eyes: [4, 7, 6],
-  },
-  /** A rice ball. */
-  onigiri: {
-    rows: ["............", ".....##.....", "....####....", "...######...", "...######...", "..########..", "..########..", ".##########.", ".##########.", "############", "############", ".##########."],
-    eyes: [4, 7, 6],
-  },
-  /** A little ghost on three feet. */
-  wisp: {
-    rows: ["............", "...######...", "..########..", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", ".##..##..##."],
-    eyes: [4, 7, 4],
-  },
-  /** A flying saucer on two legs. */
-  saucer: {
-    rows: ["............", "............", "...######...", "..########..", "..########..", "..########..", "############", "############", ".##########.", "...#....#...", "..#......#..", "............"],
-    eyes: [4, 7, 3],
-  },
-  /** An acorn under its cap. */
-  acorn: {
-    rows: [".....##.....", ".....##.....", "..########..", ".##########.", ".##########.", "..########..", "..########..", "..########..", "..########..", "...######...", "....####....", ".....##....."],
-    eyes: [4, 7, 6],
-  },
-  /** A mushroom; the face is on the cap. */
-  mushroom: {
-    rows: ["............", "...######...", "..########..", ".##########.", "############", "############", "############", "....####....", "....####....", "....####....", "...######...", "............"],
-    eyes: [4, 7, 4],
-  },
-  /** A squat block of tofu. */
-  tofu: {
-    rows: ["............", "............", ".##########.", "############", "############", "############", "############", "############", "############", ".##########.", "............", "............"],
-    eyes: [4, 7, 5],
-  },
-  /** A bunny with one floppy ear. */
-  bunny: {
-    rows: ["...##.......", "...##...###.", "...##..###..", "...##..##...", "..########..", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", "..########..", "............"],
-    eyes: [4, 7, 6],
-  },
-  /** A fish, tail to the right. */
-  fish: {
-    rows: ["............", ".....##.....", "...#####...#", "..#######.##", ".###########", ".###########", ".###########", ".###########", "..#######.##", "...#####...#", "............", "............"],
-    eyes: [3, 6, 5],
-  },
-  /** An octopus on four arms. */
-  octo: {
-    rows: ["............", "...######...", "..########..", ".##########.", ".##########.", ".##########.", ".##########.", ".##########.", "############", "##.##..##.##", "#..#....#..#", "............"],
-    eyes: [4, 7, 4],
-  },
-  /** A crab with its claws up. */
-  crab: {
-    rows: ["............", "#.#......#.#", "###......###", ".#........#.", ".##########.", "############", "############", "############", ".##########.", ".#.#....#.#.", "#..#....#..#", "............"],
-    eyes: [4, 7, 5],
-  },
-  /** A bat with its wings out. */
-  bat: {
-    rows: ["............", "...#....#...", "...##..##...", "#..######..#", "##.######.##", "############", "############", "##.######.##", "#..######..#", "....####....", "............", "............"],
-    eyes: [4, 7, 5],
-  },
-  /** A cactus with two arms. */
-  cactus: {
-    rows: ["............", "...######...", "..########..", "#.########..", "#.########.#", "##########.#", "..##########", "..########..", "..########..", "..########..", "..########..", "............"],
-    eyes: [4, 7, 4],
-  },
-  /** A cloud. */
-  cloud: {
-    rows: ["............", "............", "...####.....", "..######.##.", "..#########.", ".###########", "############", "############", "############", ".##########.", "............", "............"],
-    eyes: [4, 7, 6],
-  },
-  /** A steaming mug. */
-  mug: {
-    rows: ["...#..#.....", "....#..#....", "............", ".########...", ".##########.", ".########.#.", ".########.#.", ".########.#.", ".##########.", ".########...", "..######....", "............"],
-    eyes: [3, 6, 5],
-  },
-  /** A rocket on its fins, with a flame. */
-  rocket: {
-    rows: [".....##.....", "....####....", "...######...", "..########..", "..########..", "..########..", "..########..", "..########..", ".##########.", ".##.####.##.", ".#..####..#.", ".....##....."],
-    eyes: [4, 7, 4],
-  },
-};
-
-type Point = readonly [number, number];
+const seedOf = (id: string) => [...id].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0, 2166136261);
 
 /**
- * The outline of a grid of cells as closed loops of corner points, clockwise around the body and
- * counter-clockwise around a hole, so one nonzero fill draws it with no seams between cells.
+ * The grain: light and dark flecks half a cell wide, on a share of the body's half-cells picked by
+ * a noise seeded with the character's id, so it is the same on every screen and never moves.
+ * Each row's flecks are runs, one small rectangle per run: cheap to build and to draw.
  */
-export function outline(rows: ReadonlyArray<string>): ReadonlyArray<ReadonlyArray<Point>> {
-  const filled = (x: number, y: number) => rows[y]?.[x] === "#";
-  const edges = new Map<string, Array<Point>>();
-  const add = (from: Point, to: Point) => {
-    const key = `${from[0]},${from[1]}`;
-    edges.set(key, [...(edges.get(key) ?? []), to]);
+function grainOf(id: string, rows: ReadonlyArray<string>): Paint["grain"] {
+  const seed = seedOf(id);
+  const flecks = (pick: (n: number) => boolean) => {
+    let d = "";
+    for (let y = 0; y < PIXEL_BOX * 2; y += 1) {
+      for (let x = 0; x < PIXEL_BOX * 2; ) {
+        const fleck = (at: number) => rows[y >> 1]?.[at >> 1] === "#" && pick(noise(seed + y * 997 + at * 31));
+        if (!fleck(x)) {
+          x += 1;
+          continue;
+        }
+        let end = x + 1;
+        while (end < PIXEL_BOX * 2 && fleck(end)) end += 1;
+        d += `M${x / 2} ${y / 2}h${(end - x) / 2}v.5h-${(end - x) / 2}z`;
+        x = end;
+      }
+    }
+    return d;
   };
-  rows.forEach((row, y) => {
-    for (let x = 0; x < row.length; x += 1) {
-      if (!filled(x, y)) continue;
-      if (!filled(x, y - 1)) add([x, y], [x + 1, y]);
-      if (!filled(x + 1, y)) add([x + 1, y], [x + 1, y + 1]);
-      if (!filled(x, y + 1)) add([x + 1, y + 1], [x, y + 1]);
-      if (!filled(x - 1, y)) add([x, y + 1], [x, y]);
-    }
-  });
-  const loops: Array<Array<Point>> = [];
-  for (const start of [...edges.keys()]) {
-    while ((edges.get(start)?.length ?? 0) > 0) {
-      const first = start.split(",").map(Number) as unknown as Point;
-      const loop: Array<Point> = [];
-      let at = first;
-      let heading: Point = [0, 0];
-      do {
-        const out = edges.get(`${at[0]},${at[1]}`)!;
-        // Where two cells touch only at a corner, turn right: each cell keeps its own loop.
-        const pick = out.length === 1 ? 0 : Math.max(0, out.findIndex((to) => (to[0] - at[0]) * -heading[1] + (to[1] - at[1]) * heading[0] > 0));
-        const to = out.splice(pick, 1)[0]!;
-        const next: Point = [to[0] - at[0], to[1] - at[1]];
-        if (next[0] !== heading[0] || next[1] !== heading[1]) loop.push(at);
-        heading = next;
-        at = to;
-      } while (at[0] !== first[0] || at[1] !== first[1]);
-      // The first point is a corner only if the loop turns there.
-      const [a, b] = [loop[0]!, loop[1]!];
-      const last = loop.at(-1)!;
-      if ((a[0] - last[0]) * (b[1] - a[1]) === (a[1] - last[1]) * (b[0] - a[0])) loop.shift();
-      loops.push(loop);
-    }
-  }
-  return loops;
+  return { light: flecks((n) => n < GRAIN_SHARE), dark: flecks((n) => n > 1 - GRAIN_SHARE) };
 }
 
-const pixelPath = (rows: ReadonlyArray<string>) =>
-  outline(rows)
-    .map((loop) => `M${loop.map(([x, y]) => `${x} ${y}`).join("L")}Z`)
-    .join("");
+/** The eyes at rest: two cells wide, three tall. */
+const EYE_W = 2;
+const EYE_H = 3;
 
-function pixel(art: PixelArt): Character {
-  const [left, right, row] = art.eyes;
-  return { family: "pixel", box: PIXEL_BOX, d: pixelPath(art.rows), eyes: { at: [[left + 0.5, row + 1], [right + 0.5, row + 1]], w: 1, h: 2, r: 0 } };
+function pixel(id: PixelShapeId): Character {
+  const { rows, d, shade, light, eyes } = PIXEL_DRAWN[id];
+  const [left, right, row] = eyes;
+  const centre = (column: number) => [column + EYE_W / 2, row + EYE_H / 2] as const;
+  return { family: "pixel", box: PIXEL_BOX, d, paint: { shade, light, grain: grainOf(id, rows) }, eyes: { at: [centre(left), centre(right)], w: EYE_W, h: EYE_H, r: 0, ink: true } };
 }
-
 /** A pill eye, 4 by 9, by its top left corner as the first design gave it. */
 const pills = (xs: readonly [number, number], y: number, tilt?: readonly [number, number, number]): Eyes => ({
   at: [[xs[0] + 2, y + 4.5], [xs[1] + 2, y + 4.5]],
@@ -231,12 +132,36 @@ const FLAT: Readonly<Record<FlatShapeId, Character>> = {
   blob: { family: "flat", box: FLAT_BOX, d: "M12 36a10 10 0 0 1-2.5-19.7A11 11 0 0 1 30.6 13 9.5 9.5 0 0 1 29 36z", eyes: pills([14, 22], 19, [8, 20, 24]) },
 };
 
-const PIXEL = Object.fromEntries(Object.entries(PIXEL_ART).map(([id, art]) => [id, pixel(art)])) as Readonly<Record<PixelShapeId, Character>>;
+/**
+ * A record whose values are made on first read and kept: a page drawing three characters makes
+ * three grains, not twenty.
+ */
+function lazily<K extends string, V>(makers: Readonly<Record<K, () => V>>): Readonly<Record<K, V>> {
+  const out = {} as Record<K, V>;
+  for (const key in makers) {
+    Object.defineProperty(out, key, {
+      enumerable: true,
+      configurable: true,
+      get: () => {
+        const value = makers[key]();
+        Object.defineProperty(out, key, { enumerable: true, value });
+        return value;
+      },
+    });
+  }
+  return out;
+}
+
+const pixelIds = Object.keys(PIXEL_DRAWN) as ReadonlyArray<PixelShapeId>;
+const PIXEL: Readonly<Record<PixelShapeId, Character>> = lazily(Object.fromEntries(pixelIds.map((id) => [id, () => pixel(id)])) as Record<PixelShapeId, () => Character>);
 
 export const CHARACTERS: { readonly pixel: Readonly<Record<PixelShapeId, Character>>; readonly flat: Readonly<Record<FlatShapeId, Character>> } = { pixel: PIXEL, flat: FLAT };
 
 /** Every character of both families by its id (ids never repeat across families). */
-export const CHARACTER: Readonly<Record<AvatarShapeId, Character>> = { ...PIXEL, ...FLAT };
+export const CHARACTER: Readonly<Record<AvatarShapeId, Character>> = lazily({
+  ...(Object.fromEntries(pixelIds.map((id) => [id, () => PIXEL[id]])) as Record<PixelShapeId, () => Character>),
+  ...(Object.fromEntries(Object.entries(FLAT).map(([id, character]) => [id, () => character])) as Record<FlatShapeId, () => Character>),
+});
 
-/** The pixel art's rows, for tests that check the grid itself. */
-export const PIXEL_ROWS: Readonly<Record<PixelShapeId, ReadonlyArray<string>>> = Object.fromEntries(Object.entries(PIXEL_ART).map(([id, art]) => [id, art.rows])) as Readonly<Record<PixelShapeId, ReadonlyArray<string>>>;
+/** The pixel art's cells, for tests that check the grid itself. */
+export const PIXEL_ROWS: Readonly<Record<PixelShapeId, ReadonlyArray<string>>> = Object.fromEntries(pixelIds.map((id) => [id, PIXEL_DRAWN[id].rows])) as Readonly<Record<PixelShapeId, ReadonlyArray<string>>>;

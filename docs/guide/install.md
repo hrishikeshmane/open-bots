@@ -1,16 +1,151 @@
 # Install in detail
 
-The [README](../../README.md#install) has the short path. This page has the details
-behind it: what you need, what setup installs and does, the first run, always on, updates, older
-hosts, other ports, other state dirs, paired browsers, and a full removal.
+The [README](../../README.md#install) has the short path: download the desktop app, or run one line
+in a terminal. This page has the details behind both: the app on a Mac and on Linux, what the
+installer does, what you need, what setup installs and does, the first run, always on, updates,
+older hosts, other ports, other state dirs, paired browsers, and a full removal.
+
+## Two ways to install
+
+| | Desktop app | In a terminal |
+| --- | --- | --- |
+| **For** | Your own Mac or Linux desktop | A server, a computer without a desktop, or if you prefer a command |
+| **How** | Download it from [the releases page](https://github.com/hrishikeshmane/open-bots/releases) and open it | `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh \| sh` |
+| **Needs** | Nothing else installed | `curl` or `wget`, and `tar`. It brings its own Node when yours is missing or old |
+| **Asks** | Nothing | Nothing |
+| **Then** | The app opens on your first Bot | OpenBots opens in your browser; `openbots` is the command from then on |
+
+Both install the same OpenBots into `~/.openbots`, so you can start with one and use the other
+later: the app's install has the `openbots` command too.
+
+Your Bots run on [Claude Code](https://code.claude.com/). You don't install it first: if you
+already use it, OpenBots finds it and uses its sign-in, and if you don't, the first screen
+installs it and signs you in (**Connect Claude**, [What you need](#what-you-need)).
+
+## The desktop app
+
+Every release has these files. Pick the one for your computer:
+
+| Computer | File |
+| --- | --- |
+| Mac with Apple silicon | `OpenBots-<version>-arm64.dmg` |
+| Debian or Ubuntu, x64 | `OpenBots-<version>-amd64.deb` |
+| Debian or Ubuntu, arm64 | `OpenBots-<version>-arm64.deb` |
+| Any other Linux, x64 | `OpenBots-<version>-x86_64.AppImage` |
+| Any other Linux, arm64 | `OpenBots-<version>-arm64.AppImage` |
+
+The app carries its own runtime and the chat server, so its first open downloads nothing for
+them: it unpacks, sets OpenBots up with no questions, and opens on your first Bot. Closing the
+window leaves your Bots running; the tray menu has **Quit and Stop Bots**. The app doesn't turn
+on the [always-on service](#always-on) by itself yet: Settings › Computer › **Keeps running after
+a restart** does, and so does `openbots setup` in a terminal.
+
+Settings › General › Desktop app has **Open at login** (a login item on a Mac, an entry in
+`~/.config/autostart` on Linux; it opens to the tray) and the keys for **Quick ask**, the small
+window that sends to your last Bot from anywhere (`Alt+Shift+Space` until you change them). The
+tray's **Start at Login** is the same switch.
+
+There is no app for Intel Macs: the chat server has no build for them. Run OpenBots on a Linux
+machine instead and open it from the Mac's browser ([From your laptop](#from-your-laptop)).
+
+### Open it on a Mac
+
+Open the `.dmg` and drag OpenBots into Applications.
+
+The app isn't signed with an Apple developer certificate yet, so the first time you open a copy
+your browser downloaded, macOS says it can't check it and doesn't open it. Do this once:
+
+1. Open **System Settings**, then **Privacy & Security**.
+2. Scroll down to "OpenBots was blocked to protect your Mac" and click **Open Anyway**.
+3. Confirm with your password or Touch ID.
+
+From then on it opens like any other app. Or skip that step by letting the installer fetch the
+app: a file a terminal downloads isn't held back, and the installer checks its sha256 first.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh -s -- --app
+```
+
+It puts `OpenBots.app` in `~/Applications` and opens it.
+
+One thing a Mac doesn't have yet: [a Bot's own browser](computer.md) works on Linux only today.
+Chats, connected apps, routines and rooms all work on a Mac.
+
+### Open it on Linux
+
+- **Debian and Ubuntu:** `sudo apt install ./OpenBots-<version>-amd64.deb` (or `-arm64.deb`).
+  OpenBots is then in your applications menu, and `apt remove openbots` removes it.
+- **Any other distribution:** make the AppImage runnable and open it:
+  `chmod +x OpenBots-<version>-x86_64.AppImage && ./OpenBots-<version>-x86_64.AppImage`. It adds
+  itself to your applications menu the first time it runs, and again if you move the file. Where
+  FUSE isn't set up it says so: add `--appimage-extract-and-run`. Or let the installer fetch it,
+  with its sha256 checked first: add `--app` to the one-line command, as for a Mac. It goes to
+  `~/.local/share/openbots/OpenBots.AppImage`.
+
+An AppImage keeps a copy of its own runtime in `~/.local/share/openbots/runtime/<version>/`
+(about 300 MB), because your Bots keep running after the window closes. It removes an older
+version's copy once nothing runs from it.
+
+Bots' commands run inside a sandbox that needs `bwrap` and `socat` on Linux
+([What you need](#what-you-need)). The app says so on its first screen when they're missing and
+gives the one command that installs OpenBots' own copies, with no `sudo`.
+
+## The one-line installer
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
+```
+
+What it does, in order:
+
+1. Works out your system (Linux or macOS, x64 or arm64) and finds the newest release. While there
+   is no stable release yet it takes the newest prerelease.
+2. Downloads the release's `openbots-<version>.tgz` and its `SHA256SUMS` over https into a
+   private folder inside `~/.openbots`, and checks the file's sha256 against that list. If they
+   differ it stops there: nothing is unpacked, nothing runs, and the download is removed.
+3. Picks a Node to run OpenBots on: the `node` on your `PATH` when it is 24.13.1 or newer.
+   Otherwise it downloads Node 26.14.0 from nodejs.org into `~/.openbots/node-runtime/`, checked
+   against a sha256 written in the installer, and uses that. Your system's Node is never touched.
+4. Hands over to `openbots setup`, which asks nothing. Setup also turns on the always-on service,
+   so OpenBots comes back after a restart ([Always on](#always-on)): a user service on Linux, a
+   login item on a Mac, two crontab lines where there is neither. Add `-- --no-service` to skip it.
+
+It never uses `sudo` and never edits your shell's startup files: when `~/.local/bin` isn't on your
+`PATH` it prints the one line to add. Everything it writes is inside your home folder, with one
+exception: on a Linux with no user service manager, the always-on service is two lines in your own
+crontab.
+
+**Run it again any time.** With the same release installed it downloads nothing and runs setup,
+which repairs what's off and says "Nothing changed" when everything is right. With a newer release
+out it updates, the way `openbots update` does.
+
+| Option | What it does |
+| --- | --- |
+| `--version X` | Install exactly release X |
+| `--app` | Install the desktop app instead of the command |
+| `--yes` | Passed on to setup and update: no question, for a script (an update then restarts without asking) |
+| `--no-setup` | Install the command only; run `openbots setup` yourself later |
+| `--dry-run` | Print what it would download and where it would go; write nothing |
+| `-- ARGS` | Pass ARGS on to `openbots setup`, for example `-- --no-service` to not keep OpenBots running across restarts |
+
+Options go after `sh -s --`: `curl -fsSL …/install.sh | sh -s -- --dry-run`. `OPEN_BOTS_HOME`
+picks another state folder and `OPEN_BOTS_BIN_DIR` another folder for the command; both must be
+inside your home.
+
+To read it before you run it, download it first:
+`curl -fsSLO https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh`, read
+it, then `sh install.sh`. Each release also carries the `install.sh` it was built with.
+
+On a minimal Linux image Node needs one library the image may lack. The installer names it when
+that happens: `apt install libatomic1` on Debian and Ubuntu, `dnf install libatomic` on Fedora.
 
 ## What you need
 
 | | |
 | --- | --- |
-| **Computer** | Linux x64, tested on Amazon Linux 2 and newer, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). No Windows install yet. |
+| **Computer** | Linux on x64 or arm64, or a Mac with Apple silicon ([On a Mac](#on-a-mac)). Old distributions work too ([Older Linux](#older-linux-glibc-older-than-228)). No Intel Mac and no Windows install yet. |
 | **Apps** (optional) | Connected apps need glibc 2.35. On an older Linux (Amazon Linux 2 has 2.26) they run with OpenBots' own system libraries, nothing to install ([Older Linux](#older-linux-glibc-older-than-228)). |
-| **Node** | Node 24.13.1 or newer (`npx` comes with it). The chat server brings its own runtime. [Get Node](#get-node) if you don't have it. From a checkout: Node 26.14.0 and git. |
+| **Node** | Nothing to install. The desktop app brings its own runtime, and the installer uses your Node when it is 24.13.1 or newer, else brings one ([The one-line installer](#the-one-line-installer)). From a checkout: Node 26.14.0 and git. |
 | **Claude** | A Claude plan that includes Claude Code (for example Pro or Max), an Anthropic API key, or Amazon Bedrock. Already use [Claude Code](https://code.claude.com/)? OpenBots finds it on your `PATH` and in the usual install folders (`~/.local/bin`, Homebrew, `/usr/local/bin`, npm, bun and Volta) and uses its sign-in. Don't have it? The first screen installs it for you and signs you in (**Connect Claude**, [below](#set-up-only-if-something-needs-you)). Installed later by hand, it is picked up within a minute, with no restart. |
 | **Codex** (optional) | For Codex Bots: the Codex CLI and a ChatGPT plan that includes Codex. Once `codex` is found the same way, **Bots (Codex)** sets itself up and shows in the provider picker. Codex Bots still sign in once on their own ([Codex Bots](codex-bots.md)). |
 | **Usage** | Bots and their routines use your plan's usage, like your own sessions do. Claude Bots use your Claude Code sign-in and nothing else of `~/.claude`: none of your settings, hooks, `CLAUDE.md`, agents, skills, plugins or MCP servers. Your `~/.codex` is never used. |
@@ -20,9 +155,11 @@ hosts, other ports, other state dirs, paired browsers, and a full removal.
 
 ### Get Node
 
-Check with `node --version`. Older than 24.13.1, or none? Any of these works:
+You don't need to: the installer brings Node when yours is missing or older than 24.13.1, into
+`~/.openbots/node-runtime/`, and `openbots uninstall` removes it again. If you'd rather use your
+own, install it first and the installer uses it. Check with `node --version`. Any of these works:
 
-- **From nodejs.org:** download the Linux x64 "Prebuilt Binaries" for Node 24 from
+- **From nodejs.org:** download the "Prebuilt Binaries" for Node 24 or newer from
   [nodejs.org/en/download](https://nodejs.org/en/download), unpack it and put its `bin` on your `PATH`:
 
   ```sh
@@ -35,41 +172,42 @@ Check with `node --version`. Older than 24.13.1, or none? Any of these works:
 - **Your distro's package**, if it has Node 24 or newer.
 
 An older Linux (glibc older than 2.28, such as Amazon Linux 2 or CentOS 7) can't run the nodejs.org
-build: `node` stops with "GLIBC_2.28 not found". Use the same version's `linux-x64-glibc-217`
-build from [unofficial-builds.nodejs.org](https://unofficial-builds.nodejs.org/download/release/)
-instead, unpacked the same way. OpenBots' own server needs nothing more: it brings a newer glibc
-by itself ([Older Linux](#older-linux-glibc-older-than-228)).
+build: `node` stops with "GLIBC_2.28 not found". The installer knows and fetches the
+`linux-x64-glibc-217` build from
+[unofficial-builds.nodejs.org](https://unofficial-builds.nodejs.org/download/release/) instead; by
+hand, unpack that build the same way. OpenBots' own server needs nothing more: it brings a newer
+glibc by itself ([Older Linux](#older-linux-glibc-older-than-228)).
 
 ## What you install
 
-The release file (`npx --yes --package=./openbots-<version>.tgz openbots`) runs `openbots setup` when nothing is
-installed yet and it runs in a terminal; without one (a script, CI) a bare command is `status`, so
-run `openbots setup` there. With an install present, any copy of the command runs that
-install's (a bare one is `status`).
+The installer and the desktop app both install the release's package, `openbots-<version>.tgz`,
+and run its `openbots setup`, which asks nothing, so it runs the same in a script or CI. With an
+install present, any copy of the command runs that install's (a bare `openbots` is `status`).
 
 - **One package, one pinned server.** The package holds the launcher and the web app, and pins the
   exact chat server it was tested with: the server's own release archive for your platform, by
-  sha256. Setup downloads it once from GitHub (about 120 MB for Linux x64), checks it against that
+  sha256. Setup downloads it once from GitHub (about 170 MB for Linux x64), checks it against that
   sha256 before anything unpacks it, and keeps it in `~/.cache/openbots`; nothing downloads it
-  again when OpenBots starts or restarts. There is no server to install by hand, and an update
+  again when OpenBots starts or restarts. The desktop app carries that archive inside it, so its
+  setup downloads nothing. There is no server to install by hand, and an update
   never moves the server on its own: it moves only with an OpenBots release. Offline, pass
   `openbots setup --server-archive <file>` (or set `OPEN_BOTS_SERVER_ARCHIVE`): the file is checked
   against the same sha256.
 - **If you already run that open-source server** for your own coding (`~/.t3`, ports 3773 and
   3774), OpenBots never changes it, reads from it or connects to it. The launcher refuses those
   ports on every command, and its service has its own name (`openbots`), never that server's.
-- **The npm package isn't published yet**, so the npm registry doesn't have OpenBots. Use the
-  release file you were given: check it with `sha256sum openbots-<version>.tgz` against the sha256
-  that came with it, then `npx --yes --package=./openbots-<version>.tgz openbots` from its folder
-  (the `./` matters). Or build the same package from a checkout with
-  `npm run setup && npm run build`, then `npm run pack` (it prints the tarball's path and sha256,
-  e.g. `.cache/pack/openbots-0.6.0-alpha.13.tgz`), then
-  `npx --yes --package=./.cache/pack/openbots-<version>.tgz openbots` (npm 11 runs a bare tarball
-  path as a file). That installs OpenBots into `~/.openbots/app` and runs setup; from then on use
-  `openbots`.
+- **From a release file, by hand.** OpenBots isn't on the npm registry. The installer is the
+  short way; the long way is the same steps yourself. Download `openbots-<version>.tgz` and
+  `SHA256SUMS` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases),
+  check the file with `sha256sum -c SHA256SUMS --ignore-missing`, then
+  `npx --yes --package=./openbots-<version>.tgz openbots` from its folder (the `./` matters: npm
+  11 runs a bare tarball path as a file). That needs Node 24.13.1 or newer. Or build the same
+  package from a checkout with `npm run setup && npm run build`, then `npm run pack`, which prints
+  the tarball's path and sha256. Either way it installs OpenBots into `~/.openbots/app` and runs
+  setup; from then on use `openbots`.
 - **Disk:** about 500 MB for an install: each version is about 35 MB, setup keeps two, the
   server's runtime in `~/.openbots/runtime` is about 300 MB, and its archive in the cache about
-  120 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
+  170 MB. An update keeps the runtimes the two kept versions pin. Chats grow from there.
 
 ### Files setup writes
 
@@ -79,6 +217,7 @@ install's (a bare one is `status`).
 | `~/.openbots/runtime/` | The pinned chat server, unpacked from its release archive (on an old glibc, a patched copy). |
 | `~/.cache/openbots/server/<sha256>.tar.gz` | The server's release archive, named by its sha256, so a reinstall needs no download. `OPEN_BOTS_CACHE_DIR` moves it. |
 | `~/.openbots/app/current` | A link to the version that runs. |
+| `~/.openbots/node-runtime/v<version>/` | The Node the installer brought, only when yours was missing or too old. `openbots uninstall` removes it. |
 | `~/.local/bin/openbots` | A small `sh` command that runs `current` with the Node that installed it. Setup never replaces a file it didn't write (a checkout's `npm run install-cli` command stays). `--bin-dir DIR` or `OPEN_BOTS_BIN_DIR` puts it elsewhere. |
 | `~/.openbots/config/install.json` | The installed versions, the command, the service. Owner-only. |
 | `~/.openbots/config/service.env` | What the service runs with, since a service doesn't inherit your shell: a `PATH` with only Node's, Claude Code's, Codex's and Tailscale's dirs, the command's dir and the system dirs, plus the provider variables you said yes to. Owner-only, and denied to Bots. |
@@ -123,6 +262,8 @@ What it does, in order:
    package (Linux x64), tried here before they are used: no question, no `sudo`, no download
    (`--tools-from` takes another copy; [the sandbox without root](sandbox-without-root.md)). Setup
    never runs `sudo`. If the sandbox still can't work, one line says the one command that fixes it.
+   A Bot's own browser isn't part of setup: the Computer tab installs the browser when a Bot
+   needs one ([A Bot's own browser](computer.md)).
 4. **Claude Code and Codex.** It looks for both and says in one line what it found, and whether
    Claude Code is signed in when the server already knows. It installs neither. With no Claude
    Code, the line says "the first screen installs it for you", and it does: **Connect Claude**
@@ -238,10 +379,10 @@ Ctrl-C closes the tunnel without stopping anything there.
 - A port taken on your laptop (another `connect`, a local OpenBots) is refused: stop what holds it.
 - The link never shows in your terminal. `--print` prints it and a QR code instead of opening a
   browser (connect needs that on a laptop without a desktop).
-- `openbots-connect.mjs` comes with the release (`npm run pack` writes it beside the tarball; Node's
-  built-ins only, nothing to install). With OpenBots installed on the laptop, `openbots connect
-  you@your-server` does the same, or `npx --yes --package=./openbots-<version>.tgz openbots connect
-  you@your-server` from the release file's folder.
+- `openbots-connect.mjs` is one file with Node's built-ins only, nothing to install: it is
+  `dist/openbots-connect.mjs` inside the release's `openbots-<version>.tgz` (`npm run pack` also
+  writes it beside the tarball). With OpenBots installed on the laptop, `openbots connect
+  you@your-server` does the same.
 
 The same by hand, if you'd rather (use your install's ports, `openbots status` shows them):
 
@@ -364,7 +505,9 @@ removed) and stops nothing: OpenBots runs until the computer restarts. On turns 
 without a restart. The row shows what the service manager says afterwards; when something is left
 (lingering, a key the service doesn't keep) or a change failed, a line under it says so with the
 command that does it in a terminal. Settings asks nothing and never runs `sudo`. A later
-`openbots setup` keeps your "off".
+`openbots setup` keeps your "off". On a Mac, open OpenBots from Applications before you turn it
+on: a copy opened from its disk image, or a downloaded copy macOS runs from a temporary place,
+is gone after a restart, so the row says to move it instead of turning on.
 
 - **Linux with a user service manager:** a systemd user unit, `openbots.service`, with
   `Restart=always`, and lingering turned on for your user (so it runs after you log out and starts
@@ -399,11 +542,22 @@ another service of yours may rely on it (`loginctl disable-linger "$(id -un)"` t
 
 ## Update
 
-Updates from npm will be enabled once the package is published. Until then,
-`openbots update <release> --sha256 <sha256>` takes a release tarball (`.tgz`), its unpacked
-folder (the sha256 is then its `SHA256SUMS` file's) or an `https` URL, with the sha256 you expect;
-`npm run pack` prints a tarball's. Before any of the release runs, it checks that sha256, that the
-release holds no symbolic links, its version, and every file against its `SHA256SUMS`. Then it
+```sh
+openbots update
+```
+
+It finds the newest release on GitHub, says the version it is moving from and to, and goes back
+by itself if the new one doesn't start. While you're on a stable release it takes stable releases
+only; on a prerelease it takes whatever is newest. When nothing is newer it says so and changes
+nothing. Running the one-line installer again does the same.
+
+`openbots update <version>` installs exactly that release, an older one included: that's how you
+go back to a version you liked better.
+
+What it does, before any of the release runs: it downloads the release's `SHA256SUMS` and its
+`openbots-<version>.tgz` over https, checks the file's sha256 against that list, checks that the
+release holds no symbolic links, its version, and every file inside against the package's own
+`SHA256SUMS`. A file that fails says `HASH_MISMATCH` and installs nothing. Then it
 downloads the chat server the release pins (or takes `--server-archive <file>`), checks it against
 the release's sha256 and installs it beside the running one's, so a server that fails its check
 changes nothing. Then it installs the release beside the running one, runs its own `setup --check`,
@@ -413,11 +567,18 @@ keeps the running one until `openbots restart`. If the new version doesn't come 
 minutes (or you press Ctrl-C while it waits) it goes back to the previous one by itself, on its
 own server, with nothing to download. Two versions are kept, and the servers they pin.
 
+**From a file you have:** `openbots update <release> --sha256 <sha256>` takes a release tarball
+(`.tgz`), its unpacked folder (the sha256 is then its `SHA256SUMS` file's) or an `https` URL, with
+the sha256 you expect. For a computer that can't reach GitHub.
+
+**The desktop app** updates by installing the newer app: download it and open it, and it moves
+your install to the OpenBots it carries. `openbots update` in a terminal moves the install too;
+the app keeps working on it.
+
 **From 0.5.x:** 0.5's `openbots update` expects the server inside the package and refuses a newer
-release ("the release pins no exact server version"), changing nothing. Run the new release's own
-update instead:
-`npx --yes --package=<release .tgz> openbots update <release .tgz> --sha256 <its sha256>`. It does
-everything above, and goes back to 0.5 if the new version doesn't come up.
+release ("the release pins no exact server version"), changing nothing. Run the one-line
+installer instead: it runs the new release's own update, which does everything above and goes
+back to 0.5 if the new version doesn't come up.
 
 A checkout updates with `git pull && npm run setup && npm run build && openbots restart`.
 
@@ -631,7 +792,7 @@ elsewhere is yours to delete by hand).
 2. `openbots uninstall` lists what it removes and asks once (`--yes` for scripts): it stops
    OpenBots (and a managed Executor), removes the service, the `openbots` command setup wrote and
    every installed version. Your Bots, chats, the Codex Bots' sign-in and logs stay in `~/.openbots`,
-   and the release file sets it up again. `openbots uninstall --purge` removes those too, and the
+   and the installer sets it up again. `openbots uninstall --purge` removes those too, and the
    download cache. It deletes only what OpenBots made: a state dir carrying its marker
    (`.openbots-state`) and exactly `~/.cache/openbots` (or `$XDG_CACHE_HOME/openbots`). A cache
    moved with `OPEN_BOTS_CACHE_DIR` is yours to delete; it never deletes `/`, your home, the other
@@ -644,7 +805,8 @@ rm -rf ~/.npm/_npx                     # optional: npm's cache of npx packages (
 ```
 
 Removed without `--purge` and want the rest gone later? The `openbots` command is gone by then, so
-run the release's own: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`
+download `openbots-<version>.tgz` from [the releases page](https://github.com/hrishikeshmane/open-bots/releases)
+and run its own: `npx --yes --package=./openbots-<version>.tgz openbots uninstall --purge`
 (uninstall prints that line too).
 
 From a checkout instead: `openbots stop` (and `openbots service uninstall` if setup installed the

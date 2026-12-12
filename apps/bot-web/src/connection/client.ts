@@ -28,9 +28,21 @@ function browserIndexedDb(): IDBFactory | undefined {
 
 const indexedDb = browserIndexedDb();
 
+/**
+ * localStorage, or memory for this tab where the browser blocks it (site data off): reading
+ * `window.localStorage` throws there, and at module load that left the page on its boot shell.
+ */
+export function browserStorage(): Storage | ReturnType<typeof memoryStorage> {
+  try {
+    return typeof window === "undefined" ? memoryStorage() : window.localStorage;
+  } catch {
+    return memoryStorage();
+  }
+}
+
 /** The browser as the adapter's host: localStorage, IndexedDB, online/offline, tab visibility. */
 export const browserHost: T3Host = {
-  storage: typeof window === "undefined" ? memoryStorage() : window.localStorage,
+  storage: browserStorage(),
   ...(indexedDb === undefined ? {} : { indexedDB: indexedDb }),
   // Not once signed out, not after a week without a connection the server accepted (keptData.ts).
   mayKeep: (environmentId) => mayKeep(environmentId),

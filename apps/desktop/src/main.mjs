@@ -21,13 +21,16 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { appImageFile, ensureRuntime, pruneRuntimes, runtimePaths, runtimeReady, writeMenuEntry } from "./appImage.mjs";
 import { deepLinkInArgv, deepLinkPath } from "./deepLink.mjs";
-import { REPAIR_WORDS, SETUP_ARGS, setupPlan, setupProgress } from "./firstRun.mjs";
+import { REPAIR_WORDS, bundledServerArchive, setupArgs, setupPlan, setupProgress } from "./firstRun.mjs";
 import { launcherCommand, launcherModule, pairWindow, runSetup, stopBots } from "./launcher.mjs";
+import { AT_LOGIN_FLAG, createLoginItem } from "./loginItem.mjs";
 import { menuTemplate } from "./menu.mjs";
 import { createNotices, parseNotice } from "./notices.mjs";
 import { progressPage, statusPage as renderStatusPage } from "./pages.mjs";
 import { parseReport, quickAskTarget } from "./report.mjs";
+import { createDesktopStore, createQuickAskShortcut, createSettingsHandlers, senderWindow } from "./settings.mjs";
 import { captureShellEnvironment, environmentPatch, readShellCache, shellCacheKey, writeShellCache } from "./shellEnv.mjs";
 import { signInCommand } from "./signIn.mjs";
 import { needsYouCount, trayTemplate } from "./tray.mjs";
@@ -39,7 +42,6 @@ const DEV = !app.isPackaged;
 const IS_MAC = process.platform === "darwin";
 const APP_NAME = DEV ? "OpenBots (Dev)" : "OpenBots";
 const SCHEME = DEV ? "openbots-dev" : "openbots";
-const QUICK_ASK_SHORTCUT = process.env.OPEN_BOTS_DESKTOP_QUICK_ASK ?? "Alt+Shift+Space";
 const PARTITION = "persist:openbots";
 // The traffic lights sit in the web app's 52px top bar (bot-ui windowControlsOverlay MACOS_TITLEBAR_HEIGHT).
 const TRAFFIC_LIGHTS = { x: 18, y: 19 };
@@ -59,22 +61,10 @@ const files = {
   window: path.join(app.getPath("userData"), "window-state.json"),
 };
 
-/** What the app remembers (desktop.json): the web app's address and the last Bot. */
-function readDesktop() {
-  let value = {};
-  try {
-    value = JSON.parse(fs.readFileSync(files.desktop, "utf8")) ?? {};
-  } catch {
-    // none yet
-  }
-  return { webUrl: typeof value.webUrl === "string" ? value.webUrl : null, lastSlug: typeof value.lastSlug === "string" ? value.lastSlug : null };
-}
-
-function saveDesktop(patch) {
-  const next = { ...readDesktop(), ...patch };
-  fs.mkdirSync(path.dirname(files.desktop), { recursive: true });
-  fs.writeFileSync(files.desktop, `${JSON.stringify(next)}\n`);
-}
+/** What the app remembers (desktop.json, settings.mjs): the web app's address, the last Bot, the Quick ask keys and the window background. */
+const desktopStore = createDesktopStore({ file: files.desktop });
+const readDesktop = desktopStore.read;
+const saveDesktop = desktopStore.save;
 
 /**
  * The app's one state. `phase`: connecting (asking the launcher), setting-up (the launcher's setup
@@ -94,7 +84,25 @@ const state = {
   quitting: false,
 };
 
-const launcher = launcherCommand({ packaged: app.isPackaged, resourcesPath: process.resourcesPath, appRoot, env: process.env, execPath: process.execPath });
+// An AppImage runs from a mount that goes when the app does, and the launcher outlives the app: it
+// runs from this version's unpacked copy instead (appImage.mjs; `prepareRuntime` unpacks it once).
+const APP_IMAGE = app.isPackaged ? appImageFile() : null;
+/** The launcher package this build carries: its version names the unpacked copy (a build to try has its own, buildVersion.mjs). */
+const carriedVersion = () => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(process.resourcesPath, "openbots", "package.json"), "utf8")).version;
+  } catch {
+    return app.getVersion();
+  }
+};
+const stableRuntime = APP_IMAGE === null ? null : runtimePaths({ env: process.env, home: app.getPath("home"), version: carriedVersion(), execPath: process.execPath, resourcesPath: process.resourcesPath });
+const launcher = launcherCommand({
+  packaged: app.isPackaged,
+  resourcesPath: stableRuntime?.resourcesPath ?? process.resourcesPath,
+  appRoot,
+  env: process.env,
+  execPath: stableRuntime?.execPath ?? process.execPath,
+});
 
 let mainWindow = null;
 let quickWindow = null;
@@ -104,7 +112,8 @@ let trayItems = [];
 const popOuts = new Set();
 const pendingSends = new Map();
 
-const background = () => (nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc");
+// The page's palette as it last said (setWindowBackground), so a new window doesn't flash; the system's light or dark before it has.
+const background = () => readDesktop().background ?? (nativeTheme.shouldUseDarkColors ? "#000000" : "#fcfcfc");
 const originOf = (url) => {
   try {
     return new URL(url).origin;
@@ -114,7 +123,7 @@ const originOf = (url) => {
 };
 const isAppUrl = (url) => state.webUrl !== null && originOf(url) === originOf(state.webUrl);
 
-const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry });
+const statusPage = (title, detail, { retry = false } = {}) => renderStatusPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, detail, retry, reduced: readDesktop().reducedMotion });
 const showPage = (url) => {
   if (mainWindow !== null && !mainWindow.isDestroyed()) void mainWindow.loadURL(url);
 };
@@ -159,22 +168,58 @@ function shellEnvironment({ wait = false } = {}) {
   return wait || !shellCached ? shellCapture : Promise.resolve();
 }
 
+/**
+ * An AppImage's launcher runtime (appImage.mjs): unpacked once per version, before anything runs
+ * the launcher. `{ ok, message }`; every other build is ready as it is.
+ */
+async function prepareRuntime() {
+  if (APP_IMAGE === null || stableRuntime === null) return { ok: true };
+  let result = { ok: true };
+  if (!runtimeReady(stableRuntime)) {
+    showPage(statusPage("Getting OpenBots ready…", null));
+    result = await ensureRuntime({ appImage: APP_IMAGE, paths: stableRuntime });
+    log(result.ok ? `unpacked the launcher's runtime into ${stableRuntime.dir}` : `runtime: ${result.message}`);
+  }
+  try {
+    const removed = pruneRuntimes(stableRuntime);
+    if (removed.length > 0) log("removed older runtime copies:", removed.join(", "));
+  } catch (error) {
+    log("runtime copies:", error?.message ?? error);
+  }
+  return result;
+}
+
+/** The chat server archive this app carries for this computer (firstRun.mjs bundledServerArchive), or null. */
+async function carriedServerArchive() {
+  try {
+    const { archiveName, platformKey, readPin } = await launcherModule(launcher, "serverFetch.mjs");
+    const pin = readPin(path.join(launcher.root, "t3-pin.json"));
+    return bundledServerArchive({ resourcesPath: process.resourcesPath, name: archiveName(pin.tag, platformKey()), exists: fs.existsSync });
+  } catch (error) {
+    log("bundled chat server:", error?.message ?? error);
+    return null;
+  }
+}
+
 /** Runs the launcher's setup with its progress on screen (firstRun.mjs). `plan`: install, upgrade or repair. `{ ok, message }`. */
 async function runSetupScreen(plan) {
   state.phase = "setting-up";
+  const serverArchive = await carriedServerArchive();
+  const serverBundled = serverArchive !== null;
+  const args = setupArgs({ serverArchive });
   const title = plan === "upgrade" ? "Updating OpenBots" : plan === "repair" ? "Repairing OpenBots" : "Setting up OpenBots";
-  const line = plan === "install" ? "The first time takes a minute or two: it downloads the server once." : "This takes a moment.";
+  const line = plan === "install" ? (serverBundled ? "The first time takes about a minute." : "The first time takes a minute or two: it downloads the server once.") : "This takes a moment.";
   let shown = "";
   const render = (lines, finished = false) => {
-    const steps = setupProgress(lines, { finished });
+    const steps = setupProgress(lines, { finished, serverBundled });
     const key = JSON.stringify(steps);
     if (key === shown) return;
     shown = key;
-    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps }));
+    showPage(progressPage({ appName: APP_NAME, dark: nativeTheme.shouldUseDarkColors, title, line, steps, reduced: readDesktop().reducedMotion }));
   };
   render([]);
-  log(`setup (${plan}):`, SETUP_ARGS.join(" "));
-  const result = await runSetup(launcher, SETUP_ARGS, {
+  log(`setup (${plan}):`, args.join(" "));
+  const result = await runSetup(launcher, args, {
     onLine: (text, lines) => {
       if (text.trim() !== "") log("setup:", text);
       render(lines);
@@ -199,7 +244,7 @@ async function setUpIfNeeded(repair = false) {
     const layout = resolveLayout({ dev: false });
     const bundled = JSON.parse(fs.readFileSync(path.join(launcher.root, "package.json"), "utf8")).version;
     const installed = install.currentVersion(layout);
-    if (installed !== null && install.linkRuntime(layout, process.execPath)) log("the openbots command now runs", process.execPath);
+    if (installed !== null && install.linkRuntime(layout, launcher.command)) log("the openbots command now runs", launcher.command);
     plan = repair ? "repair" : setupPlan({ packaged: true, installed, bundled, newer: install.newerVersion });
   } catch (error) {
     return { ok: false, message: error?.message ?? String(error), ran: false };
@@ -246,6 +291,8 @@ function failed(message) {
 async function openApp() {
   if (app.isPackaged && !state.setUp) {
     showPage(statusPage("Starting OpenBots…", null));
+    const runtime = await prepareRuntime();
+    if (!runtime.ok) return void failed(runtime.message);
     const setup = await setUpIfNeeded();
     if (!setup.ok) return void failed(setup.message);
     if (setup.ran) state.webUrl = null;
@@ -425,7 +472,7 @@ function toggleQuickAsk() {
     quickWindow.on("blur", () => closeQuickAsk());
     quickWindow.webContents.on("will-navigate", (event) => event.preventDefault());
     quickWindow.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"));
+    void quickWindow.loadFile(path.join(here, "quickAsk", "index.html"), readDesktop().reducedMotion ? { query: { motion: "reduced" } } : {});
     quickWindow.once("ready-to-show", () => {
       quickWindow.show();
       quickWindow.focus();
@@ -446,18 +493,33 @@ function closeQuickAsk() {
 }
 
 /**
- * Whether the app opens at login (a packaged app on macOS only; a dev build would register
- * Electron itself), or null where the menu doesn't offer it.
+ * Open at login (loginItem.mjs): a packaged Mac app's login item, or a Linux autostart entry (a dev
+ * build's too). `startsAtLogin()` is null where it isn't offered (a Mac dev build would register
+ * Electron itself).
  */
-const startsAtLogin = () => (IS_MAC && !DEV ? app.getLoginItemSettings().openAtLogin : null);
+const loginItem = createLoginItem({ app, platform: process.platform, dev: DEV, env: process.env, home: app.getPath("home"), execPath: process.execPath, appImage: APP_IMAGE, mainScript: path.join(here, "main.mjs"), name: APP_NAME });
+const startsAtLogin = () => (loginItem.supported ? loginItem.isOn() : null);
 
 function toggleStartAtLogin() {
   const on = startsAtLogin();
   if (on === null) return;
-  app.setLoginItemSettings({ openAtLogin: !on });
-  log(`start at login: ${startsAtLogin() ? "on" : "off"}`);
+  const result = loginItem.set(!on);
+  log(`start at login: ${result.ok ? (result.on ? "on" : "off") : result.error}`);
   updateTray();
 }
+
+/** The global Quick ask keys (settings.mjs): the saved ones, a change from Settings, shown in the menu and the tray. */
+const quickAsk = createQuickAskShortcut({
+  globalShortcut,
+  store: desktopStore,
+  env: process.env,
+  onPress: () => toggleQuickAsk(),
+  onChange: () => {
+    installMenu();
+    updateTray();
+  },
+  log,
+});
 
 /**
  * Quit and Stop Bots: the launcher's `stop` (server, web app, launcher API, Executor), then quit.
@@ -476,8 +538,8 @@ function updateTray() {
   const bots = state.report?.bots ?? [];
   const count = needsYouCount(bots);
   const actions = { open: openPath, quickAsk: toggleQuickAsk, quit: () => app.quit(), quitAndStop: DEV ? null : () => void quitAndStopBots(), toggleStartAtLogin };
-  const template = trayTemplate(bots, actions, { quickAskAccelerator: QUICK_ASK_SHORTCUT, startAtLogin: startsAtLogin() });
-  const key = JSON.stringify([count, template.map((item) => [item.label ?? item.type, item.checked ?? null])]);
+  const template = trayTemplate(bots, actions, { quickAskAccelerator: quickAsk.current().accelerator, startAtLogin: startsAtLogin() });
+  const key = JSON.stringify([count, template.map((item) => [item.label ?? item.type, item.checked ?? null, item.accelerator ?? null])]);
   if (tray === null || key === trayKey) return;
   trayKey = key;
   trayItems = template;
@@ -488,10 +550,29 @@ function updateTray() {
 }
 
 function createTray() {
-  const icon = nativeImage.createFromPath(path.join(appRoot, "resources", "trayTemplate.png"));
-  icon.setTemplateImage(true);
-  tray = new Tray(icon);
+  // macOS tints a template image for the menu bar; a Linux panel shows the file as it is, so it gets the app's own icon.
+  const icon = IS_MAC ? nativeImage.createFromPath(path.join(appRoot, "resources", "trayTemplate.png")) : nativeImage.createFromPath(path.join(appRoot, "resources", "icon.png")).resize({ width: 22, height: 22 });
+  if (IS_MAC) icon.setTemplateImage(true);
+  try {
+    tray = new Tray(icon);
+  } catch (error) {
+    // A desktop without a tray: the window and the menu still do everything.
+    log("no tray:", error?.message ?? error);
+    return;
+  }
   updateTray();
+}
+
+/** An AppImage has no installer: the app puts itself in the applications menu (appImage.mjs). */
+function registerAppImage() {
+  if (APP_IMAGE === null) return;
+  try {
+    const entry = writeMenuEntry({ appImage: APP_IMAGE, iconSource: path.join(appRoot, "resources", "icon.png"), env: process.env, home: app.getPath("home") });
+    if (entry.changed) log("menu entry:", entry.file);
+    else if (entry.reason) log(`menu entry: ${entry.reason}; left as it is`);
+  } catch (error) {
+    log("menu entry:", error?.message ?? error);
+  }
 }
 
 /** Presses an accelerator ("CmdOrCtrl+K") in the main window's page, as the keyboard would. */
@@ -516,15 +597,12 @@ function installMenu() {
     external: (url) => void shell.openExternal(url),
     quitAndStop: DEV ? null : () => void quitAndStopBots(),
   };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(actions, { appName: APP_NAME, isMac: IS_MAC, quickAskAccelerator: QUICK_ASK_SHORTCUT })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(actions, { appName: APP_NAME, isMac: IS_MAC, quickAskAccelerator: quickAsk.current().accelerator })));
 }
 
-/** Only the web app's own pages (the main window and popped-out chats) talk to the app. */
-function trustedSender(event) {
-  const url = event.senderFrame?.url ?? "";
-  const owner = BrowserWindow.fromWebContents(event.sender);
-  return isAppUrl(url) && owner !== null && (owner === mainWindow || popOuts.has(owner));
-}
+/** Only the web app's own pages (the main window and popped-out chats, their top frame) talk to the app (settings.mjs senderWindow). */
+const trustedWindow = (event) => senderWindow(event, { isAppUrl, windowOf: (contents) => BrowserWindow.fromWebContents(contents), windows: () => [mainWindow, ...popOuts] });
+const trustedSender = (event) => trustedWindow(event) !== null;
 
 function handleReport(value) {
   const report = parseReport(value);
@@ -597,6 +675,28 @@ function installIpc() {
   ipcMain.on("quick-ask:close", (event) => {
     if (fromQuickAsk(event)) closeQuickAsk();
   });
+  // Settings › General's Desktop app rows (preload.cjs; settings.mjs checks each sender and argument).
+  const settings = createSettingsHandlers({
+    trust: (event) => {
+      const window = trustedWindow(event);
+      return window === null ? null : { window, main: window === mainWindow };
+    },
+    loginItem,
+    quickAsk,
+    store: desktopStore,
+    onLoginItemChanged: updateTray,
+    // The Quick ask panel reads its motion when it loads: a change takes effect on its next open.
+    onMotionChanged: () => {
+      if (quickWindow !== null && !quickWindow.isDestroyed() && !quickWindow.isVisible()) quickWindow.destroy();
+    },
+    log,
+  });
+  ipcMain.handle("openbots:get-open-at-login", settings.getOpenAtLogin);
+  ipcMain.handle("openbots:set-open-at-login", settings.setOpenAtLogin);
+  ipcMain.handle("openbots:get-quick-ask", settings.getQuickAsk);
+  ipcMain.handle("openbots:set-quick-ask", settings.setQuickAsk);
+  ipcMain.on("openbots:window-background", settings.setWindowBackground);
+  ipcMain.on("openbots:reduced-motion", settings.setReducedMotion);
 }
 
 /**
@@ -641,7 +741,7 @@ app.on("open-url", (event, url) => {
 app.on("second-instance", (_event, argv) => {
   const link = deepLinkInArgv(argv, SCHEME);
   if (link !== null) handleLink(link);
-  else showMain();
+  else if (!argv.includes(AT_LOGIN_FLAG)) showMain();
 });
 
 app.on("before-quit", () => {
@@ -664,11 +764,18 @@ app.whenReady().then(() => {
   installIpc();
   installMenu();
   createTray();
+  registerAppImage();
   // A login item names the app where it was when it was turned on: register it again from here (the app may have moved).
-  if (startsAtLogin()) app.setLoginItemSettings({ openAtLogin: true });
-  if (!globalShortcut.register(QUICK_ASK_SHORTCUT, toggleQuickAsk)) log(`quick ask: ${QUICK_ASK_SHORTCUT} is taken by another app`);
-  // Opened at login (Start at Login): Bots come up, the window waits in the menu bar.
-  mainWindow = createMainWindow({ hidden: IS_MAC && !DEV && app.getLoginItemSettings().wasOpenedAtLogin === true });
+  try {
+    loginItem.refresh();
+  } catch (error) {
+    log("open at login:", error?.message ?? error);
+  }
+  quickAsk.start();
+  // Opened at login: Bots come up, the window waits in the menu bar (on Linux only when there is a tray to open it from).
+  const atLogin = loginItem.openedAtLogin(process.argv);
+  if (atLogin) log("opened at login");
+  mainWindow = createMainWindow({ hidden: atLogin && (IS_MAC || tray !== null) });
   void openApp();
   // scripts/qa.mjs drives these through the main process's inspector (dev only).
   if (DEV && process.env.OPEN_BOTS_DESKTOP_QA === "1") {

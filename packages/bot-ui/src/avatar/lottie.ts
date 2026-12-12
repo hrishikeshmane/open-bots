@@ -14,16 +14,41 @@
 import type { AvatarShapeId } from "@open-bots/bot-kit/domain";
 
 import { CHARACTER, type Character } from "./characters.ts";
-import { EASES, MOTION, type Clip, type Ease, type EyeName, type FamilyMotion, type Key, type Pose } from "./motion.ts";
+import { EASES, MOTION, type Clip, type Ease, type EyeName, type FamilyMotion, type Key, type Pose, type Snap } from "./motion.ts";
 import { clipsOf, segmentsOf, type Segment } from "./segments.ts";
-import { baseOf, eyeRect, happyEyes } from "./still.ts";
+import { baseOf, EYE_INK, eyeRect, GLINT_FOR, glintRect, happyEyes, type PaintLayer } from "./still.ts";
 
 export const BODY_CLASS = "bot-avatar-body";
 export const EDGE_CLASS = "bot-avatar-edge";
+/** The eyes' glints (the player drops their group where the avatar is too small: ./still.ts detailOf). */
+export const GLINT_CLASS = "bot-avatar-glint";
+
+/**
+ * Dresses an animation the player has drawn: the body wears `currentColor`, and its form (the
+ * shadow, the light and the grain: ./still.ts `paintLayers`) is laid over it inside the body's own
+ * group, so it moves with the body and the file carries none of it. The form never animates, so
+ * the player never visits it on a frame.
+ */
+export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer>): void {
+  for (const edge of root.querySelectorAll<SVGElement>(".bot-avatar-edge")) edge.style.stroke = "currentColor";
+  for (const body of root.querySelectorAll<SVGElement>(".bot-avatar-body")) {
+    body.style.fill = "currentColor";
+    let after: Element = body;
+    for (const layer of paint) {
+      const path = body.ownerDocument.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", layer.d);
+      path.setAttribute("fill", layer.fill);
+      path.setAttribute("fill-opacity", String(layer.opacity));
+      after.after(path);
+      after = path;
+    }
+  }
+}
 
 /** The colour written into the file for a viewer that does not tint: a quiet grey. */
 const UNTINTED = [0.54, 0.56, 0.62, 1];
 const WHITE = [1, 1, 1, 1];
+const rgba = (hex: string) => [...[1, 3, 5].map((at) => num(parseInt(hex.slice(at, at + 2), 16) / 255)), 1];
 
 const num = (value: number) => +value.toFixed(3);
 
@@ -191,7 +216,7 @@ interface ChannelKey {
 }
 
 /** One channel's keys for one clip, in ms from the clip's start: the track that moves it, else its pose held. */
-function clipKeys(channel: Channel, clip: Clip, pose: Pose, stepped: boolean): ReadonlyArray<{ readonly at: number; readonly value: Value; readonly ease: Ease }> {
+function clipKeys(channel: Channel, clip: Clip, pose: Pose): ReadonlyArray<{ readonly at: number; readonly value: Value; readonly ease: Ease }> {
   const owners = clip.tracks.filter((track) => track.some((key) => FIELDS[channel].some((field) => key[field] !== undefined)));
   if (owners.length > 1) throw new Error(`two tracks of one clip move ${channel}`);
   const rest = valueOf(channel, pose);
@@ -199,11 +224,60 @@ function clipKeys(channel: Channel, clip: Clip, pose: Pose, stepped: boolean): R
   if (owners.length === 0) return [{ at: 0, value: rest, ease: "step" }];
   const track: ReadonlyArray<Key> = owners[0]!;
   const read = (key: Key): Value => valueOf(channel, { ...pose, ...Object.fromEntries(Object.entries(key).filter(([name, value]) => name !== "at" && name !== "ease" && value !== undefined)) } as Pose);
-  const keys = track.map((key) => ({ at: key.at, value: read(key), ease: stepped ? ("step" as const) : (key.ease ?? "out") }));
-  if (keys[0]?.at !== 0) keys.unshift({ at: 0, value: rest, ease: stepped ? "step" : "out" });
+  const keys = track.map((key) => ({ at: key.at, value: read(key), ease: key.ease ?? ("out" as const) }));
+  if (keys[0]?.at !== 0) keys.unshift({ at: 0, value: rest, ease: "out" });
   if (keys.at(-1)!.at < clip.ms) keys.push({ at: clip.ms, value: rest, ease: "step" });
   if (keys.some((key, index) => index > 0 && key.at <= keys[index - 1]!.at)) throw new Error(`a clip's keys for ${channel} are out of order`);
   return keys;
+}
+
+/** A cubic-bezier ease (x1, y1, x2, y2) at progress `x`: the curve's y where its x is `x`. */
+export function easeAt([x1, y1, x2, y2]: readonly [number, number, number, number], x: number): number {
+  const at = (a: number, b: number, t: number) => 3 * a * t * (1 - t) ** 2 + 3 * b * t * t * (1 - t) + t ** 3;
+  let [low, high] = [0, 1];
+  for (let i = 0; i < 40; i += 1) {
+    const mid = (low + high) / 2;
+    if (at(x1, x2, mid) < x) low = mid;
+    else high = mid;
+  }
+  return at(y1, y2, (low + high) / 2);
+}
+
+/** A channel's value `ms` into a clip, eased between its keys. */
+function sample(keys: ReadonlyArray<{ readonly at: number; readonly value: Value; readonly ease: Ease }>, ms: number): Value {
+  const next = keys.findIndex((key) => key.at > ms);
+  if (next === -1) return keys.at(-1)!.value;
+  if (next === 0) return keys[0]!.value;
+  const [a, b] = [keys[next - 1]!, keys[next]!];
+  if (a.ease === "step" || typeof a.value === "string") return a.value;
+  const k = a.ease === "linear" ? (ms - a.at) / (b.at - a.at) : easeAt(EASES[a.ease], (ms - a.at) / (b.at - a.at));
+  if (typeof a.value === "number") return a.value + ((b.value as number) - a.value) * k;
+  const [from, to] = [a.value as readonly [number, number], b.value as readonly [number, number]];
+  return [from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k];
+}
+
+/** A value on the snap's grid: whole cells, whole scale steps, quarter turns. */
+function snapped(channel: Channel, value: Value, snap: Snap): Value {
+  const to = (step: number, n: number) => num(Math.round(n / step) * step);
+  if (typeof value === "string") return value;
+  if (typeof value === "object") return [to(snap.scale, value[0]), to(snap.scale, value[1])];
+  return to(channel === "spin" || channel === "rot" ? snap.turn : snap.cell, value);
+}
+
+/**
+ * A snapped family's keys for one clip: every frame sampled from the eased keys and snapped, as
+ * holds, one key wherever the snapped value changes.
+ */
+function snappedKeys(channel: Channel, clip: Clip, pose: Pose, motion: FamilyMotion & { readonly snap: Snap }): ReadonlyArray<{ readonly at: number; readonly value: Value; readonly ease: Ease }> {
+  const keys = clipKeys(channel, clip, pose);
+  const perFrame = 1000 / motion.fps;
+  const frames = Math.round(clip.ms / perFrame);
+  const out: Array<{ at: number; value: Value; ease: Ease }> = [];
+  for (let frame = 0; frame <= frames; frame += 1) {
+    const value = snapped(channel, sample(keys, Math.min(frame * perFrame, clip.ms)), motion.snap);
+    if (out.length === 0 || !same(out.at(-1)!.value, value)) out.push({ at: frame * perFrame, value, ease: "step" });
+  }
+  return out;
 }
 
 interface Timeline {
@@ -219,7 +293,7 @@ export function timelineOf(motion: FamilyMotion): Timeline {
   clipsOf(motion).forEach(({ clip, pose }, index) => {
     const { from } = segments[index]!;
     for (const channel of CHANNELS) {
-      const list = clipKeys(channel, clip, pose, motion.stepped);
+      const list = motion.snap === null ? clipKeys(channel, clip, pose) : snappedKeys(channel, clip, pose, motion as FamilyMotion & { readonly snap: Snap });
       list.forEach((key, at) => keys[channel].push({ t: num(from + key.at / perFrame), value: key.value, ease: at === list.length - 1 ? "step" : key.ease }));
     }
   });
@@ -293,9 +367,17 @@ function layerShapes(character: Character, motion: FamilyMotion, timeline: Timel
   };
   const happy = happyEyes(character);
   const shown = (on: boolean) => property(keys.eye, (value) => ((value === "happy") === on ? 100 : 0));
+  const [ink, inkName] = character.eyes.ink ? [rgba(EYE_INK), "ink"] : [WHITE, "white"];
+  // An ink eye's glint: a white cell in its top corner while the eye is open.
+  const glint = (index: 0 | 1) => {
+    const at = glintRect(character, index);
+    return { ty: "rc", nm: index === 0 ? "left" : "right", d: 1, p: fixed([at.x + at.w / 2, at.y + at.h / 2]), s: fixed([1, 1]), r: fixed(0) };
+  };
+  const glints = character.eyes.ink ? [group("glint", [glint(0), glint(1), fill(WHITE, "white", GLINT_CLASS), transform({ o: property(keys.eye, (value) => (GLINT_FOR.has(value as EyeName) ? 100 : 0)) })])] : [];
   const eyes = group("eyes", [
-    group("open", [rect(0), rect(1), fill(WHITE, "white"), transform({ o: shown(false) })]),
-    group("happy", [...toBeziers(happy.d).map((bezier) => shape(bezier, "arc")), happy.stroke === null ? fill(WHITE, "white") : stroke(WHITE, happy.stroke, "white"), transform({ o: shown(true) })]),
+    ...glints,
+    group("open", [rect(0), rect(1), fill(ink, inkName), transform({ o: shown(false) })]),
+    group("happy", [...toBeziers(happy.d).map((bezier) => shape(bezier, "arc")), happy.stroke === null ? fill(ink, inkName) : stroke(ink, happy.stroke, inkName), transform({ o: shown(true) })]),
     transform({
       a: fixed([tilt[1], tilt[2]]),
       p: { s: true, x: property(keys.lookX, (value) => tilt[1] + (value as number)), y: property(keys.lookY, (value) => tilt[2] + (value as number)) },
@@ -340,6 +422,9 @@ export function buildLottie(id: AvatarShapeId) {
     ddd: 0,
     assets: [],
     markers: timeline.segments.map((segment) => ({ cm: segment.name, tm: segment.from, dr: segment.frames })),
+    // A snapped family's frames where anything changes; every frame between two holds what the
+    // first drew, so the player draws only these (./player.ts). Lottie ignores the field.
+    ...(motion.snap === null ? {} : { changes: [...new Set(Object.values(timeline.keys).flatMap((list) => list.map((key) => key.t)))].toSorted((a, b) => a - b) }),
     layers: [
       {
         ty: 4,

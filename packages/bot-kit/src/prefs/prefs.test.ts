@@ -96,6 +96,16 @@ describe("Appearance: accent and spellcheck", () => {
     expect(readPrefs(store).spellcheck).toBe(false);
     expect(parsePrefs(JSON.stringify({ spellcheck: "no" })).spellcheck).toBe(true);
   });
+
+  it("reads Medium width and the system's motion until they are chosen, and keeps each choice", () => {
+    const store = storage({ [PREFS_KEY]: JSON.stringify({ version: 1, accent: "neutral" }) });
+    expect([readPrefs(store).chatWidth, readPrefs(store).motion]).toEqual(["medium", "system"]);
+    writePrefs(store, { chatWidth: "wide" });
+    writePrefs(store, { motion: "reduced" });
+    expect([readPrefs(store).chatWidth, readPrefs(store).motion, readPrefs(store).accent]).toEqual(["wide", "reduced", "neutral"]);
+    expect(JSON.parse(store.getItem(PREFS_KEY)!)).toMatchObject({ chatWidth: "wide", motion: "reduced" });
+    expect(parsePrefs(JSON.stringify({ chatWidth: "huge", motion: "none" }))).toMatchObject({ chatWidth: "medium", motion: "system" });
+  });
 });
 
 describe("writePrefs", () => {

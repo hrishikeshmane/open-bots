@@ -5,7 +5,7 @@ import { lookFor } from "@open-bots/bot-kit/bots";
 import { AVATAR_COUNTERPARTS, AVATAR_FAMILIES, AVATAR_FAMILY, AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 
 import { BotAvatar } from "./BotAvatar";
-import { artFit, viewBoxAt } from "./still";
+import { artFit, detailOf, viewBoxAt } from "./still";
 
 const own = AVATAR_SHAPES[2]!;
 const other = AVATAR_FAMILIES[AVATAR_FAMILY === "pixel" ? "flat" : "pixel"][0]!;
@@ -66,20 +66,37 @@ describe("BotAvatar", () => {
   });
 
   it("draws pixel art at a whole number of device pixels per cell where that costs little, and fills the box otherwise", () => {
-    for (const size of [24, 36, 48, 72, 96, 192]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
-    for (const [size, drawn] of [[14, 12], [26, 24], [28, 24], [40, 36], [52, 48], [64, 60]] as const) expect(artFit("pixel", size).scale * size).toBeCloseTo(drawn, 9);
-    for (const size of [16, 18, 20, 22, 32, 44, 46]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    for (const size of [24, 48, 72, 96, 192]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
+    for (const [size, drawn] of [[26, 24], [28, 24], [52, 48], [54, 48], [80, 72], [100, 96]] as const) expect(artFit("pixel", size).scale * size).toBeCloseTo(drawn, 9);
+    for (const size of [16, 18, 20, 22, 32, 36, 40, 44, 46, 64]) expect(artFit("pixel", size)).toEqual({ scale: 1, crisp: true });
     // A 2x screen has twice the pixels to land on.
     expect(artFit("pixel", 18, 2)).toEqual({ scale: 1, crisp: true });
-    expect(artFit("pixel", 20, 2).scale * 40).toBeCloseTo(36, 9);
+    expect(artFit("pixel", 14, 2).scale * 28).toBeCloseTo(24, 9);
     expect(artFit("flat", 28)).toEqual({ scale: 1, crisp: false });
   });
 
+  it("keeps the grain and the glints only where a cell is big enough to show them", () => {
+    expect(detailOf(20)).toEqual({ grain: false, glint: false });
+    expect(detailOf(24)).toEqual({ grain: false, glint: false });
+    expect(detailOf(36)).toEqual({ grain: false, glint: false });
+    expect(detailOf(20, 2)).toEqual({ grain: false, glint: false });
+    expect(detailOf(24, 2)).toEqual({ grain: true, glint: false });
+    expect(detailOf(48)).toEqual({ grain: true, glint: true });
+    if (AVATAR_FAMILY !== "pixel") return;
+    const at = (size: number) => renderToStaticMarkup(<BotAvatar shape="kit" size={size} state="idle" />);
+    expect(at(20)).not.toContain('<rect fill="#fff"');
+    expect(at(20).match(/fill-opacity="0.07"/g)).toBeNull();
+    expect(at(36).match(/fill-opacity="0.07"/g)).toBeNull();
+    expect(at(48).match(/fill-opacity="0.07"/g)).toHaveLength(2);
+    expect(at(36).match(/<rect fill="#fff"/g)).toBeNull();
+    expect(at(48).match(/<rect fill="#fff"/g)).toHaveLength(2);
+  });
+
   it("lands the art on whole pixels exactly, and never smooths pixel art", () => {
-    // No float error in the viewBox (28 px: a 1-unit margin, not 1.0000000000000004).
-    expect(viewBoxAt(12, artFit("pixel", 28).scale)).toBe("-1 -1 14 14");
-    expect(viewBoxAt(12, artFit("pixel", 14).scale)).toBe("-1 -1 14 14");
-    expect(viewBoxAt(12, 1)).toBe("0 0 12 12");
+    // No float error in the viewBox (28 px: a 2-unit margin, not 2.0000000000000004).
+    expect(viewBoxAt(24, artFit("pixel", 28).scale)).toBe("-2 -2 28 28");
+    expect(viewBoxAt(24, artFit("pixel", 26).scale)).toBe("-1 -1 26 26");
+    expect(viewBoxAt(24, 1)).toBe("0 0 24 24");
     for (const size of [16, 36, 72]) expect(renderToStaticMarkup(<BotAvatar shape={own} size={size} />).includes("crispEdges")).toBe(AVATAR_FAMILY === "pixel");
   });
 });

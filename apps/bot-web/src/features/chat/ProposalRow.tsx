@@ -58,8 +58,11 @@ function runsOf(routine: RoutineView, entry: RoutineClockEntry | null): number {
   return routine.schedule.type === "daily" ? 1 : 0;
 }
 
-/** `summary`: an offer of OpenBots' own says what it does in plain words, its prompt folded, and no runs line (the cap speaks only past it, in the warning). */
-function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null, state: RoutineClockEntry["state"] = null): RoutineProposalView {
+/**
+ * `summary`: an offer of OpenBots' own says what it does in plain words, its prompt folded, and no runs line (the cap speaks only past it, in the warning).
+ * A once reminder that ran (`state` "done") has no runs line either: its When already says "Ran once", and the cap no longer applies to it.
+ */
+export function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null, state: RoutineClockEntry["state"] = null): RoutineProposalView {
   const text = whenText(when, zone, { viewerZone: browserTimeZone(), state });
   const format = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
   const perDay = runsPerDay(when);
@@ -70,7 +73,7 @@ function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, 
     when: text.sentence,
     zone: text.zone,
     nextRuns: when.kind === "once" ? [] : nextRuns(when, zone, nowMs).map((at) => format.format(at)),
-    perDay: summary !== null ? null : `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
+    perDay: summary !== null || state === "done" ? null : `${when.kind === "once" ? "Runs once" : perDay === 1 ? "1 run a day" : `${perDay} runs a day`} · this Bot's cap is ${cap} a day`,
     where: `In ${botName}'s chat, at its permission level`,
     once: when.kind === "once",
   };

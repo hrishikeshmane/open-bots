@@ -11,7 +11,9 @@ run OpenBots on their own sign-in. This is not legal advice: read the
 
 **What does it cost?**
 OpenBots is free. Bots spend your plan's limits (or your API or Bedrock bill), and routines add up.
-**Settings › Models and usage** shows your plan's usage. Each Bot's panel (**Advanced › Notifications**) shows its real token counts and
+**Settings › Models and usage** shows your plan's usage, a ring per limit, and one sentence on whether
+the routines due before your weekly limit resets should fit in what is left: an estimate from their
+recent runs, never a promise, and it says so when there isn't enough to tell. Each Bot's panel (**Advanced › Notifications**) shows its real token counts and
 an estimated share of your plan window (an estimate, not a bill).
 
 **Does it work when my computer is off or asleep?**
@@ -34,6 +36,12 @@ secrets). Importing one shows a preview first, and it arrives with routines paus
 **Can Bots talk to each other?**
 Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2 to 6 of them in a
 [room](rooms.md): one conversation where each answers in turn.
+
+**Can I change how it looks?**
+Settings › General › Appearance: five themes (Light, Warm, System, Dark and a true Black for
+OLED screens), how wide the chat gets on a computer (Narrow, Medium, Wide), and Motion: as your
+computer is set, or Reduced, where things fade but never slide, grow or bounce. ⌘⇧L (Ctrl+Shift+L)
+swaps light and dark: Light with Dark, Warm with Black. Each is kept on this browser.
 
 **Is there a native phone app, a voice mode, or Slack and Telegram bridges?**
 No native app: the web app installs on your phone, and pushes come by Web Push or ntfy. Voice is

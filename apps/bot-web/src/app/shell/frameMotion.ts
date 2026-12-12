@@ -1,3 +1,4 @@
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { readCssDuration } from "../../lib/cssTime";
 
 /**
@@ -52,7 +53,6 @@ export function beginPanelMove(direction: PanelMove["direction"], main: HTMLElem
   return { direction, mainCentre: centreOf(main), columnWidth: columnWidthOf(main), carried };
 }
 
-export const prefersReducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Runs a move once the columns have changed (a layout effect). `onLeft`: the closing panel is gone. */
 export function playPanelMove(move: PanelMove, motions: FrameMotions, main: HTMLElement | null, panel: HTMLElement | null, onLeft: () => void): void {

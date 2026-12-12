@@ -6,8 +6,9 @@
  * What it costs:
  * - One `requestAnimationFrame` loop serves every avatar, and runs only while one of them is in the
  *   middle of a clip. A resting avatar has a timer for its next beat and nothing else.
- * - A frame is drawn only when it differs from the one shown, so a frame-stepped character updates
- *   12 times a second at most, and the player touches only the attributes that changed.
+ * - A frame is drawn only when it differs from the one shown, so a snapped character updates 24
+ *   times a second at most, and the player touches only the attributes that changed. The body's
+ *   form (shade, light, grain) is static art laid in once (lottie.ts `dressAnimation`).
  * - An avatar that is off screen or in a hidden tab holds its pose: no frames, no timers. One that
  *   has never been in view has no player at all (BotAvatar makes it when it first comes into view).
  */
@@ -15,9 +16,11 @@ import { AVATAR_FAMILIES, type AvatarFamily, type AvatarShapeId } from "@open-bo
 
 import type { LottieAnimation } from "../vendor/lottie-light.js";
 import { ANIMATIONS } from "./generated/index.ts";
-import { BODY_CLASS, EDGE_CLASS } from "./lottie.ts";
+import { CHARACTER } from "./characters.ts";
+import { dressAnimation } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
 import { Performer } from "./performer.ts";
+import { paintLayers, type Detail } from "./still.ts";
 
 let speed = 1;
 let base = 0;
@@ -86,18 +89,21 @@ export class AvatarPlayer {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
   private shown = -1;
+  /** A snapped character's frames where anything changes (lottie.ts writes them): the rest repeat one of these. */
+  private changes: ReadonlyArray<number> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private visible = true;
   private destroyed = false;
   /** A reaction asked for before the animation had loaded: it plays once it has. */
   private waiting: AvatarReaction | null = null;
 
-  /** `stage` is the element the animation is drawn into; `onReady` runs once it shows its first frame. */
+  /** `stage` is the element the animation is drawn into; `detail` what its size keeps; `onReady` runs once it shows its first frame. */
   constructor(
     private readonly stage: HTMLElement,
     shape: AvatarShapeId,
     tier: Tier,
     seed: string,
+    detail: Detail,
     onReady: () => void,
   ) {
     this.performer = new Performer(familyOf(shape), tier, seed);
@@ -113,17 +119,18 @@ export class AvatarPlayer {
             renderer: "svg",
             loop: false,
             autoplay: false,
-            // The player completes the data in place, so each avatar gets its own copy.
-            animationData: structuredClone(animationData),
+            // The player completes the data in place, so each avatar gets its own copy; one too
+            // small for glints drops them, so a blink writes nothing for them.
+            animationData: detail.glint ? structuredClone(animationData) : withoutGlints(structuredClone(animationData)),
             // size-full and text-current: lists that size and tint their icons leave the art alone.
             rendererSettings: { viewBoxOnly: true, className: "block size-full overflow-visible text-current" },
           });
           // (Whether its edges snap to pixels is inherited from the avatar: BotAvatar sets `shape-rendering`.)
           stage.querySelector("svg")?.setAttribute("aria-hidden", "true");
-          // The body wears the Bot's colour: one animation serves every colour.
-          for (const body of stage.querySelectorAll<SVGElement>(`.${BODY_CLASS}`)) body.style.fill = "currentColor";
-          for (const edge of stage.querySelectorAll<SVGElement>(`.${EDGE_CLASS}`)) edge.style.stroke = "currentColor";
+          // The body wears the Bot's colour and its form: one animation serves every colour.
+          dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain));
           this.animation = animation;
+          this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;
           this.draw(avatarNow());
@@ -177,9 +184,11 @@ export class AvatarPlayer {
   draw(now: number) {
     if (this.animation === null) return;
     const { frame, busy } = this.performer.step(now);
-    if (frame !== this.shown) {
-      this.shown = frame;
-      this.animation.goToAndStop(frame, true);
+    // A held frame draws nothing new: show the frame where its hold began, and skip it if shown.
+    const drawn = this.changes === null ? frame : heldFrom(this.changes, frame);
+    if (drawn !== this.shown) {
+      this.shown = drawn;
+      this.animation.goToAndStop(drawn, true);
     }
     if (busy) return;
     active.delete(this);
@@ -191,6 +200,33 @@ export class AvatarPlayer {
       this.wake();
     }, avatarTime(rest));
   }
+}
+
+/** An animation's data with its glint group taken out (lottie.ts names it "glint"). */
+export function withoutGlints<T>(data: T): T {
+  const strip = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (let index = node.length - 1; index >= 0; index -= 1) {
+        const item = node[index] as { readonly ty?: string; readonly nm?: string } | null;
+        if (item?.ty === "gr" && item.nm === "glint") node.splice(index, 1);
+        else strip(item);
+      }
+    } else if (node !== null && typeof node === "object") for (const value of Object.values(node)) strip(value);
+  };
+  strip(data);
+  return data;
+}
+
+/** The last frame in `changes` (sorted) at or before `frame`: the frame whose drawing `frame` holds. */
+export function heldFrom(changes: ReadonlyArray<number>, frame: number): number {
+  let [low, high] = [0, changes.length - 1];
+  if (high < 0 || frame < changes[0]!) return frame;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (changes[mid]! <= frame) low = mid;
+    else high = mid - 1;
+  }
+  return changes[low]!;
 }
 
 type Watcher = (visible: boolean) => void;

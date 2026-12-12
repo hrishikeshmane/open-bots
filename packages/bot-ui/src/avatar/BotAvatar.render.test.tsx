@@ -25,7 +25,7 @@ vi.mock("./player", () => ({
   },
   AvatarPlayer: class {
     private readonly record;
-    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, onReady: () => void) {
+    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, _detail: unknown, onReady: () => void) {
       this.record = { shape, tier, states: [] as Array<readonly [string | null, boolean]>, reactions: [] as Array<string>, visible: [] as Array<boolean>, destroyed: false, ready: onReady };
       made.push(this.record);
     }
@@ -94,6 +94,25 @@ describe("BotAvatar in a page", () => {
     expect(stills()).toBe(1);
     // Reduced motion still wears the state: its still frame.
     expect(host!.querySelector("[data-avatar-state]")!.getAttribute("data-avatar-state")).toBe("working");
+  });
+
+  it("holds still under Settings › Motion › Reduced, and plays again when it is turned back", () => {
+    document.documentElement.dataset.motion = "reduced";
+    try {
+      render({ seed: "ana", shape: "kit", size: 72, state: "working" });
+      expect(made).toHaveLength(0);
+      expect(stills()).toBe(1);
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+    // The attribute's change reaches the avatar through a MutationObserver: let it run.
+    return new Promise<void>((resolve) =>
+      setTimeout(() => {
+        act(() => undefined);
+        expect(made).toHaveLength(1);
+        resolve();
+      }, 0),
+    );
   });
 
   it("makes its player only once it comes into view, then tells it when it leaves", () => {

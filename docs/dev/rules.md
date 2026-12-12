@@ -142,7 +142,12 @@ does; the other offline scripts still use the system temp, scratch keys only).
 **Design tokens live in `packages/bot-ui/src/styles/theme.css`.** No hex colors in features;
 use the token utilities (`bg-canvas`, `bg-surface`, `text-strong`, `text-muted-foreground`,
 `text-faint`, `border-border-soft`, `shadow-float`, `bg-bot`, …). Add a token there if missing.
-Light/dark is the `.dark` class on `<html>`; check both. JS reads a duration token with
+Light/dark is the `.dark` class on `<html>`, and the palette (light, dark, black, warm) is its
+`data-palette`; Black is dark and Warm is light, so check light and dark, plus Black and Warm for a
+new surface. Settings' chat width is `<html data-chat-width>` and its Motion › Reduced is
+`<html data-motion="reduced">`: in CSS use `motion-reduce:`/`motion-safe:` or `@variant motion-reduce`
+(never a bare `prefers-reduced-motion` media query, which misses the setting), and in JS
+`prefersReducedMotion()` from `@open-bots/bot-ui/lib/reducedMotion`. JS reads a duration token with
 `readCssDuration` (`~/lib/cssTime`), never `parseFloat`: the minified CSS says `.48s` (B1).
 
 **No `:has()` on a row of a list that grows** (a feed row, a roster row). A `:has()` whose anchor matches every row makes each element that comes or goes restyle

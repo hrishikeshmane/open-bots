@@ -21,6 +21,13 @@ contextBridge.exposeInMainWorld("openbotsDesktop", {
   retry: () => ipcRenderer.send("openbots:retry"),
   signInToClaude: () => ipcRenderer.send("openbots:sign-in-claude"),
   signInToCodex: () => ipcRenderer.send("openbots:sign-in-codex"),
+  // Settings › General's Desktop app rows. The main process checks the sender and every argument (settings.mjs).
+  getOpenAtLogin: () => ipcRenderer.invoke("openbots:get-open-at-login"),
+  setOpenAtLogin: (on) => ipcRenderer.invoke("openbots:set-open-at-login", on),
+  getQuickAsk: () => ipcRenderer.invoke("openbots:get-quick-ask"),
+  setQuickAsk: (accelerator) => ipcRenderer.invoke("openbots:set-quick-ask", accelerator),
+  setWindowBackground: (colour) => ipcRenderer.send("openbots:window-background", colour),
+  setReducedMotion: (reduced) => ipcRenderer.send("openbots:reduced-motion", reduced),
   onNavigate: (callback) => listen("openbots:navigate", callback),
   onSend: (callback) =>
     listen("openbots:send", (request) => {
