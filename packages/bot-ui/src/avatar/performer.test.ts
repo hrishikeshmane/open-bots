@@ -104,6 +104,14 @@ describe("which frame an avatar shows", () => {
     expect(performer.step(4000)).toEqual({ frame: hey.from + hey.frames, busy: false });
   });
 
+  it("opens its eyes again on the rest pose when a pixel avatar stops showing a state", () => {
+    const performer = new Performer("pixel", "row", "ana");
+    performer.setState("working", 0, true);
+    performer.setState(null, 1000);
+    expect(performer.step(1000).frame).toBe(at(pixel, "working/leave").from);
+    expect(performer.step(3000)).toEqual({ frame: performer.poseFrame(null), busy: false });
+  });
+
   it("leaves a state the way it came in the flat family: its enter, backwards, then the next one's", () => {
     const performer = new Performer("flat", "row", "ana");
     performer.setState("asleep", 0, true);

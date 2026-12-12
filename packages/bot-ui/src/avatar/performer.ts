@@ -100,7 +100,9 @@ export class Performer {
       if (before !== null && this.motion.leaves) plays.push({ segment: this.segment(`${before}/enter`), reverse: true });
       else if (before !== null && this.motion.leave) plays.push({ segment: this.segment(`${before}/leave`) });
       if (state === null) {
-        if (!this.motion.leaves) this.frame = this.poseFrame(null);
+        // The rest pose: a family that closed its eyes to leave opens them on it.
+        if (before !== null && this.motion.leave) plays.push({ segment: this.segment("idle/enter") });
+        else if (!this.motion.leaves) this.frame = this.poseFrame(null);
       } else {
         plays.push({ segment: this.segment(`${state}/enter`) });
         if (intro !== undefined) plays.push({ segment: this.segment(`${state}/${intro}`) });
