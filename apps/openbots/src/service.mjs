@@ -216,12 +216,25 @@ export function writeCrontab(text, run = defaultRun) {
 /** How many crontab backups a state dir keeps (config/crontab.backup-<time>). */
 export const CRONTAB_BACKUPS = 5;
 
-/** Saves `text` (the crontab before a change) as config/crontab.backup-<time> (0600), keeping the newest few. Returns the file. */
+/**
+ * Saves `text` (the crontab before a change) as config/crontab.backup-<time> (0600, created new,
+ * never over another), keeping the newest few. A second change in the same millisecond gets
+ * `-01`, `-02`…, so the names still sort by time. Returns the file.
+ */
 export function backupCrontab(root, text, now = new Date()) {
   const dir = path.join(root, "config");
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const file = path.join(dir, `crontab.backup-${now.toISOString().replaceAll(":", "-")}`);
-  fs.writeFileSync(file, text, { mode: 0o600, flag: "wx" });
+  const stamp = `crontab.backup-${now.toISOString().replaceAll(":", "-")}`;
+  let file = null;
+  for (let index = 0; file === null; index += 1) {
+    const candidate = path.join(dir, index === 0 ? stamp : `${stamp}-${String(index).padStart(2, "0")}`);
+    try {
+      fs.writeFileSync(candidate, text, { mode: 0o600, flag: "wx" });
+      file = candidate;
+    } catch (error) {
+      if (error?.code !== "EEXIST" || index >= 99) throw error;
+    }
+  }
   const backups = fs.readdirSync(dir).filter((name) => name.startsWith("crontab.backup-")).sort();
   for (const old of backups.slice(0, Math.max(0, backups.length - CRONTAB_BACKUPS))) fs.rmSync(path.join(dir, old), { force: true });
   return file;

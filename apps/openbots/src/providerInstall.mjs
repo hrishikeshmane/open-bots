@@ -102,6 +102,7 @@ export const INSTALL_FAILURES = Object.freeze({
   network: { message: "Claude Code couldn't be downloaded.", next: "Check this computer's internet connection, then try again." },
   checksum: { message: "The download didn't match its published checksum, so nothing was installed.", next: "Try again. If it keeps happening, something on your network is changing downloads." },
   signature: { message: "The download isn't signed by Claude Code's publisher, so nothing was installed.", next: "Try again later. If it keeps happening, install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
+  older: { message: "Claude Code's publisher offered an older version than the one on this computer, so nothing was changed.", next: "Your Claude Code still works. Try again later for the newer one." },
   platform: { message: "Claude Code doesn't run on this kind of computer.", next: "Install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
   probe: { message: "Claude Code downloaded but didn't start on this computer.", next: "Install Claude Code yourself from code.claude.com, and OpenBots picks it up." },
   disk: { message: "Claude Code couldn't be saved on this computer.", next: "Free some disk space, then try again." },
@@ -596,7 +597,7 @@ export async function installClaude({ cliDir, base = CLAUDE_RELEASES, platform =
   const release = await resolveRelease({ base, platform, fetchImpl, signal, stallMs, ...(signingKey === undefined ? {} : { signingKey }) });
   // `stable` is unsigned: a host that names an older (still signed) release never replaces a newer one here.
   const installed = await installedVersion(path.join(binDir, "claude"), tmpDir, probe);
-  if (installed !== null && newer(installed, release.version)) throw new InstallError("signature", `the host offers ${release.version}, older than the ${installed} installed here`);
+  if (installed !== null && newer(installed, release.version)) throw new InstallError("older", `the host offers ${release.version}, older than the ${installed} installed here`);
   onProgress({ phase: "downloading", receivedBytes: 0, totalBytes: release.size, version: release.version });
   let staging;
   try {

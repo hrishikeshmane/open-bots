@@ -112,7 +112,7 @@ wrong. Then `openbots restart`; Set up notices on its own. On a Mac there is not
 start OpenBots from a plain Terminal or its service, not from inside another sandbox
 ([On a Mac](install.md#on-a-mac)).
 
-**Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, or it isn't signed by its publisher.**
+**Connect Claude says Claude Code couldn't be downloaded, the download didn't match its checksum, it isn't signed by its publisher, or the publisher offered an older version.**
 Nothing was installed, so trying again is safe (`CLAUDE_INSTALL_FAILED`). OpenBots downloads
 Claude Code from `downloads.claude.ai` over https, checks the publisher's signature on the release's
 manifest, and checks the file against the size and checksum that manifest lists before running it
@@ -121,7 +121,10 @@ publisher": the release host served a manifest without a valid signature by Clau
 key; try again later, or install Claude Code yourself from code.claude.com. "Couldn't be downloaded": this computer can't
 reach that address (a proxy or firewall, or no network), so fix that and press **Try again**.
 "Didn't match its checksum": something between you and the publisher changed the file; try again
-on another network. "Didn't start on this computer": install Claude Code yourself from
+on another network. "Offered an older version than the one on this computer": the release host named
+an older release than the Claude Code OpenBots already installed, and OpenBots never replaces a
+newer one with an older one; the one you have keeps working, so try again later.
+"Didn't start on this computer": install Claude Code yourself from
 code.claude.com. Either way, a Claude Code you install yourself is picked up within a minute, with
 no restart.
 
