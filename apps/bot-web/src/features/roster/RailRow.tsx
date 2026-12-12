@@ -12,7 +12,7 @@ import { Link } from "@tanstack/react-router";
 
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 
-import { botPath, STATUS_TEXT, WAITING_ON_YOU } from "./model";
+import { rowPath, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { RosterAvatar } from "./parts";
 import { ROW_ACTIVE, ROW_IDLE } from "./RowBody";
 import { usePreviewRequest } from "./previews";
@@ -56,7 +56,7 @@ function RailRow(props: { readonly row: RosterRow; readonly active: boolean; rea
             draggable={false}
             ref={previewRef as React.Ref<HTMLAnchorElement>}
             role="treeitem"
-            to={botPath(row.slug)}
+            to={rowPath(row)}
           />
         }
       >

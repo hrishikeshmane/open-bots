@@ -48,7 +48,7 @@ import { setupNextLine } from "../onboarding/readinessText";
 import { useReadiness } from "../onboarding/useReadiness";
 import { moveSectionBy, setPinned } from "./actions";
 import { HandoffsPausedNote } from "./HandoffsPausedNote";
-import { botPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
+import { rowPath, rowKey, STATUS_TEXT, WAITING_ON_YOU } from "./model";
 import { BADGE, RosterAvatar, useDotMotion } from "./parts";
 import { RowMenuPopup } from "./RowMenu";
 import { NoBotsPage } from "../bots/FirstBotOffer";
@@ -307,7 +307,7 @@ const DesktopRow = memo(function DesktopRow(props: DesktopRowProps) {
           draggable={false}
           ref={linkRef}
           title={rowTooltip(row, time, access?.line ?? null)}
-          to={botPath(row.slug)}
+          to={rowPath(row)}
         >
           <RowBody row={row} time={time} />
         </Link>
@@ -476,7 +476,7 @@ function PinTile(props: { readonly row: RosterRow; readonly onActions: () => voi
       data-status={row.status}
       data-testid="roster-pin"
       draggable={false}
-      to={botPath(row.slug)}
+      to={rowPath(row)}
       {...press}
     >
       {/* A tile pinned after load arrives (on the avatar: the Link carries press-hold). */}
@@ -550,7 +550,7 @@ export const PhoneRow = memo(function PhoneRow(props: PhoneRowProps) {
       data-waiting-on-you={row.waitingOnYou || undefined}
       draggable={false}
       ref={previewRef as React.Ref<HTMLAnchorElement>}
-      to={botPath(row.slug)}
+      to={rowPath(row)}
       {...press}
     >
       <RosterAvatar badge="list" className="mx-px" row={row} size={46} />
