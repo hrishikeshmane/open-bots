@@ -8,8 +8,10 @@ test("Linux keeps what verify:bots-offline used before it knew about macOS", () 
   // (w)'s python writes: bubblewrap's words only (the same regex as before).
   assert.equal(String(sandboxRefusal("linux")), String(/Read-only file system|Permission denied/));
   assert.equal(sandboxRefusal("linux").test("PermissionError: [Errno 1] Operation not permitted: 'AGENTS.md'"), false);
-  // (n)'s listener: every address of one port.
-  assert.deepEqual(listenerHosts("linux"), ["::"]);
+  // (n)'s listener: loopback only, plus 127.0.0.2 for the proxy check's control. Never every address ("::", "0.0.0.0"): that is an
+  // open port on the network for as long as a run lasts.
+  assert.deepEqual(listenerHosts("linux"), ["127.0.0.1", "::1", "127.0.0.2"]);
+  assert.equal(listenerHosts("linux").every((host) => host === "::1" || host.startsWith("127.")), true);
   // No --ports: every listener on a port of the system's choice.
   const next = portPicker(parsePortRange(undefined));
   assert.equal(next(), 0);

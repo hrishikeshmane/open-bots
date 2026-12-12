@@ -1,7 +1,7 @@
 // What verify:bots-offline checks against on each platform's sandbox (pure; scripts/test/offlineSandbox.test.mjs).
 // Linux: Claude Code's bubblewrap and socat (the launcher's tools dir first on PATH). macOS: Apple's
 // Seatbelt (`sandbox-exec`, built in: nothing to install or put on PATH). Every value for "linux"
-// is what the script used before it knew about macOS.
+// is what the script used before it knew about macOS, but for (n)'s listener (listenerHosts).
 
 /** The sandbox the sandboxed checks run under: "bwrap" (Linux), "seatbelt" (macOS), or null. */
 export function sandboxKind(platform) {
@@ -18,12 +18,16 @@ export function sandboxRefusal(platform) {
 }
 
 /**
- * Where (n)'s listener binds. Linux: "::" (every address of one port, dual stack), as before. macOS:
- * loopback only, 127.0.0.1 and ::1 on one port: the run is on a person's own computer, and a
- * listener on every address would be reachable from the LAN for as long as the run lasts.
+ * Where (n)'s listener binds: loopback only, on one port. 127.0.0.1 and ::1 everywhere; the checks
+ * aim at this machine by its loopback names and at 0.0.0.0 and [::], which the system routes to
+ * loopback, so a loopback listener hears every one of them. Linux adds 127.0.0.2, the control of
+ * the proxy check (an allowed loopback address that is not denied must get through); every
+ * 127.x.y.z is loopback there, and macOS's lo0 has only 127.0.0.1. It used to bind "::" on Linux
+ * (every address): for as long as a run lasted, an open port anyone on the network could reach, on
+ * a developer's own computer, for nothing the checks need.
  */
 export function listenerHosts(platform) {
-  return sandboxKind(platform) === "seatbelt" ? ["127.0.0.1", "::1"] : ["::"];
+  return sandboxKind(platform) === "bwrap" ? ["127.0.0.1", "::1", "127.0.0.2"] : ["127.0.0.1", "::1"];
 }
 
 /**

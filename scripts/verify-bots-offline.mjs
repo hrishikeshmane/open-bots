@@ -59,7 +59,7 @@
 //       nothing reaches the model, the Bash call still asks. Controls: the same trees in the
 //       root .claude load and their frontmatter applies (acceptEdits: no card, hooks run outside
 //       the sandbox, bypassPermissions refused); the shell cannot write that root (w);
-//   (n) this machine stays out of reach (a listener on every address of one port): a sandboxed
+//   (n) this machine stays out of reach (a listener on loopback only, one port): a sandboxed
 //       `curl` to 127.0.0.1, 0.0.0.0 and [::1] never gets there and raises no prompt; the sandbox's
 //       proxy, asked directly with the session's credentials, refuses 127.0.0.1, localhost,
 //       0.0.0.0, [::1] and [::] even when a scratch allowedDomains lists them (control: 127.0.0.2,
@@ -1239,7 +1239,7 @@ try {
     [...unsafe, ...systemUnsafe, ...realBuilt.problems].join("; ") || realBuilt.entries.map((entry) => `${entry.kind} ${entry.dir}`).join(", "),
   );
 
-  // (n) This machine's addresses: a listener on every address of one port, which must stay silent.
+  // (n) This machine's addresses: a listener on loopback (0.0.0.0 and [::] route there too), which must stay silent.
   const hits = [];
   const target = http.createServer((req, res) => {
     hits.push(`${req.headers.host ?? "?"} ${req.method} ${req.url}`);
@@ -1248,7 +1248,7 @@ try {
   // TCP connections too: WebFetch upgrades http:// to https://, so it arrives as a TLS handshake, not a request.
   let connections = 0;
   target.on("connection", () => (connections += 1));
-  // Linux: "::", every address. macOS: 127.0.0.1 and ::1 only (offlineSandbox.mjs listenerHosts), one port.
+  // Loopback only, on one port: 127.0.0.1 and ::1, and on Linux 127.0.0.2 for the proxy control (offlineSandbox.mjs listenerHosts).
   const [firstHost, ...moreHosts] = listenerHosts(process.platform);
   const targetPort = await new Promise((resolve) => target.listen(nextPort(), firstHost, () => resolve(target.address().port)));
   const moreTargets = [];
