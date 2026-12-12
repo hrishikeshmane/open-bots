@@ -5,9 +5,8 @@
 // while another layer (a palette, a dialog) is open above it, it mounts closed and opens before
 // paint so a pointer open animates in (the phone's rises 16px; keyboard: instant, theme.css), a
 // page may size the popup, closing gives the focus back to where it was when it opened, and one
-// Esc on the focused X closes its tooltip and the modal together, an Esc a text field inside used
-// (a search clearing its query) is not a close, and a page's `data-autofocus` element takes the
-// first focus.
+// Esc on the focused X closes its tooltip and the modal together, and an Esc a text field inside
+// used (a search clearing its query) is not a close.
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -162,9 +161,7 @@ export function AppRouteModal({
         >
           <DialogPrimitive.Popup
             ref={popupRef}
-            // A page's own first focus (`data-autofocus`, New Bot's first row) when it has one, else the
-            // frame: the frame focused after the page's own effect would otherwise take its focus away.
-            initialFocus={() => popupRef.current?.querySelector<HTMLElement>("[data-autofocus]") ?? popupRef.current}
+            initialFocus={popupRef}
             finalFocus={false}
             aria-label={label}
             data-slot="dialog-popup"

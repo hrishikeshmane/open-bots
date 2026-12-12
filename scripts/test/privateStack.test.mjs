@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { codexVerifyStatus, writeCodexVerifyStamp } from "../../apps/openbots/src/control/codexVerify.mjs";
-import { devRootHostEnv, sandboxToolsSource, seedSandboxTools, seedScratchCodexStamp } from "../lib/privateStack.mjs";
+import { devRootHostEnv, seedScratchCodexStamp } from "../lib/privateStack.mjs";
 
 const roots = [];
 after(() => {
@@ -55,36 +55,5 @@ describe("privateStack", () => {
     assert.equal(seedScratchCodexStamp(scratch, env, { home, find: () => null }).reason, "no native Codex found");
     assert.equal(fs.existsSync(path.join(scratch, "control", "codex-verified.json")), false);
     assert.equal(codexVerifyStatus(path.join(scratch, "control"), { path: bin, realpath: bin, wrapper: false }).state, "unverified");
-  });
-});
-
-describe("a scratch stack's sandbox tools (a host without a system bwrap)", () => {
-  const tools = (dir) => {
-    fs.mkdirSync(path.join(dir, "bin"), { recursive: true });
-    fs.writeFileSync(path.join(dir, "sandbox-tools.json"), "{}\n");
-    fs.writeFileSync(path.join(dir, "bin", "bwrap"), "#!/bin/sh\n", { mode: 0o555 });
-  };
-  it("come from the caller's state dir (an e2e-all lane), else the dev root, else none", () => {
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-")));
-    roots.push(home);
-    const lane = path.join(home, "lane");
-    assert.equal(sandboxToolsSource({}, { home }), null);
-    tools(path.join(home, "opne-bots-dev", "tools"));
-    assert.equal(sandboxToolsSource({ OPEN_BOTS_DEV_DIR: lane }, { home }), path.join(home, "opne-bots-dev", "tools"));
-    tools(path.join(lane, "tools"));
-    assert.equal(sandboxToolsSource({ OPEN_BOTS_DEV_DIR: lane }, { home }), path.join(lane, "tools"));
-  });
-  it("are copied writable into the scratch state (its cleanup can remove them)", () => {
-    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-tools-")));
-    roots.push(home);
-    tools(path.join(home, "opne-bots-dev", "tools"));
-    const scratch = path.join(home, "scratch");
-    fs.mkdirSync(scratch);
-    assert.equal(seedSandboxTools(scratch, {}, { home }), path.join(home, "opne-bots-dev", "tools"));
-    const copied = path.join(scratch, "tools", "bin", "bwrap");
-    assert.ok(fs.existsSync(path.join(scratch, "tools", "sandbox-tools.json")));
-    assert.ok((fs.statSync(copied).mode & 0o200) !== 0);
-    fs.rmSync(scratch, { recursive: true });
-    assert.equal(seedSandboxTools(path.join(home, "none"), {}, { home: path.join(home, "nobody") }), null);
   });
 });
