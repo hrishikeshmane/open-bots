@@ -2,11 +2,12 @@
  * New Bot's templates (v0.7 §0: OpenBot is the first-run path; templates live here): a tap on a row
  * opens its preview (what it makes: the Bot, its paused routines, its apps, its intro) and Create
  * there makes the Bot with the template's defaults and opens its chat. "Customize" opens the form.
- * A taken name becomes "Name 2" and the toast offers Undo (a clean delete).
+ * A taken name becomes "Name 2", which the preview says before Create (the form's twin check,
+ * `botsNamed`), and the toast offers Undo (a clean delete).
  * The model it will run on is a chip above the rows (the Settings default, else the server's), one
  * tap to change; the Bot and its intro run on what the chip showed (QA alpha.13 P2).
  */
-import { BOT_TEMPLATES, describeSchedule, draftFromTemplate, freeBotName, appName, planNewBot, suggestAvatar, templateOutcome, type BotTemplate } from "@open-bots/bot-kit/bots";
+import { BOT_TEMPLATES, botsNamed, describeSchedule, draftFromTemplate, freeBotName, appName, planNewBot, suggestAvatar, templateOutcome, type BotTemplate, type NamedRecord } from "@open-bots/bot-kit/bots";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogClose, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Menu, MenuGroup, MenuGroupLabel, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuRadioItemIndicator, MenuTrigger } from "@open-bots/bot-ui/components/menu";
@@ -22,6 +23,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CREATED_WITH } from "../../app/version";
 import { launcherControlClient, useIsPhoneCredential } from "../../connection/control";
 import { createBot, deleteBot, knownBotRoots, lastBotRecord, refreshBotDirectory, useBotDirectory } from "../../lib/bots";
+import { knownName } from "../../lib/bots/knownNames";
 import { usePrefs } from "../../lib/prefs";
 import { BotAvatar } from "./Avatar";
 import { useBotProviderChoices, type BotProviderChoices, type ProviderChoice } from "./providers";
@@ -35,6 +37,20 @@ export function oneTapChoices(providers: BotProviderChoices): ReadonlyArray<Prov
 /** "Sonnet 5.5": the model's name as its provider lists it, else its slug. */
 export function modelName(choices: ReadonlyArray<ProviderChoice>, model: ModelRef): string {
   return choices.find((choice) => choice.instanceId === model.instanceId)?.models.find((candidate) => candidate.slug === model.model)?.name ?? model.model;
+}
+
+/**
+ * The name a tap on `template` makes, and the Bots that already read like it: the template's name,
+ * else "Name 2", "Name 3"… (bot-kit `freeBotName`, the form's `botsNamed` comparison). A Bot whose
+ * bot.json isn't read yet counts by the name this browser last showed for it.
+ */
+export function templateBotName(template: Pick<BotTemplate, "name">, records: ReadonlyArray<NamedRecord>): { readonly name: string; readonly twins: ReadonlyArray<string> } {
+  const named = records.map((record): NamedRecord => {
+    if (record.spec !== null) return record;
+    const known = knownName(record.slug);
+    return { slug: record.slug, spec: known === null ? null : { name: known } };
+  });
+  return { name: freeBotName(template.name, named), twins: botsNamed(template.name, named) };
 }
 
 /** Creates a Bot from a template in one call; `busy` names the template while it runs. */
@@ -58,7 +74,7 @@ export function useOneTapCreate() {
     setError(null);
     try {
       const usedColors = directory.records.flatMap((record) => (record.spec ? [record.spec.avatar.color] : []));
-      const name = freeBotName(template.name, directory.records);
+      const { name } = templateBotName(template, directory.records);
       const draft = { ...draftFromTemplate(template, { model, avatar: suggestAvatar(template.name, usedColors) }), name };
       const plan = planNewBot({
         draft,
@@ -105,7 +121,8 @@ export function useOneTapCreate() {
   };
   // Loaded, with a provider for Bots but none that can run one now: the Bots aren't signed in (v0.5 QA bug 9).
   const signedOut = providers.loaded && providers.choices.length > 0 && providers.defaultModel === null;
-  return { create, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: setPicked };
+  const nameFor = (template: BotTemplate) => templateBotName(template, directory.records);
+  return { create, nameFor, busy, error, ready, signedOut, noProvider: providers.loaded && providers.choices.length === 0, instanceId: model?.instanceId ?? null, model, choices, pick: setPicked };
 }
 
 /** "Runs on [Sonnet 5.5 ⌄]": the model a tap creates on, a menu of the ready ones to change it. */
@@ -121,7 +138,9 @@ function ModelChip(props: { readonly model: ModelRef; readonly choices: Readonly
           render={
             <button
               aria-label={`Model: ${name}. Change`}
-              className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:-my-2.5 max-md:py-2.5"
+              // On a phone a clear 12px border makes the tap 44px tall around the same small pill
+              // (the fill stops at the border; the ring sits inside it); the negative margin keeps the line's height.
+              className="inline-flex items-center gap-1 rounded-full bg-control px-2 py-0.5 font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 max-md:-m-3 max-md:border-12 max-md:border-transparent max-md:bg-clip-padding max-md:focus-visible:ring-inset"
               data-instance={props.model.instanceId}
               data-model={props.model.model}
               data-testid="template-model-chip"
@@ -289,6 +308,7 @@ export function TemplateTiles(props: {
         error={preview !== null ? oneTap.error : null}
         intro={intro}
         modelName={oneTap.model === null ? null : modelName(oneTap.choices, oneTap.model)}
+        naming={preview === null ? null : oneTap.nameFor(preview)}
         onClose={() => setPreview(null)}
         onCreate={(template) => void oneTap.create(template, { onCreated: () => setPreview(null) })}
         template={preview}
@@ -318,6 +338,8 @@ function TemplatePreview(props: {
   readonly error: string | null;
   readonly intro: boolean;
   readonly modelName: string | null;
+  /** The name Create makes and the Bots already called that (null: none open). */
+  readonly naming: { readonly name: string; readonly twins: ReadonlyArray<string> } | null;
   readonly onCreate: (template: BotTemplate) => void;
   readonly onClose: () => void;
 }) {
@@ -327,10 +349,20 @@ function TemplatePreview(props: {
     if (props.template !== null) setShown(props.template);
   }, [props.template]);
   const template = props.template ?? shown;
+  // While Create runs and the popup closes, the name it showed stays (the new Bot is listed by then: it would read "Name 3").
+  const live = props.template !== null && !props.busy ? props.naming : null;
+  const [kept, setKept] = useState(live);
+  useEffect(() => {
+    if (live !== null) setKept(live);
+  }, [live?.name, live?.twins[0]]);
+  const naming = live ?? kept;
+  const name = naming?.name ?? template?.name ?? "";
+  const twin = naming !== null && naming.twins.length > 0 ? naming.twins[0]! : null;
   const apps = template?.requiredConnectors.map((connector) => appName(connector.app)) ?? [];
   return (
     <Dialog onOpenChange={(open) => (open || props.busy ? undefined : props.onClose())} open={props.template !== null}>
-      <DialogPopup data-testid="template-preview">
+      {/* A phone's close is 44px, as the Settings modal's (QA Q-17). */}
+      <DialogPopup className="max-md:[&>button[aria-label=Close]]:size-11" data-testid="template-preview">
         {template === null ? null : (
           <>
             <DialogHeader>
@@ -346,8 +378,16 @@ function TemplatePreview(props: {
               <ul className="grid gap-3 text-sm text-foreground" data-testid="template-preview-list">
                 <li className="flex gap-2.5">
                   <MessageCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-                  <span>
-                    {template.name} with its own chat and memory{props.modelName ? `, on ${props.modelName}` : ""}.
+                  <span className="grid gap-0.5">
+                    <span data-testid="template-preview-name">
+                      {name} with its own chat and memory{props.modelName ? `, on ${props.modelName}` : ""}.
+                    </span>
+                    {/* The form's twin check, said before Create: the new one gets a number, not a second "Chief of Staff". */}
+                    {twin !== null ? (
+                      <span className="text-muted-foreground" data-testid="template-preview-twin">
+                        You already have a Bot called “{twin}”.
+                      </span>
+                    ) : null}
                   </span>
                 </li>
                 {template.starterRoutines.length > 0 ? (
@@ -389,7 +429,7 @@ function TemplatePreview(props: {
               </Button>
               <Button className="max-md:h-11" data-testid="template-preview-create" disabled={props.busy || props.disabled} onClick={() => props.onCreate(template)}>
                 {props.busy ? <Spinner className="size-4" /> : null}
-                {props.busy ? "Creating…" : `Create ${template.name}`}
+                {props.busy ? "Creating…" : `Create ${name}`}
               </Button>
             </DialogFooter>
           </>

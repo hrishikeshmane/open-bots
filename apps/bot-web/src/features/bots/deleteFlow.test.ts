@@ -2,22 +2,27 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { ActionResult, DeleteReport } from "../../lib/bots";
 import type { ToastOptions } from "../../lib/toast";
-import { botAfterDelete, finishDelete } from "./deleteFlow";
+import { AFTER_DELETE, finishDelete, startDelete } from "./deleteFlow";
 
-const rows = (...slugs: ReadonlyArray<string>) => slugs.map((slug) => ({ slug }));
 const done: ActionResult<DeleteReport> = { ok: true, value: { folderKept: null, routinesDeleted: 0, transcripts: null } };
 
-describe("where a delete lands", () => {
-  it("opens the Bot that takes the deleted one's place in the sidebar", () => {
-    expect(botAfterDelete(rows("ana", "bo", "cy"), "bo")).toBe("cy");
-    expect(botAfterDelete(rows("ana", "bo", "cy"), "ana")).toBe("bo");
-  });
-
-  it("opens the one before when the last goes, the top one for a Bot the sidebar didn't list, none when it was the only one", () => {
-    expect(botAfterDelete(rows("ana", "bo", "cy"), "cy")).toBe("bo");
-    expect(botAfterDelete(rows("ana", "bo"), "hidden-one")).toBe("ana");
-    expect(botAfterDelete(rows("ana"), "ana")).toBeNull();
-    expect(botAfterDelete([], "ana")).toBeNull();
+describe("where a delete lands (QA Q-16)", () => {
+  it("lands on Home at once, before the delete ends, then says it is done", async () => {
+    const steps: Array<string> = [];
+    let finish: (result: ActionResult<DeleteReport>) => void = () => {};
+    const running = startDelete({
+      name: "Ana",
+      slug: "ana",
+      navigate: (options) => steps.push(`go ${options.to} replace=${options.replace}`),
+      remove: () => new Promise((resolve) => (finish = resolve)),
+      notify: (options) => steps.push(`toast ${options.title}`),
+    });
+    // Home, not the next Bot in the sidebar; the delete is still running.
+    expect(AFTER_DELETE).toBe("/");
+    expect(steps).toEqual(["go / replace=true"]);
+    finish(done);
+    await running;
+    expect(steps).toEqual(["go / replace=true", "toast Deleted Ana"]);
   });
 });
 
