@@ -3,14 +3,13 @@ import { modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotM
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { ACCENTS, type Accent } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { Kbd } from "@open-bots/bot-ui/components/kbd";
 import { resolveTheme, useTheme } from "@open-bots/bot-ui/hooks/useTheme";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "@open-bots/bot-kit/roster";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MicIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, AudioLinesIcon } from "lucide-react";
+import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon } from "lucide-react";
 import { memo, useDeferredValue, useState, type ComponentType, type ReactNode } from "react";
 
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
@@ -50,6 +49,7 @@ import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
 import { useRevealRow } from "./reveal";
+import { useVoiceSubtitle, VoiceSettings } from "./VoiceSettings";
 import { SettingsFrame } from "./SettingsNav";
 
 
@@ -345,44 +345,9 @@ function ChannelsPage() {
   return <ChannelsSettings />;
 }
 
-/**
- * Voice (settings-plus §1.8): what this browser does with your voice and a Bot's. The device-wide
- * voice, speed, language, microphone and send-on-release wait for SP3 (sections.ts); today a Bot's
- * voice is its own, and dictation is ⌘D.
- */
+/** Voice (settings-plus §1.8): this device's reading voice, speed, dictation language, microphone and send-on-release (./VoiceSettings). */
 function VoicePage() {
-  return (
-    <>
-      <Section id="reading-aloud" title="Reading aloud">
-        <Row
-          description="Each Bot reads its replies in its own voice, chosen in its panel. Voices are this browser's own, so another device may sound different."
-          icon={AudioLinesIcon}
-          id="bot-voices"
-          title="Each Bot's voice"
-        />
-      </Section>
-      <Section id="dictation" title="Dictation">
-        <Row
-          className={KEY_HINT_CLASS}
-          control={
-            <span className="flex gap-1" data-testid="dictation-key">
-              {formatChord("mod+d")
-                .split(/(?<=⌘|⌃|⌥|⇧)|\+/)
-                .filter(Boolean)
-                .map((key) => (
-                  <Kbd key={key}>{key}</Kbd>
-                ))}
-            </span>
-          }
-          description="Tap to start and stop. Hold to talk, and let go to stop. It writes your message; you send it."
-          icon={MicIcon}
-          id="dictation-key"
-          inline
-          title="Dictation key"
-        />
-      </Section>
-    </>
-  );
+  return <VoiceSettings />;
 }
 
 function UsagePage() {
@@ -499,6 +464,7 @@ function usePageSubtitle(section: SettingsSectionId): ReactNode {
   const push = usePush();
   const { environment } = useActiveServer();
   const { meter } = usePlan(environment?.environmentId ?? null);
+  const voice = useVoiceSubtitle();
   switch (section) {
     case "general": {
       const name = (value: "light" | "dark") => (value === "dark" ? "Dark" : "Light");
@@ -513,6 +479,8 @@ function usePageSubtitle(section: SettingsSectionId): ReactNode {
       const used = meter?.window?.usedPercent;
       return used === undefined ? SECTION_SUBTITLES.usage : `${formatPercent(used)} of your plan used.`;
     }
+    case "voice":
+      return voice ?? SECTION_SUBTITLES.voice;
     case "updates":
       return `${APP_NAME} ${APP_VERSION}.`;
     default:
