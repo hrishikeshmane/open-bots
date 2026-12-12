@@ -1,7 +1,7 @@
 /**
  * The group chats in the sidebar (rooms phase 1, R10; shell design §2): rows like the Bots' (the
  * members' faces as a cluster with the room's badge, the name, who works or what happened last,
- * the time in the tooltip), after the Bots under their own "Rooms" heading on the desktop, and only
+ * the time in the tooltip), after the Bots under their own "Group chats" heading on the desktop, and only
  * once a room exists: nothing at rest. A member is named as its row names it, never by its id.
  */
 import { rowTime } from "@open-bots/bot-kit/roster";
@@ -105,7 +105,7 @@ export function RoomsSection() {
     // On a phone the Bots' list sits at -mx-2 (PhoneHome): the same here, so names line up (QA v0.5: 8 px in).
     // On the desktop the rooms follow the Bots at the rows' own pitch (one 4px gap, Grok's 58px).
     <SidebarGroup className={cn("p-0", phone ? "-mx-2 w-auto" : ROW_GAP)} data-testid="rooms-section">
-      {phone ? null : <SidebarSectionHeading>Rooms</SidebarSectionHeading>}
+      {phone ? null : <SidebarSectionHeading>Group chats</SidebarSectionHeading>}
       {rooms.map((room) => {
         const active = path === `/rooms/${room.slug}`;
         const view = roomRowView(room, nameOf, timeOf(room));

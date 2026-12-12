@@ -44,7 +44,7 @@ OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guid
 - Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - See what needs you, what's working and what's done, across every Bot. [Tasks](docs/guide/chat.md#tasks-everything-waiting-working-and-done-today)
-- Put several Bots in one group chat. [Rooms](docs/guide/rooms.md)
+- Put several Bots in one group chat. [Group chats](docs/guide/rooms.md)
 - Use OpenBots from your phone or laptop. [Your phone](docs/guide/remote-access.md)
 
 Bots ask before they send, delete or pay, and your data stays on your machine. [Safety](docs/guide/safety.md)

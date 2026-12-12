@@ -35,7 +35,7 @@ secrets). Importing one shows a preview first, and it arrives with routines paus
 
 **Can Bots talk to each other?**
 Yes. Through [handoffs](handoffs.md), one step at a time, with your OK. Or put 2 to 6 of them in a
-[room](rooms.md): one conversation where each answers in turn.
+[group chat](rooms.md): one conversation where each answers in turn.
 
 **Can I change how it looks?**
 Settings › General › Appearance: five themes (Light, Warm, System, Dark and a true Black for

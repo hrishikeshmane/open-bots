@@ -55,6 +55,15 @@ async function render() {
 }
 
 describe("a room's sidebar row", () => {
+  it("sits under a \"Group chats\" heading, the app's one word for them (polish-2)", async () => {
+    state.mode = "desktop";
+    state.form = "open";
+    state.bots = "ready";
+    const view = await render();
+    expect(view.textContent).toContain("Group chats");
+    expect(view.textContent).not.toMatch(/\bRooms?\b/);
+  });
+
   it("waits for the Bots' first list, then stays through a later re-read (no room row drops when the Bots land above it)", async () => {
     state.mode = "desktop";
     state.form = "open";
