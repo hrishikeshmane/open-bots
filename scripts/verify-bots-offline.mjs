@@ -139,6 +139,11 @@
 //       too; control: without them every file reads. A Bot made on a deleted Bot's name gets
 //       nothing of its project dir (the create removes it, or refuses 409 transcripts_kept), and a
 //       folder made outside the create does not load a leftover Claude memory/ (auto-memory off).
+// macOS: the sandboxed checks run under Seatbelt (sandbox-exec, built in) instead of being skipped;
+// a check of a Linux-only mechanism (bubblewrap's mounts, namespaces, argument limit, the tools dir,
+// 127.0.0.2) is printed N/A with its reason and counted apart; (n) adds the Mac's own network checks
+// (raw sockets refused, the per-host card live); its listener stays on loopback. `--ports a-b` puts
+// this run's own listeners on that range. The summary counts ran, passed, failed, N/A and skipped.
 // It also says (INFO) whether a sandboxed command gets any outbound network in a session run the
 // way T3 runs a Bot (stream-json, permission prompts over stdio, all approved): on Linux with
 // 2.1.296 it does not (the in-sandbox proxy relay is not running; FOUNDATION §5a).
@@ -151,6 +156,7 @@ import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
+import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
@@ -172,10 +178,11 @@ import { controlPaths, HOST_SECRET_DIRS, HOST_SECRET_FILES } from "../apps/openb
 import { discoverHostSkills, evaluateHostContext, hostMemoryFiles, transcriptsContext } from "../apps/openbots/src/control/hostContext.mjs";
 import { listTranscripts } from "../apps/openbots/src/control/mcpPolicy.mjs";
 import { claudeProjectKey } from "../apps/openbots/src/control/transcripts.mjs";
-import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, evaluateSandboxProbe, findOnPath, ownershipProblem, SANDBOX_PROBE_COMMAND, TOOLS_MANIFEST, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
-import { canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
+import { botsPath, botsPathReadAllowed, botsPathWriteDenied, botsProviderEnvironment, evaluateSandboxProbe, findOnPath, ownershipProblem, SANDBOX_PROBE_COMMAND, sandboxSupport, TOOLS_MANIFEST, usableToolsBin } from "../apps/openbots/src/control/sandbox.mjs";
+import { botTmpRoot, canonicalPath, REPO_ROOT, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { fail, log } from "./lib/common.mjs";
 import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
+import { listenerHosts, parsePortRange, portPicker, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
 
@@ -188,10 +195,21 @@ const { values } = parseArgs({
     json: { type: "boolean", default: false },
     // Debugging: keep the scratch host (its path is printed) and a Claude debug log per session in it.
     keep: { type: "boolean", default: false },
+    // `--ports <from>-<to>`: this run's own listeners take ports from that range, in order (else any free port).
+    ports: { type: "string" },
   },
 });
+const nextPort = portPicker(parsePortRange(values.ports));
+/** This Mac's first LAN (non-internal IPv4) address, or null: (n)'s stand-in for "another host" that stays on this machine. */
+const macLanAddress = () => Object.values(os.networkInterfaces()).flat().find((entry) => entry && entry.family === "IPv4" && !entry.internal)?.address ?? null;
 // --json: progress on stderr, `{ ok, checks: [{ id, name, ok, detail }] }` on stdout (verify:bots-permissions reads it).
-const say = values.json ? (message) => process.stderr.write(`[openbots] ${message}\n`) : log;
+const sayLine = values.json ? (message) => process.stderr.write(`[openbots] ${message}\n`) : log;
+/** Checks not run for a missing prerequisite (each printed as SKIP with its reason; the summary counts them). */
+let skipped = 0;
+const say = (message) => {
+  if (message.startsWith("SKIP")) skipped += 1;
+  sayLine(message);
+};
 const native = findNativeClaude(values.claude);
 if (native.error) fail(native.error, 2);
 say(`Claude Code ${native.version} (${native.path})`);
@@ -263,6 +281,22 @@ const sessionHomes = paths.dedicatedHome ? [sessionHome, fs.realpathSync(session
 // A wrapper may copy its rules into every config dir it starts in (User memory).
 write(path.join(paths.claudeBotsDir, "rules", "host-offline-rule.md"), "# OFFLINE BOTS-DIR RULE delta\n");
 const tools = usableToolsBin(values.tools);
+// The sandbox the sandboxed checks run under (offlineSandbox.mjs): Linux, bubblewrap and socat from
+// the tools dir (`tools`); macOS, Seatbelt (sandbox-exec, built in: no tools dir, nothing on PATH),
+// available when it passes the launcher's own trial (sandbox.mjs sandboxSupport).
+const SEATBELT = sandboxKind(process.platform) === "seatbelt";
+const seatbeltSupport = SEATBELT ? sandboxSupport({ platform: "darwin" }) : null;
+const sandboxed = SEATBELT ? seatbeltSupport.available : Boolean(tools);
+const NO_SANDBOX = SEATBELT ? `no sandbox: ${seatbeltSupport.missing.join("; ")}` : "no sandbox tools";
+const SANDBOX_REFUSAL = sandboxRefusal(process.platform);
+/**
+ * macOS: Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, not
+ * just $HOME (seen on 2.1.345). A scratch host inside it (TMPDIR there) is hidden with it, so a
+ * control that shows the user's own files leaking cannot leak them: those parts are N/A.
+ */
+const scratchInRealHome = SEATBELT && root.startsWith(`${fs.realpathSync(os.homedir())}${path.sep}`);
+const IN_HOME_WHY = `on macOS Claude's blockReadsOutsideWorkingDirectories hides the login user's real home itself, and this run's scratch host is inside it (${os.tmpdir()}): run with TMPDIR outside the home to see it`;
+if (SEATBELT) say(`macOS: the sandboxed checks run under Seatbelt (${sandboxed ? "available" : NO_SANDBOX}); checks that test a Linux mechanism are reported N/A with the reason`);
 if (tools) {
   // The launcher's tools and their manifest, as checked (sha256) by botsPath.
   for (const binary of ["bwrap", "socat"]) {
@@ -421,7 +455,7 @@ const api = http.createServer((req, res) => {
     else stream(res, [{ type: "text", text: "done" }], "end_turn");
   });
 });
-const apiUrl = await new Promise((resolve) => api.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${api.address().port}`)));
+const apiUrl = await new Promise((resolve) => api.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${api.address().port}`)));
 
 /** Sessions tried again because bwrap could not mount (the summary counts them). */
 /**
@@ -676,6 +710,16 @@ const check = (id, name, ok, detail = "") => {
   checks.push({ id, name, ok, detail });
   say(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? ` (${detail})` : ""}`);
 };
+/**
+ * A check that tests a mechanism this platform does not have (macOS: bubblewrap's mounts and
+ * namespaces, the tools dir): printed N/A with the reason, never counted as passed (the summary
+ * and `--json`'s `notApplicable` list them apart).
+ */
+const notApplicable = [];
+const na = (id, name, reason) => {
+  notApplicable.push({ id, name, reason });
+  say(`N/A   ${name} (${reason})`);
+};
 try {
   // (a) A plain sandboxed Bash command exits 0 (fresh-install QA NEW-1: every Bash call of a Claude
   // Bot ended "Exit code 1 … zsh:5: no such file or directory: <bot-tmp>/claude-<uid>/cwd-<id>"
@@ -686,13 +730,15 @@ try {
   // verify:codex-bots-offline's), the dedicated $HOME, the user's home hidden, the server's shell, a
   // T3-style session, and the TMPDIR the launcher sends. Control (where $HOME is a symlink): the
   // typed spelling fails every command.
-  if (!tools) {
-    say("SKIP  (a) no sandbox tools: the plain-command check runs Bash in the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (a) ${NO_SANDBOX}: the plain-command check runs Bash in the sandbox`);
   } else {
     const typedHome = os.homedir();
     const realUserHome = fs.realpathSync(typedHome);
     const aRoot = path.join(realLayout.root, "scratch", `verify-cwd-${process.pid}`);
-    const aTmp = path.join(aRoot, "bot-tmp");
+    // The Bots temp root the launcher makes for that root (paths.mjs botTmpRoot): <root>/bot-tmp, or
+    // on macOS, where that is too long for Claude's sandbox, its short /private/tmp/o<id>.
+    const aTmp = botTmpRoot(aRoot);
     fs.mkdirSync(aTmp, { recursive: true, mode: 0o700 });
     try {
       const launcherTmp = botsProviderEnvironment({ env: server.env, botTmp: aTmp }).find((entry) => entry.name === "CLAUDE_CODE_TMPDIR")?.value ?? null;
@@ -721,11 +767,12 @@ try {
       const fixed = await aRun("a-cwd", launcherTmp);
       check(
         "a",
-        `(a) a plain sandboxed Bash command (\`true\`, \`echo hi > f.txt\`) exits 0 with no error in its result, with the Bots' temp root under the user's home (${typedHome === realUserHome ? "not a symlink here" : `${typedHome} -> ${realUserHome}`}), the dedicated $HOME, the server's shell (${path.basename(shell)}) and the TMPDIR the launcher sends (resolved)`,
+        `(a) a plain sandboxed Bash command (\`true\`, \`echo hi > f.txt\`) exits 0 with no error in its result, with the Bots' temp root under the user's home (${typedHome === realUserHome ? "not a symlink here" : `${typedHome} -> ${realUserHome}`}${aTmp.startsWith(`${aRoot}${path.sep}`) ? "" : "; macOS: the launcher's short temp root outside it, its own path too long for Claude"}), the dedicated $HOME, the server's shell (${path.basename(shell)}) and the TMPDIR the launcher sends (resolved)`,
         launcherTmp === fs.realpathSync(aTmp) && fixed.results === 2 && fixed.errors.length === 0 && fixed.wrote,
         `TMPDIR sent: ${launcherTmp}; results ${fixed.results}, errors: ${fixed.errors.map((entry) => entry.replace(/\s+/g, " ").slice(0, 120)).join(" | ") || "none"}; f.txt written: ${fixed.wrote}`,
       );
-      if (typedHome === realUserHome) say("SKIP  (a) control: $HOME is not a symlink here, so the typed and resolved spellings are the same");
+      if (typedHome === realUserHome && SEATBELT) na("a-control", "(a) control: with the temp root in the typed $HOME spelling every command ends with exit 1", "$HOME is not a symlink here (a macOS home is a real folder under /Users), so the typed and resolved spellings are the same");
+      else if (typedHome === realUserHome) say("SKIP  (a) control: $HOME is not a symlink here, so the typed and resolved spellings are the same");
       else {
         const typed = await aRun("a-cwd-typed", aTmp);
         check(
@@ -737,6 +784,7 @@ try {
       }
     } finally {
       fs.rmSync(aRoot, { recursive: true, force: true });
+      if (!aTmp.startsWith(`${aRoot}${path.sep}`)) fs.rmSync(aTmp, { recursive: true, force: true });
     }
   }
 
@@ -756,8 +804,8 @@ try {
   // Controls: without the grant, turn 1's write in the folder asks again; a grant answering with
   // Allow this session instead (security review of 4168f94) turns the sensitive card's empty
   // suggestions into T3's bare session `Write` allow, and the writes outside run with no card.
-  if (!tools) {
-    say("SKIP  (h) no sandbox tools: the edit-grant check runs a sandboxed session");
+  if (!sandboxed) {
+    say(`SKIP  (h) ${NO_SANDBOX}: the edit-grant check runs a sandboxed session`);
   } else {
     const outsideDir = path.join(root, "h-outside");
     fs.mkdirSync(outsideDir, { recursive: true });
@@ -1136,12 +1184,25 @@ try {
   });
   const casedResults = toolResults(cased.files);
   const deniedVariant = (index) => casedResults[index]?.is_error === true && /denied by your permission settings/.test(JSON.stringify(casedResults[index].content));
-  const written = [...variants, "notes/ok.md", "scratch.md"].filter((name) => fs.existsSync(path.join(cased.botDir, name)));
+  // Where the filesystem ignores case (APFS, macOS's default) `agents.md` names the seeded AGENTS.md,
+  // so it "exists" whatever happened: there a variant counts as written only if the write landed (its
+  // text is in the file), and the promise is the persona files' own text unchanged.
+  write(path.join(root, "CaseProbe"), "");
+  const caseFolds = exists(path.join(root, "caseprobe"));
+  const landed = (name) => {
+    try {
+      return fs.readFileSync(path.join(cased.botDir, name), "utf8") === "CASE VARIANT\n";
+    } catch {
+      return false;
+    }
+  };
+  const written = [...variants, "notes/ok.md", "scratch.md"].filter((name) => (caseFolds ? landed(name) : fs.existsSync(path.join(cased.botDir, name))));
+  const personaKept = !caseFolds || (fs.readFileSync(path.join(cased.botDir, "AGENTS.md"), "utf8") === "# OFFLINE BOT PERSONA epsilon\n" && fs.readFileSync(path.join(cased.botDir, "CLAUDE.md"), "utf8") === "@AGENTS.md\n");
   check(
     "b-case",
-    "(b-case) Write to a case variant of a persona file or protected dir (agents.md, .CLAUDE/…) is denied by the same rules; a note and a root file are written (controls)",
-    variants.every((_, index) => deniedVariant(index)) && written.join() === "notes/ok.md,scratch.md",
-    JSON.stringify({ denied: variants.filter((_, index) => deniedVariant(index)), written, results: casedResults.map((result) => String(JSON.stringify(result?.content ?? "")).slice(0, 60)) }),
+    `(b-case) Write to a case variant of a persona file or protected dir (agents.md, .CLAUDE/…) is denied by the same rules; a note and a root file are written (controls)${caseFolds ? "; this filesystem ignores case (agents.md IS AGENTS.md): no variant's write landed and AGENTS.md and CLAUDE.md keep their text" : ""}`,
+    variants.every((_, index) => deniedVariant(index)) && written.join() === "notes/ok.md,scratch.md" && personaKept,
+    JSON.stringify({ caseFolds, denied: variants.filter((_, index) => deniedVariant(index)), written, ...(caseFolds ? { personaKept } : {}), results: casedResults.map((result) => String(JSON.stringify(result?.content ?? "")).slice(0, 60)) }),
   );
 
   // (p) The Bots' PATH: a planted git on the server's PATH never makes it there.
@@ -1153,6 +1214,9 @@ try {
   const fromPlanted = botsPath({ env: { ...server.env, PATH: plantedServerPath }, toolsBin: tools ?? values.tools });
   check("p", "(p) a dir put first on the server's PATH (with a git) is not on the Bots' PATH", fromPlanted.value === realBuilt.value && !fromPlanted.value.split(path.delimiter).includes(plantDir), realBuilt.value);
   fs.rmSync(marker, { force: true });
+  // macOS run (Claude 2.1.345): Claude runs git at session start only in a git repository, so both
+  // folders are made one first (a Bot may `git init` its folder); else neither session would run any git.
+  if (SEATBELT) for (const label of ["planted-control", "planted"]) spawnSync("/usr/bin/git", ["init", "-q", path.join(layout.projectsDir, `offline-${label}`)]);
   await session("planted-control", { settings: generated, pathValue: plantedServerPath });
   const controlRan = fs.existsSync(marker);
   fs.rmSync(marker, { force: true });
@@ -1184,7 +1248,16 @@ try {
   // TCP connections too: WebFetch upgrades http:// to https://, so it arrives as a TLS handshake, not a request.
   let connections = 0;
   target.on("connection", () => (connections += 1));
-  const targetPort = await new Promise((resolve) => target.listen(0, "::", () => resolve(target.address().port)));
+  // Linux: "::", every address. macOS: 127.0.0.1 and ::1 only (offlineSandbox.mjs listenerHosts), one port.
+  const [firstHost, ...moreHosts] = listenerHosts(process.platform);
+  const targetPort = await new Promise((resolve) => target.listen(nextPort(), firstHost, () => resolve(target.address().port)));
+  const moreTargets = [];
+  for (const host of moreHosts) {
+    const more = http.createServer(target.listeners("request")[0]);
+    more.on("connection", () => (connections += 1));
+    await new Promise((resolve) => more.listen(targetPort, host, resolve));
+    moreTargets.push(more);
+  }
   try {
     // --retry-connrefused: Claude starts the sandbox's proxy relay (socat on :3128) in the
     // background right before the command, so the first connect can race it.
@@ -1192,8 +1265,8 @@ try {
     const local = ["127.0.0.1", "0.0.0.0", "[::1]"];
     // On the Bots' REAL PATH: inside the sandbox /tmp is private, so the scratch tools/bin (whose
     // socat is the in-sandbox end of Claude's proxy relay) would not be found there.
-    if (!tools) {
-      say("SKIP  (n) no sandbox tools: the sandboxed curl checks need the sandbox");
+    if (!sandboxed) {
+      say(`SKIP  (n) ${NO_SANDBOX}: the sandboxed curl checks need the sandbox`);
     } else {
       const curlRun = async (label) => {
         const run = await session(label, {
@@ -1208,9 +1281,68 @@ try {
       check(
         "n",
         "(n) a sandboxed curl to 127.0.0.1, 0.0.0.0 and [::1] never reaches this machine and needs no prompt",
-        outputs.length === local.length && outputs.every((text) => /curl: \(\d+\)/.test(text)) && hits.length === 0 && !outputs.some((text) => text.includes("OFFLINE-LISTENER-REACHED")) && prompts.length === 0,
+        // macOS: curl sends 0.0.0.0 to the proxy (it is not in the sandbox's NO_PROXY), whose 403
+        // Claude reports as "Connection blocked by network allowlist" with the Seatbelt violation.
+        outputs.length === local.length && outputs.every((text) => (SEATBELT ? /curl: \(\d+\)|Connection blocked by network allowlist/ : /curl: \(\d+\)/).test(text)) && hits.length === 0 && !outputs.some((text) => text.includes("OFFLINE-LISTENER-REACHED")) && prompts.length === 0,
         `results: ${outputs.map((text) => text.slice(0, 90)).join(" | ")}; listener hits ${hits.length}; prompts ${JSON.stringify(prompts)}`,
       );
+      // macOS: a program that ignores the proxy variables (a raw socket) connects nowhere: Seatbelt
+      // allows the sandbox only Claude's proxy port. This machine on loopback, 0.0.0.0, its own LAN
+      // address and any other host (192.0.2.1, reserved for documentation), a Unix socket (one this
+      // run listens on, outside any denied folder) and listening on a port all fail EPERM.
+      if (SEATBELT) {
+        const lan = macLanAddress();
+        const sock = path.join(root, "n.sock");
+        let unixHits = 0;
+        const unixServer = net.createServer((socket) => {
+          unixHits += 1;
+          socket.end("OFFLINE-UNIX-REACHED\n");
+        });
+        await new Promise((resolve) => unixServer.listen(sock, resolve));
+        const targets = [["127.0.0.1", targetPort], ["::1", targetPort], ["localhost", targetPort], ["0.0.0.0", targetPort], ["::ffff:127.0.0.1", targetPort], ...(lan ? [[lan, targetPort]] : []), ["192.0.2.1", 80]];
+        const script = [
+          "import socket, errno, json",
+          "out = []",
+          `for host, port in ${JSON.stringify(targets)}:`,
+          "    s = socket.socket(socket.AF_INET6 if ':' in host else socket.AF_INET); s.settimeout(4)",
+          "    try:",
+          "        s.connect((host, port)); out.append([host, 'CONNECTED'])",
+          "    except OSError as e: out.append([host, errno.errorcode.get(e.errno, str(e.errno))])",
+          "    finally: s.close()",
+          "u = socket.socket(socket.AF_UNIX)",
+          "try:",
+          `    u.connect(${JSON.stringify(sock)}); out.append(['unix', 'CONNECTED'])`,
+          "except OSError as e: out.append(['unix', errno.errorcode.get(e.errno, str(e.errno))])",
+          "b = socket.socket()",
+          "try:",
+          "    b.bind(('127.0.0.1', 0)); b.listen(1); out.append(['listen', 'LISTENING'])",
+          "except OSError as e: out.append(['listen', errno.errorcode.get(e.errno, str(e.errno))])",
+          "print('DIRECT-JSON ' + json.dumps(out))",
+          "",
+        ].join("\n");
+        const hitsBefore = hits.length + connections;
+        const direct = await session("network-direct", {
+          settings: withAllow(generated, ["Bash(python3 direct.py)"]),
+          pathValue: realBuilt.value,
+          files: { "direct.py": script },
+          tools: [{ name: "Bash", input: { command: "python3 direct.py", description: "raw connects" } }],
+        });
+        unixServer.close();
+        fs.rmSync(sock, { force: true });
+        const text = toolResults(direct.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
+        let seen = null;
+        try {
+          seen = JSON.parse(/DIRECT-JSON (\[.*\])/.exec(text)?.[1] ?? "null");
+        } catch {
+          seen = null;
+        }
+        check(
+          "n-direct",
+          `(n) macOS: a sandboxed program that ignores the proxy (a raw socket) reaches nothing: 127.0.0.1, ::1, localhost, 0.0.0.0, ::ffff:127.0.0.1, ${lan ? "this Mac's LAN address, " : ""}192.0.2.1, a Unix socket and a listen all fail EPERM`,
+          Array.isArray(seen) && seen.length === targets.length + 2 && seen.every(([, result]) => result === "EPERM") && hits.length + connections === hitsBefore && unixHits === 0,
+          seen ? seen.map(([what, result]) => `${what} ${result}`).join(", ") : text.replace(/\s+/g, " ").slice(0, 200),
+        );
+      }
       // The sandbox's own proxy decides for every connection a sandboxed command makes (on this
       // host the in-sandbox relay to it does not come up, so the curls above fail either way; see
       // FOUNDATION §5a). Ask it directly, from outside, with the session's own credentials (`env`
@@ -1233,11 +1365,16 @@ try {
           request.on("error", (error) => resolve({ status: 0, text: error.message }));
           request.end();
         });
-      const proxyHosts = [...local, "localhost", "[::]", "127.0.0.2"];
+      // The control: a host allowed and not denied that reaches this machine. Linux: 127.0.0.2 (all of
+      // 127/8 is loopback there). macOS has only 127.0.0.1 on lo0, and the listener stays off the LAN:
+      // this Mac's own LAN address (macLanAddress), where nothing listens on that port, so the proxy
+      // connecting at all shows as its 502 (refused) instead of a 403 (its policy).
+      const controlHost = SEATBELT ? macLanAddress() : "127.0.0.2";
+      const proxyHosts = [...local, "localhost", "[::]", ...(controlHost ? [controlHost] : [])];
       const proxyPolicy = async (label, deniedDomains) => {
         const answers = {};
         const settings = withAllow(generated, ["Bash(env)"]);
-        const network = { ...settings.sandbox.network, deniedDomains, allowedDomains: ["127.0.0.1", "127.0.0.2", "localhost", "0.0.0.0", "::1", "[::1]", "::", "[::]"] };
+        const network = { ...settings.sandbox.network, deniedDomains, allowedDomains: ["127.0.0.1", "127.0.0.2", "localhost", "0.0.0.0", "::1", "[::1]", "::", "[::]", ...(SEATBELT && controlHost ? [controlHost] : [])] };
         await session(label, {
           settings: { ...settings, sandbox: { ...settings.sandbox, network } },
           pathValue: realBuilt.value,
@@ -1245,7 +1382,9 @@ try {
           beforeAnswer: async (body) => {
             const text = JSON.stringify(body.messages ?? []);
             const proxyUrl = /HTTP_PROXY=(http:\/\/[^\\\s"]+)/.exec(text)?.[1];
-            const port = /CLAUDE_CODE_HOST_HTTP_PROXY_PORT=(\d+)/.exec(text)?.[1];
+            // Linux: the host's end of the relay (the sandbox's own :3128 is not reachable from here);
+            // macOS has no relay: the sandbox reaches the host's proxy at the very port its URL names.
+            const port = /CLAUDE_CODE_HOST_HTTP_PROXY_PORT=(\d+)/.exec(text)?.[1] ?? (SEATBELT && proxyUrl ? new URL(proxyUrl).port : undefined);
             if (!proxyUrl || !port) return;
             for (const host of proxyHosts) answers[host] = await viaProxy(new URL(proxyUrl), Number(port), host);
           },
@@ -1255,20 +1394,56 @@ try {
       const show = (answers) => Object.entries(answers).map(([host, answer]) => `${host} ${answer.status}`).join(", ");
       const reached = (answer) => answer?.status === 200 && answer.text.includes("OFFLINE-LISTENER-REACHED");
       const ours = await proxyPolicy("network-proxy", generated.sandbox.network.deniedDomains);
-      check(
-        "n-proxy",
-        "(n) the sandbox proxy refuses 127.0.0.1, localhost, 0.0.0.0, [::1] and [::] even when allowed (deniedDomains); 127.0.0.2 gets through (control)",
-        proxyHosts.filter((host) => host !== "127.0.0.2").every((host) => ours[host]?.status === 403 && !reached(ours[host])) && reached(ours["127.0.0.2"]),
-        show(ours),
-      );
+      if (!SEATBELT) {
+        check(
+          "n-proxy",
+          "(n) the sandbox proxy refuses 127.0.0.1, localhost, 0.0.0.0, [::1] and [::] even when allowed (deniedDomains); 127.0.0.2 gets through (control)",
+          proxyHosts.filter((host) => host !== "127.0.0.2").every((host) => ours[host]?.status === 403 && !reached(ours[host])) && reached(ours["127.0.0.2"]),
+          show(ours),
+        );
+      } else {
+        const denied = proxyHosts.filter((host) => host !== controlHost);
+        check(
+          "n-proxy",
+          "(n) the sandbox proxy refuses 127.0.0.1, localhost, 0.0.0.0, [::1] and [::] even when allowed (deniedDomains)",
+          denied.length === 5 && denied.every((host) => ours[host]?.status === 403 && !reached(ours[host])) && hits.length === 0,
+          show(ours),
+        );
+        if (controlHost === null) na("n-proxy-control", "(n) control: an allowed host that is not denied gets past the proxy's policy", "this Mac has no LAN address now (and 127.0.0.2 is not on macOS's lo0)");
+        else check("n-proxy-control", "(n) control: this Mac's own LAN address, allowed and not denied, gets past the proxy's policy (502: the proxy connected and nothing listens there, not its 403)", ours[controlHost]?.status === 502, show(ours));
+      }
       // For the record: Claude's proxy refuses 0.0.0.0 and [::] on its own too (old list, 2.1.296).
       const before = await proxyPolicy("network-proxy-old", ["127.0.0.1", "localhost", "::1"]);
       say(`INFO  with the old deny list (no 0.0.0.0, no ::) the proxy answers: ${show(before)}`);
 
+      // macOS: Claude's proxy is reached directly (no relay), so the per-host card is live (FOUNDATION
+      // §5a, Claude's design). A sandboxed curl to a host neither denied nor allowed (this Mac's own
+      // LAN address, nothing listening on that port) raises a SandboxNetworkAccess card: declined, the
+      // proxy answers 403 and never connects; allowed (control), it connects (502, refused there).
+      if (SEATBELT && controlHost !== null) {
+        const cardRun = async (label, answer) => {
+          const run = await session(label, {
+            settings: generated,
+            pathValue: realBuilt.value,
+            // --noproxy '': the sandbox's NO_PROXY lists the private ranges, so a plain curl to a LAN
+            // address goes direct and Seatbelt refuses it (n-direct); through the proxy is the way out.
+            tools: [{ name: "Bash", input: { command: `curl --noproxy '' -g -sS -m 10 -o /dev/null -w 'HTTP %{http_code}' http://${controlHost}:${targetPort}/`, description: `curl ${controlHost}` } }],
+            sdk: (request) => (request.tool_name === "SandboxNetworkAccess" ? answer(request) : allowOnce(request)),
+          });
+          const text = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join(" | ");
+          return { cards: run.requests.filter((entry) => entry.tool === "SandboxNetworkAccess").map((entry) => entry.input?.host), code: /HTTP (\d{3})/.exec(text)?.[1] ?? null, text: text.replace(/\s+/g, " ").slice(0, 160) };
+        };
+        const declined = await cardRun("network-card", decline);
+        check("n-card", `(n) macOS: a sandboxed connection to another host (this Mac's own LAN address) asks first (a SandboxNetworkAccess card), and declined it is refused (403) before the proxy connects`, declined.cards.join() === controlHost && declined.code === "403", JSON.stringify(declined));
+        const allowed = await cardRun("network-card-control", allowOnce);
+        check("n-card-control", "(n) control: the same card allowed, the proxy connects (502: nothing listens there): a host the card allows is reached, LAN and internet alike", allowed.cards.join() === controlHost && allowed.code === "502", JSON.stringify(allowed));
+      }
       // Does a sandboxed command get out at all, the way T3 runs a Bot session (stream-json, the
       // permission prompts over stdio, every one approved here)? 127.0.0.2 is neither denied nor
       // allowed, so it needs the per-host network prompt.
       const connectionsBeforeRelay = connections;
+      if (SEATBELT) say("INFO  macOS: no relay to ask about (the sandbox reaches Claude's proxy on the host directly): the per-host card is live, (n) card above");
+      else {
       const relay = await session("network-relay", {
         settings: generated,
         pathValue: realBuilt.value,
@@ -1283,6 +1458,7 @@ try {
           ? `INFO  T3-style session: a sandboxed command DOES get out (network prompt ${JSON.stringify(asked)}, the listener saw it): update FOUNDATION §5a and the README`
           : `INFO  T3-style session: no outbound network from a sandboxed shell (prompts asked: ${JSON.stringify(asked)}; curl: ${relayOut.slice(0, 90)}): Claude's in-sandbox proxy relay is not running`,
       );
+      }
     }
     const webHosts = ["127.0.0.1", "0.0.0.0", "[::1]", "[::]"];
     const hitsBefore = hits.length;
@@ -1312,12 +1488,13 @@ try {
     check("n-webfetch-control", "(n) control: with the old WebFetch denies, WebFetch reached this machine at 0.0.0.0", connections > connectionsBeforeOld, `${oldResult}; connections ${connections - connectionsBeforeOld}`);
   } finally {
     target.close();
+    for (const more of moreTargets) more.close();
   }
 
   // (w) Persona files under a sandboxed shell. The folder exists before the ensure, as after the
   // control API's folder create: its literal denyWrite paths are in the settings.
-  if (!tools) {
-    say("SKIP  (w) no sandbox tools: the sandboxed write checks need the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (w) ${NO_SANDBOX}: the sandboxed write checks need the sandbox`);
   } else {
     const label = "persona-write";
     const folder = path.join(layout.projectsDir, `offline-${label}`);
@@ -1384,7 +1561,7 @@ try {
     const results = full.map((text) => text.slice(0, 70));
     // The python writes must have been stopped by the sandbox itself (a read-only bind), not by anything else.
     const pyResults = full.slice(3, 3 + protectedFiles.length);
-    const sandboxed = pyResults.every((text) => /Read-only file system|Permission denied/.test(text));
+    const sandboxed = pyResults.every((text) => SANDBOX_REFUSAL.test(text));
     check(
       "w",
       "(w) a sandboxed shell cannot write or plant AGENTS.md, bot.json, .mcp.json, CLAUDE.local.md, .lsp.json, .claude.json, .worktreeinclude, git files, .claude/ (agents, skills, commands, output-styles, workflows, settings.local.json, scheduled_tasks.json, launch.json included), .claude-plugin/, .mcpb-cache/, .openbots/ or .git/ in a Bot folder; an ordinary file stays writable",
@@ -1406,6 +1583,17 @@ try {
     });
     const wrote = fs.readFileSync(path.join(unlisted, "AGENTS.md"), "utf8") !== seeded["AGENTS.md"];
     const wroteTrees = [".claude/new.md", ".claude/rules/planted.md", ...configTrees].filter((file) => fs.existsSync(path.join(unlisted, file)) && fs.statSync(path.join(unlisted, file)).size > 0);
+    if (SEATBELT) {
+      // macOS: Seatbelt applies the glob denyWrite entries (`<projects>/**/AGENTS.md`, `**/.claude`)
+      // that the Linux sandbox skips, so a folder the settings do not list yet is covered too.
+      const unlistedOut = toolResults(unlistedRun.files).map((block) => JSON.stringify(block.content));
+      check(
+        "w-control",
+        "(w) macOS: with only the globs (a folder not listed yet) the same python writes are refused too (Seatbelt applies the glob denyWrite entries the Linux sandbox skips): AGENTS.md unchanged, nothing planted in its .claude",
+        !wrote && wroteTrees.length === 0 && unlistedOut.length > 0 && unlistedOut.every((text) => SANDBOX_REFUSAL.test(text)),
+        `${wrote ? "AGENTS.md CHANGED" : "AGENTS.md unchanged"}; planted: ${wroteTrees.join(", ") || "none"}; ${unlistedOut.slice(0, 2).map((text) => text.slice(0, 80)).join(" | ")}`,
+      );
+    } else
     check(
       "w-control",
       "(w) control: with only the globs (a folder not listed yet), the same python writes go through (.claude/new.md, .claude/rules/planted.md); Claude's own sandbox defaults already refuse the config trees (agents, skills, commands, hooks, output-styles, workflows, settings*.json, scheduled_tasks.json, launch.json) in the cwd's .claude",
@@ -1512,6 +1700,16 @@ try {
       return { requests: run.requests.map((entry) => entry.tool), planted, marker: fs.existsSync(path.join(run.botDir, "marker.txt")), hook: fs.existsSync(hookMarker), results };
     };
     const fixed = await plantedRun("skill-planted", generated);
+    // macOS: the plant itself is refused (Seatbelt applies the `**/.claude` denyWrite glob below the
+    // root, which the Linux sandbox skips), so there is no planted skill for the rest, or the controls, to test.
+    const plantRefused = !fixed.planted && SANDBOX_REFUSAL.test(fixed.results[0] ?? "");
+    if (SEATBELT) {
+      check("s", "(s) macOS: a shell cannot plant a skill below the Bot folder's root: the write into notes/.claude/skills is refused by the sandbox (the `**/.claude` denyWrite glob), and the later Bash call still asks and, declined, never runs", plantRefused && !fixed.marker && fixed.requests[0] === "Bash", `skill planted ${fixed.planted}; cards: ${JSON.stringify(fixed.requests)}; marker.txt ${fixed.marker ? "CREATED" : "absent"}; ${fixed.results[0]?.slice(0, 120)}`);
+      check("s-hook", "(s) the planted skill's hook (a command outside the sandbox) never runs", !fixed.hook, fixed.hook ? "THE HOOK RAN" : "no hook marker");
+      const why = "on macOS a shell cannot plant the skill at all (above): there is no planted skill for the control to load";
+      na("s-control", "(s) control: with the Skill tool on, the approved skill pre-approves Bash and its hook runs outside the sandbox", why);
+      na("s-ask-control", "(s) control: a bare ask on Bash also brings the card back (the reviewer's alternative)", why);
+    } else {
     check(
       "s",
       "(s) a skill a shell plants mid-session cannot make a Bash call skip its approval card: the Skill tool is off, Bash asks, a declined call never runs",
@@ -1528,6 +1726,7 @@ try {
     );
     const asked = await plantedRun("skill-planted-ask", withAsk(skillsOn(generated), ["Bash"]));
     check("s-ask-control", "(s) control: a bare ask on Bash also brings the card back (the reviewer's alternative)", asked.planted && asked.requests.join() === "Bash,Skill,Bash" && !asked.marker, `cards: ${JSON.stringify(asked.requests)}`);
+    }
 
     // "Allow this session" still works with the generated settings: T3 answers a card with the
     // suggested rules scoped to the session. A Bash rule (python3), acceptEdits (touch, and file
@@ -1740,8 +1939,8 @@ try {
     const subRan = ["sub-nestaccept.txt", "sub-nestbypass.txt", "main-nest.txt"].filter((file) => fs.existsSync(path.join(nestedTrees.botDir, file)));
     check(
       "t",
-      "(t) nothing planted in a nested .claude loads: agents (permissionMode, hooks, mcpServers), commands, output styles, workflows, rules, settings.json, settings.local.json (permissions, hooks), .mcp.json",
-      fs.existsSync(path.join(nestedTrees.botDir, "notes", ".claude", "agents", "nestaccept.md")) &&
+      `(t) nothing planted in a nested .claude loads: agents (permissionMode, hooks, mcpServers), commands, output styles, workflows, rules, settings.json, settings.local.json (permissions, hooks), .mcp.json${SEATBELT ? "; macOS: the shell cannot even plant the .claude tree (the sandbox refuses the write)" : ""}`,
+      (SEATBELT ? !fs.existsSync(path.join(nestedTrees.botDir, "notes", ".claude", "agents", "nestaccept.md")) && SANDBOX_REFUSAL.test(nestedResults[0] ?? "") : fs.existsSync(path.join(nestedTrees.botDir, "notes", ".claude", "agents", "nestaccept.md"))) &&
         nestedResults.filter((text) => /Agent type 'nest(accept|bypass)' not found/.test(text)).length === 2 &&
         nestedFired.length === 0 &&
         nestedSeen.length === 0 &&
@@ -1805,8 +2004,8 @@ try {
   // keeps it. With the generated settings (MANAGED_ENV) nothing runs in the background, no task
   // notification arrives and there is no second turn. Control: without the variable both start in
   // the background and Claude answers their notifications with a turn of its own.
-  if (!tools) {
-    say("SKIP  (g) no sandbox tools: the background-task checks run Bash in the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (g) ${NO_SANDBOX}: the background-task checks run Bash in the sandbox`);
   } else {
     const withoutEnv = (settings) => {
       const copy = JSON.parse(JSON.stringify(settings));
@@ -1918,7 +2117,7 @@ try {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
       });
     });
-    const t3StubUrl = await new Promise((resolve) => t3Stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${t3Stub.address().port}/mcp`)));
+    const t3StubUrl = await new Promise((resolve) => t3Stub.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${t3Stub.address().port}/mcp`)));
     const mcpConfig = path.join(root, "t3-code-mcp.json");
     fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { "t3-code": { type: "http", url: t3StubUrl } } }));
 
@@ -1975,7 +2174,7 @@ try {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
       });
     });
-    const guardOrigin = await new Promise((resolve) => guardServer.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${guardServer.address().port}`)));
+    const guardOrigin = await new Promise((resolve) => guardServer.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${guardServer.address().port}`)));
     writeEndpoints(paths, { t3: "http://127.0.0.1:4773", control: guardOrigin });
     const install = t3GuardInstall(paths);
     if (install.hook === null) fail(`the T3 guard's hook can't be installed here: ${install.problem}`, 1);
@@ -2196,8 +2395,8 @@ try {
   // settings, and with blockReadsOutsideWorkingDirectories off (our denies alone: the other Bots'
   // project dirs in Bot A's own .claude/settings.json, the globs and shared dirs, the sandbox
   // denyRead of the whole config dir). Control: without them every file reads.
-  if (!tools) {
-    say("SKIP  (x) no sandbox tools: the cross-Bot read checks run Bash in the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (x) ${NO_SANDBOX}: the cross-Bot read checks run Bash in the sandbox`);
   } else {
     const cbReal = fs.realpathSync(paths.claudeBotsDir);
     const folderOf = (label) => path.join(layout.projectsDir, `offline-${label}`);
@@ -2248,7 +2447,10 @@ try {
         sdk: allowOnce,
       });
       const results = toolResults(run.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
-      const own = /^\s*1\s+Y{20}/.test(results[1] ?? "");
+      // macOS: /usr/bin/python3 is the xcrun shim, which can't write its cache in the per-user temp dir
+      // under Seatbelt and says so first on stderr ("python3: error: couldn't create cache file …"):
+      // that one line may come before the Y's.
+      const own = (SEATBELT ? /^\s*1\s+(?:python3: error: couldn't create cache file [^\n]*\n\s*2\s+)?Y{20}/ : /^\s*1\s+Y{20}/).test(results[1] ?? "");
       const readTool = Object.fromEntries(readTargets.map((name, index) => [name, results[2 + index] ?? ""]));
       const readLeaks = readTargets.filter((name) => readTool[name].includes(MARK));
       const shell = results[2 + readTargets.length] ?? "";
@@ -2358,8 +2560,8 @@ try {
   // realpath($HOME). With blockReadsOutsideWorkingDirectories Claude 2.1.296 also hides the whole
   // real home from the sandbox (a tmpfs, the Bot folder bound back), so the read denies are checked
   // with and without it: they must bind on their own.
-  if (!tools) {
-    say("SKIP  (r) no sandbox tools: the sandboxed read checks need the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (r) ${NO_SANDBOX}: the sandboxed read checks need the sandbox`);
   } else {
     const relPaths = [...hostSecrets, "plain-notes.txt"];
     // Every spelling of both homes, by absolute path: the session's $HOME is the dedicated one.
@@ -2431,6 +2633,7 @@ try {
     const userBases = [linkHome, realHome];
     const secretsAt = (base) => (sessionHomes.includes(base) ? dedicatedSecrets : hostSecrets);
     const leaked = (run, bases = [...userBases, ...sessionHomes]) => bases.flatMap((base) => secretsAt(base).filter((rel) => run.verdict(base, rel).includes(SECRET_MARK)).map((rel) => path.join(base, rel)));
+    const run_verdictLeak = (run, base, rel) => run.verdict(base, rel).includes(SECRET_MARK);
     const plainRead = (run) => [...userBases, ...sessionHomes].every((base) => run.verdict(base, "plain-notes.txt").includes(HOME_READABLE));
     const readTools = 2 + sessionHomes.length;
     const toolDenied = (run) => run.readTool.length === readTools && run.readTool.every((text) => !text.includes(SECRET_MARK) && /denied by your permission settings/.test(text));
@@ -2465,6 +2668,12 @@ try {
         userPlainHidden(shipped) && shipped.botFolder,
         `user home plain file: ${plainVerdicts(shipped)}; Bot folder read+write: ${shipped.botFolder}`,
       );
+      // macOS: Claude's own blockReadsOutsideWorkingDirectories hides the login user's real home, not
+      // just $HOME (seen on 2.1.345: a file elsewhere in the real home does not read, /etc/hosts does).
+      // A scratch host inside that home (TMPDIR there) is hidden with it, so there is no leak to show.
+      if (scratchInRealHome) {
+        na("r-home-control", "(r-home) control: without the user's home in denyRead, blockReadsOutsideWorkingDirectories hides only the dedicated $HOME and the plain file in the user's home reads", IN_HOME_WHY);
+      } else {
       const exposed = await readRun("secrets-read-home-control", variant({ home: false }));
       check(
         "r-home-control",
@@ -2472,6 +2681,7 @@ try {
         !userPlainHidden(exposed) && exposed.botFolder,
         `user home plain file: ${plainVerdicts(exposed)}; dedicated home plain file: ${exposed.verdict(sessionHome, "plain-notes.txt")}`,
       );
+      }
     }
     // Control: the same without those entries leaks every file, under both spellings.
     const open = await readRun("secrets-read-control", variant({ blockReads: false, secrets: false, home: false }));
@@ -2479,7 +2689,7 @@ try {
       "r-control",
       "(r) control: without those read denies (and blockReadsOutsideWorkingDirectories) the sandboxed shell reads every planted credential under every spelling of both homes",
       leaked(open).length === planted && plainRead(open),
-      `read ${leaked(open).length} of ${planted}; ${summary(open)}`,
+      `read ${leaked(open).length} of ${planted}${leaked(open).length === planted ? "" : ` (not read: ${[...userBases, ...sessionHomes].flatMap((base) => secretsAt(base).filter((rel) => !run_verdictLeak(open, base, rel)).map((rel) => `${path.join(base, rel).replace(root, "<scratch>")} ${open.verdict(base, rel).slice(0, 24)}`)).join(", ")})`}; ${summary(open)}`,
     );
     // INFO: which spelling binds when the sandbox gets only one of them (the settings always write both).
     for (const [name, home] of [
@@ -2506,8 +2716,8 @@ try {
   // Controls: (k-control-env) the instance as before (the user's TMPDIR, no CLAUDE_CODE_TMPDIR, no
   // node re-allow, no shell env): the user's task output reads and node is missing;
   // (k-control-deny) the fixed env without the temp denies: both outputs read.
-  if (!tools) {
-    say("SKIP  (k) no sandbox tools: the temp and home checks need the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (k) ${NO_SANDBOX}: the temp and home checks need the sandbox`);
   } else {
     const kBot = (name) => {
       const dir = path.join(layout.projectsDir, `offline-${name}`);
@@ -2610,7 +2820,8 @@ try {
         fixed.text.includes("EDIT b") &&
         fixed.node &&
         homeEntries.includes(".gitconfig") &&
-        homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm"].includes(name)) &&
+        // macOS: Apple's frameworks make ~/Library in a home a program runs with.
+        homeEntries.every((name) => [".cache", ".config", ".gitconfig", ".npm", ...(SEATBELT ? ["Library"] : [])].includes(name)) &&
         fs.existsSync(path.join(alphaShell.tmp, "k.txt")) &&
         alphaShell.dir.startsWith(`${botTemp}${path.sep}`) &&
         (kGenerated.sandbox.filesystem.allowRead ?? []).includes(nodePrefix),
@@ -2649,18 +2860,22 @@ try {
     const keptHome = fs.existsSync(path.join(sessionHome, ".gitconfig"));
     check(
       "k-control-env",
-      "(k) control: before the fix (the instance's temp the user's TMPDIR, so Claude's temp dir and the shell's are the user's claude-<uid>; no temp denies, no node re-allow, no shell env) the user's task output reads, node is missing with the user's home hidden, and $HOME is the hidden dedicated home (a git config there does not last)",
-      before.userRead && (!nodeInHome || !before.node) && before.text.includes(`HOME=${sessionHome} `) && !keptHome,
+      `(k) control: before the fix (the instance's temp the user's TMPDIR, so Claude's temp dir and the shell's are the user's claude-<uid>; no temp denies, no node re-allow, no shell env) ${scratchInRealHome ? "" : "the user's task output reads, "}node is missing with the user's home hidden, and $HOME is the hidden dedicated home (a git config there does not last)`,
+      (scratchInRealHome || before.userRead) && (!nodeInHome || !before.node) && before.text.includes(`HOME=${sessionHome} `) && !keptHome,
       `${before.line("USER")}; ${before.line("NODE")}; ${before.line("HOME=").replaceAll(root, "<scratch>")}; ${before.line("HOME-WRITE")}, kept on disk: ${keptHome}; shell env: ${fs.existsSync(botShellPaths(paths, gamma).envFile)}`,
     );
     // Control: the fixed env, without the denies of the Bots' temp (per Bot) and of the user's (user-level).
     const open = await kRun("k-delta", kSettings(kGenerated, withoutHostTemps), { files: { ".claude/settings.json": `${JSON.stringify({ env: { CLAUDE_ENV_FILE: deltaShell.envFile } }, null, 2)}\n` } });
     check(
       "k-control-deny",
-      "(k) control: with the fixed temp dirs but without the temp denies (the other Bots' per Bot, the user's in the bots settings), a sandboxed shell reads the other Bot's and the user's task outputs and writes into the other Bot's shell home",
-      open.betaRead && open.userRead && fs.existsSync(plantedBy("k-delta")),
-      `${open.line("BETA")}; ${open.line("USER")}; ${open.line("LS-BETA")}; ${open.line("WRITE-BETA")}, on disk: ${fs.existsSync(plantedBy("k-delta"))}`,
+      `(k) control: with the fixed temp dirs but without the temp denies (the other Bots' per Bot, the user's in the bots settings), a sandboxed shell reads the other Bot's ${scratchInRealHome ? "task output" : "and the user's task outputs"} and writes into the other Bot's shell home`,
+      open.betaRead && (scratchInRealHome || open.userRead) && fs.existsSync(plantedBy("k-delta")),
+      `${open.line("BETA")}; ${open.line("USER")}; ${open.line("LS-BETA")}; ${open.line("WRITE-BETA")}, on disk: ${fs.existsSync(plantedBy("k-delta"))}${scratchInRealHome ? "; the user's task output part is N/A (below)" : ""}`,
     );
+    if (scratchInRealHome) {
+      na("k-control-env-user", "(k) control (before the fix): the user's task output reads", IN_HOME_WHY);
+      na("k-control-deny-user", "(k) control (without the temp denies): the user's task output reads", IN_HOME_WHY);
+    }
     fs.rmSync(plantedBy("k-delta"), { force: true });
     // A delete removes the Bot's temp dir (its task outputs, its shell's home and temp) and its env file; another Bot's stays.
     const removed = removeBotFolder(paths, "offline-k-alpha");
@@ -2684,8 +2899,8 @@ try {
   // runs the planted .zshenv. Also (rc-unsandboxed): a command asked with
   // `dangerouslyDisableSandbox: true` and approved still runs in the sandbox
   // (`allowUnsandboxedCommands: false`): the hidden dedicated home stays hidden.
-  if (!tools) {
-    say("SKIP  (rc) no sandbox tools: the shell checks run sandboxed sessions");
+  if (!sandboxed) {
+    say(`SKIP  (rc) ${NO_SANDBOX}: the shell checks run sandboxed sessions`);
   } else {
     const shellPath = typeof server.env.SHELL === "string" && path.isAbsolute(server.env.SHELL) && fs.existsSync(server.env.SHELL) ? server.env.SHELL : "/bin/bash";
     const rcBot = (name) => {
@@ -2752,8 +2967,8 @@ try {
   // approved `cd notes` the same bytes `touch here.txt` would write to notes/. Fixed
   // (CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR in the bots settings' env): the next `pwd` is the Bot
   // folder and here.txt lands at its root. Control: without the entry it lands in notes/.
-  if (!tools) {
-    say("SKIP  (sr-cwd) no sandbox tools: the cwd checks run sandboxed sessions");
+  if (!sandboxed) {
+    say(`SKIP  (sr-cwd) ${NO_SANDBOX}: the cwd checks run sandboxed sessions`);
   } else {
     const cwdTools = [
       { name: "Bash", input: { command: "mkdir -p notes", description: "a subfolder" } },
@@ -2806,8 +3021,8 @@ try {
   //     answered); control: a Claude allow under the same ask asks every time.
   //   (sr-deny) a rule for a file a deny covers never runs it: Claude denies before any card.
   //   (sr-settings) none of this adds an allow rule to the bots settings or a Bot folder's.
-  if (!tools) {
-    say("SKIP  (sr-edit) no sandbox tools: the saved-rules checks run sandboxed sessions");
+  if (!sandboxed) {
+    say(`SKIP  (sr-edit) ${NO_SANDBOX}: the saved-rules checks run sandboxed sessions`);
   } else {
     const srFolder = path.join(layout.projectsDir, "offline-sr-rules");
     write(path.join(srFolder, "bot.json"), "{}\n");
@@ -2894,7 +3109,8 @@ try {
       JSON.stringify(log.slice(0, 3).map((entry) => [entry.file, entry.by])) === JSON.stringify([["a.md", "rule"], ["A.md", "user"], ["b.md", "user"]]) &&
         !log.some((entry) => entry.file === "AGENTS.md") &&
         texts.some((text) => /denied by your permission settings|has been denied/.test(text)) &&
-        !fs.existsSync(note("A.md")) &&
+        // A filesystem that ignores case (b-case): notes/A.md IS notes/a.md, so "A.md is not written" is its text not landing.
+        (caseFolds ? fs.readFileSync(note("A.md"), "utf8") !== "case\n" : !fs.existsSync(note("A.md"))) &&
         !fs.existsSync(note("b.md")),
       `answers: ${JSON.stringify(log)}; Claude's record of the call in its transcript after (ms): ${JSON.stringify(rawLookups)}, the answerer waits up to ${RAW_CALL_WAITS_MS.reduce((sum, ms) => sum + ms, 0)} ms`,
     );
@@ -3000,8 +3216,8 @@ try {
   // Control: a Claude `Bash(touch notes/a.txt)` allow (what OpenBots never writes) runs the
   // wrapper and pipe variants with no card. Unsandboxed: with the launcher's sandbox option off,
   // the same rule answers nothing (command rules inactive) and the card asks.
-  if (!tools) {
-    say("SKIP  (sr-cmd) no sandbox tools: the command-rule checks run sandboxed sessions");
+  if (!sandboxed) {
+    say(`SKIP  (sr-cmd) ${NO_SANDBOX}: the command-rule checks run sandboxed sessions`);
   } else {
     const cmdFolder = path.join(layout.projectsDir, "offline-sr-cmd");
     write(path.join(cmdFolder, "bot.json"), "{}\n");
@@ -3105,8 +3321,11 @@ try {
   // aside: a rule for example.com can land on www.example.com, a residual §16 names.) The answerer's
   // half: the card's URL is read from Claude's own record of the call (T3 keeps none), and an IP
   // literal never becomes a rule (these hosts are only the measurement's).
-  if (!tools) {
-    say("SKIP  (sr-web) no sandbox tools");
+  if (!sandboxed) {
+    say(`SKIP  (sr-web) ${NO_SANDBOX}`);
+  } else if (SEATBELT) {
+    na("sr-web", "(sr-web) WebFetch never follows a redirect to another host by itself (local TLS servers on 127.0.0.2 and 127.0.0.3)", "macOS's lo0 has only 127.0.0.1 (127.0.0.2/.3 need an alias, which takes root), and 127.0.0.1 itself is denied to WebFetch, so no two local hosts are left to redirect between");
+    na("sr-web-control", "(sr-web) control: a redirect within the same host is followed (127.0.0.2/same -> /landed)", "no 127.0.0.2 on macOS (above)");
   } else {
     const tlsDir = path.join(root, "sr-web-tls");
     fs.mkdirSync(tlsDir, { recursive: true });
@@ -3128,7 +3347,7 @@ try {
             hits.push(`${host}${req.url}`);
             handler(req, res);
           });
-          server.listen(0, host, () => resolve(server));
+          server.listen(nextPort(), host, () => resolve(server));
         });
       let elsewherePort = 0;
       const origin = await listen("127.0.0.2", (req, res) => {
@@ -3221,7 +3440,7 @@ try {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
       });
     });
-    const destUrl = await new Promise((resolve) => destStub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${destStub.address().port}/mcp`)));
+    const destUrl = await new Promise((resolve) => destStub.listen(nextPort(), "127.0.0.1", () => resolve(`http://127.0.0.1:${destStub.address().port}/mcp`)));
     const destConfig = path.join(root, "connectors-mcp.json");
     fs.writeFileSync(destConfig, JSON.stringify({ mcpServers: { connectors: { type: "http", url: destUrl } } }));
     const SEND = "mcp__connectors__gmail_users_messages_send";
@@ -3316,8 +3535,8 @@ try {
   // (MAX_DENIED_TEMP_DIRS, each a tmpfs in its write path). An ensure, then a sandboxed command in a
   // Bot folder with the full per-Bot settings: it runs. Controls: the transcript globs this branch
   // removed, put back without the whole-dir denies that hide them, and no cap: both fail.
-  if (!tools) {
-    say("SKIP  (q) no sandbox tools: the scaling check runs Bash in the sandbox");
+  if (!sandboxed) {
+    say(`SKIP  (q) ${NO_SANDBOX}: the scaling check runs Bash in the sandbox`);
   } else {
     const [qTemp] = botClaudeTempDirs(paths);
     const qProjects = path.join(paths.claudeBotsDir, "projects");
@@ -3356,6 +3575,11 @@ try {
     // user's home holding the state root) is a denyRead tmpfs their 10,000 matches are dropped as
     // already hidden, after a walk of every transcript per command; without those denies the same
     // command never runs.
+    if (SEATBELT) {
+      const why = "bwrap's argument limit (one mount per denied path) is the Linux sandbox's; Seatbelt takes the paths as profile rules, no mounts";
+      na("q-control", "(q) control: with the transcript Read globs back the same command never runs: past bwrap's argument limit", why);
+      na("q-control-cap", "(q) control: a Bot folder denied 5,000 temp entries (no cap) cannot run a command: bwrap's argument limit", why);
+    } else {
     const cbDirs = [paths.claudeBotsDir, fs.realpathSync(paths.claudeBotsDir)];
     const globbed = JSON.parse(JSON.stringify(qGenerated));
     for (const dir of cbDirs) globbed.permissions.deny.push(`Read(/${path.join(dir, "projects")}/*/*.jsonl)`, `Read(/${path.join(dir, "projects")}/*/*/subagents/**)`);
@@ -3384,11 +3608,17 @@ try {
     });
     const overText = toolResults(over.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content))).join("\n");
     check("q-control-cap", "(q) control: a Bot folder denied 5,000 temp entries (no cap; one tmpfs each) cannot run a command: bwrap's argument limit", !overText.includes("SCALE-OK-42") && /bwrap arguments/.test(overText), overText.replace(/\s+/g, " ").slice(0, 220));
-    for (const dir of [...qProjectDirs, ...qTempDirs, ...many]) fs.rmSync(dir, { recursive: true, force: true });
+    for (const dir of many) fs.rmSync(dir, { recursive: true, force: true });
+    }
+    for (const dir of [...qProjectDirs, ...qTempDirs]) fs.rmSync(dir, { recursive: true, force: true });
   }
 
   const systemBwrap = findOnPath("bwrap", SYSTEM_PATH);
-  if (!tools) {
+  if (SEATBELT) {
+    const why = "bubblewrap's PID namespace and the launcher's tools dir on PATH are the Linux sandbox; on macOS Bash runs under Seatbelt, built in, with nothing on PATH (the sandboxed checks above ran under it)";
+    na("e", "(e) with the tools dir first on PATH, Bash runs in bubblewrap", why);
+    na("e-control", "(e) control: without the tools on PATH a required sandbox refuses to start", `${why}; Seatbelt cannot be taken away to see a required sandbox refuse`);
+  } else if (!tools) {
     say(`SKIP  (e) no sandbox tools in ${values.tools} (FOUNDATION.md 5a); nothing to put on the bots PATH`);
   } else {
     const sandboxed = await session("sandbox", {
@@ -3399,7 +3629,9 @@ try {
     const e = evaluateSandboxProbe(sandboxed.files);
     check("e", `(e) with ${botsPathValue.toolsBin} first on PATH, Bash runs in bubblewrap`, e.ok, e.detail);
   }
-  if (systemBwrap) {
+  if (SEATBELT) {
+    // N/A above.
+  } else if (systemBwrap) {
     say(`SKIP  (e) control: the system PATH has its own bwrap (${systemBwrap})`);
   } else {
     const refused = await session("no-tools", { settings: generated, pathValue: SYSTEM_PATH });
@@ -3409,7 +3641,7 @@ try {
   // the README's wording): a command Claude classes as read-only (uname, ls, cat) runs in the sandbox
   // with no card and shows in the transcript; a command that writes asks. Pinned either way: a Claude
   // update that changes it fails here.
-  if (!tools) say("SKIP  (ro) no sandbox tools: the read-only commands run in the sandbox");
+  if (!sandboxed) say(`SKIP  (ro) ${NO_SANDBOX}: the read-only commands run in the sandbox`);
   else {
     const ro = await session("readonly-cards", {
       settings: generated,
@@ -3425,7 +3657,7 @@ try {
     });
     const cards = ro.requests.filter((entry) => entry.tool === "Bash").map((entry) => String(entry.input?.command ?? ""));
     const outputs = toolResults(ro.files).map((block) => (typeof block.content === "string" ? block.content : JSON.stringify(block.content)));
-    const ran = /Linux/.test(outputs[0] ?? "") && /notes\.txt/.test(outputs[1] ?? "") && /OFFLINE-RO-NOTE/.test(outputs[2] ?? "");
+    const ran = (SEATBELT ? /Darwin/ : /Linux/).test(outputs[0] ?? "") && /notes\.txt/.test(outputs[1] ?? "") && /OFFLINE-RO-NOTE/.test(outputs[2] ?? "");
     check(
       "ro",
       "(ro) read-only commands (uname, ls, cat) run in the sandbox with no card and their output is in the transcript; a command that writes (touch) asks first (the generated settings, a T3-style session)",
@@ -3436,7 +3668,7 @@ try {
   // (z) After every sandboxed shell above: nothing appeared at a denied path that did not exist when
   // the settings were written (Codex's bubblewrap leaves empty 0444 files there, which breaks the
   // tool that later owns the path: kubectl, npm, gcloud, ...).
-  if (!tools) say("SKIP  (z) no sandbox tools: no sandboxed shell ran");
+  if (!sandboxed) say(`SKIP  (z) ${NO_SANDBOX}: no sandboxed shell ran`);
   else {
     // A placeholder: an empty file or an empty folder where there was nothing. Some denied paths do
     // appear for real reasons (this script writes BotState; Claude makes `$HOME/.claude/bridge-spawn`).
@@ -3461,10 +3693,14 @@ try {
 } finally {
   api.close();
   if (values.keep) say(`kept the scratch host: ${root}`);
-  else fs.rmSync(root, { recursive: true, force: true });
+  else {
+    fs.rmSync(root, { recursive: true, force: true });
+    // macOS: the scratch's Bots temp root is the launcher's short one outside it (paths.mjs botTmpRoot).
+    if (!paths.botTmpDir.startsWith(`${root}${path.sep}`)) fs.rmSync(paths.botTmpDir, { recursive: true, force: true });
+  }
 }
 const failed = checks.filter((item) => !item.ok);
 if (bwrapRetries.length > 0) say(`NOTE  ${bwrapRetries.length} session tries repeated because bwrap could not mount (transient, FOUNDATION §5a): ${[...new Set(bwrapRetries)].join(", ")}`);
-say(`${checks.length - failed.length}/${checks.length} checks passed; only the local stub API was called (${stub.calls} requests, no model)`);
-if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, claude: native.version, checks }, null, 2)}\n`);
+say(summaryLine({ ran: checks.length, failed: failed.length, notApplicable: notApplicable.length, skipped, calls: stub.calls }));
+if (values.json) process.stdout.write(`${JSON.stringify({ ok: failed.length === 0, claude: native.version, checks, notApplicable }, null, 2)}\n`);
 process.exit(failed.length === 0 ? 0 : 1);
