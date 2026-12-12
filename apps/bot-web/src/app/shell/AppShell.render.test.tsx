@@ -72,7 +72,7 @@ vi.mock("../../features", () => ({
   },
 }));
 vi.mock("./CommandPalette", () => ({ CommandPalette: () => null }));
-vi.mock("./DetailsPane", () => ({ DetailsPane: () => null }));
+vi.mock("./DetailsPane", () => ({ DetailsPane: () => null, DetailsPanelLead: () => null, DetailsPanelTools: () => null }));
 vi.mock("./Sidebar", () => ({ Sidebar: () => <div data-testid="sidebar" /> }));
 vi.mock("./VersionSkewBanner", () => ({ VersionSkewBanner: () => null }));
 vi.mock("./PageHeader", () => ({ DetailsToggle: () => null }));

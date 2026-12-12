@@ -11,7 +11,7 @@
 //     viewer shows Markdown, a CSV table, the image from a Blob, and the HTML page as text (it never
 //     runs); downloads are attachments (nosniff, a sandbox CSP), fetched with the bearer;
 //   - the Files page lists out/ and inbox/ (never the link), an upload can be removed there; the
-//     Bot panel's Library › Files lists the newest; nothing says T3;
+//     Bot panel's Details › Files (a sub-page) lists the newest; nothing says T3;
 //   - Any file in (research 25 §5 #10): 21 files picked keep the first 20 with a quiet toast (a drop
 //     past the cap too); a mixed set (two images, a small mp4, a PDF) shows thumbnails, the
 //     video's poster frame and a chip; on send the mp4 lands in inbox/ byte for byte (sniffed
@@ -28,7 +28,7 @@
 //   - Side chats: a side chat's reply makes a file and links the summary again; the Library
 //     then links both to that side chat (`/bots/<slug>/chats/<segment>#message=<id>`), the home
 //     chat's files keep theirs, and Open in chat lands on the side chat with that reply ringed; the
-//     Bot panel's Library has the same links (1440: the panel beside the chat; 390: the sheet; Open
+//     Bot panel's Details › Files has the same links (1440: the panel beside the chat; 390: the sheet; Open
 //     in chat closes it). Shots: <out>/c-library-side-chat-* and c-panel-files-*.
 // Screenshots at 1440x900 (dark and light) and 390x844 (dark; the mixed composer in both themes).
 //
@@ -419,14 +419,14 @@ try {
     { eval: "[...document.querySelectorAll('[data-testid=assistant-message]')].at(-1)?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "08-reply-cards-1440-light.png") },
-    // The Bot panel is closed at rest; the header's pill opens it on Activity, and Files are in its
-    // Library tab (Bot settings has no Files page).
+    // The Bot panel is closed at rest; the header's pill opens it on Details, whose Library › Files
+    // row opens the Files sub-page (the list).
     { eval: "document.querySelector('[data-testid=chat-pill-toggle][aria-pressed=false]')?.click(), 'noop'" },
-    { waitFor: "[data-testid=details-pane] [data-testid=bot-panel-tab-library]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=library-files]" },
     { sleep: 400 },
-    json("panel-files", "return { files: Boolean(document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=activity]:not([hidden]) [data-testid=details-files]')), more: Boolean(document.querySelector('[data-testid=details-more]')) };"),
-    { click: "[data-testid=details-pane] [data-testid=bot-panel-tab-library]" },
-    waitFor("document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-files] [data-testid=file-row]')"),
+    json("panel-files", "return { row: Boolean(document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=details]:not([hidden]) [data-testid=library-files]')), files: Boolean(document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=details]:not([hidden]) [data-testid=details-files]')), more: Boolean(document.querySelector('[data-testid=details-more]')) };"),
+    { click: "[data-testid=details-pane] [data-testid=library-files]" },
+    waitFor("document.querySelector('[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=files] [data-testid=details-files] [data-testid=file-row]')"),
     { sleep: 500 },
     json("details", "const section = document.querySelector('[data-testid=details-pane] [data-testid=details-files]'); return section ? [...section.querySelectorAll('[data-testid=file-row]')].map((row) => row.getAttribute('data-path')) : null;"),
     { screenshot: path.join(out, "09-library-files-1440-light.png") },
@@ -507,9 +507,9 @@ try {
     pdfTab,
   );
   const details = (seen.get("details") as Array<string> | null | undefined) ?? null;
-  check("the panel's Library › Files lists the Bot's newest files", details !== null && details.length >= 3, details);
-  const panelFiles = seen.get("panel-files") as { files: boolean; more: boolean } | undefined;
-  check("…and the panel's Activity tab, where it opens, has no Files section and no More fold", panelFiles?.files === false && panelFiles.more === false, panelFiles);
+  check("the panel's Details › Files lists the Bot's newest files", details !== null && details.length >= 3, details);
+  const panelFiles = seen.get("panel-files") as { row: boolean; files: boolean; more: boolean } | undefined;
+  check("…and the panel's Details tab, where it opens, has the Files row (not the list) and no More fold", panelFiles?.row === true && panelFiles.files === false && panelFiles.more === false, panelFiles);
   const page = seen.get("page") as { out: Array<string>; inbox: Array<string>; text: string } | undefined;
   check(
     "the Files page lists out/ (folders included, never the link) and inbox/",
@@ -768,7 +768,7 @@ try {
   const sideHref = `${sidePath}#message=${encodeURIComponent(sideReplyId ?? "")}`;
   const linkRead = (scope: string) =>
     `return Object.fromEntries([...document.querySelectorAll('${scope} [data-testid=file-row]')].map((row) => { const link = row.querySelector('[data-testid=file-row-chat]'); return [row.getAttribute('data-path'), link ? { href: link.getAttribute('href'), id: link.getAttribute('data-message-id'), chat: link.getAttribute('data-thread-id') } : null]; }));`;
-  const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), modal: !!document.querySelector('[data-testid=bot-settings]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
+  const landed = (label: string) => json(label, "const row = document.querySelector('[data-linked]'); return { path: location.pathname, hash: location.hash, linked: row?.getAttribute('data-message-id') ?? null, text: row?.textContent?.slice(0, 80) ?? null, sheet: !!document.querySelector('[data-testid=details-drawer]'), modal: !!document.querySelector('[data-app-modal]'), composer: !!document.querySelector('[data-testid=composer-input]') };");
   const waitLanded = waitFor(`location.pathname === ${JSON.stringify(sidePath)} && !!document.querySelector('[data-linked]')`, 30_000);
   const clickSide = (scope: string) => ({ eval: `[...document.querySelectorAll('${scope} [data-testid=file-row]')].find((row) => row.getAttribute('data-path') === 'out/side-report.md')?.querySelector('[data-testid=file-row-chat]')?.click(), 'noop'` });
   const libraryReady = waitFor("document.querySelector('[data-testid=files-out] [data-testid=file-row][data-path=\"out/side-report.md\"] [data-testid=file-row-chat]')", 30_000);
@@ -796,9 +796,10 @@ try {
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 800 },
-    // The panel's Library tab: its Files.
+    // The panel's Details › Files.
     { eval: "document.querySelector('[data-testid=chat-pill-toggle][aria-pressed=false]')?.click(), 'noop'" },
-    { click: "[data-testid=details-pane] [data-testid=bot-panel-tab-library]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=library-files]" },
+    { click: "[data-testid=details-pane] [data-testid=library-files]" },
     { sleep: 600 },
     panelReady,
     toFiles,
@@ -818,15 +819,15 @@ try {
     waitLanded,
     { sleep: 600 },
     landed("panel-landed-1440"),
-    // 390: the sheet's Library tab; Open in chat closes the sheet.
+    // 390: the sheet's Details › Files; Open in chat closes the sheet.
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 800 },
     { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
-    { waitFor: "[data-testid=details-drawer] [data-testid=bot-panel-tab-library]" },
+    { waitFor: "[data-testid=details-drawer] [data-testid=library-files]" },
     { sleep: 800 },
-    { click: "[data-testid=details-drawer] [data-testid=bot-panel-tab-library]" },
+    { click: "[data-testid=details-drawer] [data-testid=library-files]" },
     { sleep: 600 },
     panelReady,
     toFiles,

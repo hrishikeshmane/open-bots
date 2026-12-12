@@ -108,12 +108,10 @@ steps.push(
   { click: "[data-testid=avatar-color-marigold]" },
   { click: "[data-testid=create-bot]" },
   leave("/bots/new/blank"),
-  // Hidden, so the Hidden Bots page has a row.
+  // Hidden, so the Hidden Bots page has a row (Hide is a row of the panel's Advanced › Actions, where /edit lands).
   { goto: `${web}/bots/${tempSlug}/edit` },
-  { waitFor: "[data-testid=edit-more]" },
-  { sleep: 800 },
-  { click: "[data-testid=edit-more]" },
   { waitFor: "[data-testid=toggle-hidden]" },
+  { sleep: 800 },
   { click: "[data-testid=toggle-hidden]" },
   { sleep: 1500 },
 );

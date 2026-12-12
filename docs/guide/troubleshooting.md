@@ -173,7 +173,7 @@ from Safari, for pushes.
 
 **A Bot says its model isn't available.**
 Your account can't use that model (some Bedrock accounts reject some models). The card offers a
-model that worked here; or pick another in the Bot's settings.
+model that worked here; or pick another in the Bot's panel (**Details › Model**).
 
 **Codex cards only offer Allow once.**
 Run `npm run verify:codex-bots-offline` in the checkout (about a minute, no model call). Run it

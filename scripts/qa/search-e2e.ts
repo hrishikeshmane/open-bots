@@ -365,9 +365,9 @@ try {
     { sleep: 700 },
     json("settings", "return { browserSection: !!document.getElementById('browser-notifications'), switches: [...document.querySelectorAll('[data-testid^=notifications-]')].map((node) => node.getAttribute('data-testid')), text: document.getElementById('settings-root')?.innerText ?? document.body.innerText };"),
     ...shots("08-settings-notifications-1440", [{ eval: "document.getElementById('push')?.scrollIntoView({ block: 'start' }), 'noop'" }]),
-    // The per-Bot Notifications row lives in "{Name} settings" › Notifications (`section=usage`).
+    // The per-Bot Notifications row is the Bot panel's Advanced › Notifications sub-page (the old `section=usage` link opens it).
     { goto: `${web}/bots/chief/edit?section=usage` },
-    { waitFor: "[data-testid=bot-settings][data-section=usage] [data-testid=details-notifications-switch]" },
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-notifications-switch]" },
     { sleep: 900 },
     { eval: "document.querySelector('[data-testid=details-notifications]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },

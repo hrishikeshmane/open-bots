@@ -372,11 +372,8 @@ function DesktopTitleMenu(props: TitleMenuProps) {
           </MenuItem>
         ))}
         <MenuSeparator />
-        {/* Share's items (the chat header no longer has Share, shell design §3) until the panel's top
-            bar mounts ChatShareMenu (unit S3); a side chat's own menu keeps Export chat. */}
-        {props.threadId === null ? null : props.settings ? (
-          <ShareItems name={props.name} slug={props.slug} threadId={props.threadId} />
-        ) : (
+        {/* Share's items are the panel's top bar (ChatShareMenu); a side chat's own menu keeps Export chat. */}
+        {props.threadId === null ? null : (
           <MenuItem data-testid="title-menu-export" onClick={exportChat}>
             <DownloadIcon /> Export chat
           </MenuItem>

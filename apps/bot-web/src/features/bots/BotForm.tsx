@@ -28,12 +28,13 @@ import type { ProviderChoice } from "./providers";
  * `FormRow`s; the group draws the lines between them.
  */
 /** `inset`: free content (lists, text, a file block) padded as T3's SettingsRow; rows (FormBlock, FormRow) pad themselves. */
-export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string; readonly inset?: boolean }) {
+export function FormSection(props: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode; readonly className?: string; readonly testId?: string; readonly inset?: boolean; readonly hideTitle?: boolean }) {
   return (
     <SettingsSection
       className={cn("min-w-0", props.className)}
       data-testid={props.testId}
       headerAction={props.aside ? <span className="text-xs text-muted-foreground">{props.aside}</span> : undefined}
+      hideTitle={props.hideTitle ?? false}
       title={props.title}
     >
       {props.inset ? <FormBlock>{props.children}</FormBlock> : props.children}
@@ -107,8 +108,12 @@ export function BotForm(props: {
   readonly fold?: boolean;
   /** Extra blocks at the end of "More options" (the create page's First chat). */
   readonly moreOptions?: ReactNode;
-  /** Edit: the model picker (BotModelPicker) and the fallback row in place of the provider and model selects. */
-  readonly modelPicker?: ReactNode;
+  /**
+   * Edit, in the Bot panel: one part of the form (its sub-page says the title): Profile (name, role,
+   * what it does), Instructions, In the sidebar; Voice has no fields here. The face is the panel's
+   * head and the model its Details › Model row (BotModelPicker). Unset: the create form (`fold`).
+   */
+  readonly part?: "profile" | "instructions" | "sidebar" | "voice";
 }) {
   const { draft, onChange, issues } = props;
   const provider = props.providers.find((choice) => choice.instanceId === draft.model.instanceId);
@@ -123,7 +128,7 @@ export function BotForm(props: {
   ];
 
   const nameField = (
-    <Field error={issues.name} hint={props.nameHint} label="Name">
+    <Field error={issues.name} hint={draft.name.length >= 80 ? "Names stop at 80 characters." : props.nameHint} label="Name">
       {(id) => (
         <Input
           aria-invalid={issues.name ? true : undefined}
@@ -133,7 +138,7 @@ export function BotForm(props: {
           id={id}
           maxLength={80}
           onChange={(event) => onChange({ name: event.currentTarget.value })}
-          placeholder="Travel Planner"
+          placeholder="Give it a name"
           value={draft.name}
         />
       )}
@@ -149,7 +154,7 @@ export function BotForm(props: {
           id={id}
           maxLength={24}
           onChange={(event) => onChange({ role: event.currentTarget.value })}
-          placeholder="Trip planning"
+          placeholder="Its job, in a few words"
           value={draft.role}
         />
       )}
@@ -164,7 +169,7 @@ export function BotForm(props: {
           id={id}
           maxLength={400}
           onChange={(event) => onChange({ description: event.currentTarget.value })}
-          placeholder="Plans trips end to end and keeps the itinerary current."
+          placeholder="What should it do for you?"
           rows={2}
           size="sm"
           value={draft.description}
@@ -254,7 +259,7 @@ export function BotForm(props: {
   const persona = (
     // Two plain fields in T3's Textarea (font-sans): no file tags, asides or helper lines (design
     // review r2, 2). Save says when a change applies ("Saved · applies from its next turn").
-    <FormSection title="Instructions">
+    <FormSection hideTitle={props.part !== undefined} title="Instructions">
       <FormBlock>
       <Field error={issues.rules} label="Rules">
         {(id) => (
@@ -279,7 +284,7 @@ export function BotForm(props: {
             data-testid="bot-soul"
             id={id}
             onChange={(event) => onChange({ soul: event.currentTarget.value })}
-            placeholder="Calm, brief, candid."
+            placeholder="How it should sound"
             rows={3}
             value={draft.soul}
           />
@@ -289,7 +294,7 @@ export function BotForm(props: {
     </FormSection>
   );
   const roster = (
-    <FormSection title="Sidebar">
+    <FormSection hideTitle={props.part !== undefined} title="Sidebar">
       <FormBlock className="sm:grid-cols-2">
         <Field error={issues.section} hint={props.sectionHint ?? "Groups Bots in the sidebar."} label="Section">
           {(id) => (
@@ -302,7 +307,7 @@ export function BotForm(props: {
                 list={sectionsId}
                 maxLength={SECTION_MAX}
                 onChange={(event) => onChange({ section: event.currentTarget.value })}
-                placeholder="Daily"
+                placeholder="Optional"
                 value={draft.section}
               />
               <datalist id={sectionsId}>
@@ -322,7 +327,7 @@ export function BotForm(props: {
               id={id}
               maxLength={TAG_MAX}
               onChange={(event) => onChange({ tag: event.currentTarget.value })}
-              placeholder="Kyoto, Nov"
+              placeholder="Optional"
               value={draft.tag}
             />
           )}
@@ -337,91 +342,74 @@ export function BotForm(props: {
     </FormSection>
   );
 
-  if (props.fold) {
-    // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.
-    const showProvider = props.providers.length > 1;
+  if (props.part !== undefined) {
+    if (props.part === "voice") return null;
     return (
-      <div className="grid gap-8" data-testid="bot-form">
-        <FormSection title="Identity">
-          <FormBlock>
-            <div className="flex items-start gap-3">
-              <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
-              <div className="grid min-w-0 flex-1 gap-3">
-                {nameField}
-                {descriptionField}
-              </div>
-            </div>
-            {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
-          </FormBlock>
-          <FormBlock>
-            {modelField}
-            {modelNotes}
-          </FormBlock>
-        </FormSection>
-        <Collapsible data-testid="more-options">
-          <CollapsibleTrigger
-            className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
-            data-testid="more-options-toggle"
-          >
-            More options
-            <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
-            {/* Chevrons last, as every disclosure and row in the app. */}
-            <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
-          </CollapsibleTrigger>
-          <CollapsiblePanel>
-            <div className="grid gap-8 pt-6">
-              <FormSection title="Role">
-                <FormBlock>{roleField}</FormBlock>
-              </FormSection>
-              {persona}
-              {showProvider ? (
-                <FormSection title="Provider">
-                  <FormBlock>{providerField}</FormBlock>
-                </FormSection>
-              ) : null}
-              {roster}
-              {props.moreOptions}
-            </div>
-          </CollapsiblePanel>
-        </Collapsible>
+      <div className="grid gap-8" data-part={props.part} data-testid="bot-form">
+        {props.part === "profile" ? (
+          <FormSection hideTitle title="Profile">
+            <FormBlock>
+              {nameField}
+              {roleField}
+              {descriptionField}
+              {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+            </FormBlock>
+          </FormSection>
+        ) : props.part === "instructions" ? (
+          persona
+        ) : (
+          roster
+        )}
       </div>
     );
   }
 
+  // Create (simplify-v04 change 8): name, what it does, one avatar button and the model; the rest under More options.
+  const showProvider = props.providers.length > 1;
   return (
     <div className="grid gap-8" data-testid="bot-form">
       <FormSection title="Identity">
-        {/* One avatar button (calm-ui §1.8), as the short form has: the picker opens from it. */}
         <FormBlock>
-        <div className="flex items-start gap-3">
-          <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
-          <div className="grid min-w-0 flex-1 gap-3">
-            <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_11rem]">
+          <div className="flex items-start gap-3">
+            <AvatarButton avatar={draft.avatar} onChange={(avatar) => onChange({ avatar: { ...draft.avatar, ...avatar } })} />
+            <div className="grid min-w-0 flex-1 gap-3">
               {nameField}
-              {roleField}
+              {descriptionField}
             </div>
-            {descriptionField}
           </div>
-        </div>
-        {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
+          {issues.avatar ? <p className="text-xs text-destructive-foreground" role="alert">{issues.avatar}</p> : null}
         </FormBlock>
-      </FormSection>
-
-      {persona}
-
-      <FormSection title="Runs on">
         <FormBlock>
-          {props.modelPicker ?? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {providerField}
-              {modelField}
-            </div>
-          )}
+          {modelField}
           {modelNotes}
         </FormBlock>
       </FormSection>
-
-      {roster}
+      <Collapsible data-testid="more-options">
+        <CollapsibleTrigger
+          className="flex min-h-9 min-w-0 items-center gap-1.5 rounded-md px-3 text-sm font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 sm:px-4 [&[data-panel-open]>svg]:rotate-90"
+          data-testid="more-options-toggle"
+        >
+          More options
+          <span className="truncate text-xs font-normal text-faint">Role, instructions{showProvider ? ", what it runs on" : ""}, sidebar{props.moreOptions ? ", first chat" : ""}</span>
+          {/* Chevrons last, as every disclosure and row in the app. */}
+          <ChevronRightIcon className="size-4 shrink-0 transition-transform duration-(--duration-press) ease-(--ease-out) motion-reduce:transition-none" />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="grid gap-8 pt-6">
+            <FormSection title="Role">
+              <FormBlock>{roleField}</FormBlock>
+            </FormSection>
+            {persona}
+            {showProvider ? (
+              <FormSection title="Provider">
+                <FormBlock>{providerField}</FormBlock>
+              </FormSection>
+            ) : null}
+            {roster}
+            {props.moreOptions}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
     </div>
   );
 }
