@@ -20,11 +20,14 @@
  */
 import type { RunBlocker } from "../readiness/runFailure.ts";
 import { replyMarker } from "../routines/outcome.ts";
+import { epochOf } from "../chat/format.ts";
 import { asksYou } from "./asksYou.ts";
 import { deriveAttention } from "./attention.ts";
+import type { RosterSideCard } from "./cards.ts";
 import {
   activityAt,
   isStoppable,
+  pendingRequestLabel,
   ROSTER_STATUS_PRIORITY,
   rosterStatus,
   statusLine,
@@ -70,6 +73,11 @@ export interface RosterBotInput {
   readonly primary?: boolean;
   /** Its bot.json is still being read (or failed) and no name for it is known yet: `name` is only its slug. */
   readonly nameLoading?: boolean;
+  /**
+   * A card waiting in another of its chats (`sideCards`, the Tasks page's own rule): the row needs
+   * you, says what the card is, and opens that chat, while its home chat has no card of its own.
+   */
+  readonly sideCard?: RosterSideCard | null;
 }
 
 export interface RosterRow {
@@ -109,6 +117,11 @@ export interface RosterRow {
    * "shall I"…) while no card, failure or work says more: a quiet mark on the row.
    */
   readonly waitingOnYou: boolean;
+  /**
+   * The chat a tap opens when it isn't the home chat: the side chat whose card the row stands for
+   * (the push and the Tasks page open it too). Null: the home chat.
+   */
+  readonly opensThreadId: string | null;
 }
 
 export interface RosterSectionView {
@@ -210,11 +223,17 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
   // A tap the owner owes on a handoff needs them like a pending request does; a request, when there
   // is one, keeps the line (it is the newest thing in the chat).
   const handoffs = bot.handoffs ?? null;
-  const waiting = bot.thread?.pendingRuntimeRequest ? null : (handoffs?.waiting ?? null);
-  const status = waiting !== null ? "needs-you" : rosterStatus(attention);
+  const homeCard = bot.thread?.pendingRuntimeRequest ?? null;
+  const waiting = homeCard ? null : (handoffs?.waiting ?? null);
+  // A card in another of its chats needs you as one at home does; a home card, when there is one, is the row's.
+  const side = homeCard ? null : (bot.sideCard ?? null);
+  const status = waiting !== null || side !== null ? "needs-you" : rosterStatus(attention);
   const completed = bot.thread?.latestRunCompletedAt ? Date.parse(bot.thread.latestRunCompletedAt) : Number.NaN;
   // An answer it waits for is said instead of idle, never over news, a failure or work.
   const awaiting = attention.state === "idle" ? (handoffs?.awaiting ?? null) : null;
+  const sideLine = side === null ? null : pendingRequestLabel(side.request.kind, side.detail?.requestId === side.request.id ? side.detail : null);
+  const sideAt = side === null ? null : epochOf(side.request.createdAt);
+  const homeAt = activityAt(bot.thread);
   return {
     slug: bot.slug,
     name: displayName(bot.name) || bot.slug,
@@ -223,20 +242,22 @@ export function toRosterRow(bot: RosterBotInput, options: Pick<RosterViewOptions
     pinned: bot.placement.pinned,
     section: normalizeSectionName(bot.placement.section),
     status,
-    statusWord: waiting !== null ? "Handoff" : statusWord(status, bot.thread?.pendingRuntimeRequest?.kind),
-    statusLine: waiting ?? awaiting ?? statusLine(bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
-    unread: attention.unread || waiting !== null,
-    activityAt: activityAt(bot.thread),
+    statusWord: waiting !== null ? "Handoff" : statusWord(status, homeCard?.kind ?? side?.request.kind),
+    statusLine: waiting ?? sideLine ?? awaiting ?? statusLine(bot.thread, attention, blocked, options.signInNames?.[bot.thread?.model?.instanceId ?? ""] ?? null),
+    unread: attention.unread || waiting !== null || side !== null,
+    activityAt: sideAt !== null && (homeAt === null || sideAt > homeAt) ? sideAt : homeAt,
     threadId: bot.thread?.id ?? null,
     latestRunCompletedAt: Number.isFinite(completed) ? completed : null,
     canMarkUnread: Number.isFinite(completed) && !attention.unread,
     stoppable: isStoppable(bot.thread, attention),
     activeRunId: bot.thread?.activeRunId ?? null,
-    pendingRequestId: bot.thread?.pendingRuntimeRequest?.id ?? null,
+    // The card's: a new one waits out its hold in the sidebar (grace `holdRows`) wherever it is.
+    pendingRequestId: homeCard?.id ?? side?.request.id ?? null,
     handoffWaiting: waiting !== null,
     primary: bot.primary === true,
     nameLoading: bot.nameLoading === true,
     waitingOnYou: (status === "idle" || status === "unread") && repliesAskYou(bot.thread),
+    opensThreadId: waiting === null && side !== null ? side.threadId : null,
   };
 }
 

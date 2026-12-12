@@ -378,19 +378,21 @@ function QuietHoursGroup(props: { readonly info: NotificationsInfo; readonly sav
         }
         id="quiet-hours"
         inline
+        // The two times beside the switch on a wide dialog, under the text on a narrow one (Row `beside`).
+        beside={
+          quiet.enabled && !locked ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground @min-[36rem]/settings-row:justify-end" data-testid="push-quiet-fields">
+              <Input aria-label="Quiet from" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-start" onBlur={() => commit({ start })} onChange={(event) => setStart(event.currentTarget.value)} step={60} type="time" value={start} />
+              <span>to</span>
+              <Input aria-label="Quiet until" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-end" onBlur={() => commit({ end })} onChange={(event) => setEnd(event.currentTarget.value)} step={60} type="time" value={end} />
+              <span className="text-faint">{quiet.timeZone ?? zone}</span>
+            </div>
+          ) : null
+        }
         testId="push-quiet-row"
         title="Quiet hours"
       >
-        {quiet.enabled && locked ? (
-          <LocalOnlyNote />
-        ) : quiet.enabled ? (
-          <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <Input aria-label="Quiet from" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-start" onBlur={() => commit({ start })} onChange={(event) => setStart(event.currentTarget.value)} step={60} type="time" value={start} />
-            <span>to</span>
-            <Input aria-label="Quiet until" className={cn("w-32 max-md:w-[8.75rem]", PHONE_INPUT)} data-testid="push-quiet-end" onBlur={() => commit({ end })} onChange={(event) => setEnd(event.currentTarget.value)} step={60} type="time" value={end} />
-            <span className="text-faint">{quiet.timeZone ?? zone}</span>
-          </div>
-        ) : null}
+        {quiet.enabled && locked ? <LocalOnlyNote /> : null}
       </Row>
     </>
   );

@@ -1,5 +1,5 @@
 /** Glue between the Bot directory's records and bot-kit's roster (no client, no React; the names rows last showed, ~/lib/bots knownNames.ts). */
-import { firstRunLastLine, introHello, type FirstRunFacts } from "@open-bots/bot-kit/bots";
+import { chatPathSegment, firstRunLastLine, introHello, type FirstRunFacts } from "@open-bots/bot-kit/bots";
 import type { BotFirstRun, BotState } from "@open-bots/bot-kit/domain";
 import { HANDOFFS_PAUSED_FOR_ALL } from "@open-bots/bot-kit/handoffs";
 import type { RosterBotInput, RosterHandoffs, RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
@@ -85,6 +85,13 @@ export const STATUS_TEXT: Readonly<Record<RosterStatus, string>> = {
 
 /** "/bots/<slug>" (the chat core's route). */
 export const botPath = (slug: string) => `/bots/${encodeURIComponent(slug)}`;
+
+/**
+ * Where a tap on a Bot's row opens: its home chat, or the side chat whose card the row stands for
+ * (bot-kit roster `opensThreadId`), as that card's push and its Tasks row open it.
+ */
+export const rowPath = (row: Pick<RosterRow, "slug" | "opensThreadId">) =>
+  row.opensThreadId === null ? botPath(row.slug) : `${botPath(row.slug)}/chats/${encodeURIComponent(chatPathSegment(row.opensThreadId))}`;
 
 /**
  * What a roster Stop (or Stop all) says when it is done. A Stop pauses every handoff (Fable

@@ -153,15 +153,17 @@ export function useOnScreen(ref: RefObject<Element | null>, enabled: boolean): b
 /** For a roster row: asks for its preview while it is on screen and idle, unread or waiting on a request. */
 export function usePreviewRequest(
   environmentId: EnvironmentId | null,
-  row: { readonly threadId: string | null; readonly status: string; readonly latestRunCompletedAt: number | null; readonly pendingRequestId: string | null },
+  row: { readonly threadId: string | null; readonly status: string; readonly latestRunCompletedAt: number | null; readonly pendingRequestId: string | null; readonly opensThreadId?: string | null },
 ) {
   const ref = useRef<HTMLElement | null>(null);
   const pendingRequestId = row.status === "needs-you" ? row.pendingRequestId : null;
-  const wants = environmentId !== null && row.threadId !== null && (row.status === "idle" || row.status === "unread" || pendingRequestId !== null);
+  // A card in a side chat: that chat's preview says what the card is about (the home chat's says nothing of it).
+  const threadId = (pendingRequestId !== null ? row.opensThreadId : null) ?? row.threadId;
+  const wants = environmentId !== null && threadId !== null && (row.status === "idle" || row.status === "unread" || pendingRequestId !== null);
   const visible = useOnScreen(ref, wants);
-  const completedAt = row.latestRunCompletedAt;
+  const completedAt = threadId === row.threadId ? row.latestRunCompletedAt : null;
   useEffect(() => {
-    if (wants && visible && environmentId !== null && row.threadId !== null) requestPreview(environmentId, row.threadId as ThreadId, completedAt, pendingRequestId);
-  }, [wants, visible, environmentId, row.threadId, completedAt, pendingRequestId]);
+    if (wants && visible && environmentId !== null && threadId !== null) requestPreview(environmentId, threadId as ThreadId, completedAt, pendingRequestId);
+  }, [wants, visible, environmentId, threadId, completedAt, pendingRequestId]);
   return ref;
 }
