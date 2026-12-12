@@ -30,7 +30,7 @@ export const MIN_TURN_ESTIMATE = 20_000;
 export const DEFAULT_ROOM_BUDGET = 1_000_000;
 export const MIN_ROOM_BUDGET = 10_000;
 export const MAX_ROOM_BUDGET = 10_000_000;
-/** "1M", "250k": a budget as the room menu and New room write it. */
+/** "1M", "250k": a budget as Room settings › Usage and New room write it. */
 export const budgetLabel = (tokens: number): string => (tokens >= 1_000_000 && tokens % 1_000_000 === 0 ? `${tokens / 1_000_000}M` : `${Math.round(tokens / 1000).toLocaleString("en-US")}k`);
 /** Six Bots: with the two handoffs a message may lead to, 8 turns, inside the 12 a chain holds (domain/room.ts). */
 export const MAX_ROOM_BOTS = 6;
@@ -199,7 +199,7 @@ export function ownerRefusal(router: RouterState, ctx: RouterContext): string | 
   if (router.state === "archived") return "This group chat is closed.";
   if (router.state === "paused" && router.pausedReason === "members") return "Add a Bot to keep this group chat going.";
   if (router.state === "paused" && router.pausedReason === "store") return USAGE_PAUSE_TEXT;
-  if (router.state === "paused" && router.pausedReason === "usage") return `${USAGE_PAUSE_TEXT} Resume it from the group chat's menu.`;
+  if (router.state === "paused" && router.pausedReason === "usage") return `${USAGE_PAUSE_TEXT} Resume it from its card in the chat.`;
   if (overBudget(router, ctx)) return budgetRefusal(ctx);
   if (ctx.members.length < MIN_ROOM_BOTS) return "Add a Bot to keep this group chat going.";
   if (router.queue.length >= MAX_QUEUED_MESSAGES) return "Too many messages are waiting. Let the group chat catch up.";

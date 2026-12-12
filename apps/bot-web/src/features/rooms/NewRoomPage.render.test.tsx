@@ -1,0 +1,78 @@
+// @vitest-environment jsdom
+/**
+ * New group chat (QA audit-02, automation-10): while the Bots are read it shows placeholders, never
+ * "No Bots to add yet"; with one Bot picked it says "Pick at least 2 Bots." and the pick is marked.
+ */
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+const state = { status: "ready" as string, records: [] as Array<unknown>, unread: new Map<string, unknown>() };
+const bot = (slug: string, name: string) => ({ slug, spec: { name, avatar: { shape: null, color: null } }, homeThread: { id: `home-${slug}` }, state: { providerInstanceId: "claude-bots", placement: { hidden: false } } });
+
+vi.mock("../../lib/bots", () => ({ useBotDirectory: () => ({ status: state.status, error: null, records: state.records, unread: state.unread }) }));
+vi.mock("../../lib/rooms", () => ({ useRooms: () => ({ rooms: [], max: 8, maxBots: 6 }), createRoom: async () => ({ ok: false, error: "no" }) }));
+vi.mock("../../app/shell/appModal", () => ({ closeAppModal: () => undefined }));
+vi.mock("@tanstack/react-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@tanstack/react-router")>();
+  return {
+    ...actual,
+    Link: (props: { readonly children?: unknown; readonly "data-testid"?: string }) => createElement("a", { "data-testid": props["data-testid"] }, props.children as never),
+    useNavigate: () => () => undefined,
+    useRouter: () => ({}),
+  };
+});
+
+const { NewRoomPage } = await import("./NewRoomPage");
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  host = null;
+});
+async function render() {
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => root!.render(createElement(NewRoomPage)));
+  return document.body;
+}
+const text = (body: HTMLElement) => body.textContent ?? "";
+
+describe("New group chat", () => {
+  it("shows placeholders while the Bots are read, not 'No Bots to add yet'", async () => {
+    Object.assign(state, { status: "loading", records: [], unread: new Map() });
+    const body = await render();
+    expect(text(body)).not.toMatch(/No Bots to add yet/);
+    expect(body.querySelector("[data-testid=new-room-loading]")).not.toBeNull();
+  });
+
+  it("says no Bots only once they are read", async () => {
+    Object.assign(state, { status: "ready", records: [], unread: new Map() });
+    const body = await render();
+    expect(text(body)).toMatch(/No Bots to add yet/);
+  });
+
+  it("with one Bot picked, says why Create is off and marks the pick", async () => {
+    Object.assign(state, { status: "ready", records: [bot("chief", "Chief of Staff"), bot("writer", "Writer")], unread: new Map() });
+    const body = await render();
+    const name = body.querySelector<HTMLInputElement>("[data-testid=new-room-name]")!;
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      setter.call(name, "Crew");
+      name.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-bot][data-slug=chief]")!.click());
+    expect(body.querySelector("[data-testid=new-room-why]")?.textContent).toBe("Pick at least 2 Bots.");
+    expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(true);
+    expect(body.querySelector("[data-testid=new-room-bot][data-slug=chief] [data-testid=new-room-picked-mark]")?.className).toMatch(/opacity-100/);
+    expect(body.querySelector("[data-testid=new-room-bot][data-slug=writer] [data-testid=new-room-picked-mark]")?.className).toMatch(/opacity-0/);
+    await act(async () => body.querySelector<HTMLButtonElement>("[data-testid=new-room-bot][data-slug=writer]")!.click());
+    expect(body.querySelector("[data-testid=new-room-why]")).toBeNull();
+    expect(body.querySelector<HTMLButtonElement>("[data-testid=new-room-create]")!.disabled).toBe(false);
+  });
+});

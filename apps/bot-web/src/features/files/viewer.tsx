@@ -13,10 +13,9 @@ import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { toast } from "~/lib/toast";
-import { BotMarkdown } from "@open-bots/bot-ui/markdown/BotMarkdown";
 import { ExpandedImageDialog } from "@open-bots/bot-ui/media/ExpandedImageDialog";
 import { DownloadIcon, ExternalLinkIcon } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { downloadBotFile, fetchBotFile, openPdfTab, previewOf, releasePreview, saveBytes, type Preview } from "../../lib/files";
 
@@ -67,6 +66,9 @@ export async function downloadFile(target: FileTarget): Promise<void> {
   const error = await downloadBotFile(target.slug, target.path, target.name);
   if (error !== null) toast({ type: "error", title: `${target.name}: ${error}` });
 }
+
+// The Markdown pipeline is a chunk of its own (the chat loads it too), so the shell's entry does not carry it.
+const BotMarkdown = lazy(() => import("@open-bots/bot-ui/markdown/BotMarkdown").then((module) => ({ default: module.BotMarkdown })));
 
 type Loaded = { readonly status: "loading" } | { readonly status: "error"; readonly error: string } | { readonly status: "ready"; readonly preview: Preview; readonly bytes: Uint8Array; readonly mime: string };
 
@@ -153,15 +155,17 @@ function ImagePreview(props: { readonly url: string; readonly name: string; read
   );
 }
 
+function Opening() {
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Spinner className="size-4" /> Opening…
+    </p>
+  );
+}
+
 function Body(props: { readonly loaded: Loaded; readonly name: string; readonly onOpenPdf: () => void }) {
   const { loaded } = props;
-  if (loaded.status === "loading") {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Spinner className="size-4" /> Opening…
-      </p>
-    );
-  }
+  if (loaded.status === "loading") return <Opening />;
   if (loaded.status === "error") return <p className="text-sm text-error-foreground">{loaded.error}</p>;
   const { preview } = loaded;
   switch (preview.kind) {
@@ -188,7 +192,9 @@ function Body(props: { readonly loaded: Loaded; readonly name: string; readonly 
       return (
         <div className="grid gap-2">
           <div className="text-[14px] leading-[1.6] text-foreground" data-testid="file-viewer-markdown">
-            <BotMarkdown text={preview.text} />
+            <Suspense fallback={<Opening />}>
+              <BotMarkdown text={preview.text} />
+            </Suspense>
           </div>
           {preview.truncated ? <p className="text-xs text-faint">Showing the first 512 KB.</p> : null}
         </div>

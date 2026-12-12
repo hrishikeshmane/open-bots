@@ -2,7 +2,8 @@
  * `/rooms/new`: New group chat (rooms phase 1, R10; grok-visual-gap §10), a dialog over the page
  * that opened it (a route modal: Esc, the X or the backdrop land back there). A name, then 2 to 6
  * of your Claude Bots as faces you tap; the first you pick answers when nobody is mentioned (the
- * lead). The daily budget folds under "Usage" with its default. Codex Bots can't join yet (each
+ * lead). Until Create can go, a line says what is missing ("Pick at least 2 Bots."); while the
+ * Bots are read, the faces are placeholders, never "No Bots to add yet". The daily budget folds under "Usage" with its default. Codex Bots can't join yet (each
  * seat is isolated by its folder's own settings, which codex-bots can't take: R3), and say so.
  */
 import { budgetLabel, DEFAULT_ROOM_BUDGET, MAX_ROOM_BUDGET, MIN_ROOM_BOTS, MIN_ROOM_BUDGET } from "@open-bots/bot-kit/rooms";
@@ -10,17 +11,19 @@ import { BotAvatar } from "@open-bots/bot-ui/chat/BotAvatar";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from "@open-bots/bot-ui/components/dialog";
 import { Input } from "@open-bots/bot-ui/components/input";
+import { Skeleton } from "@open-bots/bot-ui/components/skeleton";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { CODEX_BOTS_INSTANCE_ID } from "@open-bots/t3-adapter";
 import { Link, useNavigate, useRouter } from "@tanstack/react-router";
-import { ChevronRightIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon } from "lucide-react";
 import { useState, type CSSProperties } from "react";
 
 import { closeAppModal } from "../../app/shell/appModal";
 import { useBotDirectory } from "../../lib/bots";
 import { createRoom, useRooms } from "../../lib/rooms";
 import { PHONE_DIALOG, PHONE_INPUT, PHONE_TAP } from "../connection/ui";
+import { createBlocker, roomCandidates } from "./roomCandidates";
 
 /** The line under the picker: what a group chat costs. */
 export const GROUP_CHAT_USAGE_LINE = "Each Bot in a group reads every message, so group chats use more.";
@@ -48,12 +51,13 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
   const [budget, setBudget] = useState(String(DEFAULT_ROOM_BUDGET / 1000));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const bots = directory.records.filter((record) => record.spec !== null && record.homeThread !== null && record.state?.placement.hidden !== true);
-  const codex = (slug: string) => directory.records.find((record) => record.slug === slug)?.state?.providerInstanceId === CODEX_BOTS_INSTANCE_ID;
+  const candidates = roomCandidates(directory, { codexInstanceId: CODEX_BOTS_INSTANCE_ID });
+  const bots = candidates.status === "ready" ? candidates.bots : [];
   const toggle = (slug: string) => setPicked((current) => (current.includes(slug) ? current.filter((entry) => entry !== slug) : current.length >= maxBots ? current : [...current, slug]));
   const lead = picked[0] ?? null;
   const full = rooms.length >= max;
-  const ready = name.trim() !== "" && picked.length >= MIN_ROOM_BOTS && lead !== null && !full;
+  const blocker = createBlocker({ name, picked: picked.length, min: MIN_ROOM_BOTS, full, max });
+  const ready = blocker === null && lead !== null;
   const create = async () => {
     const thousands = Number(budget);
     if (!Number.isFinite(thousands) || thousands * 1000 < MIN_ROOM_BUDGET || thousands * 1000 > MAX_ROOM_BUDGET) {
@@ -72,7 +76,7 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
     }
     void navigate({ to: "/rooms/$slug", params: { slug: result.value.slug } });
   };
-  const leadName = lead === null ? null : (bots.find((record) => record.slug === lead)?.spec?.name ?? lead);
+  const leadName = lead === null ? null : (bots.find((bot) => bot.slug === lead)?.name ?? lead);
   return (
     <form
       className="contents"
@@ -94,44 +98,67 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
           <legend className="mb-2 text-[13.5px] text-muted-foreground" data-testid="new-room-bots-legend">
             Bots ({MIN_ROOM_BOTS} to {maxBots})
           </legend>
-          {bots.length === 0 ? (
-            <p className="text-[14px] text-muted-foreground">
-              No Bots to add yet.{" "}
-              <Link className="font-medium text-foreground underline-offset-4 hover:underline" onClick={props.onDone} to="/bots/new">
+          {candidates.status === "loading" ? (
+            <div aria-busy="true" className="grid grid-cols-4 gap-x-2 gap-y-3 max-sm:grid-cols-3" data-testid="new-room-loading">
+              <span className="sr-only">Loading your Bots…</span>
+              {[0, 1, 2, 3].map((index) => (
+                <span aria-hidden="true" className="flex flex-col items-center gap-1.5 py-1" key={index}>
+                  <Skeleton className="size-11 rounded-full" />
+                  <Skeleton className="h-3 w-14 rounded-full" />
+                </span>
+              ))}
+            </div>
+          ) : candidates.status === "error" ? (
+            <p className="text-[14px] text-muted-foreground" data-testid="new-room-bots-error" role="alert">
+              {candidates.error}
+            </p>
+          ) : bots.length === 0 ? (
+            <p className="flex flex-wrap items-center gap-x-1 text-[14px] text-muted-foreground">
+              No Bots to add yet.
+              <Link className={cn("inline-flex items-center rounded-md font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring max-md:min-h-11 max-md:px-1")} data-testid="new-room-make-bot" onClick={props.onDone} to="/bots/new">
                 Make one
               </Link>
             </p>
           ) : (
             <div className="grid grid-cols-4 gap-x-2 gap-y-3 max-sm:grid-cols-3" role="group">
-              {bots.map((record) => {
-                const spec = record.spec!;
-                const onCodex = codex(record.slug);
-                const on = picked.includes(record.slug);
+              {bots.map((bot) => {
+                const on = picked.includes(bot.slug);
                 const atMax = !on && picked.length >= maxBots;
                 return (
                   <button
                     aria-pressed={on}
                     className="press group/face flex min-w-0 flex-col items-center gap-1.5 rounded-xl py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                    data-slug={record.slug}
+                    data-slug={bot.slug}
                     data-testid="new-room-bot"
-                    disabled={onCodex || atMax}
-                    key={record.slug}
-                    onClick={() => toggle(record.slug)}
-                    style={spec.avatar.color ? ({ "--bot": spec.avatar.color } as CSSProperties) : undefined}
-                    title={onCodex ? "Runs on Codex. Group chats take Claude Bots for now." : spec.name}
+                    disabled={bot.codex || atMax}
+                    key={bot.slug}
+                    onClick={() => toggle(bot.slug)}
+                    style={bot.avatar.color ? ({ "--bot": bot.avatar.color } as CSSProperties) : undefined}
+                    title={bot.codex ? "Runs on Codex. Group chats take Claude Bots for now." : bot.name}
                     type="button"
                   >
                     <span
                       className={cn(
-                        "grid size-13 place-items-center rounded-full transition-shadow duration-(--duration-color) ease-out",
+                        "relative grid size-13 place-items-center rounded-full transition-shadow duration-(--duration-color) ease-out",
                         on ? "shadow-[0_0_0_2px_var(--popover),0_0_0_4px_var(--bot,var(--strong))]" : "group-hover/face:shadow-[0_0_0_2px_var(--popover),0_0_0_4px_var(--border)]",
                       )}
                       data-testid="new-room-pick"
                     >
-                      <BotAvatar color={spec.avatar.color} shape={spec.avatar.shape} size={44} />
+                      <BotAvatar color={bot.avatar.color} shape={bot.avatar.shape} size={44} />
+                      {/* Picked: a check on the face (its scale and fade from the shell's enter timing; reduced motion: no scale). */}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "absolute -end-0.5 -bottom-0.5 grid size-5 place-items-center rounded-full bg-strong text-canvas shadow-[0_0_0_2px_var(--popover)] transition-[opacity,scale] duration-(--duration-enter) ease-(--ease-out) motion-reduce:transition-opacity",
+                          on ? "scale-100 opacity-100" : "scale-50 opacity-0",
+                        )}
+                        data-testid="new-room-picked-mark"
+                      >
+                        <CheckIcon className="size-3" strokeWidth={3} />
+                      </span>
                     </span>
-                    <span className={cn("line-clamp-2 max-w-full text-center text-[12.5px] leading-tight text-balance [overflow-wrap:anywhere]", on ? "text-strong" : "text-muted-foreground")} dir="auto">
-                      {spec.name}
+                    <span className={cn("line-clamp-2 max-w-full text-center text-[12.5px] leading-tight text-balance [overflow-wrap:anywhere]", on ? "font-medium text-strong" : "text-muted-foreground")} dir="auto">
+                      {bot.name}
                     </span>
                   </button>
                 );
@@ -164,7 +191,12 @@ function NewGroupChat(props: { readonly onDone: () => void }) {
             </label>
           ) : null}
         </div>
-        {full ? <p className="text-[13.5px] text-muted-foreground">You have {max} group chats, the most for now. Delete one to make another.</p> : null}
+        {/* Why Create is off, once there are Bots to pick (said quietly; it changes as you pick). */}
+        {blocker !== null && (full || bots.length > 0) ? (
+          <p aria-live="polite" className="text-[13.5px] text-muted-foreground" data-testid="new-room-why">
+            {blocker}
+          </p>
+        ) : null}
         {error ? (
           <p className="text-[13px] text-destructive-foreground" data-testid="new-room-error" role="alert">
             {error}

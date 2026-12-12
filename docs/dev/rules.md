@@ -134,6 +134,15 @@ use the token utilities (`bg-canvas`, `bg-surface`, `text-strong`, `text-muted-f
 Light/dark is the `.dark` class on `<html>`; check both. JS reads a duration token with
 `readCssDuration` (`~/lib/cssTime`), never `parseFloat`: the minified CSS says `.48s` (B1).
 
+**No `:has()` on a row of a list that grows** (a feed row, a roster row). A `:has()` whose anchor matches every row makes each element that comes or goes restyle
+the whole list: six such rules on the chat's rows were three quarters of the style time of a
+streamed reply (`scripts/qa/perf.ts`, "stream: style recalculation"). Write the fact on the row
+from the component instead (the feed's `data-joined`, `data-joins-next` and `data-reacted`,
+bot-web `features/chat/rowJoin.ts`; its test fails on a `[data-row…]:has(` rule in theme.css). A
+`:has()` on one control (a field, a dialog) is fine. One `:has()` with no anchor is left, the
+switch's track in theme.css (`:has(> [class~=…])`): with the row rules gone its cost measured
+inside the noise, and it should still become a plain selector when that block is next touched.
+
 ## UI primitives come from `@open-bots/bot-ui/components/*`
 
 **UI primitives come from `@open-bots/bot-ui/components/*`** (Button, Dialog, Sheet, Menu,
