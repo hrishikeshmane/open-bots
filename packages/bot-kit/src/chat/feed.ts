@@ -846,9 +846,10 @@ const T3_ROUTINE_TOOLS: Readonly<Record<string, string>> = {
 };
 
 type Pre =
-  | { readonly bot: true; readonly runId: string | null; readonly at: string | null; readonly row: DistributiveOmit<BotRowOf, "header" | "continues"> }
+  // `item`: what made the row (`bot`); `reasoning`: the step is a thought (both read by `foldAcknowledgements`).
+  | { readonly bot: true; readonly runId: string | null; readonly at: string | null; readonly row: DistributiveOmit<BotRowOf, "header" | "continues">; readonly item?: ChatItem | null }
   | { readonly bot: false; readonly runId: string | null; readonly at: string | null; readonly row: Exclude<BotFeedRow, BotRowOf> }
-  | { readonly step: StepRow; readonly runId: string | null; readonly at: string | null };
+  | { readonly step: StepRow; readonly runId: string | null; readonly at: string | null; readonly reasoning?: boolean };
 
 type BotRowOf = Extract<BotFeedRow, BotRowLayout>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -959,17 +960,49 @@ export function deriveWorkedFor(
   return { label: time ? `Worked for ${time}` : "Worked", durationMs };
 }
 
-/** A new deriver with its own caches; make one per mounted thread. */
-export function createBotFeedDeriver() {
+/**
+ * What the last full derive saw and made, for `patchStream`: the inputs, the rows, and the parts
+ * of its work a reply's growing text cannot change.
+ */
+interface LastDerive {
+  readonly chat: ThreadChatView;
+  readonly options: FeedOptions;
+  readonly rows: ReadonlyArray<BotFeedRow>;
+  /** The chat's items with fetched inputs and Codex calls merged in (what the derive read). */
+  readonly items: ReadonlyArray<ChatItem>;
+  readonly localSending: boolean;
+  /** Row key -> its index in `rows` (made when first needed). */
+  indexByKey: Map<string, number> | null;
+  readonly routineRuns: ReadonlySet<string>;
+  readonly stepCounts: ReadonlyMap<string, number>;
+  /** The epochs of the day captions, and `dayKey` of the clock they were read at. */
+  readonly captionEpochs: ReadonlyArray<number>;
+  readonly day: string;
+  /** Every other text the clock decided (a plan limit's reset, a usage card's), and how to read it again. */
+  readonly clockReads: ReadonlyArray<{ readonly read: (now: number) => string | null; readonly value: string | null }>;
+}
+
+/**
+ * A new deriver with its own caches; make one per mounted thread. `observe.onDerive` hears which
+ * way each call went: a full derive, or the patch of a reply streaming in (tests).
+ */
+export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full" | "stream") => void } = {}) {
   let previousByKey = new Map<string, BotFeedRow>();
-  const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly step: StepRow | null }>();
+  let last: LastDerive | null = null;
+  const stepCache = new WeakMap<ChatItem, { readonly outcome: string; readonly catalog: ConnectorCatalog | null; readonly step: StepRow | null }>();
   const mergedCache = new WeakMap<ChatItem, { readonly input: ChatToolInput; readonly merged: ChatItem }>();
   const codexCache = new WeakMap<ChatItem, { readonly call: CodexCallResult; readonly merged: ChatItem }>();
   // Permission forms shown without their remembering options (stable identity per request).
   const safeForms = new WeakMap<ChatPendingQuestion, ReturnType<typeof safePermissionForm>>();
   const safeRequests = new WeakMap<ChatPendingQuestion, ChatPendingQuestion>();
 
-  return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
+  const derive = (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
+    const clockReads: Array<LastDerive["clockReads"][number]> = [];
+    const clockRead = <T extends string | null>(read: (now: number) => T): T => {
+      const value = read(options.now);
+      clockReads.push({ read, value });
+      return value;
+    };
     const isMemoryPath = options.isMemoryPath ?? defaultIsMemoryPath;
     const fullInputs = options.fullInputs;
     // A fetched full input replaces only `input`: status and output stay live (review round 1).
@@ -1088,16 +1121,17 @@ export function createBotFeedDeriver() {
       const result = item.kind === "command" && item.nativeId !== null ? codexCommandResult(codexCalls?.get(item.nativeId)) : null;
       const computerOff = computerCallWhileOff(item, options.computerOffSince);
       const waiting = waitingTools.has(item.id);
-      const outcome = item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}${waiting ? " waiting" : ""}${item.kind === "error" ? ` ${options.signInTo ?? ""}` : ""}`;
-      const cached = stepCache.get(item);
-      if (cached && cached.outcome === outcome) return cached.step;
-      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff, waiting, service: options.signInTo ?? null });
       const answered = answeredAt.get(item.id);
+      // Everything the step reads besides the item itself: the cache holds it only while all of it is the same.
+      const outcome = `${item.kind === "approval" ? outcomeOf(item.requestId) : `${declined.get(item.id) ?? ""}${navigateGate === null ? "" : ` ${navigateGate}`}${result === null ? "" : ` ${result}`}${computerOff ? " off" : ""}${waiting ? " waiting" : ""}${item.kind === "error" ? ` ${options.signInTo ?? ""}` : ""}`} ${answered ?? ""}`;
+      const cached = stepCache.get(item);
+      if (cached && cached.outcome === outcome && cached.catalog === (options.connectorCatalog ?? null)) return cached.step;
+      let value = stepFor(item, { requestOutcome: outcomeOf, declined: declined.get(item.id) ?? null, connectorCatalog: options.connectorCatalog ?? null, navigateGate, result, computerOff, waiting, service: options.signInTo ?? null });
       const end = epochOf(item.completedAt);
       if (value !== null && value.durationMs !== null && answered !== undefined && end !== null) {
         value = { ...value, durationMs: Math.max(0, Math.min(value.durationMs, end - answered)) };
       }
-      stepCache.set(item, { outcome, step: value });
+      stepCache.set(item, { outcome, catalog: options.connectorCatalog ?? null, step: value });
       return value;
     };
     const runSettled = (runId: string | null) => runId === null || TERMINAL_RUN.has(runsById.get(runId)?.status ?? "completed");
@@ -1125,9 +1159,9 @@ export function createBotFeedDeriver() {
       }
       // A lead-in then a closing token is quiet only in a routine's run (owner turns may quote it).
       const quiet = quietReply(reply.text, { closing: routineOfRunId.has(runId) });
+      if (!quiet) continue;
       // Never fold away a failure: not a failed run, and not one with a failed step inside.
       const failedStep = (itemsByRun.get(runId) ?? []).some((item) => step(item)?.status === "fail" || (item.kind === "error" && item.status === "failed"));
-      if (!quiet) continue;
       if (!failedStep && status !== "failed" && status !== "interrupted" && status !== "cancelled" && status !== "rolled_back") quietRuns.set(runId, { itemId: reply.id, note: quiet.note, preamble: quiet.preamble });
       else unfoldedQuiet.set(reply.id, quiet);
     }
@@ -1191,13 +1225,13 @@ export function createBotFeedDeriver() {
     };
     const pre: Array<Pre> = [];
     const bot = (item: ChatItem | null, runId: string | null, row: DistributiveOmit<BotRowOf, "header" | "continues">) =>
-      pre.push({ bot: true, runId, at: item?.startedAt ?? item?.updatedAt ?? null, row });
+      pre.push({ bot: true, runId, at: item?.startedAt ?? item?.updatedAt ?? null, row, item });
     const center = (item: ChatItem, row: Exclude<BotFeedRow, BotRowOf>) => pre.push({ bot: false, runId: item.runId, at: item.startedAt ?? item.updatedAt, row });
     const pushStep = (item: ChatItem) => {
       // A folded quiet run keeps its steps behind its chip.
       if (item.runId !== null && foldedQuiet.has(item.runId)) return;
       const value = step(item);
-      if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt });
+      if (value) pre.push({ step: value, runId: item.runId, at: item.startedAt, reasoning: item.kind === "reasoning" });
     };
 
     /** What a run was for, in the owner's words: its routine's title, else the message that started it (a card's fallback target). */
@@ -1568,7 +1602,7 @@ export function createBotFeedDeriver() {
               kind: "chip",
               key: `chip:${item.id}`,
               icon: "limit",
-              text: planLimitLabel(limit, (iso) => relativeAt(iso, { nowMs: options.now, ...(options.timeZone ? { timeZone: options.timeZone } : {}), ...(options.locale ? { locale: options.locale } : {}) })),
+              text: clockRead((now) => planLimitLabel(limit, (iso) => relativeAt(iso, { nowMs: now, ...(options.timeZone ? { timeZone: options.timeZone } : {}), ...(options.locale ? { locale: options.locale } : {}) }))),
               strong: null,
               detail: null,
               tone: "default",
@@ -1596,6 +1630,7 @@ export function createBotFeedDeriver() {
           }
           // While a reply streams, the start of a quiet token waits: the run may fold.
           if (streaming && mayBecomeQuiet(item.text)) break;
+          // Only a settled run's reply is quiet, failed or an error's words (`streamingReplyRows` relies on it).
           const openQuiet = unfoldedQuiet.get(item.id);
           if (openQuiet) {
             if (openQuiet.preamble) bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: openQuiet.preamble, streaming: false, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
@@ -1621,42 +1656,8 @@ export function createBotFeedDeriver() {
             });
             break;
           }
-          // The cards a Bot writes as fenced blocks (routine proposals, app requests, handoffs) come out
-          // of the text where they were written (an unclosed one is hidden while it streams), read by
-          // the one function the launcher's worker reads handoffs with (chat/fenced.ts `replyBlocks`).
-          // The first text part keeps the reply's own key.
-          // A routine's reply never shows a closing token (nor its start while it streams).
-          const routineRun = runId !== null && routineOfRunId.has(runId);
-          const shown = !routineRun ? item.text : streaming ? withoutClosingQuietStart(item.text) : withoutClosingToken(item.text);
-          const split = replyBlocks(shown, { streaming });
-          const parts = split.parts;
+          for (const row of replyRows(item, streaming, runId !== null && routineOfRunId.has(runId), () => actingOrigin(runId))) bot(item, runId, row);
           const answered = options.handoffs?.answers.get(item.id) ?? null;
-          if (!parts.some((part) => part.kind !== "text")) {
-            bot(item, runId, { kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: split.text, streaming, attachments: item.attachments, at: item.startedAt ?? item.updatedAt });
-            if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
-            break;
-          }
-          let texts = 0;
-          for (const part of parts) {
-            // Indexes count per kind across the reply, in the order written: each card keeps its identity as
-            // text streams in, and a handoff's is the launcher's `handoff:<itemId>:<index>`.
-            if (part.kind === "handoff") {
-              bot(item, runId, { kind: "handoff", key: `handoff:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, nested: part.nested });
-              continue;
-            }
-            if (part.kind === "app") {
-              bot(item, runId, { kind: "app-request", key: `app:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("app-request", actingOrigin(runId)) });
-              continue;
-            }
-            if (part.kind === "proposal") {
-              bot(item, runId, { kind: "proposal", key: `proposal:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("proposal", actingOrigin(runId)) });
-              continue;
-            }
-            const key = texts === 0 ? `assistant:${item.id}` : `assistant:${item.id}:${texts}`;
-            texts += 1;
-            // Attachments go with the reply's first text (cards carry none).
-            bot(item, runId, { kind: "assistant", key, itemId: item.id, messageId: item.messageId, runId, text: part.text, streaming, attachments: texts === 1 ? item.attachments : [], at: item.startedAt ?? item.updatedAt });
-          }
           if (answered !== null && !streaming) bot(item, runId, { kind: "handoff-answer", key: `handoff-answer:${item.id}`, itemId: item.id, record: answered });
           break;
         }
@@ -1928,7 +1929,7 @@ export function createBotFeedDeriver() {
               ? null
               : failureWords(action, {
                   provider: options.signInTo ?? "your provider",
-                  resetsAt: formatResetTime(item.resetAt, options.now, options.locale, options.timeZone),
+                  resetsAt: clockRead((now) => formatResetTime(item.resetAt, now, options.locale, options.timeZone)),
                   retries,
                   stillRetrying: signingIn,
                 });
@@ -2276,28 +2277,8 @@ export function createBotFeedDeriver() {
 
     // The single live slot.
     const localSending = (options.localMessages ?? []).some((local) => local.status === "sending" && !echoed.has(local.messageId));
-    if (chat.activity.working || localSending) {
-      const status = chat.activity.working ? derivePendingStatus(chat) : { label: WORKING, since: null };
-      if (status !== null) {
-        const runId = chat.activity.activeRunId ?? chat.activity.interruptibleRunId;
-        out.push({
-          bot: false,
-          runId,
-          at: null,
-          row: {
-            kind: "pending",
-            key: "pending",
-            label: status.label,
-            startedAt: status.since,
-            waitedMs: runId === null ? 0 : waitingMs(itemsByRun.get(runId) ?? []),
-            runId,
-            expanded: runId !== null && options.expandedRunIds.has(runId),
-            stepCount: runId === null ? 0 : (stepCounts.get(runId) ?? 0),
-            progress: todoProgress(items, runId),
-          },
-        });
-      }
-    }
+    const pending = pendingRow(chat, items, options, localSending, (runId) => itemsByRun.get(runId) ?? [], stepCounts);
+    if (pending !== null) out.push({ bot: false, runId: pending.runId, at: null, row: pending });
 
     // Headers, spacing and day captions.
     const rows: Array<BotFeedRow> = [];
@@ -2305,6 +2286,7 @@ export function createBotFeedDeriver() {
     let previousWasBot = false;
     let captionDay: string | null = null;
     let lastEpoch: number | null = null;
+    const captionEpochs: Array<number> = [];
     // A turn's header shows when its first message or card arrived, so it does not change when
     // the fold appears above it at the end of the run.
     const headerAt = (index: number): string | null => {
@@ -2325,6 +2307,7 @@ export function createBotFeedDeriver() {
         if (day !== captionDay || (lastEpoch !== null && epoch - lastEpoch > TIME_GAP_MS)) {
           captionDay = day;
           rows.push({ kind: "caption", key: `caption:${row.key}`, text: timeCaption(epoch, options) });
+          captionEpochs.push(epoch);
           previousWasBot = false;
           lastSpeaker = null;
         }
@@ -2357,8 +2340,213 @@ export function createBotFeedDeriver() {
       return value;
     });
     previousByKey = nextByKey;
+    last = { chat, options, rows: stable, items, localSending, indexByKey: null, routineRuns: new Set(routineOfRunId.keys()), stepCounts, captionEpochs, day: dayKey(options.now, options.timeZone), clockReads };
     return stable;
   };
+
+  /**
+   * The rows again after a change that only grew the text of replies still being written (a
+   * streamed token: the adapter keeps every other item and part of the chat the same object), or
+   * null when the change is anything else and the full derive must run. Such a reply's rows
+   * depend on its own text and on nothing that text can change elsewhere, so only they and the
+   * live slot are made again; every other row is the last derive's own object. Anything this
+   * can't vouch for (other options, a settled run, a reply turning into a 👍, a card appearing,
+   * the clock reaching a day caption's edge) goes the full way.
+   */
+  const patchStream = (state: LastDerive, chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> | null => {
+    if (!sameExcept(state.options, options, "now") || !onlyStreamedTextChanged(state.chat, chat)) return null;
+    const before = state.chat.items;
+    const after = chat.items;
+    const grown: Array<number> = [];
+    for (let index = 0; index < after.length; index += 1) {
+      if (before[index] === after[index]) continue;
+      const item = after[index]!;
+      // It started at a known time (its rows' time stays), in a run, and isn't a lone 👍 (`foldAcknowledgements` folds those onto your message).
+      if (item.kind !== "assistant" || item.startedAt === null || item.runId === null || ACKS.has(item.text.trim()) || ACKS.has((before[index] as AssistantItem).text.trim())) return null;
+      // A reply in a settled run reads as its run's end (quiet, a failure, an error's words); one a Codex call merges into is another item.
+      if (TERMINAL_RUN.has(chat.runs.find((run) => run.id === item.runId)?.status ?? "completed")) return null;
+      if (item.nativeId !== null && options.codexCalls?.has(item.nativeId) === true) return null;
+      grown.push(index);
+    }
+    const items = state.items.slice();
+    for (const index of grown) items[index] = after[index]!;
+    // The clock: day captions stay while today and their "this week" stay; any other text it decided reads the same.
+    let day = state.day;
+    if (options.now !== state.options.now) {
+      if (options.now < state.options.now) return null;
+      day = dayKey(options.now, options.timeZone);
+      for (const epoch of state.captionEpochs) if (!dayCaptionHolds(epoch, state.options.now, options.now, state.day, day)) return null;
+      for (const read of state.clockReads) if (read.read(options.now) !== read.value) return null;
+    }
+    const indexByKey = (state.indexByKey ??= new Map(state.rows.map((row, index) => [row.key, index])));
+    const rows = state.rows.slice();
+    const changed: Array<BotFeedRow> = [];
+    for (const index of grown) {
+      const old = before[index] as AssistantItem;
+      const item = after[index] as AssistantItem;
+      const runId = item.runId!;
+      const routineRun = state.routineRuns.has(runId);
+      const origin = () => {
+        const ledger = options.handoffs;
+        if (!ledger) return runOrigin(chat, runId, NO_LEDGER);
+        const found = ledger.origin(runId);
+        return found === "unknown" && ledger.readable === false ? runOrigin(chat, runId, NO_LEDGER) : found;
+      };
+      const was = streamingReplyRows(old, routineRun, origin);
+      const now = streamingReplyRows(item, routineRun, origin);
+      if (was.length !== now.length) return null;
+      const at = was.length === 0 ? -1 : indexByKey.get(was[0]!.key);
+      for (const [part, body] of now.entries()) {
+        const slot = at === undefined || at < 0 ? undefined : at + part;
+        const previous = slot === undefined ? undefined : rows[slot];
+        if (previous === undefined || previous.key !== was[part]!.key || body.key !== previous.key || body.kind !== previous.kind || !("continues" in previous)) return null;
+        const mentions = "mentions" in previous ? { mentions: previous.mentions } : {};
+        const row = { ...body, ...mentions, header: previous.header, continues: previous.continues } as BotFeedRow;
+        if (!shallowEqual(previous as never, row as never)) {
+          rows[slot!] = row;
+          changed.push(row);
+        }
+      }
+    }
+    // The live slot reads the newest item's time and kind: made again, never kept.
+    const slot = indexByKey.get("pending");
+    const pending = pendingRow(chat, items, options, state.localSending, (runId) => items.filter((item) => item.runId === runId), state.stepCounts);
+    if ((pending === null) !== (slot === undefined)) return null;
+    if (pending !== null && !shallowEqual(rows[slot!] as never, pending as never)) {
+      rows[slot!] = pending;
+      changed.push(pending);
+    }
+    for (const row of changed) previousByKey.set(row.key, row);
+    const result = changed.length === 0 ? state.rows : rows;
+    last = { ...state, chat, options, rows: result, items, indexByKey, day };
+    return result;
+  };
+
+  return (chat: ThreadChatView, options: FeedOptions): ReadonlyArray<BotFeedRow> => {
+    const patched = last === null ? null : patchStream(last, chat, options);
+    observe.onDerive?.(patched === null ? "full" : "stream");
+    return patched ?? derive(chat, options);
+  };
+}
+
+/** Every field of the two the same object, but `except`. */
+function sameExcept<T extends object>(before: T, after: T, except: keyof T): boolean {
+  if (before === after) return true;
+  const keys = Object.keys(after) as Array<keyof T>;
+  if (keys.length !== Object.keys(before).length) return false;
+  for (const key of keys) if (key !== except && (!Object.hasOwn(before, key) || before[key] !== after[key])) return false;
+  return true;
+}
+
+/**
+ * The change a streamed token makes: every part of the chat the same object (the adapter shares
+ * structure) but replies still being written, whose text (and the time they were updated) is new.
+ * What reads only who did what (a run's origin, its cards) reads the same in both.
+ */
+export function onlyStreamedTextChanged(before: ThreadChatView, after: ThreadChatView): boolean {
+  if (before === after) return true;
+  if (!sameExcept(before, after, "items") || before.items.length !== after.items.length) return false;
+  for (let index = 0; index < after.items.length; index += 1) {
+    const left = before.items[index]!;
+    const right = after.items[index]!;
+    if (left === right) continue;
+    if (left.kind !== "assistant" || right.kind !== "assistant" || left.id !== right.id || !left.streaming || !right.streaming) return false;
+    if (!sameExcept({ ...left, text: "", updatedAt: null }, { ...right, text: "", updatedAt: null }, "text")) return false;
+  }
+  return true;
+}
+
+/** The single live slot ("Comparing offsite venues 12s"), or null when nothing is under way. */
+function pendingRow(
+  chat: ThreadChatView,
+  items: ReadonlyArray<ChatItem>,
+  options: FeedOptions,
+  localSending: boolean,
+  runItems: (runId: string) => ReadonlyArray<ChatItem>,
+  stepCounts: ReadonlyMap<string, number>,
+): Extract<BotFeedRow, { kind: "pending" }> | null {
+  if (!chat.activity.working && !localSending) return null;
+  const status = chat.activity.working ? derivePendingStatus(chat) : { label: WORKING, since: null };
+  if (status === null) return null;
+  const runId = chat.activity.activeRunId ?? chat.activity.interruptibleRunId;
+  return {
+    kind: "pending",
+    key: "pending",
+    label: status.label,
+    startedAt: status.since,
+    waitedMs: runId === null ? 0 : waitingMs(runItems(runId)),
+    runId,
+    expanded: runId !== null && options.expandedRunIds.has(runId),
+    stepCount: runId === null ? 0 : (stepCounts.get(runId) ?? 0),
+    progress: todoProgress(items, runId),
+  };
+}
+
+type AssistantItem = Extract<ChatItem, { readonly kind: "assistant" }>;
+
+/**
+ * A reply's words and the cards written into it, in order (header and layout come later). The
+ * cards a Bot writes as fenced blocks (routine proposals, app requests, handoffs) come out of the
+ * text where they were written (an unclosed one is hidden while it streams), read by the one
+ * function the launcher's worker reads handoffs with (chat/fenced.ts `replyBlocks`). The first
+ * text part keeps the reply's own key. A routine's reply never shows a closing token (nor its
+ * start while it streams).
+ */
+function replyRows(item: AssistantItem, streaming: boolean, routineRun: boolean, origin: () => RunOrigin): Array<DistributiveOmit<BotRowOf, "header" | "continues">> {
+  const runId = item.runId;
+  const shown = !routineRun ? item.text : streaming ? withoutClosingQuietStart(item.text) : withoutClosingToken(item.text);
+  const split = replyBlocks(shown, { streaming });
+  const at = item.startedAt ?? item.updatedAt;
+  if (!split.parts.some((part) => part.kind !== "text")) {
+    return [{ kind: "assistant", key: `assistant:${item.id}`, itemId: item.id, messageId: item.messageId, runId, text: split.text, streaming, attachments: item.attachments, at }];
+  }
+  const rows: Array<DistributiveOmit<BotRowOf, "header" | "continues">> = [];
+  let texts = 0;
+  for (const part of split.parts) {
+    // Indexes count per kind across the reply, in the order written: each card keeps its identity as
+    // text streams in, and a handoff's is the launcher's `handoff:<itemId>:<index>`.
+    if (part.kind === "handoff") {
+      rows.push({ kind: "handoff", key: `handoff:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, nested: part.nested });
+      continue;
+    }
+    if (part.kind === "app") {
+      rows.push({ kind: "app-request", key: `app:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("app-request", origin()) });
+      continue;
+    }
+    if (part.kind === "proposal") {
+      rows.push({ kind: "proposal", key: `proposal:${item.id}:${part.index}`, itemId: item.id, runId, index: part.index, json: part.json, refused: cardRefusal("proposal", origin()) });
+      continue;
+    }
+    const key = texts === 0 ? `assistant:${item.id}` : `assistant:${item.id}:${texts}`;
+    texts += 1;
+    // Attachments go with the reply's first text (cards carry none).
+    rows.push({ kind: "assistant", key, itemId: item.id, messageId: item.messageId, runId, text: part.text, streaming, attachments: texts === 1 ? item.attachments : [], at });
+  }
+  return rows;
+}
+
+/**
+ * The rows a reply still being written makes in a run that has not settled (the full derive's
+ * "assistant" case when `streaming`): none while it is blank or may yet turn out quiet, else
+ * `replyRows`. A settled run's reply can be quiet, a failure or an error's words; this one can't.
+ */
+function streamingReplyRows(item: AssistantItem, routineRun: boolean, origin: () => RunOrigin): Array<DistributiveOmit<BotRowOf, "header" | "continues">> {
+  if (!item.text.trim() || mayBecomeQuiet(item.text)) return [];
+  return replyRows(item, true, routineRun, origin);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * True when `dayCaption(epoch, after)` is sure to read as `dayCaption(epoch, before)` (format.ts;
+ * the test checks the two agree): it reads `now` only through today's date, whether today is the
+ * epoch's day or the next, and whether the epoch is less than six days back. `beforeDay` and
+ * `afterDay` are `dayKey` of the two clocks.
+ */
+export function dayCaptionHolds(epoch: number, before: number, after: number, beforeDay: string, afterDay: string): boolean {
+  if (beforeDay !== afterDay) return false;
+  const thisWeek = (now: number) => now - epoch < 6 * DAY_MS && epoch < now;
+  return thisWeek(before) === thisWeek(after);
 }
 
 const PEER_RUN: ReadonlySet<BotFeedRow["kind"]> = new Set(["peer", "handoff", "handoff-answer"]);
@@ -2409,7 +2597,9 @@ const ACKS: ReadonlySet<string> = new Set(ACK_EMOJI);
  * bubble would jump.
  */
 function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): void {
-  const byId = new Map(items.map((item, index) => [item.id, { item, index }]));
+  // By id, made only for an entry that doesn't carry its item.
+  let byId: Map<string, ChatItem> | null = null;
+  const itemOf = (id: string) => (byId ??= new Map(items.map((item) => [item.id, item]))).get(id);
   for (let index = 0; index < pre.length; index += 1) {
     const owner = pre[index]!;
     if ("step" in owner || owner.row.kind !== "user" || owner.row.sender !== null || owner.row.local !== null || owner.row.placeholder === true || owner.runId === null) continue;
@@ -2419,19 +2609,19 @@ function foldAcknowledgements(pre: Array<Pre>, items: ReadonlyArray<ChatItem>): 
       const entry = pre[next]!;
       if (!("step" in entry) && entry.row.kind === "user") break;
       if (entry.runId !== runId) continue;
-      if ("step" in entry && byId.get(entry.step.itemId)?.item.kind === "reasoning") continue;
+      if ("step" in entry && (entry.reasoning ?? itemOf(entry.step.itemId)?.kind === "reasoning")) continue;
       break;
     }
     const first = pre[next];
     if (first === undefined || "step" in first || first.runId !== runId || first.row.kind !== "assistant") continue;
-    const found = byId.get(first.row.itemId);
-    if (found === undefined || found.item.kind !== "assistant" || first.row.key !== `assistant:${found.item.id}`) continue;
-    const emoji = found.item.text.trim();
+    const found = first.bot && first.item?.id === first.row.itemId ? first.item : itemOf(first.row.itemId);
+    if (found === undefined || found.kind !== "assistant" || first.row.key !== `assistant:${found.id}`) continue;
+    const emoji = found.text.trim();
     if (!ACKS.has(emoji)) continue;
     pre.splice(next, 1);
-    if (first.row.streaming && !items.slice(found.index + 1).some((other) => other.runId === runId)) continue;
+    if (first.row.streaming && !items.slice(items.indexOf(found) + 1).some((other) => other.runId === runId)) continue;
     const row = owner.row;
-    pre[index] = { bot: false, runId, at: owner.at, row: { ...row, reaction: { emoji: emoji as AckEmoji, by: found.item.id, at: found.item.startedAt ?? found.item.updatedAt } } };
+    pre[index] = { bot: false, runId, at: owner.at, row: { ...row, reaction: { emoji: emoji as AckEmoji, by: found.id, at: found.startedAt ?? found.updatedAt } } };
   }
 }
 

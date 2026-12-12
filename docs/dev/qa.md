@@ -61,7 +61,9 @@ per metric, marking a change that sits inside either side's own range;
 `--cpu-profile DIR` also writes a V8 CPU profile of each measured stream (its numbers then carry the
 profiler's cost: not results); `node scripts/qa/perf-profile.mjs FILE --dist DIR [--inclusive]
 [--callers NAME]` says where that time went, by function, mapped to source through the build's
-source maps.
+source maps. `--trace DIR` writes, for each measured stream, the page's main-thread work by trace
+event (self time, and the events each kind of work ran inside): the browser's own work (paint,
+compositing, hit tests, resize observers) that a CPU profile shows only as "(program)".
 
 What it times (in-page, by animation frame, `scripts/qa/perf-page.mjs`):
 

@@ -15,6 +15,7 @@ import {
   modelNameKey,
   resolveDispatch,
   routineChipSources,
+  onlyStreamedTextChanged,
   routineFeedEvents,
   routinesInChat,
   signInName,
@@ -124,6 +125,14 @@ const newId = () => randomUUID();
 /** A card's quiet error when its edit could not be handed over: nothing was allowed. */
 export const EDIT_NOT_SENT = "Couldn't hand over your edit, so nothing was sent. Try again.";
 const NO_EVENTS: ReadonlyArray<FeedEvent> = [];
+
+/** Two flat records with the same fields and values. */
+function sameFields(left: object, right: object): boolean {
+  const a = left as Record<string, unknown>;
+  const b = right as Record<string, unknown>;
+  const keys = Object.keys(a);
+  return keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && a[key] === b[key]);
+}
 const NO_LINKS: ReadonlyArray<ChatLink> = [];
 
 export function useChat(
@@ -176,11 +185,18 @@ export function useChat(
   // (security r1 HIGH-1): a Bot's chat without its ledger (its Bot not known here) says unknown for
   // every run; a chat that is no Bot's has no ledger, and its runs are the owner's only when their
   // own message says so (a server-made message never is).
+  // Who started a run reads its runs and messages, never a reply's words: the same chat while a reply streams in, so the option keeps its identity.
+  const lastSettled = useRef(chat);
+  const settledChat = useMemo(() => {
+    const previous = lastSettled.current;
+    lastSettled.current = previous !== null && chat !== null && onlyStreamedTextChanged(previous, chat) ? previous : chat;
+    return lastSettled.current;
+  }, [chat]);
   const handoffs = useMemo((): NonNullable<FeedOptions["handoffs"]> | null => {
-    if (handoffLedger !== null && handoffNameOf !== null) return handoffFeedOption(chat, handoffLedger, handoffNameOf, threadId);
+    if (handoffLedger !== null && handoffNameOf !== null) return handoffFeedOption(settledChat, handoffLedger, handoffNameOf, threadId);
     if (isBot) return { delivered: new Map(), origin: () => "unknown", readable: false, nameOf: (botId) => botId, answers: new Map() };
     return null;
-  }, [chat, handoffLedger, handoffNameOf, threadId, isBot]);
+  }, [settledChat, handoffLedger, handoffNameOf, threadId, isBot]);
   const handoffsRef = useRef(handoffs);
   handoffsRef.current = handoffs;
   const chatRef = useRef(chat);
@@ -267,14 +283,21 @@ export function useChat(
   // A routine the launcher keeps on the owner's clock says that time, here and after a reload.
   const routineClockState = useRoutineClock();
   const clockEntries = "value" in routineClockState ? (routineClockState.value?.routines ?? null) : null;
-  const events = useMemo(
-    () => [
+  const chipSources = useMemo(() => chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), [routineLog, chatRoutines, threadId, clockEntries]);
+  // The chips read the chat only for the Bot's hello, so most updates (a streamed word) leave
+  // them as they were: the same array then, so the feed's deriver sees nothing new in its options.
+  const lastEvents = useRef<ReadonlyArray<FeedEvent>>(NO_EVENTS);
+  const events = useMemo(() => {
+    const next = [
       // The chat: a chip made before the Bot's hello sits after it (FLOW-WALK-2 P9).
-      ...routineFeedEvents(chipsOnOwnClock(routineChipSources(routineLog, chatRoutines, threadId), clockEntries, browserTimeZone()), threadId, undefined, routineZone, chatCreatedAt, chat),
+      ...routineFeedEvents(chipSources, threadId, undefined, routineZone, chatCreatedAt, chat),
       ...extraEvents,
-    ],
-    [routineLog, chatRoutines, threadId, routineZone, extraEvents, chatCreatedAt, clockEntries, chat],
-  );
+    ];
+    const previous = lastEvents.current;
+    const same = next.length === previous.length && next.every((event, index) => sameFields(event, previous[index]!));
+    lastEvents.current = same ? previous : next;
+    return lastEvents.current;
+  }, [chipSources, threadId, routineZone, extraEvents, chatCreatedAt, chat]);
   const runTitles = routineLog.runTitles;
   const rows: ReadonlyArray<BotFeedRow> = useMemo(
     () =>
