@@ -181,18 +181,32 @@ const busyPorts = async (lane) => {
   return busy;
 };
 
+/** State dirs (the launcher's `.openbots-state` marker) up to three levels under `root`. */
+function stateDirsUnder(root, depth = 3) {
+  if (!root || depth < 0) return [];
+  let entries = [];
+  try {
+    entries = fs.readdirSync(root, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  const here = entries.some((entry) => entry.name === ".openbots-state") ? [root] : [];
+  return [...here, ...entries.filter((entry) => entry.isDirectory() && !entry.isSymbolicLink()).flatMap((entry) => stateDirsUnder(path.join(root, entry.name), depth - 1))];
+}
+
 /**
- * A script that timed out or crashed can leave its private stack up. Its own log names that
- * stack's state dir: each one (a directory with the launcher's `.openbots-state` marker) is
+ * A script that timed out or crashed can leave its private stack up. Its log, or the temp dir the
+ * runner gave it (TMPDIR: scripts make their scratch state under it), names that stack's state
+ * dir: each one (a directory with the launcher's `.openbots-state` marker) is
  * stopped with `openbots stop`, which stops the supervisor that state dir recorded. Never a
  * process found by its port or its name: a port something else holds retires the lane instead.
  */
-async function stopStacksOf(logFile, env, lane) {
+async function stopStacksOf(logFile, env, lane, scriptTmp) {
   let text = "";
   try {
     text = fs.readFileSync(logFile, "utf8");
   } catch {
-    return [];
+    // no log: the script's temp dir can still name its stack
   }
   // Only a stack recorded on this lane's own ports: a log can name a state dir the script never
   // started (the lane's own dev dir, the shared dev root), and that one is not ours to stop.
@@ -205,7 +219,8 @@ async function stopStacksOf(logFile, env, lane) {
       return false;
     }
   };
-  const dirs = [...new Set([...text.matchAll(/\/[^\s"'()]+/g)].map((match) => match[0].replace(/[.,;:]+$/, "")))].filter(onThisLane);
+  const named = [...text.matchAll(/\/[^\s"'()]+/g)].map((match) => match[0].replace(/[.,;:]+$/, ""));
+  const dirs = [...new Set([...named, ...stateDirsUnder(scriptTmp)])].filter(onThisLane);
   for (const dir of dirs) {
     try {
       execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", "stop"], { env: { ...env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: dir }, stdio: "ignore", timeout: 60_000 });
@@ -292,7 +307,9 @@ async function runOne(script, lane) {
   const shots = path.join(out, name);
   const logFile = path.join(out, `${name}.log`);
   const [t3, control, web] = lane.ports;
-  const env = { ...process.env, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_T3_PORT: String(t3), OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
+  // Its own temp dir (short: a state dir's sockets live under it), so a stack it leaves can be found.
+  const scriptTmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
+  const env = { ...process.env, TMPDIR: scriptTmp, OPEN_BOTS_DEV_DIR: lane.devDir, OPEN_BOTS_T3_PORT: String(t3), OPEN_BOTS_SERVER_PORT: String(t3), OPEN_BOTS_CONTROL_PORT: String(control) };
   if (values["focus-pulse"]) env.OPEN_BOTS_QA_FOCUS_PULSE = "1";
   if (!flagsOf(script).ports.includes("web-port") || web === undefined) delete env.OPEN_BOTS_WEB_PORT;
   else env.OPEN_BOTS_WEB_PORT = String(web);
@@ -317,8 +334,9 @@ async function runOne(script, lane) {
     }
   }
   let stopped = [];
-  if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane);
+  if ((await busyPorts(lane)).length > 0) stopped = await stopStacksOf(logFile, env, lane, scriptTmp);
   const left = await settled(lane);
+  if (left.length === 0) fs.rmSync(scriptTmp, { recursive: true, force: true, maxRetries: 2 });
   const text = fs.readFileSync(logFile, "utf8");
   const fails = text.split("\n").filter((line) => /^\s*FAIL\b/.test(line));
   const summary = [...text.matchAll(/\{"checks":\s*(\d+),\s*"failed":\s*(\d+)\}/g)].at(-1);

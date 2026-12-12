@@ -11,7 +11,7 @@ import * as path from "node:path";
 import { after, before, beforeEach, describe, it } from "node:test";
 
 import { controlPaths } from "../src/control/config.mjs";
-import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadName } from "../src/control/files.mjs";
+import { FILE_ROUTE_SCOPES, INBOX_QUOTA_BYTES, INBOX_QUOTA_FILES, MAX_UPLOAD_BYTES, WALK_DIRS, WALK_ENTRIES, attachmentHeaders, listFiles, readableName, sniffMime, uploadName } from "../src/control/files.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
@@ -208,27 +208,48 @@ describe("files API", () => {
     assert.ok(took < 500, `an upload counted ${WALK_ENTRIES} entries at most (${Math.round(took)} ms)`);
   });
 
-  it("lists under one work budget: 100k empty folders in out/ list at once, marked truncated", () => {
+  it("lists under one work budget: 100k empty folders in out/ list at once, marked truncated", async () => {
+    // The budget is work, so the test counts work: every folder the walk opens and every entry it
+    // reads, through node:fs itself (a time limit failed under load: 103 ms against 100).
+    const fsDefault = (await import("node:fs")).default;
+    const original = fsDefault.opendirSync;
+    const listed = () => {
+      const count = { dirs: 0, entries: 0 };
+      fsDefault.opendirSync = (...args) => {
+        count.dirs += 1;
+        const handle = original(...args);
+        const readSync = handle.readSync.bind(handle);
+        handle.readSync = () => {
+          const dirent = readSync();
+          if (dirent !== null) count.entries += 1;
+          return dirent;
+        };
+        return handle;
+      };
+      syncBuiltinESMExports();
+      try {
+        return { result: listFiles(paths, "chief", "out"), ...count };
+      } finally {
+        fsDefault.opendirSync = original;
+        syncBuiltinESMExports();
+      }
+    };
     fs.mkdirSync(path.join(bot, "out"));
     fs.writeFileSync(path.join(bot, "out", "real.txt"), "hello");
     for (let n = 0; n < 100_000; n += 1) fs.mkdirSync(path.join(bot, "out", `d${n}`));
-    // The best of three (the test runner runs other files beside this one).
-    const timed = () => {
-      const started = performance.now();
-      const result = listFiles(paths, "chief", "out");
-      return { result, took: performance.now() - started };
-    };
-    const runs = [timed(), timed(), timed()];
-    const took = Math.min(...runs.map((run) => run.took));
-    assert.ok(runs.every((run) => run.result.truncated === true));
-    assert.ok(took < 100, `listed in ${Math.round(took)} ms`);
-    // Nested too: a few folders, each full of folders.
+    const flat = listed();
+    assert.equal(flat.result.truncated, true);
+    // One read past the budget is how the walk learns there is more.
+    assert.ok(flat.entries <= WALK_ENTRIES + flat.dirs, `read ${flat.entries} entries of 100,001 (budget ${WALK_ENTRIES})`);
+    assert.ok(flat.dirs <= WALK_DIRS + 1, `opened ${flat.dirs} folders (budget ${WALK_DIRS})`);
+    // Nested too: a few folders, each full of folders, share the one budget.
     fs.rmSync(path.join(bot, "out"), { recursive: true });
     fs.mkdirSync(path.join(bot, "out"));
     for (let a = 0; a < 40; a += 1) for (let b = 0; b < 300; b += 1) fs.mkdirSync(path.join(bot, "out", `a${a}`, `b${b}`), { recursive: true });
-    const nested = [timed(), timed(), timed()];
-    assert.ok(nested.every((run) => run.result.truncated === true));
-    assert.ok(Math.min(...nested.map((run) => run.took)) < 100, "nested folders share the budget");
+    const nested = listed();
+    assert.equal(nested.result.truncated, true);
+    assert.ok(nested.entries <= WALK_ENTRIES + nested.dirs, `nested folders share the budget: read ${nested.entries} entries`);
+    assert.ok(nested.dirs <= WALK_DIRS + 1, `nested folders share the budget: opened ${nested.dirs} folders`);
   });
 
   it("keeps the newest when it caps, and looks up a linked file the cap left out", async () => {
