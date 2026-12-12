@@ -2,8 +2,12 @@
 // The README's and the user guides' screenshots, taken on PRIVATE throwaway stacks with no model
 // call and no credentials: this checkout's launcher, a scratch state dir, its own ports (never
 // 3773/3774, 4773/4779 or 5174), and the built web app (`node scripts/ws.mjs build @open-bots/bot-web`
-// first). The server's name is "my-laptop" (a `hostnamectl` stub first on PATH: the server reads
-// `hostnamectl --pretty` for its label), so no host or user name shows.
+// first). The computer's name is "openbots-demo" (a `hostnamectl` stub first on PATH: the server reads
+// `hostnamectl --pretty` for its label; the run stops if the label it serves is anything else), and
+// the owner is "Alex", so no host or user name shows. Before every screenshot the page's text is
+// checked for this machine's host name, user name, home folder, the scratch folder and the
+// private-word list (`scripts/scan-private.mjs`'s): a hit stops the run before the file is written.
+// The browser's clock is in a time zone where it is mid-morning, so times read like a working day.
 //
 //   1. A dev stack with `--with-claude`: claude-bots runs the NATIVE Claude binary against a local
 //      Anthropic Messages stub this script serves (as rules-e2e.ts does), so the chat shows a real
@@ -42,6 +46,8 @@ import { parseArgs } from "node:util";
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { newRoomMessageId } from "../../packages/bot-kit/src/control/rooms.ts";
 import { PREFS_KEY } from "../../packages/bot-kit/src/prefs/index.ts";
+// @ts-ignore: plain JS helpers
+import { parseWordList, privateWordsFile } from "../scan-private.mjs";
 import { botsProviderInstanceConfig } from "../../packages/t3-adapter/src/botsInstance.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-ignore: plain JS helpers
@@ -65,12 +71,17 @@ const { values } = parseArgs({
     "control-port": { type: "string", default: "4862" },
     "web-port": { type: "string", default: "5261" },
     claude: { type: "string" },
+    "stack-step": { type: "string", default: "10" },
+    "write-docs": { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
   },
 });
 const ports = { t3: values["t3-port"]!, control: values["control-port"]!, web: values["web-port"]! };
-const prodPorts = { t3: String(Number(ports.t3) + 10), control: String(Number(ports.control) + 10), web: String(Number(ports.web) + 10) };
-const firstPorts = { t3: String(Number(ports.t3) + 20), control: String(Number(ports.control) + 20), web: String(Number(ports.web) + 20) };
+const step = Number(values["stack-step"]);
+const shifted = (by: number) => ({ t3: String(Number(ports.t3) + by), control: String(Number(ports.control) + by), web: String(Number(ports.web) + by) });
+const prodPorts = shifted(step);
+const firstPorts = shifted(2 * step);
+if (new Set([...Object.values(ports), ...Object.values(prodPorts), ...Object.values(firstPorts)]).size !== 9) throw new Error("--stack-step makes two stacks share a port");
 // The owner's T3s, the shared dev stack and the owner's test installs.
 const RESERVED = ["3773", "3774", "4773", "4779", "5174", "4412", "4883", "4889", "5284", "4983", "4989", "5384", "5083", "5089", "5484"];
 for (const port of [...Object.values(ports), ...Object.values(prodPorts), ...Object.values(firstPorts)]) {
@@ -94,7 +105,8 @@ const until = async <A>(label: string, read: () => Promise<A>, ok: (value: A) =>
 };
 
 // ---- the stub model ------------------------------------------------------------------------------
-type Reply = { readonly text?: string; readonly tool?: { readonly name: string; readonly input: Record<string, unknown> } };
+/** `delayMs`: the model "thinks" that long first, so a Bot is caught working (the Tasks page). */
+type Reply = { readonly text?: string; readonly tool?: { readonly name: string; readonly input: Record<string, unknown> }; readonly delayMs?: number };
 let folders: Record<string, string> = {};
 const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Reply }> = [
   {
@@ -128,6 +140,10 @@ const REPLIES: ReadonlyArray<{ readonly when: RegExp; readonly reply: () => Repl
   {
     when: /folder for October's receipts/,
     reply: () => ({ text: "Making receipts/2026-10 for them.", tool: { name: "Bash", input: { command: "mkdir -p receipts/2026-10", description: "Make the October receipts folder" } } }),
+  },
+  {
+    when: /Reconcile October's card statement/,
+    reply: () => ({ delayMs: 240_000, text: "Reconciled: 42 of 44 lines match a receipt. The two left are a 38 EUR taxi on Oct 9 and a 112 EUR dinner on Oct 21; I've asked their owners for receipts." }),
   },
   {
     when: /spend on travel in September/,
@@ -189,7 +205,7 @@ let requests = 0;
 const stub = http.createServer((req, res) => {
   const chunks: Array<Buffer> = [];
   req.on("data", (chunk) => chunks.push(chunk));
-  req.on("end", () => {
+  req.on("end", async () => {
     requests += 1;
     if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 1200 }));
@@ -208,6 +224,7 @@ const stub = http.createServer((req, res) => {
     const scripted = last ? REPLIES.find((entry) => entry.when.test(textOf(last.content))) : undefined;
     const title = () => TITLES.find(([when]) => messages.some((message) => when.test(textOf(message.content))))?.[1] ?? "Today's plan";
     const reply: Reply = !hasTools ? { text: title() } : lastIsToolResult ? { text: "Done." } : scripted ? scripted.reply() : { text: "On it." };
+    if (reply.delayMs) await sleep(reply.delayMs);
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const usage = { input_tokens: 1800, output_tokens: 240, cache_creation_input_tokens: 0, cache_read_input_tokens: 9000 };
@@ -281,12 +298,64 @@ const PUSH_STUB = `(() => {
   };
 })();`;
 
+/** Every picture docs/showcase holds: the README's and the user guides'. */
+const SHOWCASE = [
+  "web-chat-approval-1440-dark.png",
+  "phone-home-390-dark.png",
+  "tasks-1440-dark.png",
+  "new-bot-templates-1440-dark.png",
+  "bot-panel-1440-dark.png",
+  "bot-settings-1440-dark.png",
+  "details-routines-1440-dark.png",
+  "approval-card-1440-dark.png",
+  "connect-apps-1440-light.png",
+  "connect-01b-app-request-card-1440-light.png",
+  "connect-02b-grant-dialog-1440-light.png",
+  "room-1440-dark.png",
+  "handoff-01-card-1440-dark.png",
+  "handoff-02-answer-waits-1440-dark.png",
+  "openbot-first-run-1440-dark.png",
+  "settings-appearance-1440-warm.png",
+  "home-1440-dark.png",
+  "setup-1440-dark.png",
+  "phone-chat-approval-390-dark.png",
+  "phone-room-390-dark.png",
+  "this-device-390-dark.png",
+  "offline-390-dark.png",
+];
+
+// ---- privacy: what no shot may show ---------------------------------------------------------------
+const COMPUTER = "openbots-demo";
+const OWNER = "Alex";
+const privateRules: Array<{ label: string; test: (text: string) => boolean }> = (() => {
+  const words = privateWordsFile({ ...process.env, OPEN_BOTS_DEV_DIR: process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev") });
+  try {
+    return parseWordList(fs.readFileSync(words, "utf8"));
+  } catch {
+    say("no private-word list here: the shots are checked for this machine's names and folders only");
+    return [];
+  }
+})();
+const hostWords = [os.hostname(), os.hostname().split(".")[0]!, os.userInfo().username, os.homedir()].filter((word) => word.length >= 3);
+/** The first private thing in `text`, by label (never the word itself), or null. */
+const privateHit = (text: string, scratchDir: string): string | null => {
+  const lower = text.toLowerCase();
+  for (const word of hostWords) if (lower.includes(word.toLowerCase())) return "this machine's host, user or home name";
+  if (text.includes(scratchDir) || /\/tmp\//.test(text)) return "a scratch path";
+  for (const rule of privateRules) if (rule.test(text)) return rule.label;
+  return null;
+};
+/** A time zone where it is about 10:00 now (a real city, so no "GMT-8" shows anywhere). */
+const WORKDAY_ZONES = ["Pacific/Honolulu", "America/Anchorage", "America/Los_Angeles", "America/Denver", "America/Chicago", "America/New_York", "America/Sao_Paulo", "Atlantic/Azores", "Europe/London", "Europe/Berlin", "Europe/Athens", "Europe/Istanbul", "Asia/Dubai", "Asia/Karachi", "Asia/Dhaka", "Asia/Bangkok", "Asia/Singapore", "Asia/Tokyo", "Australia/Brisbane", "Pacific/Noumea", "Pacific/Auckland"];
+const hourIn = (zone: string) => Number(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "numeric", hourCycle: "h23" }).format(new Date())) + new Date().getMinutes() / 60;
+const workdayZone = WORKDAY_ZONES.reduce((best, zone) => (Math.abs(hourIn(zone) - 10.5) < Math.abs(hourIn(best) - 10.5) ? zone : best));
+
 // ---- scratch state, the server's name ------------------------------------------------------------
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-readme-shots-")));
 fs.chmodSync(scratch, 0o700);
 const bin = path.join(scratch, "bin");
 fs.mkdirSync(bin);
-fs.writeFileSync(path.join(bin, "hostnamectl"), "#!/bin/sh\necho my-laptop\n", { mode: 0o755 });
+fs.writeFileSync(path.join(bin, "hostnamectl"), `#!/bin/sh\necho ${COMPUTER}\n`, { mode: 0o755 });
 const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 const systemPath = "/usr/local/bin:/usr/bin:/bin";
 const baseEnv = (): Record<string, string | undefined> => {
@@ -330,6 +399,14 @@ type Page = {
  *  OpenBot counts as made in this browser already, so its first visit makes no Bot. */
 const newPage = async (options: Record<string, unknown>) => {
   const page = await chrome!.newPage(options);
+  await page.send("Emulation.setTimezoneOverride", { timezoneId: workdayZone });
+  const take = page.screenshot.bind(page);
+  page.screenshot = async (file: string) => {
+    const text = (await page.evaluate(`[document.title, document.body.innerText, ...[...document.querySelectorAll("input, textarea")].map((el) => el.value), ...[...document.querySelectorAll("[title], [aria-label], img[alt]")].map((el) => (el.getAttribute("title") ?? "") + " " + (el.getAttribute("aria-label") ?? "") + " " + (el.getAttribute("alt") ?? ""))].join("\\n")`)) as string;
+    const hit = privateHit(text, scratch);
+    if (hit) throw new Error(`${path.basename(file)} would show ${hit}: not taken`);
+    return take(file);
+  };
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `document.addEventListener("DOMContentLoaded", () => { const style = document.createElement("style"); style.textContent = ":root { --surface-grain: none !important; }"; document.head.append(style); });
 if (location.port !== ${JSON.stringify(firstPorts.web)} && localStorage.getItem(${JSON.stringify(PREFS_KEY)}) === null) localStorage.setItem(${JSON.stringify(PREFS_KEY)}, JSON.stringify({ welcome: { openBotAt: "2026-10-01T00:00:00.000Z" } }));`,
@@ -361,7 +438,7 @@ try {
   devUp = true;
   const control = makeControlClient({ url: `http://127.0.0.1:${ports.control}`, token: fs.readFileSync(path.join(devState, "control", "token"), "utf8").trim() });
   // Settings › General › Your name: the owner row shows a person, not the computer's name.
-  const named = await control.owner.set("Alex");
+  const named = await control.owner.set(OWNER);
   if (!named.ok) throw new Error(`owner: ${named.error}`);
   const ensured = await control.ensureBotsProvider();
   if (!ensured.ok) throw new Error(`ensure: ${ensured.error}`);
@@ -405,24 +482,15 @@ try {
     await sleep(1500);
     say(`made ${template}`);
   }
-  // The New Bot page (one-tap tiles) with its New room row, which shows once there are two Bots.
+  // New Bot: a dialog over the app, its templates down to the fold.
   await page.goto(`${web}/bots/new`);
-  await page.waitFor("[data-testid=template-new-room]");
+  await page.waitFor("[data-testid=template-create-chief-of-staff]");
   await sleep(1500);
-  // As tall as the list down to New room, so no template is cut in half at the bottom.
-  // The "Or start your own" list New room is in: its last row is the page's end.
-  const ownList = "(() => { const el = document.querySelector('[data-testid=template-new-room]'); return el ? (el.closest('ul, [role=list]') ?? el.parentElement) : null; })()";
-  const roomBottom = (await page.evaluate(`${ownList}?.getBoundingClientRect().bottom ?? 0`)) as number;
-  if (roomBottom > 876) {
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1600, Math.ceil(roomBottom + 24)), deviceScaleFactor: 1, mobile: false });
-    await sleep(1200);
-  }
+  await page.evaluate("document.activeElement?.blur()");
   const gallery = path.join(out, "new-bot-templates-full-1440-dark.png");
   await page.screenshot(gallery);
-  const galleryPane = await rectOf(page, "[data-testid=main-pane]");
-  const ownBottom = (await page.evaluate(`${ownList}?.getBoundingClientRect().bottom ?? null`)) as number | null;
-  if (galleryPane) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), { x: galleryPane.x, y: 0, width: galleryPane.width, height: Math.ceil((ownBottom ?? 616) + 24) });
-  await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const galleryDialog = await rectOf(page, "[role=dialog]", 24);
+  if (galleryDialog) crop(gallery, path.join(out, "new-bot-templates-1440-dark.png"), galleryDialog);
 
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`list: ${listing.error}`);
@@ -445,6 +513,12 @@ try {
     say(`${slug}: ${state.providerInstanceId}/${state.model}, home ${state.homeThreadId}`);
   }
   if (states["chief-of-staff"]!.providerInstanceId !== "claude-bots") throw new Error("the create form picked another provider than claude-bots");
+  // Chief of Staff and Inbox Triage on "Ask first" (Settings › Permissions), so a file change and a
+  // command each wait on a card; the others keep the default (only important things ask).
+  for (const slug of ["chief-of-staff", "inbox-triage"]) {
+    const level = await control.permissions.setBot(slug, "ask");
+    if (!level.ok) throw new Error(`permissions ${slug}: ${level.error}`);
+  }
 
   // Memory: what the Bots learned so far.
   const memory: Record<string, { readonly memory: string; readonly user: string }> = {
@@ -513,7 +587,7 @@ try {
   await handoffShot("handoff-01-card-1440-dark.png", 16);
   await page.click("[data-testid=handoff-card] [data-action=send]");
   await page.waitFor("[data-testid=handoff-card] [data-action=send-answer]", { timeout: 180_000 });
-  await handoffShot("handoff-02-answer-waits-1440-dark.png", 100);
+  await handoffShot("handoff-02-answer-waits-1440-dark.png", 16);
 
   // The app request and its grant dialog, in the light theme.
   const light = await newPage({ width: 1440, height: 900, dark: false });
@@ -545,12 +619,6 @@ try {
   await page.goto(`${web}/bots/chief-of-staff`);
   await page.waitFor("[data-testid=approval-card]", { timeout: 30_000 });
   await sleep(4000);
-  // As tall as the chat (up to 1100), so no line scrolls under the floating pill.
-  const overflow = (await page.evaluate("Math.max(0, ...[...document.querySelectorAll('*')].filter((el) => /auto|scroll/.test(getComputedStyle(el).overflowY)).map((el) => el.scrollHeight - el.clientHeight))")) as number;
-  if (overflow > 0) {
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: Math.min(1100, 900 + overflow + 24), deviceScaleFactor: 1, mobile: false });
-    await sleep(1500);
-  }
   await asDefaultInstall(page, devSwaps);
   await sleep(300);
   const hero = path.join(out, "web-chat-approval-1440-dark.png");
@@ -593,6 +661,32 @@ try {
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
   await sleep(800);
+
+  // Settings › General in Warm: the five theme tiles, and the name the Bots call you on this computer.
+  await page.goto(`${web}/settings`);
+  await page.waitFor("[data-testid=theme-tile][data-value=warm]", { timeout: 30_000 });
+  await page.click("[data-testid=theme-tile][data-value=warm]");
+  await sleep(1500);
+  await page.evaluate("document.activeElement?.blur()");
+  await asDefaultInstall(page, devSwaps);
+  await page.screenshot(path.join(out, "settings-appearance-1440-warm.png"));
+  // Back to the computer's own look (dark here) for every later shot: the choice is this browser's.
+  await page.click("[data-testid=theme-tile][data-value=system]");
+  await sleep(800);
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+
+  // Tasks: what waits on you (two cards and a handoff's answer), what is working (Expense Manager,
+  // caught mid-turn: the stub holds its reply), and what finished today.
+  await send("expense-manager", "Reconcile October's card statement against the receipts.");
+  await until("expense-manager working", () => chatOf("expense-manager"), (chat) => chat.activity.working, 60_000);
+  await page.goto(`${web}/tasks`);
+  await page.waitFor("[data-testid=task-row]", { timeout: 30_000 });
+  await sleep(3000);
+  await page.evaluate("document.activeElement?.blur()");
+  await asDefaultInstall(page, devSwaps);
+  await page.screenshot(path.join(out, "tasks-1440-dark.png"));
+  say(`tasks: ${JSON.stringify(await page.evaluate("document.querySelector('[data-testid=tasks-page]')?.innerText"))}`);
 
   // The quiet home: the sidebar and an empty main pane (simplify-v04 change 4).
   await page.goto(`${web}/`);
@@ -674,7 +768,7 @@ try {
   prodUp = true;
   // Your name here too: the saved app's phone header shows the owner's initials.
   const prodControl = controlPaths(resolveLayout({ dev: false, env: prodEnv }), { env: prodEnv });
-  const prodNamed = await makeControlClient({ url: `http://127.0.0.1:${prodPorts.control}`, token: fs.readFileSync(path.join(prodControl.controlDir, "token"), "utf8").trim() }).owner.set("Alex");
+  const prodNamed = await makeControlClient({ url: `http://127.0.0.1:${prodPorts.control}`, token: fs.readFileSync(path.join(prodControl.controlDir, "token"), "utf8").trim() }).owner.set(OWNER);
   if (!prodNamed.ok) say(`owner (prod): ${prodNamed.error}`);
   const prodWeb = `http://127.0.0.1:${prodPorts.web}`;
   const fresh = await newPage({ width: 1440, height: 900, dark: true });
@@ -789,7 +883,19 @@ try {
   await hello.close();
   first("stop");
   firstUp = false;
-  say(`shots in ${out}`);
+  // The pictures the README and the guides show, recompressed losslessly into OUT/showcase (and into
+  // docs/showcase with --write-docs). A missing one fails the run: nothing half-done lands.
+  const showcase = path.join(out, "showcase");
+  fs.mkdirSync(showcase, { recursive: true });
+  const missing = SHOWCASE.filter((name) => !fs.existsSync(path.join(out, name)));
+  if (missing.length > 0) throw new Error(`not taken: ${missing.join(", ")}`);
+  for (const name of SHOWCASE) {
+    execFileSync("convert", [path.join(out, name), "-strip", "-define", "png:compression-level=9", "-define", "png:compression-filter=5", "-define", "png:compression-strategy=1", path.join(showcase, name)]);
+    const size = fs.statSync(path.join(showcase, name)).size;
+    say(`${name}: ${Math.round(size / 1024)} kB${size > 400 * 1024 ? " (over 400 kB)" : ""}`);
+    if (values["write-docs"]) fs.copyFileSync(path.join(showcase, name), path.join(repo, "docs/showcase", name));
+  }
+  say(`shots in ${out}${values["write-docs"] ? "; docs/showcase updated (read every picture before committing it)" : ""}`);
 } finally {
   try {
     await chrome?.close();
