@@ -15,15 +15,16 @@ on:
 permissions:
   contents: read
 
+# One group per commit: a newer probe runs beside an older one, and nothing is cancelled.
 concurrency:
-  group: windows-probe
+  group: windows-probe-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
   launcher:
     name: Launcher tests and file modes (Windows x64)
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 80
     steps:
       # A Windows clone converts line endings unless told not to; the repo has no .gitattributes.
       # LF keeps the tests about the code, not about CRLF (the report says what CRLF does).
@@ -53,17 +54,25 @@ jobs:
           $dir = Join-Path $env:RUNNER_TEMP "modes"
           node -e "const fs=require('fs'),p=require('path');const d=process.argv[1];fs.mkdirSync(d,{recursive:true,mode:0o700});fs.chmodSync(d,0o700);const f=p.join(d,'secret');fs.writeFileSync(f,'x',{mode:0o600});fs.chmodSync(f,0o600);console.log('dir mode',(fs.statSync(d).mode&0o777).toString(8),'file mode',(fs.statSync(f).mode&0o777).toString(8),'uid',fs.statSync(f).uid);let link='ok';try{fs.symlinkSync(f,p.join(d,'link'))}catch(e){link=e.code};console.log('file symlink',link);let jl='ok';try{fs.symlinkSync(d,p.join(process.argv[1],'..','dirlink'),'junction')}catch(e){jl=e.code};console.log('junction',jl)" $dir
           icacls (Join-Path $dir "secret")
+          icacls $env:USERPROFILE
+      # The launcher's tests import bot-kit, which needs the workspace install (as on Linux CI).
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
+      - name: npm run setup (installs the workspace; stops at the chat server)
+        id: setup
+        continue-on-error: true
+        timeout-minutes: 20
+        run: npm run setup
       - name: Launcher unit tests (apps/openbots, node --test)
         id: launcher_tests
         continue-on-error: true
         working-directory: apps/openbots
-        timeout-minutes: 35
+        timeout-minutes: 50
         run: node --import ./test/standInPath.mjs --test --test-reporter=spec --test-timeout=120000 "test/*.test.mjs"
       - name: Outcomes
         if: always()
         shell: bash
         run: |
-          echo "modes=${{ steps.modes.outcome }} launcher_tests=${{ steps.launcher_tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "modes=${{ steps.modes.outcome }} setup=${{ steps.setup.outcome }} launcher_tests=${{ steps.launcher_tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   workspace:
     name: Setup, typecheck, package tests, server (Windows x64)
@@ -187,3 +196,48 @@ jobs:
         shell: bash
         run: |
           echo "install=${{ steps.install.outcome }} tests=${{ steps.tests.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # Can the Linux build run in WSL2 here, and does a 127.0.0.1 listener inside WSL answer on the
+  # Windows side? Ubuntu from Microsoft's own store feed; nothing else is installed or started.
+  wsl:
+    name: WSL2 facts (Windows x64)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: WSL version and status
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          wsl --version
+          wsl --status
+          wsl --list --online | Select-Object -First 12
+      - name: Install Ubuntu 24.04 in WSL2 (no launch)
+        id: install
+        continue-on-error: true
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu-24.04 --no-launch --web-download
+          wsl --list --verbose
+      - name: Inside WSL2 - kernel, systemd, user namespaces, Node
+        id: inside
+        continue-on-error: true
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu-24.04 -u root -- bash -c "uname -a; cat /etc/os-release | head -n 2; echo pid1=`$(cat /proc/1/comm); cat /etc/wsl.conf 2>/dev/null; ls /proc/sys/fs/binfmt_misc/ | head; echo WSL_DISTRO_NAME=`$WSL_DISTRO_NAME; unshare -Urn true && echo userns=ok || echo userns=failed; command -v bwrap socat xdg-open wslview cron || true; systemctl is-system-running 2>&1 | head -n 1"
+      - name: A 127.0.0.1 listener inside WSL2, fetched from Windows
+        id: forward
+        continue-on-error: true
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $job = Start-Job { wsl -d Ubuntu-24.04 -u root -- python3 -m http.server 18765 --bind 127.0.0.1 --directory /etc }
+          Start-Sleep -Seconds 8
+          try { (Invoke-WebRequest -UseBasicParsing -TimeoutSec 10 http://127.0.0.1:18765/os-release).Content.Split("`n")[0] } catch { "fetch from Windows failed: $($_.Exception.Message)" }
+          Stop-Job $job; Receive-Job $job | Select-Object -Last 5
+      - name: Outcomes
+        if: always()
+        shell: bash
+        run: |
+          echo "install=${{ steps.install.outcome }} inside=${{ steps.inside.outcome }} forward=${{ steps.forward.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
