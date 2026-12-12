@@ -60,7 +60,10 @@ describe("a reply's fold across the window", () => {
   it("mounts folded in its first commit after 1,000 other replies mounted", () => {
     const first = "The first long reply of a long chat.";
     show(first);
-    for (let index = 0; index < 1000; index += 1) show(`Another long reply, number ${index}.`);
+    for (let index = 0; index < 1000; index += 1) {
+      show(null);
+      show(`Another long reply, number ${index}.`);
+    }
     // Server markup is the first render alone: no layout effect has measured it.
     expect(renderToStaticMarkup(createElement(AssistantBody, { collapsible: true, streaming: false, text: first }))).toContain("data-folded");
   });

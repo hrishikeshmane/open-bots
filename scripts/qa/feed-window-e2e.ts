@@ -5,7 +5,7 @@
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
 //   node scripts/qa/feed-window-e2e.ts [--t3-port 5577 --control-port 5578 --web-port 5579]
-//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,memory,stream,phone,reduced,room]
+//     [--state DIR] [--turns 300] [--fresh] [--out DIR] [--only open,paging,window,widths,memory,stream,phone,reduced,room]
 //
 // The state dir (default <tmp>/feed-window-e2e-state) keeps the seeded Bot (one chat of --turns
 // turns, about 2 minutes to seed, once), so a re-run starts at once. Checks, each a pass/fail line:
@@ -30,6 +30,12 @@
 //   phone    390x844 with touch: open at the bottom; the keyboard (the viewport 844 -> 500 -> 844)
 //            keeps the last message in view and the composer on it; a pull down loads a page, no jump.
 //   reduced  open and stream again under prefers-reduced-motion: reduce.
+//   widths   with every page loaded, in the middle of the chat: Settings' three chat widths (the
+//            root's data-chat-width, as Settings › General sets it: narrow, wide, medium) each keep
+//            the first row in view where it was (2 px) once the rows refill; then steps of up to a
+//            screen through rows measured at the old width move it by exactly the step, and every
+//            two filled rows in view sit their margin apart (no gap, no overlap). A shot of each
+//            width goes to --out.
 //   room     a group chat of about 800 lines (two of these Bots; its log written once into the
 //            private state): opens at the newest line with mounted rows bounded; window steps through
 //            the middle hold the first row in view; a Reply's quote jumps to a far line, which fills,
@@ -60,7 +66,7 @@ const { values } = parseArgs({
     turns: { type: "string", default: "300" },
     fresh: { type: "boolean", default: false },
     out: { type: "string", default: path.join(os.tmpdir(), "feed-window-e2e") },
-    only: { type: "string", default: "open,paging,window,memory,stream,phone,reduced,room" },
+    only: { type: "string", default: "open,paging,window,widths,memory,stream,phone,reduced,room" },
   },
 });
 const ports = { web: values["web-port"]!, t3: values["t3-port"]!, control: values["control-port"]! };
@@ -927,6 +933,44 @@ try {
       const cover = await ev<{ frames: number; blank: number; longestBlank: number; minContent: number; maxPlaceholder: number; worst: unknown }>(desk, "__fw.coverStop()");
       check(`a fast flick ${name}: some row with content in the view in every frame`, cover.frames > 10 && cover.blank === 0, { frames: cover.frames, blankFrames: cover.blank, longestBlankRun: cover.longestBlank, leastContent: `${Math.round(cover.minContent * 100)}%`, mostPlaceholder: `${Math.round(cover.maxPlaceholder * 100)}%`, worst: cover.worst });
       await ev(desk, "__fw.settle(2000, 5)");
+    }
+  });
+
+  await phase("widths", async () => {
+    if (fullyLoaded === null) throw new Error("run with the window phase: the widths are checked in the fully loaded chat");
+    await ev(desk, `(async () => { const feed = __fw.feed(); feed.scrollTop = Math.round((feed.scrollHeight - feed.clientHeight) * 0.45); await __fw.settle(2000, 5); return 0; })()`);
+    /** Every two filled rows in view: the next one's top is the last one's bottom plus its own top margin (1 px). */
+    const flow = `(() => {
+      const feed = __fw.feed();
+      const view = __fw.view(feed);
+      const rows = [...__fw.rows(feed)];
+      let worst = 0, pairs = 0, at = null;
+      for (let index = 1; index < rows.length; index += 1) {
+        const a = rows[index - 1], b = rows[index];
+        if (a.hasAttribute("data-row-empty") || b.hasAttribute("data-row-empty")) continue;
+        const ab = a.getBoundingClientRect(), bb = b.getBoundingClientRect();
+        if (bb.bottom < view.top || ab.top > view.bottom) continue;
+        const off = Math.abs(bb.top - ab.bottom - (parseFloat(getComputedStyle(b).marginTop) || 0) - (parseFloat(getComputedStyle(a).marginBottom) || 0));
+        pairs += 1;
+        if (off > worst) { worst = off; at = b.dataset.rowKey; }
+      }
+      return { pairs, worst, at, width: Math.round(feed.firstElementChild.getBoundingClientRect().width) };
+    })()`;
+    for (const width of ["narrow", "wide", "medium"]) {
+      const before = await ev<{ key: string; top: number } | null>(desk, "__fw.anchor()");
+      await ev(desk, `(() => { if (${JSON.stringify(width)} === "medium") delete document.documentElement.dataset.chatWidth; else document.documentElement.dataset.chatWidth = ${JSON.stringify(width)}; return 0; })()`);
+      await ev(desk, "__fw.settle(2500, 8)");
+      const top = before === null ? null : await ev<number | null>(desk, `__fw.topOf(${JSON.stringify(before.key)})`);
+      const laid = await ev<{ pairs: number; worst: number; at: string | null; width: number }>(desk, flow);
+      await desk.screenshot(path.join(out, `width-${width}.png`));
+      check(`chat width ${width}: the first row in view stays where it was (2 px), rows in view sit their margin apart`, before !== null && top !== null && Math.abs(top - before.top) <= 2 && laid.pairs > 0 && laid.worst <= 1, { anchor: before?.key.slice(0, 24) ?? null, moved: top === null || before === null ? null : r1(top - before.top), contentWidth: laid.width, pairs: laid.pairs, worstGap: r1(laid.worst), at: laid.at?.slice(0, 24) ?? null });
+      const list = [0.5, 1, 0.8, 1, 0.3, 1, 0.7, 1];
+      for (const [name, direction] of [["up", -1], ["down", 1]] as const) {
+        const steps = await ev<Array<{ screens: number; err: number; drift: number }>>(desk, `__fw.steps(${JSON.stringify(list)}, ${direction})`);
+        const after = await ev<{ pairs: number; worst: number; at: string | null }>(desk, flow);
+        const worst = steps.reduce((most, step) => (step.err > most.err ? step : most), steps[0]!);
+        check(`chat width ${width}, steps ${name} through rows measured at the old width: each moves the first row by exactly the step, no gap or overlap`, steps.every((step) => step.err <= 2 && step.drift <= 2) && after.worst <= 1, { worst, worstGap: r1(after.worst), at: after.at?.slice(0, 24) ?? null });
+      }
     }
   });
 
