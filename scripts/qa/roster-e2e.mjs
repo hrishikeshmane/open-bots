@@ -308,7 +308,8 @@ try {
     check("phone pins in pin order", `mine(document.querySelectorAll("[data-testid=roster-pin]")).map((p) => p.dataset.slug)`, [chief, slug("inbox-triage"), slug("expense-manager")]),
     check("the list never repeats a pin", `rows().filter((s) => ["${chief}", "${slug("inbox-triage")}", "${slug("expense-manager")}"].includes(s)).length`, 0),
     check("pin badge says needs you", `document.querySelector('[data-testid=roster-pin][data-slug="${chief}"] [data-badge]')?.dataset.badge`, "needs-you"),
-    check("pins are 100px and rows at least 44px tall", `(() => { const pin = document.querySelector('[data-testid=roster-pin] svg').getBoundingClientRect(); const rowBox = document.querySelector('[data-testid=roster-list] [data-testid=roster-row]').getBoundingClientRect(); return pin.width === 100 && rowBox.height >= 44; })()`, true),
+    // The pin's face box (RosterAvatar's frame, the tile's first child), not the art inside it: avatar art changes, its frame doesn't.
+    check("pins are 100px and rows at least 44px tall", `(() => { const pin = document.querySelector('[data-testid=roster-pin]'); const face = pin.firstElementChild.getBoundingClientRect(); const art = pin.querySelector('svg')?.getBoundingClientRect() ?? null; const rowBox = document.querySelector('[data-testid=roster-list] [data-testid=roster-row]').getBoundingClientRect(); return (Math.round(face.width) === 100 && Math.round(face.height) === 100 && rowBox.height >= 44) || { face: [face.width, face.height], art: art && [art.width, art.height], row: rowBox.height }; })()`, true),
     contextMenu("travel-planner"),
     check("long-press (or right-click) opens the action sheet", `!!(await until(() => document.querySelector("[data-testid=row-sheet]")))`, true),
   ];

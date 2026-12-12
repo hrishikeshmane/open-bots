@@ -161,9 +161,9 @@ const theme = (dark: boolean): Step => ({ eval: `document.documentElement.classL
 const shoot = (name: string): ReadonlyArray<Step> =>
   shots === null ? [] : [{ screenshot: path.join(shots, `${name}-light.png`) }, theme(true), { sleep: 300 }, { screenshot: path.join(shots, `${name}-dark.png`) }, theme(false)];
 
-/** Edits the rules field on the edit page and saves; reports the Saved line. */
+/** Edits the rules field on the Bot panel's Instructions sub-page (D78: the old edit page is the panel) and saves; reports the Saved line. */
 const saveRules = (slug: string, rules: string, label: string): ReadonlyArray<Step> => [
-  { goto: `${web}/bots/${slug}/edit` },
+  { goto: `${web}/bots/${slug}/edit?section=instructions` },
   { waitFor: "[data-testid=bot-rules]" },
   { sleep: 600 },
   select("[data-testid=bot-rules]"),
