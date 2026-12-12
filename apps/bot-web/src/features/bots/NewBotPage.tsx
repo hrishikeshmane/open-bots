@@ -145,7 +145,8 @@ export function NewBotStep() {
 }
 
 /** A category chip, as Connect apps draws them (Grok's pills: grey, the chosen one white). */
-const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-[14px] font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground md:h-7 md:min-w-0 md:px-3 md:text-[13.5px]";
+// A phone's chip is a 36px pill inside a clear 4px border: the tap is 44px (QA Q-17), the look and the gaps as before.
+const CHIP = "h-9 shrink-0 rounded-full border-transparent bg-control px-3.5 text-[14px] font-normal text-foreground hover:bg-control/80 data-pressed:bg-primary data-pressed:text-primary-foreground max-md:h-11 max-md:border-4 max-md:bg-clip-padding md:h-7 md:min-w-0 md:px-3 md:text-[13.5px]";
 
 /** The catalog (a search, category chips, a preview per template), "Start blank" and "Describe". */
 function TemplateGallery() {
@@ -180,7 +181,7 @@ function TemplateGallery() {
           {/* Connect apps' pills: one row that scrolls sideways on a phone, never a second line. */}
           <ToggleGroup
             aria-label="Category"
-            className="-mx-1 min-w-0 max-w-[calc(100%+0.5rem)] flex-nowrap gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none]"
+            className="-mx-1 min-w-0 max-w-[calc(100%+0.5rem)] flex-nowrap gap-2 overflow-x-auto px-1 py-0.5 [scrollbar-width:none] max-md:-mx-2 max-md:-my-1 max-md:max-w-[calc(100%+1rem)] max-md:gap-0"
             data-testid="template-categories"
             onValueChange={(value) => {
               const next = value[0];
