@@ -45,3 +45,38 @@ describe("a Bot's own routine save (schedule_task, B-DESIGN §3 B1)", () => {
     expect(label(other)).toBe("Listed scheduled tasks");
   });
 });
+
+describe("a retry's line in plain words (polish-2)", () => {
+  const error = (status: string, retry: { attempt: number; maxAttempts: number | null } | null, title: string | null = null) =>
+    ({ id: "i-retry", kind: "error", type: "error", status, title, failureClass: "provider_error", message: "529 overloaded", code: null, retryable: true, resetAt: null, retry }) as never;
+
+  it("shows nothing once the retry got through: the reply came and the pending row said it while it mattered", () => {
+    expect(stepFor(error("completed", { attempt: 1, maxAttempts: 3 }), { service: "Claude" })).toBeNull();
+    expect(stepFor(error("completed", { attempt: 4, maxAttempts: null }))).toBeNull();
+  });
+
+  it("says a stopped retry named for the service, how far it got and what to do next", () => {
+    const step = stepFor(error("interrupted", { attempt: 2, maxAttempts: 3 }), { service: "Claude" })!;
+    expect(step.label).toBe("Stopped trying to reach Claude");
+    expect(step.detail).toBe("Claude didn't answer after 2 retries. Send your message again to try once more.\n\n529 overloaded");
+    expect(step.status).toBe("neutral");
+    expect(stepFor(error("cancelled", { attempt: 1, maxAttempts: 3 }), { service: "Codex" })!.detail).toMatch(/^Codex didn't answer after 1 retry\. /);
+    // No service known (or only the generic one): never the word "provider".
+    expect(stepFor(error("interrupted", { attempt: 1, maxAttempts: 3 }))!.label).toBe("Stopped trying to reach the model");
+    expect(stepFor(error("interrupted", { attempt: 1, maxAttempts: 3 }), { service: "your provider" })!.label).toBe("Stopped trying to reach the model");
+  });
+
+  it("names who a notice came from, never \"Provider notice\"", () => {
+    expect(stepFor(error("completed", null), { service: "Amazon Bedrock" })!.label).toBe("A note from Amazon Bedrock");
+    expect(stepFor(error("completed", null))!.label).toBe("A note from the model");
+    expect(stepFor(error("completed", null, "Context window almost full"), { service: "Claude" })!.label).toBe("Context window almost full");
+  });
+
+  it("never says Provider, or a count like 1/3, in any of them", () => {
+    const labels = [stepFor(error("interrupted", { attempt: 1, maxAttempts: 3 }), { service: "Claude" }), stepFor(error("completed", null))].map((step) => `${step?.label} ${step?.detail}`);
+    for (const text of labels) {
+      expect(text).not.toMatch(/provider/i);
+      expect(text).not.toMatch(/\d\/\d/);
+    }
+  });
+});

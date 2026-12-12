@@ -22,7 +22,7 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
   "/bots/hidden": "Hidden Bots",
   "/bots/pinned": "Pinned",
   "/bots/search": "Search",
-  "/rooms/new": "New room",
+  "/rooms/new": "New group chat",
   "/connect": "Connect",
   "/welcome": "Set up",
   "/bring-in": "Bring in",
@@ -49,7 +49,7 @@ export function pageTitle(pathname: string, nameOf: { readonly bot: (slug: strin
   }
   const room = /^\/rooms\/([^/]+)(\/settings)?/.exec(path);
   if (room) {
-    const name = nameOf.room(decodeURIComponent(room[1]!)) ?? "Room";
+    const name = nameOf.room(decodeURIComponent(room[1]!)) ?? "Group chat";
     return room[2] ? `Settings · ${name}` : name;
   }
   return null;

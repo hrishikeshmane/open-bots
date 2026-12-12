@@ -5,7 +5,7 @@
 **A free, open-source alternative to Grok Bot, Meta Muse and OpenAI Dots.**
 
 <p>
-  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: the sidebar has Tasks with 3 waiting, then six Bots in Daily, Personal and Work, each with its face, its last line and the time; Chief of Staff's chat shows today's plan as a table, and a card on the composer asks to change notes/today.md, with Deny and Allow once">
+  <img src="docs/showcase/web-chat-approval-1440-dark.png" height="380" alt="OpenBots on a desktop: the sidebar has Tasks with 3 waiting, then six Bots in Daily, Personal and Work, each with its face, its last line and the time; Chief of Staff's chat shows a short list of what to read this week, then today's plan as a table, and a card on the composer asks to change notes/today.md, with Deny and Allow once">
   <img src="docs/showcase/phone-home-390-dark.png" height="380" alt="The phone home: Tasks with 3 waiting, three pinned Bots as large faces with a dot that says they need you, then Expense Manager working, Travel Planner and Project Tracker with their last messages">
 </p>
 
@@ -29,13 +29,14 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
-It takes about a minute and opens OpenBots in your browser. Later, `openbots update` moves to the newest release.
+It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
 Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
+Use Codex and not Claude? It takes a few more steps: press **Not now** on Connect Claude, sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so macOS asks before it opens: [what to click](docs/guide/install.md#the-desktop-app).
 Everything else is in [Install in detail](docs/guide/install.md).
 
-OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guide](docs/beta.md).
+OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
 
 ## What you can do
 
@@ -44,7 +45,7 @@ OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guid
 - Give a Bot its own browser (on Linux today, not yet on a Mac). [A Bot's own browser](docs/guide/computer.md)
 - Run jobs on a schedule. [Routines](docs/guide/routines.md)
 - See what needs you, what's working and what's done, across every Bot. [Tasks](docs/guide/chat.md#tasks-everything-waiting-working-and-done-today)
-- Put several Bots in one group chat. [Rooms](docs/guide/rooms.md)
+- Put several Bots in one group chat. [Group chats](docs/guide/rooms.md)
 - Use OpenBots from your phone or laptop. [Your phone](docs/guide/remote-access.md)
 
 Bots ask before they send, delete or pay, and your data stays on your machine. [Safety](docs/guide/safety.md)

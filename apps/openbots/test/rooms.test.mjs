@@ -297,7 +297,7 @@ describe("rooms: making one", () => {
     const m = machine();
     const t3 = fakeT3(m);
     const host = await hostOn(m, t3);
-    await assert.rejects(host.create({ name: "Mixed", bots: ["chief", "coder"], lead: "chief" }), /runs on Codex\. Rooms take Claude Bots for now/);
+    await assert.rejects(host.create({ name: "Mixed", bots: ["chief", "coder"], lead: "chief" }), /runs on Codex\. Group chats take Claude Bots for now/);
     await assert.rejects(host.create({ name: "Solo", bots: ["chief"], lead: "chief" }), /2 to 6 different Bots/);
     await assert.rejects(host.create({ name: "X", bots: ["chief", "writer"], lead: "editor" }), /lead/);
     const room = await host.create({ name: "Launch crew", purpose: "Ship it", bots: ["chief", "writer", "editor"], lead: "chief" });
@@ -318,7 +318,7 @@ describe("rooms: making one", () => {
     assert.match(t3.calls.find((call) => call[0] === "launch")[3], /^Room · Launch crew · Chief of Staff$/);
     // An ACP agent's turns carry no tokens in T3 (the budget can't be read): refused with a plain line; the fake agent only on a dev launcher.
     t3.threads.get("home-editor").instanceId = "gemini-acp";
-    await assert.rejects(host.create({ name: "Acp", bots: ["chief", "editor"], lead: "chief" }), (error) => error.message === "Editor doesn't run on Claude. Rooms take Claude Bots for now.");
+    await assert.rejects(host.create({ name: "Acp", bots: ["chief", "editor"], lead: "chief" }), (error) => error.message === "Editor doesn't run on Claude. Group chats take Claude Bots for now.");
     t3.threads.get("home-editor").instanceId = "fake";
     await assert.rejects(host.create({ name: "Acp", bots: ["chief", "editor"], lead: "chief" }), /Editor doesn't run on Claude/);
     const dev = await hostOn(m, t3, { fakeAgentAllowed: true });
@@ -338,7 +338,7 @@ describe("rooms: making one", () => {
     for (let index = 3; index <= 7; index += 1) await host.create({ name: `Room ${index}`, bots: ["chief", "writer"], lead: "chief" });
     const last = await Promise.allSettled([host.create({ name: "Eighth", bots: ["chief", "writer"], lead: "chief" }), host.create({ name: "Ninth", bots: ["chief", "writer"], lead: "chief" })]);
     assert.deepEqual(last.map((result) => result.status).sort(), ["fulfilled", "rejected"]);
-    assert.match(last.find((result) => result.status === "rejected").reason.message, /8 rooms already/);
+    assert.match(last.find((result) => result.status === "rejected").reason.message, /8 group chats already/);
     assert.equal((await host.list()).rooms.length, 8);
     host.stop();
   });

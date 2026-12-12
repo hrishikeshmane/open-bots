@@ -457,7 +457,7 @@ export function writeBotFolderSettings(paths, botFolders, { computerOff = new Se
   if (typeof paths.controlDir === "string") removeStaleEnvFiles(paths, botFolders, problems);
   if (truncated > 0) problems.push(`${truncated} Claude project dirs over the cap of ${MAX_DENIED_PROJECT_DIRS} not denied to Bots by name (blockReadsOutsideWorkingDirectories and the sandbox's deny of the whole bots dir still cover them)`);
   if (tempTruncated > 0) problems.push(tempIsolationProblem(tempTruncated));
-  if (seatsTruncated.length > 0) problems.push(`Rooms would go past the sandbox's limit: ${seatsTruncated.length === 1 ? "a Bot in a room" : `${seatsTruncated.length} Bots in rooms`} can't be kept apart from your other Bots, so ${seatsTruncated.length === 1 ? "it won't answer there" : "they won't answer there"}. Delete Bots or rooms you no longer use.`);
+  if (seatsTruncated.length > 0) problems.push(`Group chats would go past the sandbox's limit: ${seatsTruncated.length === 1 ? "a Bot in a group chat" : `${seatsTruncated.length} Bots in group chats`} can't be kept apart from your other Bots, so ${seatsTruncated.length === 1 ? "it won't answer there" : "they won't answer there"}. Delete Bots or group chats you no longer use.`);
   return { written, problems, tempNotDenied: tempTruncated, seatsTruncated };
 }
 
