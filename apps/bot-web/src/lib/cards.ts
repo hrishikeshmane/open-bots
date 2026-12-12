@@ -45,15 +45,36 @@ function afterScroll(scroller: HTMLElement, then: () => void): void {
   window.setTimeout(once, 2_000);
 }
 
-/** Scrolls `row` into the middle of the chat and rings `target` once it stops. */
-function reveal(row: HTMLElement, target: HTMLElement): void {
+/**
+ * A row far from the view is an empty wrapper at its height (the chat's window, Feed.tsx
+ * `data-placeholder`) until the view reaches it: `then` runs once it has its content (at most
+ * about half a second later), after putting it back in the middle, since its height may have
+ * been a guess.
+ */
+function whenFilled(row: HTMLElement, then: () => void): void {
+  let frames = 0;
+  const check = () => {
+    if (row.isConnected && row.hasAttribute("data-placeholder") && frames < 30) {
+      frames += 1;
+      requestAnimationFrame(check);
+      return;
+    }
+    if (frames > 0) row.scrollIntoView({ block: "center", behavior: "auto" });
+    then();
+  };
+  check();
+}
+
+/** Scrolls `row` into the middle of the chat and rings `target()` once it stops. */
+function reveal(row: HTMLElement, target: () => HTMLElement): void {
   const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
-  // No travel under reduced motion: jump straight there, and ring it at once.
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || scroller === null) {
+  // No travel under reduced motion, or from far away (a row emptied far from the view): jump
+  // straight there, and ring it at once.
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || scroller === null || row.hasAttribute("data-placeholder")) {
     row.scrollIntoView({ block: "center", behavior: "auto" });
-    flash(target);
+    whenFilled(row, () => flash(target()));
   } else {
-    afterScroll(scroller, () => flash(target));
+    afterScroll(scroller, () => flash(target()));
     row.scrollIntoView({ block: "center", behavior: "smooth" });
   }
 }
@@ -65,7 +86,7 @@ export const DOCK_FRONT_EVENT = "openbots:dock-front";
 export function scrollToMessage(rowKey: string): boolean {
   const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(rowKey)}"]`);
   if (row === null) return false;
-  reveal(row, row.querySelector<HTMLElement>("[data-message-target]") ?? row);
+  reveal(row, () => row.querySelector<HTMLElement>("[data-message-target]") ?? row);
   return true;
 }
 
@@ -82,7 +103,7 @@ export function scrollToRequest(requestId: string): Promise<boolean> {
     const tick = () => {
       const row = document.querySelector<HTMLElement>(selector);
       if (row) {
-        reveal(row, row.querySelector<HTMLElement>("[data-testid$='-card']") ?? row);
+        reveal(row, () => row.querySelector<HTMLElement>("[data-testid$='-card']") ?? row);
         resolve(true);
         return;
       }
@@ -133,7 +154,10 @@ export function scrollToLinkedMessage(rowKey: string): Promise<boolean> {
         for (const other of document.querySelectorAll<HTMLElement>("[data-linked]")) if (other !== row) delete other.dataset.linked;
         row.dataset.linked = "";
         place(row);
-        flash(row.querySelector<HTMLElement>("[data-message-target]") ?? row);
+        whenFilled(row, () => {
+          place(row);
+          flash(row.querySelector<HTMLElement>("[data-message-target]") ?? row);
+        });
         const scroller = row.closest<HTMLElement>("[data-testid=chat-feed]");
         let touched = false;
         const touch = () => (touched = true);

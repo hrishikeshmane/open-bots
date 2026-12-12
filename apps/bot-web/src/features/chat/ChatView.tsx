@@ -936,6 +936,7 @@ export function ChatView(props: {
       ) : (
         <Feed
           handle={feedHandle}
+          keep={find.keep}
           rows={feedRows}
           actions={feedActions}
           environmentId={environmentId}

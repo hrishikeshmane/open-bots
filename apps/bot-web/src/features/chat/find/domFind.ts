@@ -65,6 +65,35 @@ export function findInFeed(root: HTMLElement, query: string): ReadonlyArray<Feed
   return found;
 }
 
+/**
+ * Every match as the find's decisions count them (findDecision.ts), oldest first: the rendered ones,
+ * and, for a row the feed has emptied because it is far from the view (Feed's window, a wrapper with
+ * `data-placeholder`), the matches in its text, as the server counts them. They are counted, never
+ * painted: the feed renders the active match's row (Feed `keep`), and a far row's matches are off screen.
+ */
+export function matchIdsInFeed(root: HTMLElement, found: ReadonlyArray<FeedMatch>, query: string, textOf: (rowKey: string) => string | null): ReadonlyArray<{ readonly rowKey: string; readonly occurrence: number }> {
+  if (query.trim() === "" || root.querySelector("[data-placeholder]") === null) return found.map(({ rowKey, occurrence }) => ({ rowKey, occurrence }));
+  const byRow = new Map<string, Array<FeedMatch>>();
+  for (const match of found) {
+    const list = byRow.get(match.rowKey);
+    if (list) list.push(match);
+    else byRow.set(match.rowKey, [match]);
+  }
+  const ids: Array<{ readonly rowKey: string; readonly occurrence: number }> = [];
+  for (const row of root.querySelectorAll<HTMLElement>("[data-row-key]")) {
+    const rowKey = row.dataset.rowKey!;
+    if (!row.hasAttribute("data-placeholder")) {
+      for (const match of byRow.get(rowKey) ?? []) ids.push({ rowKey, occurrence: match.occurrence });
+      continue;
+    }
+    const text = textOf(rowKey);
+    if (text === null) continue;
+    const count = findOccurrences(text, query).length;
+    for (let occurrence = 0; occurrence < count; occurrence += 1) ids.push({ rowKey, occurrence });
+  }
+  return ids;
+}
+
 type HighlightRegistry = { set(name: string, value: unknown): void; delete(name: string): void };
 const registry = (): HighlightRegistry | null => {
   const css = globalThis.CSS as unknown as { highlights?: HighlightRegistry } | undefined;
