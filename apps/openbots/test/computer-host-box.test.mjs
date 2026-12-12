@@ -87,6 +87,21 @@ function listen(server) {
   });
 }
 
+/**
+ * The box's processes once at least `atLeast` renderers run and every one has its seccomp filter
+ * (the last read after 10 s otherwise). Chrome retitles a renderer it forks a moment before the
+ * renderer installs its filter, so one read can catch a new renderer at `Seccomp: 0`.
+ */
+async function filteredBox(pid, atLeast = 1) {
+  let procs = [];
+  for (const deadline = Date.now() + 10_000; Date.now() < deadline; await new Promise((resolve) => setTimeout(resolve, 100))) {
+    procs = boxProcesses(pid);
+    const renderers = procs.filter((proc) => proc.type === "renderer");
+    if (renderers.length >= atLeast && renderers.every((proc) => proc.seccomp === 2)) break;
+  }
+  return procs;
+}
+
 /** A socket client like mcp.mjs: hello, then id'd requests. */
 async function connect(sock, botId) {
   const socket = net.connect(sock);
@@ -220,14 +235,22 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       // The renderers run under seccomp; nothing in the box listens on this computer's TCP.
       const pid = host.boxPid("bot-1");
       assert.ok(pid);
-      const procs = boxProcesses(pid);
+      const procs = await filteredBox(pid);
       const renderers = procs.filter((proc) => proc.type === "renderer");
       assert.ok(renderers.length > 0 && renderers.every((proc) => proc.seccomp === 2), JSON.stringify(procs));
       assert.ok(procs.every((proc) => !proc.noSandbox));
       const listening = execFileSync("ss", ["-H", "-ltnp"], { encoding: "utf8" });
       for (const proc of procs) assert.equal(listening.includes(`pid=${proc.pid},`), false, `pid ${proc.pid} (${proc.type}) listens on TCP`);
       // The profile is the computer's, never inside a Bot folder.
-      const cmdlines = procs.map((proc) => fs.readFileSync(`/proc/${proc.pid}/cmdline`, "utf8")).join("\n");
+      // A process that ended since (a spare renderer) has no cmdline to read.
+      const cmdlineOf = (pid) => {
+        try {
+          return fs.readFileSync(`/proc/${pid}/cmdline`, "utf8");
+        } catch {
+          return "";
+        }
+      };
+      const cmdlines = procs.map((proc) => cmdlineOf(proc.pid)).join("\n");
       assert.ok(cmdlines.includes(`--user-data-dir=${cp.profile}`));
       assert.ok(cp.profile.startsWith(`${computerRoot(paths)}${path.sep}`));
       assert.equal(cp.profile.startsWith(paths.projectsDir), false);
@@ -514,7 +537,7 @@ describe("the browser box", { skip, timeout: 60_000 }, () => {
       const page = await bot.call("preview_navigate", { url: "http://one.test/framed" });
       assert.equal(page.ok, true, JSON.stringify(page));
       // The frame is in its own renderer, under seccomp like the rest.
-      const renderers = boxProcesses(host.boxPid("bot-5")).filter((proc) => proc.type === "renderer");
+      const renderers = (await filteredBox(host.boxPid("bot-5"), 2)).filter((proc) => proc.type === "renderer");
       assert.ok(renderers.length >= 2 && renderers.every((proc) => proc.seccomp === 2), JSON.stringify(renderers));
       for (let i = 0; i < 40 && !host.steps("bot-5").some((step) => step.site === "three.test"); i += 1) await new Promise((resolve) => setTimeout(resolve, 100));
       assert.ok(host.steps("bot-5").some((step) => step.text === "The page tried to send data (POST) to three.test on its own; it was stopped."), JSON.stringify(host.steps("bot-5").slice(-4)));
