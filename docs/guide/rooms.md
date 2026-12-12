@@ -4,7 +4,7 @@ A room (a group chat in the app) is one conversation with 2 to 6 of your Bots. A
 Each one still works in its own folder and asks before it acts.
 
 <p>
-  <img src="../showcase/room-1440-dark.png" width="560" alt="A room called Offsite: you ask Research Analyst and Expense Manager about Lisbon, each answers in turn, then Chief of Staff, the lead, answers a message that names nobody and works on the next; the panel lists the members; under the composer, it sends after Chief of Staff finishes, 33k of 1M tokens used today">
+  <img src="../showcase/room-1440-dark.png" width="560" alt="A group chat called Offsite: you ask Research Analyst and Expense Manager about Lisbon and each answers in turn, then Chief of Staff, the lead, answers the two messages that name nobody; the panel lists the members, with Offsite settings">
   <img src="../showcase/phone-room-390-dark.png" width="160" alt="The same room on a phone">
 </p>
 
