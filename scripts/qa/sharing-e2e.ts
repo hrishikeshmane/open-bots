@@ -215,8 +215,8 @@ try {
   check("c: every template row says what it does; when it runs and which apps are its tooltip and name", cards.length === BOT_TEMPLATES.length && cards.every((card) => card.does && card.runs && card.apps && card.title?.startsWith(`${card.runs} · ${card.apps}`) && card.label?.includes(`When: ${card.runs}`)), cards);
   check("c: and the page says once that routines start paused, with no approval pitch", JSON.stringify(promises) === JSON.stringify(["Routines start paused. Add apps whenever you like."]), promises);
   check("c: the chief of staff row", cards[0]?.runs === "Weekdays at 7:30 AM · 2 more" && cards[0]?.apps === "Gmail, Google Calendar, Slack", cards[0]);
-  // The catalog (feat/bot-catalog): twelve rows under a search; a new job reads only, optionally.
-  check("c: New Bot has the catalog's twelve rows and its search", cards.length === 12 && (await page.evaluate("!!document.querySelector('[data-testid=template-search]')")) === true, cards.length);
+  // The catalog (feat/bot-catalog): a row per template (14 since bot-kit's templates test pins it) under a search; a new job reads only, optionally.
+  check("c: New Bot has the catalog's rows and its search", cards.length === BOT_TEMPLATES.length && cards.length >= 12 && (await page.evaluate("!!document.querySelector('[data-testid=template-search]')")) === true, cards.length);
   check("c: the meeting prep row", cards.find((card) => card.id === "template-create-meeting-prep")?.runs?.startsWith("Weekdays at 4:30 PM") === true, cards.find((card) => card.id === "template-create-meeting-prep"));
   await shot(page, "templates-1440");
 
@@ -237,8 +237,9 @@ try {
   await page.waitFor(() => document.querySelector("[data-testid=import-signature]")?.getAttribute("data-github") === "confirmed", { timeout: 15_000 }).catch(() => null);
   check("b: the signed file says Key listed on @handle's GitHub", (await text(page, "[data-testid=import-signer]")) === `@${HANDLE}` && ((await text(page, "[data-testid=import-signature]")) ?? "").startsWith(`Key listed on @${HANDLE}'s GitHub`) && (await attr(page, "[data-testid=import-signature]", "data-status")) === "verified", await text(page, "[data-testid=import-signature]"));
   check("b: GitHub was asked without cookies or credentials, and only about signing keys", githubRequests.length >= 1 && githubRequests.every((request) => !request.credentials && /\/users\/[^/]+\/ssh_signing_keys\?per_page=100$/.test(request.url)), githubRequests);
-  const knowledgeRow = await page.evaluate(`(() => { const row = document.querySelector('[data-testid=import-knowledge-file]'); return row ? { path: row.getAttribute('data-path'), text: row.innerText } : null; })()`) as { path: string; text: string } | null;
-  check("a: the preview lists the knowledge file with its size and digest, and shows it", knowledgeRow?.path === KNOWLEDGE_PATH && knowledgeRow.text.includes("Primary documents first") && knowledgeRow.text.includes("sha256-"), knowledgeRow);
+  // The digest is the size's tooltip (4befce03: the row shows path and size; "digests checked" is the section's aside).
+  const knowledgeRow = await page.evaluate(`(() => { const row = document.querySelector('[data-testid=import-knowledge-file]'); return row ? { path: row.getAttribute('data-path'), text: row.innerText, digest: [...row.querySelectorAll('[title]')].map((node) => node.getAttribute('title')).find((title) => title?.startsWith('sha256-')) ?? null } : null; })()`) as { path: string; text: string; digest: string | null } | null;
+  check("a: the preview lists the knowledge file with its size and digest, and shows it", knowledgeRow?.path === KNOWLEDGE_PATH && knowledgeRow.text.includes("Primary documents first") && knowledgeRow.text.includes(`${utf8(KNOWLEDGE).length} B`) && knowledgeRow.digest === integrityOf(KNOWLEDGE), knowledgeRow);
   check("a: the preview's lint is clean for it", !!(await page.evaluate(`!!document.querySelector('[data-testid=lint-clean]')`)));
   await shot(page, "import-signed-1440");
   await shot(page, "import-knowledge-1440", "[data-testid=import-knowledge]");
@@ -252,7 +253,8 @@ try {
   check("a: BotState records its digest in the install receipt", signedState?.install?.baseFiles?.[KNOWLEDGE_PATH] === integrityOf(KNOWLEDGE), signedState?.install?.baseFiles);
   check("b: BotState records the signer as github:<handle>", signedState?.install?.signer?.kind === "ssh" && signedState.install.signer.identity === `github:${HANDLE}` && /^SHA256:/.test(signedState.install.signer.fingerprint), signedState?.install?.signer);
   const signedTasks = await tasksOf(signedSlug);
-  check("import lands paused, imported, with no grants", signedTasks !== null && signedTasks.length === 1 && signedTasks.every((task) => !task.enabled) && signedState?.trust?.origin === "imported" && (signedState?.grants ?? []).length === 0, { tasks: signedTasks?.map((task) => task.enabled), trust: signedState?.trust, grants: signedState?.grants });
+  // Every starter routine of the template (Research analyst has two since 80dfe53d added Morning news), each paused.
+  check("import lands paused, imported, with no grants", signedTasks !== null && signedTasks.length === template.starterRoutines.length && signedTasks.length > 0 && signedTasks.every((task) => !task.enabled) && signedState?.trust?.origin === "imported" && (signedState?.grants ?? []).length === 0, { tasks: signedTasks?.map((task) => task.enabled), trust: signedState?.trust, grants: signedState?.grants });
 
   // Export carries the knowledge file again.
   await page.goto(`${web}/bots/${signedSlug}/export`);
