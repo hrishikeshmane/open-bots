@@ -165,7 +165,7 @@ try {
 
   // The built bundle, not Vite's dev server: minified CSS and production code paths (B1).
   const viteLog = fs.openSync(path.join(scratch, "vite.log"), "a");
-  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web"], { cwd: repo, env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: t3Url }, detached: true, stdio: ["ignore", viteLog, viteLog] });
+  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web", "--", "--bypass-lock"], { cwd: repo, env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: t3Url }, detached: true, stdio: ["ignore", viteLog, viteLog] });
   say(`bot-web (this checkout's build) on ${web}, pid ${vite.pid}`);
   for (const deadline = Date.now() + 120_000; Date.now() < deadline; await sleep(1_000)) {
     if (await fetch(web).then((response) => response.ok).catch(() => false)) break;

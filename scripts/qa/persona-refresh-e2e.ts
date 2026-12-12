@@ -237,7 +237,7 @@ try {
   // ---- bot-web -------------------------------------------------------------------------------------
   // The built bundle, not Vite's dev server: minified CSS and production code paths (B1).
   const viteLog = fs.openSync(path.join(scratch, "vite.log"), "a");
-  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web"], {
+  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web", "--", "--bypass-lock"], {
     cwd: repo,
     env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: t3Url },
     detached: true,
