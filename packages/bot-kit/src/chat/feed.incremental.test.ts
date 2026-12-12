@@ -120,7 +120,9 @@ function withTokens(steps: ReadonlyArray<ThreadChatView>, rng: ReturnType<typeof
       const words = before === undefined && rng.int(3) === 0 ? rng.pick(REPLIES) : item.text;
       const from = before?.kind === "assistant" && before.id === item.id && words.startsWith(before.text) ? before.text.length : -1;
       if (from < 0 && before !== undefined) continue;
-      const base = before === undefined ? { ...view, items: [...view.items, { ...item, text: "", streaming: true, completedAt: null }] } : view;
+      // A reply the server sent without its start time: its rows take the time it was last updated.
+      const unstarted = before === undefined && rng.int(3) === 0;
+      const base = before === undefined ? { ...view, items: [...view.items, { ...item, text: "", streaming: true, completedAt: null, ...(unstarted ? { startedAt: null } : {}) }] } : view;
       // Some tokens grow it while it streams; the recorded next step then finishes it.
       let text = from < 0 ? "" : before!.kind === "assistant" ? before!.text : "";
       let current = base;
@@ -131,7 +133,7 @@ function withTokens(steps: ReadonlyArray<ThreadChatView>, rng: ReturnType<typeof
         const slot = items.findIndex((entry) => entry.id === item.id);
         const growing = items[slot]!;
         const updated = Date.parse(growing.updatedAt ?? "");
-        items[slot] = { ...growing, text, streaming: true, completedAt: null, updatedAt: Number.isNaN(updated) ? growing.updatedAt : isoAt(updated + cut * 40) } as ChatItem;
+        items[slot] = { ...growing, text, streaming: true, completedAt: null, updatedAt: Number.isNaN(updated) ? growing.updatedAt : isoAt(updated + cut * (unstarted ? 25_000 : 40)) } as ChatItem;
         current = { ...current, items };
         out.push(current);
       }
@@ -173,10 +175,11 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
       const history = Array.from({ length: 1 + rng.int(4) }, (_, index) => {
         const recording = rng.pick(recordings);
         const view = recording.steps.at(-1)!;
-        const back = (index + 1) * rng.pick([2 * 3_600_000, 20 * 3_600_000, 3 * 86_400_000, 6 * 86_400_000 - 60_000, 9 * 86_400_000]);
+        // The newest older chat sometimes ended on a plan limit's notice: its chip reads the clock ("resets today at 5:05 PM").
+        const limited = index === 0 && rng.int(2) === 0;
+        const back = limited ? 2 * 3_600_000 : (index + 1) * rng.pick([2 * 3_600_000, 20 * 3_600_000, 3 * 86_400_000, 6 * 86_400_000 - 60_000, 9 * 86_400_000]);
         const moved = relocator(`h${index}-`, liveAt - back - earliest(view))(view);
-        // A plan limit's notice as a past reply: its chip reads the clock ("resets in 2h").
-        const reply = rng.int(2) === 0 ? moved.items.findIndex((entry) => entry.kind === "assistant" && entry.text.trim() !== "") : -1;
+        const reply = limited ? moved.items.findLastIndex((entry) => entry.kind === "assistant" && entry.text.trim() !== "") : -1;
         if (reply < 0) return moved;
         const items = moved.items.slice();
         items[reply] = { ...items[reply]!, text: "Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h 5m." } as ChatItem;
@@ -266,5 +269,77 @@ describe("feed: the streamed-reply patch matches a full derive", () => {
     expect(steps).toBeGreaterThan(1_500);
     expect(streamed).toBeGreaterThan(steps / 6);
     expect(full).toBeGreaterThan(steps / 4);
+  });
+});
+
+describe("feed: the streamed-reply patch at its edges", () => {
+  // The adapter shares every unchanged part of an item between updates (its `shareStructure`).
+  const NONE: ReadonlyArray<never> = [];
+  const at = (seconds: number) => isoAt(Date.parse("2026-10-16T10:00:00.000Z") + seconds * 1_000);
+  const base = { type: "x", status: "completed", title: null, runId: "r1", providerTurnId: "pt1", nativeId: null, parentItemId: null, visibility: "local" };
+  const user: ChatItem = { ...base, id: "i1", kind: "user", type: "user_message", position: 1, startedAt: at(0), completedAt: at(0), updatedAt: at(0), messageId: "m1", text: "Can you check?", attachments: [], inputIntent: "turn_start", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null } as unknown as ChatItem;
+  const reply = (text: string, updated: number): ChatItem => ({ ...base, id: "i2", kind: "assistant", type: "assistant_message", status: "running", position: 2, startedAt: at(1), completedAt: null, updatedAt: at(updated), messageId: "a1", text, streaming: true, attachments: NONE }) as unknown as ChatItem;
+  const command: ChatItem = { ...base, id: "i3", kind: "command", type: "command_execution", position: 3, startedAt: at(2), completedAt: at(3), updatedAt: at(3), command: "ls", program: "ls", exitCode: 0, failed: false, outputOmitted: false, workspacePreparation: false } as unknown as ChatItem;
+  const runs = [{ id: "r1", ordinal: 1, status: "running", userMessageId: "m1", requestedAt: at(0), startedAt: at(0), completedAt: null, workStartedAt: at(0), queueHeld: false, instanceId: "fake", model: "default", scheduledTaskId: null }];
+  /** One chat's every part but its items (the same objects for each of its updates, as the adapter shares them). */
+  const shellOf = (activity: Record<string, unknown> = {}): ThreadChatView =>
+    ({
+      threadId: "t1",
+      projectId: "p1",
+      title: "Bot",
+      model: { instanceId: "fake", model: "default" },
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      sync: { status: "live", error: null },
+      history: { hasMore: false, loading: false, error: null },
+      runs,
+      activity: { working: true, workStartedAt: at(0), runStatus: "running", activeRunId: "r1", interruptibleRunId: "r1", lastError: null, providerReportedAt: null, ...activity },
+      items: [],
+      pending: { approvals: [], questions: [] },
+      requests: [],
+      queue: { messages: [], held: false, canPromoteToSteer: false },
+      capabilities: { steer: false, queue: true },
+      context: null,
+      providerSession: null,
+    }) as unknown as ThreadChatView;
+  const chatOf = (shell: ThreadChatView, items: ReadonlyArray<ChatItem>): ThreadChatView => ({ ...shell, items });
+  /** Each chat after the one before it, the patch's rows against a fresh full derive; how many went the patch's way. */
+  const walk = (chats: ReadonlyArray<ThreadChatView>, nowOf: (index: number) => number = () => Date.parse(at(60))) => {
+    let streamed = 0;
+    const deriver = createBotFeedDeriver({ onDerive: (how) => (streamed += how === "stream" ? 1 : 0) });
+    const expanded = new Set<string>();
+    for (const [index, chat] of chats.entries()) {
+      const options: FeedOptions = { expandedRunIds: expanded, now: nowOf(index), locale: "en-US", timeZone: "UTC" };
+      expect(deriver(chat, options), `chat ${index}`).toStrictEqual(createBotFeedDeriver()(chat, options));
+    }
+    return streamed;
+  };
+
+  it("a reply that becomes a lone 👍, and words after it", () => {
+    // Half an emoji is a reply's row; the whole one folds onto your message; words after it make it a reply again.
+    const texts = ["Sure", "\ud83d", "👍", "👍 On it", "👍 On it, checking now"];
+    const shell = shellOf();
+    const chats = texts.map((text, index) => chatOf(shell, [user, reply(text, 2 + index)]));
+    expect(walk(chats)).toBeGreaterThan(0);
+  });
+
+  it("a plan limit's chip when its reset passes six days back, between two words", () => {
+    // The chip names the reset's weekday within six days and its date after: the clock alone changes it, mid-afternoon, with no day caption moving.
+    const old = (id: string, fields: Record<string, unknown>) => ({ ...base, id, runId: "r0", startedAt: at(-7_200), completedAt: at(-7_190), updatedAt: at(-7_190), ...fields }) as unknown as ChatItem;
+    const earlier = old("i0", { kind: "user", type: "user_message", position: 0, messageId: "m0", text: "Draft it", attachments: NONE, inputIntent: "turn_start", createdBy: "user", creationSource: "web", scheduledTaskId: null, senderThreadId: null });
+    const limit = old("i00", { kind: "assistant", type: "assistant_message", position: 0.5, messageId: "a0", text: "Claude usage limit reached. This turn is paused until the 5-hour limit resets in 2h 5m.", streaming: false, attachments: NONE });
+    const reset = Date.parse(at(-7_190)) + (2 * 60 + 5) * 60_000;
+    const shell = { ...shellOf(), runs: [{ ...runs[0]!, id: "r0", status: "completed", userMessageId: "m0", completedAt: at(-7_180) }, ...runs] } as ThreadChatView;
+    const chats = ["Looking", "Looking at", "Looking at it"].map((text, index) => chatOf(shell, [earlier, limit, user, reply(text, 2 + index)]));
+    const nows = [reset + 6 * 86_400_000 - 1, reset + 6 * 86_400_000 + 1, reset + 6 * 86_400_000 + 2];
+    expect(walk(chats, (index) => nows[index]!)).toBeGreaterThan(0);
+  });
+
+  it("the live slot when a reply's update passes the provider's last report", () => {
+    // A reply still marked as streaming with a finished command after it: the slot reads "Writing"
+    // only while the provider's report is newer than everything the run did.
+    const shell = shellOf({ providerReportedAt: at(5.5) });
+    const chats = [4, 5, 6, 7].map((updated) => chatOf(shell, [user, reply(`Looking${".".repeat(updated)}`, updated), command]));
+    expect(walk(chats)).toBeGreaterThan(0);
   });
 });
