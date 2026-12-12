@@ -175,6 +175,8 @@ function dockState() {
     headerShield: all("[data-testid=chat-header] [data-testid=chat-access], [data-testid=chat-phone-header] [data-testid=chat-access]").length,
     worked: all("[data-testid=worked-toggle]").filter(vis).map((element) => ({ text: text(element), expanded: element.getAttribute("aria-expanded") })),
     outcomes: feed ? all("[data-row=outcome]", feed).filter(vis).map(text) : [],
+    // Every line in the feed that says a Deny, folded or not: the outcome row, the fold line, a step.
+    declines: feed ? all("[data-row=outcome], [data-testid=worked-toggle], [data-testid=step-list] [data-status]", feed).filter(vis).map((element) => ({ text: text(element), inView: inView(element) })).filter((line) => /\b(Denied|Declined)\b/.test(line.text)) : [],
     chips: feed ? all("[data-testid=event-chip]", feed).filter(vis).map(text) : [],
     stepGroups: all("[data-testid=step-group]").filter(vis).map(text),
     stepRows: all("[data-testid=step-list] [data-status]").filter(vis).length,
@@ -674,10 +676,13 @@ try {
   const denied = a("chief-denied");
   check("answered (Deny), the approval leaves the dock; the handoff still waits there", denied?.dock?.count === 1 && denied.cards[0]?.kind === "handoff", denied && { dock: denied.dock, cards: denied.cards.map((card) => card.kind) });
   check("NIT (r2): no 'Sent…' note when only a handoff waits (it holds no turn)", answers.get("chief-note") === null, answers.get("chief-note"));
-  check("change 6: 'Denied' stays in the feed, never folded", denied?.outcomes.some((line) => line.startsWith("Denied")) === true, denied?.outcomes);
+  // A Deny is said once, in plain words, and stays in view: as "Denied", or, when the declined call
+  // was the run's only work, by the fold line itself ("Worked for <1s · Declined …", FLOW-WALK A11).
+  check("change 6: the Deny is said exactly once in the feed, in view ('Denied' or the fold's 'Declined …')", denied?.declines.length === 1 && denied.declines[0]!.inView, denied && { declines: denied.declines, outcomes: denied.outcomes, worked: denied.worked });
   const allowed = a("scout-allowed");
   check("change 6: once the turn ended, it is one 'Worked for' line and 'Allowed once' is folded into it", allowed !== null && allowed.dock === null && allowed.worked.length >= 1 && allowed.outcomes.every((line) => !line.startsWith("Allowed once")), allowed && { dock: allowed.dock, worked: allowed.worked, outcomes: allowed.outcomes });
-  check("SHOULD 4: the folded line says what ran: 'Worked for … · Edited MEMORY.md'", allowed?.worked.some((entry) => /^Worked for .+ · Edited MEMORY\.md$/.test(entry.text)) === true, allowed?.worked);
+  // A memory edit is said in plain words, not by its file name (bot-kit memoryEditLine).
+  check("SHOULD 4: the folded line says what ran: 'Worked for … · Memory updated'", allowed?.worked.some((entry) => /^Worked for .+ · Memory updated$/.test(entry.text)) === true, allowed?.worked);
   check("change 6: …and 'Memory updated' folds with it", allowed !== null && allowed.chips.every((chip) => !chip.includes("Memory updated")), allowed?.chips);
   const unfolded = a("scout-unfolded");
   check("change 6: opened, the fold shows 'Allowed once' and 'Memory updated' in place", unfolded?.outcomes.some((line) => line.startsWith("Allowed once")) === true && unfolded.chips.some((chip) => chip.includes("Memory updated")), unfolded && { outcomes: unfolded.outcomes, chips: unfolded.chips });
