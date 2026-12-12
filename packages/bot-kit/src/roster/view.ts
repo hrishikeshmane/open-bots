@@ -175,7 +175,7 @@ export interface RosterViewOptions {
   readonly defaultSectionTitle?: string;
   /** Cells of the phone pin grid (6: two rows of three); past it the last cell is the More tile. No cap without it. */
   readonly phonePinLimit?: number;
-  /** How unpinned rows sort inside a section (Settings › General › Sidebar order, per device): "recent" by default. */
+  /** How unpinned rows sort inside a section (Settings › Advanced › Sidebar, per device): "recent" by default. */
   readonly sidebarOrder?: SidebarOrder;
   /** The owner's own order (slugs) for "yours"; Bots not in it follow by name. */
   readonly ownOrder?: ReadonlyArray<string>;
