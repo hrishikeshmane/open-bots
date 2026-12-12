@@ -442,11 +442,17 @@ export function clockActions(
   const actions: Array<ClockAction> = [];
   for (const [id, entry] of Object.entries(entries)) {
     const row = byId.get(id);
+    const { when } = entry;
     if (row === undefined) {
-      actions.push({ type: "forget", id });
+      // The server removes a one-time task once its turn completed (T3 #37991, server 0.1.15): a
+      // once row gone at or after its time ran, and its record stays as the card's memory. Gone
+      // before its time, someone deleted it (the app's own Delete drops the record itself).
+      const atMs = when.kind === "once" ? onceInstant(when.at, entry.timeZone) : null;
+      if (atMs === null) actions.push({ type: "forget", id });
+      else if (entry.state === "pending" && options.nowMs >= atMs - ONCE_DRIFT_MS) actions.push({ type: "finish", id, state: "done", disable: false });
+      else if (entry.state === "pending") actions.push({ type: "forget", id });
       continue;
     }
-    const { when } = entry;
     if (when.kind === "daily") {
       if (row.schedule.type !== "daily") {
         actions.push({ type: "forget", id });

@@ -59,8 +59,8 @@ function runsOf(routine: RoutineView, entry: RoutineClockEntry | null): number {
 }
 
 /** `summary`: an offer of OpenBots' own says what it does in plain words, its prompt folded, and no runs line (the cap speaks only past it, in the warning). */
-function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null): RoutineProposalView {
-  const text = whenText(when, zone, { viewerZone: browserTimeZone() });
+function viewOf(title: string, prompt: string, when: RoutineWhen, zone: string, botName: string, cap: number, nowMs: number, summary: string | null = null, state: RoutineClockEntry["state"] = null): RoutineProposalView {
+  const text = whenText(when, zone, { viewerZone: browserTimeZone(), state });
   const format = new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone });
   const perDay = runsPerDay(when);
   return {
@@ -110,12 +110,16 @@ export function ProposalRow(props: {
   const parsed = useMemo(() => parseProposal(row.json, { timeZone: zone, nowMs }), [row.json, zone, nowMs]);
 
   // Already created from this card (here, in another tab, before a reload): the routine it made.
+  // A once reminder that ran is gone from the server (it removes a one-time task once its turn
+  // completed); the launcher's record of it, done, is what the card remembers.
   const routines = list.routines;
+  const ranOnce = (entry: RoutineClockEntry) => entry.when.kind === "once" && entry.state === "done";
   const createdId =
     made?.id ??
-    (info === null ? null : (Object.entries(info.routines).find(([id, entry]) => entry.source === source && routines.some((routine) => routine.id === id))?.[0] ?? null));
+    (info === null ? null : (Object.entries(info.routines).find(([id, entry]) => entry.source === source && (routines.some((routine) => routine.id === id) || ranOnce(entry)))?.[0] ?? null));
   const created = createdId === null ? null : (routines.find((routine) => routine.id === createdId) ?? null);
   const entry = createdId === null || info === null ? null : (info.routines[createdId] ?? null);
+  const ran = created === null && entry !== null && ranOnce(entry) ? entry : null;
 
   const open = (routineId: string) => {
     if (!context) return;
@@ -134,7 +138,12 @@ export function ProposalRow(props: {
 
   let view: RoutineProposalView | null = null;
   let state: RoutineProposalState;
-  if (reviving && created !== null) {
+  if (ran !== null) {
+    // Its time has passed, so the block is read as it was when the routine was made.
+    const then = parseProposal(row.json, { timeZone: ran.timeZone, nowMs: Date.parse(ran.savedAt) });
+    view = then.ok ? viewOf(then.proposal.title, then.proposal.prompt, ran.when, ran.timeZone, context?.botName ?? "this Bot", cap, nowMs, offer?.summary ?? null, "done") : null;
+    state = { kind: "created", note: null };
+  } else if (reviving && created !== null) {
     const when = entry?.when ?? (parsed.ok ? parsed.proposal.when : null);
     view = when === null ? null : viewOf(created.title, created.prompt, when, entry?.timeZone ?? zone, context?.botName ?? "this Bot", cap, nowMs, offer?.summary ?? null);
     const capBlock = limits.status === "ready" ? lookAheadCapBlock(limits.value.pause) : null;
@@ -229,7 +238,7 @@ export function ProposalRow(props: {
           : undefined
       }
       onNotNow={offer !== null && (created === null || reviving) ? offer.onNotNow : undefined}
-      onOpen={createdId === null ? undefined : () => open(createdId)}
+      onOpen={createdId === null || ran !== null ? undefined : () => open(createdId)}
       state={state}
       view={view}
     />

@@ -105,7 +105,9 @@ export function routineMarker(routine: Pick<RoutineView, "enabled" | "lastRunAt"
     return { kind: "running", label: "Queued", tone: "muted", title: `It runs after the reply that's working now${queuedNote(options.outcome)}` };
   }
   if (routine.lastRunStatus === "running" && overdue === null) return { kind: "running", label: "Running", tone: "ok", title: "Sending its prompt to the chat" };
-  if (routine.lastRunStatus === "failed") {
+  // The server stamps a skipped slot as a failed run too ("Missed a scheduled run because the
+  // server was not running at that time.", T3 #34815): a skipped slot newer than the last run is Missed.
+  if (routine.lastRunStatus === "failed" && (options.missed ?? null) === null) {
     return { kind: "failed", label: "Failed", tone: "fail", title: routine.lastRunError ? `Failed last time: ${routine.lastRunError}` : "Failed last time" };
   }
   const outcome = options.outcome ?? null;
