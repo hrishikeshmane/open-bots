@@ -15,6 +15,7 @@ import { dayKey, epochOf } from "../chat/format.ts";
 import type { HandoffRecord } from "../handoffs/record.ts";
 import { replyMarker } from "../routines/outcome.ts";
 import { deriveAttention } from "../roster/attention.ts";
+import { waitingCards } from "../roster/cards.ts";
 import { freshHandBack } from "../status/needsYou.ts";
 import { pendingRequestLabel, rosterStatus, statusLine, summarizeMessage, type RosterThread } from "../roster/status.ts";
 import { repliesAskYou } from "../roster/view.ts";
@@ -192,20 +193,18 @@ export function buildTasks(input: TasksInput): Tasks {
 
   const waiting: Array<WaitingTask> = [];
   const busy = new Set<string>();
+  // The cards: the same rule the sidebar's marks read (roster `waitingCards`).
+  for (const card of waitingCards({ bots: input.bots, chats, roomOf: input.roomOf, heldCards: input.heldCards })) {
+    busy.add(card.chat.id);
+    if (card.held) continue;
+    const { request, chat } = card;
+    const read = preview(chat.id)?.pending ?? null;
+    const detail = read?.requestId === request.id ? read : null;
+    waiting.push({ key: `card:${request.id}`, kind: cardKind(request.kind), slug: card.slug, threadId: chatOf(card.slug, chat.id), room: card.room, line: cardLine(request, detail), at: epochOf(request.createdAt), requestId: request.id, other: null, detail });
+  }
   for (const chat of chats) {
+    if (busy.has(chat.id)) continue;
     const bot = byProject.get(chat.projectId)!;
-    const request = chat.pendingRuntimeRequest;
-    if (request !== null && input.heldCards?.has(request.id)) {
-      busy.add(chat.id);
-      continue;
-    }
-    if (request !== null) {
-      const read = preview(chat.id)?.pending ?? null;
-      const detail = read?.requestId === request.id ? read : null;
-      waiting.push({ key: `card:${request.id}`, kind: cardKind(request.kind), slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line: cardLine(request, detail), at: epochOf(request.createdAt), requestId: request.id, other: null, detail });
-      busy.add(chat.id);
-      continue;
-    }
     // A failure nobody has looked at yet (the sidebar's red mark): it needs a Try again.
     const attention = deriveAttention(chat);
     if (attention.state === "failed" && rosterStatus(attention) === "error") {

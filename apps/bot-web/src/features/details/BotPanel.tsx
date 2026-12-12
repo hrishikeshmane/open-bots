@@ -487,7 +487,7 @@ function AdvancedTab(props: { readonly bot: DetailsBot }) {
       <PanelGroup label="Reach it from" testId="advanced-group-reach">
         <ChannelRows slug={slug} />
         <PageRow label="Notifications" page="notifications" slug={slug} />
-        <PageRow label="Read replies aloud" page="voice" slug={slug} value={voice === null ? "Default voice" : voiceLabel(voice)} />
+        <PageRow label="Read replies aloud" page="voice" slug={slug} value={voice === null ? "Same as Settings" : voiceLabel(voice)} />
       </PanelGroup>
       <PanelGroup label="In the sidebar" testId="advanced-group-sidebar">
         <PageRow label="Section, tag and pin" page="sidebar" slug={slug} value={sidebarValue} />

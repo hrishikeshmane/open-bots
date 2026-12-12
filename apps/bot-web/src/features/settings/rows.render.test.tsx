@@ -2,7 +2,9 @@
 /**
  * Settings' quiet "saved": a text field that saved shows a check for a moment (no toast), in a slot
  * that is always there, so the row never moves. And a fold reads like every other disclosure in the
- * app: its title first, its chevron last.
+ * app: its title first, its chevron last. A row's fields beside its switch (quiet hours) share one
+ * row with it where the row is wide, and drop under the text where it isn't: decided by the row's own
+ * width (a container query), so a wide window with a narrow dialog still stacks.
  */
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -12,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 vi.mock("@tanstack/react-router", () => ({ useLocation: () => "" }));
 
-const { Fold, SavedMark, useSavedFlash } = await import("./rows");
+const { Fold, Row, SavedMark, useSavedFlash } = await import("./rows");
 
 let flash: () => void = () => {};
 function Field() {
@@ -78,5 +80,46 @@ describe("Settings › a fold", () => {
     expect(host.querySelector("[data-testid=fold-push-bots]")!.hasAttribute("data-open")).toBe(false);
     act(() => trigger.click());
     expect(host.querySelector("[data-testid=fold-push-bots]")!.hasAttribute("data-open")).toBe(true);
+  });
+});
+
+describe("Settings › fields beside a row's switch", () => {
+  const draw = (beside: unknown) =>
+    act(() =>
+      root.render(
+        createElement(Row, {
+          beside: beside as never,
+          control: createElement("button", { "data-testid": "switch", type: "button" }),
+          description: "22:30–07:00",
+          inline: true,
+          testId: "row",
+          title: "Quiet hours",
+        }),
+      ),
+    );
+  const grid = () => host.querySelector<HTMLElement>("[data-testid=row] > div")!;
+  const parts = () => [...grid().children].map((child) => (child.querySelector("[data-testid=switch]") ? "switch" : child.querySelector("[data-testid=fields]") ? "fields" : "text"));
+
+  it("puts the fields between the text and the switch, one row from 36rem of the row's own width, under the text below it", () => {
+    draw(createElement("div", { "data-testid": "fields" }, "07:00 AM"));
+    // Text, fields, switch: the order a keyboard takes, and the wide row's order left to right.
+    expect(parts()).toEqual(["text", "fields", "switch"]);
+    expect(host.querySelector("[data-testid=row]")!.className).toContain("@container/settings-row");
+    // Narrow: two columns, the fields on a line of their own across both.
+    expect(grid().className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    const fields = grid().children[1] as HTMLElement;
+    expect(fields.className).toContain("col-span-2");
+    expect(fields.className).toContain("row-start-2");
+    // Wide (a container query on the row, not the window): three columns on one line.
+    expect(grid().className).toContain("@min-[36rem]/settings-row:grid-cols-[minmax(0,1fr)_auto_auto]");
+    expect(fields.className).toContain("@min-[36rem]/settings-row:row-start-1");
+    expect((grid().children[2] as HTMLElement).className).toContain("@min-[36rem]/settings-row:col-start-3");
+    expect(grid().className).not.toMatch(/(^|\s)(sm|md|lg|xl|max-md|max-sm):grid-cols/);
+  });
+
+  it("without fields (quiet hours off) is the plain switch row", () => {
+    draw(null);
+    expect(parts()).toEqual(["text", "switch"]);
+    expect(grid().className).toBe("min-h-[30px] grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4");
   });
 });
