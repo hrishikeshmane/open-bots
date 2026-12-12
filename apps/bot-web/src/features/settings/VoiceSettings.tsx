@@ -120,7 +120,7 @@ function ReadingAloud(props: { readonly prefs: VoicePrefs; readonly voices: Read
       {none ? null : <EveryVoice onChoose={choose} onPlay={play} playing={playing} value={chosen ? voiceKey(chosen) : null} voices={voices} />}
     </Section>
     <p
-      className={cn("-mt-3 scroll-mt-4 px-1.5 text-[12.5px] leading-[1.4] outline-none [overflow-wrap:anywhere]", chosen !== null && !chosen.localService ? "text-warning-foreground" : "text-muted-foreground")}
+      className="-mt-3 scroll-mt-4 px-1.5 text-[12.5px] leading-[1.4] text-muted-foreground outline-none [overflow-wrap:anywhere]"
       data-testid={chosen !== null && !chosen.localService ? "voice-online-note" : "voice-note"}
       id="bot-voices"
       tabIndex={-1}
