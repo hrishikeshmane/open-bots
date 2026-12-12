@@ -33,8 +33,36 @@
 
 @custom-variant dark (&:is(.dark, .dark *));
 @custom-variant light (&:not(.dark, .dark *));
+/* Settings › Motion › Reduced (`<html data-motion="reduced">`, bot-web lib/prefs.ts) is the same as
+   this computer asking for reduced motion: Tailwind's `motion-reduce:` and `motion-safe:`, and every
+   `@variant motion-reduce` below, follow either one (settings-plus.md §1.4, §2.3). JS asks
+   ../lib/reducedMotion.ts. */
+@custom-variant motion-reduce {
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+  &:where([data-motion="reduced"], [data-motion="reduced"] *) {
+    @slot;
+  }
+}
+@custom-variant motion-safe {
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-motion="reduced"], [data-motion="reduced"] *) {
+      @slot;
+    }
+  }
+}
 
-:root {
+/*
+ * Palettes (settings-plus.md §2). <html> carries `.dark` for the dark family and `data-palette`
+ * for the look (light, dark, black, warm), both from ../hooks/useTheme.ts and the pre-paint script
+ * in bot-web's index.html. Black is dark with its own steps; Warm is light with its own. Anything
+ * else may carry `data-palette` to paint itself in that look whatever the page shows (the theme
+ * tiles, ../components/ThemeTiles.tsx), so a tile is the real tokens, never a picture.
+ */
+:root,
+[data-palette="light"],
+[data-palette="warm"] {
   color-scheme: light;
 
   /* ---- mockup tokens (light) ---- */
@@ -273,7 +301,7 @@
   --motion-reply-from: 0.94;
 
   /* Reduced motion: fewer and gentler, not none. Fades stay; travel and scale go. */
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     --motion-rise: 0px;
     --motion-rise-lg: 0px;
     --motion-press: 1;
@@ -292,7 +320,9 @@
   }
 }
 
-.dark {
+.dark,
+[data-palette="dark"],
+[data-palette="black"] {
   color-scheme: dark;
   /* Grok's four grey steps (docs/design/grok-visual-gap.md §0), depth from tone instead of hairlines:
      sidebar #0e0e0e, chat #121212, surfaces (bubbles, cards, menus, composer) #1f1f1f, controls
@@ -358,6 +388,75 @@
   --glass-saturation: 1.08;
   --app-scrollbar-thumb: rgb(255 255 255 / 8%);
   --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
+}
+
+/* Black (settings-plus.md §2.1): dark with a true black canvas and sidebar, for OLED screens, and
+   every grey step one notch down so a surface still reads off the black; the text tiers and status
+   inks are dark's. The sidebar's hairline is its edge. */
+[data-palette="black"] {
+  --canvas: #000000;
+  --surface: #161616;
+  --sidebar: #000000;
+  --row-hover: #111111;
+  --row-active: #1a1a1a;
+  --control: #202020;
+  --border: rgb(255 255 255 / 10%);
+  --border-soft: rgb(255 255 255 / 7%);
+  --scrim: rgb(0 0 0 / 65%);
+  --group: #0d0d0d;
+  --group-border: rgb(255 255 255 / 8%);
+  --pill: #161616;
+  --pill-hover: #202020;
+  --popover: #121212;
+  --dialog: #0a0a0a;
+  --night: #0e1526;
+  --night-fg: #dfe5f2;
+}
+
+/* Warm (settings-plus.md §2.2): light on paper. Warm greys for every step and text tier, and the
+   status inks re-tuned to clear 4.5:1 on the warmer surfaces (theme.contrast.test.ts). */
+[data-palette="warm"] {
+  --canvas: #faf7f1;
+  --surface: #fffdf9;
+  --sidebar: #f5f1e9;
+  --row-hover: #f0ebe2;
+  --row-active: #fffdf9;
+  --border: #e5ddcf;
+  --border-soft: #ede6da;
+  --text: #1f1b16;
+  --strong: #1f1b16;
+  --muted-text: #5f584d;
+  --faint: #6b6357;
+  --control: #f0ebe2;
+  --primary: #2a241d;
+  --primary-fg: #fffdf9;
+  --input: #d6ccbb;
+  --user-bubble: #ebe4d8;
+  --bot-bubble: #f3eee5;
+  --group: #f3eee5;
+  --pill: #efe9df;
+  --pill-hover: #e7e0d4;
+  --popover: #fffdf9;
+  --success-foreground: #036b4b;
+  --diff-addition-foreground: #036b4b;
+  --warning-foreground: #a14a07;
+  --error-foreground: #b01b1b;
+  --diff-deletion-foreground: #b01b1b;
+  --info-foreground: #1d4ed8;
+  --night: #2e3447;
+  --night-fg: #f1ede4;
+  --app-scrollbar-thumb: rgb(214 204 187);
+  --app-scrollbar-thumb-hover: rgb(190 178 160);
+}
+
+/* Settings › General › Chat width (settings-plus.md §1.3): the one measure the feed, its find bar,
+   the page header and the composer read. Medium is the default and sets nothing; a phone is always
+   full width, so the attribute changes nothing there. */
+:root[data-chat-width="narrow"] {
+  --chat-max-width: 38rem;
+}
+:root[data-chat-width="wide"] {
+  --chat-max-width: 60rem;
 }
 
 /* A Bot's chat (its --bot set inline, `data-bot-scope`): the ink that reads on the Bot's colour,
@@ -747,6 +846,11 @@
   animation: var(--animate-spin);
   animation-play-state: var(--visible-animation-state, paused);
   will-change: var(--visible-animation-will-change, auto);
+  /* Settings › Motion › Reduced: paused as lib/visibleAnimation.ts (a verbatim T3 copy that reads
+     only the media query) pauses it for this computer's setting. */
+  @variant motion-reduce {
+    animation-play-state: paused;
+  }
 }
 
 /* The skeleton's breath (components/skeleton.tsx), paused off screen the same way. Opacity in
@@ -754,6 +858,11 @@
 @utility visible-animate-skeleton {
   animation: var(--animate-skeleton);
   animation-play-state: var(--visible-animation-state, paused);
+  /* Settings › Motion › Reduced: paused as lib/visibleAnimation.ts (a verbatim T3 copy that reads
+     only the media query) pauses it for this computer's setting. */
+  @variant motion-reduce {
+    animation-play-state: paused;
+  }
 }
 
 @layer base {
@@ -913,7 +1022,7 @@
   }
   /* Reduced motion: the travel and scale tokens are 0/1 there, but against a resting `none` they
      would still run invisible transitions: leave them out. */
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: color, background-color, border-color, opacity;
     transition-duration: var(--duration-color);
     transition-timing-function: ease;
@@ -934,7 +1043,7 @@
   }
   /* Reduced motion: the travel and scale tokens are 0/1 there, but against a resting `none` they
      would still run invisible transitions: leave them out. */
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: background-color;
     transition-duration: var(--duration-color);
     transition-timing-function: ease;
@@ -956,7 +1065,7 @@
     opacity: 0;
     translate: 0 var(--motion-rise);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -968,7 +1077,7 @@
     opacity: 0;
     translate: 0 var(--motion-rise-lg);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -981,7 +1090,7 @@
     opacity: 0;
     translate: 0 calc(var(--motion-rise) * -1);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -1004,7 +1113,7 @@
     opacity: 0;
     scale: var(--motion-pop-from);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -1099,8 +1208,8 @@
 [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"]:active:focus-visible {
   scale: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  [class~="[&:active:not([aria-haspopup])]:scale-[0.97]"] {
+[class~="[&:active:not([aria-haspopup])]:scale-[0.97]"] {
+  @variant motion-reduce {
     transition-property: none;
   }
 }
@@ -1127,7 +1236,7 @@
   [data-checked] > & {
     background-color: var(--color-white);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: none;
     scale: none;
   }
@@ -1167,7 +1276,7 @@
   &[data-instant] {
     transition: none;
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -1211,9 +1320,9 @@
 }
 /* Reduced motion: only the opacity transitions (a scale of 1 is not the resting `none`, so
    overriding the values still ran zero-distance scale and translate transitions). */
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="dialog-popup"],
-  [data-slot="alert-dialog-popup"] {
+[data-slot="dialog-popup"],
+[data-slot="alert-dialog-popup"] {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }
@@ -1292,13 +1401,15 @@
 [data-slot="toast-viewport"] > [data-position][data-ending-style] {
   transition-duration: var(--duration-toast-exit), var(--duration-toast-exit), var(--duration-color);
 }
-@media (prefers-reduced-motion: reduce) {
-  [data-slot="toast-viewport"] > [data-position] {
+[data-slot="toast-viewport"] > [data-position] {
+  @variant motion-reduce {
     transition-property: opacity;
     transition-duration: var(--duration-enter);
   }
-  /* Its entrance is travel only; with the travel gone it would pop in, so it fades where it rests. */
-  [data-slot="toast-viewport"] > [data-position][data-starting-style] {
+}
+/* Its entrance is travel only; with the travel gone it would pop in, so it fades where it rests. */
+[data-slot="toast-viewport"] > [data-position][data-starting-style] {
+  @variant motion-reduce {
     opacity: 0;
   }
 }
@@ -1368,7 +1479,7 @@
   @supports not (transition-timing-function: linear(0, 1)) {
     transition-timing-function: var(--ease-out);
   }
-  @media (prefers-reduced-motion: reduce) {
+  @variant motion-reduce {
     transition-property: opacity;
   }
 }

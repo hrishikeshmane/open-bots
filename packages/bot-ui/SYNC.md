@@ -95,6 +95,7 @@ bump reaches that commit.
 | `src/components/spinner.tsx` | `apps/web/src/components/ui/spinner.tsx` | copy | `4a68c84103` |
 | `src/components/switch.tsx` | `apps/web/src/components/ui/switch.tsx` | copy | `4a68c84103` |
 | `src/components/table.tsx` | `apps/web/src/components/ui/table.tsx` | copy | `4a68c84103` |
+| `src/components/ThemeWireframe.tsx` | `apps/web/src/components/settings/ThemeWireframe.tsx` | adapted | `4a68c84103` | the frame, panes and diagonal clip as upstream; each pane is painted by a palette's own tokens (data-palette, theme.css) instead of a colors prop (ThemePreviewCircles and T3's theme definitions not taken); the drawing is OpenBots' chat (a sidebar of Bots, two Bot bubbles and yours, the composer) instead of threads and a side panel; ThemeTiles.tsx wraps it
 | `src/components/textarea.tsx` | `apps/web/src/components/ui/textarea.tsx` | copy | `4a68c84103` |
 | `src/components/toast.logic.ts` | `apps/web/src/components/ui/toast.logic.ts` | adapted | `9e09926d97` | shouldRenderThreadScopedToast dropped (it took T3 contracts' thread refs); the rest as upstream
 | `src/components/toast.tsx` | `apps/web/src/components/ui/toast.tsx` | adapted | `295a0a7332` | as upstream (ToastProvider top-right, AnchoredToastProvider, stacking, swipe, visible-time auto-dismiss); the thread-scoped filter (threadRef/threadId, useActiveThreadRefFromRoute: T3's router and composer-draft store) dropped, every toast shows; MorphIcon swapped for the same lucide-react icons

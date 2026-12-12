@@ -129,7 +129,7 @@ export function Segmented<T extends string>(props: {
     >
       {props.options.map(([value, label]) => (
         <ToggleGroupItem
-          className="h-7 min-w-14 rounded-full border-0 px-3 text-[13px] text-muted-foreground shadow-none before:hidden hover:bg-transparent hover:text-foreground data-pressed:bg-surface data-pressed:font-medium data-pressed:text-strong data-pressed:shadow-(--shadow-composer) dark:data-pressed:bg-control dark:data-pressed:shadow-none max-md:h-9 max-md:flex-1"
+          className="h-7 min-w-14 rounded-full border-0 px-3 text-[13px] text-muted-foreground shadow-none before:hidden hover:bg-transparent hover:text-foreground data-pressed:bg-surface data-pressed:font-medium data-pressed:text-strong data-pressed:shadow-(--shadow-composer) dark:data-pressed:bg-control dark:data-pressed:shadow-none max-md:h-9 max-md:flex-1 forced-colors:data-pressed:outline-2 forced-colors:data-pressed:-outline-offset-2 forced-colors:data-pressed:outline-[Highlight]"
           data-value={value}
           key={value}
           value={value}

@@ -3,6 +3,7 @@ import { USAGE_NOT_REPORTED } from "@open-bots/bot-kit/readiness";
 import { botsUsage, instancePlanMeter, roundedShares, type PlanMeter, type UsedSplit } from "@open-bots/bot-kit/usage";
 import { MeterRing } from "@open-bots/bot-ui/chat/ContextWindowMeter";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId, PlanWindowView } from "@open-bots/t3-adapter";
 import { useEffect, useState, type ReactNode } from "react";
@@ -169,15 +170,13 @@ function useMinute(): number {
   return now;
 }
 
-const prefersReduced = () => typeof window !== "undefined" && typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
 /**
  * The bar's reveal: it draws in from the left once, when the card opens from a pointer (settings-plus
  * §3 with the unit brief: once on open, never on a poll). Reduced motion, or a keyboard open, shows
  * it whole at once. Only `clip-path` transitions, so a later poll's new widths just appear.
  */
 function useRevealOnce(): boolean {
-  const [revealed, setRevealed] = useState(() => prefersReduced() || !lastInputWasPointer());
+  const [revealed, setRevealed] = useState(() => prefersReducedMotion() || !lastInputWasPointer());
   useEffect(() => {
     if (revealed) return;
     const frame = window.requestAnimationFrame(() => setRevealed(true));

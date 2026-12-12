@@ -14,6 +14,7 @@ import { flushSync } from "react-dom";
 import { Button } from "../components/button";
 import { Dialog, DialogBackdrop, DialogPortal, DialogTitle, DialogViewport } from "../components/dialog";
 import { lastInputWasPointer } from "../lib/inputModality";
+import { prefersReducedMotion } from "../lib/reducedMotion";
 import { dragFrame, dragProgress, isOnScreen, morphClip, morphFrom, morphTransform, releaseVelocity, shouldDismiss, springPath, type Box, type Sample } from "./lightboxMotion";
 import { ZoomableImage, type ZoomableImageHandle } from "./ZoomableImage";
 
@@ -41,7 +42,7 @@ const SLOP = 10;
 
 const EASE = { "--ease-out": "cubic-bezier(0.23, 1, 0.32, 1)", "--ease-drawer": "cubic-bezier(0.32, 0.72, 0, 1)" } as const;
 const ease = (token: keyof typeof EASE) => getComputedStyle(document.documentElement).getPropertyValue(token).trim() || EASE[token];
-const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const reducedMotion = prefersReducedMotion;
 const viewport = () => ({ width: window.innerWidth, height: window.innerHeight });
 
 const MEDIA_STATE_CLASS_NAME =

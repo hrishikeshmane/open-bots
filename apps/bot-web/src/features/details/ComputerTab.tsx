@@ -23,6 +23,7 @@
 import type { ComputerBrowserInstall } from "@open-bots/bot-kit/control";
 import { downloadLine } from "@open-bots/bot-kit/readiness";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeftIcon, ArrowRightIcon, ChevronRightIcon, DownloadIcon, GlobeIcon, HandIcon, KeyboardIcon, Maximize2Icon, PowerIcon, RotateCwIcon, XIcon } from "lucide-react";
@@ -250,7 +251,7 @@ function LiveView(props: { readonly bot: DetailsBot; readonly live: ComputerLive
     const styles = getComputedStyle(document.documentElement);
     const duration = readCssDuration("--duration-enter", 200, styles);
     const easing = styles.getPropertyValue("--ease-out").trim() || "ease-out";
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (prefersReducedMotion()) {
       element.animate([{ opacity: 0 }, { opacity: 1 }], { duration, easing });
       return;
     }

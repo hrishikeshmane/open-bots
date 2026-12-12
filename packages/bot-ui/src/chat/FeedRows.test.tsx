@@ -31,7 +31,7 @@ describe("the Bot's reaction pill (DESIGN §6)", () => {
     const rule = /@utility chip-pop \{([\s\S]*?)\n\}/u.exec(theme)?.[1] ?? "";
     expect(rule).toMatch(/@starting-style \{\s*opacity: 0;\s*scale: var\(--motion-pop-chip\);/u);
     expect(rule).toContain("transition-timing-function: var(--ease-out), var(--ease-pop);");
-    expect(rule).toMatch(/prefers-reduced-motion: reduce\) \{\s*transition-property: opacity;/u);
+    expect(rule).toMatch(/@variant motion-reduce \{\s*transition-property: opacity;/u);
     const from = Number(/--motion-pop-chip: ([\d.]+);/u.exec(theme)?.[1]);
     const stops = (/--ease-pop: linear\(([^)]*)\);/u.exec(theme)?.[1] ?? "").split(",").map(Number);
     const peak = from + (1 - from) * Math.max(...stops);
