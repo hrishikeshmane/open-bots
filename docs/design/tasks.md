@@ -50,7 +50,7 @@ medium muted above each group. Max width is the chat's (46rem).
 | An answer waiting for your Send | "Wrote an answer for {Bot}. Send it back?" (**one row**, on the Bot that wrote it) | | Open |
 | Held channel messages | "{n} messages held from Slack" | | Open |
 | A reply that hands back | its first line | | Open |
-| A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | | Open (the chat's card has Try again) |
+| A failed turn, not yet seen | the failure card's own words ("Couldn't reply", "Model not available") | "Open to try again" (the chat's card has Try again) | Open |
 
 "Open" is the whole row: Enter or a click opens the chat at the card (`?card=` rings it, the
 push's own path). How long it has waited is "42 min", "3 h", "Yesterday".
@@ -58,7 +58,7 @@ push's own path). How long it has waited is "42 min", "3 h", "Yesterday".
 **Working**, oldest first: each chat with a run at work (bot-kit `chatWorks`: a run that only waits on
 your answer is not working, it is in Waiting). The line is the Bot's own words: a routine's title when
 a routine is running there, else the first line of the reply it is writing, else "Working…". The time
-beside the name is how long it has been at it. **Stop** at the end where the row is stoppable today
+beside the name is how long it has been at it ("just started", "for 4 min"). **Stop** at the end where the row is stoppable today
 (roster `isStoppable`), the same Stop the sidebar's row menu has.
 
 **Done today**, newest first, since midnight in the person's own zone (the zone the routines use):

@@ -33,6 +33,25 @@
 
 <img src="../showcase/bot-settings-1440-dark.png" width="620" alt="Chief of Staff settings over the chat: Profile, Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage down the side, open at Profile">
 
+## Tasks: everything waiting, working and done today
+
+**Tasks**, at the top of the sidebar (**Alt+T**, ⌥T on a Mac, or **Tasks** in the command
+palette), is one page for all your Bots and group chats:
+
+- **Waiting on you**, oldest first: questions, approvals, sign-ins, handoffs and answers waiting
+  for your Send, held channel messages, a reply that asks you something, and a reply that failed.
+  Each row names the Bot, says what it needs in one line and how long it has waited. You can
+  answer a simple question with one tap, and **Allow once** a command or a file edit, right on the
+  row. Anything else opens the chat at its card.
+- **Working**: what each Bot is doing now, and for how long, with **Stop**.
+- **Done today**: routines that ran (and how they went) and replies that finished since midnight.
+  A dot marks one you haven't seen.
+
+The number beside **Tasks** is the same as the one in the tab's title: the rows waiting on you. An
+answer from one Bot for another counts once. With nothing to show, the page says you're all
+caught up. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
+question's option, **Y** is Allow once and **S** is Stop.
+
 ## Approvals
 
 <img src="../showcase/approval-card-1440-dark.png" width="620" alt="Docked on the composer: Change files? with the exact file, Deny and Allow once, a ⋯ menu, and View full request">

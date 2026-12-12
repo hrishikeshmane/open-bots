@@ -223,7 +223,9 @@ function TaskRow(props: {
   const other = task.group === "waiting" && task.other ? botName(records.get(task.other) ?? null, task.other) : null;
   const where = task.room ? `in ${task.room.name}` : task.group === "waiting" && task.kind === "answer" && other ? `for ${other}` : null;
   const line = lineOf(task);
-  const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : whenText(task.at, props.now, false);
+  const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : task.group === "working" ? workingFor(task.at, props.now) : whenText(task.at, props.now, false);
+  // A failure says how to fix it: its chat's card has Try again.
+  const retry = task.group === "waiting" && task.kind === "failed";
   const press = (event: { preventDefault: () => void; stopPropagation: () => void }, action: TaskAction) => {
     event.preventDefault();
     event.stopPropagation();
@@ -292,6 +294,13 @@ function TaskRow(props: {
               </code>
             </div>
           ) : null}
+          {retry ? (
+            <div className="col-span-2 col-start-2 mt-2 flex">
+              <Chip data-testid="task-retry" muted onPress={(event) => press(event, { kind: "open" })}>
+                Open to try again
+              </Chip>
+            </div>
+          ) : null}
           {question || allow ? (
             <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
               {question?.options.map((option, index) => (
@@ -346,6 +355,12 @@ function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; r
       {props.children}
     </button>
   );
+}
+
+/** How long a Bot has been at it: "just started", "for 4 min", "for 2 h". */
+function workingFor(at: number, now: number): string {
+  const said = whenText(at, now, false);
+  return said === "now" ? "just started" : /min|h$/.test(said) ? `for ${said}` : said;
 }
 
 /** The row's one line: the task's own words, else what it is. */

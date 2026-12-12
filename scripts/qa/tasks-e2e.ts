@@ -61,7 +61,8 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 const FAKE = { instanceId: "fake", model: "default" };
 const script = (steps: ReadonlyArray<unknown>) => `/script ${JSON.stringify({ steps })}`;
-const LONG_NAME = "Northwind Quarterly Planning and Vendor Reconciliation Assistant for Finance Operations";
+// A Bot's name is at most 80 characters (bot.json `name: Line(80)`): the longest one there can be.
+const LONG_NAME = "Northwind Quarterly Planning and Vendor Reconciliation Assistant for Finance Ops".padEnd(80, "s").slice(0, 80);
 const BOTS = [
   ["ana", values.worst ? LONG_NAME : "Ana", "#7c6cf2"],
   ["ben", "Ben", "#e0762b"],
@@ -163,7 +164,7 @@ try {
     const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
     if (!link) throw new Error("no pairing link");
     const file = path.join(scratch, "worst-steps.json");
-    const shot = (width: number, height: number, dark: boolean) => [{ viewport: [width, height] }, { dark }, { sleep: 900 }, { screenshot: path.join(out, `build-worst-${width}-${dark ? "dark" : "light"}.png`) }];
+    const shot = (width: number, height: number, dark: boolean) => [{ viewport: [width, height] }, { dark }, { eval: `document.documentElement.classList.toggle("dark", ${dark}), "noop"` }, { sleep: 900 }, { screenshot: path.join(out, `build-worst-${width}-${dark ? "dark" : "light"}.png`) }];
     fs.writeFileSync(file, JSON.stringify([{ viewport: [1440, 900] }, { goto: link }, { waitFor: "[data-testid=app-shell]" }, { sleep: 1_500 }, { goto: `${web}/tasks` }, { waitFor: "[data-testid=task-option]" }, { sleep: 2_500 }, { eval: COUNTS + " && JSON.stringify(" + COUNTS + ")" }, ...shot(1440, 900, false), ...shot(1440, 900, true), ...shot(390, 844, true), ...shot(390, 844, false)]), { mode: 0o600 });
     const report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "90000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })) as { readonly evals?: ReadonlyArray<string>; readonly error?: string };
     check("worst: the browser run finished", !report.error, report.error);
@@ -211,20 +212,22 @@ try {
     { goto: link },
     { waitFor: "[data-testid=app-shell]" },
     { sleep: 1_500 },
-    { eval: `localStorage.setItem('openbots:theme', ${JSON.stringify(theme)}), 'noop'` },
     { goto: `${web}/tasks` },
     { waitFor: "[data-testid=tasks-page]" },
     { waitFor: "[data-testid=roster-row]" },
+    { eval: `document.documentElement.classList.toggle("dark", ${values.dark}), "noop"` },
     { sleep: 2_000 },
     until("empty", "!!document.querySelector('[data-testid=tasks-empty]')", 10_000),
     { screenshot: path.join(out, `build-empty-1440-${theme}.png`) },
     { dark: !values.dark },
+    { eval: `document.documentElement.classList.toggle("dark", ${!values.dark}), "noop"` },
     { sleep: 400 },
     { screenshot: path.join(out, `build-empty-1440-${values.dark ? "light" : "dark"}.png`) },
     { viewport: [390, 844] },
     { sleep: 800 },
     { screenshot: path.join(out, `build-empty-390-${values.dark ? "light" : "dark"}.png`) },
     { dark: values.dark },
+    { eval: `document.documentElement.classList.toggle("dark", ${values.dark}), "noop"` },
     { sleep: 400 },
     { screenshot: path.join(out, `build-empty-390-${theme}.png`) },
     { viewport: [1440, 900] },
@@ -240,12 +243,14 @@ try {
     { eval: `JSON.stringify({ label: "lines", lines: [...document.querySelectorAll('[data-testid=task-row]')].map((row) => row.dataset.kind + ':' + row.dataset.slug + ':' + row.querySelector('[data-testid=task-line]')?.textContent) })` },
     { screenshot: path.join(out, `build-full-1440-${theme}.png`) },
     { dark: !values.dark },
+    { eval: `document.documentElement.classList.toggle("dark", ${!values.dark}), "noop"` },
     { sleep: 400 },
     { screenshot: path.join(out, `build-full-1440-${values.dark ? "light" : "dark"}.png`) },
     { viewport: [390, 844] },
     { sleep: 800 },
     { screenshot: path.join(out, `build-full-390-${values.dark ? "light" : "dark"}.png`) },
     { dark: values.dark },
+    { eval: `document.documentElement.classList.toggle("dark", ${values.dark}), "noop"` },
     { sleep: 400 },
     { screenshot: path.join(out, `build-full-390-${theme}.png`) },
     { viewport: [1440, 900] },
