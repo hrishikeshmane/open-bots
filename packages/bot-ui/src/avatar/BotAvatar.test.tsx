@@ -5,7 +5,7 @@ import { lookFor } from "@open-bots/bot-kit/bots";
 import { AVATAR_COUNTERPARTS, AVATAR_FAMILIES, AVATAR_FAMILY, AVATAR_SHAPES } from "@open-bots/bot-kit/domain";
 
 import { BotAvatar } from "./BotAvatar";
-import { artFit, viewBoxAt } from "./still";
+import { artFit, detailOf, viewBoxAt } from "./still";
 
 const own = AVATAR_SHAPES[2]!;
 const other = AVATAR_FAMILIES[AVATAR_FAMILY === "pixel" ? "flat" : "pixel"][0]!;
@@ -73,6 +73,19 @@ describe("BotAvatar", () => {
     expect(artFit("pixel", 18, 2)).toEqual({ scale: 1, crisp: true });
     expect(artFit("pixel", 14, 2).scale * 28).toBeCloseTo(24, 9);
     expect(artFit("flat", 28)).toEqual({ scale: 1, crisp: false });
+  });
+
+  it("keeps the grain and the glints only where a cell is big enough to show them", () => {
+    expect(detailOf(20)).toEqual({ grain: false, glint: false });
+    expect(detailOf(24)).toEqual({ grain: false, glint: true });
+    expect(detailOf(36)).toEqual({ grain: true, glint: true });
+    expect(detailOf(20, 2)).toEqual({ grain: true, glint: true });
+    if (AVATAR_FAMILY !== "pixel") return;
+    const at = (size: number) => renderToStaticMarkup(<BotAvatar shape="kit" size={size} state="idle" />);
+    expect(at(20)).not.toContain('<rect fill="#fff"');
+    expect(at(20).match(/fill-opacity="0.07"/g)).toBeNull();
+    expect(at(36).match(/fill-opacity="0.07"/g)).toHaveLength(2);
+    expect(at(36).match(/<rect fill="#fff"/g)).toHaveLength(2);
   });
 
   it("lands the art on whole pixels exactly, and never smooths pixel art", () => {

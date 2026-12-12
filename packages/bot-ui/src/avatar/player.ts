@@ -20,7 +20,7 @@ import { CHARACTER } from "./characters.ts";
 import { dressAnimation } from "./lottie.ts";
 import type { AvatarReaction, AvatarState, Tier } from "./motion.ts";
 import { Performer } from "./performer.ts";
-import { paintLayers } from "./still.ts";
+import { paintLayers, type Detail } from "./still.ts";
 
 let speed = 1;
 let base = 0;
@@ -95,12 +95,13 @@ export class AvatarPlayer {
   /** A reaction asked for before the animation had loaded: it plays once it has. */
   private waiting: AvatarReaction | null = null;
 
-  /** `stage` is the element the animation is drawn into; `onReady` runs once it shows its first frame. */
+  /** `stage` is the element the animation is drawn into; `detail` what its size keeps; `onReady` runs once it shows its first frame. */
   constructor(
     private readonly stage: HTMLElement,
     shape: AvatarShapeId,
     tier: Tier,
     seed: string,
+    detail: Detail,
     onReady: () => void,
   ) {
     this.performer = new Performer(familyOf(shape), tier, seed);
@@ -124,7 +125,7 @@ export class AvatarPlayer {
           // (Whether its edges snap to pixels is inherited from the avatar: BotAvatar sets `shape-rendering`.)
           stage.querySelector("svg")?.setAttribute("aria-hidden", "true");
           // The body wears the Bot's colour and its form: one animation serves every colour.
-          dressAnimation(stage, paintLayers(CHARACTER[shape].paint));
+          dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain), detail.glint);
           this.animation = animation;
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;

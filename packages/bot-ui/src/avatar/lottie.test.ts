@@ -11,7 +11,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
-import { BODY_CLASS, buildLottie, EDGE_CLASS, timelineOf, toBeziers } from "./lottie";
+import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
 import { segmentsOf } from "./segments";
 
@@ -40,9 +40,9 @@ describe("the generated animations", () => {
         if (object["cl"] !== undefined) classes.push(object["cl"]);
         if (object["ty"] === "fl") fills.push(String(object["cl"] ?? "white"));
       });
-      expect(classes).toEqual(CHARACTER[id].round === undefined ? [BODY_CLASS] : [EDGE_CLASS, BODY_CLASS]);
-      // One tinted fill (the body); every other fill is the white of the eyes.
-      expect(fills.filter((fill) => fill !== "white")).toEqual([BODY_CLASS]);
+      expect(classes).toEqual(CHARACTER[id].round === undefined ? [GLINT_CLASS, BODY_CLASS] : [EDGE_CLASS, BODY_CLASS]);
+      // One tinted fill (the body); every other fill is the eyes' own colour or their glints' white.
+      expect(fills.filter((fill) => fill !== "white" && fill !== GLINT_CLASS)).toEqual([BODY_CLASS]);
     }
   });
 
@@ -98,11 +98,20 @@ describe("the generated animations", () => {
     }
   });
 
-  it("closes a pixel blink in steps: open, half, shut, half, open", () => {
+  it("closes a pixel blink in steps, and changes state behind one: the old face closes in two, the new one opens in two", () => {
     const { keys, segments } = timelineOf(MOTION.pixel);
-    const blink = segments.find((segment) => segment.name === "idle/blink")!;
-    const faces = keys.eye.filter((key) => key.t >= blink.from && key.t <= blink.from + blink.frames).map((key) => key.value);
-    expect(faces).toEqual(["half", "shut", "half", "open"]);
+    const faces = (name: string) => {
+      const segment = segments.find((each) => each.name === name)!;
+      return keys.eye.filter((key) => key.t >= segment.from && key.t <= segment.from + segment.frames).map((key) => key.value);
+    };
+    expect(faces("idle/blink")).toEqual(["half", "shut", "half", "open"]);
+    expect(faces("idle/leave")).toEqual(["half", "shut"]);
+    expect(faces("needs-you/enter")).toEqual(["shut", "half", "open", "wide"]);
+    expect(faces("done/enter")).toEqual(["shut", "happy"]);
+    // Behind the lids: the look reaches the new pose before the eyes open past half.
+    const enter = segments.find((each) => each.name === "working/enter")!;
+    const looks = keys.lookY.filter((key) => key.t >= enter.from && key.t <= enter.from + enter.frames);
+    expect(looks.at(-1)!.t - enter.from).toBeLessThanOrEqual(2);
   });
 
   it("stays small: a pixel character under 50 kB (8 kB gzipped), a flat one under 110 kB", () => {

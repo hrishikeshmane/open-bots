@@ -119,6 +119,11 @@ export interface FamilyMotion {
   readonly margin: number;
   /** Leaving a state plays its `enter` backwards first. */
   readonly leaves: boolean;
+  /**
+   * Else, leaving plays this in the old state's pose (a snapped family shuts its eyes), and the next
+   * `enter` begins where it ends: a change of state is one blink, and what moves, moves unseen.
+   */
+  readonly leave?: (pose: Pose) => Clip;
   readonly eyes: Readonly<Record<Exclude<EyeName, "happy">, EyeBox>>;
   readonly enter: (pose: Pose) => Clip;
   readonly clips: Readonly<Record<string, Clip>>;
@@ -153,7 +158,10 @@ const PIXEL: FamilyMotion = {
   fps: 24,
   snap: { cell: 1, scale: 1 / 24, turn: 90 },
   margin: 4,
-  leaves: true,
+  leaves: false,
+  // A change of state is one blink: the old face closes in two steps, and behind the closed lids the
+  // look moves to the new pose; then the new face opens in two.
+  leave: () => ({ ms: 2 * F, tracks: [[{ at: 0 }, { at: F, eye: "half" }, { at: 2 * F, eye: "shut" }]] }),
   eyes: {
     open: { w: 1, h: 1, dy: 0, out: 0 },
     half: { w: 1, h: 2 / 3, dy: 0.5, out: 0 },
@@ -162,13 +170,12 @@ const PIXEL: FamilyMotion = {
     low: { w: 1, h: 2 / 3, dy: 0.5, out: 0 },
     dash: { w: 1.5, h: 1 / 3, dy: 1, out: 0.5 },
   },
-  // A change of face passes through a blink, and the look and the body ease over to the new pose.
   enter: (pose) => ({
-    ms: 7 * F,
+    ms: 5 * F,
     tracks: [
-      [{ at: 0, eye: "open" }, { at: F, eye: "half" }, { at: 2 * F, eye: "shut" }, { at: 4 * F, eye: pose.eye === "open" ? "half" : pose.eye }, { at: 5 * F, eye: pose.eye }],
-      [{ at: 0, lookX: 0, lookY: 0, ease: "inOut" }, { at: 6 * F, lookX: pose.lookX, lookY: pose.lookY }],
-      [{ at: 0, x: 0, y: 0, sx: 1, sy: 1, rot: 0, spin: 0, ease: "out" }, { at: 6 * F, x: pose.x, y: pose.y, sx: pose.sx, sy: pose.sy, rot: pose.rot, spin: pose.spin }],
+      // Open eyes open in steps (half, open, then wide); a face of its own (happy, low, a dash) shows as the lids part.
+      pose.eye === "open" || pose.eye === "wide" ? [{ at: 0, eye: "shut" }, { at: 2 * F, eye: "half" }, { at: 3 * F, eye: "open" }, ...(pose.eye === "wide" ? [{ at: 4 * F, eye: "wide" as const }] : [])] : [{ at: 0, eye: "shut" }, { at: 2 * F, eye: pose.eye }],
+      [{ at: 0, x: 0, y: 0, sx: 1, sy: 1, rot: 0, spin: 0, lookX: 0, lookY: 0, ease: "out" }, { at: 2 * F, x: pose.x, y: pose.y, sx: pose.sx, sy: pose.sy, rot: pose.rot, spin: pose.spin, lookX: pose.lookX, lookY: pose.lookY }],
     ],
   }),
   clips: {

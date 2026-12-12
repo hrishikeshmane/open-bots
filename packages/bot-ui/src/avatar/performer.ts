@@ -3,8 +3,9 @@
  * motion data (./motion.ts) and whatever draws frames (./player.ts). It is pure (time comes in as
  * an argument), so it runs in tests and could drive any Lottie player.
  *
- * - A change of state passes through the rest pose: the old state's `enter` backwards (an eased
- *   family only), then the new one's `enter`, its intro, then its loop or its beats.
+ * - A change of state passes through the rest pose: the old state's `enter` backwards (the flat
+ *   family) or its `leave` (the pixel family's closing eyes), then the new one's `enter`, its
+ *   intro, then its loop or its beats.
  * - Beats play one at a time with a seeded rest between them. While it rests the performer reports
  *   `busy: false`, and nothing needs to run until `nextBeat()` ms have passed.
  * - A loop reads the clock itself, offset by the Bot's own phase, so Bots never move in step and a
@@ -97,6 +98,7 @@ export class Performer {
       if (state !== null && intro !== undefined && HOLDS[state] !== undefined) plays.push({ segment: this.segment(`${state}/${intro}`) });
     } else {
       if (before !== null && this.motion.leaves) plays.push({ segment: this.segment(`${before}/enter`), reverse: true });
+      else if (before !== null && this.motion.leave) plays.push({ segment: this.segment(`${before}/leave`) });
       if (state === null) {
         if (!this.motion.leaves) this.frame = this.poseFrame(null);
       } else {
