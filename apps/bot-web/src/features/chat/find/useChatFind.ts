@@ -14,7 +14,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 
 import { nextFindIndex, useChatFind as useServerFind } from "../../../lib/chatFind";
 import type { FeedHandle } from "../Feed";
-import { clearMatches, findInFeed, paintMatches, revealMatch, type FeedMatch } from "./domFind";
+import { clearMatches, findInFeed, matchIdsInFeed, paintMatches, revealMatch, type FeedMatch } from "./domFind";
 import { decideFind, sameMatch as same, type MatchId, type Seek } from "./findDecision";
 import { registerChatForFind, takeChatFind, useChatFindRequest } from "./intent";
 import { useInBackground } from "../../../app/shell/BackgroundChat";
@@ -41,6 +41,8 @@ export interface ChatFind {
   readonly close: () => void;
   /** Bumped on every open request, so the bar focuses and selects its text again. */
   readonly focusKey: number;
+  /** The rows the feed keeps rendered however far from the view: the active match's, an opened result's. */
+  readonly keep: ReadonlyArray<string>;
 }
 
 const idOf = (match: FeedMatch): MatchId => ({ rowKey: match.rowKey, occurrence: match.occurrence });
@@ -146,6 +148,14 @@ export function useChatFind(options: {
     else setScanTick((tick) => tick + 1);
   }, [feed]);
 
+  // A row's text, for counting the matches in a row the feed emptied (see `scan`).
+  const textOfRow = useRef(new Map<string, string>());
+  textOfRow.current = useMemo(() => {
+    const texts = new Map<string, string>();
+    for (const row of rows) if ((row.kind === "user" || row.kind === "assistant") && typeof row.text === "string") texts.set(row.key, row.text);
+    return texts;
+  }, [rows]);
+
   const rowsOf = useCallback(
     (entryId: string) => rows.flatMap((row) => ((row as { readonly messageId?: string }).messageId === entryId ? [row.key] : [])),
     [rows],
@@ -153,13 +163,13 @@ export function useChatFind(options: {
 
   // Scan after every change of the rows, the server's answer, a loaded page or the feed's own DOM
   // (a reply rendering, Show more), then decide what is active and whether to page further.
-  const decide = useRef<(found: ReadonlyArray<FeedMatch>) => void>(() => undefined);
+  const decide = useRef<(found: ReadonlyArray<MatchId>) => void>(() => undefined);
   // Set after each commit (never during render): the scan's frame always reads the newest state.
   useLayoutEffect(() => {
     decide.current = decideNow;
   });
-  const decideNow = (found: ReadonlyArray<FeedMatch>) => {
-    const next = decideFind(seek, { found: found.map(idOf), server: serverAnswer, rowsOf, hasMore, locate: (target) => locateMatchRow(rows, target) });
+  const decideNow = (found: ReadonlyArray<MatchId>) => {
+    const next = decideFind(seek, { found, server: serverAnswer, rowsOf, hasMore, locate: (target) => locateMatchRow(rows, target) });
     if (!same(next.active, active) && !(next.active === null && active === null)) setActive(next.active);
     const placed = next.row === null || serverAnswer === null ? null : { key: serverAnswer.key, row: next.row };
     if (placed?.key !== activeRow?.key || placed?.row !== activeRow?.row) setActiveRow(placed);
@@ -177,7 +187,8 @@ export function useChatFind(options: {
     const scroller = feed.current?.scroller ?? null;
     const found = scroller === null || markQuery === "" ? [] : findInFeed(scroller, markQuery);
     setMatches(found);
-    decide.current(found);
+    // Rows the feed emptied far from the view count by their text (domFind matchIdsInFeed).
+    decide.current(scroller === null ? [] : matchIdsInFeed(scroller, found, markQuery, (key) => textOfRow.current.get(key) ?? null));
   }, [feed, markQuery]);
 
   useLayoutEffect(() => {
@@ -246,6 +257,16 @@ export function useChatFind(options: {
     setNote(null);
   }, []);
 
+  const keep = useMemo(() => {
+    if (!open) return [];
+    const keys = new Set<string>();
+    if (matchEntry !== null) for (const key of rowsOf(matchEntry)) keys.add(key);
+    if (activeRow !== null) keys.add(activeRow.row);
+    const located = seek?.reason === "target" ? locateMatchRow(rows, seek.target) : null;
+    if (located !== null) keys.add(located);
+    return [...keys];
+  }, [open, matchEntry, rowsOf, activeRow, seek, rows]);
+
   const trimmed = query.trim();
   const pending = trimmed !== "" && (trimmed !== server.query || server.status === "loading");
   return {
@@ -260,5 +281,6 @@ export function useChatFind(options: {
     newer,
     close,
     focusKey,
+    keep,
   };
 }

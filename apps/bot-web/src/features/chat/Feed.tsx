@@ -10,9 +10,10 @@ import { AssistantBody, ContextBoundary, DayCaption, EventChip, PeerCaption, Out
 import { PendingApproval } from "@open-bots/bot-ui/chat/PendingApproval";
 import { PendingUserInput } from "@open-bots/bot-ui/chat/PendingUserInput";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
+import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { ArrowDownIcon, HourglassIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 
 import { summarizeWorkSteps, type ApprovalDecision, type EnvironmentId } from "@open-bots/t3-adapter";
 
@@ -40,6 +41,7 @@ import { joinsAbove, rowJoins } from "./rowJoin";
 import { animateRowEntrance, departures, enteringRows, readRowMotion, snapshotRows, type RowSnapshot } from "./rowMotion";
 import { LivePendingRow } from "./PendingRow";
 import { useTypingHold } from "./typingHold";
+import { holdAt, useFeedWindow, type HeldRow } from "./useFeedWindow";
 import { rowSpacing } from "./spacing";
 import type { ChatController } from "./useChat";
 
@@ -82,7 +84,6 @@ function naturalHeight(root: HTMLElement): number {
   // The root's will-change makes it the rows' offsetParent, so their offsets already start at its top.
   return last.offsetTop + last.offsetHeight - (last.offsetParent === root ? 0 : root.offsetTop);
 }
-const prefersReducedMotion = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 export interface FeedActions {
   readonly onEditDraft: (row: Extract<BotFeedRow, { kind: "draft" }>) => void;
@@ -542,6 +543,8 @@ export function Feed(props: {
   readonly messageActions?: MessageActions | null | undefined;
   /** The rows to show (the chat's, without the decisions the dock holds); default the controller's. */
   readonly rows?: ReadonlyArray<BotFeedRow> | undefined;
+  /** Rows that keep their content however far from the view (the find bar's match). */
+  readonly keep?: ReadonlyArray<string> | undefined;
 }) {
   const { controller } = props;
   // A new reply waits behind the pending row a moment, so nothing pops in (typingHold.ts).
@@ -593,6 +596,23 @@ export function Feed(props: {
   );
   // 1: the row under it joins it. 2: and a reaction hangs under it. A row's element is made again when this changes.
   const joinOf = (key: string) => (joins.joinsNext.has(key) ? (joins.reacted.has(key) ? 2 : 1) : 0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  // Only the rows near the view render their content; the rest keep their wrapper at its height (feedWindow.ts).
+  const view = useFeedWindow({ rows, scroller, content, keep: props.keep, anchored: () => atBottom.current });
+  // A row's wrapper: the same with its content or without it, so a row emptying or filling again is the same element.
+  const wrapperOf = (row: BotFeedRow, above: BotFeedRow | null) => ({
+    className: cn("flex flex-col", rowSpacing(row, above)),
+    // A reply right under another of the same turn, your message under yours, a first-run line under one: the two bubbles join (theme.css, Grok's run).
+    "data-joined": joinsAbove(row, above) || undefined,
+    "data-joins-next": joins.joinsNext.has(row.key) || undefined,
+    "data-reacted": joins.reacted.has(row.key) || undefined,
+    "data-message-id": linkIdOf(row) ?? undefined,
+    "data-row": row.kind,
+    "data-row-key": row.key,
+    ref: view.rowRef,
+  });
   const rowElements = useRowElements(
     rows,
     [props.actions, props.bot, handlers, props.environmentId],
@@ -611,17 +631,7 @@ export function Feed(props: {
                   ? joinOf(row.key)
                   : null,
     (row, above) => (
-      <div
-        className={cn("flex flex-col", rowSpacing(row, above))}
-        // A reply right under another of the same turn, your message under yours, a first-run line under one: the two bubbles join (theme.css, Grok's run).
-        data-joined={joinsAbove(row, above) || undefined}
-        data-joins-next={joins.joinsNext.has(row.key) || undefined}
-        data-reacted={joins.reacted.has(row.key) || undefined}
-        data-message-id={linkIdOf(row) ?? undefined}
-        data-row={row.kind}
-        data-row-key={row.key}
-        key={row.key}
-      >
+      <div {...wrapperOf(row, above)} key={row.key}>
         <FeedRowView
           actions={props.actions}
           bot={props.bot}
@@ -638,10 +648,20 @@ export function Feed(props: {
       </div>
     ),
   );
-  const scroller = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
+  // Rows far from the view: the wrapper alone, at the row's height, made again only when that or its marks change.
+  const placeholders = useRef(new WeakMap<BotFeedRow, { readonly above: BotFeedRow | null; readonly marks: string; readonly element: ReactElement }>());
+  const shownRows = rows.map((row, index) => {
+    if (view.mounted[index] === 1) return rowElements[index]!;
+    const above = index === 0 ? null : rows[index - 1]!;
+    const height = view.heightOf(row.key);
+    const marks = `${joinOf(row.key)}|${height}`;
+    const kept = placeholders.current.get(row);
+    if (kept !== undefined && kept.above === above && kept.marks === marks) return kept.element;
+    const element = <div {...wrapperOf(row, above)} data-row-empty="" key={row.key} style={{ height }} />;
+    placeholders.current.set(row, { above, marks, element });
+    return element;
+  });
   const sentinel = useRef<HTMLDivElement>(null);
-  const atBottom = useRef(true);
   // After the owner sends: until then (performance.now()), the way down to the latest is the bottom.
   const following = useRef(0);
   const lastTop = useRef(0);
@@ -819,6 +839,7 @@ export function Feed(props: {
   const onScroll = useCallback(() => {
     const element = scroller.current;
     if (!element) return;
+    view.onScroll();
     requestAnimationFrame(checkUnderJump);
     const reached = element.scrollHeight - element.scrollTop - element.clientHeight <= BOTTOM_SLACK_PX;
     // On the way down after a send (never once the reader scrolls back up): still the bottom.
@@ -839,6 +860,7 @@ export function Feed(props: {
         if (!atBottom.current) setShowJump(true);
       }, JUMP_PILL_DELAY_MS);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [remember, checkUnderJump]);
   useEffect(
     () => () => {
@@ -919,13 +941,26 @@ export function Feed(props: {
     scrollToBottom(true);
   }, [rows, sentHere, scrollToBottom]);
 
-  // Older rows were prepended: keep the reader's position.
+  // Older rows were prepended: keep the reader's position. The row in view is read as the page
+  // renders, before the commit adds it (a scroll that went on after the load was asked for, by
+  // keyboard, a phone's pull or momentum, is where the reader is now), and held there after.
+  const committedRows = useRef(rows);
+  const prependFrom = useRef<{ readonly firstKey: string | null; readonly anchor: ReadonlyArray<HeldRow> | null } | null>(null);
+  if (prepend.current !== null && prepend.current.firstKey !== firstKey && prependFrom.current?.firstKey !== firstKey) {
+    prependFrom.current = { firstKey, anchor: view.anchorIn(committedRows.current) };
+  }
+  useLayoutEffect(() => {
+    committedRows.current = rows;
+  });
   useLayoutEffect(() => {
     const element = scroller.current;
     const saved = prepend.current;
     if (!element || !saved || saved.firstKey === firstKey) return;
-    element.scrollTop = saved.top + (element.scrollHeight - saved.height);
+    const anchor = prependFrom.current?.firstKey === firstKey ? prependFrom.current.anchor : null;
+    const find = (key: string) => element.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`);
+    if (anchor === null || !holdAt(anchor, element, find)) element.scrollTop = saved.top + (element.scrollHeight - saved.height);
     prepend.current = null;
+    prependFrom.current = null;
   }, [firstKey]);
 
   // A new last row: follow it while anchored, else badge the jump pill. (Older rows arriving at
@@ -1024,8 +1059,10 @@ export function Feed(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scrollToBottom, release, remember, followTail]);
 
-  // Where the content ended after this commit, for the next one's tail-shrink check.
+  // Where the content ended after this commit, for the next one's tail-shrink check. First, the
+  // window: held where you read, and moved if the view needs it (after the feed's own scroll work).
   useLayoutEffect(() => {
+    view.afterCommit();
     followTail();
     remember();
   });
@@ -1077,7 +1114,7 @@ export function Feed(props: {
   // One message in the tab order, the arrow keys between them (messageRoving).
   useLayoutEffect(() => {
     if (scroller.current) seatRovingRow(scroller.current);
-  }, [rows]);
+  }, [rows, view.version]);
 
   return (
     <ChatFilesProvider rows={rows} slug={props.filesSlug ?? null}>
@@ -1090,6 +1127,11 @@ export function Feed(props: {
         // Under T3's header row on desktop (shell design §3); the phone header floats, with its solid canvas.
         className="relative h-full overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)] md:in-data-[reach-banner]:[mask-image:linear-gradient(to_bottom,transparent,black_24px)]"
         data-testid="chat-feed"
+        onBlurCapture={view.onBlur}
+        onFocusCapture={view.onFocus}
+        onClickCapture={view.onPress}
+        onKeyDownCapture={view.onPress}
+        onPointerDownCapture={view.onPointerDown}
         onScroll={onScroll}
         ref={scroller}
         role="log"
@@ -1122,7 +1164,7 @@ export function Feed(props: {
             </div>
           ) : null}
           {rows.length === 0 ? props.empty : null}
-          {rowElements}
+          {shownRows}
         </div>
       </div>
       {showJump ? (

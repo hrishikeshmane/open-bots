@@ -1,0 +1,220 @@
+// @vitest-environment jsdom
+/**
+ * A long chat renders only the rows near the view (feedWindow.ts): every row keeps its wrapper, in
+ * order, at its height; the far ones are empty. jsdom has no layout, so rows are laid out here: each
+ * row wrapper is 100px tall, stacked, in a 500px view.
+ */
+import type { BotFeedRow } from "@open-bots/bot-kit/chat";
+import { act, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+const { Feed } = await import("./Feed");
+
+const ROW_PX = 100;
+const VIEW_PX = 500;
+type Resized = (entries: Array<{ target: Element; borderBoxSize: Array<{ blockSize: number }> }>) => void;
+const observers = new Set<RowObserver>();
+class RowObserver {
+  readonly observed = new Set<Element>();
+  constructor(readonly callback: Resized) {
+    observers.add(this);
+  }
+  observe(target: Element) {
+    this.observed.add(target);
+  }
+  unobserve(target: Element) {
+    this.observed.delete(target);
+  }
+  disconnect() {
+    observers.delete(this);
+  }
+}
+class Quiet {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+const rowsOf = (element: Element) => [...element.parentElement!.children].filter((child) => child.hasAttribute("data-row-key"));
+const descriptors: Array<[object, string, PropertyDescriptor | undefined]> = [];
+const stub = (target: object, name: string, descriptor: PropertyDescriptor) => {
+  descriptors.push([target, name, Object.getOwnPropertyDescriptor(target, name)]);
+  Object.defineProperty(target, name, { configurable: true, ...descriptor });
+};
+beforeAll(() => {
+  globalThis.ResizeObserver = RowObserver as never;
+  globalThis.IntersectionObserver ??= Quiet as never;
+  Element.prototype.scrollTo ??= function scrollTo() {};
+  globalThis.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
+  globalThis.CSS ??= { escape: (value: string) => value, supports: () => false } as never;
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  stub(HTMLElement.prototype, "offsetTop", {
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-row-key") ? rowsOf(this).indexOf(this) * ROW_PX : 0;
+    },
+  });
+  stub(HTMLElement.prototype, "offsetHeight", {
+    get(this: HTMLElement) {
+      return this.hasAttribute("data-row-key") ? ROW_PX : 0;
+    },
+  });
+  stub(HTMLElement.prototype, "clientHeight", {
+    get(this: HTMLElement) {
+      return this.dataset.testid === "chat-feed" ? VIEW_PX : 0;
+    },
+  });
+  let scrolled = 0;
+  stub(HTMLElement.prototype, "scrollTop", {
+    get(this: HTMLElement) {
+      return this.dataset.testid === "chat-feed" ? scrolled : 0;
+    },
+    set(this: HTMLElement, value: number) {
+      if (this.dataset.testid === "chat-feed") scrolled = value;
+    },
+  });
+  stub(HTMLElement.prototype, "scrollHeight", {
+    get(this: HTMLElement) {
+      return this.dataset.testid === "chat-feed" ? this.querySelectorAll("[data-row-key]").length * ROW_PX : 0;
+    },
+  });
+});
+afterAll(() => {
+  for (const [target, name, descriptor] of descriptors.reverse()) {
+    if (descriptor) Object.defineProperty(target, name, descriptor);
+    else delete (target as Record<string, unknown>)[name];
+  }
+});
+
+const user = (index: number): BotFeedRow => ({
+  kind: "user",
+  key: `user:${index}`,
+  messageId: `m${index}`,
+  text: `Message number ${index}`,
+  attachments: [],
+  local: null,
+  attribution: null,
+  steered: false,
+  createdAt: "2026-12-01T10:00:00.000Z",
+}) as never;
+
+const noop = async () => null;
+const controller = {
+  chat: { history: { hasMore: false, loading: false, error: null }, sync: { status: "live", error: null } },
+  respond: noop,
+  answer: noop,
+  dismiss: noop,
+  answerSecret: noop,
+  toggleRun: () => {},
+  loadWork: async () => null,
+  retryLocal: () => {},
+  discardLocal: () => {},
+  sentAt: null,
+  sentHere: new Set<string>(),
+  fullFetch: new Map(),
+  retryFullInput: () => {},
+  stop: noop,
+  loadEarlier: async () => "noop",
+};
+
+/** Lets the window settle: measures every row with content, runs the frame callbacks it asked for. */
+async function settle() {
+  for (let round = 0; round < 4; round += 1) {
+    await act(async () => {
+      for (const observer of observers) {
+        const rows = [...observer.observed].filter((row) => row.hasAttribute("data-row-key") && !row.hasAttribute("data-row-empty"));
+        if (rows.length > 0) observer.callback(rows.map((target) => ({ target, borderBoxSize: [{ blockSize: ROW_PX }] })));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+  }
+}
+
+describe("the feed's window", () => {
+  const rows = Array.from({ length: 300 }, (_, index) => user(index));
+  const mount = async (keep?: ReadonlyArray<string>) => {
+    const element = document.createElement("div");
+    document.body.append(element);
+    const root = createRoot(element);
+    const render = (next?: ReadonlyArray<string>) =>
+      act(async () =>
+        root.render(createElement(Feed, { actions: { onEditDraft: () => {}, onRetryRun: () => {} }, bot: { name: "Chief", shape: "squircle", color: null }, bottomInset: 0, controller: { ...controller, rows } as never, empty: null, environmentId: "env" as never, keep: next })),
+      );
+    await render(keep);
+    await settle();
+    const feed = element.querySelector<HTMLElement>("[data-testid=chat-feed]")!;
+    const wrappers = () => [...feed.querySelectorAll<HTMLElement>("[data-row-key]")];
+    const filled = () => wrappers().filter((row) => !row.hasAttribute("data-row-empty")).map((row) => row.dataset.rowKey!);
+    const scrollTo = async (top: number) => {
+      feed.scrollTop = top;
+      await act(async () => feed.dispatchEvent(new Event("scroll")));
+      await settle();
+    };
+    return { feed, wrappers, filled, scrollTo, render, unmount: () => act(async () => root.unmount()) };
+  };
+
+  it("keeps every row's wrapper in order, with content only near the view", async () => {
+    const feed = await mount();
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    expect(feed.wrappers().map((row) => row.dataset.rowKey)).toEqual(rows.map((row) => row.key));
+    const filled = feed.filled();
+    // The view, 1.5 screens either side, and the newest rows: about 25 rows of 300.
+    expect(filled.length).toBeLessThanOrEqual(30);
+    expect(filled).toContain("user:299");
+    expect(filled).toContain("user:0");
+    expect(filled).not.toContain("user:50");
+    const far = feed.feed.querySelector<HTMLElement>('[data-row-key="user:50"]')!;
+    expect(far.hasAttribute("data-row-empty")).toBe(true);
+    // Opened with 300 rows at once (more than a page), it was never measured: its height is a guess, fixed once drawn.
+    expect(Number.parseFloat(far.style.height)).toBeGreaterThan(0);
+    expect(far.childElementCount).toBe(0);
+    await feed.unmount();
+  });
+
+  it("fills the rows the view scrolls to and empties those it left; the newest rows keep theirs", async () => {
+    const feed = await mount();
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    await feed.scrollTo(100 * ROW_PX);
+    const filled = feed.filled();
+    expect(filled).toContain("user:100");
+    expect(filled).toContain("user:104");
+    expect(filled).not.toContain("user:250");
+    expect(filled).toContain("user:299");
+    await feed.unmount();
+  });
+
+  it("never empties the row with the focus or its neighbours, or a row whose button you used", async () => {
+    const feed = await mount();
+    await feed.scrollTo(100 * ROW_PX);
+    const pressed = feed.feed.querySelector<HTMLElement>('[data-row-key="user:101"]')!;
+    // A click on something with its own state (Show more, a step group): a button in the row.
+    const button = document.createElement("button");
+    pressed.firstElementChild!.append(button);
+    await act(async () => button.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    // A press that only starts a scroll (a touch on the text) keeps nothing.
+    const touched = feed.feed.querySelector<HTMLElement>('[data-row-key="user:105"]')!;
+    await act(async () => touched.firstElementChild!.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    const focused = feed.feed.querySelector<HTMLElement>('[data-row-key="user:103"] [data-message-row]') ?? feed.feed.querySelector<HTMLElement>('[data-row-key="user:103"]')!.firstElementChild as HTMLElement;
+    focused.tabIndex = -1;
+    await act(async () => focused.focus());
+    await feed.scrollTo(200 * ROW_PX);
+    const filled = feed.filled();
+    expect(filled).toContain("user:101");
+    expect(filled).toContain("user:103");
+    expect(filled).not.toContain("user:105");
+    // The focused row's neighbours (where ↑ and ↓ go next) and the first rows (Home) are filled too.
+    expect(filled).toContain("user:102");
+    expect(filled).toContain("user:104");
+    expect(filled).toContain("user:0");
+    expect(filled).not.toContain("user:106");
+    expect(document.activeElement).toBe(focused);
+    await feed.unmount();
+  });
+
+  it("keeps the rows it is told to keep (the find bar's match)", async () => {
+    const feed = await mount(["user:5"]);
+    await feed.scrollTo(300 * ROW_PX - VIEW_PX);
+    expect(feed.filled()).toContain("user:5");
+    expect(feed.filled()).not.toContain("user:6");
+    await feed.unmount();
+  });
+});

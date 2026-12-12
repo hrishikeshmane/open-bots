@@ -5,6 +5,7 @@
  */
 import { useAtomValue } from "@effect/atom-react";
 import { chatPathSegment, handoffChatLinks, introCutOff } from "@open-bots/bot-kit/bots";
+import { plainSnippet } from "@open-bots/bot-kit/search";
 import { chatSafetyLine, decisionAnnouncement, decisionLabel, draftChangedSince, draftDeliveries, heldArrivals, helperInDock, knownDestinationCheck, levelMayAnswer, quotedMessageKey, redirectsSend, shortBotName, splitDecisions, splitQuote, TIDY_UP_COMMAND, withCardsHeld, type BotFeedRow } from "@open-bots/bot-kit/chat";
 import { splitFileTrailers } from "@open-bots/bot-kit/files";
 import type { PermissionLevel } from "@open-bots/bot-kit/permissions";
@@ -530,7 +531,8 @@ export function ChatView(props: {
           row.kind === "user"
             ? [{ key: row.key, text: splitQuote(splitFileTrailers(row.text).text).text }]
             : row.kind === "assistant"
-              ? [{ key: row.key, text: renderedText(row.key, row.text) }]
+              ? // A reply far from the view has no text on screen (the feed's window): its Markdown as it reads.
+                [{ key: row.key, text: renderedText(row.key, plainSnippet(row.text)) }]
               : [],
         );
         const key = quotedMessageKey(text, messages);
@@ -936,6 +938,7 @@ export function ChatView(props: {
       ) : (
         <Feed
           handle={feedHandle}
+          keep={find.keep}
           rows={feedRows}
           actions={feedActions}
           environmentId={environmentId}
