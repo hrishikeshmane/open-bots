@@ -87,7 +87,7 @@ export interface ForecastWords {
 }
 
 const routinesCount = (count: number) => (count === 1 ? "1 routine" : `${count} routines`);
-const runsCount = (count: number) => (count === 1 ? "1 run" : `${count} runs`);
+const runsCount = (count: number) => (count === 1 ? "1 routine run is" : `${count} routine runs are`);
 
 /**
  * The words for a weekly forecast (bot-kit usage `usageForecast`). Always an estimate, said as
@@ -109,15 +109,15 @@ export function forecastWords(
     case "no-history":
       return {
         title: "Not enough to tell yet.",
-        line: `Your routines have ${runsCount(forecast.runs)} due before ${when}, but none has finished a run yet that says what it costs. ${left} of the week is left.`,
+        line: `${runsCount(forecast.runs)} due before ${when}, but no routine has finished one yet that says what it costs. ${left} of the week is left.`,
       };
     case "no-ratio":
       return {
         title: "Not enough to tell yet.",
         line:
           forecast.used <= 0
-            ? `None of this week's limit is used yet, so there's no rate to turn a run into a share of it. It resets ${when}.`
-            : `This computer hasn't recorded what used the plan this week, so a run can't be turned into a share of it. ${left} is left.`,
+            ? `None of this week's limit is used yet, so there's no rate to turn a routine's run into a share of it. It resets ${when}.`
+            : `This computer hasn't recorded what used the plan this week, so a routine's run can't be turned into a share of it. ${left} is left.`,
       };
     case "estimate": {
       const planned = formatPercent(forecast.planned ?? 0);
