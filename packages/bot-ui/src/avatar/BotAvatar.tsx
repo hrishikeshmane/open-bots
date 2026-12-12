@@ -15,6 +15,7 @@
 import { currentColor, lookFor } from "@open-bots/bot-kit/bots";
 import { memo, useCallback, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type CSSProperties, type Ref } from "react";
 
+import { prefersReducedMotion, watchReducedMotion } from "../lib/reducedMotion";
 import { cn } from "../lib/utils";
 import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
@@ -38,15 +39,8 @@ export const FULL_FROM = 48;
 /** Below this it is one still svg: motion this small doesn't read, and a player costs a little. */
 export const STILL_BELOW = 20;
 
-const REDUCED = "(prefers-reduced-motion: reduce)";
-const subscribeReduced = (onChange: () => void) => {
-  if (typeof window === "undefined" || !window.matchMedia) return () => undefined;
-  const query = window.matchMedia(REDUCED);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
-const readReduced = () => typeof window !== "undefined" && !!window.matchMedia && window.matchMedia(REDUCED).matches;
-const useReducedMotion = () => useSyncExternalStore(subscribeReduced, readReduced, () => false);
+/** Settings › Motion › Reduced or the computer's own setting (../lib/reducedMotion): either holds every avatar still. */
+const useReducedMotion = () => useSyncExternalStore(watchReducedMotion, prefersReducedMotion, () => false);
 
 interface BotAvatarProps {
   readonly shape?: string | null | undefined;

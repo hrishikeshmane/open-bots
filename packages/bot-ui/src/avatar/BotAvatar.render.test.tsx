@@ -96,6 +96,25 @@ describe("BotAvatar in a page", () => {
     expect(host!.querySelector("[data-avatar-state]")!.getAttribute("data-avatar-state")).toBe("working");
   });
 
+  it("holds still under Settings › Motion › Reduced, and plays again when it is turned back", () => {
+    document.documentElement.dataset.motion = "reduced";
+    try {
+      render({ seed: "ana", shape: "kit", size: 72, state: "working" });
+      expect(made).toHaveLength(0);
+      expect(stills()).toBe(1);
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
+    // The attribute's change reaches the avatar through a MutationObserver: let it run.
+    return new Promise<void>((resolve) =>
+      setTimeout(() => {
+        act(() => undefined);
+        expect(made).toHaveLength(1);
+        resolve();
+      }, 0),
+    );
+  });
+
   it("makes its player only once it comes into view, then tells it when it leaves", () => {
     inView = false;
     render({ seed: "ana", shape: "kit", size: 36, state: "idle" });
