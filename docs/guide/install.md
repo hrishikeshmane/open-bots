@@ -13,7 +13,7 @@ older hosts, other ports, other state dirs, paired browsers, and a full removal.
 | **How** | Download it from [the releases page](https://github.com/hrishikeshmane/open-bots/releases) and open it | `curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh \| sh` |
 | **Needs** | Nothing else installed | `curl` or `wget`, and `tar`. It brings its own Node when yours is missing or old |
 | **Asks** | Nothing | Nothing |
-| **Then** | The app opens on your first Bot | OpenBots opens in your browser; `openbots` is the command from then on |
+| **Then** | The app opens on your first Bot | At a desktop, OpenBots opens in that computer's browser. Over SSH or with no desktop, it prints a sign-in link to open from your own computer ([From your laptop](#from-your-laptop)). `openbots` is the command from then on |
 
 Both install the same OpenBots into `~/.openbots`, so you can start with one and use the other
 later: the app's install has the `openbots` command too.
@@ -21,6 +21,12 @@ later: the app's install has the `openbots` command too.
 Your Bots run on [Claude Code](https://code.claude.com/). You don't install it first: if you
 already use it, OpenBots finds it and uses its sign-in, and if you don't, the first screen
 installs it and signs you in (**Connect Claude**, [What you need](#what-you-need)).
+
+Use Codex and not Claude? Bots can run on Codex, with a few more steps and no first Bot made for
+you: press **Not now** on **Connect Claude**, sign Codex in once for your Bots in a terminal
+(`CODEX_HOME=~/.openbots/codex-bots codex login`: your own `~/.codex` sign-in isn't used), then
+open **New Bot › Start blank** and pick **Bots (Codex)** as its provider. OpenBot, the first
+Bot the app makes for you, waits for Claude. [Codex Bots](codex-bots.md) has the details.
 
 ## The desktop app
 

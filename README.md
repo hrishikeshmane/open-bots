@@ -29,13 +29,14 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 curl -fsSL https://raw.githubusercontent.com/hrishikeshmane/open-bots/main/install.sh | sh
 ```
 
-It takes about a minute and opens OpenBots in your browser. Later, `openbots update` moves to the newest release.
+It takes about a minute. At a desktop it then opens OpenBots in that computer's browser, signed in. Over SSH, or on a server with no desktop, it prints a one-time sign-in link instead: from your own computer, `openbots connect you@your-server` opens it there ([without installing OpenBots there too](docs/guide/install.md#from-your-laptop)). Later, `openbots update` moves to the newest release.
 
 Your Bots run on your Claude plan. Already use [Claude Code](https://code.claude.com/)? OpenBots uses its sign-in. If not, the first screen connects Claude for you.
+Use Codex and not Claude? It takes a few more steps: press **Not now** on Connect Claude, sign Codex in once for your Bots (`CODEX_HOME=~/.openbots/codex-bots codex login` in a terminal), then make a Bot with **New Bot › Start blank** and pick **Bots (Codex)**. [Codex Bots](docs/guide/codex-bots.md)
 The Mac app isn't signed by Apple yet, so macOS asks before it opens: [what to click](docs/guide/install.md#the-desktop-app).
 Everything else is in [Install in detail](docs/guide/install.md).
 
-OpenBots 0.6.0-alpha.13 is a private beta. Testing it? Start with [the beta guide](docs/beta.md).
+OpenBots 0.6.0-alpha.13 is an early test version (an alpha), with rough edges. Testing it? Start with [the beta guide](docs/beta.md).
 
 ## What you can do
 
