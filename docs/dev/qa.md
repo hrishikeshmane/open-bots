@@ -112,6 +112,22 @@ minute, private stack, real CDP touches at 390×844) checks taps against the bui
 on a roster row or a pin opens the chat, a 250 ms press is still a tap, a 750 ms long press opens
 the actions sheet, and a message opens its sheet on a long press only.
 
+## Appearance: themes, chat width, motion
+
+`node scripts/qa/appearance-e2e.ts [--t3-port 5645 --control-port 5651 --web-port 5656] [--out DIR]
+[--themes black,warm] [--keep]` on the built app and a private stack (fake agent; about 6 min):
+each theme tile applies its palette in the same task with no transition running, the arrows move
+and choose, Ctrl+Shift+L swaps Warm and Black; a cold and a warm load with each palette stored is that
+palette from the first frame (an in-page trace from the first script, `frames-*.json`); Narrow,
+Medium and Wide give the feed's column and the composer 608, 736 and 960 px at 1440 and nothing at
+390, where Settings has no row; Motion › Reduced sets the distances to 0 and 1 and entrances to a
+fade, and the computer's own reduced setting still wins under System; a signed-out browser and a
+browser whose storage throws still paint. It also shoots the surfaces calm-shots doesn't (a code
+block and a table, the panel's three tabs, the model and avatar pickers, a toast, the palette over
+Settings, Settings' pages, first run, forced colours, 200% text). `calm-shots.ts --themes black,warm`
+shoots the rest. Units: `bot-ui` `theme.contrast.test.ts` (all four palettes), `useTheme.test.ts`,
+`ThemeTiles.render.test.tsx`, `lib/reducedMotion.test.ts`; bot-web `app/prePaint.test.ts`.
+
 ## A Bot's chat on every load (qa-fresh L-01)
 
 `node scripts/qa/bot-load-e2e.ts [--runs 10] [--delay-ms 2500] [--plain 0] [--t3-port 5063
