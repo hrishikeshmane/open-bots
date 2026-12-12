@@ -44,7 +44,10 @@ import { HandoffSettings } from "./HandoffSettings";
 import { OwnerNameSection } from "./OwnerName";
 import { Fold, Folds, NEEDS_CONTROLS, Row, SECONDARY, Section, Segmented, SwitchRow, useSettingsTarget } from "./rows";
 import { SECTION_SUBTITLES, settingsLink, type SettingsSectionId } from "./sections";
-import { ThemeTiles, UsageSummary } from "./later";
+import { ThemeTiles } from "./later";
+import { PlanRings, UsageSummary } from "../account/PlanCard";
+import { weeklyWindowOf } from "../account/usePlan";
+import { DesktopSettings } from "./DesktopSettings";
 import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
@@ -256,6 +259,8 @@ function GeneralPage() {
         />
       </Section>
       <RoutineZoneSection />
+      {/* In the desktop app only (settings-plus §1): Open at login and Quick ask. A browser has no group. */}
+      <DesktopSettings />
     </>
   );
 }
@@ -351,10 +356,15 @@ function VoicePage() {
 }
 
 function UsagePage() {
+  const environmentId = useActiveServer().environment?.environmentId ?? null;
   // The Bots' providers are the computer's (a phone's token can't set them up).
   return (
     <>
-      <UsageSummary />
+      {/* SP4 (settings-plus §1.9): does this week's scheduled work fit, then a ring per limit. */}
+      <Section id="plan-usage" title="Usage">
+        <UsageSummary environmentId={environmentId} />
+      </Section>
+      <PlanRings environmentId={environmentId} />
       {useIsPhoneCredential() ? (
         <Section id="providers" title="Providers">
           <Row description="Providers are set up on your computer." title="On your computer" />
@@ -476,6 +486,8 @@ function usePageSubtitle(section: SettingsSectionId): ReactNode {
       return quiet.enabled ? `Quiet from ${quiet.start} to ${quiet.end}.` : "Quiet hours are off. Pushes arrive any time.";
     }
     case "usage": {
+      const weekly = weeklyWindowOf(meter);
+      if (weekly !== null) return weekly.usedPercent >= 100 ? "This week's limit is used up." : `${formatPercent(weekly.usedPercent)} of this week's limit used.`;
       const used = meter?.window?.usedPercent;
       return used === undefined ? SECTION_SUBTITLES.usage : `${formatPercent(used)} of your plan used.`;
     }

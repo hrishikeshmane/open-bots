@@ -5,14 +5,12 @@
  *   ThemeTiles       SP1  @open-bots/bot-ui/components/ThemeTiles  (stand-in: Light / Dark / System)
  *   DayLine          SP2  landed: @open-bots/bot-ui/components/DayLine, mounted by ./QuietDayLine
  *   VoiceTiles       SP3  landed: Settings › Voice mounts it (./VoiceSettings)
- *   UsageSummary     SP4  ../account/PlanCard                      (stand-in: today's plan card)
- *   PlanRings        SP4  ../account/PlanCard                      (not mounted: its row waits)
- *   DesktopSettings  SP4  ./DesktopSettings                        (not mounted: its rows wait)
+ *   UsageSummary     SP4  landed: ../account/PlanCard, with PlanRings
+ *   DesktopSettings  SP4  landed: ./DesktopSettings
  * PushBanner (SP2) is its own file, ./PushBanner.tsx (landed).
  */
 import { useTheme, type ThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
 
-import { PlanUsageSection } from "./ProvidersSettings";
 import { Segmented } from "./rows";
 
 const THEMES: ReadonlyArray<readonly [ThemePreference, string]> = [
@@ -25,9 +23,4 @@ const THEMES: ReadonlyArray<readonly [ThemePreference, string]> = [
 export function ThemeTiles() {
   const theme = useTheme();
   return <Segmented label="Theme" onChange={(next) => theme.setPreference(next)} options={THEMES} testId="theme-select" value={theme.preference} />;
-}
-
-/** The weekly "does it fit" card and bar: today's plan card. */
-export function UsageSummary() {
-  return <PlanUsageSection />;
 }
