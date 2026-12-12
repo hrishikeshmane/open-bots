@@ -367,7 +367,7 @@ export async function runSetup(ctx) {
   // Credential-looking folders Bots may still read: a hint (`openbots status` lists each one).
   const credentialDirs = credentialLookingDirs({ home, skip: [layout.root] });
   if (full) for (const found of credentialDirs) note("Secrets", credentialHint(found, { short, hostEnv: hostEnvFile(layout) }));
-  else if (credentialDirs.length > 0 && changes.length > 0) note("Secrets", `${credentialDirs.length === 1 ? "a folder in your home looks" : `${credentialDirs.length} folders in your home look`} like sign-ins Bots could read: \`openbots status\` says which`);
+  else if (credentialDirs.length > 0 && changes.length > 0) note("Secrets", `${credentialDirs.length === 1 ? "a folder in your home looks" : `${credentialDirs.length} folders in your home look`} like sign-ins Bots could read: \`openbots status --verbose\` says which`);
 
   // 3. Claude Code and Codex: found, never asked about; the app's first screen installs Claude Code.
   const claude = findProviderCli("claude", { home, root: layout.root });

@@ -19,7 +19,7 @@ import { parseArgs } from "node:util";
 import { botsModelsInfo } from "../src/control/botsSettings.mjs";
 import { codexProviderEnvironment } from "../src/control/codexBotsConfig.mjs";
 import { challengeControl } from "../src/control/challenge.mjs";
-import { controlPaths, controlUrl, credentialHint, credentialLookingDirs } from "../src/control/config.mjs";
+import { controlPaths, controlUrl, credentialLines, credentialLookingDirs } from "../src/control/config.mjs";
 import { channelsStatusText, channelsSummaries } from "../src/channels/statusLine.mjs";
 import { forgetPairingOrigins, launcherWebPort, pairingControlParams, prepareControl } from "../src/control/launcher.mjs";
 import { readControlToken } from "../src/control/token.mjs";
@@ -1355,7 +1355,8 @@ async function status() {
     for (const note of nativeSettings) show(note.found ? `  ${note.text}` : `  ! ${note.text}`);
     const home = os.homedir();
     const short = (p) => (p === home || p.startsWith(`${home}${path.sep}`) ? `~${p.slice(home.length)}` : p);
-    for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
+    // One line for many (mac-pass: 15 on a real home made a wall); `--verbose` lists each and the host.env line.
+    for (const line of credentialLines(credentialDirs, { short, hostEnv: hostEnvFile(layout), verbose: values.verbose === true, home, existing: process.env.OPEN_BOTS_SECRET_DIRS ?? "" })) show(`  ${line}`);
   }
   if (!values.json && service !== null) {
     show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);

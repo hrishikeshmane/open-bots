@@ -773,8 +773,11 @@ Bots can never read the usual credential folders (`~/.ssh`, `~/.aws`, `~/.config
 of your own may keep its login somewhere else. `openbots setup` and `openbots status` list the
 folders in your home that look like credentials but that Bots could still read: a cloud CLI's
 folder, or a folder whose name or contents say cookie, token, credential, secret, auth or sso. For
-example, `~/.corp-login looks like credentials (cookie)`. Add the ones that are to
-`OPEN_BOTS_SECRET_DIRS` in `config/host.env`. It's only a hint: nothing is denied until you add it.
+example, `~/.corp-login looks like credentials (cookie)`. When there are several, `status` says how
+many in one line; `openbots status --verbose` lists each with the name that matched, and prints the
+one `OPEN_BOTS_SECRET_DIRS=…` line for `config/host.env` that keeps Bots out of all of them (with
+what the line already had). Add the ones that are credentials to `OPEN_BOTS_SECRET_DIRS` in
+`config/host.env`. It's only a hint: nothing is denied until you add it.
 
 ## The installable app's offline copy
 
