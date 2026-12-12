@@ -1,4 +1,4 @@
-import { resolveTheme, readThemePreference, setThemePreference } from "@open-bots/bot-ui/hooks/useTheme";
+import { readThemePreference, setThemePreference, toggledPreference } from "@open-bots/bot-ui/hooks/useTheme";
 import { createRoute, lazyRouteComponent } from "@tanstack/react-router";
 import { createElement } from "react";
 import { Settings2Icon } from "lucide-react";
@@ -46,8 +46,8 @@ export default defineFeature({
       group: "Appearance",
       shortcut: "mod+shift+l",
       inModal: true,
-      keywords: ["theme", "dark mode", "appearance"],
-      run: () => setThemePreference(resolveTheme(readThemePreference()) === "dark" ? "light" : "dark"),
+      keywords: ["theme", "dark mode", "appearance", "black", "warm"],
+      run: () => setThemePreference(toggledPreference(readThemePreference())),
     },
     ...paletteEntries,
   ],

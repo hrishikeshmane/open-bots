@@ -1,33 +1,56 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 /**
- * Light/dark appearance for open-bots surfaces. The resolved mode is the
- * `.dark` class on <html> (styles/theme.css). The preference is stored in
- * localStorage under THEME_STORAGE_KEY; apps should run `applyStoredTheme()`
- * (or the inline equivalent in index.html) before first paint.
+ * The look of open-bots surfaces (settings-plus.md §1.2, §2). Four palettes in two families: Light
+ * and Warm are light, Dark and Black are dark. "system" is Light or Dark as the computer is set.
+ * On <html>: `.dark` for the dark family (Tailwind's `dark:` keys on it), `data-palette` for the
+ * palette itself (styles/theme.css), and `color-scheme`. The preference is stored in localStorage
+ * under THEME_STORAGE_KEY; apps run `applyStoredTheme()` (and bot-web's index.html its inline
+ * twin, which must stay in step) before first paint.
  */
-export type ThemePreference = "light" | "dark" | "system";
+export type ThemePreference = "light" | "dark" | "black" | "warm" | "system";
+/** The family: what `.dark` says. */
 export type ResolvedTheme = "light" | "dark";
+export type Palette = "light" | "dark" | "black" | "warm";
 
+export const THEME_PREFERENCES: ReadonlyArray<ThemePreference> = ["light", "warm", "system", "dark", "black"];
 export const THEME_STORAGE_KEY = "openbots:theme";
 const listeners = new Set<() => void>();
+
+const FAMILY: Readonly<Record<Palette, ResolvedTheme>> = { light: "light", warm: "light", dark: "dark", black: "dark" };
+/**
+ * ⌘⇧L: the other side of the pair the look belongs to. Light and Dark swap, and so do Warm and
+ * Black, so pressing it twice always comes back to where you were.
+ */
+const TOGGLED: Readonly<Record<Palette, Palette>> = { light: "dark", dark: "light", warm: "black", black: "warm" };
 
 function systemPrefersDark(): boolean {
   return typeof window !== "undefined" && window.matchMedia?.("(prefers-color-scheme: dark)").matches === true;
 }
 
+const isPreference = (value: unknown): value is ThemePreference => typeof value === "string" && (THEME_PREFERENCES as ReadonlyArray<string>).includes(value);
+
 export function readThemePreference(): ThemePreference {
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    return stored === "light" || stored === "dark" || stored === "system" ? stored : "system";
+    return isPreference(stored) ? stored : "system";
   } catch {
     return "system";
   }
 }
 
-export function resolveTheme(preference: ThemePreference, prefersDark = systemPrefersDark()): ResolvedTheme {
+export function resolvePalette(preference: ThemePreference, prefersDark = systemPrefersDark()): Palette {
   if (preference === "system") return prefersDark ? "dark" : "light";
   return preference;
+}
+
+export function resolveTheme(preference: ThemePreference, prefersDark = systemPrefersDark()): ResolvedTheme {
+  return FAMILY[resolvePalette(preference, prefersDark)];
+}
+
+/** What ⌘⇧L switches to from `preference` (from System: the opposite of what shows now). */
+export function toggledPreference(preference: ThemePreference, prefersDark = systemPrefersDark()): ThemePreference {
+  return TOGGLED[resolvePalette(preference, prefersDark)];
 }
 
 /** The class (styles/theme.css) that zeroes every transition and animation during a switch. */
@@ -36,15 +59,18 @@ const NO_TRANSITIONS_CLASS = "no-transitions";
 /**
  * Applies a preference to <html>. `suppressTransitions` (runtime switches) makes the switch one
  * clean cut, as in T3: without it every `transition-colors` surface would fade on its own clock
- * while the rest of the page cuts. Only when the resolved theme actually changes.
+ * while the rest of the page cuts. Only when the palette actually changes. Returns the family.
  */
 export function applyTheme(preference: ThemePreference, options: { readonly suppressTransitions?: boolean } = {}): ResolvedTheme {
-  const resolved = resolveTheme(preference);
+  const palette = resolvePalette(preference);
+  const resolved = FAMILY[palette];
   if (typeof document !== "undefined") {
     const root = document.documentElement;
-    const suppress = options.suppressTransitions === true && root.classList.contains("dark") !== (resolved === "dark");
+    const shown: Palette = (root.dataset.palette as Palette | undefined) ?? (root.classList.contains("dark") ? "dark" : "light");
+    const suppress = options.suppressTransitions === true && shown !== palette;
     if (suppress) root.classList.add(NO_TRANSITIONS_CLASS);
     root.classList.toggle("dark", resolved === "dark");
+    root.dataset.palette = palette;
     root.style.colorScheme = resolved;
     syncThemeColor();
     if (suppress) {
@@ -52,7 +78,7 @@ export function applyTheme(preference: ThemePreference, options: { readonly supp
       void root.offsetHeight;
       requestAnimationFrame(() => {
         // Restyle again before turning them back on: React commits what depends on the theme
-        // (the selected Appearance button) after the flush above, and that must cut too.
+        // (the chosen tile) after the flush above, and that must cut too.
         void root.offsetHeight;
         root.classList.remove(NO_TRANSITIONS_CLASS);
       });
@@ -112,8 +138,9 @@ function subscribe(listener: () => void): () => void {
 export function useTheme() {
   const preference = useSyncExternalStore(subscribe, readThemePreference, () => "system" as const);
   const resolved = resolveTheme(preference);
+  const palette = resolvePalette(preference);
   const toggle = useCallback(() => {
-    setThemePreference(resolveTheme(readThemePreference()) === "dark" ? "light" : "dark");
+    setThemePreference(toggledPreference(readThemePreference()));
   }, []);
-  return { preference, resolved, setPreference: setThemePreference, toggle };
+  return { preference, resolved, palette, setPreference: setThemePreference, toggle };
 }

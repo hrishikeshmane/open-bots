@@ -106,14 +106,19 @@ describe("Settings addresses", () => {
     for (const entry of voice) expect(searchSettings(entry.title!).some((result) => result.id === entry.id && result.section === "voice"), entry.id).toBe(true);
   });
 
+  it("finds the appearance rows by their titles and by the new looks' names", () => {
+    for (const [query, id] of [["Chat width", "chat-width"], ["Motion", "motion"], ["black", "theme"], ["warm", "theme"], ["reduced motion", "motion"]] as const)
+      expect(searchSettings(query).some((result) => result.id === id && result.section === "general"), query).toBe(true);
+  });
+
   it("searches only the pages this device shows", () => {
     const sections = SETTINGS_SECTIONS.map((section) => section.id).filter((id) => id !== "voice");
     expect(searchSettings("dictation key", sections).some((result) => result.section === "voice")).toBe(false);
   });
 
   it("hides a row whose unit hasn't landed: no search, no link, its page instead", () => {
-    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["voice", "proactive"]);
-    expect(PENDING_ROWS.map((entry) => entry.id).toSorted()).toEqual(["chat-width", "desktop-app", "motion", "open-at-login", "plan-limits", "quick-ask"].toSorted());
+    expect(Object.entries(LANDED).filter(([, landed]) => landed).map(([unit]) => unit)).toEqual(["appearance", "voice", "proactive"]);
+    expect(PENDING_ROWS.map((entry) => entry.id).toSorted()).toEqual(["desktop-app", "open-at-login", "plan-limits", "quick-ask"].toSorted());
     for (const entry of PENDING_ROWS) {
       expect(SETTINGS_ROWS.some((live) => live.id === entry.id)).toBe(false);
       if (entry.title !== undefined) expect(searchSettings(entry.title).some((result) => result.id === entry.id), entry.id).toBe(false);

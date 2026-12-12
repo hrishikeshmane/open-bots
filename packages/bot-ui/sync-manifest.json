@@ -455,6 +455,13 @@
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed"
     },
     {
+      "upstream": "components/settings/ThemeWireframe.tsx",
+      "local": "src/components/ThemeWireframe.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the frame, panes and diagonal clip as upstream; each pane is painted by a palette's own tokens (data-palette, theme.css) instead of a colors prop (ThemePreviewCircles and T3's theme definitions not taken); the drawing is OpenBots' chat (a sidebar of Bots, two Bot bubbles and yours, the composer) instead of threads and a side panel; ThemeTiles.tsx wraps it"
+    },
+    {
       "upstream": "components/ui/textarea.tsx",
       "local": "src/components/textarea.tsx",
       "mode": "copy",
