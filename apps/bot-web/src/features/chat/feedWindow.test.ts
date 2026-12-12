@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { FIRST_ROWS, HEAD_ROWS, MEASURE_CAP, TAIL_ROWS, mountedRows, nextSpan, spanAt, toMeasure } from "./feedWindow";
+import { CHUNK_ROWS, FIRST_ROWS, FLAT_TAIL, HEAD_ROWS, MEASURE_CAP, MIN_CHUNK, TAIL_ROWS, assignChunks, mountedRows, nextSpan, spanAt, toMeasure } from "./feedWindow";
 
 // Rows 100px tall, 10px apart: row i spans [110 i, 110 i + 100].
 const top = (index: number) => index * 110;
@@ -66,5 +66,65 @@ describe("toMeasure", () => {
     expect(toMeasure(page, (key) => key === "row:3")).toHaveLength(49);
     const chat = Array.from({ length: MEASURE_CAP + 1 }, (_, index) => `row:${index}`);
     expect(toMeasure(chat, () => false)).toEqual([]);
+  });
+});
+
+describe("assignChunks", () => {
+  const keys = (count: number) => Array.from({ length: count }, (_, index) => `row:${index}`);
+  const run = (list: ReadonlyArray<string>, assigned: Map<string, string>, options: { full?: ReadonlySet<number>; joined?: ReadonlySet<number> } = {}) =>
+    assignChunks({ count: list.length, keyAt: (index) => list[index]!, empty: (index) => !(options.full?.has(index) ?? false), joinedAbove: (index) => options.joined?.has(index) ?? false, assigned });
+  /** The runs of one box id, in order: [id, length]. */
+  const boxes = (ids: ReadonlyArray<string | null>) => {
+    const out: Array<[string | null, number]> = [];
+    for (const id of ids) {
+      const last = out.at(-1);
+      if (last !== undefined && last[0] === id) last[1] += 1;
+      else out.push([id, 1]);
+    }
+    return out;
+  };
+
+  it("leaves a short chat and the newest rows in the root, and boxes the older rows", () => {
+    expect(run(keys(FLAT_TAIL + 10), new Map()).every((id) => id === null)).toBe(true);
+    const ids = run(keys(1000), new Map());
+    expect(ids.slice(-FLAT_TAIL).every((id) => id === null)).toBe(true);
+    const runs = boxes(ids.slice(0, -FLAT_TAIL));
+    expect(runs.every(([id, length]) => id !== null && length <= CHUNK_ROWS)).toBe(true);
+    expect(new Set(runs.map(([id]) => id)).size).toBe(runs.length);
+  });
+
+  it("keeps a row in its box as rows arrive at both ends, and boxes newcomers once there are enough", () => {
+    const assigned = new Map<string, string>();
+    const list = keys(500);
+    const first = run(list, assigned);
+    const older = [...Array.from({ length: 100 }, (_, index) => `old:${index}`), ...list, ...Array.from({ length: 20 }, (_, index) => `new:${index}`)];
+    const next = run(older, assigned);
+    list.forEach((key, index) => {
+      if (first[index] !== null) expect(next[index + 100]).toBe(first[index]);
+    });
+    expect(next.slice(0, 100).every((id) => id !== null)).toBe(true);
+    // Twenty rows crossed out of the tail: fewer than MIN_CHUNK would wait, these make a box.
+    expect(20).toBeGreaterThanOrEqual(MIN_CHUNK);
+    expect(next.slice(-FLAT_TAIL).every((id) => id === null)).toBe(true);
+  });
+
+  it("never boxes a row with content, and never cuts between rows drawn joined", () => {
+    const list = keys(400);
+    const full = new Set([3, 100, 101]);
+    const joined = new Set(Array.from({ length: 30 }, (_, index) => 50 + index));
+    const ids = run(list, new Map(), { full, joined });
+    for (const index of full) expect(ids[index]).toBeNull();
+    for (const index of joined) expect(ids[index]).toBe(ids[index - 1]);
+  });
+
+  it("undoes a box whose rows no longer run together", () => {
+    const assigned = new Map<string, string>();
+    const list = keys(300);
+    const ids = run(list, assigned);
+    const box = ids[10]!;
+    const split = [...list.slice(0, 20), "inserted", ...list.slice(20)];
+    const next = run(split, assigned);
+    // The id shows in one run only.
+    expect(boxes(next).filter(([id]) => id === box).length).toBeLessThanOrEqual(1);
   });
 });

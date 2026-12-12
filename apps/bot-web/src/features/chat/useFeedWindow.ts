@@ -9,10 +9,10 @@
  * own state, Show more or an open step group, would be lost with their content), the rows `keep`
  * names (the find bar's match), and every row while text is selected in the feed.
  */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
+import { createElement, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactElement, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, assignChunks, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
 
 interface KeyedRow {
   readonly key: string;
@@ -38,7 +38,13 @@ export interface FeedWindow {
   readonly afterCommit: () => void;
   /** Changes whenever which rows have content may have changed (for work that reads the rendered rows). */
   readonly version: string;
+  /** The rows' elements (one per row, in order) as the content root's children: older rows in boxes (feedWindow `assignChunks`). */
+  readonly group: (elements: ReadonlyArray<ReactElement>) => ReadonlyArray<ReactElement>;
 }
+
+/** The attribute on a box of older rows (feedWindow `assignChunks`). */
+export const CHUNK_ATTR = "data-feed-chunk";
+const sameElements = (a: ReadonlyArray<ReactElement>, b: ReadonlyArray<ReactElement>) => a.length === b.length && a.every((element, index) => element === b[index]);
 
 const keyOf = (target: EventTarget | null): string | null => (target instanceof Node ? ((target instanceof Element ? target : target.parentElement)?.closest<HTMLElement>("[data-row-key]")?.dataset.rowKey ?? null) : null);
 /** What holds a row's own state when used: a button, a field, a disclosure. */
@@ -112,6 +118,8 @@ export function useFeedWindow(options: {
   readonly keep?: ReadonlyArray<string> | undefined;
   /** True while the feed follows the bottom. */
   readonly anchored: () => boolean;
+  /** Row `index` is drawn joined to the row above it (a sibling rule): never split into two boxes. */
+  readonly joinedAbove?: ((index: number) => boolean) | undefined;
 }): FeedWindow {
   const { rows, scroller, content } = options;
   const rowsNow = useRef(rows);
@@ -156,7 +164,7 @@ export function useFeedWindow(options: {
   }
   for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
   // A row a link opened (`data-linked`) or that rings (`data-kept`, lib/cards.ts): its content stays.
-  for (const row of content.current?.querySelectorAll<HTMLElement>(":scope > [data-linked], :scope > [data-kept]") ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
+  for (const row of content.current?.querySelectorAll<HTMLElement>(`:scope > [data-linked], :scope > [data-kept], :scope > [${CHUNK_ATTR}] > [data-linked], :scope > [${CHUNK_ATTR}] > [data-kept]`) ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
   const arrived: Array<string> = [];
   for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
   for (const key of arrived) seen.current.add(key);
@@ -167,6 +175,34 @@ export function useFeedWindow(options: {
     keyAt: (index) => rows[index]!.key,
     pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key) || measuring.current.has(key),
   });
+  // Older rows in boxes: kept between renders by row key.
+  const chunkOf = useRef(new Map<string, string>());
+  const joinedAbove = options.joinedAbove;
+  const chunks = assignChunks({ count: rows.length, keyAt: (index) => rows[index]!.key, empty: (index) => mounted[index] === 0, joinedAbove: joinedAbove ?? (() => false), assigned: chunkOf.current });
+  const chunkElements = useRef(new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>());
+  const group = (elements: ReadonlyArray<ReactElement>): ReadonlyArray<ReactElement> => {
+    const out: Array<ReactElement> = [];
+    const made = new Map<string, { readonly children: ReadonlyArray<ReactElement>; readonly element: ReactElement }>();
+    for (let index = 0; index < elements.length; ) {
+      const id = chunks[index] ?? null;
+      if (id === null) {
+        out.push(elements[index]!);
+        index += 1;
+        continue;
+      }
+      let end = index + 1;
+      while (end < elements.length && chunks[end] === id) end += 1;
+      const children = elements.slice(index, end);
+      const kept = chunkElements.current.get(id);
+      // The same rows' elements: the same box element, which React skips whole.
+      const element = kept !== undefined && sameElements(kept.children, children) ? kept.element : createElement("div", { className: "flex flex-col", [CHUNK_ATTR]: "", key: `chunk:${id}` }, children);
+      made.set(id, { children, element });
+      out.push(element);
+      index = end;
+    }
+    chunkElements.current = made;
+    return out;
+  };
   // Where the reader is, read before this render's commit changes any row: held after it (afterCommit).
   // Not while the feed follows the bottom: it keeps the view there itself.
   const element = scroller.current;
@@ -320,6 +356,7 @@ export function useFeedWindow(options: {
     for (const key of guesses.current.keys()) if (!keys.has(key)) guesses.current.delete(key);
     for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
     for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
+    for (const key of chunkOf.current.keys()) if (!keys.has(key)) chunkOf.current.delete(key);
     for (const [key, height] of heights.current) {
       if (keys.has(key)) continue;
       heights.current.delete(key);
@@ -376,5 +413,5 @@ export function useFeedWindow(options: {
     [scroller],
   );
 
-  return { mounted, heightOf, rowRef, anchorIn, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
+  return { mounted, heightOf, rowRef, anchorIn, onScroll: schedule, onPress, onPointerDown, onFocus, onBlur, afterCommit, group, version: `${version}:${spanIndexes?.from ?? -1}:${spanIndexes?.to ?? -1}` };
 }

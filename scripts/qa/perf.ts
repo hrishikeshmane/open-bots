@@ -300,6 +300,8 @@ const fail = (what: string) => {
 };
 
 const FEED = `document.querySelector('[data-testid="main-pane"] [data-testid="chat-feed"]')`;
+/** The feed's newest 30 rows: the content root's last children (older rows may sit in boxes there). */
+const TAIL_ROWS = `(() => { const rows = []; for (let row = ${FEED}.firstElementChild.lastElementChild; row !== null && rows.length < 30; row = row.previousElementSibling) if (row.hasAttribute("data-row-key")) rows.push(row); return rows; })()`;
 /** True in the frame in which the feed's last reply holds `marker` and is inside the view. */
 const lastMessageShown = (marker: string) =>
   `(() => { const feed = ${FEED}; if (!feed) return false; const rows = feed.querySelectorAll('[data-row="assistant"]'); const last = rows[rows.length - 1]; if (!last || !last.textContent.includes(${JSON.stringify(marker)})) return false; const box = last.getBoundingClientRect(); return box.height > 0 && box.bottom > 0 && box.top < innerHeight; })()`;
@@ -671,15 +673,18 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
   const out: Flat = {};
   const marker = `stream-${Math.random().toString(36).slice(2, 8)}-end`;
   await page.evaluate(`window.__perf.walk = ${options.walk === true}, 0`);
-  const replies = await page.evaluate(`${FEED}.querySelectorAll('[data-row="assistant"]').length`);
-  const users = await page.evaluate(`${FEED}.querySelectorAll('[data-row="user"]').length`);
+  // The marks look only at the feed's last rows (the content root's last children): a count over
+  // every row each frame cost the page time in proportion to the chat's length, which it then
+  // reported as the stream's own (about 26 ms a second in the fully loaded chat).
+  await page.evaluate(`window.__perf.tailBefore = new Set(${TAIL_ROWS}.map((row) => row.dataset.rowKey)), 0`);
+  const fresh = (kind: string) => `${TAIL_ROWS}.some((row) => row.dataset.row === ${JSON.stringify(kind)} && !window.__perf.tailBefore.has(row.dataset.rowKey))`;
   await typeMessage(page, scriptMessage(streamText(marker), 12));
   const before = await taskMs(page);
   await page.evaluate("window.__perf.framesStart(), 0");
   const done = await arm(page, {
-    sent: `${FEED}.querySelectorAll('[data-row="user"]').length > ${users}`,
-    firstText: `${FEED}.querySelectorAll('[data-row="assistant"]').length > ${replies}`,
-    done: `(() => { const rows = ${FEED}.querySelectorAll('[data-row="assistant"]'); const last = rows[rows.length - 1]; return !!last && last.textContent.includes(${JSON.stringify(marker)}); })()`,
+    sent: fresh("user"),
+    firstText: fresh("assistant"),
+    done: `${TAIL_ROWS}.some((row) => row.dataset.row === "assistant" && row.textContent.includes(${JSON.stringify(marker)}))`,
   });
   const profiling = values["cpu-profile"] !== undefined && !options.typing && !options.walk;
   if (profiling) {

@@ -703,7 +703,9 @@ const ROOM = "feed-window-room";
 const PEER = "feed-window-peer";
 const ROOM_PAIRS = 400;
 /** The far reply a line near the bottom quotes (its Reply), and that quote's own line. */
-const QUOTED = 12;
+const QUOTED = ROOM_PAIRS - 150;
+/** The room host reads a log's newest 500 lines for a page. */
+const ROOM_READ = 500;
 const quotedText = (index: number) => `Note ${index + 1}: the brief is updated and the two open items are tracked. rr-${index}`;
 type RoomSeed = { readonly version: number; readonly slug: string; readonly lines: number; readonly quotedId: string; readonly quotingId: string };
 const roomSeedFile = path.join(state, "feed-window-room.json");
@@ -726,12 +728,19 @@ const roomId = (stamp: number, n: number) => {
 async function seedRoom(control: ReturnType<typeof makeControlClient>, environmentId: string): Promise<RoomSeed> {
   if (fs.existsSync(roomSeedFile)) {
     const saved = JSON.parse(fs.readFileSync(roomSeedFile, "utf8")) as RoomSeed;
-    if (saved.version === 1) return saved;
+    if (saved.version === 2) return saved;
+    await control.rooms.remove(saved.slug);
   }
   say(`seeding the group chat (${ROOM_PAIRS * 2} lines)`);
   const listing = await control.listBots();
   if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
   if (!listing.value.bots.some((bot: { readonly botId: string }) => bot.botId === PEER)) await makeBot(control, listing.value.root, environmentId, PEER, "Feed Peer");
+  // A room's seats copy each Bot's AGENTS.md and SOUL.md.
+  for (const slug of [SLUG, PEER]) {
+    const workspaceRoot = path.join(listing.value.root, slug);
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "AGENTS.md", `# ${slug}\n\nQA: the windowed group chat.\n`));
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "SOUL.md", "Be brief.\n"));
+  }
   await control.ensureBotsProvider();
   const made = await control.rooms.create({ name: "Feed Window Room", purpose: "QA: the windowed group chat.", bots: [SLUG, PEER], lead: SLUG, budget: 5_000_000 });
   if (!made.ok) throw new Error(`room: ${made.error}`);
@@ -772,7 +781,7 @@ async function seedRoom(control: ReturnType<typeof makeControlClient>, environme
     lines.push({ ...reply, id: replyId, createdAt: at(1), author, text, mentions: [], causation: { ...reply.causation, rootId: ownerId, ...(reply.causation?.parentId ? { parentId: ownerId } : {}) } });
   }
   fs.writeFileSync(file, `${[...lines.map((line) => JSON.stringify(line)), ...existing].join("\n")}\n`, { mode: 0o600 });
-  const result: RoomSeed = { version: 1, slug, lines: lines.length + existing.length, quotedId, quotingId };
+  const result: RoomSeed = { version: 2, slug, lines: lines.length + existing.length, quotedId, quotingId };
   fs.writeFileSync(roomSeedFile, `${JSON.stringify(result, null, 2)}\n`, { mode: 0o600 });
   return result;
 }
@@ -1017,15 +1026,19 @@ try {
     await page.waitFor("[data-testid=room-feed] [data-row-key]", { timeout: 30_000 });
     await ev(page, "__fw.settle(3000, 8)");
     const open = await ev<Stats & { lastKey: string | null; lastFilled: boolean }>(page, `(() => { const s = __fw.stats(); const rows = __fw.rows(__fw.feed()); const last = rows[rows.length - 1]; return { ...s, lastKey: last ? last.dataset.rowKey : null, lastFilled: !!last && !last.hasAttribute("data-row-empty") }; })()`);
-    check("room open: at the newest line, mounted rows bounded, one wrapper per line", open.gap <= 2 && open.lastFilled && open.wrappers >= ROOM_PAIRS * 2 && open.unique === open.wrappers && open.mounted <= 80 && open.placeholdersWithChildren === 0, { wrappers: open.wrappers, unique: open.unique, mounted: open.mounted, gap: r1(open.gap), lastFilled: open.lastFilled });
-    // Window steps through the middle, up then down: the first line in view moves by exactly the step.
+    check("room open: at the newest line, mounted rows bounded, one wrapper per line", open.gap <= 2 && open.lastFilled && open.wrappers >= Math.min(ROOM_PAIRS * 2, ROOM_READ) && open.unique === open.wrappers && open.mounted <= 80 && open.placeholdersWithChildren === 0, { wrappers: open.wrappers, unique: open.unique, mounted: open.mounted, gap: r1(open.gap), lastFilled: open.lastFilled });
+    // Window steps through the middle, up then down: the first line in view moves by exactly a step of
+    // up to a screen (it stays in view; a longer step passes lines no one measured yet: these 500
+    // lines came in one read, more than the window measures at once) and the new first line holds.
     await ev(page, `(async () => { const feed = __fw.feed(); feed.scrollTop = Math.round((feed.scrollHeight - feed.clientHeight) * 0.5); await __fw.settle(2000, 5); return 0; })()`);
     const list = [0.3, 0.8, 1, 1.5, 2, 0.5, 1.2, 0.4];
     for (const [name, direction] of [["up", -1], ["down", 1]] as const) {
       const steps = await ev<Array<{ screens: number; step: number; applied: number; err: number; drift: number; mounted: number }>>(page, `__fw.steps(${JSON.stringify(list)}, ${direction})`);
       const worst = steps.reduce((most, step) => (step.err > most.err ? step : most), steps[0]!);
       const drift = Math.max(...steps.map((step) => step.drift));
-      check(`room window steps ${name}: the first line in view moved by exactly the step and then held (2 px)`, steps.every((step) => step.err <= 2) && drift <= 2, { worst, worstDrift: drift, mountedMax: Math.max(...steps.map((step) => step.mounted)) });
+      const near = steps.filter((step) => step.screens <= 1);
+      const worstNear = near.reduce((most, step) => (step.err > most.err ? step : most), near[0]!);
+      check(`room window steps ${name}: the first line in view moved by exactly a step of up to a screen, and every new first line held (2 px)`, near.every((step) => step.err <= 2) && drift <= 2, { worstNear, worstAny: worst, worstDrift: drift, mountedMax: Math.max(...steps.map((step) => step.mounted)) });
     }
     // A selection over four lines in the middle survives scrolling a screen away and back.
     const selected = await ev<{ ok: boolean; text: string; from: string; to: string } | null>(page, `(() => {
@@ -1057,6 +1070,7 @@ try {
       const view = __fw.view(feed);
       const start = messages().find((row) => { const box = row.getBoundingClientRect(); return box.top >= view.top && box.bottom <= view.bottom; });
       if (!start) return { moved: 0, distinct: 0, onRow: false, start: null };
+      const startKey = start.closest("[data-row-key]").dataset.rowKey;
       start.focus();
       const keys = [];
       for (let i = 0; i < 30; i += 1) {
@@ -1066,7 +1080,7 @@ try {
         const row = document.activeElement && document.activeElement.closest("[data-row-key]");
         keys.push(row ? row.dataset.rowKey : null);
       }
-      return { moved: keys.length, distinct: new Set(keys.filter(Boolean)).size, onRow: keys.every(Boolean), start: start.closest("[data-row-key]").dataset.rowKey };
+      return { moved: keys.length, distinct: new Set(keys.filter(Boolean)).size, onRow: keys.every(Boolean), start: startKey };
     })()`);
     check("room ↑ x30 from a line in view: thirty different lines, the focus always on a line", roving.onRow && roving.distinct === 30, roving);
     await ev(page, "document.activeElement && document.activeElement.blur(), 0");
@@ -1097,7 +1111,8 @@ try {
     check("room quote jump: the far line it quotes fills, sits in view and rings", jump.clicked && jump.filled && jump.inView && jump.rang, jump);
     // Sent at the bottom: the line, the working row and the reply each in view at the bottom.
     await ev(page, `(async () => { const feed = __fw.feed(); for (let i = 0; i < 8; i += 1) { feed.scrollTop = feed.scrollHeight; await __fw.frame(); } await __fw.settle(2000, 5); return 0; })()`);
-    const replies = await ev<number>(page, `__fw.feed().querySelectorAll("[data-testid=room-reply]").length`);
+    // The newest line before the send (rows far up are empty, so no count of replies would do).
+    const lastBefore = await ev<string | null>(page, `(() => { const rows = __fw.rows(__fw.feed()); return rows.length ? rows[rows.length - 1].dataset.rowKey : null; })()`);
     const marker = newMarker("room");
     await ev(page, `(async () => {
       window.__room = { frames: 0, off: 0, pendingSeen: false, pendingOff: 0, worst: 0 };
@@ -1121,7 +1136,7 @@ try {
     let landed = false;
     for (let tries = 0; tries < 75 && !landed; tries += 1) {
       await sleep(400);
-      landed = await ev<boolean>(page, `__fw.feed().querySelectorAll("[data-testid=room-reply]").length > ${replies} && !__fw.feed().querySelector("[data-testid=room-pending]")`);
+      landed = await ev<boolean>(page, `(() => { const feed = __fw.feed(); const rows = __fw.rows(feed); const last = rows[rows.length - 1]; return !!last && last.dataset.rowKey !== ${JSON.stringify(lastBefore)} && !!last.querySelector("[data-testid=room-reply]") && !feed.querySelector("[data-testid=room-pending]"); })()`);
     }
     await sleep(800);
     const follow = await ev<{ frames: number; off: number; worst: number; pendingSeen: boolean; pendingOff: number; gap: number; lastIsReply: boolean }>(page, `(() => { window.__room.done = true; const feed = __fw.feed(); const rows = __fw.rows(feed); const last = rows[rows.length - 1]; return { ...window.__room, gap: feed.scrollHeight - feed.scrollTop - feed.clientHeight, lastIsReply: !!last && !!last.querySelector("[data-testid=room-reply]") }; })()`);

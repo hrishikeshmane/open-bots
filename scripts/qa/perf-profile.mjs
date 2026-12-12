@@ -3,15 +3,16 @@
 // time went, by function, with each minified frame mapped back to its source through the build's
 // source maps.
 //
-//   node scripts/qa/perf-profile.mjs <file.cpuprofile> [--dist apps/bot-web/dist] [--top 40] [--inclusive]
+//   node scripts/qa/perf-profile.mjs <file.cpuprofile> [--dist apps/bot-web/dist] [--top 40] [--inclusive] [--callers NAME]
 //
 // Self time is the time a function itself ran; --inclusive adds a second table of time inside a
-// function and everything it called (recursion counted once per stack).
+// function and everything it called (recursion counted once per stack); --callers NAME adds the
+// stacks (four frames up) that time in functions whose label starts with NAME came from.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { parseArgs } from "node:util";
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { dist: { type: "string", default: "apps/bot-web/dist" }, top: { type: "string", default: "40" }, inclusive: { type: "boolean", default: false } } });
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { dist: { type: "string", default: "apps/bot-web/dist" }, top: { type: "string", default: "40" }, inclusive: { type: "boolean", default: false }, callers: { type: "string" } } });
 const file = positionals[0];
 if (!file) throw new Error("usage: perf-profile.mjs <file.cpuprofile> [--dist DIR] [--top N] [--inclusive]");
 const profile = JSON.parse(fs.readFileSync(file, "utf8"));
@@ -103,6 +104,7 @@ const label = (node) => {
 };
 
 // Sample durations: timeDeltas[i] is the time before sample i.
+const callers = new Map();
 const self = new Map();
 const inclusive = new Map();
 const total = profile.endTime - profile.startTime;
@@ -113,6 +115,12 @@ for (let index = 0; index < profile.samples.length; index += 1) {
   const name = label(node);
   if (node.callFrame.functionName === "(idle)") idle += ms;
   self.set(name, (self.get(name) ?? 0) + ms);
+  if (values.callers !== undefined && name.startsWith(values.callers)) {
+    const stack = [];
+    for (let id = parent.get(node.id); id !== undefined && stack.length < 4; id = parent.get(id)) stack.push(label(byId.get(id)));
+    const key = stack.join(" < ");
+    callers.set(key, (callers.get(key) ?? 0) + ms);
+  }
   if (values.inclusive) {
     const seen = new Set();
     for (let id = node.id; id !== undefined; id = parent.get(id)) {
@@ -129,4 +137,8 @@ for (const [name, ms] of [...self].sort((a, b) => b[1] - a[1]).slice(0, top)) pr
 if (values.inclusive) {
   process.stdout.write("\nincl ms  share  function\n");
   for (const [name, ms] of [...inclusive].sort((a, b) => b[1] - a[1]).slice(0, top)) process.stdout.write(`${ms.toFixed(1).padStart(7)}  ${((ms / busy) * 100).toFixed(1).padStart(5)}%  ${name}\n`);
+}
+if (values.callers !== undefined) {
+  process.stdout.write(`\ncallers of ${values.callers}\n`);
+  for (const [stack, ms] of [...callers].sort((a, b) => b[1] - a[1]).slice(0, top)) process.stdout.write(`${ms.toFixed(1).padStart(7)}  ${stack}\n`);
 }

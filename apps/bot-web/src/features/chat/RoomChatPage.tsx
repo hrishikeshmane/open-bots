@@ -501,7 +501,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
               <p className="text-xs text-faint">{lead} answers unless you @mention someone.</p>
             </div>
           ) : null}
-          {rows.map(({ key, line, index }, at) => {
+          {view.group(rows.map(({ key, line, index }, at) => {
             // A line far from the view: its wrapper alone, at its height (feedWindow.ts).
             if (view.mounted[at] !== 1) return <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={key} data-row-empty="" data-row-key={key} key={key} ref={view.rowRef} style={{ height: view.heightOf(key) }} />;
             const row = roomLine(line, index);
@@ -516,7 +516,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
                 {row}
               </div>
             );
-          })}
+          }))}
           {lastBudget ? (
             <div className="mt-5 max-md:mt-4">
               <BudgetCard room={room} />
