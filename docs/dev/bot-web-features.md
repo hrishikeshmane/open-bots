@@ -270,7 +270,9 @@ speak or record, `shown.ts`), Your Bots (Models and usage, Permissions, Channels
 browser isn't allowed to push, read live through lib/webpush `usePushPermission()`, which the
 Notifications banner `PushBanner.tsx` and the device row read too). Each page has a one-line subtitle (`usePageSubtitle`).
 Notifications' quiet hours are the day line (bot-ui `DayLine.tsx` over bot-kit `notify/dayLine.ts`,
-mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch.
+mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch. The two
+times sit beside the switch where the row is 36rem wide and under its text where it isn't (`rows.tsx`
+`Row` `beside`: a container query on the row, so the dialog's width decides).
 Rows another unit still builds (chat width, motion) are in `sections.ts` with `until`, hidden until their
 unit flips `LANDED` (`usage` and `desktop` have: Models and usage opens with Usage, `account/PlanCard.tsx`
 `UsageSummary` over `usePlan.ts` `useUsageForecast` and bot-kit `usage/forecast.ts`, whose numbers
