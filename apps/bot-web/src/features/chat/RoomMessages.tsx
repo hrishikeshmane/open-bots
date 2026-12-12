@@ -45,7 +45,7 @@ export function RoomBotMessage(props: {
   return (
     <BotRow bot={face} named={!props.continued} testId="room-reply">
       {/* The DM's reply bubble and toolbar (MessageRows ReplyMessage): its shape, type, widths and arrow-key stop. */}
-      <div className="group/message @container/reply flex flex-col items-start" data-row-key={line.id}>
+      <div className="group/message @container/reply flex flex-col items-start">
         <div
           {...hold}
           {...(tray ? ROW_FOCUS : null)}
@@ -88,7 +88,7 @@ export function RoomOwnerMessage(props: { readonly line: RoomLine; readonly phon
   const at = messageTime(line.createdAt);
   const hold = useHold(line.id, () => (actions && !props.sending ? { rowKey: line.id, author: "You", time: at, reactionKey: key, copyText: split.text, quoteText: quoteOf(split.text), sendAgain: null, edit: null } : null));
   return (
-    <div data-line={line.id} data-row-key={line.id} data-testid="room-owner">
+    <div data-line={line.id} data-testid="room-owner">
       <UserBubble
         aside={
           actions && !props.phone && !props.sending ? (

@@ -15,6 +15,8 @@
 //     --css "label=<rules>" adds a stylesheet to that build's pages: an A/B of a CSS change without
 //     a build (the same DIR under two labels, one with --css).
 //   node scripts/qa/perf.ts --compare before.json --compare after.json   (one row per metric: before → after)
+//   --cpu-profile DIR writes a V8 CPU profile of every measured stream (`<label>-<chat>-<n>.cpuprofile`;
+//     read it with scripts/qa/perf-profile.mjs). The profiler costs time: numbers from that run are not results.
 //
 // Scenarios (--only; `soak` runs only when named):
 //   bundle  what index.html makes a cold load fetch: the entry, its modulepreloads and CSS, raw and
@@ -84,6 +86,7 @@ const { values } = parseArgs({
     "soak-ms": { type: "string", default: "600000" },
     fresh: { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
+    "cpu-profile": { type: "string" },
     compare: { type: "string", multiple: true },
     ab: { type: "string", multiple: true },
     css: { type: "string", multiple: true },
@@ -186,6 +189,8 @@ const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 /** The build under measurement right now (scenarios read it). */
 let web = variants[0]!.web;
+/** The build under test now (for file names). */
+let currentLabel = variants[0]!.label;
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const FAKE = { instanceId: "fake", model: "default" };
 const SEED_VERSION = 2;
@@ -676,6 +681,12 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
     firstText: `${FEED}.querySelectorAll('[data-row="assistant"]').length > ${replies}`,
     done: `(() => { const rows = ${FEED}.querySelectorAll('[data-row="assistant"]'); const last = rows[rows.length - 1]; return !!last && last.textContent.includes(${JSON.stringify(marker)}); })()`,
   });
+  const profiling = values["cpu-profile"] !== undefined && !options.typing && !options.walk;
+  if (profiling) {
+    await page.send("Profiler.enable");
+    await page.send("Profiler.setSamplingInterval", { interval: 200 });
+    await page.send("Profiler.start");
+  }
   await press(page, "Enter");
   if (options.typing) {
     // Typing into the composer while the reply streams: 40 characters, one every 60 ms.
@@ -688,6 +699,15 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
   }
   const seen = await done();
   if (seen.marks.done !== undefined) bot.marker = marker;
+  if (profiling) {
+    const { profile } = (await page.send("Profiler.stop")) as { profile: unknown };
+    const dir = path.resolve(values["cpu-profile"]!);
+    fs.mkdirSync(dir, { recursive: true });
+    const base = `${currentLabel}-${label.replace(/[^a-z0-9]+/gi, "-")}`;
+    let n = 1;
+    while (fs.existsSync(path.join(dir, `${base}-${n}.cpuprofile`))) n += 1;
+    fs.writeFileSync(path.join(dir, `${base}-${n}.cpuprofile`), JSON.stringify(profile));
+  }
   const frame = JSON.parse(await page.evaluate("window.__perf.framesStop()")) as Awaited<ReturnType<typeof frames>>;
   const after = await taskMs(page);
   await page.evaluate("window.__perf.walk = false, 0");
@@ -916,6 +936,7 @@ if (needsStack) {
             const startLoad = loadNow();
             say(`${name} · ${variant.label}: run ${run + 1}/${runs} (load average ${startLoad.join(" / ")})`);
             web = variant.web;
+            currentLabel = variant.label;
             const result = results.get(variant.label)!;
             const errorsBefore = errors;
             work = result.work;
