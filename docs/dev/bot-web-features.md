@@ -271,9 +271,13 @@ browser isn't allowed to push, read live through lib/webpush `usePushPermission(
 Notifications banner `PushBanner.tsx` and the device row read too). Each page has a one-line subtitle (`usePageSubtitle`).
 Notifications' quiet hours are the day line (bot-ui `DayLine.tsx` over bot-kit `notify/dayLine.ts`,
 mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch.
-Rows another unit still builds (chat width, motion, open at login, Quick ask,
-plan rings) are in `sections.ts` with `until`, hidden until their
-unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
+Rows another unit still builds (chat width, motion) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`usage` and `desktop` have: Models and usage opens with Usage, `account/PlanCard.tsx`
+`UsageSummary` over `usePlan.ts` `useUsageForecast` and bot-kit `usage/forecast.ts`, whose numbers
+[usage-forecast.md](usage-forecast.md) explains, then Limits, `PlanRings`, a ring per plan window drawn with
+bot-ui's `MeterRing` from `ContextWindowMeter`; General ends with the Desktop app group,
+`DesktopSettings.tsx` over lib/desktop `desktopSettings`, only inside the desktop app: its rows carry
+`only: "desktop"` and a browser's search, palette and links never see them; `proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`; SP2's day line and banner have landed). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
 `SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
