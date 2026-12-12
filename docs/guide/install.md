@@ -505,8 +505,9 @@ foreground, so the service manager sees it stop. When OpenBots is already runnin
 crash after that is restarted by the service.
 
 **Settings › Computer › Keeps running after a restart** is the switch. Off disables the service
-for the next restart (`systemctl --user disable`, `launchctl disable`, or the crontab lines
-removed) and stops nothing: OpenBots runs until the computer restarts. On turns it back on, again
+for the next restart (`systemctl --user disable`; on a Mac the plist moves out of
+`~/Library/LaunchAgents` into `~/.openbots/service/`; or the crontab lines removed) and stops
+nothing: OpenBots runs until the computer restarts. On turns it back on, again
 without a restart. The row shows what the service manager says afterwards; when something is left
 (lingering, a key the service doesn't keep) or a change failed, a line under it says so with the
 command that does it in a terminal. Settings asks nothing and never runs `sudo`. A later
@@ -520,7 +521,11 @@ is gone after a restart, so the row says to move it instead of turning on.
   `sudo loginctl enable-linger <you>` in one line (until then it starts when you log in), and only
   `--service` at a terminal offers to run it.
 - **macOS:** a login item (launchd) that runs while you're logged in at the Mac, wrapped in
-  `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs.
+  `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs. OpenBots doesn't use
+  `launchctl disable` or `launchctl enable` (each leaves an entry in macOS's own list that outlives
+  OpenBots and only an administrator can clear), so turning it off and removing it leave nothing
+  behind. The one exception: a service an older OpenBots turned off that way is enabled again when
+  you turn it back on, as macOS won't start it otherwise.
 - **Linux without a user service manager** (Amazon Linux 2's systemd has none): two crontab lines,
   tagged `# openbots state=<id>` for this state dir. One starts OpenBots at boot; the other runs
   every 2 minutes and starts it again if it stopped. It's best effort: a crash costs up to about 3
