@@ -6,7 +6,7 @@
 // reaches a model or a network), and four headless Chromes' pages: 1440x900 and 390x844, light and dark.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web
-//   node scripts/qa/connect-claude-e2e.ts --t3-port 4890 --control-port 4891 --web-port 4892 --host-port 4893 --state <dev state dir> --shots <dir>
+//   node scripts/qa/connect-claude-e2e.ts --t3-port 4890 --control-port 4891 --web-port 4892 --host-port 4893 [--state <dev state dir>] --shots <dir>
 //
 // Checks (each printed ok/FAIL; exit 1 on any failure):
 //   start     the screen shows one card, Connect Claude, and no plumbing words;
@@ -17,7 +17,9 @@
 //   connect   the code typed in: Connected, then the first Bot's chat;
 //   home      nothing under the throwaway HOME's .claude, .codex or .mcp.json was created.
 // The state dir's cli/, claude-bots/, t3home/, control/, bots-state/, projects/ and home/ are wiped
-// first (a fresh install); its runtime/ and compat/ are kept.
+// first (a fresh install); its runtime/ and compat/ are kept. Without --state (as e2e-all.mjs runs
+// it) the run makes its own scratch state dir, with the sandbox tools copied in (a host without a
+// system bwrap: privateStack.mjs seedSandboxTools), and removes it at the end.
 import { execFileSync } from "node:child_process";
 import * as crypto from "node:crypto";
 import * as fs from "node:fs";
@@ -29,6 +31,8 @@ import { parseArgs } from "node:util";
 
 import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { testSigningKey } from "../../apps/openbots/test/releaseSigning.mjs";
+import { cacheDir } from "../../apps/openbots/src/compatFetch.mjs";
+import { seedSandboxTools } from "../lib/privateStack.mjs";
 import { launchChrome } from "./cdp.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -44,9 +48,10 @@ const { values } = parseArgs({
 });
 const ports = ["t3-port", "control-port", "web-port", "host-port"].map((name) => values[name as "t3-port"]!);
 for (const port of ports) if (["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's`);
-if (!values.state) throw new Error("--state: this run's dev state dir (its runtime/ and compat/ are reused, the rest is wiped)");
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
-const state = path.resolve(values.state);
+const scratchState = values.state === undefined;
+const state = scratchState ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "connect-claude-state-"))) : path.resolve(values.state!);
+if (scratchState) seedSandboxTools(state);
 const shots = path.resolve(values.shots!);
 fs.mkdirSync(shots, { recursive: true });
 
@@ -111,6 +116,9 @@ Object.assign(env, {
   OPEN_BOTS_WEB_PORT: values["web-port"],
   OPEN_BOTS_DEV_CLAUDE_RELEASES: `http://127.0.0.1:${values["host-port"]}`,
   OPEN_BOTS_DEV_CLAUDE_RELEASE_KEY: keyFile,
+  // The pinned downloads (server, glibc) from the caller's download cache: the throwaway HOME has
+  // none, and a scratch state dir has no runtime of its own yet.
+  OPEN_BOTS_CACHE_DIR: cacheDir(process.env),
   // No launcher here reads anyone's own Claude Code settings.
   OPEN_BOTS_CLAUDE_SETTINGS: path.join(home, "no-claude-settings.json"),
 });
@@ -265,6 +273,15 @@ try {
   release.close();
   fs.rmSync(home, { recursive: true, force: true });
   fs.rmSync(keyDir, { recursive: true, force: true });
+  if (scratchState) {
+    // The launcher leaves parts of its runtime read-only: make them writable before removing them.
+    try {
+      execFileSync("chmod", ["-R", "u+w", state]);
+    } catch {
+      // nothing left to make writable
+    }
+    fs.rmSync(state, { recursive: true, force: true });
+  }
 }
 process.stdout.write(`${failed === 0 ? "PASS" : `FAIL (${failed})`}\n`);
 process.exit(failed === 0 ? 0 : 1);
