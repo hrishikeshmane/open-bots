@@ -32,7 +32,7 @@ import {
 import { botTmpRoot, ensureBotTmp, resolveLayout, STATE_MARKER, hasStateMarker } from "../src/paths.mjs";
 import { nodeRuntimeDir, purgeRefusal, runUninstall, sizeWords, uninstallPlan } from "../src/uninstall.mjs";
 import { fetchRelease, listedSum, nothingToUpdateWords, pickRelease, releaseSource, resolveRelease, runUpdate, supervisorVersion, versionSpec } from "../src/update.mjs";
-import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
+import { busyPortSentence, downloadWords, findProviderCli, handOffArgs, liveLine, newerVersion, osRelease, probeSettled, providerLine, runSetup, sandboxPackagesCommand, setupSummary } from "../src/setup.mjs";
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-install-test-"));
 after(() => {
@@ -773,6 +773,22 @@ describe("setup.mjs helpers", () => {
     assert.equal(downloadWords({ received: 5_000_000, total: null }), "5 MB");
     assert.equal(downloadWords({ received: 10, total: 1000 }), "1 of 1 MB");
     assert.equal(busyPortSentence("Port 4773 (the server; pid 12, python3) is in use by another program. Pick free ports with --port, --web-port and --control-port (or OPEN_BOTS_SERVER_PORT)."), "Port 4773 (the server; pid 12, python3) is in use by another program.");
+  });
+
+  it("redraws the progress line only when what it shows changes (mac-pass: 19,666 redraws for 143 values)", () => {
+    const written = [];
+    const row = liveLine((text) => written.push(text));
+    const total = 143_000_000;
+    // A download's progress comes once per 64 KB chunk or so: thousands of calls, 143 different lines.
+    for (let received = 0; received <= total; received += 7_270) row.show(`  … Server          downloading ${downloadWords({ received, total })}`);
+    const shown = new Set(written);
+    assert.equal(written.length, shown.size, "never the same line twice in a row");
+    assert.ok(written.length <= 145, `${written.length} redraws`);
+    assert.ok(written.every((text) => text.startsWith("\r\x1b[2K")));
+    row.clear();
+    row.clear();
+    assert.equal(written.filter((text) => text === "\r\x1b[2K").length, 1, "cleared once");
+    assert.equal(row.show("  … Server          getting it ready"), true, "shown again after a clear");
   });
 
   it("picks the distro's sandbox packages, and none on Amazon Linux 2", () => {
