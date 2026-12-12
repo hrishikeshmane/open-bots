@@ -17,8 +17,10 @@ test("a packaged app sets up on its first open, upgrades an older install, and o
   assert.ok(REPAIR_WORDS.has("SERVER_MISSING") && REPAIR_WORDS.has("WEB_APP_MISSING") && !REPAIR_WORDS.has("SERVER_NOT_RUNNING"));
 });
 
-test("setup runs with no questions, no service, no phone URL and no printed link", () => {
-  assert.deepEqual([...SETUP_ARGS], ["setup", "--yes", "--no-service", "--url", "none", "--quiet"]);
+test("setup runs with no questions, no service yet, no phone URL and no printed link", () => {
+  assert.deepEqual([...SETUP_ARGS], ["setup", "--yes", "--service-later", "--url", "none", "--quiet"]);
+  // `--no-service` is a person's "no", kept for every later setup: the app decides nothing for them (D83).
+  assert.ok(!SETUP_ARGS.includes("--no-service"));
 });
 
 test("an app that carries the chat server sets up from it, so a first run downloads nothing", () => {

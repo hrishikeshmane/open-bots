@@ -18,8 +18,9 @@ import { appPaths, readInstall, writeInstall } from "../src/install.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { updateRemote } from "../src/remote/config.mjs";
 import { cronLinesOf, defaultServiceRefusal, launchdDisabled, serviceStatus, startsAtBoot, stopMarked } from "../src/service.mjs";
-import { createServiceCli } from "../src/serviceCli.mjs";
-import { alwaysOnReport, serviceChoice } from "../src/setup.mjs";
+import { createServiceCli, serviceNodeProblem } from "../src/serviceCli.mjs";
+import { alwaysOnReport, refusalToRecord, serviceChoice } from "../src/setup.mjs";
+import { SETUP_ARGS } from "../../desktop/src/firstRun.mjs";
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-always-on-")));
 after(() => fs.rmSync(scratch, { recursive: true, force: true }));
@@ -87,7 +88,7 @@ function fakeManager({ userManager = true, linger = "yes", crontab = "", enabled
 }
 
 /** serviceCli on a fake manager, with a stand-in for this CLI's own start and stop. */
-function cliFor(layout, manager, { running = true, platform = "linux", values = {} } = {}) {
+function cliFor(layout, manager, { running = true, platform = "linux", values = {}, runtime = {} } = {}) {
   const events = [];
   let up = running;
   const home = path.join(layout.root, "home");
@@ -103,6 +104,7 @@ function cliFor(layout, manager, { running = true, platform = "linux", values = 
     platform,
     uid: 501,
     lockFile: path.join(layout.root, "crontab.lock"),
+    runtime,
     ops: {
       running: () => up,
       waitRunning: async () => ((up = true), true),
@@ -159,6 +161,11 @@ describe("setup's choice (serviceChoice)", () => {
   it("the owner's earlier no (Settings, --no-service) is kept; --service or --cron overrides it and asks", () => {
     assert.equal(serviceChoice({ values: {}, service: { kind: "systemd-user", installed: true }, off: true }).want, false);
     assert.deepEqual(serviceChoice({ values: { cron: true }, service: none, off: true }), { want: true, explicit: true, why: "asked" });
+  });
+  it("--service-later (the desktop app's first run): not now, and an installed one is left as it is", () => {
+    assert.deepEqual(serviceChoice({ values: { "service-later": true }, service: none, refusal: null }), { want: false, explicit: false, why: "later" });
+    assert.deepEqual(serviceChoice({ values: { "service-later": true }, service: { kind: "systemd-user", installed: true } }), { want: false, explicit: false, why: "later" });
+    assert.equal(serviceChoice({ values: { "service-later": true, "no-service": true }, service: none }).why, "no-service", "a typed no is still a no");
   });
   it("an installed one is repaired, with no question", () => {
     assert.deepEqual(serviceChoice({ values: {}, service: { kind: "cron", installed: true }, refusal: "a checkout" }), { want: true, explicit: false, why: "repair" });
@@ -351,7 +358,7 @@ describe("/v1/service: the switch, on a fake manager", () => {
   it("off, then on, round trip: each answer is read back from the manager", async () => {
     const manager = fakeManager();
     const { service, layout } = switchFor(manager);
-    assert.deepEqual(service.view(), { on: false, available: true, kind: null, installed: false, installedAt: null, notes: [], command: "openbots service install", failure: null });
+    assert.deepEqual(service.view(), { on: false, available: true, reason: null, kind: null, installed: false, installedAt: null, notes: [], command: "openbots service install", failure: null });
     const on = await service.set(true);
     assert.equal(on.on, true);
     assert.equal(on.kind, "systemd-user");
@@ -503,10 +510,102 @@ describe("/v1/service through the control server", () => {
   });
 });
 
-describe("setup --no-service is the owner's no", () => {
-  it("is recorded only when nothing is installed (writeInstall's serviceOff)", () => {
+describe("setup --no-service is the owner's no; the desktop app's first run is not (D83)", () => {
+  const none = { kind: null, installed: false };
+  /** The flags of a setup command line, as the CLI's parser gives them to setup. */
+  const flagsOf = (args) => Object.fromEntries(args.filter((arg) => arg.startsWith("--")).map((arg) => [arg.slice(2), true]));
+  /** One `openbots setup` as setup.mjs decides it: the choice, and the "no" it keeps (written as runSetup writes it). */
+  const setupOnce = (layout, args, { service = none } = {}) => {
+    const choice = serviceChoice({ values: flagsOf(args), service, off: Boolean(readInstall(layout)?.serviceOff), refusal: null });
+    const refusal = refusalToRecord({ choice, service, installRecord: readInstall(layout) ?? {} });
+    if (refusal !== null) writeInstall(layout, { serviceOff: refusal });
+    return choice;
+  };
+
+  it("the app's first run records no serviceOff; the next `openbots setup` installs the service by default", async () => {
     const layout = layoutFor();
-    writeInstall(layout, { serviceOff: { by: "setup --no-service", at: "2026-12-12T00:00:00.000Z" } });
-    assert.equal(serviceChoice({ values: {}, service: { kind: null, installed: false }, off: Boolean(readInstall(layout).serviceOff) }).want, false);
+    const first = setupOnce(layout, SETUP_ARGS);
+    assert.deepEqual(first, { want: false, explicit: false, why: "later" });
+    assert.equal(readInstall(layout)?.serviceOff ?? null, null, "nobody said no");
+    // A person types `openbots setup` later on that install: on by default, no question, nothing stopped.
+    const later = setupOnce(layout, ["setup"]);
+    assert.deepEqual(later, { want: true, explicit: false, why: "default" });
+    const manager = fakeManager();
+    const { cli, events } = cliFor(layout, manager);
+    const installed = await cli.install({ adopt: true, quietIfCurrent: true });
+    assert.equal(installed.kind, "systemd-user");
+    assert.equal(manager.state.enabled, true);
+    assert.ok(!events.includes("stopDetached"));
+    assert.deepEqual(cli.bootState().on, true);
+  });
+
+  it("Settings reads Off with its switch for an app install, and the switch turns it on", async () => {
+    const layout = layoutFor();
+    setupOnce(layout, SETUP_ARGS);
+    const manager = fakeManager();
+    const service = createServiceSwitch({ root: layout.root, run: manager.run, home: path.join(layout.root, "home"), platform: "linux", uid: 501, env: {}, user: "sam" });
+    const off = service.view();
+    assert.deepEqual([off.on, off.available, off.reason], [false, true, null]);
+    const on = await service.set(true);
+    assert.deepEqual([on.on, on.failure], [true, null]);
+  });
+
+  it("--no-service typed by a person is kept: recorded once, only with nothing installed, and a later setup keeps it", () => {
+    const layout = layoutFor();
+    assert.equal(setupOnce(layout, ["setup", "--no-service"]).why, "no-service");
+    assert.equal(readInstall(layout).serviceOff.by, "setup --no-service");
+    assert.deepEqual(setupOnce(layout, ["setup"]), { want: false, explicit: false, why: "off" });
+    const installed = { kind: "systemd-user", installed: true };
+    assert.equal(refusalToRecord({ choice: serviceChoice({ values: { "no-service": true }, service: installed }), service: installed, installRecord: {} }), null, "an installed service is not a no");
+    assert.equal(refusalToRecord({ choice: serviceChoice({ values: { "no-service": true }, service: none }), service: none, installRecord: { serviceOff: { by: "settings" } } }), null, "an earlier no stays as it was");
+  });
+});
+
+describe("a service only runs what can start without the app (serviceNodeProblem)", () => {
+  const app = "/opt/OpenBots/openbots-desktop";
+  const shim = "/home/sam/.openbots/node/bin/node";
+  it("plain Node, and the desktop app's binary through its node shim, can", () => {
+    assert.equal(serviceNodeProblem({ electron: false, node: "/usr/bin/node", execPath: "/usr/bin/node", platform: "linux" }), null);
+    assert.equal(serviceNodeProblem({ electron: true, node: shim, execPath: app, platform: "linux" }), null);
+    assert.equal(serviceNodeProblem({ electron: true, node: shim, execPath: "/home/sam/.local/share/openbots/runtime/0.7.0/openbots-desktop", platform: "linux" }), null, "an AppImage's unpacked copy stays");
+    assert.equal(serviceNodeProblem({ electron: true, node: shim, execPath: "/Applications/OpenBots.app/Contents/MacOS/OpenBots", platform: "darwin" }), null);
+  });
+  it("the app's binary itself (no shim), a disk image, a translocated copy or an AppImage's mount can't", () => {
+    assert.match(serviceNodeProblem({ electron: true, node: app, execPath: app, platform: "linux" }), /started before its command was set up/);
+    assert.match(serviceNodeProblem({ electron: true, node: shim, execPath: "/Volumes/OpenBots 0.7.0-arm64/OpenBots.app/Contents/MacOS/OpenBots", platform: "darwin" }), /disk image .* Move OpenBots to Applications/);
+    assert.match(serviceNodeProblem({ electron: true, node: shim, execPath: "/private/var/folders/x/T/AppTranslocation/ABC/d/OpenBots.app/Contents/MacOS/OpenBots", platform: "darwin" }), /Move OpenBots to Applications/);
+    assert.match(serviceNodeProblem({ electron: true, node: shim, execPath: "/tmp/.mount_OpenBoX1y2z3/openbots-desktop", platform: "linux" }), /AppImage's mount/);
+  });
+
+  it("from an app install, the unit runs the node shim on the install's launcher, never the app's binary", () => {
+    const layout = layoutFor();
+    const node = path.join(layout.root, "node", "bin", "node");
+    const { cli } = cliFor(layout, fakeManager(), { runtime: { electron: true, node, execPath: app } });
+    const planned = cli.plan("systemd-user");
+    const execStart = planned.text.split("\n").find((line) => line.startsWith("ExecStart="));
+    assert.equal(execStart, `ExecStart=${node} ${appPaths(layout).launcher} run`);
+    assert.doesNotMatch(planned.text, /openbots-desktop/);
+    const plist = cliFor(layout, fakeManager(), { platform: "darwin", runtime: { electron: true, node, execPath: "/Applications/OpenBots.app/Contents/MacOS/OpenBots" } }).cli.plan("launchd").text;
+    assert.match(plist, new RegExp(`<string>/usr/bin/caffeinate</string>\\s+<string>-i</string>\\s+<string>-s</string>\\s+<string>--</string>\\s+<string>${node}</string>`));
+  });
+
+  it("the switch never writes one that can't start: Off with the reason and no switch, and a PUT changes nothing", async () => {
+    const layout = layoutFor();
+    const manager = fakeManager();
+    const node = path.join(layout.root, "node", "bin", "node");
+    const service = createServiceSwitch({ root: layout.root, run: manager.run, home: path.join(layout.root, "home"), platform: "darwin", uid: 501, env: {}, user: "sam", runtime: { electron: true, node, execPath: "/Volumes/OpenBots/OpenBots.app/Contents/MacOS/OpenBots" } });
+    const view = service.view();
+    assert.deepEqual([view.on, view.available], [false, false]);
+    assert.match(view.reason, /^OpenBots is running from its disk image/);
+    const calls = manager.state.calls.length;
+    const put = await service.set(true);
+    assert.equal(put.on, false);
+    assert.deepEqual(put.failure, { message: view.reason, command: null });
+    assert.equal(manager.state.calls.length, calls, "no manager call");
+    assert.equal(fs.existsSync(path.join(layout.root, "home", "Library", "LaunchAgents")), false, "no plist written");
+    // Without the shim (a launcher on the app's binary that never wrote it): the same, and the CLI says why.
+    const bare = cliFor(layout, fakeManager(), { runtime: { electron: true, node: app, execPath: app } }).cli;
+    await assert.rejects(bare.install({ adopt: true }), /started before its command was set up/);
+    assert.equal(fs.existsSync(path.join(layout.root, "home", ".config", "systemd")), false, "no unit written");
   });
 });

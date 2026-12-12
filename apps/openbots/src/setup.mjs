@@ -24,7 +24,8 @@
 //      background as it starts; `--no-apps` records "apps off" first
 //   4. Always on: by default on a real install, quietly (`serviceChoice`); with `--service` or
 //      `--cron` it asks what it may keep and hands over as `openbots service install` does
-//      (serviceCli.mjs); `--no-service`, Settings' off, a dev stack or a test install: off
+//      (serviceCli.mjs); `--no-service`, Settings' off, a dev stack or a test install: off;
+//      `--service-later` (the desktop app): off for now, nothing recorded
 //   5. Your phone: only with `--url tailscale` (remoteCli.mjs `phoneUrl`)
 //   6. The ending: OpenBots opened in this computer's browser, signed in, on the first Bot
 import { spawnSync } from "node:child_process";
@@ -145,18 +146,31 @@ function loginUser() {
 
 /**
  * Whether setup installs the always-on service, and how: `{ want, explicit, why }`. `--no-service`
- * never; `--service`/`--cron` always, with their questions (`explicit`); the owner's earlier "no"
- * (`off`: Settings' switch, `setup --no-service`) is kept; an installed one is repaired; else on by
- * default, unless `refusal` (defaultServiceRefusal: a dev stack, a checkout, CI, a test's HOME or
- * state dir) says this isn't a real install. Nothing here asks a question.
+ * never; `--service-later` (the desktop app's first run) not now, and touches nothing; `--service`/
+ * `--cron` always, with their questions (`explicit`); the owner's earlier "no" (`off`: Settings'
+ * switch, `setup --no-service`) is kept; an installed one is repaired; else on by default, unless
+ * `refusal` (defaultServiceRefusal: a dev stack, a checkout, CI, a test's HOME or state dir) says
+ * this isn't a real install. Nothing here asks a question.
  */
 export function serviceChoice({ values = {}, service = { kind: null, installed: false }, off = false, refusal = null }) {
   if (values["no-service"]) return { want: false, explicit: false, why: "no-service" };
+  if (values["service-later"]) return { want: false, explicit: false, why: "later" };
   if (values.service === true || values.cron === true) return { want: true, explicit: true, why: "asked" };
   if (off) return { want: false, explicit: false, why: "off" };
   if (service.kind !== null && service.installed) return { want: true, explicit: false, why: "repair" };
   if (refusal !== null) return { want: false, explicit: false, why: "not-real-install" };
   return { want: true, explicit: false, why: "default" };
+}
+
+/**
+ * The owner's "no" that setup keeps in install.json (`serviceOff`), or null. Only a typed
+ * `--no-service` with nothing installed is one: a later setup keeps it (Settings, or `--service`,
+ * turns it on). `--service-later` (the desktop app's first run, which never decided anything for
+ * the person) records nothing, so a later `openbots setup` installs the service by default.
+ */
+export function refusalToRecord({ choice, service, installRecord = {}, at = new Date().toISOString() }) {
+  if (choice.why !== "no-service" || service.kind !== null || installRecord.serviceOff) return null;
+  return { by: "setup --no-service", at };
 }
 
 /**
@@ -375,8 +389,8 @@ export async function runSetup(ctx) {
     refusal: ctx.serviceRefusal !== undefined ? ctx.serviceRefusal : defaultServiceRefusal({ dev: layout.dev, packaged: PACKAGED, root: layout.root }),
   });
   const wantService = choice.want;
-  // `--no-service` with nothing installed is the owner's "no": a later setup keeps it (Settings, or `--service`, turns it on).
-  if (!check && choice.why === "no-service" && service.kind === null && !installRecord.serviceOff) writeInstall(layout, { serviceOff: { by: "setup --no-service", at: new Date().toISOString() } });
+  const refusal = check ? null : refusalToRecord({ choice, service, installRecord });
+  if (refusal !== null) writeInstall(layout, { serviceOff: refusal });
   const saved = readServiceEnv(layout) ?? {};
   const forget = values["forget-env"] ?? [];
   for (const name of forget) note("Service", `${name} ${name in saved ? "is no longer kept" : "wasn't kept"} for it`);

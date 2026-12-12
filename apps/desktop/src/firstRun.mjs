@@ -18,8 +18,14 @@ export function setupPlan({ packaged, installed, bundled, newer }) {
 /** A pairing that failed for one of these words needs setup again (a removed server or web app). */
 export const REPAIR_WORDS = Object.freeze(new Set(["SERVER_MISSING", "WEB_APP_MISSING"]));
 
-/** `setup` as the app runs it: no questions, no service (the app keeps Bots running), no phone URL, no link printed. */
-export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--no-service", "--url", "none", "--quiet"]);
+/**
+ * `setup` as the app runs it: no questions, no phone URL, no link printed, and no always-on service
+ * yet: `--service-later` installs none and, unlike `--no-service`, keeps no "no" for the person
+ * (they decided nothing), so Settings › Computer reads Off with its switch, and a later
+ * `openbots setup` installs it by default (D64). Not installed by the app itself until a service on
+ * the app's own binary has run on a real Mac and a real Linux desktop (docs/dev/release.md).
+ */
+export const SETUP_ARGS = Object.freeze(["setup", "--yes", "--service-later", "--url", "none", "--quiet"]);
 
 /**
  * The chat server archive this app carries (`<resources>/server/<name>`, put there by
