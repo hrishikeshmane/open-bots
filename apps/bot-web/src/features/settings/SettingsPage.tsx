@@ -3,8 +3,7 @@ import { modelLabel, pickNewBotModel, recommendedMissingNote, resolveDefaultBotM
 import { safetyCheckNeedingLook } from "@open-bots/bot-kit/readiness";
 import { ACCENTS, CHAT_WIDTHS, MOTIONS, type Accent, type ChatWidth, type Motion } from "@open-bots/bot-kit/prefs";
 import { Button } from "@open-bots/bot-ui/components/button";
-import { THEME_NAMES, ThemeTiles } from "@open-bots/bot-ui/components/ThemeTiles";
-import { resolveTheme, useTheme } from "@open-bots/bot-ui/hooks/useTheme";
+import { ThemeTiles } from "@open-bots/bot-ui/components/ThemeTiles";
 import { REDUCED_MOTION_QUERY } from "@open-bots/bot-ui/lib/reducedMotion";
 import { SIDEBAR_ORDERS, type SidebarOrder } from "@open-bots/bot-kit/roster";
 import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
@@ -53,6 +52,7 @@ import { PushBanner } from "./PushBanner";
 import { AppsRuntimePanel, SignInKeysPanel } from "../connectors/AppsRuntime";
 import { Diagnostics } from "../onboarding/ReadinessChecklist";
 import { useRevealRow } from "./reveal";
+import { useThemeSubtitle } from "./themeSubtitle";
 import { useVoiceSubtitle, VoiceSettings } from "./VoiceSettings";
 import { SettingsFrame } from "./SettingsNav";
 
@@ -516,14 +516,14 @@ const PAGES: Readonly<Record<SettingsSectionId, ComponentType>> = {
  * (the theme showing, the quiet hours, the plan), else what the page is for (./sections).
  */
 function usePageSubtitle(section: SettingsSectionId): ReactNode {
-  const theme = useTheme();
+  const themeSubtitle = useThemeSubtitle();
   const push = usePush();
   const { environment } = useActiveServer();
   const { meter } = usePlan(environment?.environmentId ?? null);
   const voice = useVoiceSubtitle();
   switch (section) {
     case "general": {
-      return theme.preference === "system" ? `Light or Dark, as this computer is set. Now ${THEME_NAMES[resolveTheme("system")]}.` : `${THEME_NAMES[theme.preference]}, always.`;
+      return themeSubtitle;
     }
     case "notifications": {
       const quiet = "value" in push ? push.value?.config.quietHours : undefined;
