@@ -103,7 +103,8 @@
 //   GET|PUT /v1/owner                                  the owner's name, and whether the first Bot was ever made (ownerApi.mjs)
 //   GET /v1/providers/claude, POST …/install, …/sign-in, …/sign-in/code, …/sign-in/cancel
 //                                                     Connect Claude: install it into <state>/cli, sign the Bots in (providerSetupApi.mjs)
-//   GET    /v1/service                                 whether the always-on service is installed (admin; read-only; serviceApi.mjs)
+//   GET    /v1/service                                 whether OpenBots starts by itself after a restart (admin; serviceApi.mjs)
+//   PUT    /v1/service { on }                          Settings' switch: on or off for restarts, nothing stopped (admin)
 //   POST   /v1/import/scan {}                          Bring in from Claude Code and Codex: the agent homes read once, read-only
 //                                                     (importReader.mjs) → an ImportScan, never a raw file (importApi.mjs)
 //   GET    /v1/import/ledger, POST /v1/import/runs {id,at,made}, DELETE /v1/import/runs/:id[/made {keys}]
@@ -432,6 +433,8 @@ export async function startControlServer({
   handoffWorker = null,
   /** The room host (roomHost.mjs, with the launcher's T3 session); null: rooms are off (503). */
   roomHost = null,
+  /** Settings' always-on switch (serviceApi.mjs createServiceSwitch; tests pass one on a fake manager); null: the computer's own. */
+  serviceSwitch = null,
   /** The computer host (../computer/host.mjs, the supervisor's); null: the computer routes answer 503. */
   computerHost = null,
   /** ../computer/enable.mjs `setComputerEnabled` (tests pass a stand-in); null: loaded on first use. */
@@ -1092,7 +1095,7 @@ export async function startControlServer({
     // The owner's name (ownerApi.mjs): one for the install, so the phone and the computer agree.
     ...ownerRoutes({ paths, readJson }),
     ...providerSetupRoutes({ installer, signIn, claudePath, readJson }),
-    ...serviceRoutes({ root: paths.root }),
+    ...serviceRoutes({ root: paths.root, dev: paths.dev, readJson, ...(serviceSwitch === null ? {} : { service: serviceSwitch }) }),
     // Bring in from Claude Code and Codex (importApi.mjs): the computer's only.
     ...importRoutes({ paths, readJson }),
     ...roomsRoutes({ host: roomHost, readJson }),

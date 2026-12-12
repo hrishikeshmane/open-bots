@@ -57,6 +57,9 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 };
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const FAKE = { instanceId: "fake", model: "default" };
+/** The Bot panel's Details tab, shown (where a Bot's routines are: shell design §4). */
+const ROUTINES_PAGE = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=routines]";
+const DETAILS_TAB = "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=details]:not([hidden])";
 
 let exitCode = 0;
 try {
@@ -201,13 +204,14 @@ try {
     { sleep: 600 },
     json("panel", "return [...document.querySelectorAll('[data-testid=details-pane] [data-testid=routine-row]')].map((row) => row.textContent);"),
     { screenshot: path.join(out, "03-details-1440-dark.png") },
-    // Bot settings › Routines: the full rows and the zone label (only when the install's isn't this browser's).
+    // The old Bot settings › Routines link: the panel's Routines sub-page, the full section (its zone
+    // label shows only when the install's zone isn't this browser's: here it stays null).
     { goto: `${web}/bots/${slug}/edit?section=routines` },
-    { waitFor: "[data-testid=bot-settings] [data-testid=routine-row]" },
-    waitFor("document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]').length >= 2"),
+    { waitFor: `${ROUTINES_PAGE} [data-testid=routine-row]` },
+    waitFor(`document.querySelectorAll('${ROUTINES_PAGE} [data-testid=routine-row]').length >= 2`),
     { sleep: 600 },
-    json("details", "return [...document.querySelectorAll('[data-testid=bot-settings] [data-testid=routine-row]')].map((row) => row.textContent);"),
-    json("zone-label", "return document.querySelector('[data-testid=bot-settings] [data-testid=routines-zone]')?.textContent ?? null;"),
+    json("details", `return [...document.querySelectorAll('${ROUTINES_PAGE} [data-testid=routine-row]')].map((row) => row.textContent);`),
+    json("zone-label", `return document.querySelector('${ROUTINES_PAGE} [data-testid=routines-zone]')?.textContent ?? null;`),
     { screenshot: path.join(out, "03b-settings-routines-1440-dark.png") },
     { viewport: [390, 844] },
     { goto: `${web}/bots/${slug}` },
@@ -293,7 +297,7 @@ try {
   const again = entry?.source ? await control.claimProposal(entry.source) : null;
   check("another tab can't create the same card again (the launcher answers created)", again !== null && !again.ok && again.code === "created" && again.reason === morning?.id, again);
   const details = (seen.get("details") as Array<string> | undefined) ?? [];
-  check("Bot settings › Routines says Weekdays · 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays · 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
+  check("the old Routines link opens the panel's Routines page (the full list): Weekdays · 7:30 AM on the owner's clock, never the server's zone", details.some((text) => text.includes("Weekdays · 7:30 AM")) && !details.some((text) => /\bUTC\b/.test(text)) && seen.get("zone-label") === null, { details, zone: seen.get("zone-label") });
   const panel = (seen.get("panel") as Array<string> | undefined) ?? [];
   check("the panel's compact row says Weekdays 7:30 AM too, never the server's zone", panel.some((text) => text.includes("Morning brief") && text.includes("Weekdays 7:30 AM")) && !panel.some((text) => /\bUTC\b/.test(text)), panel);
   check("Settings shows the install's time zone", seen.get("settings-zone") === OWNER_ZONE, seen.get("settings-zone"));

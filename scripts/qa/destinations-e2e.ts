@@ -315,73 +315,74 @@ try {
   const granted = await control.applyGrants(slug, { version: 1, apps: [{ slug: "gmail", classes: ["read", "write", "outbound"] }, { slug: "slack", classes: ["read", "outbound"] }] });
   check("grant: Gmail read+write+outbound, Slack read+outbound", granted.ok, granted.ok ? granted.value.tools : granted.error);
 
-  // 1. Can access: the Bot panel's foot, Bot settings' full line, the roster tooltip. The header
-  // has no safety line: "Asks first · <compact>" is the panel's foot (`details-safety`), and
-  // the full "Can access: …" is Bot settings › Rules (the foot opens it). The Permissions row
-  // (`details-permissions`) replaces that foot: it says the Bot's level, and Rules keeps the full line.
-  const row = ":is([data-testid=details-safety], [data-testid=details-permissions])";
+  // 1. Can access: the Bot panel's Permissions row, its Permissions page, the roster tooltip. The
+  // header has no safety line. The Bot panel's foot (`details-safety` / `details-permissions`) and
+  // Bot settings › Rules' full "Can access: …" line are gone with the panel's redesign (shell design
+  // §4): the level is Advanced › Permissions (a row), whose page has the levels as radio rows; the
+  // full line stays the roster tooltip's (checked below). Dropped: "Bot settings › Rules: the full
+  // line" (desktop and phone): no settings page shows it any more.
+  const row = "[data-testid=advanced-permissions]";
   const foot = `[data-testid=details-pane] ${row}`;
   const phoneFoot = `[data-testid=details-drawer] ${row}`;
-  const footReady = (selector: string) => `(${q(selector)}?.dataset.testid === 'details-permissions' || (${q(selector)}?.textContent ?? '').includes('Slack'))`;
-  const onRules = q("[data-testid=bot-settings][data-section=rules] [data-testid=bot-settings-safety]");
-  // Where the Permissions row's tap goes isn't Rules: Rules opened directly, so its full line is still read.
+  const valueOf = (selector: string) => `((${q(`${selector} > span:last-child`)}?.textContent ?? '').trim())`;
+  const footReady = (selector: string) => `${valueOf(selector)} !== ''`;
+  const onRules = q("[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels]");
+  const checkedLevel = q("[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels] [role=radio][aria-checked=true]");
   const landedOnRules = { eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (${onRules} || Date.now() - t0 > 5_000 ? resolve(String(!!${onRules})) : setTimeout(tick, 150)); tick(); })` };
-  const toRules = { eval: `(${onRules} || location.assign('/bots/${slug}/edit?section=rules'), ${JSON.stringify(`${WAIT}true`)})` };
+  const toAdvanced = (scope: string) => [until(q(`${scope} [data-testid=bot-panel-tab-advanced]`)), { click: `${scope} [data-testid=bot-panel-tab-advanced]` }];
   const access = browse([
     // The roster row's tooltip first, before the panel opens.
     until(`${q(`[data-testid=roster-row][data-slug="${slug}"] a`)}?.title`),
     { eval: `${q(`[data-testid=roster-row][data-slug="${slug}"] a`)}.title` },
     until(q("[data-testid=chat-header] [data-testid=chat-pill-toggle]")),
     { click: "[data-testid=chat-header] [data-testid=chat-pill-toggle]" },
+    ...toAdvanced("[data-testid=details-pane]"),
     until(footReady(foot)),
-    { eval: `${q(foot)}?.dataset.testid + '|' + ${text(foot)}` },
+    { eval: `${q(foot)}?.dataset.testid + '|' + ${valueOf(foot)}` },
     ...photo("can-access", { phone: false }),
     { click: foot },
     landedOnRules,
-    toRules,
     until(onRules),
     { sleep: 500 },
-    { eval: `(${q("[data-testid=bot-settings-safety]")}?.textContent ?? 'missing')` },
+    { eval: `(${checkedLevel}?.textContent ?? 'missing')` },
     ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-settings-rules-1440x900-light.png") }] : []),
     // The phone: the chat loaded again at 390 (resized in place, headless Chrome can keep the desktop layout).
     { viewport: PHONE },
     { goto: `${web}/bots/${slug}` },
-    until(q("[data-testid=app-shell][data-layout=phone] [data-testid=chat-phone-header] [data-testid=details-toggle]")),
+    until(q("[data-testid=app-shell][data-layout=phone] [data-testid=chat-phone-header] [data-testid=chat-pill-toggle]")),
     { touch: true },
     { sleep: 900 },
-    { click: "[data-testid=chat-phone-header] [data-testid=details-toggle]" },
+    { click: "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]" },
+    ...toAdvanced("[data-testid=details-drawer]"),
     until(footReady(phoneFoot)),
     { sleep: 600 },
-    // The foot is its own control in the panel's sheet, a 44px target, and opens the Bot's Rules.
-    { eval: `(() => { const foot = ${q(phoneFoot)}; return (foot.tagName === 'BUTTON' ? 'control ' : 'not-control ') + foot.textContent; })()` },
+    // The Permissions row is its own control in the panel's sheet, a 44px target, and opens its page.
+    { eval: `(() => { const foot = ${q(phoneFoot)}; return (foot.tagName === 'BUTTON' ? 'control ' : 'not-control ') + ${valueOf(phoneFoot)}; })()` },
     { eval: `String(Math.round(${q(phoneFoot)}.getBoundingClientRect().height))` },
     ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-panel-390x844-light.png") }] : []),
     { click: phoneFoot },
     landedOnRules,
-    toRules,
     until(onRules),
     { sleep: 900 },
-    { eval: `(() => { const box = ${q("[data-testid=bot-settings-safety]")}.getBoundingClientRect(); return String(box.top >= 0 && box.bottom <= innerHeight) + ' ' + Math.round(box.top); })()` },
-    { eval: `(${q("[data-testid=bot-settings-safety]")}?.textContent ?? 'missing')` },
+    { eval: `(() => { const box = ${onRules}.getBoundingClientRect(); return String(box.top >= 0 && box.bottom <= innerHeight) + ' ' + Math.round(box.top); })()` },
+    { eval: `(${checkedLevel}?.textContent ?? 'missing')` },
     ...(values.shots ? [{ screenshot: path.join(values.shots, "can-access-phone-settings-rules-390x844-light.png") }] : []),
   ]);
   const [tooltip, footSeen, footOpensRules, settingsSafety, phoneControl, footHeight, phoneOpensRules, rulesInView, phoneSafety] = evalsOf(access, "access");
   const FULL = "Can access: Gmail (reads freely; can change and send) · Slack (reads freely; can post)";
-  const [footKind, footText] = (footSeen ?? "").split("|");
-  const permissionsRow = footKind === "details-permissions";
+  const [, footText] = (footSeen ?? "").split("|");
   const levelLine = PERMISSION_LEVEL_COPY.ask.line;
-  const footWords = (seen: string) => (permissionsRow ? seen.includes(levelLine) : seen === "Asks first · Gmail · Slack");
-  check(permissionsRow ? `panel foot: the Permissions row says the Bot's level ("${levelLine}")` : "panel foot: the compact form, after Asks first", footWords(footText ?? ""), footSeen);
-  if (!permissionsRow) check("panel foot: a click opens Bot settings › Rules", footOpensRules === "true", footOpensRules);
-  check("Bot settings › Rules: the full line", (settingsSafety ?? "").includes("Asks first · Gmail · Slack") && (settingsSafety ?? "").includes(FULL), settingsSafety);
+  const footWords = (seen: string) => seen.includes(levelLine);
+  check(`panel: Advanced › Permissions says the Bot's level ("${levelLine}")`, footWords(footText ?? ""), footSeen);
+  check("panel: a click opens its Permissions page", footOpensRules === "true", footOpensRules);
+  check("Permissions page: the Bot's level is the checked row", footWords(settingsSafety ?? ""), settingsSafety);
   // calm-ui §1.1: the row's tooltip is name · (state) · (tag) · time · the line.
   check("roster tooltip: name and the line", (tooltip ?? "").startsWith("Chief of Staff · ") && (tooltip ?? "").endsWith(` · ${FULL}`), tooltip);
-  check(`phone: the ${permissionsRow ? "Permissions row" : "safety line"} is its own control at the panel's foot`, (phoneControl ?? "").startsWith("control ") && footWords((phoneControl ?? "").slice("control ".length)), phoneControl);
+  check("phone: the Permissions row is its own control in the panel's sheet", (phoneControl ?? "").startsWith("control ") && footWords((phoneControl ?? "").slice("control ".length)), phoneControl);
   check("phone: it's a 44px tap target", Number(footHeight) >= 44, footHeight);
-  if (!permissionsRow) check("phone: tapping it lands on Bot settings › Rules", phoneOpensRules === "true", phoneOpensRules);
-  check("phone: Bot settings › Rules shows its line in view", (rulesInView ?? "").startsWith("true"), rulesInView);
-  // Profile is the edit form on a computer at any width (the identity's line is a phone token's): the full line is Rules'.
-  check("phone: Bot settings › Rules has the full line", (phoneSafety ?? "").includes(FULL), phoneSafety);
+  check("phone: tapping it lands on its Permissions page", phoneOpensRules === "true", phoneOpensRules);
+  check("phone: the Permissions page shows its levels in view", (rulesInView ?? "").startsWith("true"), rulesInView);
+  check("phone: the Bot's level is the checked row", footWords(phoneSafety ?? ""), phoneSafety);
   check("no page errors (Can access)", access.pageErrors.length === 0 && !access.error, access.error ?? access.pageErrors);
 
   // 2. The CFO case.

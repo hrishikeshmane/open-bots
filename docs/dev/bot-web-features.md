@@ -120,39 +120,50 @@ search button (brand row on desktop/tablet, right side of the phone home bar); `
 **Details sections** (the panel, shell design §5): rendered in the right column (desktop), T3's right sheet
 (tablet) or a bottom sheet (phone: `{Name}` and Done), each with `variant="panel"`; `when(selection)`
 filters them. Two are registered, one per selection, each `bare` (no heading of the pane's own). A
-Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, Grok's agent panel): the face
-and name, then two tabs. Activity is what it does now and next: Needs you (`details-needs-you`, from
-the sections' reports, `features/details/fold.tsx` `useDetailsAttention`), Suggested, its Computer
-(the Computer tab, `features/details/ComputerTab.tsx`, shell design §4.1, here until the panel's own
-Computer tab mounts it: `computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live;
-the live page on the one stream per Bot `features/details/screenHub.ts` shares with the Computer page,
-only while seen; Take over / Give back, back, forward, reload and the address, Full screen (the
-Computer page), Close; its tabs, sites, sign-ins and downloads a tap away; `computerLive.ts` is what
-the tab and the page share), Routines, Recent, Voice and Permissions. Library is what it keeps: Memory, Files
-and Chats. A room's (`rooms.panel`): Members and the foot (`details-safety`).
+Bot's is the Bot panel (`details.bot`, `features/details/BotPanel.tsx`, shell design §4): the face
+(on the computer it opens the avatars unit's picker card in its place, `bot-panel-avatar`, Done `bot-panel-avatar-done`; a tap saves through the edit
+form's path, `useAvatarSave`), name and role, then three tabs (`bot-panel-tab-details|computer|advanced`).
+Details: Waiting for you (`details-needs-you`, from the sections' reports, `features/details/fold.tsx`
+`useDetailsAttention`), Routines (`details-routines`), Works with (Model `works-with-model`: the model
+picker in place, `BotModelPicker`, This Bot saved through `switchBotModel`; Apps `works-with-apps`; no Fallback row
+until the switch exists) and Library (Chats from two chats, `library-chats`; Files `library-files`).
+Computer: the Computer tab (`features/details/ComputerTab.tsx`, shell design §4.1:
+`computer-tab-view` with `data-state` loading/unavailable/off/unready/idle/live; the live page on the one stream per
+Bot `features/details/screenHub.ts` shares with the Computer page, only while seen; Take over / Give back, back,
+forward, reload and the address, Full screen (the Computer page), Close; its tabs, sites, sign-ins and downloads a
+tap away; `computerLive.ts` is what the tab and the page share). Advanced: This Bot, Access, Reach it from, In the
+sidebar and Actions (`advanced-<page>` rows; `open-duplicate`, `open-export`, `toggle-hidden`, `open-delete`).
+A row opens its editor as a sub-page (`bot-panel-subpage`, `data-page`; `features/details/panelPages.tsx`),
+with Back (`panel-back`) and its title (`panel-page-title`) in the panel's header row
+(`app/shell/DetailsPane` `DetailsPanelLead`, `DetailsPanelTools`: Share, `panel-share`). Esc pops a sub-page,
+then closes the panel. Where the panel is (tab, sub-page, Duplicate or Delete open) is one store,
+`features/details/panelNav.ts`: `setPanelPlace`, `requestPanelPlace` (opens the panel once the Bot's
+chat is on screen, `PanelOpener`), `placeOfSection` (an old `?section=` id to its sub-page). Unsaved
+edits in a form part hold Back, Esc and a tab switch (`registerPanelLeaveGuard`, UnsavedGuard `ask`).
+What the panel mounts from units S2, S4 and S6 is `features/details/mounts.tsx` (S4's picker and S6's tab mounted; S2's
+Share is a stand-in until it lands).
+A room's (`rooms.panel`): Members and the foot (`details-safety`).
 The panel exists only on a Bot's routes and in a room, closed until opened (`app/shell/panel.ts`): the
 desktop column remembers an open choice (`openbots:details-open`), ⌘\ shows it at once, a click fades it
-in (150 ms), and pages without one have no toggle. Its header holds only Close (`details-close`); the
-panel's last row opens the Bot's settings (`bot-panel-settings-row`; a room's `room-panel-settings`).
+in (150 ms), and pages without one have no toggle. Its header holds Close (`details-close`), and on a Bot
+Share or a sub-page's Back and title; a room's settings open from `room-panel-settings`.
 Anything that opens it calls `setDetailsOpen(true)` (e2es: the toggle,
 `[aria-label="Toggle details"]`, or ⌘\).
 
 ## Bot settings
 
-**Bot settings** (`botSettings`, shell design §5): "{Name} settings" is the route modal at
-`/bots/$slug/edit?section=<id>` (`features/bots/BotSettingsPage.tsx`, on `SettingsModalFrame`; a cold link closes to
-the Bot's chat; `/bots/$slug/duplicate` and `/delete` are the same modal at Profile). Its pages register
-`{ id, order, title, icon, component }`: profile 10, rules 20 (titled Permissions), apps 30, computer 40
-(only where Bots have one, `requires: "computer"`), routines 50, helpers 55, pages 60, skills 65, usage 90
-(titled Notifications). Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
+**Bot settings are the panel's** (shell design §4). `/bots/$slug/edit?section=<id>`,
+`/bots/$slug/duplicate` and `/delete` stay routes (`features/bots/BotSettingsPage.tsx`): each asks the panel
+for the same editor or dialog (`placeOfSection`: profile, rules → Permissions, apps, computer, routines →
+Details, helpers, pages, skills, usage → Notifications, memory, files, chats; none → Advanced) and closes over
+the Bot's chat. The edit form (`features/bots/EditBotPage.tsx`) is split by `part` (Profile, Instructions,
+In the sidebar, Read replies aloud: `BotForm` `part`), each saving the whole form through planEdit and
+saveBot. Routines, Helpers, Pages and Skills open with the card bot-kit `abilityLine` words
 (`features/details/abilityPages.tsx`): what the ability is, whether this Bot has it (Claude Bots only, while the
 launcher's `t3Guard` is `ok`; skills never), and whether its permission level makes it ask first, with a link to
-Permissions; no per-Bot switch exists for any of them. A section titled like its page doesn't say it again
-(`PageTitleContext`, details `ui.tsx` `PaneSection`; beside a header action it reads "Its routines"). Memory,
-Files and Chats are the panel's Library: an old `?section=memory` or `files` link goes to
-`/bots/$slug/memory` or `/files`, and `?section=chats` opens the Library tab. `revealDetailsSection(navigate, slug, id)`
-(lib/connectors) opens it at a page (an old panel id like `details.rules` maps to its page). Test ids
-`bot-settings` (`data-section`), `bot-settings-nav-item`, `bot-settings-chips`. A room's gear opens
+Permissions; no per-Bot switch exists for any of them. A section titled like its sub-page doesn't say it again
+(`PageTitleContext`, details `ui.tsx` `PaneSection`). `revealDetailsSection(navigate, slug, id)` (lib/connectors)
+still opens the panel at a page through the route. A room's gear opens
 `/rooms/$slug/settings` (`room-settings`).
 
 **The model picker** (shell design §5, unit S4): `features/bots/BotModelPicker.tsx` on bot-ui
@@ -164,8 +175,8 @@ through the adapter). The effort menu shows a model's reasoning levels (adapter 
 T3's reasoning option); the choice is the model's T3 `ModelSelection.options` (`ModelRef.options`), kept in the
 project default and the Bot's chats, never in BotState. This Bot hands the model to the host; Every Bot also sets
 the starting model and moves the Bots on the old one (`planModelChoice`, `applyEveryBot`), asking first when more
-than one would move. Until the Bot panel mounts it, Profile's Runs on shows it (`BotModelRows`); its Fallback row stays
-hidden (`SHOW_FALLBACK_ROW`) until the fallback switch exists (docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
+than one would move. The Bot panel's Details › Model row mounts it; no Fallback row shows until
+the switch is built (`SHOW_FALLBACK_ROW`, docs/design/fallback.md). Test ids `bot-model`, `model-picker`, `model-picker-search`,
 `model-picker-model` (`data-instance`, `data-model`), `model-picker-effort`, `model-picker-scope-every`.
 
 ## Commands
@@ -261,12 +272,23 @@ Notifications banner `PushBanner.tsx` and the device row read too). Each page ha
 Notifications' quiet hours are the day line (bot-ui `DayLine.tsx` over bot-kit `notify/dayLine.ts`,
 mounted by `QuietDayLine.tsx`): every drag, key and field writes the same `quietHours` patch.
 Rows another unit still builds (chat width, motion, open at login, Quick ask,
-the device voice rows, plan rings) are in `sections.ts` with `until`, hidden until their
-unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group); their pieces mount through stand-ins named as settings-plus §5 names them
+plan rings) are in `sections.ts` with `until`, hidden until their
+unit flips `LANDED` (`proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`; SP2's day line and banner have landed). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
 `SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
 prefs `roster.sidebarOrder` ("recent" | "yours", this device), passed to `buildRosterView` by `useRoster`.
+**Settings › Voice** (`VoiceSettings.tsx`, settings-plus §1.8) is this browser's own, in localStorage
+`openbots.voice-prefs.v1` beside the consent document (`features/voice/voicePrefs.ts`): the reading
+voice (bot-ui `VoiceTiles`, four tiles for the speech language, `voiceChoices.ts`; a Bot's own voice
+still wins, and one missing on this device falls back to it), Speed (rate 0.85 / 1 / 1.2,
+`readAloud.ts`), Every voice on this browser, the dictation Language (bot-ui `SpeechLanguageSelect`,
+T3's adapted: the server model's languages when it reports them, else the browser's), the Microphone
+(`microphones.ts`; one that isn't plugged in falls back to the default through bot-ui
+`voice/requestMicrophone`, T3's; Test is T3's `MicrophoneTest`, adapted) and Send when you let go
+(`releaseSend.ts`, a pure state machine: only a held ⌘D, let go, that wrote words, sends, through the
+composer's own send passed as `onReleaseSend`). An audition (`toggleAudition`) is one more reading
+key: another replaces it, and leaving the page stops it.
 **Addresses** (`sections.ts`): `/settings#<section>`, `/settings?row=<row>#<section>`, and the older
 `/settings#<row>` (#handoffs, #devices, #phone…) all resolve through `settingsTarget`; `settingsLink(id)`
 writes one. Every row a link can name is in `SETTINGS_ROWS` with its page (and a palette title:

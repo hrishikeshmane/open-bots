@@ -2,8 +2,6 @@
  * Small app-local signals for the details feature:
  *   - routine dialog intents: the palette ("New routine…", "Edit Morning scan…") asks the Routines
  *     section to open its dialog, after opening the details pane;
- *   - panel tab intents: "All chats…" opens the Bot panel on its Library (Chats live there, not
- *     in Bot settings), opening the panel first;
  *   - jump to a card: scroll the chat to a pending approval or question (routine runs that wait
  *     on you), via the feed rows' `data-row-key` (`request:<id>`).
  */
@@ -42,26 +40,6 @@ export function useRoutineIntent(slug: string): RoutineIntent | null {
 
 export function clearRoutineIntent(): void {
   intent = null;
-  for (const listener of listeners) listener();
-}
-
-/** Open a Bot's panel on one of its tabs. */
-export type PanelTabIntent = { readonly slug: string; readonly tab: "activity" | "library" };
-
-let tabIntent: PanelTabIntent | null = null;
-
-export function requestPanelTab(next: PanelTabIntent): void {
-  tabIntent = next;
-  for (const listener of listeners) listener();
-}
-
-/** The pending panel tab intent (the panel takes it, then `clearPanelTab`). */
-export function usePanelTabIntent(): PanelTabIntent | null {
-  return useSyncExternalStore(subscribe, () => tabIntent, () => tabIntent);
-}
-
-export function clearPanelTab(): void {
-  tabIntent = null;
   for (const listener of listeners) listener();
 }
 

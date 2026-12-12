@@ -182,20 +182,21 @@ try {
   const rows = (page: Page) => page.evaluate(`[...document.querySelectorAll('[data-testid=model-picker-model]')].map((el) => el.dataset.instance + '/' + el.dataset.model)`) as Promise<Array<string>>;
   const openPicker = async (page: Page) => {
     await page.waitFor("[data-testid=bot-model]", { timeout: 20_000 });
-    // The Runs on rows sit below the persona in the edit page: bring them into view first.
-    await page.evaluate(`${q("[data-testid=bot-model-rows]")}.scrollIntoView({ block: "center" }), "ok"`);
-    await sleep(300);
-    await page.evaluate(press(q("[data-testid=bot-model]")));
+    await page.evaluate(press(q("[data-testid=works-with-model] [data-testid=bot-model]")));
     await page.waitFor("[data-testid=model-picker]", { timeout: 5000 });
     await sleep(400);
   };
+  // The Bot panel's Details › Model row (shell design §4): the picker in place; a pick saves at once.
   const editPage = async (page: Page, slug: string) => {
-    await page.goto(`${web}/bots/${slug}/edit`);
-    await page.waitFor("[data-testid=bot-model-rows]", { timeout: 30_000 });
+    await page.goto(`${web}/bots/${slug}`);
+    await page.waitFor("[data-testid=composer-input]", { timeout: 30_000 }).catch(() => undefined);
+    await sleep(800);
+    if (!((await page.evaluate(`!!document.querySelector('[data-testid=bot-panel]')`)) as boolean)) await page.click("[data-testid=chat-pill-toggle]");
+    await page.waitFor("[data-testid=works-with-model] [data-testid=bot-model]", { timeout: 30_000 });
     await sleep(800);
   };
-  const save = async (page: Page) => {
-    await page.evaluate(press(`[...document.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith('Save'))`));
+  // The panel's picker writes the Bot's model on the pick (no Save): wait for it to land.
+  const save = async (_page: Page) => {
     await sleep(2500);
   };
   const theme = (page: Page, dark: boolean) => page.evaluate(`document.documentElement.classList.toggle('dark', ${dark}), 'ok'`);

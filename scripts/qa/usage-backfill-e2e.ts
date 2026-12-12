@@ -121,8 +121,8 @@ const pairLink = () => {
   return link;
 };
 const shots = values.shots ? path.resolve(values.shots) : null;
-// Usage left the Bot panel for Bot settings › Usage (shell design §5): the route modal's page.
-const usageRow = "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]";
+// The old Bot settings › Notifications link (`section=usage`) opens the Bot panel's Notifications sub-page.
+const usageRow = "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-usage]";
 const paneSteps = (slug: string, label: string, backfill: string): ReadonlyArray<Step> => [
   { goto: pairLink() },
   { waitFor: "[data-testid=app-shell]" },

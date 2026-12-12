@@ -74,7 +74,7 @@ describe("the ability cards", () => {
     show(BotHelpersPage);
     expect(status("helpers")).toBe("Without asking");
     expect(card("helpers").textContent).toContain("at its level, Asks for important things");
-    expect(levelLink("helpers")?.getAttribute("href")).toBe("/bots/ana/edit?section=rules");
+    expect(levelLink("helpers")?.textContent).toBe("Change its level");
   });
 
   it("asks first at Asks every time", () => {

@@ -450,9 +450,10 @@ try {
         return open !== null;
       },
     },
-    { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit` : null, ready: () => ["[data-testid=save-bot]", "[data-testid=edit-more]", "[data-testid=main-pane]"] },
-    // "{Name} settings" › Rules (shell design §5): the modal over the chat, its nav and the safety line.
-    { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-settings-safety]", "[data-testid=bot-settings]", "[data-testid=main-pane]"] },
+    // The edit form's Profile part: a sub-page of the Bot panel over the chat (shell design §4).
+    { name: "bot-edit", path: homes[INBOX] ? `/bots/${INBOX}/edit?section=profile` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=profile] [data-testid=save-bot]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
+    // The old "{Name} settings" › Rules link: the panel's Permissions page (the levels, then the saved rules).
+    { name: "bot-settings", path: homes[CHIEF] ? `/bots/${CHIEF}/edit?section=rules` : null, ready: () => ["[data-testid=bot-panel-subpage][data-page=permissions] [data-testid=permissions-levels]", "[data-testid=bot-panel-subpage]", "[data-testid=main-pane]"] },
     { name: "settings", path: "/settings#general", ready: () => ["[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "channels", path: "/settings#channels", ready: () => ["[data-testid=settings][data-section=notifications]", "[data-testid=settings]", "[data-testid=main-pane]"] },
     { name: "room", path: roomSlug ? `/rooms/${roomSlug}` : null, ready: () => ["[data-testid=room-feed]", "[data-testid=room-view]", "[data-testid=main-pane]"] },

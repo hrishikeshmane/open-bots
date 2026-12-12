@@ -604,6 +604,7 @@ export const Composer = memo(forwardRef<
     },
     disabled: props.disabled,
     field,
+    onReleaseSend: () => void send(false),
   });
   const dictating = dictation.freezesEditor;
   const toolbar = useDictateToolbar(dictating ? dictation.state : null);
