@@ -30,14 +30,16 @@
 - Each Bot keeps what it learns in plain files: `MEMORY.md` (its notes) and `USER.md` (about you).
   **Advanced › Memory** in the Bot's panel shows them, with search and edit.
 
-<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right: a row saying Morning brief failed, its screen (Computer is off), its routines, and Asks first at the foot; the sidebar is a rail of Bot faces">
+<img src="../showcase/bot-panel-1440-dark.png" width="620" alt="Chief of Staff's chat with its panel open on the right, on Details: Waiting for you, Morning brief failed; its routines, one failed and two paused; its model and apps; its chats and files. Computer and Advanced are the other tabs">
 
-<img src="../showcase/bot-settings-1440-dark.png" width="620" alt="Chief of Staff settings over the chat: Profile, Rules, Apps, Computer, Routines, Memory, Files, Chats, and Notifications and usage down the side, open at Profile">
+<img src="../showcase/bot-settings-1440-dark.png" width="620" alt="The panel's Advanced tab: Profile, Instructions, Memory, Skills, Helpers and Pages; then Permissions (Asks every time), Saved rules, Its folder and Computer; then Slack, Telegram and Notifications">
 
 ## Tasks: everything waiting, working and done today
 
 **Tasks**, at the top of the sidebar (**Alt+T**, ⌥T on a Mac, or **Tasks** in the command
 palette), is one page for all your Bots and group chats:
+
+<img src="../showcase/tasks-1440-dark.png" width="620" alt="The Tasks page: Waiting on you, 3: Inbox Triage's answer for Research Analyst, Inbox Triage wanting to run mkdir -p receipts/2026-10 with Allow once and Open, Chief of Staff wanting to edit notes/today.md; Working: Expense Manager, with Stop; Done today: four finished replies">
 
 - **Waiting on you**, oldest first: questions, approvals, sign-ins, handoffs and answers waiting
   for your Send, held channel messages, a reply that asks you something, and a reply that failed.
@@ -50,7 +52,8 @@ palette), is one page for all your Bots and group chats:
 
 The number beside **Tasks** is the rows waiting on you. The tab's title, the app's icon and a push
 count something else, the Bots that need you ("2 Bots need you"), so one Bot with two questions is
-one there. An answer from one Bot for another counts once in both. With nothing to show, the page says you're all
+one there. An answer from one Bot for another counts once in both. A Bot with a card waiting in
+any of its chats is marked in the sidebar too, and tapping its row opens that chat. With nothing to show, the page says you're all
 caught up. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
 question's option, **Y** is Allow once and **S** is Stop.
 

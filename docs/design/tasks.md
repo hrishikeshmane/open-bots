@@ -118,6 +118,18 @@ launcher's push badge and "N Bots need you" count it once too. The sender's side
 ("Waits for you · Answer from {Bot}") and its mark, because its chat holds the same card (Q-21); the
 page names both Bots in the row.
 
+**A card in a side chat marks its Bot's row too** (D82, unit `polish-1`). The sidebar used to read only
+a Bot's home chat, so a question in one of its other chats was on this page and in the badge while its
+row looked idle. Now the page's card rows and the sidebar's marks come from one rule (bot-kit roster
+`waitingCards`): a Bot's row needs you when any of its chats holds a card, its line says what the card
+is ("Needs your approval", "Has a question"), and a tap on the row opens the chat where it waits (the
+oldest, when there are several), as that card's push and its row here do. A home chat's own card wins
+the line and the tap. A group chat's seat keeps its card on the group chat's row, not the Bot's.
+Chosen over "open the home chat, with a way to the waiting one" because that needs a new chip in the
+home chat to say where to go, while the push and this page already open the side chat: one place, one
+tap, nothing new on screen. The side chat's header leads back home. `tasks-e2e` checks the marks equal
+the badge's Bots with Ben's and Cy's cards in side chats, and that a tap on Cy's row opens Cy's.
+
 ## Acting in place, safely
 
 - **Allow once** only for exactly what the row shows whole (bot-kit tasks `allowInPlaceLines`): a

@@ -11,7 +11,7 @@ computer. To use it from your phone you need three things, each covered below:
 There is no native phone app.
 
 <p>
-  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: your initials, Search and + along the top, pinned Bots as large faces, two with a badge that needs you, and Expense Manager's last reply below">
+  <img src="../showcase/phone-home-390-dark.png" width="260" alt="OpenBots on a phone: your initials, Search and + along the top, Tasks with 3 waiting, three pinned Bots as large faces with a dot that needs you, then Expense Manager working, Travel Planner and Project Tracker with their last messages">
   <img src="../showcase/offline-390-dark.png" width="260" alt="The installed app on a phone while OpenBots is stopped: OpenBots isn't running on this computer; start it with openbots start; this is the copy of the app saved here">
 </p>
 
@@ -154,7 +154,7 @@ since 9:14 AM".
 
 There are two ways to receive pushes. Both are off until you turn them on.
 
-<img src="../showcase/this-device-390-dark.png" width="260" alt="Settings, This device on a phone: Push to this device on, an offer to also push when a Bot replies, Send a test, and the list of devices that get pushes">
+<img src="../showcase/this-device-390-dark.png" width="260" alt="Settings, Notifications on a phone: Push to this device on, an offer to also push when a Bot replies, Send a test, and the list of devices that get pushes">
 
 - **This device** (**Settings › Notifications › This device**): Web Push to the browser you're in, encrypted for
   that browser, so the push service (Google's, Apple's, Mozilla's or Microsoft's) can't read it. It

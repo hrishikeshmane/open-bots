@@ -20,12 +20,13 @@
 import { cardWaitsIn } from "@open-bots/bot-kit/bots";
 import { signInName } from "@open-bots/bot-kit/chat";
 import { rosterHandoffs } from "@open-bots/bot-kit/handoffs";
-import { buildRosterView, displayName, holdRows, PHONE_PIN_LIMIT, withHeldRows, type RosterRow, type RosterView, type RowGraceMemory } from "@open-bots/bot-kit/roster";
+import { buildRosterView, displayName, holdRows, PHONE_PIN_LIMIT, sideCards, waitingCards, withHeldRows, type CardChat, type RosterRow, type RosterSideCard, type RosterView, type RowGraceMemory } from "@open-bots/bot-kit/roster";
 import { BOTS_PROVIDER_INSTANCE_ID, CODEX_BOTS_INSTANCE_ID, type EnvironmentId } from "@open-bots/t3-adapter";
 import { useMemo, useSyncExternalStore } from "react";
 
 import { useServerInfo, useShellState } from "../../connection/hooks";
 import { useOpenHandoffs } from "../../lib/handoffs";
+import { useRooms } from "../../lib/rooms";
 import { usePrefs } from "../../lib/prefs";
 import { useFirstRunFacts } from "../chat/FirstRun";
 import { useCodexRunBlocker, useRunBlocker } from "../onboarding/useReadiness";
@@ -61,6 +62,17 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
   // Keyed by its contents: a new Set for every shell change rebuilt every row whenever any chat changed.
   const cardChatKey = (shell?.threads ?? []).filter(cardWaitsIn).map((thread) => thread.id as string).join("\n");
   const cardChats = useMemo(() => new Set(cardChatKey === "" ? [] : cardChatKey.split("\n")), [cardChatKey]);
+  // A card in one of a Bot's other chats marks its row too, by the Tasks page's own rule (bot-kit
+  // roster `waitingCards`); a group chat's seat keeps its card on the group chat's row. Keyed by
+  // its contents, as above.
+  const rooms = useRooms().rooms;
+  const sideKey = useMemo(() => {
+    const seats = new Set(rooms.flatMap((room) => room.members.flatMap((member) => (member.threadId ? [member.threadId] : []))));
+    const bots = directory.records.map((record) => ({ slug: record.slug, projectId: record.project?.id ?? null, homeThreadId: record.homeThread?.id ?? null }));
+    const cards = waitingCards({ bots, chats: (shell?.threads ?? []) as ReadonlyArray<CardChat>, roomOf: (threadId) => (seats.has(threadId) ? SEAT : null) });
+    return JSON.stringify([...sideCards(cards)]);
+  }, [rooms, directory.records, shell?.threads]);
+  const sides = useMemo(() => new Map(JSON.parse(sideKey) as Array<[string, RosterSideCard]>), [sideKey]);
   // Who each provider signs in with (Amazon Bedrock, Claude…): a signed-out Bot's line names it.
   const providers = useServerInfo(environmentId)?.providers;
   const signInNames = useMemo(() => Object.fromEntries((providers ?? []).map((provider) => [provider.instanceId, signInName(provider)] as const)), [providers]);
@@ -84,6 +96,7 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
       ),
       // Its bot.json is being read (or failed) and this browser never saw it named: a placeholder, not the slug.
       nameLoading: directory.unread.has(record.slug) && knownName(record.slug) === null,
+      sideCard: sideCardOf(sides.get(record.slug), withPreviews ? environmentId : null),
     }));
     return buildRosterView(inputs, {
       sectionOrder: roster.sectionOrder,
@@ -96,13 +109,23 @@ export function useRoster(options: { readonly previews?: boolean } = {}): Roster
     });
     // previewVersion: a preview arrived.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, directory.unread, open, cardChats, environmentId, roster.sectionOrder, roster.pinOrder, roster.sidebarOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
+  }, [directory.records, directory.unread, open, cardChats, sides, environmentId, roster.sectionOrder, roster.pinOrder, roster.sidebarOrder, withPreviews, withPreviews ? previewVersion : 0, channelPreviews, runBlocker, codexRunBlocker, signInNames, firstRunFacts]);
   const graceTick = useSyncExternalStore(subscribeGrace, graceVersion, graceVersion);
   const shown = useMemo(() => {
     void graceTick;
     return heldView(view);
   }, [view, graceTick]);
   return useMemo(() => ({ status, error, environmentId, view: shown }), [status, error, environmentId, shown]);
+}
+
+/** Any group chat's seat: only "is it one" matters to a Bot's row. */
+const SEAT = { slug: "", name: "" };
+
+/** A side card with what its chat says it is, once read (the Tasks page reads the same cache). */
+function sideCardOf(side: RosterSideCard | undefined, environmentId: EnvironmentId | null): RosterSideCard | null {
+  if (side === undefined) return null;
+  const detail = environmentId === null ? null : (cachedPreview(environmentId, side.threadId)?.pending ?? null);
+  return detail === null ? side : { ...side, detail };
 }
 
 // ---- the Working grace -----------------------------------------------------------------------

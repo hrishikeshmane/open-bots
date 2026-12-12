@@ -17,7 +17,7 @@ import { useMemo } from "react";
 import type { Command, CommandContext, PaletteSource } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { markAllRead, markRead, markUnread, moveToSection, setPinned, setPrimaryBot, showStopNotice, stopBots } from "./actions";
-import { botPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./model";
+import { rowPath, STATUS_TEXT, stopNotice, stoppableRows, unreadRows } from "./model";
 import { RosterAvatar } from "./parts";
 import { isPhoneCredential } from "../../connection/control";
 import { handoffRunsWorking, pauseHandoffs } from "../../lib/handoffs";
@@ -137,7 +137,7 @@ function useBotJumpCommands(): ReadonlyArray<Command> {
       ...(index < 9 ? { shortcut: `mod+${index + 1}` } : {}),
       keywords: ["bot", "open", "jump", row.slug, row.label ?? "", row.section ?? "", STATUS_TEXT[row.status]],
       icon: <BotIcon row={row} />,
-      run: ({ navigate }: CommandContext) => navigate(botPath(row.slug)),
+      run: ({ navigate }: CommandContext) => navigate(rowPath(row)),
     }));
     // The group chats after the Bots, as the sidebar lists them: the faces' cluster, what its row says.
     const groups: Array<Command> = rooms.map((room, offset) => {

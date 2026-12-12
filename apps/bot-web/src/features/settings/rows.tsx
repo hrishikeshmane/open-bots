@@ -67,12 +67,19 @@ export function Row(props: {
   readonly inline?: boolean;
   /** A 16px mark in a 32px tile before the title (§7 "an optional 32px icon tile"). */
   readonly icon?: ComponentType<{ readonly className?: string; readonly strokeWidth?: number }>;
+  /**
+   * Fields that sit before an `inline` control on its row where the row is wide (36rem), and on a
+   * line of their own under the text where it isn't (quiet hours' two times beside their switch).
+   * A container query on the row, so the dialog's width decides, not the window's.
+   */
+  readonly beside?: ReactNode;
 }) {
   const Icon = props.icon;
   const below = Children.toArray(props.children).length > 0;
+  const beside = props.inline && props.beside !== undefined && props.beside !== null && props.beside !== false;
   return (
     <div
-      className={cn("@container/settings-row min-w-0 scroll-mt-4 px-4 outline-none", below ? "pt-2.5 pb-2" : props.description ? "py-[9px]" : "py-2.5", props.className)}
+      className={cn("@container/settings-row min-w-0 scroll-mt-4 px-4 outline-none", below ? "pt-2.5 pb-2" : beside ? "pt-[9px] pb-3.5 @min-[36rem]/settings-row:pb-[9px]" : props.description ? "py-[9px]" : "py-2.5", props.className)}
       data-slot="settings-row"
       data-testid={props.testId}
       id={props.id}
@@ -82,12 +89,14 @@ export function Row(props: {
         className={cn(
           // Grok's rows: 50px with a label alone, ~57 with a line under it.
           "min-h-[30px]",
-          props.inline
-            ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4"
-            : "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
+          beside
+            ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-3 @min-[36rem]/settings-row:grid-cols-[minmax(0,1fr)_auto_auto]"
+            : props.inline
+              ? "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4"
+              : "flex flex-col gap-3 @min-[32rem]/settings-row:grid @min-[32rem]/settings-row:grid-cols-[minmax(0,1fr)_auto] @min-[32rem]/settings-row:items-center @min-[32rem]/settings-row:gap-8",
         )}
       >
-        <div className="flex min-w-0 items-center gap-3">
+        <div className={cn("flex min-w-0 items-center gap-3", beside && "col-start-1 row-start-1")}>
           {Icon ? (
             <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-[10px] text-muted-foreground dark:bg-pill">
               <Icon className="size-4" strokeWidth={1.75} />
@@ -98,7 +107,12 @@ export function Row(props: {
             {props.description ? <p className={DESCRIPTION} dir="auto">{props.description}</p> : null}
           </div>
         </div>
-        {props.control ? <div className="flex min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:justify-end">{props.control}</div> : null}
+        {beside ? (
+          <div className="col-span-2 row-start-2 min-w-0 @min-[36rem]/settings-row:col-span-1 @min-[36rem]/settings-row:col-start-2 @min-[36rem]/settings-row:row-start-1 @min-[36rem]/settings-row:max-w-80 @min-[36rem]/settings-row:justify-self-end" data-slot="settings-row-beside">
+            {props.beside}
+          </div>
+        ) : null}
+        {props.control ? <div className={cn("flex min-w-0 shrink-0 items-center gap-2 @min-[32rem]/settings-row:justify-end", beside && "col-start-2 row-start-1 @min-[36rem]/settings-row:col-start-3")}>{props.control}</div> : null}
       </div>
       {below ? <div className="mt-3 min-w-0 pb-1.5">{props.children}</div> : null}
     </div>
