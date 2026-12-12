@@ -137,6 +137,13 @@ if (only.has("sums")) {
   const animations = fs.readdirSync(path.join(repoRoot, "packages", "bot-ui", "src", "avatar", "generated")).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
   const noAnimation = animations.filter((name) => !lines.some((line) => new RegExp(`  web/assets/${name}-[\\w-]+\\.js$`).test(line)));
   check("the web app in the package carries every avatar animation, and NOTICES.md names their player", animations.length > 0 && noAnimation.length === 0 && /lottie-web/.test(fs.readFileSync(path.join(pkg, "src", "notices", "NOTICES.md"), "utf8")), `${animations.length} animations${noAnimation.length ? `, missing: ${noAnimation.slice(0, 5).join(", ")}` : ""}`);
+  // Named files a release must carry: the browser installer, the restart intent, the agent installer
+  // with the key it pins (the key parses and has the fingerprint beside it); nothing of the held
+  // desktop-apps unit.
+  const keyCheck = spawnSync(process.execPath, ["--input-type=module", "-e", "const m = await import('./src/providerInstall.mjs'); const k = m.readSigningKey(m.CLAUDE_RELEASE_KEY, { fingerprint: m.CLAUDE_RELEASE_FINGERPRINT }); process.stdout.write(JSON.stringify({ fingerprint: k.fingerprint, pinned: m.CLAUDE_RELEASE_FINGERPRINT, host: m.CLAUDE_RELEASES }));"], { cwd: pkg, encoding: "utf8" });
+  const key = (() => { try { return JSON.parse(keyCheck.stdout); } catch { return null; } })();
+  const named = ["src/computer/browserInstall.mjs", "src/restartIntent.mjs", "src/providerInstall.mjs"].filter((file) => !lines.some((line) => line.endsWith(`  ${file}`)));
+  check("the package carries the browser installer, the restart intent and the agent installer with its pinned key; no src/desktop/", named.length === 0 && !lines.some((line) => /  src\/desktop\//.test(line)) && key !== null && key.fingerprint === key.pinned && /^[0-9A-F]{40}$/.test(key.pinned) && key.host.startsWith("https://"), key ? `key ${key.pinned}, from ${new URL(key.host).host}${named.length ? `, missing: ${named.join(", ")}` : ""}` : keyCheck.stderr.trim().split("\n").slice(-2).join(" "));
   check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
   // The public release names its licence and the third-party notices its web app carries (T3 Code's copies, Ionic, Inter).
   check("the package carries LICENSE and NOTICES.md (src/notices/, in SHA256SUMS)", ["LICENSE", "NOTICES.md"].every((name) => lines.some((line) => line.endsWith(`  src/notices/${name}`)) && fs.readFileSync(path.join(pkg, "src", "notices", name), "utf8") === fs.readFileSync(path.join(repoRoot, name), "utf8")));
