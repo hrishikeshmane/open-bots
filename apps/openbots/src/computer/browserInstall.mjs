@@ -7,10 +7,12 @@
 // findHeadlessShell looks in first and T3's preview browser finds as installed.
 //
 // The one request: an https GET of the pinned archive from storage.googleapis.com, only on that
-// tap or command. The archive streams into `<installRoot>/.install-<random>/` (0700, exclusive),
-// hashed as it arrives; size and sha256 are checked BEFORE it is unpacked. Unpacking refuses any
-// entry outside the archive's one top folder, a `..`, an absolute name, a link or device, an
-// encrypted entry, or a size or CRC that differs from the archive's directory. It unpacks into the
+// tap or command; a redirect is followed only to https on that same host, at most MAX_REDIRECTS.
+// The archive streams into `<installRoot>/.install-<random>/` (0700, exclusive), hashed as it
+// arrives; size and sha256 are checked BEFORE it is unpacked. Unpacking refuses any entry outside
+// the archive's one top folder, a `..`, an absolute name, a link or device, an encrypted entry, a
+// size or CRC that differs from the archive's directory, an entry whose own header disagrees with
+// the directory, entries that overlap, or bytes after the directory's end. It unpacks into the
 // same temp folder and is renamed into place only when whole, so a half download is never found as
 // an install. A failure removes the temp folder and leaves nothing installed.
 import * as crypto from "node:crypto";
@@ -40,6 +42,31 @@ export const STALL_MS = 60_000;
 const STALE_TMP_MS = 60 * 60_000;
 /** The most an unpacked browser may take (the pinned ones are under 400 MB). */
 const MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024;
+/** Redirects followed, each to https on the pinned archive's own host. */
+export const MAX_REDIRECTS = 5;
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+
+/** https on the pinned archive's host, with no userinfo: the only address a request may go to. */
+function allowedUrl(raw, pinned) {
+  try {
+    const url = new URL(raw);
+    return url.protocol === "https:" && url.username === "" && url.password === "" && url.host === new URL(pinned).host;
+  } catch {
+    return false;
+  }
+}
+
+/** `<root>` made 0700 when missing; refused when it is a link or another user's; no longer writable by others. */
+function ownedRoot(root) {
+  fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+  const stat = fs.lstatSync(root);
+  if (!stat.isDirectory() || stat.isSymbolicLink()) throw new BrowserInstallError("disk", `${root} isn't a folder of OpenBots'`);
+  if (typeof process.getuid === "function" && stat.uid !== process.getuid()) throw new BrowserInstallError("disk", `${root} belongs to another user`);
+  // Another user who could write here could swap the browser once it is placed: ours, so tightened
+  // (T3 makes these folders with the umask's mode, 0775 under a umask of 002).
+  if ((stat.mode & 0o022) !== 0) fs.chmodSync(root, stat.mode & 0o755);
+  return root;
+}
 
 /** Chrome for Testing's name for this computer, or null when it has no headless shell for it. */
 export function browserPlatform({ platform = process.platform, arch = process.arch } = {}) {
@@ -92,12 +119,20 @@ export function installedBrowser(paths, release = browserRelease()) {
   return executableAt(file) ? file : null;
 }
 
+/** When `entry` or anything directly in it last changed (the archive being written is a file in its folder). */
+function lastChange(entry) {
+  const stat = fs.lstatSync(entry);
+  let newest = stat.mtimeMs;
+  if (stat.isDirectory()) for (const name of fs.readdirSync(entry)) newest = Math.max(newest, fs.lstatSync(path.join(entry, name)).mtimeMs);
+  return newest;
+}
+
 function sweepStale(root, now = Date.now()) {
   for (const name of fs.readdirSync(root)) {
     if (!name.startsWith(".install-")) continue;
     const entry = path.join(root, name);
     try {
-      if (now - fs.lstatSync(entry).mtimeMs > STALE_TMP_MS) fs.rmSync(entry, { recursive: true, force: true });
+      if (now - lastChange(entry) > STALE_TMP_MS) fs.rmSync(entry, { recursive: true, force: true });
     } catch {
       // gone already
     }
@@ -106,7 +141,7 @@ function sweepStale(root, now = Date.now()) {
 
 /** Streams `url` into `file` (created exclusively), checking size and sha256 against the pin. */
 async function download(release, file, { fetchImpl, signal, stallMs, onProgress }) {
-  if (new URL(release.url).protocol !== "https:") throw new BrowserInstallError("network", "refused a non-https address");
+  if (!allowedUrl(release.url, release.url)) throw new BrowserInstallError("network", "refused a non-https address");
   const stall = new AbortController();
   const onAbort = () => stall.abort(signal.reason);
   signal?.addEventListener("abort", onAbort, { once: true });
@@ -117,12 +152,28 @@ async function download(release, file, { fetchImpl, signal, stallMs, onProgress 
   let handle;
   try {
     let response;
-    try {
-      response = await fetchImpl(release.url, { redirect: "follow", signal: stall.signal });
-    } catch (error) {
-      throw stall.signal.aborted ? stall.signal.reason : new BrowserInstallError("network", error?.cause?.code ?? error?.message ?? "no answer");
+    let at = release.url;
+    // Each redirect is checked before it is followed: https, the pinned archive's host, at most MAX_REDIRECTS.
+    for (let hops = 0; ; hops += 1) {
+      try {
+        response = await fetchImpl(at, { redirect: "manual", signal: stall.signal });
+      } catch (error) {
+        throw stall.signal.aborted ? stall.signal.reason : new BrowserInstallError("network", error?.cause?.code ?? error?.message ?? "no answer");
+      }
+      if (response.url && !allowedUrl(response.url, release.url)) throw new BrowserInstallError("network", "redirected off https or off its host");
+      if (!REDIRECTS.has(response.status)) break;
+      await response.body?.cancel().catch(() => {});
+      if (hops >= MAX_REDIRECTS) throw new BrowserInstallError("network", "too many redirects");
+      let next = null;
+      try {
+        const location = response.headers.get("location");
+        next = location === null ? null : new URL(location, at).href;
+      } catch {
+        // not an address
+      }
+      if (next === null || !allowedUrl(next, release.url)) throw new BrowserInstallError("network", "redirected off https or off its host");
+      at = next;
     }
-    if (response.url && new URL(response.url).protocol !== "https:") throw new BrowserInstallError("network", "redirected off https");
     if (!response.ok) throw new BrowserInstallError("network", `HTTP ${response.status} from ${new URL(release.url).host}`);
     const encoding = response.headers.get("content-encoding")?.trim().toLowerCase();
     const declared = response.headers.get("content-length");
@@ -183,7 +234,10 @@ export function readZipDirectory(file) {
     const count = tail.readUInt16LE(eocd + 10);
     const dirSize = tail.readUInt32LE(eocd + 12);
     const dirOffset = tail.readUInt32LE(eocd + 16);
-    if (disk !== 0 || count === 0xffff || dirOffset === 0xffffffff || dirOffset + dirSize > size) throw bad("an unsupported zip directory");
+    const commentLength = tail.readUInt16LE(eocd + 20);
+    if (disk !== 0 || tail.readUInt16LE(eocd + 6) !== 0 || tail.readUInt16LE(eocd + 8) !== count || count === 0xffff || dirOffset === 0xffffffff || dirOffset + dirSize > size) throw bad("an unsupported zip directory");
+    // Nothing after the directory's end record but its comment.
+    if (eocd + 22 + commentLength !== tailSize) throw bad("a zip with something after its directory");
     const dir = Buffer.alloc(dirSize);
     fs.readSync(fd, dir, 0, dirSize, dirOffset);
     const entries = [];
@@ -192,9 +246,13 @@ export function readZipDirectory(file) {
       if (at + 46 > dirSize || dir.readUInt32LE(at) !== 0x02014b50) throw bad("a broken zip directory");
       const nameLength = dir.readUInt16LE(at + 28);
       const extraLength = dir.readUInt16LE(at + 30);
-      const commentLength = dir.readUInt16LE(at + 32);
+      const entryCommentLength = dir.readUInt16LE(at + 32);
+      if (at + 46 + nameLength + extraLength + entryCommentLength > dirSize) throw bad("a broken zip directory");
+      const rawName = dir.subarray(at + 46, at + 46 + nameLength);
+      // A name is ASCII, or UTF-8 that says so (flag bit 11) and is valid: never two readings of one name.
+      if (rawName.some((byte) => byte >= 0x80) && ((dir.readUInt16LE(at + 8) & 0x800) === 0 || !Buffer.from(rawName.toString("utf8")).equals(rawName))) throw bad("an entry whose name isn't UTF-8");
       const entry = {
-        name: dir.toString("utf8", at + 46, at + 46 + nameLength),
+        name: rawName.toString("utf8"),
         flags: dir.readUInt16LE(at + 8),
         method: dir.readUInt16LE(at + 10),
         crc: dir.readUInt32LE(at + 16),
@@ -204,15 +262,21 @@ export function readZipDirectory(file) {
         headerOffset: dir.readUInt32LE(at + 42),
       };
       if (entry.compressedSize === 0xffffffff || entry.size === 0xffffffff || entry.headerOffset === 0xffffffff) throw bad("a zip64 entry");
-      const local = Buffer.alloc(30);
-      if (entry.headerOffset + 30 > size) throw bad("an entry outside the archive");
-      fs.readSync(fd, local, 0, 30, entry.headerOffset);
+      if (entry.headerOffset + 30 + nameLength > dirOffset) throw bad("an entry outside the archive");
+      const local = Buffer.alloc(30 + nameLength);
+      fs.readSync(fd, local, 0, local.length, entry.headerOffset);
       if (local.readUInt32LE(0) !== 0x04034b50) throw bad("a broken entry header");
+      // The entry's own header says what the directory says: its name, how it is packed, whether it is encrypted.
+      if (local.readUInt16LE(26) !== nameLength || !local.subarray(30).equals(dir.subarray(at + 46, at + 46 + nameLength)) || local.readUInt16LE(8) !== entry.method || (local.readUInt16LE(6) & 1) !== (entry.flags & 1)) throw bad("an entry whose header disagrees with the directory");
       entry.dataStart = entry.headerOffset + 30 + local.readUInt16LE(26) + local.readUInt16LE(28);
       if (entry.dataStart + entry.compressedSize > dirOffset) throw bad("an entry outside the archive");
       entries.push(entry);
-      at += 46 + nameLength + extraLength + commentLength;
+      at += 46 + nameLength + extraLength + entryCommentLength;
     }
+    if (at !== dirSize) throw bad("a broken zip directory");
+    // No two entries share bytes (an overlapping archive unpacks to far more than its size).
+    const spans = entries.map((entry) => [entry.headerOffset, entry.dataStart + entry.compressedSize]).sort((a, b) => a[0] - b[0]);
+    for (let index = 1; index < spans.length; index += 1) if (spans[index][0] < spans[index - 1][1]) throw bad("entries that overlap");
     return entries;
   } finally {
     fs.closeSync(fd);
@@ -312,10 +376,11 @@ export async function installBrowser({ paths, release = browserRelease(), fetchI
   const root = browserInstallRoot(paths, release.platform);
   let staging;
   try {
-    fs.mkdirSync(root, { recursive: true, mode: 0o700 });
+    ownedRoot(root);
     sweepStale(root);
     staging = fs.mkdtempSync(path.join(root, ".install-"));
   } catch (error) {
+    if (error instanceof BrowserInstallError) throw error;
     throw new BrowserInstallError("disk", error.code ?? error.message);
   }
   try {
