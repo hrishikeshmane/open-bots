@@ -8,6 +8,9 @@ import { prefersReducedMotion } from "@open-bots/bot-ui/lib/reducedMotion";
 
 /** The amber "here it is" ring (theme.css `[data-attention]`); a second jump to the card replays it. */
 function flash(card: HTMLElement): void {
+  // The chat's window keeps a ringed row's content while it rings (Feed.tsx, `data-kept`).
+  const row = card.closest<HTMLElement>("[data-row-key]");
+  if (row !== null) row.dataset.kept = "";
   delete card.dataset.attention;
   void card.offsetWidth; // restart the animation if it is still running
   card.dataset.attention = "";
@@ -15,6 +18,7 @@ function flash(card: HTMLElement): void {
     if (event.target !== card || event.animationName !== "attention-ring") return;
     card.removeEventListener("animationend", done);
     delete card.dataset.attention;
+    if (row !== null) delete row.dataset.kept;
   };
   card.addEventListener("animationend", done);
 }

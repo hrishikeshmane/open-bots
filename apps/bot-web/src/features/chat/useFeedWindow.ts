@@ -155,6 +155,8 @@ export function useFeedWindow(options: {
     for (const index of [at - 1, at, at + 1]) if (at !== -1 && index >= 0 && index < rows.length) pinnedKeys.add(rows[index]!.key);
   }
   for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
+  // A row a link opened (`data-linked`) or that rings (`data-kept`, lib/cards.ts): its content stays.
+  for (const row of content.current?.querySelectorAll<HTMLElement>(":scope > [data-linked], :scope > [data-kept]") ?? []) if (row.dataset.rowKey) pinnedKeys.add(row.dataset.rowKey);
   const arrived: Array<string> = [];
   for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
   for (const key of arrived) seen.current.add(key);
