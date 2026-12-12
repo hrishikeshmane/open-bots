@@ -7,13 +7,17 @@
 //
 //   node scripts/qa/avatar-perf.mjs --slug crew-01 [--web-port N] [--runs 5] [--ms 8000] [--out file.json]
 //   node scripts/qa/avatar-perf.mjs --slug crew-01 --cpu-profile [--only reply]   (where the script time goes)
+//   node scripts/qa/avatar-perf.mjs --slug crew-01 --paint [--only idle,picker]       (adds paint and raster time)
 //
 // Scenarios: `idle` (the roster and an open chat with its panel, at rest), `reply` (the same while
-// a fake-agent reply streams: `/slow`), `all-in-view` (a window tall enough to show every row).
+// a fake-agent reply streams: `/slow`), `all-in-view` (a window tall enough to show every row), and
+// `picker`, only when `--only` names it (Bot settings over the chat with the avatar picker open).
 // Per run: frame intervals from requestAnimationFrame (median, p95, worst, frames over 25 ms),
 // long tasks (over 50 ms), main-thread script, style and layout time (Performance.getMetrics), and
 // how many avatars had a player and how many frames they drew (so "on" is known to have animated
-// and "off" not to have).
+// and "off" not to have). `--paint` also traces each window (`devtools.timeline`) and sums the
+// main thread's Paint events (`paintMs`) and the raster workers' RasterTask events (`rasterMs`);
+// tracing has a small cost of its own, so compare `--paint` runs only with `--paint` runs.
 import * as fs from "node:fs";
 import * as os from "node:os";
 import { parseArgs } from "node:util";
@@ -29,6 +33,7 @@ const { values } = parseArgs({
     ms: { type: "string", default: "8000" },
     only: { type: "string" },
     out: { type: "string" },
+    paint: { type: "boolean", default: false },
     // Instead of the runs: one window of the first scenario with the animation on, under V8's CPU
     // sampler, printing where the script time went. A profiled run is slower: never report its timings.
     "cpu-profile": { type: "boolean", default: false },
@@ -45,7 +50,8 @@ const SCENARIOS = [
   { name: "idle", width: 1440, height: 900, reply: false },
   { name: "reply", width: 1440, height: 900, reply: true },
   { name: "all-in-view", width: 1440, height: 2600, reply: false },
-].filter((scenario) => !values.only || values.only.split(",").includes(scenario.name));
+  { name: "picker", width: 1440, height: 900, reply: false, picker: true, optIn: true },
+].filter((scenario) => (values.only ? values.only.split(",").includes(scenario.name) : !scenario.optIn));
 
 /** In the page: frame intervals, long tasks and the avatars' drawn frames over `ms`. */
 const sample = (time) => `new Promise((resolve) => {
@@ -119,6 +125,26 @@ if (values["cpu-profile"]) {
 }
 
 const metrics = async () => Object.fromEntries((await page.send("Performance.getMetrics")).metrics.map((metric) => [metric.name, metric.value]));
+/** With --paint: runs `during` under a devtools.timeline trace; Paint and RasterTask time in ms. */
+const traced = async (during) => {
+  if (!values.paint) return { value: await during(), paint: {} };
+  const events = [];
+  const off = page.on((message) => {
+    if (message.method === "Tracing.dataCollected") events.push(...message.params.value);
+  });
+  const complete = new Promise((resolve) => {
+    const stop = page.on((message) => {
+      if (message.method === "Tracing.tracingComplete") resolve(stop());
+    });
+  });
+  await page.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline"] }, transferMode: "ReportEvents" });
+  const value = await during();
+  await page.send("Tracing.end");
+  await complete;
+  off();
+  const total = (name) => Math.round(events.filter((event) => event.name === name && event.ph === "X").reduce((sum, event) => sum + (event.dur ?? 0), 0) / 1000);
+  return { value, paint: { paintMs: total("Paint"), rasterMs: total("RasterTask") } };
+};
 const results = [];
 for (const scenario of SCENARIOS) {
   await page.send("Emulation.setDeviceMetricsOverride", { width: scenario.width, height: scenario.height, deviceScaleFactor: 1, mobile: false });
@@ -126,10 +152,14 @@ for (const scenario of SCENARIOS) {
     // Alternate, and swap which side goes first each run, so warm-up and drift favour neither.
     for (const animation of run % 2 === 0 ? ["on", "off"] : ["off", "on"]) {
       await page.send("Network.setBlockedURLs", { urls: animation === "off" ? ["*lottie-light*"] : [] });
-      await page.goto(`${web}/bots/${values.slug}`);
-      await page.waitFor("[data-testid=composer-input]");
+      await page.goto(`${web}/bots/${values.slug}${scenario.picker ? "/edit" : ""}`);
+      await page.waitFor(scenario.picker ? "[data-testid=avatar-button]" : "[data-testid=composer-input]");
+      if (scenario.picker) {
+        await page.click("[data-testid=avatar-button]");
+        await page.waitFor("[data-testid=avatar-picker]");
+      }
       // (An expression that yields a DOM node cannot be returned by value: yield a boolean.)
-      await page.evaluate(`(() => { if (!document.querySelector("[data-testid=bot-panel]")) document.querySelector("[data-testid=chat-pill-toggle]")?.click(); return true; })()`);
+      if (!scenario.picker) await page.evaluate(`(() => { if (!document.querySelector("[data-testid=bot-panel]")) document.querySelector("[data-testid=chat-pill-toggle]")?.click(); return true; })()`);
       await sleep(3000);
       if (scenario.reply) {
         await page.click("[data-testid=composer-input]");
@@ -139,10 +169,10 @@ for (const scenario of SCENARIOS) {
         await sleep(800);
       }
       const before = await metrics();
-      const sampled = JSON.parse(await page.evaluate(sample(ms)));
+      const { value: sampled, paint } = await traced(async () => JSON.parse(await page.evaluate(sample(ms))));
       const after = await metrics();
       const spent = (name) => Math.round((after[name] - before[name]) * 1000);
-      results.push({ scenario: scenario.name, animation, run, ...sampled, scriptMs: spent("ScriptDuration"), styleMs: spent("RecalcStyleDuration"), layoutMs: spent("LayoutDuration"), taskMs: spent("TaskDuration"), consoleErrors: page.consoleErrors.length });
+      results.push({ scenario: scenario.name, animation, run, ...sampled, scriptMs: spent("ScriptDuration"), styleMs: spent("RecalcStyleDuration"), layoutMs: spent("LayoutDuration"), taskMs: spent("TaskDuration"), ...paint, consoleErrors: page.consoleErrors.length });
       if (scenario.reply) await sleep(4000);
     }
   }
@@ -171,6 +201,7 @@ for (const scenario of SCENARIOS) {
       scriptMs: `${median(of("scriptMs"))} (${range(of("scriptMs"))})`,
       styleMs: `${median(of("styleMs"))} (${range(of("styleMs"))})`,
       taskMs: `${median(of("taskMs"))} (${range(of("taskMs"))})`,
+      ...(values.paint ? { paintMs: `${median(of("paintMs"))} (${range(of("paintMs"))})`, rasterMs: `${median(of("rasterMs"))} (${range(of("rasterMs"))})` } : {}),
       consoleErrors: Math.max(...of("consoleErrors")),
     });
   }
