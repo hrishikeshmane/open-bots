@@ -66,7 +66,12 @@ and how to check each claim yourself.
   machine (`127.0.0.1`, `localhost`, `0.0.0.0`, `::1`, `::`) and asks before the first connection to
   any other host. On Linux with Claude Code 2.1.296 the sandbox's link to that proxy does not come
   up, so a Bot's shell has no outbound network at all (checked offline the way the server runs a
-  Bot session). Bots still browse with WebFetch, which asks per site. See
+  Bot session). On a Mac (checked offline with Claude Code 2.1.345) that link works: a Bot's shell
+  connects nowhere directly, not even to a port or a socket on this computer, and reaches another
+  host only through the proxy, once you allow that host on a card. That includes this computer's
+  own network address (such as 192.168.1.20), where a program that listens on every address would
+  answer; OpenBots' server, launcher and Executor listen on 127.0.0.1 only and stay out of reach.
+  Bots still browse with WebFetch, which asks per site. See
   [FOUNDATION.md](../build/FOUNDATION.md) §5a, "Network".
 - **Each Bot shell has its own home.** OpenBots' server and every Bot session run with a `HOME` of
   their own (`~/.openbots/home`), each Bot shell gets its own writable `$HOME` and
