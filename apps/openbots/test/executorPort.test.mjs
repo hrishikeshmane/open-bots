@@ -4,7 +4,6 @@
 // the Bots at the launcher's next start. Taken ports are real listeners this test opens; nothing is
 // downloaded, and the one "Executor" is a stand-in that answers its API.
 import assert from "node:assert/strict";
-import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as net from "node:net";
 import * as os from "node:os";
@@ -18,6 +17,7 @@ import { applyGrants } from "../src/control/grants.mjs";
 import { executorCommand, managedExecutorTrouble, setUpExecutor, turnOnExecutor } from "../src/executorCli.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { portBindError } from "../src/ports.mjs";
+import { freePorts } from "./freePorts.mjs";
 
 const PROD = DEFAULT_EXECUTOR_PORT.prod;
 const roots = [];
@@ -48,25 +48,6 @@ async function heldPort() {
   const server = await listen(0);
   listeners.push(server);
   return { port: server.address().port, release: () => new Promise((resolve) => server.close(resolve)) };
-}
-
-/**
- * `count` different ports nothing listens on now, below every system's ephemeral range (Linux
- * 32768+, macOS 49152+). A port the system picked and let go was handed to another program's
- * `listen(0)` before the test used it, seconds later; no system hands these out.
- */
-async function freePorts(count) {
-  const ports = [];
-  while (ports.length < count) {
-    const port = 20_000 + crypto.randomInt(12_768);
-    if (ports.includes(port)) continue;
-    const server = net.createServer();
-    const free = await new Promise((resolve) => server.once("error", () => resolve(false)).listen(port, "127.0.0.1", () => resolve(true)));
-    if (!free) continue;
-    await new Promise((resolve) => server.close(resolve));
-    ports.push(port);
-  }
-  return ports;
 }
 
 /** A bind check that says `busy` ports are taken (EADDRINUSE) and the rest free, recording every port it was asked about. */

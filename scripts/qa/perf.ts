@@ -186,7 +186,7 @@ for (const port of [...variants.map((variant) => String(variant.port)), values["
 const state = path.resolve(values.state!);
 if (/[\\/]\.t3([\\/]|$)/.test(state)) throw new Error("never under ~/.t3");
 fs.mkdirSync(state, { recursive: true, mode: 0o700 });
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 /** The build under measurement right now (scenarios read it). */
 let web = variants[0]!.web;

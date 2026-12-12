@@ -27,6 +27,8 @@ import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 // @ts-expect-error plain JS helper
 import { launchChrome } from "./cdp.mjs";
+// @ts-ignore: plain JS helper
+import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -43,7 +45,7 @@ const { values } = parseArgs({
   },
 });
 const ports = values.existing
-  ? { web: process.env.OPEN_BOTS_WEB_PORT!, t3: process.env.OPEN_BOTS_T3_PORT ?? process.env.OPEN_BOTS_SERVER_PORT!, control: process.env.OPEN_BOTS_CONTROL_PORT! }
+  ? { web: process.env.OPEN_BOTS_WEB_PORT!, t3: serverPortFromEnv(process.env, ""), control: process.env.OPEN_BOTS_CONTROL_PORT! }
   : { web: values["web-port"]!, t3: values["t3-port"]!, control: values["control-port"]! };
 for (const port of Object.values(ports)) {
   if (!port || ["3773", "3774", "4773", "4779", "5174"].includes(port)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
@@ -51,7 +53,7 @@ for (const port of Object.values(ports)) {
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const state = values.existing ? path.resolve(process.env.OPEN_BOTS_DEV_DIR!) : fs.mkdtempSync(path.join(os.tmpdir(), "chat-feel-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));

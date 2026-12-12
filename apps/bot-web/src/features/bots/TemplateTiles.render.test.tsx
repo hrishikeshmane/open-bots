@@ -102,6 +102,30 @@ describe("New Bot's tiles", () => {
     expect([...view.querySelectorAll("[data-testid=template-promise]")].map((node) => node.textContent)).toEqual(["Routines start paused. Add apps whenever you like."]);
   });
 
+  it("autofocus the first row once: a search that narrows the rows keeps the focus in the search field", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
+    const view = await render({ autoFocus: true, keys: true, templates: BOT_TEMPLATES });
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
+    // The person moves to the search above the rows and types: the rows narrow under it.
+    const search = document.createElement("input");
+    view.prepend(search);
+    act(() => search.focus());
+    await act(async () => root!.render(createElement(TemplateTiles, { autoFocus: true, keys: true, templates: BOT_TEMPLATES.slice(0, 1) })));
+    await act(async () => root!.render(createElement(TemplateTiles, { autoFocus: true, keys: true, templates: BOT_TEMPLATES.slice(0, 3) })));
+    expect(document.activeElement).toBe(search);
+  });
+
+  it("autofocus comes back to the first row when the rows change while nothing holds the focus (the modal took it as it opened)", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
+    await render({ autoFocus: true, keys: true, templates: BOT_TEMPLATES.slice(1) });
+    act(() => (document.activeElement as HTMLElement | null)?.blur());
+    expect(document.activeElement).toBe(document.body);
+    await act(async () => root!.render(createElement(TemplateTiles, { autoFocus: true, keys: true, templates: BOT_TEMPLATES })));
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
+  });
+
   it("say in a row's tooltip when it runs, its apps and the key that moves to it, never a bare number", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     const keyed = (await render({ keys: true })).querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!;

@@ -88,12 +88,23 @@ mtime only, no model call).
 
 ## A started, idle OpenBots sends nothing
 
-**A started, idle OpenBots sends nothing.** Every server the launcher starts runs with
+**A started, idle OpenBots sends nothing** but two things it says: the provider checks T3 can't
+switch off and, with apps on, Executor's app catalog. Every server the launcher starts runs with
 `runtime.mjs` `SERVER_ENV` (T3's telemetry, its built-in relay trace exporter and OTLP off; the
 supervisor refuses a config without every one), and `t3Settings.mjs` writes
 `enableProviderUpdateChecks: false`. What T3 can't switch off is in docs/guide/safety.md "What leaves
-your computer". `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
-(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. The browser a Bot's
+your computer". The app catalog: each time OpenBots lists apps (at start, and when an app page or a
+Bot's chat reads them; `control/executor.mjs` `executorCatalog`, cached 10 s), the launcher reads
+Executor's feed at `catalog.executor.sh` for the catalog and its icons (measured: the supervisor's
+own process); with apps off there is none. At start the
+launcher also runs the provider CLIs as probes, which reach nothing: `--version`, a `--help`, and
+the Codex sandbox trial (`control/codexBotsConfig.mjs` `codexSandboxTrial`: `codex sandbox -P
+openbots … -- true` in an empty temp dir, which proves Codex's sandbox starts), and the server's
+own Claude capabilities probe (stream-json with no prompt, no tools, hooks off, nothing saved). No
+probe starts a session. `node scripts/qa/server-offline-e2e.ts` proves it in a network namespace of its own
+(a logging proxy and a socket sampler, with controls); rerun it after a T3 bump. Any other proxied
+request, or a CLI run that is not one of those probes, fails it; `t3-builtins-e2e.ts --fake-only`
+checks the probes on stand-in CLIs too. The browser a Bot's
 computer runs (`computer/browserInstall.mjs`) is one https GET of a pinned archive, made only on the
 owner's tap (`POST /v1/computer/browser/install`) or command (`openbots tools install`, or `openbots
 setup` while a Bot's computer is on); the launcher never fetches it by itself.

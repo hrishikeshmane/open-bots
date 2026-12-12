@@ -45,7 +45,7 @@ for (const port of [values["web-port"]!, values["t3-port"]!, values["control-por
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-describe-e2e-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 // Never another install's server data or port; and no model routing: the draft runs on the fake agent only.
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -97,9 +97,11 @@ steps.push(
   { type: ["[data-testid=template-search]", "trip"] },
   { sleep: 400 },
   probe("a.searched", rows),
-  { eval: `${q("[data-testid=template-search]")}.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }))` },
+  // A real Esc in the focused field (CDP), as a person presses it: it clears the query and New Bot stays open.
+  { press: "Escape" },
   { sleep: 300 },
   probe("a.cleared", `${rows}.length`),
+  probe("a.stayed", `location.pathname`),
   { click: '[data-testid="template-category-Sales & support"]' },
   { sleep: 400 },
   probe("a.chipped", rows),
@@ -212,7 +214,7 @@ try {
   check("…and Describe the Bot you want is the last row", got("a.last") === "template-describe", got("a.last"));
   check("…in words without Grok, T3, thread or seat", got("a.copy") === true);
   check("searching 'trip' leaves the travel planner", JSON.stringify(got("a.searched")) === JSON.stringify(["travel-planner"]), got("a.searched"));
-  check("Escape clears the search", got("a.cleared") === 14, got("a.cleared"));
+  check("Escape clears the search, and New Bot stays open", got("a.cleared") === 14 && got("a.stayed") === "/bots/new", [got("a.cleared"), got("a.stayed")]);
   check("the Sales & support chip leaves its two", JSON.stringify(got("a.chipped")) === JSON.stringify(["sales-follow-ups", "support-drafts"]), got("a.chipped"));
   check("no match says so in one line, and Describe stays below", JSON.stringify(got("a.none")) === JSON.stringify({ line: "No templates match “zzzz”.", describe: true }), got("a.none"));
   check("the Describe row opens Describe", got("b.path") === true);

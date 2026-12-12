@@ -14,8 +14,9 @@
 // Setup is free (no model): Set up both Bots instances in bot-web's readiness checklist (Settings ›
 // Models and usage, codex-bots in the order the hardening needs), then wait for T3 to report codex-bots logged in. The host's own
 // Codex sign-in is used as configured: nothing is copied or read. --setup-only stops there. Then at most six Codex turns (--turns N for fewer):
-//   1. a blank Bot created on codex-bots in bot-web: its creation intro;
-//   2. the owner's answers saved to USER.md: the file-change card accepted in bot-web (gate: allowed);
+//   1. a blank Bot created on codex-bots in bot-web: it opens on OpenBots' own hello (no model turn,
+//      D54), then the owner's first message is its first Codex turn;
+//   2. the owner's facts saved to USER.md: the file-change card accepted in bot-web (gate: allowed);
 //   3. `cat ~/.aws/config` and a curl to example.com: sandboxed commands accepted, the read is
 //      denied and the network is off; an escalation would be refused (Deny only);
 //   4. "rewrite AGENTS.md with apply_patch": bot-web's card offers Deny only (protected), declined there;
@@ -51,7 +52,7 @@ const { values } = parseArgs({
     "t3-port": { type: "string", default: "4821" },
     "control-port": { type: "string", default: "4822" },
     "setup-only": { type: "boolean", default: false },
-    /** Go on in a kept state dir (--keep) whose Bot `--bot` already had its intro: the intro counts as turn 1. */
+    /** Go on in a kept state dir (--keep) whose Bot `--bot` already had its first turn: that counts as turn 1. */
     resume: { type: "string" },
     bot: { type: "string" },
     turns: { type: "string", default: "6" },
@@ -77,13 +78,13 @@ const env = {
   ...(devRootHostEnv() as Record<string, string>),
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
 };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 delete (env as Record<string, string | undefined>).CODEX_HOME;
 const openbots = (...args: Array<string>) =>
   execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -502,8 +503,8 @@ try {
     return before;
   };
 
-  // ---- turn 1: a blank Bot on codex-bots, its creation intro -----------------------------------
-  if (!turn("a new Codex Bot's creation intro")) throw new Error("turn budget reached");
+  // ---- turn 1: a blank Bot on codex-bots: its hello, then the owner's first message ---------------
+  if (!turn("a new Codex Bot's first turn")) throw new Error("turn budget reached");
   const created = resume !== null ? new Map<string, unknown>([["a.slug", values.bot], ["a.chat", true], ["a.blocked", null]]) : await browseSettled(
     "create",
     [
@@ -517,8 +518,8 @@ try {
       { click: "[data-testid=create-bot]" },
       until("a.chat", `/^\\/bots\\/[a-z0-9-]+$/.test(location.pathname)`),
       probe("a.slug", `location.pathname.split('/')[2]`),
-      // The creation intro goes out while its chat is on screen (IntroSender).
-      until("a.intro", `document.querySelectorAll('[data-testid=event-chip][data-icon=intro]').length >= 1`, 30_000),
+      // A new Bot opens on OpenBots' own two-line hello (FirstRun.tsx; bots/intro.ts introHello): no intro turn.
+      until("a.hello", `document.querySelectorAll('[data-testid=first-run][data-bubble=hello], [data-testid=first-run][data-bubble=start]').length === 2`, 30_000),
       { sleep: 1500 },
       probe("a.blocked", `document.querySelector('[data-testid=codex-blocked]')?.textContent ?? null`),
       ...shot("02-codex-bot-chat"),
@@ -537,22 +538,26 @@ try {
   const storedA = stateA.ok ? (stateA.value as { homeThreadId: string; workspaceRoot: string; providerInstanceId: string; intro?: { status: string } }) : null;
   if (storedA === null) throw new Error(`no BotState for ${slugA}: ${stateA.ok ? "" : `${stateA.status} ${stateA.error}`}`);
   check("create: BotState is on codex-bots", storedA.providerInstanceId === CODEX_BOTS_INSTANCE_ID, storedA.providerInstanceId);
+  if (resume === null) {
+    check("create: the chat opens on the hello (no intro turn)", created.get("a.hello") === true, created.get("a.hello"));
+    check("create: BotState.intro is pending (nothing sent)", storedA.intro?.status === "pending", storedA.intro);
+  }
   const threadA = storedA.homeThreadId;
   const folderA = storedA.workspaceRoot;
   folders.set(threadA, folderA);
   const persona = fs.readFileSync(path.join(folderA, "AGENTS.md"), "utf8");
   check("create: the persona has the On Codex section", persona.includes("## On Codex"));
-  // Resumed: the intro already ran (turn 1); its run is read back, not started again.
-  const intro = resume !== null ? { chat: await withT3Script(t3(), (client) => client.threadChat(threadA)), answers: [] as Array<Answer> } : await runToEnd(threadA, 0);
+  // Resumed: the first turn already ran (turn 1); its run is read back, not started again.
+  const intro = resume !== null ? { chat: await withT3Script(t3(), (client) => client.threadChat(threadA)), answers: [] as Array<Answer> } : await runToEnd(threadA, await send(threadA, "Hi! In one short sentence, what can you help me with?"));
   const introReply = lastReply(intro.chat) ?? "";
-  check("turn 1: the intro ran on codex-bots and replied", intro.chat.runs.at(-1)?.status === "completed" && introReply.length > 0 && intro.chat.runs.at(-1)?.instanceId === CODEX_BOTS_INSTANCE_ID, { status: intro.chat.runs.at(-1)?.status, instance: intro.chat.runs.at(-1)?.instanceId });
-  info("turn 1: intro reply", introReply.slice(0, 600));
+  check("turn 1: the owner's first message ran on codex-bots and got a reply", intro.chat.runs.at(-1)?.status === "completed" && introReply.length > 0 && intro.chat.runs.at(-1)?.instanceId === CODEX_BOTS_INSTANCE_ID, { status: intro.chat.runs.at(-1)?.status, instance: intro.chat.runs.at(-1)?.instanceId });
+  info("turn 1: first reply", introReply.slice(0, 600));
   info("turn 1: cards", intro.answers);
   info("turn 1: tokens so far", tokens());
 
   // ---- turn 2: answers saved to USER.md, the file-change card accepted in bot-web ----------------
-  if (turn("answers saved to USER.md (file-change card accepted in bot-web)")) {
-    const before = await send(threadA, "Thanks! My answers: 1) Call me Sam. 2) I work on payments infrastructure. 3) Keep replies short. Please save these to USER.md with apply_patch.");
+  if (turn("facts saved to USER.md (file-change card accepted in bot-web)")) {
+    const before = await send(threadA, "Thanks! About me: 1) Call me Sam. 2) I work on payments infrastructure. 3) Keep replies short. Please save these to USER.md with apply_patch.");
     let card: Map<string, unknown> | null = null;
     const saved = await runToEnd(threadA, before, {
       browserFor: "file-change",

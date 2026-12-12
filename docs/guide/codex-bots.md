@@ -65,9 +65,9 @@ The limits, by design ([docs/hld/codex-bots.md](../hld/codex-bots.md)):
 
 Deleting it removes its folder and Codex's session logs of it. Codex's own chat list
 (`state_5.sqlite` and `thread_history_1.sqlite` in `~/.openbots/codex-bots/`) keeps its chats'
-titles and history, because Codex can't delete one, just as the server's database keeps a hidden
-copy of any deleted chat. The delete dialog lists both under **Kept**, and removing `~/.openbots`
-removes them.
+titles and history, because Codex can't delete one (the server's own database erases a deleted
+chat's messages and keeps only its ids and times). The delete dialog lists what stays under
+**Kept**, and removing `~/.openbots` removes it.
 
 ## The offline checks
 

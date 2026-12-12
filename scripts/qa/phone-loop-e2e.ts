@@ -148,7 +148,7 @@ const env = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_WEBPUSH_TEST_SERVICE: serviceOrigin,
@@ -159,7 +159,7 @@ const env = {
 };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const startArgs = (...extra: Array<string>) => ["--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!, "--web-root", webRoot, ...extra];
 const t3 = () => ({ url: `http://127.0.0.1:${values["t3-port"]}`, token: (JSON.parse(openbots("token", "--json")) as { token: string }).token });
@@ -347,8 +347,9 @@ try {
   check("needs-you: never the command or its arguments", !/rm -rf|exports|\/tmp/.test(push.plaintext), push.plaintext);
   await sleep(2500);
   check("no second push for the same request", received.slice(before).filter((entry) => entry.payload?.kind === "needs-you").length === 1);
-  const titleWithCard = await until("the title counts it", () => page.evaluate("document.title"), (title) => title === "(1) OpenBots");
-  check("the tab title counts the Bot that needs you", titleWithCard === "(1) OpenBots");
+  // The title names the page in front (fix-shell-truth Q-14, features/pwa/badge.ts `pageTitle`): here the Bot's chat.
+  const titleWithCard = await until("the title counts it", () => page.evaluate("document.title"), (title) => title === "(1) Chief of Staff · OpenBots");
+  check("the tab title counts the Bot that needs you", titleWithCard === "(1) Chief of Staff · OpenBots", titleWithCard);
   await deliver(push);
   const shown = await until("the worker shows it", () => notifications(), (list) => list.some((entry) => entry.tag === `bot:${slug}`));
   const note = shown.find((entry) => entry.tag === `bot:${slug}`)!;
@@ -366,8 +367,8 @@ try {
     if (!clicked) break;
     await sleep(1500);
   }
-  const cleared = await until("the title clears", () => page.evaluate("document.title"), (title) => title === "OpenBots", 20_000).catch(() => null);
-  check("answered: the title clears", cleared === "OpenBots", cleared);
+  const cleared = await until("the title clears", () => page.evaluate("document.title"), (title) => title === "Chief of Staff · OpenBots", 20_000).catch(() => null);
+  check("answered: the title clears (no count, still the Bot's chat)", cleared === "Chief of Staff · OpenBots", cleared);
   await until("the run ends", () => withT3Script(t3(), (client) => client.threadChat(threadId)), (chat) => chat.runs.every((run) => run.status !== "running" && run.status !== "waiting" && run.status !== "queued"), 30_000);
 
   // ---- reply ready: a run you didn't watch ----------------------------------------------------
@@ -635,7 +636,11 @@ try {
   ).catch(() => false);
   check("--no-service-worker: the worker removes itself and every OpenBots cache", gone === true);
 
-  check("no page errors", page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line)).length === 0, page.consoleErrors.slice(0, 5));
+  // While the pinned server restarts it answers its environment probe 503 with no CORS header, which
+  // Chrome reports as a CORS error (the server's own startup guard, D81; cold-cache and bring-in
+  // narrow the same line). Every other error still fails this.
+  const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
+  check("no page errors (but the restarting server's CORS-less 503)", page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line) && !starting.test(line)).length === 0, page.consoleErrors.slice(0, 5));
 } catch (error) {
   check(`run finished (${(error as Error).message})`, false);
 } finally {

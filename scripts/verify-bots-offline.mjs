@@ -185,6 +185,7 @@ import { findNativeClaude, offlineEnv } from "./lib/nativeClaude.mjs";
 import { listenerHosts, parsePortRange, portPicker, sandboxKind, sandboxRefusal, summaryLine } from "./lib/offlineSandbox.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
 import { t3McpToolNames } from "./lib/t3McpTools.mjs";
+import { serverPortFromEnv } from "./lib/serverPort.mjs";
 
 const realLayout = resolveLayout({ dev: true });
 const devTools = path.join(realLayout.toolsDir, "bin");
@@ -310,7 +311,7 @@ if (tools) {
 }
 const SYSTEM_PATH = "/usr/local/bin:/usr/bin:/bin";
 // The server's environment (its PATH is where `claude` comes from), as the control API sees it.
-const server = serverEnv(realLayout, Number(process.env.OPEN_BOTS_T3_PORT ?? 4773));
+const server = serverEnv(realLayout, Number(serverPortFromEnv(process.env, "4773")));
 /** The claude-bots instance's TMPDIR and CLAUDE_CODE_TMPDIR, exactly as the launcher sends them (resolved: (a)). */
 const instanceTemps = Object.fromEntries(
   botsProviderEnvironment({ env: server.env, botTmp: paths.botTmpDir })

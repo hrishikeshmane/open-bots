@@ -82,7 +82,7 @@ fs.mkdirSync(out, { recursive: true });
 const only = new Set(values.only!.split(","));
 const TURNS = Number(values.turns);
 
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"] });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -1108,8 +1108,10 @@ try {
       const feed = __fw.feed();
       const rows = [...__fw.rows(feed)].filter((row) => !row.hasAttribute("data-row-empty") && row.querySelector("[data-line]"));
       const view = __fw.view(feed);
-      const inView = rows.filter((row) => { const box = row.getBoundingClientRect(); return box.top >= view.top && box.bottom <= view.bottom; });
-      if (inView.length < 5) return null;
+      // Lines on screen, whole or in part: a group chat's lines are tall, and at some scroll
+      // positions fewer than five fit whole (finalC, finalD: "four lines selected" found none).
+      const inView = rows.filter((row) => { const box = row.getBoundingClientRect(); return box.bottom > view.top && box.top < view.bottom; });
+      if (inView.length < 4) return null;
       const a = inView[0].querySelector("[data-line]"), b = inView[3].querySelector("[data-line]");
       const range = document.createRange();
       range.setStart(a, 0);

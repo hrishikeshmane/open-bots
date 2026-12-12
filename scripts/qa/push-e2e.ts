@@ -42,7 +42,7 @@ const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-push-e2e-"));
 fs.chmodSync(scratch, 0o700);
 const stackRoot = path.join(scratch, "stack");
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"] };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: stackRoot, OPEN_BOTS_SERVER_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"] };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const BATCH_MS = 1500;
 const QUIET_MS = 5000;

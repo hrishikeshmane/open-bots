@@ -80,7 +80,7 @@ Object.assign(env, {
   PATH: `${bin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: ports.t3,
+  OPEN_BOTS_SERVER_PORT: ports.t3,
   OPEN_BOTS_CONTROL_PORT: ports.control,
   OPEN_BOTS_WEB_PORT: ports.web,
 });
@@ -123,6 +123,7 @@ type Page = {
 
 const SLUG = "inbox-triage";
 let chrome: { newPage: (options: Record<string, unknown>) => Promise<Page>; close: () => void } | null = null;
+
 let up = false;
 let exitCode = 0;
 try {

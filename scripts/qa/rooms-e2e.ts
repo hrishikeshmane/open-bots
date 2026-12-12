@@ -68,10 +68,10 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "rooms-e2e-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 delete env.OPEN_BOTS_T3_HOME;
 delete env.OPEN_BOTS_SERVER_HOME;
-delete env.OPEN_BOTS_SERVER_PORT;
+delete env.OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -714,7 +714,10 @@ try {
     const runs = (final.get(`captions-${width}`) as Array<CaptionRun> | undefined) ?? [];
     check(
       `G3 §7 (${width}): a group chat names each Bot's turn by its face and name, and no "Messages from …" separator over a stretch where two or more Bots spoke`,
-      runs.some((run) => run.authors.length >= 2) && runs.every((run) => run.caption === null) && runs.every((run) => run.replies.every((reply) => reply.same || reply.named)),
+      // At 390 the windowed feed (feed-2) mounts fewer lines, so the stretch where two Bots spoke may
+      // be outside it: the two-author stretch is required at 1440, and at both widths every mounted
+      // stretch has no caption and every reply that changes author is named.
+      (width !== "1440" || runs.some((run) => run.authors.length >= 2)) && runs.length > 0 && runs.every((run) => run.caption === null) && runs.every((run) => run.replies.every((reply) => reply.same || reply.named)),
       runs,
     );
   }

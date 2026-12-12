@@ -166,7 +166,7 @@ const env = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_TAILSCALE: tailscaleBin,
@@ -176,7 +176,7 @@ const env = {
 };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 const cliPath = path.join(repo, "apps/openbots/bin/openbots.mjs");
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [cliPath, "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 /** The CLI's exit code and output, for the commands expected to refuse. */

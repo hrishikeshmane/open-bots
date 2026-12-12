@@ -35,6 +35,8 @@ import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 import { execCall, findNativeCodex, patchCall, reapProcessesUnder, startResponsesStub, freePort } from "../lib/codexOffline.mjs";
 // @ts-ignore: plain JS helpers
 import { runBrowser } from "../lib/browserRun.mjs";
+// @ts-ignore: plain JS helpers
+import { seedScratchCodexStamp } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -72,13 +74,13 @@ const env = {
   PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}`,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
 };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 delete (env as Record<string, string | undefined>).CODEX_HOME;
 const openbots = (...args: Array<string>) =>
   execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -86,6 +88,7 @@ const serverArgs = ["--no-web", "--port", values["t3-port"]!, "--control-port", 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
+let stampMissing: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : (JSON.stringify(detail) ?? String(detail));
@@ -366,10 +369,15 @@ try {
   // Before the binary carries the offline suite's stamp: Allow once only (change 2, live).
   const before = await card("A1 card, unstamped", a1.pending.requestId);
   check("A1: bot-web offers Allow once, not Allow this session, until the offline suite's stamp matches", before !== null && before.actions.includes("accept") && !before.actions.includes("acceptForSession"), before);
-  const stamp = path.join(os.homedir(), "opne-bots-dev", "control", "codex-verified.json");
-  const stampOk = fs.existsSync(stamp) && (JSON.parse(fs.readFileSync(stamp, "utf8")) as { path?: string }).path === native.bin;
-  if (stampOk) fs.copyFileSync(stamp, path.join(scratch, "control", "codex-verified.json"));
-  check("A1: the dev root holds the offline suite's stamp for this binary (npm run verify:codex-bots-offline)", stampOk, stamp);
+  // The offline suite's stamp is this host's, not this run's: it names the Codex it last passed on
+  // (privateStack.mjs seedScratchCodexStamp). Without one for this binary the stamped half can't be
+  // shown here: the run says so and exits 2 (the host lacks it) unless something else failed.
+  const seeded = seedScratchCodexStamp(scratch) as { seeded: boolean; reason: string | null };
+  if (seeded.seeded) say("PASS  A1: the dev root's offline-suite stamp names this binary (copied in)");
+  else {
+    stampMissing = `the dev root has no offline-suite stamp for this Codex (${seeded.reason}): run npm run verify:codex-bots-offline`;
+    say(`SKIP  A1: ${stampMissing}`);
+  }
   const stamped = await control.codexBots();
   info("A1: the launcher's verdict once stamped", { check: await verdictOf("call_a1", "command"), verified: stamped.ok ? stamped.value.verified : stamped.error });
   // Still Allow once with the stamp: since T3 #19635 an acceptForSession makes T3 answer every later
@@ -468,5 +476,5 @@ try {
     if (fakeHome !== null) fs.rmSync(fakeHome, { recursive: true, force: true });
   } else say(`kept ${scratch}${fakeHome ? ` and ${fakeHome}` : ""}`);
 }
-say(failures === 0 ? "all checks passed" : `${failures} check(s) failed`);
-process.exit(failures === 0 ? 0 : 1);
+say(failures === 0 ? (stampMissing === null ? "all checks passed" : `all checks that could run passed; cannot run here: ${stampMissing}`) : `${failures} check(s) failed`);
+process.exit(failures > 0 ? 1 : stampMissing === null ? 0 : 2);

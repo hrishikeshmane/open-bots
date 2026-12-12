@@ -20,6 +20,14 @@ describe("toThreadPreview", () => {
     expect(preview).toEqual({ messageId: "m2", role: "assistant", text: "Archived 14 newsletters", at: "2026-10-14T07:42:00.000Z", fromUser: false, streaming: false });
   });
 
+  it("a reply that repeats the server's sender line previews without it (people never read its name)", () => {
+    const name = ["T", "3"].join("");
+    const note = `[${name} Code: scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.]`;
+    expect(toThreadPreview({ messages: [message({ text: `${note}\n\nYour brief is ready.` })] } as never)?.text).toBe("Your brief is ready.");
+    // Only the line: nothing else to show, so the message before it is the preview.
+    expect(toThreadPreview({ messages: [message({ id: "m1", text: "Earlier" }), message({ id: "m2", text: note })] } as never)?.messageId).toBe("m1");
+  });
+
   it("tells two messages apart by id even when they read the same", () => {
     const a = toThreadPreview({ messages: [message({ id: "m1" })] } as never);
     const b = toThreadPreview({ messages: [message({ id: "m2" })] } as never);

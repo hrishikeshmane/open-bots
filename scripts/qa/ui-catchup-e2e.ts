@@ -69,7 +69,7 @@ const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ui-catchup-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -410,6 +410,9 @@ try {
       const bubble = "[data-testid=user-message]:has([data-testid=folded-message-header])";
       const target = await read<{ x: number; y: number } | null>(page, `const body = document.querySelector(${JSON.stringify(header)}); if (!body) return null; body.scrollIntoView({ block: "center" }); const r = body.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 12 };`);
       if (width >= 768) {
+        // A message's tray mounts once the pointer comes to it (MessageRows useTrayIntent): the mouse goes there first, as a person's would.
+        if (target) await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
+        await sleep(300);
         await read(page, `document.querySelector(${JSON.stringify(bubble)}).closest("[data-row-key]").querySelector("[data-testid=message-quote]").click(); return null;`);
         await sleep(500);
         const quote = await read<string | null>(page, `return document.querySelector("[data-testid=composer-quote]")?.innerText ?? null;`);

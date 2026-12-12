@@ -52,8 +52,8 @@ if (codex && native === null) {
   console.log("no native Codex here: nothing to check");
   process.exit(2);
 }
-const env = { ...process.env, ...(native ? { PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}` } : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "CODEX_HOME"]) delete (env as Record<string, string | undefined>)[name];
+const env = { ...process.env, ...(native ? { PATH: `${path.dirname(native.bin)}${path.delimiter}${process.env.PATH ?? ""}` } : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "CODEX_HOME"]) delete (env as Record<string, string | undefined>)[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 let failures = 0;
@@ -177,17 +177,23 @@ try {
   }
   const seen = await browse("live", [
     { goto: `${web}/bots/${slug}` },
-    { waitFor: "[data-testid=chat-header] [data-testid=chat-title]" },
+    // The home chat's header is the Bot's pill (shell-s2): the chats live in its panel.
+    { waitFor: "[data-testid=chat-header] [data-testid=chat-pill-toggle]" },
+    { waitFor: "[data-testid=composer-input]" },
     { sleep: 1_000 },
     // H. the home chat's first message.
     ...compose("home first"),
     until("h", replied("home first")),
     feedTail("h.feed"),
-    // S. a new side chat's first message: the header's title menu › New chat.
-    press("document.querySelector('[data-testid=chat-header] [data-testid=chat-title]')"),
-    { waitFor: "[data-testid=title-menu] [data-testid=title-menu-new]" },
+    // S. a new side chat's first message: the panel's Details › Chats › New chat (shell-s3: with the
+    // panel's ⌄ gone, that is where a home chat starts another).
+    press("document.querySelector('[data-testid=chat-header] [data-testid=chat-pill-toggle]')"),
+    { waitFor: "[data-testid=details-pane] [data-testid=library-chats]" },
+    { sleep: 500 },
+    press("document.querySelector('[data-testid=details-pane] [data-testid=library-chats]')"),
+    { waitFor: "[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]" },
     { sleep: 400 },
-    press("document.querySelector('[data-testid=title-menu-new]')"),
+    press("document.querySelector('[data-testid=details-pane] [data-testid=details-chats] [data-testid=chat-new]')"),
     until("s.open", "location.pathname.includes('/chats/') && /^Chat(?:, .+)?$/.test(document.querySelector('[data-testid=side-chat-title]')?.textContent ?? '')"),
     { sleep: 800 },
     ...compose("side first"),

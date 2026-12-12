@@ -200,9 +200,17 @@ export function TemplateTiles(props: {
   const [preview, setPreview] = useState<BotTemplate | null>(null);
   const intro = usePrefs().newBotIntro;
 
+  // The first row takes the focus as the gallery opens and whenever its rows change (they can land
+  // after the modal took the focus), but never out of a text field: a search that narrows the rows
+  // keeps its focus mid-word. A ring only for keyboard entry: none at rest (focusVisible: false).
   useEffect(() => {
-    // A ring only for keyboard entry: an autofocus at rest shows none (focusVisible: false).
-    if (props.autoFocus) refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
+    if (props.autoFocus !== true) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName))) return;
+    refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
+  }, [props.autoFocus, count]);
+
+  useEffect(() => {
     if (!props.keys) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
@@ -221,7 +229,7 @@ export function TemplateTiles(props: {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [props.keys, props.autoFocus, count]);
+  }, [props.keys, count]);
 
   const onKeyDown = (index: number) => (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];

@@ -48,7 +48,7 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 
 const OWNER_ZONE = "America/New_York";
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "primary-e2e-state-"));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 // No model routing: Bots run on the fake agent only.
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
@@ -251,7 +251,8 @@ try {
   check("the menu then says Remove as primary", first.get("menu-word-after") === "Remove as primary", first.get("menu-word-after"));
   check("Remove as primary takes the star away", (first.get("removed") as { star?: boolean } | null)?.star === false, first.get("removed"));
   const scoutOffer = first.get("scout-offer") as Offer | null;
-  check("a second Bot made primary offers Look ahead too (390)", scoutOffer?.state === "ready" && scoutOffer.title === "Look ahead" && (scoutOffer.prompt ?? "").includes("Chief of Staff (chief)"), scoutOffer);
+  // Teammates by name alone (a handoff's "to" takes a name; the id only beside a shared name: bot-kit bots/primary.ts teamLine).
+  check("a second Bot made primary offers Look ahead too (390)", scoutOffer?.state === "ready" && scoutOffer.title === "Look ahead" && (scoutOffer.prompt ?? "").includes("Your teammates: Chief of Staff."), scoutOffer);
   check("Not now hides the offer", (first.get("not-now") as { offer?: boolean } | null)?.offer === false, first.get("not-now"));
   check("…and it doesn't come back after a reload", (first.get("not-now-reload") as { offer?: boolean } | null)?.offer === false, first.get("not-now-reload"));
   check("the star sits on the second Bot alone", JSON.stringify(first.get("scout-star")) === JSON.stringify({ scout: true, chief: false }), first.get("scout-star"));

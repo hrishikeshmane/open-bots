@@ -67,7 +67,7 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratchState,
-  OPEN_BOTS_T3_PORT: values["t3-port"],
+  OPEN_BOTS_SERVER_PORT: values["t3-port"],
   OPEN_BOTS_CONTROL_PORT: values["control-port"],
   OPEN_BOTS_WEB_PORT: values["web-port"],
   // The catalog's icons from the fake (a DEV launcher only), never catalog.executor.sh.
@@ -199,10 +199,10 @@ try {
   await page.waitFor("[data-testid=app-shell]");
   await sleep(1500);
 
-  // ---- grid
+  // ---- grid (a card's name is the text of its first button, which opens the app: AppCard.tsx)
   await page.goto(`${web}/apps`);
   await page.waitFor("[data-testid=apps-recommended] [data-testid=app-card]");
-  const recommended = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card]")].map((el) => el.querySelector("button span").textContent)`)) as Array<string>;
+  const recommended = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card]")].map((el) => el.querySelector("button")?.textContent?.trim() ?? null)`)) as Array<string>;
   check("grid: Recommended is ≤ 6 not-yet-connected apps, first-run apps first", recommended.length === 6 && recommended[0] === "Gmail" && recommended[1] === "Google Calendar", recommended);
   const listed = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-recommended] [data-testid=app-card], [data-testid=apps-section] [data-testid=app-card]")].map((el) => el.dataset.card)`)) as Array<string>;
   check("grid: Recommended, then a section per category, every app under one heading only", listed.length >= 20 && new Set(listed).size === listed.length && !(await page.evaluate(`!!document.querySelector("[data-testid=apps-all]")`)), listed);
@@ -225,7 +225,7 @@ try {
   await noRuntime(page, "grid");
   await press(page, "[data-testid=apps-chip][data-group=calendar]");
   await sleep(300);
-  const calendar = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card] button > span:first-child")].map((el) => el.textContent)`)) as Array<string>;
+  const calendar = (await page.evaluate(`[...document.querySelectorAll("[data-testid=apps-all] [data-testid=app-card]")].map((el) => el.querySelector("button")?.textContent?.trim() ?? null)`)) as Array<string>;
   check("chips: Calendar narrows the grid and hides Recommended", calendar.includes("Google Calendar") && calendar.includes("Calendly") && !calendar.includes("Gmail") && !(await page.evaluate(`!!document.querySelector("[data-testid=apps-recommended]")`)), calendar);
   await press(page, "[data-testid=apps-chip][data-group=all]");
   await typeInto(page, "[data-testid=apps-search]", "resend");

@@ -41,7 +41,7 @@ for (const port of [t3Port, controlPort, webPort]) {
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "roster-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: t3Port, OPEN_BOTS_T3_PORT: undefined, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: t3Port, OPEN_BOTS_CONTROL_PORT: controlPort, OPEN_BOTS_WEB_PORT: webPort };
 const run = (script, ...args) => execFileSync(process.execPath, [path.join(repo, script), ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const openbots = (...args) => run("apps/openbots/bin/openbots.mjs", "--dev", ...args);
 const rosterBots = (...args) => run("scripts/qa/roster-bots.ts", "--port", t3Port, "--control-port", controlPort, ...args);
@@ -191,11 +191,12 @@ try {
     { waitFor: "[data-testid=command-palette]" },
     sleep(400),
     // Grok's short list until you type: every Bot (the sidebar's order, ⌘1…9 on the first nine), then
-    // the actions (New Bot first; Stop all while something runs), then Settings.
+    // the actions (New Bot first; Stop all while something runs), then Settings, then Tasks (the
+    // Tasks page's own entry, `rest: 5` in features/tasks/register.tsx, since d35f379b).
     check(
-      "the empty palette lists every Bot, then Actions (New Bot first, Stop all while Bots run), then Settings",
+      "the empty palette lists every Bot, then Actions (New Bot first, Stop all while Bots run), then Settings, then Tasks",
       `(() => { const pop = document.querySelector("[data-testid=command-palette]"); const groups = [...pop.querySelectorAll("[role=group]")]; const label = (g) => g.firstElementChild?.textContent; const titles = (name) => [...(groups.find((g) => label(g) === name)?.querySelectorAll("[role=option]") ?? [])].map((o) => o.textContent); const names = mine(document.querySelectorAll("[data-testid=roster-row]")).map((r) => r.querySelector("[data-testid=roster-name]")?.textContent); const bots = titles("Bots"); const actions = titles("Actions"); return [groups.map(label), bots.length === names.length && names.every((name) => bots.some((t) => t.startsWith(name))), actions[0]?.startsWith("New Bot") ?? false, actions.some((t) => t.startsWith("Stop all running Bots"))]; })()`,
-      [["Bots", "Actions", "Settings"], true, true, true],
+      [["Bots", "Actions", "Settings", "Navigation"], true, true, true],
     ),
     { type: ["[data-testid=command-palette] input", "talsc"] },
     sleep(400),
@@ -308,7 +309,8 @@ try {
     check("phone pins in pin order", `mine(document.querySelectorAll("[data-testid=roster-pin]")).map((p) => p.dataset.slug)`, [chief, slug("inbox-triage"), slug("expense-manager")]),
     check("the list never repeats a pin", `rows().filter((s) => ["${chief}", "${slug("inbox-triage")}", "${slug("expense-manager")}"].includes(s)).length`, 0),
     check("pin badge says needs you", `document.querySelector('[data-testid=roster-pin][data-slug="${chief}"] [data-badge]')?.dataset.badge`, "needs-you"),
-    check("pins are 100px and rows at least 44px tall", `(() => { const pin = document.querySelector('[data-testid=roster-pin] svg').getBoundingClientRect(); const rowBox = document.querySelector('[data-testid=roster-list] [data-testid=roster-row]').getBoundingClientRect(); return pin.width === 100 && rowBox.height >= 44; })()`, true),
+    // The pin's face box (RosterAvatar's frame, the tile's first child), not the art inside it: avatar art changes, its frame doesn't.
+    check("pins are 100px and rows at least 44px tall", `(() => { const pin = document.querySelector('[data-testid=roster-pin]'); const face = pin.firstElementChild.getBoundingClientRect(); const art = pin.querySelector('svg')?.getBoundingClientRect() ?? null; const rowBox = document.querySelector('[data-testid=roster-list] [data-testid=roster-row]').getBoundingClientRect(); return (Math.round(face.width) === 100 && Math.round(face.height) === 100 && rowBox.height >= 44) || { face: [face.width, face.height], art: art && [art.width, art.height], row: rowBox.height }; })()`, true),
     contextMenu("travel-planner"),
     check("long-press (or right-click) opens the action sheet", `!!(await until(() => document.querySelector("[data-testid=row-sheet]")))`, true),
   ];
