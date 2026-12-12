@@ -87,6 +87,7 @@ const { values } = parseArgs({
     fresh: { type: "boolean", default: false },
     "keep-running": { type: "boolean", default: false },
     "cpu-profile": { type: "string" },
+    trace: { type: "string" },
     compare: { type: "string", multiple: true },
     ab: { type: "string", multiple: true },
     css: { type: "string", multiple: true },
@@ -430,6 +431,61 @@ const frames = async (page: Page, run: () => Promise<unknown>) => {
   await run();
   return JSON.parse(await page.evaluate("window.__perf.framesStop()")) as { ms: number; frames: number; p50: number; p95: number; p99: number; max: number; dropped: number; longTasks: number; longTaskMs: number; longestTask: number; commits: number; rowsPerCommit: { median: number | null; max: number | null; walked: number }; componentsPerCommit: { median: number | null; max: number | null } };
 };
+type TraceEvent = { readonly name: string; readonly ph: string; readonly ts: number; readonly dur?: number; readonly pid: number; readonly tid: number; readonly args?: { readonly name?: string } };
+
+/** `--trace`: a DevTools timeline trace from now until the returned stop is awaited. */
+async function startTrace(page: Page): Promise<() => Promise<ReadonlyArray<TraceEvent>>> {
+  const events: Array<TraceEvent> = [];
+  const off = page.on((message: { method: string; params: { value: Array<TraceEvent> } }) => {
+    if (message.method === "Tracing.dataCollected") events.push(...message.params.value);
+  });
+  await page.send("Tracing.start", { traceConfig: { includedCategories: ["devtools.timeline", "disabled-by-default-devtools.timeline", "v8", "blink"] }, transferMode: "ReportEvents" });
+  return async () => {
+    const complete = new Promise<void>((resolve) => {
+      const stop = page.on((message: { method: string }) => {
+        if (message.method === "Tracing.tracingComplete") {
+          stop();
+          resolve();
+        }
+      });
+    });
+    await page.send("Tracing.end");
+    await complete;
+    off();
+    return events;
+  };
+}
+
+/** Self time (ms) by event name on the page's main thread: each complete event less the events nested in it. */
+function traceSummary(events: ReadonlyArray<TraceEvent>) {
+  const main = events.find((event) => event.ph === "M" && event.name === "thread_name" && event.args?.name === "CrRendererMain");
+  const spans = events.filter((event) => event.ph === "X" && main !== undefined && event.pid === main.pid && event.tid === main.tid && typeof event.dur === "number").toSorted((a, b) => a.ts - b.ts || b.dur! - a.dur!);
+  const self = new Map<string, number>();
+  // Where each kind of work was asked for: its enclosing events' names (outermost first), by total time.
+  const within = new Map<string, Map<string, number>>();
+  const stack: Array<{ readonly end: number; readonly name: string }> = [];
+  for (const event of spans) {
+    while (stack.length > 0 && stack.at(-1)!.end <= event.ts) stack.pop();
+    const parent = stack.at(-1);
+    if (parent !== undefined) self.set(parent.name, (self.get(parent.name) ?? 0) - event.dur!);
+    self.set(event.name, (self.get(event.name) ?? 0) + event.dur!);
+    const path = stack.map((entry) => entry.name).join(" > ");
+    const paths = within.get(event.name) ?? new Map<string, number>();
+    paths.set(path, (paths.get(path) ?? 0) + event.dur!);
+    within.set(event.name, paths);
+    stack.push({ end: event.ts + event.dur!, name: event.name });
+  }
+  const first = spans[0]?.ts ?? 0;
+  const last = spans.reduce((end, event) => Math.max(end, event.ts + event.dur!), first);
+  const top = [...self].map(([name, us]) => [name, Math.round(us / 100) / 10] as const).toSorted((a, b) => b[1] - a[1]).slice(0, 40);
+  const ms = (us: number) => Math.round(us / 100) / 10;
+  return {
+    seconds: (last - first) / 1e6,
+    selfMs: Object.fromEntries(top),
+    within: Object.fromEntries(top.slice(0, 15).map(([name]) => [name, Object.fromEntries([...within.get(name)!].toSorted((a, b) => b[1] - a[1]).slice(0, 4).map(([path, us]) => [path, ms(us)] as const))] as const)),
+  };
+}
+
 const taskMs = async (page: Page) => {
   const { metrics } = (await page.send("Performance.getMetrics")) as { metrics: Array<{ name: string; value: number }> };
   const get = (name: string) => (metrics.find((metric) => metric.name === name)?.value ?? 0) * 1000;
@@ -687,6 +743,7 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
     done: `${TAIL_ROWS}.some((row) => row.dataset.row === "assistant" && row.textContent.includes(${JSON.stringify(marker)}))`,
   });
   const profiling = values["cpu-profile"] !== undefined && !options.typing && !options.walk;
+  const tracing = values.trace !== undefined && !options.typing && !options.walk ? await startTrace(page) : null;
   if (profiling) {
     await page.send("Profiler.enable");
     await page.send("Profiler.setSamplingInterval", { interval: 200 });
@@ -712,6 +769,14 @@ async function streamOnce(page: Page, label: string, bot: Seeded, options: { typ
     let n = 1;
     while (fs.existsSync(path.join(dir, `${base}-${n}.cpuprofile`))) n += 1;
     fs.writeFileSync(path.join(dir, `${base}-${n}.cpuprofile`), JSON.stringify(profile));
+  }
+  if (tracing !== null) {
+    const dir = path.resolve(values.trace!);
+    fs.mkdirSync(dir, { recursive: true });
+    const base = `${currentLabel}-${label.replace(/[^a-z0-9]+/gi, "-")}`;
+    let n = 1;
+    while (fs.existsSync(path.join(dir, `${base}-${n}.trace-summary.json`))) n += 1;
+    fs.writeFileSync(path.join(dir, `${base}-${n}.trace-summary.json`), JSON.stringify(traceSummary(await tracing()), null, 1));
   }
   const frame = JSON.parse(await page.evaluate("window.__perf.framesStop()")) as Awaited<ReturnType<typeof frames>>;
   const after = await taskMs(page);

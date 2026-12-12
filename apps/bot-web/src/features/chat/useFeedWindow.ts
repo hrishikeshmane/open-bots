@@ -369,20 +369,52 @@ export function useFeedWindow(options: {
   }, [schedule, scroller, capture]);
   useEffect(() => () => observer.current?.disconnect(), []);
 
+  // Only rows with content are watched: an empty wrapper's height is the one it was given, and the
+  // browser checks every watched element on every frame (2,000 wrappers: ~18 ms a second of a
+  // streamed reply). A wrapper that fills or empties is the same element: `watch` follows it.
+  const watched = useRef(new WeakSet<Element>());
+  const watch = useCallback(
+    (node: HTMLElement) => {
+      const want = !node.hasAttribute(EMPTY_ATTR);
+      if (want === watched.current.has(node)) return;
+      if (want) {
+        measure()?.observe(node);
+        watched.current.add(node);
+      } else {
+        observer.current?.unobserve(node);
+        watched.current.delete(node);
+      }
+    },
+    [measure],
+  );
   const rowRef = useCallback(
     (node: HTMLDivElement | null) => {
       if (node === null) return undefined;
       const key = node.dataset.rowKey;
       if (key === undefined) return undefined;
       elements.current.set(key, node);
-      measure()?.observe(node);
+      watch(node);
       return () => {
         if (elements.current.get(key) === node) elements.current.delete(key);
         observer.current?.unobserve(node);
+        watched.current.delete(node);
       };
     },
-    [measure],
+    [watch],
   );
+  // After each commit: rows that filled are watched, rows that emptied are not.
+  const wasMounted = useRef(new Map<string, number>());
+  useLayoutEffect(() => {
+    const next = new Map<string, number>();
+    for (let index = 0; index < rows.length; index += 1) {
+      const key = rows[index]!.key;
+      next.set(key, mounted[index]!);
+      if (wasMounted.current.get(key) === mounted[index]) continue;
+      const node = elements.current.get(key);
+      if (node !== undefined) watch(node);
+    }
+    wasMounted.current = next;
+  });
 
   const afterCommit = useCallback(() => {
     const element = scroller.current;
