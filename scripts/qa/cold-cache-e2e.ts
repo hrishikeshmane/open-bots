@@ -465,7 +465,12 @@ try {
   check("disconnect: the cache database is empty", await emptied(other), db);
   const keptDirectories = JSON.parse(await other.evaluate(`JSON.stringify(Object.keys(localStorage).filter((key) => key.startsWith("openbots:bot-directory:") || key === "openbots:kept:v1"))`)) as Array<string>;
   check("disconnect: no Bot directory and no record of the server is kept", keptDirectories.length === 0, keptDirectories);
-  check("no page errors", page.consoleErrors.filter((text) => !/ERR_BLOCKED_BY_CLIENT|ERR_CONNECTION_REFUSED|Failed to load resource|WebSocket/i.test(text)).length === 0, page.consoleErrors.slice(0, 8));
+  // While the server starts it answers 503 with no CORS header for about half a second, which
+  // Chrome reports as a CORS error on the environment probe: expected after "computer back", and
+  // a real CORS break would fail the checks above (the chat would never come back).
+  const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
+  const pageErrors = page.consoleErrors.filter((text) => !/ERR_BLOCKED_BY_CLIENT|ERR_CONNECTION_REFUSED|Failed to load resource|WebSocket/i.test(text) && !starting.test(text));
+  check("no page errors", pageErrors.length === 0, pageErrors.slice(0, 8));
   fs.writeFileSync(path.join(out, "observed.json"), JSON.stringify(observed, null, 2));
   say(`screenshots and observed.json in ${out}`);
 } catch (error) {

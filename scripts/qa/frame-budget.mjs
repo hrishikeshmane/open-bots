@@ -851,7 +851,12 @@ if (values.seed) {
   await appReady("[data-testid=composer-input]");
   // The chats menu is in the Bot's panel now (its header), which the pill in the chat's header opens.
   if (!(await page.evaluate(`!!document.querySelector('[data-testid=bot-panel-chats]')`))) await click("[data-testid=chat-pill-toggle]");
-  await click("[data-testid=bot-panel-chats]");
+  // The panel slides in: a click on its ⌄ while it moves lands beside it, so wait and try again.
+  for (let tries = 0; tries < 5 && !(await page.evaluate(`!!document.querySelector('[data-testid=title-menu-new]')`)); tries += 1) {
+    await sleep(1200);
+    await click("[data-testid=bot-panel-chats]");
+    await sleep(600);
+  }
   await click("[data-testid=title-menu-new]");
   await sleep(1500);
   for (let index = 0; index < 24; index += 1) {
