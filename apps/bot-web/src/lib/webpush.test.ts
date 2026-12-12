@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { NotificationsInfo } from "@open-bots/bot-kit/notify";
 
-import { botPushRow, deviceLabel, pushSupport } from "./webpush";
+import { botPushRow, browserPermissionSource, deviceLabel, pushSupport } from "./webpush";
 
 const base = { hasPush: true, secure: true, ios: false, standalone: false, worker: "on", permission: "default" } as const;
 
@@ -52,5 +52,61 @@ describe("a Bot's Notifications switch", () => {
     expect(row(info({ webPush: false }))).toEqual({ kind: "set-up-elsewhere", why: "old-launcher" });
     expect(row(null, "ok", true)).toEqual({ kind: "loading" });
     expect(row(null)).toEqual({ kind: "set-up-elsewhere", why: "unread" });
+  });
+});
+
+/** A stand-in window: its Notification, its permissions query (or none), focus and visibility. */
+function fakeWindow(options: { readonly permission: NotificationPermission; readonly query: boolean }) {
+  const events = new EventTarget();
+  const doc = new EventTarget();
+  const status = Object.assign(new EventTarget(), { state: options.permission === "default" ? "prompt" : options.permission }) as EventTarget & { state: PermissionState };
+  const notification = { permission: options.permission };
+  const win = Object.assign(events, {
+    Notification: notification,
+    document: doc,
+    navigator: { permissions: options.query ? { query: async () => status } : undefined },
+  });
+  return { win: win as unknown as Window & typeof globalThis, status, notification };
+}
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("browserPermissionSource", () => {
+  it("follows the permissions query's change event (allowed in the browser's settings, no reload)", async () => {
+    const { win, status } = fakeWindow({ permission: "default", query: true });
+    const source = browserPermissionSource(win);
+    let calls = 0;
+    source.subscribe(() => (calls += 1));
+    await settle();
+    expect(source.read()).toBe("default");
+    status.state = "granted";
+    status.dispatchEvent(new Event("change"));
+    expect(source.read()).toBe("granted");
+    expect(calls).toBe(1);
+    status.state = "denied";
+    status.dispatchEvent(new Event("change"));
+    expect(source.read()).toBe("denied");
+    expect(calls).toBe(2);
+  });
+
+  it("reads again on focus where the browser has no query for notifications", async () => {
+    const { win, notification } = fakeWindow({ permission: "default", query: false });
+    const source = browserPermissionSource(win);
+    let calls = 0;
+    source.subscribe(() => (calls += 1));
+    await settle();
+    notification.permission = "granted";
+    expect(calls).toBe(0);
+    win.dispatchEvent(new Event("focus"));
+    expect(source.read()).toBe("granted");
+    expect(calls).toBe(1);
+    // Nothing changed: no new render.
+    win.dispatchEvent(new Event("focus"));
+    expect(calls).toBe(1);
+  });
+
+  it("says unsupported where there are no notifications at all", () => {
+    const { win } = fakeWindow({ permission: "default", query: false });
+    (win as unknown as { Notification: undefined }).Notification = undefined;
+    expect(browserPermissionSource(win).read()).toBe("unsupported");
   });
 });

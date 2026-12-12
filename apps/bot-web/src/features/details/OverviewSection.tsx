@@ -16,7 +16,7 @@ import type { DetailsSectionProps } from "../../app/registry/types";
 import { t3 } from "../../connection/client";
 import { useServiceWorkerState } from "../../lib/pwa";
 import { setBotPush, usePush } from "../../lib/push";
-import { botPushRow, deviceSupport, enableDevicePush } from "../../lib/webpush";
+import { botPushRow, deviceSupport, enableDevicePush, usePushPermission } from "../../lib/webpush";
 import { BOT_PUSH_SET_UP } from "../settings/DevicePush";
 import { settingsLink } from "../settings/sections";
 import { formatPercent, formatTokens } from "../account/format";
@@ -208,7 +208,9 @@ export function NotificationsRow(props: { readonly bot: Pick<DetailsBot, "slug" 
   const push = usePush();
   const pushInfo = "value" in push ? push.value : null;
   const worker = useServiceWorkerState();
-  const row = botPushRow({ info: pushInfo, loading: push.status === "loading", support: worker === "starting" ? "ok" : deviceSupport(worker), on: (info) => botPushOn(info.config, props.bot.slug) });
+  // Live: allowing notifications in the browser's settings shows here without a reload.
+  const permission = usePushPermission();
+  const row = botPushRow({ info: pushInfo, loading: push.status === "loading", support: worker === "starting" ? "ok" : deviceSupport(worker, permission), on: (info) => botPushOn(info.config, props.bot.slug) });
   const [setting, setSetting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const turnOn = async () => {
