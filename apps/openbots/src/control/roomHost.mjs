@@ -404,35 +404,124 @@ export function createRoomHost({
     return { deleted: slug };
   }
 
+  /**
+   * `botId` leaves the room's spec and state (one step of the writer): a lost lead passes to the next
+   * member (logged), its queued mentions and pending turns go, and a room left short pauses. `said`:
+   * the line the feed shows for it, or null.
+   */
+  const withoutMember = async ({ spec, state, ctx }, botId, said) => {
+    const kit = await loadRoomsKit();
+    const wasLead = botMembers(spec).find((member) => member.slug === botId)?.role === "lead";
+    let members = spec.members.filter((member) => !(member.kind === "bot" && member.slug === botId));
+    const remaining = members.filter((member) => member.kind === "bot");
+    const lines = [];
+    const rootId = state.router.chain?.rootId ?? newRoomMessageId(now());
+    if (said !== null) lines.push({ kind: "event", author: { kind: "system" }, text: said, causation: { rootId, round: 0 }, event: { code: "left", slug: botId } });
+    if (wasLead && remaining.length > 0) {
+      members = members.map((member) => (member.kind === "bot" && member.slug === remaining[0].slug ? { ...member, role: "lead" } : member));
+      lines.push({ kind: "event", author: { kind: "system" }, text: `${ctx.names.get(remaining[0].slug) ?? remaining[0].mentionName} is now the lead.`, causation: { rootId, round: 0 }, event: { code: "lead", slug: remaining[0].slug } });
+    }
+    let router = { ...state.router, queue: state.router.queue.map((queued) => ({ ...queued, mentions: queued.mentions.filter((slugOf) => slugOf !== botId) })) };
+    if (router.chain !== null) router = { ...router, chain: { ...router.chain, pending: router.chain.pending.filter((turn) => turn.slug !== botId) } };
+    if (remaining.length < kit.MIN_ROOM_BOTS) {
+      router = kit.onPause(router, "members");
+      lines.push({ kind: "event", author: { kind: "system" }, text: "Add a Bot to keep this group chat going.", causation: { rootId, round: 0 }, event: { code: "members" } });
+    }
+    const policy = { ...spec.policy, maxTurnsPerOwnerMessage: Math.max(1, Math.min(12, remaining.length + 2)) };
+    return { spec: { ...spec, members: remaining.length === 0 ? spec.members : members, policy }, state: { ...state, router, members: state.members.filter((member) => member.slug !== botId) }, log: lines };
+  };
+
   /** A Bot was deleted: its seats go from every room; a room left with one Bot pauses; a lost lead passes to the next member (logged). */
   async function botDeleted(botId) {
     for (const slug of listRoomSlugs(paths)) {
       const read = await readRoom(paths, slug);
       if (read.problem || !botMembers(read.spec).some((member) => member.slug === botId)) continue;
       const seat = read.state.members.find((member) => member.slug === botId);
-      await update(slug, async ({ spec, state, ctx }) => {
-        const kit = await loadRoomsKit();
-        const wasLead = botMembers(spec).find((member) => member.slug === botId)?.role === "lead";
-        let members = spec.members.filter((member) => !(member.kind === "bot" && member.slug === botId));
-        const remaining = members.filter((member) => member.kind === "bot");
-        const lines = [];
-        const rootId = state.router.chain?.rootId ?? newRoomMessageId(now());
-        if (wasLead && remaining.length > 0) {
-          members = members.map((member) => (member.kind === "bot" && member.slug === remaining[0].slug ? { ...member, role: "lead" } : member));
-          lines.push({ kind: "event", author: { kind: "system" }, text: `${ctx.names.get(remaining[0].slug) ?? remaining[0].mentionName} is now the lead.`, causation: { rootId, round: 0 }, event: { code: "lead", slug: remaining[0].slug } });
-        }
-        let router = { ...state.router, queue: state.router.queue.map((queued) => ({ ...queued, mentions: queued.mentions.filter((slugOf) => slugOf !== botId) })) };
-        if (router.chain !== null) router = { ...router, chain: { ...router.chain, pending: router.chain.pending.filter((turn) => turn.slug !== botId) } };
-        if (remaining.length < kit.MIN_ROOM_BOTS) {
-          router = kit.onPause(router, "members");
-          lines.push({ kind: "event", author: { kind: "system" }, text: "Add a Bot to keep this group chat going.", causation: { rootId, round: 0 }, event: { code: "members" } });
-        }
-        const policy = { ...spec.policy, maxTurnsPerOwnerMessage: Math.max(1, Math.min(12, remaining.length + 2)) };
-        return { spec: { ...spec, members: remaining.length === 0 ? spec.members : members, policy }, state: { ...state, router, members: state.members.filter((member) => member.slug !== botId) }, log: lines };
-      }).catch((error) => log(`rooms: ${slug}: couldn't take ${botId} out (${error?.message ?? error})`));
+      await update(slug, (step) => withoutMember(step, botId, null)).catch((error) => log(`rooms: ${slug}: couldn't take ${botId} out (${error?.message ?? error})`));
       // Its seat goes, found on disk and on the server too (security review M1).
       await removeSeats(slug, seat ? [seat] : [], { only: [botId] }).catch(() => undefined);
     }
+  }
+
+  /** Rooms whose members are being changed now (one change at a time: a seat is made outside the writer). */
+  const changingMembers = new Set();
+  const oneMemberChange = async (slug, task) => {
+    if (changingMembers.has(slug)) throw conflict("Another change to this group chat is still going. Try again in a moment.");
+    changingMembers.add(slug);
+    try {
+      return await task();
+    } finally {
+      changingMembers.delete(slug);
+    }
+  };
+  const readable = async (slug) => {
+    const read = await readRoom(paths, slug);
+    if (read.missing) throw notFound();
+    if (read.problem) throw new GuardError(503, `This group chat's files can't be read (${read.problem}), so it paused.`);
+    return read;
+  };
+
+  /** Adds a Claude Bot to a room: its seat first (folder, denies, project, chat), then the room's files; a room paused short of Bots goes again. */
+  async function addMember(slug, botId) {
+    if (typeof botId !== "string" || !SLUG.test(botId)) throw new GuardError(400, "bot: a Bot's id");
+    return oneMemberChange(slug, async () => {
+      const kit = await loadRoomsKit();
+      const read = await readable(slug);
+      const current = botMembers(read.spec);
+      const [bot] = await joinable([botId]);
+      if (current.some((member) => member.slug === botId)) throw conflict(`${bot.name} is in this group chat already.`);
+      if (current.length >= MAX_ROOM_BOTS) throw conflict(`A group chat takes up to ${MAX_ROOM_BOTS} Bots.`);
+      const names = namesOf(read.spec);
+      const mentionName = kit.defaultMentionName(bot.name, bot.botId, current.map((member) => member.mentionName));
+      const roster = [...current.map((member) => ({ slug: member.slug, mentionName: member.mentionName, name: names.get(member.slug) ?? member.mentionName, lead: member.role === "lead" })), { slug: bot.botId, mentionName, name: bot.name, lead: false }];
+      const seat = await makeSeat({ slug, roomName: read.spec.name, purpose: read.spec.purpose, bot, roster });
+      try {
+        await update(slug, async ({ spec, state }) => {
+          const members = [...spec.members, { kind: "bot", slug: bot.botId, role: "member", mentionName, connectors: "none", othersAutonomy: "owner-only" }];
+          const count = members.filter((member) => member.kind === "bot").length;
+          const policy = { ...spec.policy, maxTurnsPerOwnerMessage: Math.min(12, count + 2) };
+          const rootId = state.router.chain?.rootId ?? newRoomMessageId(now());
+          const lines = [{ kind: "event", author: { kind: "system" }, text: `${bot.name} joined.`, causation: { rootId, round: 0 }, event: { code: "joined", slug: bot.botId } }];
+          let router = state.router;
+          // Short of Bots no more: the room goes again (said once, as Resume says it).
+          if (router.state === "paused" && router.pausedReason === "members" && count >= kit.MIN_ROOM_BOTS) {
+            const { pausedReason: _reason, ...rest } = router;
+            router = { ...rest, state: "active" };
+            lines.push({ kind: "event", author: { kind: "system" }, text: "The group chat is going again.", causation: { rootId, round: 0 }, event: { code: "resumed" } });
+          }
+          return { spec: { ...spec, members, policy }, state: { ...state, router, members: [...state.members, seat] }, log: lines };
+        });
+      } catch (error) {
+        await removeSeats(slug, [seat], { only: [bot.botId] }).catch(() => undefined);
+        throw error;
+      }
+      log(`rooms: ${slug}: ${bot.botId} joined`);
+      kick();
+      return view(slug);
+    });
+  }
+
+  /** Takes a Bot out of a room: never below two, never while it answers; its seat goes as a delete's does. */
+  async function removeMember(slug, botId) {
+    if (typeof botId !== "string" || !SLUG.test(botId)) throw new GuardError(400, "bot: a Bot's id");
+    return oneMemberChange(slug, async () => {
+      const kit = await loadRoomsKit();
+      const read = await readable(slug);
+      const current = botMembers(read.spec);
+      if (!current.some((member) => member.slug === botId)) throw new GuardError(404, "That Bot isn't in this group chat.");
+      const name = namesOf(read.spec).get(botId) ?? botId;
+      if (current.length - 1 < kit.MIN_ROOM_BOTS) throw conflict(`A group chat needs at least ${kit.MIN_ROOM_BOTS} Bots. Add another before you take ${name} out.`);
+      const seat = read.state.members.find((member) => member.slug === botId) ?? null;
+      await update(slug, async (step) => {
+        const working = step.state.router.chain?.current;
+        if (working && working.slug === botId && working.stopped !== true) throw conflict(`${name} is answering. Wait for it, or stop the group chat, then try again.`);
+        return withoutMember(step, botId, `${name} left.`);
+      });
+      const stayed = await removeSeats(slug, seat ? [seat] : [], { only: [botId] });
+      if (stayed.length > 0) log(`rooms: ${slug}: ${botId} left; kept ${stayed[0]}`);
+      log(`rooms: ${slug}: ${botId} left`);
+      return view(slug);
+    });
   }
 
   async function setBudget(slug, budget) {
@@ -1058,6 +1147,8 @@ export function createRoomHost({
     botDeleted,
     setBudget,
     rename,
+    addMember,
+    removeMember,
     post,
     stopRoom: stop,
     stopAll,

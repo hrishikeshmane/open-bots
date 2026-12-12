@@ -51,6 +51,16 @@ export function useReaction(key: string): Reaction | null {
   );
 }
 
+/** Every reaction of yours by its `reactionKey` (the feed leaves room under a joined bubble that has one). */
+export function useReactions(): ReactionsDoc["reactions"] {
+  return useSyncExternalStore(
+    subscribe,
+    () => read().reactions,
+    () => NO_REACTIONS,
+  );
+}
+const NO_REACTIONS: ReactionsDoc["reactions"] = {};
+
 /** Reacts (the same emoji again takes it back). */
 export function toggleMessageReaction(key: string, emoji: Reaction): void {
   doc = toggleReaction(read(), key, emoji, Date.now());

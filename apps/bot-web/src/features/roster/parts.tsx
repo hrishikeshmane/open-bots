@@ -10,6 +10,8 @@ import { StarIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { avatarBadge } from "./rowView";
+import { anySignedOut } from "../../connection/keptData";
+import { LOOKS_KEY } from "../../lib/bots/knownNames";
 
 const DOT: Readonly<Record<RosterStatus, string | null>> = {
   "needs-you": "bg-warning",
@@ -103,7 +105,6 @@ const AVATAR_STATE: Readonly<Record<RosterStatus, AvatarState>> = {
 };
 
 type Look = { readonly shape: string | null; readonly color: string | null };
-const LOOKS_KEY = "openbots:roster-looks";
 let looks: Record<string, Look> | null = null;
 
 /** The looks rows last showed, per slug: a load draws each face from here until its bot.json is read. */
@@ -122,6 +123,8 @@ function rememberLook(slug: string, look: Look): void {
   const all = storedLooks();
   if (all[slug]?.shape === look.shape && all[slug]?.color === look.color) return;
   all[slug] = look;
+  // A signed-out browser writes nothing about its Bots down (lib/bots/knownNames.ts).
+  if (anySignedOut()) return;
   try {
     window.localStorage.setItem(LOOKS_KEY, JSON.stringify(all));
   } catch {

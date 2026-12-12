@@ -76,3 +76,43 @@ if (!result.ok) toast(result.error);
    mapping next to it (`src/*.test.ts`, fixtures cast `as never`).
 4. Pure helpers a Node script needs go in a file without client-runtime imports (like
    `providers.ts`, `botsInstance.ts`), because scripts run under Node's type stripping.
+
+## The orchestration cache
+
+T3's client runtime reads and writes an `EnvironmentCacheStore` (shell, thread and server-config
+snapshots) so a reload paints from disk and the socket resumes from the cached cursors. `T3Host`
+takes an optional `indexedDB` (bot-web passes `window.indexedDB`); without one (Node scripts,
+tests) the store keeps nothing and every load resynchronizes from zero.
+
+- `cacheDatabase.ts`: our own IndexedDB database, `openbots:orchestration-cache`, two stores
+  (`payload`, and `meta` with each entry's size and last use). `CACHE_DATABASE_VERSION` names the
+  layout: a different version deletes the database or drops its stores.
+- `environmentCache.ts`: the store over it, ported from T3 mobile's cache store, writing T3's own
+  cache records (T3 decides whether a record still decodes; a corrupt one is dropped). The thread
+  format is T3's compact one. VCS refs and favicons are not cached.
+- Bounds (`CACHE_LIMITS`): 200 threads, 32 MiB in all, 512 KiB per thread snapshot. A snapshot over
+  its cap is not kept and its older copy goes. After each save the least recently used threads (saved
+  or opened) go first. The shell and server config count toward the total but are never evicted.
+- Nothing fails: no IndexedDB, a blocked or slow open (3 s), quota, a corrupt record all read as
+  no cache. A database that will not open stays off for the page's life.
+- It clears with the server: T3's registry calls `clear` when a server is removed, which is what
+  Forget, Disconnect this browser and a phone's Sign out do. Deleted chats go by `removeThread`.
+- It asks the host before every read and write: `T3Host.mayKeep(environmentId)`. While that says
+  no, a load finds nothing and deletes the server's rows, and a save writes nothing. bot-web's rule
+  is `connection/keptData.ts`: no once the server refused this browser's session, and no after
+  `KEEP_DAYS` (7) without a connection the server accepted. `connection/keptDataGuard.ts` watches
+  every saved server's connection: an accepted one is written down, a refused one (live, or on the
+  first try after a load) calls `t3.servers.dropCache` and drops the Bot directory and the
+  remembered names and looks. The Bot directory asks the same rule (`docs/dev/bots.md`), and
+  `useServerHealth` keeps reading `unauthorized` for a signed-out server that is out of reach, so
+  the signed-out screen shows instead of an empty app. A browser cannot learn it was signed out
+  while its computer is unreachable: `KEEP_DAYS` bounds that.
+- Safety rule: an open approval, question or secret request the server has not confirmed is never
+  answerable. Until a thread's state is `live` (`chat.sync.status`), `chatView.ts` leaves its open
+  requests out of the chat view: no card, no dock entry, no answerable row. Answered requests keep
+  their outcome rows. `chatView.test.ts` "open requests the server has not confirmed" pins it.
+
+bot-web's Bot list is its own: the launcher's listing (`GET /v1/bots`) and each bot.json, joined
+in `lib/bots/directory.ts`. Neither is in this cache: bot-web keeps the last of each itself and
+starts from them (`docs/dev/bots.md`, "The directory an earlier page load kept"), so the roster
+shows its Bots before the launcher answers.

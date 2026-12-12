@@ -49,6 +49,16 @@ export { memoryStorage, type KeyValueStorage } from "./storage.ts";
 export interface T3Host {
   /** Durable storage for saved servers and their bearer credentials. */
   readonly storage: KeyValueStorage;
+  /**
+   * IndexedDB, for the orchestration cache (the roster and chats paint from disk on a reload).
+   * Without it (Node, tests) nothing is cached and every load resynchronizes from zero.
+   */
+  readonly indexedDB?: IDBFactory;
+  /**
+   * May the cache read and write that server's data now? The app's rule (bot-web keptData.ts: not
+   * once signed out, not after a week without a connection the server accepted). Default: always.
+   */
+  readonly mayKeep?: (environmentId: string) => boolean;
   /** Shown to the server in its connected-clients list. */
   readonly client: {
     readonly label: string;
@@ -193,7 +203,7 @@ function hostLayer(host: T3Host) {
   const layerCrypto = Digest.layerWebCrypto.pipe(Layer.provideMerge(SecureRandom.layerWebCrypto));
 
   const layerPlatform = Layer.mergeAll(
-    layerWithStorage(host.storage),
+    layerWithStorage(host.storage, host.indexedDB, host.mayKeep),
     layerConnectivity,
     layerWakeups,
     layerCapabilities,

@@ -21,14 +21,18 @@ import { useEffect, useMemo } from "react";
 
 import { t3 } from "../../connection/client";
 import { launcherControlClient, readLauncherControl, useLauncherControl, type LauncherControl } from "../../connection/control";
+import { isSignedOut, mayKeep } from "../../connection/keptData";
 import { useActiveEnvironment } from "../../connection/hooks";
 import { launcherCli } from "../../connection/launcherCli";
 import { appAtomRegistry } from "../atomRegistry";
 import { botJsonOutcome, botJsonReadable, readBotJson } from "./botJson";
+import { dropDirectorySnapshot, readDirectorySnapshot, writeDirectorySnapshot } from "./directorySnapshot";
+import { forgetKnownNames } from "./knownNames";
 import { makeSpecCache, type SpecRead } from "./specCache";
 
 type ListingState =
-  | { readonly status: "idle" }
+  /** Not read in this page load yet. `previous`: the listing an earlier page load kept (directorySnapshot.ts). */
+  | { readonly status: "idle"; readonly previous: BotsListing | null }
   | { readonly status: "loading"; readonly previous: BotsListing | null }
   | { readonly status: "ready"; readonly listing: BotsListing; readonly at: number }
   /**
@@ -41,19 +45,70 @@ type ListingState =
 export const LAUNCHER_UNREACHABLE = "Can't reach your computer right now.";
 
 const STALE_MS = 30_000;
-const IDLE: ListingState = { status: "idle" };
+const IDLE: ListingState = { status: "idle", previous: null };
 /**
  * Each server's Bot listing (kept while nobody reads it). Per server, so switching servers never
- * joins one server's listing with another's shell: the new one starts idle and is read.
+ * joins one server's listing with another's shell: the new one starts idle and is read. It starts
+ * from the listing an earlier page load kept, when there is one (`restoreDirectory`).
  */
-const listingFamily = Atom.family((_environmentId: string) => Atom.make<ListingState>(IDLE).pipe(Atom.keepAlive));
+const listingFamily = Atom.family((environmentId: string) => Atom.make<ListingState>(restoreDirectory(environmentId)).pipe(Atom.keepAlive));
 const inflight = new Map<string, Promise<void>>();
 
 const listingState = (environmentId: string): ListingState => appAtomRegistry.get(listingFamily(environmentId));
 const setListing = (environmentId: string, next: ListingState) => appAtomRegistry.set(listingFamily(environmentId), next);
 
-const previousListing = (state: ListingState): BotsListing | null =>
-  state.status === "ready" ? state.listing : state.status === "loading" || state.status === "error" ? state.previous : null;
+const previousListing = (state: ListingState): BotsListing | null => (state.status === "ready" ? state.listing : state.previous);
+
+// ---- the directory an earlier page load kept (directorySnapshot.ts) -----------------------------
+//
+// A page load starts from the last listing and bot.json texts this browser read for the server, so
+// the roster and a Bot's header paint before the launcher and the server answer (or while they are
+// out of reach). A restored listing shows its Bots and settles nothing: the directory stays
+// `loading` and unconfirmed until the launcher answers in this page load, so nothing made or
+// deleted elsewhere since reads as missing, and nothing acts on a count that may be old. Each
+// restored bot.json is read again once the server's connection is up.
+
+/** The listings that came from the kept copy, not from the launcher in this page load. */
+const restoredListings = new WeakSet<BotsListing>();
+/** Each server's restored bot.json copies, to read again once its connection is up. */
+const restoredSpecs = new Map<string, ReadonlyArray<SpecRead>>();
+
+function restoreDirectory(environmentId: string): ListingState {
+  // Signed out, or too long without a connection the server accepted: nothing kept is shown, and it goes.
+  if (!mayKeep(environmentId)) {
+    dropDirectorySnapshot(environmentId);
+    forgetKnownNames();
+    return IDLE;
+  }
+  const snapshot = readDirectorySnapshot(environmentId);
+  if (snapshot === null) return IDLE;
+  restoredListings.add(snapshot.listing);
+  for (const spec of snapshot.specs) specCache.store(environmentId, spec, spec.contents);
+  restoredSpecs.set(environmentId, snapshot.specs.map(({ workspaceRoot, projectId, expected }) => ({ workspaceRoot, projectId, expected })));
+  return { status: "idle", previous: snapshot.listing };
+}
+
+const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const SAVE_AFTER_MS = 1_000;
+
+/** Keeps what the launcher and the server answered for the next page load (a burst of reads saves once). */
+function saveDirectorySoon(environmentId: string): void {
+  if (saveTimers.has(environmentId)) return;
+  saveTimers.set(
+    environmentId,
+    setTimeout(() => {
+      saveTimers.delete(environmentId);
+      const state = listingState(environmentId);
+      // Only the launcher's own answer, only for the Bots last joined with it, and only while this
+      // browser still holds the server's launcher token (a drop removes the copy: never put it back).
+      if (state.status !== "ready" || latest?.environmentId !== environmentId || readLauncherControl(environmentId) === null || !mayKeep(environmentId)) return;
+      const folders = new Set(latest.records.map((record) => record.workspaceRoot));
+      // Without the install's salt: the next page load needs it only once the launcher answers.
+      const { destinationSalt: _salt, ...listing } = state.listing;
+      writeDirectorySnapshot(environmentId, { listing, specs: specCache.textsFor(environmentId).filter((spec) => folders.has(spec.workspaceRoot)) });
+    }, SAVE_AFTER_MS),
+  );
+}
 
 /**
  * Re-reads a server's Bot listing (the active one's by default; deduplicated while one is in
@@ -64,6 +119,9 @@ export function refreshBotDirectory(
   environmentId: string | null = readLauncherControl()?.environmentId ?? null,
 ): Promise<void> {
   if (control === null || environmentId === null) return Promise.resolve();
+  // Signed out of this server: its Bots are not listed here until it accepts this browser again
+  // (the connection coming back reads the listing: `recover`).
+  if (isSignedOut(environmentId)) return Promise.resolve();
   const running = inflight.get(environmentId);
   if (running) return running;
   const previous = previousListing(listingState(environmentId));
@@ -83,7 +141,13 @@ export function refreshBotDirectory(
             ? `OpenBots on your computer is older than this app. Restart it with \`${launcherCli().cli} restart\`, then connect again.`
             : result.error;
       const refused = !result.ok && result.status === 401;
-      setListing(environmentId, result.ok ? { status: "ready", listing: result.value, at: Date.now() } : { status: "error", error, unreachable, refused, previous, at: Date.now() });
+      // A token the launcher refuses shows nothing an earlier page load kept, and keeps nothing.
+      if (refused) dropDirectorySnapshot(environmentId);
+      // The same for any other answer that is not a listing (an older launcher, a failure of its
+      // own): only a launcher that is out of reach leaves the kept Bots on screen.
+      const kept = !result.ok && !unreachable && previous !== null && restoredListings.has(previous) ? null : previous;
+      setListing(environmentId, result.ok ? { status: "ready", listing: result.value, at: Date.now() } : { status: "error", error, unreachable, refused, previous: kept, at: Date.now() });
+      if (result.ok) saveDirectorySoon(environmentId);
       if (unreachable) scheduleRetry(control, environmentId);
       else clearRetry(environmentId);
     })
@@ -233,6 +297,7 @@ function loadBotJson(environmentId: EnvironmentId, read: SpecRead, { revalidate 
     clearFailure(key);
     specCache.store(environmentId, read, outcome.kind === "found" ? outcome.contents : null);
     bumpSpecsSoon();
+    saveDirectorySoon(environmentId);
   });
 }
 
@@ -244,6 +309,12 @@ function readWhenConnected(environmentId: EnvironmentId): void {
     loadBotJson(environmentId, entry.read);
   }
   retryBotJsons(environmentId);
+  // The copies an earlier page load kept are shown already: each is read again, once.
+  const restored = restoredSpecs.get(environmentId);
+  if (restored !== undefined) {
+    restoredSpecs.delete(environmentId);
+    for (const read of restored) loadBotJson(environmentId, read, { revalidate: true });
+  }
 }
 
 /** Tries every failed bot.json read of a server again now (the chat's Retry; a reconnect). */
@@ -270,12 +341,14 @@ export function invalidateBotJson(environmentId: string, workspaceRoot: string):
   waiting.delete(specKey(environmentId, workspaceRoot));
   clearFailure(specKey(environmentId, workspaceRoot));
   bumpSpecs();
+  saveDirectorySoon(environmentId);
 }
 
 /** Seed the cache with contents this client just wrote for that project (no read-back round trip). */
 export function primeBotJson(environmentId: string, workspaceRoot: string, contents: string, projectId: string, replaces: string | null = null): void {
   specCache.prime(environmentId, workspaceRoot, projectId, contents, replaces);
   bumpSpecs();
+  saveDirectorySoon(environmentId);
 }
 
 // ---- the directory ----------------------------------------------------------------------------
@@ -286,8 +359,9 @@ export type SpecReadStatus = { readonly status: "reading" } | { readonly status:
 export interface BotDirectory {
   /**
    * no-server: pair first. no-control: this browser has no launcher token (pair again).
-   * loading: the listing, the shell or some Bot's bot.json isn't read yet. ready: every Bot is
-   * read (or failed: `unread`).
+   * loading: the listing, the shell or some Bot's bot.json isn't read yet (`records` may already
+   * hold the Bots an earlier page load kept: shown, not settled). ready: every Bot is read (or
+   * failed: `unread`).
    */
   readonly status: "no-server" | "no-control" | "loading" | "ready" | "error";
   readonly error: string | null;
@@ -306,8 +380,9 @@ export interface BotDirectory {
    */
   readonly unread: ReadonlyMap<string, SpecReadStatus>;
   /**
-   * The server answered: the shell is live, not this browser's cached copy, so a Bot that isn't in
-   * `records` (or has no project) isn't on this server. Until then, an absence proves nothing.
+   * The server and the launcher answered in this page load: the shell is live and the listing is
+   * the launcher's, not this browser's kept copies, so a Bot that isn't in `records` (or has no
+   * project) isn't on this server. Until then, an absence proves nothing.
    */
   readonly confirmed: boolean;
   /**
@@ -448,9 +523,11 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
       if (!sameReads(sorted, pending)) pending = sorted;
       if (!sameUnread(unreadNow, unread)) unread = unreadNow.size === 0 ? NONE_UNREAD : unreadNow;
       latest = { environmentId, records };
+      // The kept listing: the launcher has not answered in this page load (yet, or it is out of reach).
+      const restored = restoredListings.has(listing);
       next = {
         directory: {
-          status: pending.length > 0 ? "loading" : "ready",
+          status: pending.length > 0 || restored ? "loading" : "ready",
           error: state.status === "error" ? state.error : null,
           environmentId,
           root: listing.root,
@@ -458,7 +535,7 @@ function makeDirectoryAtom(environmentId: EnvironmentId) {
           taken: taken.value,
           records,
           unread,
-          confirmed: shell.status === "live",
+          confirmed: shell.status === "live" && !restored,
           destinationSalt: typeof listing.destinationSalt === "string" ? listing.destinationSalt : null,
         },
         pendingRoots: pending,
