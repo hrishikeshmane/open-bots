@@ -76,7 +76,8 @@ bot-ui test compares the files on disk with what the generator writes.
   an avatar first comes into view. Until the player has drawn a frame, and whenever motion is off,
   the avatar is the still drawing of the same pose, so the first paint never waits.
 - **Rest costs nothing:** between beats an avatar has one timer and no frame callback. Off screen
-  or in a hidden tab it holds its pose. Reduced motion shows the state's still frame.
+  or in a hidden tab it holds its pose. Reduced motion (Settings ›
+  Motion, or the computer's own setting) shows the state's still frame.
 - **Motion stays on the grid:** the pixel family's keys ease (`motion.ts`). The generator samples
   every frame at 24 a second and snaps it: moves and looks to whole cells, a squash to whole
   steps of 1/24, a turn to a quarter. Each frame is a hold, and each animation lists the frames
