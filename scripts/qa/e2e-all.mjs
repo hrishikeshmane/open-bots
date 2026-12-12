@@ -3,7 +3,7 @@
 // which pass, so "which e2e scripts fail on this commit, and why" is one command.
 //
 //   node scripts/qa/e2e-all.mjs --out DIR (--lanes N --port-base P | --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] …)
-//     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--timeout-min 15] [--focus-pulse] [--list]
+//     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--timeout-min 15] [--focus-pulse] [--with-real-home] [--list]
 // --lanes N --port-base P makes N lanes itself: lane i is DIR/lanes/<i> (the sandbox tools copied
 // in from $OPEN_BOTS_DEV_DIR/tools, else the dev root's) on the six ports P+6i … P+6i+5, so N lanes
 // take ports P … P+6N-1.
@@ -49,6 +49,7 @@ const { values } = parseArgs({
     "timeout-min": { type: "string", default: "15" },
     list: { type: "boolean", default: false },
     "focus-pulse": { type: "boolean", default: false },
+    "with-real-home": { type: "boolean", default: false },
   },
 });
 
@@ -74,8 +75,10 @@ const SPECIAL = {
   "routine-calendar-e2e.ts": { minutes: 20 },
   "server-offline-e2e.ts": { ports: [], minutes: 20 },
   "server-primitives-e2e.ts": { notRun: "runs against a stack that is already up: `--t3-port` of yours, by hand" },
-  // Six ports in a row from --port-base: a lane of `--lanes` has them.
-  "t3-dedicated-home-e2e.ts": { portRun: 6 },
+  // Six ports in a row from --port-base (a lane of `--lanes` has them), but it reads the real home
+  // and, where the host has them, signs in with the owner's own Claude login and cloud credentials:
+  // only when asked (`--with-real-home`).
+  "t3-dedicated-home-e2e.ts": { portRun: 6, realHome: true },
   "worst-case-e2e.ts": { notRun: "drives a stack that is already up (`--web-port`, `--out`): run it by hand" },
 };
 
@@ -360,6 +363,7 @@ async function runOne(script, lane) {
 const queue = [];
 for (const script of scripts) {
   if (SPECIAL[script]?.notRun) results.push({ script, status: "not run", why: SPECIAL[script].notRun });
+  else if (SPECIAL[script]?.realHome && !values["with-real-home"]) results.push({ script, status: "not run", why: "reads the real home and the owner's own sign-ins: add --with-real-home" });
   else queue.push(script);
 }
 writeResults();
