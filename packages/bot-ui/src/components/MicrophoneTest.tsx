@@ -151,6 +151,7 @@ export function MicrophoneTest({
       current.context = context;
       await context.audioWorklet.addModule(workletUrl);
       if (capture.current !== current) return;
+      // t3-copy-ok: the worklet processor's registered name, never shown
       const worklet = new AudioWorkletNode(context, "t3-pcm-capture", { channelCount: 1, processorOptions: { meterOnly: true } });
       current.worklet = worklet;
       worklet.port.onmessage = ({ data }: MessageEvent<number | "stopped">) => {

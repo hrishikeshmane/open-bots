@@ -861,6 +861,20 @@
       "mode": "adapted",
       "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
       "note": "as upstream: the chosen device, else the default when it is missing (OverconstrainedError, NotFoundError); the Linux desktop audio-service retry left out (bot-web has no desktop bridge); `devices` can be passed in (tests)"
+    },
+    {
+      "upstream": "components/settings/SpeechLanguageSelect.tsx",
+      "local": "src/components/SpeechLanguageSelect.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "the language is a prop (value, onValueChange) instead of T3's client settings store, the model's languages a plain type instead of the contracts' speech status; English labels (no useLocale); the trigger takes a className and test id; Auto, the (\u2026 unavailable) entry and the sorted list as upstream"
+    },
+    {
+      "upstream": "components/settings/MicrophoneTest.tsx",
+      "local": "src/components/MicrophoneTest.tsx",
+      "mode": "adapted",
+      "commit": "4a68c84103da3859d8b363a009216590b1b795ed",
+      "note": "ten seconds recorded and played back on this device, phases, capture, timer and playback as upstream; props in place of T3's settings store and search (microphoneId, onMicrophoneAccess, explainError for a failure's words); it hands its Test button and panel to the caller (children) instead of drawing its own settings row; bot-ui's VoiceWaveform (reads the level)"
     }
   ]
 }
