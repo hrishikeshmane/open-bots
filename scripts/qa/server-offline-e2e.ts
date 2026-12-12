@@ -136,7 +136,11 @@ function ownerOf(inode: string): string {
     try {
       if (fs.readlinkSync(`/proc/${pid}/ns/net`) !== ourNetns) continue;
       for (const fd of fs.readdirSync(`/proc/${pid}/fd`)) {
-        if (fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === link) return `${pid} ${path.basename(fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0")[0] ?? "")}`;
+        if (fs.readlinkSync(`/proc/${pid}/fd/${fd}`) === link) {
+          // The program and the script it runs (`node …/executor.mjs`): which part of OpenBots asked.
+          const argv = fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").filter(Boolean);
+          return [pid, path.basename(argv[0] ?? ""), ...(argv[1] ? [argv[1]] : [])].join(" ");
+        }
       }
     } catch {
       // gone, or not ours
@@ -185,6 +189,17 @@ function proxyClient(clientPort: number): string {
   }
   return "unknown";
 }
+
+/**
+ * A provider CLI run that is a probe, not a session: `--version`, a `--help`, or the Codex sandbox
+ * trial (control/codexBotsConfig.mjs `codexSandboxTrial`: `codex sandbox -P openbots … -C <empty
+ * temp dir> -- true`, which proves Codex's sandbox starts; it runs `true` and reaches nothing), or
+ * the server's Claude capabilities probe (T3 ClaudeProvider `buildClaudeCapabilitiesProbeQueryOptions`:
+ * slash-command discovery with no prompt, no tools, hooks off, nothing saved).
+ */
+const isProbe = (line: string) => / --version$| --help$/.test(line) || /^codex sandbox -P openbots (?:-c \S+ )*-C \S*openbots-codex-trial-\S+ -- true$/.test(line) || /^claude --output-format stream-json --verbose --input-format stream-json --setting-sources=\S+ --strict-mcp-config --no-session-persistence --settings \{\\?"disableAllHooks\\?":true\}$/.test(line);
+/** Executor reading its app catalog or icons (control/executor.mjs DEFAULT_CATALOG_URL, executorIcons.mjs). */
+const isCatalogRead = (entry: { readonly what: string }) => entry.what === "CONNECT catalog.executor.sh:443";
 
 // The logging proxy: every request it sees, refused.
 type ProxyEntry = { readonly at: string; readonly what: string; readonly owner: string };
@@ -364,8 +379,13 @@ try {
 
   const cliRuns = fs.existsSync(standInLog) ? fs.readFileSync(standInLog, "utf8").trim().split("\n").filter(Boolean) : [];
   say(`     provider CLIs run while idle (stand-ins): ${cliRuns.length === 0 ? "none" : [...new Set(cliRuns)].join("; ")}`);
-  check("no provider CLI ran a session while no Bot ran (probes only: --version, a --help)", cliRuns.every((line) => / --version$| --help$/.test(line)), cliRuns);
-  check("a started, idle server, the launcher and OpenBots in a browser made no proxied request: Axiom, GitHub, npm, PostHog… (Chrome's own included)", proxyLog.length === 0, proxyLog);
+  check("no provider CLI ran a session while no Bot ran (probes only: --version, a --help, the Codex sandbox trial)", cliRuns.every(isProbe), cliRuns);
+  // The one thing a started OpenBots fetches by itself (docs/dev/rules.md, safety.md "What leaves
+  // your computer"): with apps on, Executor's app catalog and icons from catalog.executor.sh, each
+  // time OpenBots lists apps (at start, and on app pages and Bot chats). Nothing else.
+  const idleOff = proxyLog.filter((entry) => !isCatalogRead(entry));
+  check("a started, idle server, the launcher and OpenBots in a browser made no proxied request but the app catalog: Axiom, GitHub, npm, PostHog… (Chrome's own included)", idleOff.length === 0, idleOff);
+  say(`     proxied while idle: ${proxyLog.length - idleOff.length} app catalog read(s) (${[...new Set(proxyLog.filter(isCatalogRead).map((entry) => entry.owner))].join("; ") || "none"})`);
   check("…and no process (Chrome's included) opened a socket to any address off this machine (direct connects, DNS)", remotes.length === 0, remotes);
 
   // Usage prices (safety.md: "when you open Usage, … at most once a day"; QA MVP P2): the server
@@ -399,8 +419,9 @@ try {
     { goto: `${web}/bots/new` },
     { waitFor: "[data-testid=template-tiles]" },
     { sleep: 3000 },
+    // The old Edit page's address opens the Bot panel at its Advanced tab (features/details/panelNav.ts `placeOfSection`).
     { goto: `${web}/bots/${slug}/edit` },
-    { waitFor: "[data-testid=save-bot]" },
+    { waitFor: "[data-testid=details-pane] [data-testid=bot-panel-tabs]" },
     { sleep: 3000 },
     { goto: `${web}/bots/import` },
     { sleep: 3000 },
@@ -435,7 +456,7 @@ try {
     check("control: opening Usage asks once, and the server tries GitHub for prices (refused here)", github(paged, used).length > 0, proxyLog);
     check("a minute later (past the server's retry floor), Usage and those pages again: no retry while prices can't be fetched", github(waited, again + 1_000).length === 0, github(waited, again + 1_000));
   }
-  const offPrices = proxyLog.filter((entry) => !/github/i.test(entry.what));
+  const offPrices = proxyLog.filter((entry) => !/github/i.test(entry.what) && !isCatalogRead(entry));
   check("…and nothing else was proxied while the pages ran", offPrices.length === 0, offPrices);
 
   const stop = await openbots("stop");
