@@ -9,7 +9,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { nodeCommand } from "./env.mjs";
-import { SYSTEM_PATH_DIRS, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
+import { SYSTEM_PATH_DIRS, cliInstallDirs, cliSearchPath, findOnPath } from "./control/sandbox.mjs";
 
 export const SERVICE_ENV_FILE = "service.env";
 const HEADER = "# OpenBots service environment, written by `openbots setup` (one NAME=value per line)";
@@ -166,10 +166,10 @@ export function applyHostEnv(layout, target = process.env, options = {}) {
  * The service's PATH: the dirs of node (this process's), claude, codex (also in the install dirs under `home`) and tailscale as found on
  * `pathValue`, the command's dir, then the system dirs. Never the rest of the shell's PATH.
  */
-export function servicePath({ nodePath = nodeCommand(), pathValue = process.env.PATH ?? "", binDir = null, home = os.homedir() } = {}) {
+export function servicePath({ nodePath = nodeCommand(), pathValue = process.env.PATH ?? "", binDir = null, home = os.homedir(), installDirs = cliInstallDirs() } = {}) {
   const dirs = [path.dirname(nodePath)];
   for (const tool of ["claude", "codex", "tailscale"]) {
-    const found = findOnPath(tool, tool === "tailscale" ? pathValue : cliSearchPath(pathValue, home));
+    const found = findOnPath(tool, tool === "tailscale" ? pathValue : cliSearchPath(pathValue, home, installDirs));
     if (found) dirs.push(path.dirname(found));
   }
   if (binDir) dirs.push(binDir);

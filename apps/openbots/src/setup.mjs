@@ -65,7 +65,7 @@ export const PROVIDER_CLIS = Object.freeze({ claude: "Claude Code", codex: "Code
  * state dir) the folder the app's Connect Claude installs Claude Code into: the way the launcher
  * picks it up later (providerInstall.mjs findProviderCliIn).
  */
-export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir(), root = null } = {}) => findProviderCliIn(command, { root, pathValue, home });
+export const findProviderCli = (command, { pathValue = process.env.PATH ?? "", home = os.homedir(), root = null, installDirs } = {}) => findProviderCliIn(command, { root, pathValue, home, ...(installDirs ? { installDirs } : {}) });
 
 /** The scopes of setup's short server session: register the Bots' instance and read its probe. */
 export const SETUP_SCOPES = Object.freeze(["orchestration:read", "orchestration:operate", "providers:manage"]);

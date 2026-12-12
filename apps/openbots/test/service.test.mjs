@@ -5,6 +5,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { CLI_INSTALL_DIRS } from "../src/control/sandbox.mjs";
 
 import { createErrorBudget } from "../src/errorBudget.mjs";
 import { appPaths, readInstall, writeInstall } from "../src/install.mjs";
@@ -416,7 +417,9 @@ describe("serviceEnv.mjs", () => {
     fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\n", { mode: 0o755 });
     const home = path.join(scratch, `home-${counter}`);
-    const value = servicePath({ nodePath: "/opt/node/bin/node", pathValue: `/home/me/junk:${bin}`, binDir: "/home/me/.local/bin", home }).split(":");
+    // The install dirs under this scratch home only: /opt/homebrew/bin and /usr/local/bin are the host's (a Mac with Homebrew's codex).
+    const installDirs = CLI_INSTALL_DIRS.filter((dir) => !path.isAbsolute(dir));
+    const value = servicePath({ nodePath: "/opt/node/bin/node", pathValue: `/home/me/junk:${bin}`, binDir: "/home/me/.local/bin", home, installDirs }).split(":");
     assert.deepEqual(value.slice(0, 3), ["/opt/node/bin", bin, "/home/me/.local/bin"]);
     assert.ok(!value.includes("/home/me/junk"));
     assert.ok(value.includes("/usr/bin"));
@@ -424,7 +427,7 @@ describe("serviceEnv.mjs", () => {
     const nvm = path.join(home, ".nvm", "versions", "node", "v24.13.0", "bin");
     fs.mkdirSync(nvm, { recursive: true });
     fs.writeFileSync(path.join(nvm, "claude"), "#!/bin/sh\n", { mode: 0o755 });
-    assert.deepEqual(servicePath({ nodePath: "/opt/node/bin/node", pathValue: "/usr/bin:/bin", home }).split(":").slice(0, 2), ["/opt/node/bin", nvm]);
+    assert.deepEqual(servicePath({ nodePath: "/opt/node/bin/node", pathValue: "/usr/bin:/bin", home, installDirs }).split(":").slice(0, 2), ["/opt/node/bin", nvm]);
   });
 });
 

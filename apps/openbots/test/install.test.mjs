@@ -8,6 +8,7 @@ import * as http from "node:http";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, describe, it } from "node:test";
+import { CLI_INSTALL_DIRS } from "../src/control/sandbox.mjs";
 
 import {
   CHECKOUT_SHIM_MARKER,
@@ -740,19 +741,21 @@ function install2(layout) {
 describe("setup.mjs helpers", () => {
   it("finds Claude Code and Codex where their installers put them, and in OpenBots' own folder where the app installs Claude Code", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "openbots-setup-cli-"));
+    // The install dirs under this scratch home only: /opt/homebrew/bin and /usr/local/bin are the host's (a Mac with Homebrew's codex).
+    const installDirs = CLI_INSTALL_DIRS.filter((dir) => !path.isAbsolute(dir));
     try {
-      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), null);
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home, installDirs }), null);
       const codex = path.join(home, ".local", "bin", "codex");
       fs.mkdirSync(path.dirname(codex), { recursive: true });
       fs.writeFileSync(codex, "#!/bin/sh\n", { mode: 0o755 });
-      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home }), codex, "an install after this shell read its PATH is still found");
+      assert.equal(findProviderCli("codex", { pathValue: "/usr/bin:/bin", home, installDirs }), codex, "an install after this shell read its PATH is still found");
       const root = path.join(home, "state");
       const claude = path.join(root, "cli", "bin", "claude");
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), null);
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root, installDirs }), null);
       fs.mkdirSync(path.dirname(claude), { recursive: true });
       fs.writeFileSync(claude, "#!/bin/sh\n", { mode: 0o755 });
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root }), claude, "the copy Connect Claude installed");
-      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home }), null, "only with the state dir named");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, root, installDirs }), claude, "the copy Connect Claude installed");
+      assert.equal(findProviderCli("claude", { pathValue: "/usr/bin:/bin", home, installDirs }), null, "only with the state dir named");
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
     }
