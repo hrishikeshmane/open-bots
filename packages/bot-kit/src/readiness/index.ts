@@ -1082,14 +1082,15 @@ function serverLinksCheck(info: BotsProviderInfo | null, formatTime: (iso: strin
   });
 }
 
-/** From this many turn-offs in an hour, Home says so too (it keeps coming back). */
+/** From this many turn-offs in an hour, where you land says so too (it keeps coming back). */
 export const SERVER_LINKS_HOME_AFTER = 3;
 
-/** A pin failing this long (the setting on all along) reaches Home too (review S3). */
+/** A pin failing this long (the setting on all along) reaches where you land too (review S3). */
 export const SERVER_LINKS_PIN_FAILING_HOME_MS = 2 * 60_000;
 
 /**
- * Home's one line when the server's links keep turning back on (3 times in an hour), or stay on
+ * The one line where you land (bot-web's ServerLinksBanner: above every page on a computer, atop a
+ * phone's roster) when the server's links keep turning back on (3 times in an hour), or stay on
  * because the pin fails (about 2 minutes), else null.
  */
 export function serverLinksHomeNotice(info: BotsProviderInfo | null, nowMs: number): string | null {
