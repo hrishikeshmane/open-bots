@@ -12,6 +12,8 @@
 import { cloudVendorOf, type ConsentKind, type SpeechRoute } from "@open-bots/bot-kit/voice";
 import { throwIfVoiceTranscriptionAborted, type VoiceRecorder, type VoiceRecorderStatus, type VoiceTranscriber } from "@open-bots/t3-adapter/voice";
 
+import { readVoicePrefs } from "./voicePrefs";
+
 /** What a recognition result event carries (the parts read here). */
 export interface RecognitionResultEventLike {
   readonly resultIndex: number;
@@ -28,7 +30,8 @@ export interface RecognitionLike {
   onresult: ((event: RecognitionResultEventLike) => void) | null;
   onerror: ((event: { readonly error: string; readonly message?: string }) => void) | null;
   onend: (() => void) | null;
-  start(): void;
+  /** Chrome listens to a given microphone's track; a browser without it ignores the argument. */
+  start(track?: MediaStreamTrack): void;
   stop(): void;
   abort(): void;
 }
@@ -63,8 +66,9 @@ export function dictationSupported(scope: SpeechScope = globalScope()): boolean 
   return recognitionConstructor(scope) !== null;
 }
 
-/** The language dictated in: the browser's own. */
-export function dictationLanguage(scope: SpeechScope = globalScope()): string {
+/** The language dictated in: the one chosen in Settings › Voice, else ("auto") the browser's own. */
+export function dictationLanguage(scope: SpeechScope = globalScope(), chosen: string = readVoicePrefs().language): string {
+  if (chosen !== "auto") return chosen;
   return scope.navigator?.language || "en-US";
 }
 
@@ -154,6 +158,8 @@ export class WebSpeechBinding {
   private readonly onStatus: (status: VoiceRecorderStatus) => void;
   private lang: string;
   private local = false;
+  /** The chosen microphone's stream (Settings › Voice), or null: the browser's default. */
+  private microphone: MediaStream | null = null;
   private recognition: RecognitionLike | null = null;
   private readonly heard = new Map<string, Array<string>>();
   private ended: Promise<void> | null = null;
@@ -198,9 +204,17 @@ export class WebSpeechBinding {
     };
   }
 
-  configure(options: { readonly lang: string; readonly local: boolean }): void {
+  /** `microphone`: listen to this stream's track (the chosen input); the binding stops it when done. */
+  configure(options: { readonly lang: string; readonly local: boolean; readonly microphone?: MediaStream | null }): void {
     this.lang = options.lang;
     this.local = options.local;
+    this.dropMicrophone();
+    this.microphone = options.microphone ?? null;
+  }
+
+  private dropMicrophone(): void {
+    this.microphone?.getTracks().forEach((track) => track.stop());
+    this.microphone = null;
   }
 
   /** Forgets what was heard under a token (the controller's deleteRecording). */
@@ -211,6 +225,7 @@ export class WebSpeechBinding {
   /** Ends any listening at once (unmount). */
   release(): void {
     this.clearLimit();
+    this.dropMicrophone();
     const recognition = this.recognition;
     this.recognition = null;
     if (recognition) {
@@ -261,6 +276,7 @@ export class WebSpeechBinding {
     };
     recognition.onend = () => {
       this.clearLimit();
+      this.dropMicrophone();
       resolveEnded();
       if (this.recognition === recognition) this.recognition = null;
       if (this.stopping) return;
@@ -276,7 +292,9 @@ export class WebSpeechBinding {
         recognition.stop();
       } catch {}
     }, forDuration * 1000);
-    recognition.start();
+    const track = this.microphone?.getAudioTracks()[0];
+    if (track) recognition.start(track);
+    else recognition.start();
   }
 
   private async stop(): Promise<void> {

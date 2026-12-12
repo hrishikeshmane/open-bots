@@ -56,7 +56,7 @@ export type PendingUnit = "appearance" | "voice" | "usage" | "desktop" | "proact
 /** Which of them have landed: a row whose unit is here is live. Each unit flips its own entry. */
 export const LANDED: Readonly<Record<PendingUnit, boolean>> = {
   appearance: false,
-  voice: false,
+  voice: true,
   usage: false,
   desktop: false,
   proactive: true,
