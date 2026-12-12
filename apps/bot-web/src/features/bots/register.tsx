@@ -7,8 +7,8 @@
  *   /bots/new/<template|blank> the form, /bots/new/describe Describe (one frame, the steps under it)
  *   /bots/import               Import, a route modal over the page that opened it (opened cold: over Home)
  *   /bots/hidden               Hidden Bots
- *   /bots/$slug/edit?section=  "{Name} settings", a route modal over the Bot's chat (Profile: edit + lifecycle)
- *   /bots/$slug/duplicate      the modal, duplicate open /bots/$slug/delete          the modal, delete open
+ *   /bots/$slug/edit?section=  opens the Bot panel at that editor (shell design §4: the panel is the settings)
+ *   /bots/$slug/duplicate      the panel's Advanced, Duplicate open   /bots/$slug/delete   the same, Delete open
  *   /bots/$slug/export         Export, a route modal over the Bot's chat
  *
  * `/bots/$slug` itself is the chat core's; these are flat routes beside it (AGENTS.md). A new
@@ -17,8 +17,8 @@
 import { createRoute, lazyRouteComponent, Link } from "@tanstack/react-router";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "@open-bots/bot-ui/components/tooltip";
-import { PlusIcon, UserRoundIcon } from "lucide-react";
-import { lazy, useMemo } from "react";
+import { PlusIcon } from "lucide-react";
+import { useMemo } from "react";
 
 import { defineFeature, type Command, type CommandContext } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
@@ -106,7 +106,7 @@ export default defineFeature({
       // Import and Export: modals like every other Bot task (./TaskModal); a phone's token sees the line inside.
       createRoute({ getParentRoute: () => shell, path: "/bots/import", component: lazyRouteComponent(() => import("./ImportPage"), "ImportPage"), staticData: { modal: { behind: () => ({ path: "/", params: {} }) } } }),
       createRoute({ getParentRoute: () => shell, path: "/bots/hidden", component: lazyRouteComponent(() => import("./HiddenBotsPage"), "HiddenBotsPage") }),
-      // "{Name} settings": a modal over the Bot's chat, where a cold link closes to (shell design §5).
+      // The old "{Name} settings" links: each opens the Bot panel at the same editor and closes over the Bot's chat (./BotSettingsPage).
       ...(["edit", "duplicate", "delete"] as const).map((leaf) =>
         createRoute({
           getParentRoute: () => shell,
@@ -124,8 +124,6 @@ export default defineFeature({
       }),
     ];
   },
-  // Bot settings › Profile: the edit form (a phone's token sees the profile; editing is the computer's).
-  botSettings: [{ id: "profile", order: 10, title: "Profile", icon: UserRoundIcon, component: lazy(() => import("./EditBotPage").then((module) => ({ default: module.ProfileSection }))) }],
   // "Hidden Bots" in the account menu once there are some (shell design §2; phones: the account sheet).
   sidebar: [
     { id: "bots.hidden", order: 110, slot: "account", component: HiddenBotsFooter },

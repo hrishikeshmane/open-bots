@@ -278,10 +278,10 @@ try {
   dump(`usage-projection${real ? "-real" : ""}`, uRaw);
   const turns = (uRaw as { providerTurns: ReadonlyArray<{ turnTokenUsage?: unknown; tokenUsage?: unknown; status: string }> }).providerTurns;
   info("U: T3's provider turns", turns.map((turn) => ({ status: turn.status, turnTokenUsage: turn.turnTokenUsage, tokenUsage: turn.tokenUsage })));
-  // Usage lives in "{Name} settings" › Notifications (`section=usage`; the panel holds what the
-  // Bot does): the same `details-usage` row, opened at its page.
+  // Usage lives in the Bot panel's Advanced › Notifications sub-page (the old `section=usage` link
+  // opens it): the same `details-usage` row.
   const usagePage = `${web}/bots/${slug}/edit?section=usage`;
-  const usageRow = "[data-testid=bot-settings][data-section=usage] [data-testid=details-usage]";
+  const usageRow = "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-usage]";
   const usage = await browse("U: Bot settings › usage", [
     ...pairing(),
     { goto: usagePage },

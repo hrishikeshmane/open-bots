@@ -153,8 +153,10 @@ function browser(steps: ReadonlyArray<Step>): ReadonlyArray<unknown> {
   fs.rmSync(file);
   const report = JSON.parse(out) as { evals: Array<unknown>; pageErrors: Array<unknown>; console: Array<string> };
   check(report.pageErrors.length === 0, `browser session ${sessions}: no page errors${report.pageErrors.length ? ` (${JSON.stringify(report.pageErrors).slice(0, 300)})` : ""}`);
-  return report.evals;
+  // A helper's own evals (viaPanel's toggle) say SKIP: the callers count only theirs.
+  return report.evals.filter((value) => value !== SKIP);
 }
+const SKIP = "qa:skip";
 
 const shot = (name: string): ReadonlyArray<Step> => (values.shots ? [{ screenshot: path.join(values.shots, `${name}.png`) }] : []);
 /** Resolves once location.pathname leaves `from` (or after 25 s), to the new pathname. */
@@ -183,6 +185,23 @@ const pickFakeProvider = (): ReadonlyArray<Step> => [
   { eval: `document.querySelector('[data-testid=bot-provider]') ? ${press(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.startsWith('Fake agent (no model)'))`)} : 'one provider'` },
   { sleep: 700 },
   { eval: `(() => { const t = document.querySelector('[data-testid=bot-model]')?.dataset.instance; if (t !== 'fake') throw new Error('refusing to create a Bot on ' + t); return t; })()` },
+];
+/**
+ * A Bot's settings are its panel's Advanced tab (shell design §4): its chat, the header's pill (if
+ * the panel is closed), Advanced, then a row (a sub-page's or an action's). Driven by taps, not the
+ * old /edit?section=, /duplicate and /delete links: in Vite's dev build (StrictMode) those land on
+ * the panel's Details tab instead (reported with this unit's QA).
+ */
+const viaPanel = (slug: string, row: string): ReadonlyArray<Step> => [
+  { goto: `${web}/bots/${slug}` },
+  { waitFor: "[data-testid=composer-input]" },
+  { sleep: 800 },
+  { eval: "(() => { if (!document.querySelector('[data-testid=bot-panel]')) document.querySelector('[data-testid=chat-pill-toggle]')?.click(); return SKIP; })()".replace("SKIP", JSON.stringify(SKIP)) },
+  { waitFor: "[data-testid=bot-panel-tab-advanced]" },
+  { click: "[data-testid=bot-panel-tab-advanced]" },
+  { waitFor: `[data-testid=${row}]` },
+  { sleep: 400 },
+  { click: `[data-testid=${row}]` },
 ];
 const until = (expression: string): Step => ({
   eval: `new Promise((resolve) => { const t0 = Date.now(); const tick = () => (${expression} || Date.now() - t0 > 20000 ? resolve(Boolean(${expression})) : setTimeout(tick, 200)); tick(); })`,
@@ -315,10 +334,17 @@ try {
   })()`;
   const renamed = `QA Copy Renamed ${stamp}`;
   const evals2 = browser([
-    { goto: `${web}/bots/${slug}/edit` },
-    { waitFor: "[data-testid=bot-rules]" },
+    // The edit form is split across the Bot panel's sub-pages (shell design §4): the rules are
+    // Advanced › Instructions, the tag Advanced › In the sidebar, each with its own Save.
+    ...viaPanel(slug, "advanced-instructions"),
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=instructions] [data-testid=bot-rules]" },
     { sleep: 1000 },
     { eval: appendRule },
+    { click: "[data-testid=save-bot]" },
+    { waitFor: "[data-testid=saved]" },
+    ...viaPanel(slug, "advanced-sidebar"),
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=sidebar] [data-testid=bot-tag]" },
+    { sleep: 800 },
     { type: ["[data-testid=bot-tag]", "Lisbon"] },
     { click: "[data-testid=save-bot]" },
     until("document.querySelector('[data-testid=saved]')"),
@@ -339,28 +365,27 @@ try {
     { eval: "document.querySelector('[data-testid=import-pinned]')?.textContent ?? ''" },
     { click: "[data-testid=import-install]" },
     leave("/bots/import"),
-    { goto: `${web}/bots/${slug}/duplicate` },
+    ...viaPanel(slug, "open-duplicate"),
     { waitFor: "[data-testid=duplicate-name]" },
     { sleep: 800 },
     selectText("[data-testid=duplicate-name]"),
     { type: ["[data-testid=duplicate-name]", duplicateName] },
     { click: "[data-testid=confirm-duplicate]" },
-    leave(`/bots/${slug}/duplicate`),
-    { goto: `${web}/bots/${duplicateSlug}/edit` },
-    { waitFor: "[data-testid=edit-more]" },
+    // Duplicate (Advanced › Actions) opens over the Bot's chat; its confirm goes to the copy's.
+    leave(`/bots/${slug}`),
+    ...viaPanel(duplicateSlug, "advanced-profile"),
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=profile] [data-testid=bot-name]" },
     { sleep: 800 },
     selectText("[data-testid=bot-name]"),
     { type: ["[data-testid=bot-name]", renamed] },
     { click: "[data-testid=save-bot]" },
     until("document.querySelector('[data-testid=saved]')"),
-    // Hide lives in the header's "⋯" (simplify-v04 change 8).
-    { click: "[data-testid=edit-more]" },
+    // Hide is a row of the panel's Advanced › Actions (Back from Profile lands there).
+    { click: "[data-testid=panel-back]" },
     { waitFor: "[data-testid=toggle-hidden]" },
     { click: "[data-testid=toggle-hidden]" },
     { sleep: 600 },
-    { click: "[data-testid=edit-more]" },
     until("document.querySelector('[data-testid=toggle-hidden]')?.textContent?.includes('Show')"),
-    { press: "Escape" },
     { goto: `${web}/bots/hidden` },
     { waitFor: "[data-testid=hidden-bot-row]" },
     { eval: "[...document.querySelectorAll('[data-testid=hidden-bot-row]')].map((row) => row.textContent).join('|')" },
@@ -474,7 +499,7 @@ try {
     return JSON.stringify({ duplicate, save });
   })()`;
   const driftEvals = browser([
-    { goto: `${web}/bots/${slug}/duplicate` },
+    ...viaPanel(slug, "open-duplicate"),
     { waitFor: "[data-testid=duplicate-dialog]" },
     until("document.querySelector('[data-testid=duplicate-blocked]')"),
     { eval: "document.querySelector('[data-testid=confirm-duplicate]')?.disabled === true" },
@@ -483,7 +508,7 @@ try {
     { waitFor: "[data-testid=export-view]" },
     until("document.querySelector('[data-testid=export-drift]')"),
     { eval: "document.querySelector('[data-testid=export-json]') === null" },
-    { goto: `${web}/bots/${slug}/edit` },
+    ...viaPanel(slug, "advanced-profile"),
     { waitFor: "[data-testid=edit-bot-form]" },
     until("document.querySelector('[data-testid=spec-drift]')"),
     { eval: "document.querySelector('[data-testid=save-bot]')?.disabled === true" },
@@ -510,14 +535,15 @@ try {
   const deletions: Array<Step> = [];
   for (const target of [importedSlug, duplicateSlug, slug]) {
     deletions.push(
-      { goto: `${web}/bots/${target}/delete` },
+      ...viaPanel(target, "open-delete"),
       { click: "[data-testid=delete-details-toggle]" },
       { waitFor: "[data-testid=delete-summary]" },
       { sleep: 800 },
       ...(target === slug ? shot("delete-confirm") : []),
       { eval: "JSON.stringify({ asked: !!document.querySelector('[data-testid=delete-confirm-input]'), disabled: document.querySelector('[data-testid=confirm-delete]').disabled })" },
       { click: "[data-testid=confirm-delete]" },
-      leave(`/bots/${target}/delete`),
+      // Delete (Advanced › Actions) opens over the Bot's chat; its confirm leaves it.
+      leave(`/bots/${target}`),
       deleteToast,
     );
   }

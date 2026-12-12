@@ -164,8 +164,8 @@ openbots executor setup --external --url http://127.0.0.1:4312 --key-file /path/
 Two ways:
 
 - **From the app:** its detail in Connect apps › **Give to a Bot**. Or from the Bot: **Apps** in its
-  settings (the last row of its panel). Before it has any, that row names the apps it works best
-  with (its template's). Pick an app and an account, choose the classes, and **Save**.
+  panel (**Details › Apps**). Before it has any, that page names the apps it works best with (its
+  template's). Pick an app and an account, choose the classes, and **Save**.
 - **From the chat:** ask for something the Bot can't reach yet ("Check my Gmail"). The Bot answers
   with a card that names the app, its reason in its own words, and what it says it needs. **Give
   <Bot> Gmail…** opens the grant editor for that app, in place. It starts at read only, whatever

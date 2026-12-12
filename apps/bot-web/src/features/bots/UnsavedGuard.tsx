@@ -4,7 +4,7 @@
  * asks first, "Discard changes?" with Keep editing and Discard; a reload or a closed tab gets the
  * browser's own question. TanStack's `useBlocker` holds a navigation until the answer; the modal's
  * close guard (app/shell/appModal `setModalCloseGuard`) holds Esc, the X and the backdrop before the
- * modal starts to close.
+ * modal starts to close. Inside the Bot panel, `ask` holds the panel's own Back, Esc and tab switch.
  */
 import {
   AlertDialog,
@@ -17,7 +17,7 @@ import {
 } from "@open-bots/bot-ui/components/alert-dialog";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { useBlocker, useRouter } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { closeAppModal, setModalCloseGuard } from "../../app/shell/appModal";
 import { PHONE_TAP } from "../connection/ui";
@@ -42,6 +42,8 @@ export function useUnsavedGuard(dirty: boolean, name: string) {
   // Discard on a held close: the close goes on unasked.
   const discarding = useRef(false);
   const [closeHeld, setCloseHeld] = useState(false);
+  // A leave held inside the Bot panel (its Back, Esc, a tab): Discard goes on with it.
+  const held = useRef<(() => void) | null>(null);
   const blocker = useBlocker({ shouldBlockFn: () => dirtyNow.current && !discarding.current, withResolver: true, enableBeforeUnload: () => dirtyNow.current && !discarding.current });
   useEffect(
     () =>
@@ -54,6 +56,7 @@ export function useUnsavedGuard(dirty: boolean, name: string) {
   );
   const asking = blocker.status === "blocked" || closeHeld;
   const keep = () => {
+    held.current = null;
     setCloseHeld(false);
     blocker.reset?.();
   };
@@ -61,8 +64,22 @@ export function useUnsavedGuard(dirty: boolean, name: string) {
     if (blocker.status === "blocked") return blocker.proceed();
     discarding.current = true;
     setCloseHeld(false);
+    const then = held.current;
+    held.current = null;
+    if (then !== null) {
+      then();
+      discarding.current = false;
+      return;
+    }
     closeAppModal(router);
   };
+  /** Whether leaving may go on now; if not, the dialog asks and Discard runs `then`. */
+  const ask = useCallback((then: () => void): boolean => {
+    if (!dirtyNow.current || discarding.current) return true;
+    held.current = then;
+    setCloseHeld(true);
+    return false;
+  }, []);
   const dialog = (
     <AlertDialog onOpenChange={(open) => (open ? undefined : keep())} open={asking}>
       <AlertDialogPopup data-testid="discard-dialog">
@@ -79,5 +96,5 @@ export function useUnsavedGuard(dirty: boolean, name: string) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { dialog, blocked: asking };
+  return { dialog, blocked: asking, ask };
 }

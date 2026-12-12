@@ -7,13 +7,13 @@ import { chatSafetyLine } from "@open-bots/bot-kit/chat";
 import { RUNTIME_MODES } from "@open-bots/t3-adapter";
 import { BotAvatar } from "@open-bots/bot-ui/avatar/BotAvatar";
 import { cn } from "@open-bots/bot-ui/lib/utils";
-import { useNavigate } from "@tanstack/react-router";
 import { ShieldCheckIcon, TriangleAlertIcon } from "lucide-react";
 
 import type { DetailsSectionProps } from "../../app/registry/types";
 import { useShell } from "../../app/shell/ShellContext";
 import { useServerInfo } from "../../connection/hooks";
-import { revealDetailsSection, useBotAccess } from "../../lib/connectors";
+import { useBotAccess } from "../../lib/connectors";
+import { setPanelPlace } from "./panelNav";
 import { useBotRules } from "../../lib/savedRules";
 import { DetailsLoading, useSelectedBot } from "./useSelectedBot";
 import { modelLabel } from "./useDetailsBot";
@@ -23,7 +23,6 @@ export function IdentitySection(props: DetailsSectionProps) {
   const state = useSelectedBot(props.selection);
   const shell = useShell();
   const info = useServerInfo(state.status === "ready" ? state.bot.environmentId : null);
-  const navigate = useNavigate();
   const access = useBotAccess(state.status === "ready" ? state.bot.slug : null);
   const rules = useBotRules(state.status === "ready" ? state.bot.slug : null);
   const activeRules = rules.view?.status === "ok" ? rules.view.rules.filter((rule) => rule.suspended === null).length : 0;
@@ -69,8 +68,8 @@ export function IdentitySection(props: DetailsSectionProps) {
         )}
         data-opens={line.opens ?? undefined}
         data-testid="details-what"
-        // Inside Bot settings already: its Rules or Apps page replaces this one.
-        onClick={() => revealDetailsSection(navigate, bot.slug, line.opens === "rules" ? "rules" : "apps", { replace: true })}
+        // Inside the Bot's panel already: its Saved rules or Apps page replaces this one.
+        onClick={() => setPanelPlace(line.opens === "rules" ? { slug: bot.slug, tab: "advanced", page: "rules", dialog: null } : { slug: bot.slug, tab: "details", page: "apps", dialog: null })}
         title={line.description}
         type="button"
       >
