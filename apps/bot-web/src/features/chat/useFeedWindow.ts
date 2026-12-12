@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject, type SyntheticEvent } from "react";
 import { flushSync } from "react-dom";
 
-import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, type Span } from "./feedWindow";
+import { EMPTY_ATTR, ESTIMATE_PX, MARGIN_SCREENS, OVERSCAN_SCREENS, SLACK_SCREENS, mountedRows, nextSpan, spanAt, toMeasure, type Span } from "./feedWindow";
 
 interface KeyedRow {
   readonly key: string;
@@ -115,6 +115,11 @@ export function useFeedWindow(options: {
   const spanNow = useRef(span);
   const [version, setVersion] = useState(0);
   const held = useRef<{ readonly key: string; readonly offset: number } | null>(null);
+  // Every key seen, and the rows still to be measured once (they arrived together: a page of history).
+  const seen = useRef(new Set<string>());
+  const measuring = useRef(new Set<string>());
+  // The rows as last committed (their wrappers are in the DOM), to read where the reader is before a commit.
+  const committed = useRef<ReadonlyArray<KeyedRow>>([]);
   const frame = useRef<number | null>(null);
 
   spanNow.current = span;
@@ -125,20 +130,27 @@ export function useFeedWindow(options: {
     return -1;
   };
   const spanIndexes = resolveSpan(span, rows);
-  // The focused row and its neighbours (the arrow keys' next stop), and the first rows (Home).
+  // The focused row and its neighbours (the arrow keys' next stop).
   const pinnedKeys = new Set<string>(keep ?? []);
   if (focused.current !== null) {
     const at = indexOf(focused.current);
-    for (const index of [at - 1, at, at + 1, 0, 1, 2]) if (at !== -1 && index >= 0 && index < rows.length) pinnedKeys.add(rows[index]!.key);
+    for (const index of [at - 1, at, at + 1]) if (at !== -1 && index >= 0 && index < rows.length) pinnedKeys.add(rows[index]!.key);
   }
   for (const key of selectedRows(rows, indexOf)) pinnedKeys.add(key);
+  const arrived: Array<string> = [];
+  for (const row of rows) if (!seen.current.has(row.key)) arrived.push(row.key);
+  for (const key of arrived) seen.current.add(key);
+  for (const key of toMeasure(arrived, (key) => heights.current.has(key))) measuring.current.add(key);
   const mounted = mountedRows({
     count: rows.length,
     span: spanIndexes,
     keyAt: (index) => rows[index]!.key,
-    measured: (key) => heights.current.has(key),
-    pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key),
+    pinned: (key) => pinnedKeys.has(key) || pressed.current.has(key) || measuring.current.has(key),
   });
+  // Where the reader is, read before this render's commit changes any row: held after it (afterCommit).
+  // Not while the feed follows the bottom: it keeps the view there itself.
+  const element = scroller.current;
+  held.current = element !== null && !anchored.current() && committed.current.length > 0 ? hold(element, committed.current) : null;
 
   const heightOf = useCallback((key: string) => {
     const measured = heights.current.get(key);
@@ -152,7 +164,7 @@ export function useFeedWindow(options: {
   }, []);
 
   /** The first row in view and how far its top sits from the view's top, to hold it there. */
-  const hold = (scrollerElement: HTMLElement, list: ReadonlyArray<KeyedRow>) => {
+  function hold(scrollerElement: HTMLElement, list: ReadonlyArray<KeyedRow>) {
     const top = scrollerElement.scrollTop;
     const at = (index: number) => elements.current.get(list[index]!.key) ?? null;
     let low = 0;
@@ -168,7 +180,7 @@ export function useFeedWindow(options: {
       } else low = mid + 1;
     }
     return found === null ? null : { key: found.dataset.rowKey!, offset: topIn(found, scrollerElement) - top };
-  };
+  }
 
   /** Moves the window if the view needs it (reads layout only: offsets of a few rows). */
   const update = useCallback((sync = false) => {
@@ -197,7 +209,6 @@ export function useFeedWindow(options: {
     const selecting = selection !== null && !selection.isCollapsed && selection.rangeCount > 0 && content.current?.contains(selection.getRangeAt(0).commonAncestorContainer) === true;
     const next = nextSpan(resolveSpan(spanNow.current, list), around(MARGIN_SCREENS), around(OVERSCAN_SCREENS), around(SLACK_SCREENS), selecting);
     if (next === null) return;
-    held.current = anchored.current() ? null : hold(element, list);
     const value = { from: list[next.from]!.key, to: list[next.to]!.key, fromIndex: next.from, toIndex: next.to };
     spanNow.current = value;
     // From a frame (a scroll): rendered in that frame, so no frame shows the rows still empty and
@@ -233,6 +244,7 @@ export function useFeedWindow(options: {
         if (key === undefined) continue;
         const height = entry.borderBoxSize?.[0]?.blockSize ?? row.offsetHeight;
         const before = heights.current.get(key);
+        if (measuring.current.delete(key)) fresh = true;
         if (before === undefined) {
           fresh = true;
           total.current = { sum: total.current.sum + height, count: total.current.count + 1 };
@@ -266,6 +278,7 @@ export function useFeedWindow(options: {
     const element = scroller.current;
     const anchor = held.current;
     held.current = null;
+    committed.current = rowsNow.current;
     if (anchor !== null && element !== null && !anchored.current()) {
       const row = elements.current.get(anchor.key);
       if (row !== undefined) {
@@ -283,6 +296,8 @@ export function useFeedWindow(options: {
     const keys = new Set(rowsNow.current.map((row) => row.key));
     for (const key of pressed.current) if (!keys.has(key)) pressed.current.delete(key);
     for (const key of guesses.current.keys()) if (!keys.has(key)) guesses.current.delete(key);
+    for (const key of seen.current) if (!keys.has(key)) seen.current.delete(key);
+    for (const key of measuring.current) if (!keys.has(key)) measuring.current.delete(key);
     for (const [key, height] of heights.current) {
       if (keys.has(key)) continue;
       heights.current.delete(key);

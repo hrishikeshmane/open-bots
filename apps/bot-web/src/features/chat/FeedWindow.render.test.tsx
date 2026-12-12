@@ -160,10 +160,12 @@ describe("the feed's window", () => {
     // The view, 1.5 screens either side, and the newest rows: about 25 rows of 300.
     expect(filled.length).toBeLessThanOrEqual(30);
     expect(filled).toContain("user:299");
-    expect(filled).not.toContain("user:0");
-    const far = feed.feed.querySelector<HTMLElement>('[data-row-key="user:0"]')!;
+    expect(filled).toContain("user:0");
+    expect(filled).not.toContain("user:50");
+    const far = feed.feed.querySelector<HTMLElement>('[data-row-key="user:50"]')!;
     expect(far.hasAttribute("data-row-empty")).toBe(true);
-    expect(far.style.height).toBe(`${ROW_PX}px`);
+    // Opened with 300 rows at once (more than a page), it was never measured: its height is a guess, fixed once drawn.
+    expect(Number.parseFloat(far.style.height)).toBeGreaterThan(0);
     expect(far.childElementCount).toBe(0);
     await feed.unmount();
   });

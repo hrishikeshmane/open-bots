@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { FIRST_ROWS, MEASURE_CAP, TAIL_ROWS, mountedRows, nextSpan, spanAt } from "./feedWindow";
+import { FIRST_ROWS, HEAD_ROWS, MEASURE_CAP, TAIL_ROWS, mountedRows, nextSpan, spanAt, toMeasure } from "./feedWindow";
 
 // Rows 100px tall, 10px apart: row i spans [110 i, 110 i + 100].
 const top = (index: number) => index * 110;
@@ -43,25 +43,28 @@ describe("nextSpan", () => {
 describe("mountedRows", () => {
   const keyAt = (index: number) => `row:${index}`;
   const count = (flags: Uint8Array) => flags.reduce((sum, flag) => sum + flag, 0);
-  it("before the first measure, renders the newest rows; a short chat renders whole", () => {
-    expect(count(mountedRows({ count: 30, span: null, keyAt, measured: () => false, pinned: () => false }))).toBe(30);
-    const long = mountedRows({ count: 2000, span: null, keyAt, measured: () => false, pinned: () => false });
-    expect(count(long)).toBe(FIRST_ROWS);
+  it("before the first measure, renders the newest rows and the oldest", () => {
+    expect(count(mountedRows({ count: 30, span: null, keyAt, pinned: () => false }))).toBe(30);
+    const long = mountedRows({ count: 2000, span: null, keyAt, pinned: () => false });
+    expect(count(long)).toBe(FIRST_ROWS + HEAD_ROWS);
     expect(long[1999]).toBe(1);
-    expect(long[0]).toBe(0);
+    expect(long[0]).toBe(1);
+    expect(long[HEAD_ROWS]).toBe(0);
   });
-  it("renders the window, the newest rows and pinned rows; measured rows outside empty", () => {
-    const flags = mountedRows({ count: 2000, span: { from: 100, to: 120 }, keyAt, measured: () => true, pinned: (key) => key === "row:7" });
-    expect(count(flags)).toBe(21 + TAIL_ROWS + 1);
+  it("renders the window, the newest and oldest rows and pinned rows; the rest are empty", () => {
+    const flags = mountedRows({ count: 2000, span: { from: 100, to: 120 }, keyAt, pinned: (key) => key === "row:7" });
+    expect(count(flags)).toBe(21 + TAIL_ROWS + HEAD_ROWS + 1);
     expect(flags[7]).toBe(1);
     expect(flags[99]).toBe(0);
     expect(flags[1999 - TAIL_ROWS]).toBe(0);
   });
-  it("renders rows never measured once (a page of history), but not a whole long chat at once", () => {
-    const page = mountedRows({ count: 2000, span: { from: 100, to: 120 }, keyAt, measured: (key) => Number(key.slice(4)) >= 50, pinned: () => false });
-    expect(page[0]).toBe(1);
-    expect(page[49]).toBe(1);
-    const many = mountedRows({ count: 2000, span: { from: 1900, to: 1999 }, keyAt, measured: (key) => Number(key.slice(4)) > MEASURE_CAP + 10, pinned: () => false });
-    expect(many[0]).toBe(0);
+});
+
+describe("toMeasure", () => {
+  it("measures a page of rows that arrived together, once, but not a whole long chat at once", () => {
+    const page = Array.from({ length: 50 }, (_, index) => `row:${index}`);
+    expect(toMeasure(page, (key) => key === "row:3")).toHaveLength(49);
+    const chat = Array.from({ length: MEASURE_CAP + 1 }, (_, index) => `row:${index}`);
+    expect(toMeasure(chat, () => false)).toEqual([]);
   });
 });

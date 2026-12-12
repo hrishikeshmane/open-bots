@@ -21,7 +21,7 @@ export const SLACK_SCREENS = 3;
 export const TAIL_ROWS = 4;
 /** Before the first measure (a chat opening), the newest this many rows have their content. */
 export const FIRST_ROWS = 40;
-/** Rows never measured get their content once (a page of history arriving), up to this many at a time. */
+/** Rows arriving together render once to be measured, up to this many (see `toMeasure`). */
 export const MEASURE_CAP = 150;
 
 /** An inclusive run of row indexes. */
@@ -78,35 +78,32 @@ export function nextSpan(current: Span | null, need: Span, want: Span, slack: Sp
   return { from: Math.min(current.from, want.from), to: Math.max(current.to, want.to) };
 }
 
+/** The oldest rows always have their content: Home lands on the chat's first message. */
+export const HEAD_ROWS = 3;
+
 /**
  * Which rows have their content: the window (or, before the first measure, the newest FIRST_ROWS),
- * the newest TAIL_ROWS, every pinned row (focused, pressed, the find bar's match), and rows never
- * measured, so their height is known before they empty (at most MEASURE_CAP of them at once; a chat
- * opening with more than that from the cache measures as it is read instead).
+ * the newest TAIL_ROWS and the oldest HEAD_ROWS, and every pinned row (focused, used, the find
+ * bar's match, rows arriving to be measured once).
  */
-export function mountedRows(input: {
-  readonly count: number;
-  readonly span: Span | null;
-  readonly keyAt: (index: number) => string;
-  readonly measured: (key: string) => boolean;
-  readonly pinned: (key: string) => boolean;
-}): Uint8Array {
+export function mountedRows(input: { readonly count: number; readonly span: Span | null; readonly keyAt: (index: number) => string; readonly pinned: (key: string) => boolean }): Uint8Array {
   const { count, span } = input;
   const flags = new Uint8Array(count);
   const from = span === null ? count - FIRST_ROWS : span.from;
   const to = span === null ? count - 1 : span.to;
-  const unmeasured: Array<number> = [];
   for (let index = 0; index < count; index += 1) {
-    if ((index >= from && index <= to) || index >= count - TAIL_ROWS) {
-      flags[index] = 1;
-      continue;
-    }
-    const key = input.keyAt(index);
-    if (input.pinned(key)) flags[index] = 1;
-    else if (!input.measured(key)) unmeasured.push(index);
+    if ((index >= from && index <= to) || index >= count - TAIL_ROWS || index < HEAD_ROWS || input.pinned(input.keyAt(index))) flags[index] = 1;
   }
-  if (unmeasured.length <= MEASURE_CAP) for (const index of unmeasured) flags[index] = 1;
   return flags;
+}
+
+/**
+ * Rows that arrive together (a page of history, the chat's first rows) render once to be measured,
+ * so their empty wrappers have a real height; a batch larger than MEASURE_CAP (a long chat opening
+ * from the cache) is not: its rows are measured as the view reaches them.
+ */
+export function toMeasure(arrived: ReadonlyArray<string>, measured: (key: string) => boolean): ReadonlyArray<string> {
+  return arrived.length > MEASURE_CAP ? [] : arrived.filter((key) => !measured(key));
 }
 
 /** A placeholder's height for a row never measured: the measured rows' average, else this. */
