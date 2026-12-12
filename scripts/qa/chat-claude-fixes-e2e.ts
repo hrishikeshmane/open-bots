@@ -53,7 +53,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 }
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "rc-chat-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -72,6 +72,11 @@ try {
   const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
   const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
   const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+
+  // The default level ("important", bot-kit permissions) runs a file edit without asking: these
+  // checks are about the cards an edit asks with, so this run's Bots ask every time (as dock-e2e's).
+  const level = await control.permissions.setDefault("ask");
+  if (!level.ok) throw new Error(`permissions: ${level.error}`);
 
   // ---- this checkout's fake agent (its scripts and `ask.leaveOpen`) as the private `fake` -----
   await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) =>
@@ -114,6 +119,7 @@ try {
         widths: [card, card.querySelector('[data-decision=decline]'), card.querySelector('[data-decision=accept]')].map((element) => (element ? Math.round(element.getBoundingClientRect().width) : 0)),
       })),
       outcomes: [...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent.replace(/\\s+/g, ' ').trim()),
+      worked: [...document.querySelectorAll('[data-testid=worked-toggle]')].map((line) => line.textContent.replace(/\\s+/g, ' ').trim()),
       status: document.querySelector('[data-testid=chat-status]')?.textContent.trim() ?? null,
       pending: document.querySelector('[data-testid=pending-row]')?.textContent.replace(/\\s+/g, ' ').trim() ?? null,
       row: document.querySelector('[data-testid=roster-row][data-slug=${slug}]')?.dataset.status ?? null,
@@ -137,6 +143,8 @@ try {
     { viewport: [390, 844] },
     { sleep: 800 },
     toBottom,
+    // On a phone, View full request is the card's 44px row (approval-target-toggle) holding the words.
+    { eval: "JSON.stringify({ label: 'card-phone-toggle', height: Math.round(document.querySelector('[data-testid=approval-target-toggle]')?.getBoundingClientRect().height ?? 0) })" },
     read("card-phone"),
     ...shots("01-file-card-390"),
     { click: "[data-testid=approval-view-request]" },
@@ -144,8 +152,17 @@ try {
     toBottom,
     read("card-phone-full"),
     ...shots("02-full-request-390"),
-    // 2. Stop while it waits
-    { click: "[data-testid=composer-stop]" },
+  ];
+  // 2. Stop while it waits. The chat offers no Stop then (the composer shows Stop only while the Bot
+  //    works, not while a card waits: the card has Deny; 4befce03), so the Stop comes from outside
+  //    the chat (the Tasks page, another device) as T3's run.interrupt, between two browser runs.
+  const stepsAfterStop = (link2: string) => [
+    { goto: link2 },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_500 },
+    { viewport: [390, 844] },
+    { goto: `http://127.0.0.1:${values["web-port"]}/bots/${slug}` },
+    { waitFor: "[data-testid=composer-input]" },
     { sleep: 2_500 },
     toBottom,
     read("stopped-phone"),
@@ -164,18 +181,25 @@ try {
     ...shots("04-denied-1440"),
     // 4. what real Claude leaves after a Stop
     ...send("/script stale-approval"),
-    { sleep: 4_000 },
+    // Its run ends with the request still open: wait for that run's outcome line (a fixed 4 s read the
+    // feed before it, on a loaded host), then read whatever is there.
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const lines = [...document.querySelectorAll('[data-testid=outcome-line]')].map((line) => line.textContent); if (lines.some((text) => /^\\s*Not answered/.test(text)) || Date.now() - t0 > 20000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 1_000 },
     read("stale"),
     ...shots("05-stale-1440"),
     // 5. Writing: a thought, then a reply written slowly
     ...send(`/script ${JSON.stringify({ steps: [{ think: "Weighing the venues against the budget." }, { say: "Lisbon fits the budget and the dates, and Porto is the backup if the team prefers a smaller venue closer to the airport for the arrivals on Monday morning.", chunkMs: 350 }] })}`),
-    { sleep: 3_000 },
+    // The thought ends before the slow reply starts: wait for the pending row to say so (not a fixed sleep; this host is loaded).
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const text = document.querySelector('[data-testid=pending-row]')?.textContent ?? ''; if (text.startsWith('Writing') || Date.now() - t0 > 20000) resolve('noop'); else setTimeout(tick, 100); }; tick(); })" },
     read("writing"),
     ...shots("06-writing-1440"),
-    { sleep: 9_000 },
+    // The slow reply has finished (its last words are in, no pending row) before the next message.
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const done = [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Monday morning')) && !document.querySelector('[data-testid=pending-row]'); if (done || Date.now() - t0 > 60000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 500 },
     // 6. single line breaks
     ...send(`/script ${JSON.stringify({ steps: [{ say: "Counting:\n1\n2\n3\n\nSend it to:\nLilet Park\n12 Rua Augusta\nLisbon", chunkMs: 10 }] })}`),
-    { sleep: 3_000 },
+    { eval: "new Promise((resolve) => { const t0 = Date.now(); const tick = () => { const done = [...document.querySelectorAll('[data-testid=assistant-message]')].some((node) => node.textContent.includes('Rua Augusta')) && !document.querySelector('[data-testid=pending-row]'); if (done || Date.now() - t0 > 30000) resolve('noop'); else setTimeout(tick, 200); }; tick(); })" },
+    { sleep: 500 },
     read("breaks-desktop"),
     ...shots("07-breaks-1440"),
     { viewport: [390, 844] },
@@ -230,16 +254,25 @@ try {
     },
   ];
   type Report = { readonly evals?: ReadonlyArray<string>; readonly error?: string; readonly console?: ReadonlyArray<string>; readonly pageErrors?: ReadonlyArray<string> };
-  const browse = (name: string, list: ReadonlyArray<unknown>): Report => {
+  const browse = (name: string, list: ReadonlyArray<unknown>, timeoutMs = 45_000): Report => {
     const file = path.join(scratch, `steps-${name}.json`);
     fs.writeFileSync(file, JSON.stringify(list), { mode: 0o600 });
     try {
-      return JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "45000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
+      return JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", String(timeoutMs)], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }));
     } catch (error) {
       return JSON.parse((error as { stdout?: string }).stdout ?? "{}");
     }
   };
-  const built = browse("build", steps);
+  const before = browse("build", steps);
+  // The Stop, from outside the chat, while the card waits.
+  const waiting = await withT3Script(t3(), (client) => client.threadChat(threadId));
+  const live = waiting.runs.find((run) => !["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(run.status));
+  check("the file-change card's run waits when it is stopped", live !== undefined && waiting.pending.approvals.some((approval) => approval.live), { runs: waiting.runs.map((run) => run.status) });
+  if (live) await withT3Script(t3("orchestration:operate"), (client) => client.interruptRun(threadId, live.id));
+  const link2 = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link2) throw new Error("no second pairing link");
+  const after = before.error ? ({ error: "not run: the first browser run failed" } as Report) : browse("build-after-stop", stepsAfterStop(link2));
+  const built: Report = { error: before.error ?? after.error, evals: [...(before.evals ?? []), ...(after.evals ?? [])], console: [...(before.console ?? []), ...(after.console ?? [])], pageErrors: [...(before.pageErrors ?? []), ...(after.pageErrors ?? [])] };
   fs.writeFileSync(path.join(out, "console.json"), JSON.stringify({ console: built.console ?? [], pageErrors: built.pageErrors ?? [] }, null, 2));
   check("the browser run on the production build finished", !built.error, built.error);
   check("no page errors", (built.pageErrors ?? []).length === 0, built.pageErrors);
@@ -271,13 +304,15 @@ try {
     { waitFor: "[data-testid=composer-input]" },
     { sleep: 1_000 },
     ...devSteps,
-  ]);
+    // Vite dev compiles each module on its first request: on a loaded host the first page takes minutes.
+  ], 150_000);
   check("the browser run on the dev server (steps 7 and 8) finished", !dev.error, dev.error);
   const report: Report = { ...built, evals: [...(built.evals ?? []), ...(dev.evals ?? [])] };
   type Seen = {
     label: string;
     cards: Array<{ note: string | null; view: { width: number; height: number; text: string } | null; request: string | null; widths: Array<number> }>;
     outcomes: Array<string>;
+    worked: Array<string>;
     status: string | null;
     pending: string | null;
     row: string | null;
@@ -291,7 +326,8 @@ try {
   check("the file-change card says the server sent no content (under View full request)", at("card-desktop")?.cards[0]?.note === null && at("card-phone-full")?.cards[0]?.request?.includes("The server doesn't send the file's new content with this request, so it can't be shown here.") === true, { desktop: at("card-desktop")?.cards, opened: at("card-phone-full")?.cards });
   check("…and the header says Needs you while it waits", at("card-desktop")?.status?.includes("Needs you") === true, at("card-desktop")?.status);
   const phoneView = at("card-phone")?.cards[0]?.view;
-  check("View full request shows at 390, a 44px target", phoneView !== null && phoneView !== undefined && phoneView.width > 0 && phoneView.height >= 44, phoneView);
+  const phoneToggle = (seen.get("card-phone-toggle") as unknown as { height: number } | undefined)?.height ?? 0;
+  check("View full request shows at 390, a 44px target", phoneView !== null && phoneView !== undefined && phoneView.width > 0 && Math.max(phoneView.height, phoneToggle) >= 44, { phoneView, phoneToggle });
   const [cardWidth = 0, denyWidth = 0, allowWidth = 0] = at("card-phone")?.cards[0]?.widths ?? [];
   check("bug 5: at 390 Deny is as wide as Allow once, each the card's full width", denyWidth > 0 && denyWidth === allowWidth && denyWidth >= cardWidth * 0.8, { card: cardWidth, deny: denyWidth, allow: allowWidth });
   check("…and opens the request (Files)", at("card-phone-full")?.cards[0]?.request?.includes("MEMORY.md") === true, at("card-phone-full")?.cards[0]?.request);
@@ -299,7 +335,11 @@ try {
   // At rest the header has no status word at all (simplify-v04 change 2), so an absent one counts.
   check("after Stop: no card, nothing needs you", stopped?.cards.length === 0 && (stopped.status ?? "").includes("Needs you") === false, stopped);
   check("…and 'Stopped before you answered · Edit MEMORY.md' where the card was", stopped?.outcomes.some((line) => line.startsWith("Stopped before you answered") && line.includes("Edit MEMORY.md")) === true, stopped?.outcomes);
-  check("a Deny leaves 'Denied · Edit MEMORY.md'", at("denied")?.outcomes.some((line) => line.startsWith("Denied") && line.includes("Edit MEMORY.md")) === true, at("denied")?.outcomes);
+  // Said once: as "Denied · Edit MEMORY.md", or, when the declined edit was the run's only work, by its
+  // fold line ("Worked for … · Declined …", feed.ts FLOW-WALK A11), as dock-e2e reads it.
+  const denied = at("denied");
+  const deniedLines = [...(denied?.outcomes ?? []).filter((line) => line.startsWith("Denied") && line.includes("MEMORY.md")), ...(denied?.worked ?? []).filter((line) => /\bDeclined\b/.test(line))];
+  check("a Deny leaves one line that says so ('Denied · Edit MEMORY.md' or the fold's 'Declined …')", deniedLines.length === 1, { outcomes: denied?.outcomes, worked: denied?.worked });
   const stale = at("stale");
   check("a request left pending on a finished run: no card, not 'Needs you'", stale?.cards.length === 0 && (stale.status ?? "").includes("Needs you") === false, stale);
   check("…it reads 'Not answered'", stale?.outcomes.some((line) => line.startsWith("Not answered")) === true, stale?.outcomes);

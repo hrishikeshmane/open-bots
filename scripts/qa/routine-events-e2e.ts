@@ -118,7 +118,7 @@ export async function startEventsStack(options: EventsStackOptions) {
     ...options.env,
     OPEN_BOTS_DEV: "1",
     OPEN_BOTS_DEV_DIR: scratch,
-    OPEN_BOTS_T3_PORT: String(options.t3Port),
+    OPEN_BOTS_SERVER_PORT: String(options.t3Port),
     OPEN_BOTS_CONTROL_PORT: String(options.controlPort),
     OPEN_BOTS_WEB_PORT: String(options.webPort),
     OPEN_BOTS_DEV_APP_ICONS_URL: fake.iconsUrl,

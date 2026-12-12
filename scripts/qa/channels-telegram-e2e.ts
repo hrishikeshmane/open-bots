@@ -98,7 +98,7 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: String(ports.t3),
+  OPEN_BOTS_SERVER_PORT: String(ports.t3),
   OPEN_BOTS_CONTROL_PORT: String(ports.control),
   OPEN_BOTS_WEB_PORT: String(ports.web),
   OPEN_BOTS_DEV_TELEGRAM_TEST_SERVICE: tg.url,
@@ -227,22 +227,27 @@ async function panelShots(chatId: string) {
     process.stdout.write(`chats: ${JSON.stringify(await page.evaluate(`[...document.querySelectorAll('[data-testid=chat-row]')].map((n) => [n.getAttribute('data-thread'), n.innerText.slice(0, 40)])`))}\n`);
     throw error;
   });
-  const seen = await page.evaluate(`(() => { const row = document.querySelector(${JSON.stringify(row)}); return { text: row?.innerText ?? null, mark: row?.querySelector('[data-surface]')?.getAttribute('data-surface') ?? null, roster: [...document.querySelectorAll('[data-testid=roster-surface]')].map((node) => node.getAttribute('data-surface')) }; })()`);
+  // The row paints before the chat's channel is read ("Telegram\n4:03 AM" first, then "Telegram ·
+  // 4:03 AM" with its mark, and the sidebar's mark): read once it has, or what is there after 15 s.
+  const read = `(() => { const row = document.querySelector(${JSON.stringify(row)}); return { text: row?.innerText ?? null, mark: row?.querySelector('[data-surface]')?.getAttribute('data-surface') ?? null, roster: [...document.querySelectorAll('[data-testid=roster-surface]')].map((node) => node.getAttribute('data-surface')) }; })()`;
+  await page.waitFor(new Function(`const seen = ${read}; return seen.mark !== null && seen.roster.length > 0;`), { timeout: 15_000 }).catch(() => undefined);
+  const seen = await page.evaluate(read);
   check("shots: Ana's Library › Chats names her Telegram chat Telegram, with Telegram's mark (QA M2 P2-1)", /\bTelegram · /u.test(String(seen.text)), seen);
   check("shots: no Slack in the Telegram chat's row; the roster marks Telegram", !/Slack/u.test(String(seen.text)) && seen.mark === "telegram" && seen.roster.includes("telegram"), seen);
   await snap(page, "ana-chats-telegram-1440-light");
-  // On a phone: the header's title menu › All chats… opens the panel's Library (a sheet).
+  // On a phone: the header's pill opens the Bot panel (a sheet), whose Details › Chats lists it
+  // (shell-s3: the title menu went with the panel's redesign).
   await viewport(page, 390, 844);
   await page.goto(`${web}/bots/ana`);
-  const title = "[data-testid=chat-phone-header] [data-testid=chat-title]";
-  await page.waitFor(title, { timeout: 30_000 });
+  const pill = "[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]";
+  await page.waitFor(pill, { timeout: 30_000 });
   await sleep(600);
-  await press(page, title);
-  const menu = await page.waitFor("[data-testid=title-menu] [data-testid=title-menu-all]", { timeout: 10_000 }).then(() => true, () => false);
+  await press(page, pill);
+  const menu = await page.waitFor("[data-testid=details-pane] [data-testid=library-chats]", { timeout: 10_000 }).then(() => true, () => false);
   await sleep(500);
-  if (menu) await press(page, "[data-testid=title-menu-all]");
+  if (menu) await press(page, "[data-testid=details-pane] [data-testid=library-chats]");
   const phoneRow = await page.waitFor(row, { timeout: 15_000 }).then(() => true, () => false);
-  check("shots: on a phone the title menu's All chats… lists the Telegram chat", menu && phoneRow, { menu, phoneRow });
+  check("shots: on a phone the Bot panel's Chats lists the Telegram chat", menu && phoneRow, { menu, phoneRow });
   await snap(page, "ana-chats-telegram-390-light");
   await viewport(page, 1440);
 }

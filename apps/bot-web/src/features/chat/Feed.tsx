@@ -723,7 +723,8 @@ export function Feed(props: {
   const tailFrame = useRef<number | null>(null);
   /** The working line's own ease so far (px), and its row. */
   const tailNow = (): { readonly node: HTMLElement | null; readonly current: number } => {
-    const node = content.current?.querySelector<HTMLElement>('[data-row-key="pending"]') ?? null;
+    // The newest rows are never in a box (useFeedWindow `group`): a child of the root, found without walking every row.
+    const node = content.current?.querySelector<HTMLElement>(':scope > [data-row-key="pending"]') ?? null;
     const running = tailAnim.current;
     if (node === null || running === null || running.animation.playState !== "running") return { node, current: 0 };
     const transform = running.animation.pending ? null : getComputedStyle(node).transform;

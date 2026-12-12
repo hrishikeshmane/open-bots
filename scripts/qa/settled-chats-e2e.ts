@@ -54,7 +54,7 @@ const titleOf = (n: number) => `Quarterly ledger ${pad(n)}`;
 const messageOf = (n: number) => `Please file receipt batch ${pad(n)} for the auditors`;
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "settled-chats-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -93,8 +93,12 @@ const paletteState = (label: string) =>
   );
 /** Waits for the palette's search to finish (a result naming `text`, an empty state, or the timeout). */
 const paletteSettles = (text: string, ms = 15_000) => until(`(() => { const p = document.querySelector('[data-testid=command-palette]'); return !!p && (p.textContent.includes(${JSON.stringify(text)}) && !p.querySelector('[data-testid=palette-status]')?.textContent?.match(/Searching/i)); })()`, ms);
-/** The Chats list in the Bot panel's Library, where All chats… and the /bots/<slug>/edit?section=chats deep link open it. */
-const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-pane][data-tab=library]:not([hidden]) [data-testid=details-chats]";
+/**
+ * The Chats list: Details › Library › Chats opens it as a sub-page of the Bot panel, and so do All
+ * chats… and the /bots/<slug>/edit?section=chats deep link (shell-s3: the Library tab became a group
+ * of Details whose rows open sub-pages).
+ */
+const LIBRARY_CHATS = "[data-testid=details-pane] [data-testid=bot-panel-subpage][data-page=chats] [data-testid=details-chats]";
 /** Bot A's Chats list: every row, and the "Show all N" button. */
 const chatsState = json(
   "chats",

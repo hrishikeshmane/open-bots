@@ -27,7 +27,7 @@
 //   6. The remote origin's Permissions-Policy: needs a remote record (remote-e2e's fake tailnet);
 //      here only the loopback response (no microphone=() on it) and the launcher's source.
 // Shots at 1440x900 and 390x844, dark and light, into --out: the idle composer with the mic,
-// listening, Read aloud (toolbar pressed; on the phone the message sheet), the consent sheet, the Voice row.
+// listening, Read aloud (the More actions menu saying Stop reading; on the phone the message sheet), the consent sheet, the Voice row.
 //
 //   node scripts/ws.mjs build @open-bots/bot-web                     # the production build (B1)
 //   node scripts/qa/voice-e2e.ts [--web-port 5401 --t3-port 4801 --control-port 4802] [--out /tmp/voice-shots] [--keep]
@@ -276,6 +276,12 @@ const VOICE_FAKE = String.raw`(() => {
       return new MediaStream();
     };
   }
+  // This run checks the BROWSER's speech route (Web Speech, faked above). A page that can capture
+  // PCM (AudioWorklet) takes the server's route first and, on a server without its speech model,
+  // opens that route's setup sheet (bot-kit voice/route.ts resolveDictationRoute, bot-web
+  // serverSpeech.ts): without AudioWorklet the route is the browser's, as on a browser that can't
+  // record for the server.
+  Object.defineProperty(window, "AudioWorkletNode", { value: undefined, configurable: true, writable: true });
 })();`;
 
 // ---- the private stack ------------------------------------------------------------------------------
@@ -287,7 +293,7 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_FAKE_STATE_DIR: path.join(scratch, "fake-sessions"),
@@ -442,7 +448,10 @@ try {
   const userBubbles = () => evaluate<number>(`document.querySelectorAll('[data-testid=user-message]').length`);
   const fieldFrozen = () =>
     evaluate<{ readOnly: boolean; disabled: boolean; ariaReadOnly: string | null }>(`(() => { const el = ${q("[data-testid=composer-input]")}; return { readOnly: !!el?.readOnly, disabled: !!el?.disabled, ariaReadOnly: el?.getAttribute('aria-readonly') ?? null }; })()`);
-  const sendVisible = () => evaluate<boolean>(`(() => { const el = ${q("[data-testid=composer-send]")}; if (!el) return false; const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.05; })()`);
+  // Seen by a person: laid out, not inert, and neither it nor a parent at opacity 0 or hidden (the
+  // composer fades its controls' row, Send's parent, to 0 and makes it inert while listening).
+  const SEND_VISIBLE = `(() => { const el = ${q("[data-testid=composer-send]")}; if (!el) return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !el.closest('[inert]') && el.checkVisibility({ opacityProperty: true, visibilityProperty: true }); })()`;
+  const sendVisible = () => evaluate<boolean>(SEND_VISIBLE);
   const consentView = () =>
     evaluate<{ kind: string | null; where: string | null; text: string } | null>(`(() => { const el = ${q("[data-testid=voice-consent]")}; return el ? { kind: el.getAttribute('data-kind'), where: el.querySelector('[data-testid=voice-consent-where]')?.textContent ?? document.querySelector('[data-testid=voice-consent-where]')?.textContent ?? null, text: el.textContent ?? '' } : null; })()`);
   /** Taps the mic and waits for listening (data-phase=recording) or a consent sheet. */
@@ -452,12 +461,30 @@ try {
     await waitTrue(`${q("[data-testid=composer-dictate]")}?.getAttribute('data-phase') === 'recording' || !!${q("[data-testid=voice-consent]")}`, 10_000);
   };
   const LAST_REPLY = `[...document.querySelectorAll('[data-testid=assistant-message]')].at(-1)`;
-  const READ_BUTTON = `(${LAST_REPLY}?.querySelector('[data-testid=message-read-aloud]') ?? [...document.querySelectorAll('[data-testid=message-read-aloud]')].at(-1))`;
-  const readButtonState = () =>
-    evaluate<{ pressed: string | null; label: string | null } | null>(`(() => { const b = ${READ_BUTTON}; return b ? { pressed: b.getAttribute('aria-pressed'), label: b.getAttribute('aria-label') ?? b.textContent } : null; })()`);
-  const tapReadAloud = async () => {
+  // Read aloud is an item of the message's More actions menu (bot-ui MessageActions, since 4befce03):
+  // "Read aloud", or "Stop reading" while it reads.
+  const READ_BUTTON = `document.querySelector('[data-testid=message-menu] [data-testid=message-read-aloud]')`;
+  const closeMenu = async () => {
+    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
+    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape" });
+    await waitTrue(`!${q("[data-testid=message-menu]")}`, 3_000);
+  };
+  /** Opens the last reply's More actions menu; true once its Read aloud item shows. */
+  const openMore = async () => {
     await hover(LAST_REPLY);
-    if (!(await evaluate<boolean>(`(() => { const b = ${READ_BUTTON}; if (!b) return false; b.click(); return true; })()`))) throw new Error("no message-read-aloud on the reply");
+    if (!(await evaluate<boolean>(pointer(`${LAST_REPLY}?.querySelector('[data-testid=message-more]')`)))) return false;
+    return waitTrue(`!!${READ_BUTTON}`, 5_000);
+  };
+  const readButtonState = async () => {
+    if (!(await openMore())) return null;
+    const label = await evaluate<string | null>(`${READ_BUTTON}?.textContent?.trim() ?? null`);
+    await closeMenu();
+    return { label };
+  };
+  const tapReadAloud = async () => {
+    if (!(await openMore())) throw new Error("no message-read-aloud in the reply's More actions");
+    await evaluate(`(${READ_BUTTON}.click(), true)`);
+    await waitTrue(`!${q("[data-testid=message-menu]")}`, 3_000);
   };
   /** Reads the last reply aloud to the end (short utterances) and returns what was spoken. */
   const readToEnd = async () => {
@@ -465,7 +492,7 @@ try {
     await resetRecords();
     await tapReadAloud();
     await waitTrue(`window.__voiceFake.spoken.length > 0`, 5_000);
-    await waitTrue(`!window.speechSynthesis.speaking && !window.speechSynthesis.pending && (${READ_BUTTON})?.getAttribute('aria-pressed') !== 'true'`, 15_000);
+    await waitTrue(`!window.speechSynthesis.speaking && !window.speechSynthesis.pending`, 15_000);
     await sleep(300);
     return (await fakeState()).spoken;
   };
@@ -496,7 +523,8 @@ try {
     check("1: listening (composer-dictate data-phase=recording)", (await phaseOf()) === "recording", await phaseOf());
     const frozen = await fieldFrozen();
     check("1: the field is read-only while listening", frozen.readOnly || frozen.disabled || frozen.ariaReadOnly === "true", frozen);
-    check("1: Send is hidden while listening", !(await sendVisible()));
+    // The listening toolbar takes the controls' row; Send leaves with the row's fade (--duration-*).
+    check("1: Send is hidden while listening", await waitTrue(`!${SEND_VISIBLE}`, 2_000), await sendVisible());
     check("1: Done and Cancel show while listening", (await exists("[data-testid=dictate-confirm]")) && (await exists("[data-testid=dictate-cancel]")));
     const status = await evaluate<string | null>(`${q("[data-testid=dictate-status]")}?.textContent ?? null`);
     check("1: the status line says Listening", /Listening/.test(status ?? ""), status);
@@ -537,14 +565,14 @@ try {
     await sleep(300);
     const reading = await readButtonState();
     check("2: Read aloud speaks (speechSynthesis.speak called)", (await fakeState()).spoken.length > 0);
-    check('2: the button is pressed and says "Stop reading"', reading?.pressed === "true" && /Stop reading/.test(reading.label ?? ""), reading);
+    check('2: while it reads, the menu item says "Stop reading"', /Stop reading/.test(reading?.label ?? ""), reading);
     check("2: speaking now", await evaluate<boolean>("window.speechSynthesis.speaking"));
     await tapReadAloud();
     await sleep(400);
     const stopped = await fakeState();
     const after = await readButtonState();
     check("2: a second tap stops (cancel called)", stopped.cancels > 0, stopped.cancels);
-    check('2: …the button is back to "Read aloud", not pressed', after?.pressed !== "true" && /Read aloud/.test(after?.label ?? ""), after);
+    check('2: …the menu item is back to "Read aloud"', /Read aloud/.test(after?.label ?? ""), after);
     check("2: …and nothing is speaking", !(await evaluate<boolean>("window.speechSynthesis.speaking || window.speechSynthesis.pending")));
     const spoken = await readToEnd();
     const texts = spoken.map((entry) => entry.text);
@@ -556,28 +584,23 @@ try {
   });
 
   // ---- 5. Edit Bot's Voice row ------------------------------------------------------------------------------
-  const selectedVoice = () =>
-    evaluate<string | null>(`(() => { const el = ${q("[data-testid=bot-voice-select]")}; if (!el) return null; if (el instanceof HTMLSelectElement) return el.selectedOptions[0]?.textContent ?? null; return el.textContent ?? null; })()`);
+  // The Bot panel's voice page is the same tiles as Settings › Voice (polish-1: VoiceRow mounts bot-ui
+  // VoiceTiles, testId bot-voice-tiles): a radio per voice, "Same as Settings" first ([data-voice=same]),
+  // each with its own play button.
+  const TILES = "[data-testid=bot-voice-tiles]";
+  const tileOf = (label: string) => `[...document.querySelectorAll(${js(`${TILES} [data-voice]`)})].find((node) => node.querySelector('[data-testid=voice-tile]')?.textContent.includes(${js(label)}))`;
+  const selectedVoice = () => evaluate<string | null>(`document.querySelector(${js(`${TILES} [data-testid=voice-tile][aria-checked=true]`)})?.textContent ?? null`);
   const pickVoice = async (label: string) => {
-    const kind = await evaluate<string>(`(() => { const el = ${q("[data-testid=bot-voice-select]")}; return el ? (el instanceof HTMLSelectElement ? 'native' : 'custom') : 'missing'; })()`);
-    if (kind === "missing") throw new Error("no bot-voice-select");
-    if (kind === "native") {
-      const ok = await evaluate<boolean>(
-        `(() => { const el = ${q("[data-testid=bot-voice-select]")}; const option = [...el.options].find((o) => o.textContent.includes(${js(label)})); if (!option) return false; const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set; set.call(el, option.value); el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`,
-      );
-      if (!ok) throw new Error(`no ${label} option`);
-      return;
-    }
-    await evaluate(pointer(q("[data-testid=bot-voice-select]")));
-    if (!(await waitTrue(`[...document.querySelectorAll('[role=option]')].some((o) => o.textContent.includes(${js(label)}))`, 5_000))) throw new Error(`no ${label} option`);
-    await evaluate(pointer(`[...document.querySelectorAll('[role=option]')].find((o) => o.textContent.includes(${js(label)}))`));
+    if (!(await waitTrue(`!!(${tileOf(label)})`, 5_000))) throw new Error(`no ${label} tile`);
+    await evaluate(pointer(`(${tileOf(label)}).querySelector('[data-testid=voice-tile]')`));
     await sleep(400);
   };
-  const voiceOptions = () =>
-    evaluate<Array<string>>(`(async () => { const el = ${q("[data-testid=bot-voice-select]")}; if (!el) return []; if (el instanceof HTMLSelectElement) return [...el.options].map((o) => o.textContent.trim()); ${pointer(q("[data-testid=bot-voice-select]"))}; await new Promise((r) => setTimeout(r, 500)); const list = [...document.querySelectorAll('[role=option]')].map((o) => o.textContent.trim()); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); return list; })()`);
+  const voiceOptions = () => evaluate<Array<string>>(`[...document.querySelectorAll(${js(`${TILES} [data-voice]`)})].map((node) => (node.getAttribute('data-voice') === 'same' ? 'Same as Settings' : '') + (node.querySelector('[data-testid=voice-tile]')?.textContent.trim() ?? ''))`);
   const openEdit = async (slug: string) => {
-    await page.goto(`${web}/bots/${slug}/edit`);
-    if (!(await waitTrue(`!!${q("[data-testid=bot-voice]")}`, 30_000))) throw new Error("no Voice row (bot-voice) on Edit Bot");
+    // The Bot's settings are its panel's pages (shell S3): an old Edit link with ?section=voice opens
+    // the panel on "Read replies aloud" (details/panelNav.ts placeOfSection).
+    await page.goto(`${web}/bots/${slug}/edit?section=voice`);
+    if (!(await waitTrue(`!!${q("[data-testid=bot-voice]")}`, 30_000))) throw new Error("no Voice row (bot-voice) on the Bot panel's voice page");
     await evaluate(`(${q("[data-testid=bot-voice]")}.scrollIntoView({ block: 'center' }), true)`);
     await sleep(500);
   };
@@ -589,20 +612,18 @@ try {
     await openEdit(tofu.slug);
     check("5: Edit Bot shows the Voice row (bot-voice)", true);
     const options = await voiceOptions();
-    await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape" });
-    await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape" });
-    await sleep(300);
-    check('5: the voices: "Default voice" first, then this device\'s (Alex, Samantha, Google UK English Female)', /Default voice/.test(options[0] ?? "") && ["Alex", "Samantha", "Google UK English Female"].every((name) => options.some((option) => option.includes(name))), options);
+    check('5: the voices: "Same as Settings" first, then this device\'s (Alex, Samantha, Google UK English Female)', /^Same as Settings/.test(options[0] ?? "") && ["Alex", "Samantha", "Google UK English Female"].every((name) => options.some((option) => option.includes(name))), options);
     check("5: no short-list or missing note with three voices", !(await exists("[data-testid=bot-voice-note]")), await evaluate(`${q("[data-testid=bot-voice-note]")}?.outerHTML ?? null`));
     await pickVoice("Samantha");
-    if (await exists("[data-testid=bot-voice-preview]")) {
+    check("5: tapping Samantha's tile chooses it", (await selectedVoice() ?? "").includes("Samantha"), await selectedVoice());
+    if (await evaluate<boolean>(`!!(${tileOf("Samantha")})?.querySelector('[data-testid=voice-tile-play]')`)) {
       await resetRecords();
       await setFake({ utteranceMs: 30 });
-      await tap("[data-testid=bot-voice-preview]");
+      await evaluate(pointer(`(${tileOf("Samantha")}).querySelector('[data-testid=voice-tile-play]')`));
       await waitTrue(`window.__voiceFake.spoken.length > 0`, 5_000);
       const preview = (await fakeState()).spoken;
-      check("5: Preview speaks with Samantha", preview.length > 0 && preview.every((entry) => entry.voice === "Samantha"), preview);
-    } else check("5: Preview (bot-voice-preview) is there", false);
+      check("5: Samantha's play button speaks with Samantha", preview.length > 0 && preview.every((entry) => entry.voice === "Samantha"), preview);
+    } else check("5: Samantha's tile has its play button (voice-tile-play)", false);
     check("5: Save is enabled", !(await evaluate<boolean>(`!!${q("[data-testid=save-bot]")}?.disabled`)), await evaluate(`${q("[data-testid=spec-drift]")}?.textContent ?? null`));
     await tap("[data-testid=save-bot]");
     await waitTrue(`!!${q("[data-testid=saved]")}`, 15_000);
@@ -768,8 +789,10 @@ try {
         if (width >= 768) {
           await tapReadAloud();
           await sleep(300);
-          await hover(LAST_REPLY);
+          // The More actions menu, its item saying "Stop reading".
+          await openMore();
           await shot(`03-read-aloud-${tag}`);
+          await closeMenu();
           await tapReadAloud();
         } else {
           await longPress(LAST_REPLY);

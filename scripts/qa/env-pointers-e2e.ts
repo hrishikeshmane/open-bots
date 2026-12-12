@@ -49,14 +49,14 @@ const env: Record<string, string | undefined> = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
   OPEN_BOTS_DEDICATED_HOME: "1",
   OPEN_BOTS_HOME_POINTERS: `${POINTER}=${target}`,
   OPEN_BOTS_PROVIDER_ENV: `${SWITCH}=1`,
 };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "CODEX_HOME", POINTER, SWITCH]) delete env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "CODEX_HOME", POINTER, SWITCH]) delete env[name];
 const openbots = (...args: Array<string>) =>
   execFileSync("nice", ["-n", "10", process.execPath, path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
@@ -129,7 +129,14 @@ try {
   // One script session per read (the script client hands out Effects; no Effect import here).
   const instance = (instanceId: string) => withT3Script(t3, (client) => client.providerInstanceSettings(instanceId));
   const before = { codex: await instance(CODEX_BOTS_INSTANCE_ID), claude: await instance(BOTS_PROVIDER_INSTANCE_ID) };
-  check("before Set up: T3 has neither Bots instance", before.codex === null && before.claude === null, before);
+  // The launcher's provider pickup registers a Bots instance by itself once that CLI is on this host
+  // (docs/dev/provider-instances.md "Picked up while running"; off on a dev launcher without
+  // --with-claude/--with-codex), so where `claude` or `codex` is installed T3 has it before Set up,
+  // written by the launcher with the same providerEnvironment. Either way, before Set up an instance
+  // is absent or the launcher's own, off; after it, both carry every name and value (checked below).
+  const pickedUp = (entry: (typeof before)["codex"]) => entry !== null && (entry as { enabled?: boolean }).enabled === false;
+  check("before Set up: each Bots instance is absent, or the launcher's own pickup entry, off", [before.codex, before.claude].every((entry) => entry === null || pickedUp(entry)), before);
+  say(`INFO  before Set up: codex-bots ${before.codex === null ? "absent (Set up registers it)" : "registered by the launcher's pickup"}, claude-bots ${before.claude === null ? "absent (Set up registers it)" : "registered by the launcher's pickup"}`);
 
   const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
   if (!link) throw new Error("no pairing link");
@@ -140,12 +147,18 @@ try {
       { waitFor: "[data-testid=app-shell]" },
       { sleep: 2500 },
       { viewport: [1440, 900] },
-      { goto: `${web}/settings#codex` },
-      { waitFor: "[data-testid=provider-codex-checks]" },
+      // Each provider's checks are under its own fold in Settings › Models and usage: a link that names it opens it.
+      { goto: `${web}/settings#claude` },
+      { waitFor: "[data-testid=provider-claude-checks]" },
       { sleep: 2000 },
       probe("botsSetup", rowAction("bots-instance", "readiness-setup-bots")),
       // A dev launcher without --with-claude / --with-codex: Set up registers both off ("off", not an error).
       until("botsInstance", `['ok', 'off'].includes(${rowStatus("bots-instance")})`, 30_000),
+      // A full load (a hash change alone may not reach the router).
+      { goto: "about:blank" },
+      { goto: `${web}/settings#codex` },
+      { waitFor: "[data-testid=provider-codex-checks]" },
+      { sleep: 2000 },
       probe("codexSetup", rowAction("codex-bots-instance", "readiness-setup-codex-bots")),
       until("codexInstance", `['ok', 'off'].includes(${rowStatus("codex-bots-instance")})`, 45_000),
       // Readiness compares T3's entry with the launcher's (codexBotsInstanceProblem): Set up's entry is the managed one.

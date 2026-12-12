@@ -13,10 +13,12 @@
 //     while the Bot works a steer keeps it up; with no keyboard Return sends (390 and 1440).
 //
 //   markdown (WP5): the fake agent's `markdown-wide` reply at 390 and 1440. The wide table fits the
-//     lane (nothing scrolls sideways; T3 #26449); the Arabic paragraph that opens with an English
-//     term reads right to left, inline code is isolated left to right (#22777); a real double-click
-//     selects the whole inline code pill (#26639); the quote keeps the text colour (#24036); an
-//     Arabic draft in the composer and an Arabic bubble read right to left.
+//     lane (nothing scrolls sideways; T3 #26449): at 390 its bubble takes the column (H5), while the
+//     `markdown` reply before it (a table that fits, a code block) keeps its bubble; the Arabic
+//     paragraph that opens with an English term reads right to left, inline code is isolated left to
+//     right (#22777); a real double-click selects the whole inline code pill (#26639); the quote
+//     keeps the text colour (#24036); an Arabic draft in the composer and an Arabic bubble read right
+//     to left.
 //   agent-messages (WP12): a handoff envelope delivered from another Bot's chat (senderThreadId, no
 //     ledger record) while the Bot works: the queue line says "Another agent · <its words>", never
 //     the raw `<handoff-…>` tags, and has no "Send now"; once it runs, its bubble folds to one line
@@ -69,7 +71,7 @@ const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "ui-catchup-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -292,6 +294,9 @@ try {
     const ARABIC = "StrictMode: يعيد الـ render مرتين في التطوير";
     await withT3Script(t3(), (client) => client.send(bot.threadId, ARABIC));
     await idle(bot.threadId);
+    // A reply whose table fits, with a code block: the wide table's bubble rule must leave it be.
+    await withT3Script(t3(), (client) => client.send(bot.threadId, "/script markdown"));
+    await idle(bot.threadId);
     await withT3Script(t3(), (client) => client.send(bot.threadId, "/script markdown-wide"));
     await idle(bot.threadId);
     for (const [width, height] of [[390, 844], [1440, 900]] as const) {
@@ -319,6 +324,17 @@ try {
            bubbleDir: bubble?.getAttribute("dir") ?? null,
          };`,
       );
+      const bubbles = await read<Array<{ bubble: number; column: number; table: number; tableScroll: number; code: number | null; codeScroll: number | null }>>(
+        page,
+        `return [...document.querySelectorAll("[data-message-target]")].filter((node) => node.querySelector("table")).map((node) => {
+           const lane = node.querySelector("[data-slot=scroll-area-viewport]");
+           const pre = node.querySelector("pre");
+           return { bubble: Math.round(node.getBoundingClientRect().width), column: Math.round(node.parentElement.getBoundingClientRect().width), table: lane.clientWidth, tableScroll: lane.scrollWidth, code: pre ? Math.round(pre.getBoundingClientRect().width) : null, codeScroll: pre ? pre.scrollWidth : null };
+         });`,
+      );
+      const [fitting, wide] = bubbles;
+      check(`${width}: the reply whose table fits keeps its bubble (${width < 768 ? "88%" : "35rem"} of the column), its code block inside it, nothing scrolls`, bubbles.length === 2 && fitting!.code !== null && Math.abs(fitting!.bubble - (width < 768 ? fitting!.column * 0.88 : Math.min(fitting!.column * 0.8, 560))) <= 1 && fitting!.code <= fitting!.bubble && fitting!.tableScroll <= fitting!.table + 1 && fitting!.codeScroll! <= fitting!.code + 1, bubbles);
+      check(`${width}: the wide table's bubble is ${width < 768 ? "the column's full width" : "the same bubble"}`, bubbles.length === 2 && wide!.bubble === (width < 768 ? wide!.column : fitting!.bubble), bubbles);
       check(`${width}: the wide table fits the lane (no sideways scroll)`, (seen.wrapScroll as number) <= (seen.wrapClient as number) + 1 && (seen.table as number) <= (seen.lane as number) + 1, seen);
       check(`${width}: the Arabic paragraph that opens with an English term reads right to left`, seen.arabicDir === "rtl" && seen.arabicDirection === "rtl", seen);
       check(`${width}: inline code is isolated left to right`, seen.codeDir === "ltr", seen);
@@ -337,7 +353,11 @@ try {
       check(`${width}: a double-click selects the whole inline code pill`, selected === "migration-gate.check", selected);
       await page.evaluate("window.getSelection().removeAllRanges(), 'noop'");
       }
+      // The reply whose table fits (and its code block), then the wide table.
       await page.evaluate(`document.querySelector("[data-testid=bot-markdown] .chat-markdown-table-container").scrollIntoView({ block: "start" }), "noop"`);
+      await sleep(300);
+      await shoot(page, `markdown-${width}-fitting`);
+      await page.evaluate(`[...document.querySelectorAll("[data-testid=bot-markdown] .chat-markdown-table-container")].at(-1).scrollIntoView({ block: "start" }), "noop"`);
       await sleep(300);
       await shoot(page, `markdown-${width}`);
       // An Arabic draft reads right to left in the composer.
@@ -410,6 +430,9 @@ try {
       const bubble = "[data-testid=user-message]:has([data-testid=folded-message-header])";
       const target = await read<{ x: number; y: number } | null>(page, `const body = document.querySelector(${JSON.stringify(header)}); if (!body) return null; body.scrollIntoView({ block: "center" }); const r = body.getBoundingClientRect(); return { x: r.left + 20, y: r.top + 12 };`);
       if (width >= 768) {
+        // A message's tray mounts once the pointer comes to it (MessageRows useTrayIntent): the mouse goes there first, as a person's would.
+        if (target) await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: target.x, y: target.y });
+        await sleep(300);
         await read(page, `document.querySelector(${JSON.stringify(bubble)}).closest("[data-row-key]").querySelector("[data-testid=message-quote]").click(); return null;`);
         await sleep(500);
         const quote = await read<string | null>(page, `return document.querySelector("[data-testid=composer-quote]")?.innerText ?? null;`);

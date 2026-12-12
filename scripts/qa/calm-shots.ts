@@ -93,7 +93,7 @@ Object.assign(env, {
   // The room host reads no fake seat turn's tokens, so without it a room pauses after two turns.
   OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: ports.t3,
+  OPEN_BOTS_SERVER_PORT: ports.t3,
   OPEN_BOTS_CONTROL_PORT: ports.control,
   OPEN_BOTS_WEB_PORT: ports.web,
 });

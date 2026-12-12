@@ -49,6 +49,9 @@ function dropCardParam() {
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 
+/** How long after a jump a card closing still says why (the view catching up after the page opened). */
+const WATCH_MS = 8_000;
+
 /** The notice to show for this chat's card link, or null. Handles the jump itself. */
 export function useCardLink(chat: ThreadChatView | null): { readonly text: string; readonly dismiss: () => void } | null {
   const [card, setCard] = useState<string | null>(cardParam);
@@ -64,14 +67,31 @@ export function useCardLink(chat: ThreadChatView | null): { readonly text: strin
     };
   }, []);
   const live = chat !== null && chat.sync.status === "live";
+  // The card jumped to while it looked open, and until when to keep looking: the first live view
+  // can still be the one this page kept from an earlier visit (a push for a card answered
+  // elsewhere, opened from Settings), so a close that lands just after still gets its line.
+  const [watched, setWatched] = useState<{ readonly card: string; readonly since: number; readonly until: number } | null>(null);
   useEffect(() => {
     if (card === null || !live || chat === null) return;
     const closed = closedCardText(chat, card);
     setCard(null);
     dropCardParam();
     if (closed !== null) setNotice(closed);
-    else void scrollToRequest(card);
+    else {
+      setWatched({ card, since: Date.now(), until: Date.now() + WATCH_MS });
+      void scrollToRequest(card);
+    }
   }, [card, live, chat]);
+  useEffect(() => {
+    if (watched === null || chat === null) return;
+    if (Date.now() > watched.until) return setWatched(null);
+    const closed = closedCardText(chat, watched.card);
+    if (closed === null) return;
+    setWatched(null);
+    // Only a close from before this page opened it: one the owner taps here needs no line.
+    const resolvedAt = chat.requests.find((entry) => entry.id === watched.card)?.resolvedAt ?? null;
+    if (resolvedAt !== null && Date.parse(resolvedAt) <= watched.since) setNotice(closed);
+  }, [watched, chat]);
   return useMemo(() => (notice === null ? null : { text: notice, dismiss: () => setNotice(null) }), [notice]);
 }
 

@@ -49,7 +49,7 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 fs.mkdirSync(values.out, { recursive: true });
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const scratchState = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-providers-shots-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratchState, OPEN_BOTS_T3_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratchState, OPEN_BOTS_SERVER_PORT: values["t3-port"], OPEN_BOTS_CONTROL_PORT: values["control-port"], OPEN_BOTS_WEB_PORT: values["web-port"] };
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_(T3_HOME|SERVER_HOME|SERVER_PORT)$|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)/.test(key)) delete env[key];
 const layout = resolveLayout({ dev: true, env });
 const paths = controlPaths(layout, { env });

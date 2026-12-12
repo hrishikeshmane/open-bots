@@ -7,6 +7,8 @@
  *                         notice, an error's message), which are never rewritten inside
  *   serverNote(detail)    a restart row's detail: only T3's own first line; the work it lists
  *                         ("- command: <label>") stays as the Bot wrote it
+ *   withoutSenderNote(text, streaming)  a reply (or a preview of one) without the line T3 puts
+ *                         before a prompt nobody typed, should the Bot repeat it
  *   serverCopy(text)      T3's own fixed strings (its errors, provider messages, tool labels): the
  *                         sentences, then "T3 Code" / "the T3 server" as "the server" and its
  *                         "thread" as "chat", never inside quotes, a path, a file name or an id
@@ -96,4 +98,30 @@ export function serverCopy(text: string | null): string | null {
     at = kept.index + kept[0].length;
   }
   return out + free(text.slice(at), at);
+}
+
+/**
+ * contracts orchestrationV2.ts `withMessageSenderNote`: the line the server puts before a routine's
+ * prompt, a message another chat's agent sent (a handoff) or one that came through its tools. The
+ * model reads it; the persona (bot-kit persona.ts) tells a Bot never to repeat it, and a reply that
+ * does anyway shows without it. Only the server's exact wording, on a line of its own.
+ */
+// t3-copy-ok: T3's own words, only matched so they are removed, never shown.
+const SENDER_NOTE_LINE =
+  /^[^\S\n]*\[T3 Code: (?:scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat|the agent in T3 thread "[^"\n]*"(?: on linked environment "[^"\n]*")? sent this message, not the user|this message came through T3 Code's tools, not from the user typing in this chat)\.\][^\S\n]*$/;
+// t3-copy-ok: the start of that line, hidden while a reply streams in.
+const SENDER_NOTE_START = "[T3 Code: ";
+
+/** A reply without the server's sender line (see SENDER_NOTE_LINE); while it streams, without a last line that may become one. */
+export function withoutSenderNote(text: string, streaming = false): string {
+  if (!text.includes("[")) return text;
+  const lines = text.split("\n");
+  let kept = lines.filter((line) => !SENDER_NOTE_LINE.test(line));
+  if (streaming) {
+    const last = (kept.at(-1) ?? "").trimStart();
+    if (last !== "" && !last.includes("]") && (SENDER_NOTE_START.startsWith(last) || last.startsWith(SENDER_NOTE_START))) kept = [...kept.slice(0, -1), ""];
+  }
+  if (kept.length === lines.length && kept.at(-1) === lines.at(-1)) return text;
+  // The blank lines the note left: none at the start, at most one blank line where it was.
+  return kept.join("\n").replace(/^\s*\n/, "").replace(/\n{3,}/g, "\n\n");
 }

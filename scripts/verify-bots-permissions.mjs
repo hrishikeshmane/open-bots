@@ -47,6 +47,7 @@ import { assertIsolated, resolveLayout } from "../apps/openbots/src/paths.mjs";
 import { compatEnv } from "./lib/compat.mjs";
 import { fail, log, repoRoot, sanitizedEnv } from "./lib/common.mjs";
 import { serverEnv } from "./lib/serverEnv.mjs";
+import { serverPortFromEnv } from "./lib/serverPort.mjs";
 
 // A harmless, read-only T3 tool that T3 auto-allows (allowedTools mcp__t3-code__*):
 // only the ask rule this script adds for the run can make it prompt.
@@ -55,7 +56,7 @@ const ASK_TOOL = "mcp__t3-code__t3_environment_read";
 const SCOPES = ["orchestration:read", "orchestration:operate", "filesystem:read", "filesystem:write", "settings:write", "providers:manage"];
 
 const { values } = parseArgs({ options: { "allow-unsandboxed": { type: "boolean", default: false } } });
-const port = Number(process.env.OPEN_BOTS_T3_PORT ?? 4773);
+const port = Number(serverPortFromEnv(process.env, "4773"));
 const layout = resolveLayout({ dev: true });
 try {
   assertIsolated(layout, [port]);

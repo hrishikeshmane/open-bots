@@ -37,6 +37,7 @@ import { useNowMinute } from "@open-bots/bot-ui/hooks/useNowMinute";
 import { createSidebarListMotion } from "@open-bots/bot-ui/lib/Sidebar.motion";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 
+import { ServerLinksBanner } from "../../app/shell/ServerLinksBanner";
 import { SidebarSectionHeading } from "../../app/shell/SidebarSectionHeading";
 import { useShell } from "../../app/shell/ShellContext";
 import { LAUNCHER_UNREACHABLE } from "../../lib/bots";
@@ -374,6 +375,7 @@ export function PhoneHome({ roster, ready }: { readonly roster: Roster; readonly
     <div className="-mx-2" data-roster-ready={ready || undefined} data-testid="roster">
       <HandoffsPausedNote phone />
       <div className="px-3 pt-3 empty:hidden">
+        <ServerLinksBanner phone />
         <PhoneReadiness />
       </div>
       {/* The pins grid from two pins on: a lone pin is the list's first row (a single 112px tile
@@ -444,6 +446,7 @@ function PhoneEmpty() {
   const openBot = useOpenBotStart();
   return (
     <div className="grid gap-4 px-1 pt-4" data-testid="roster-empty">
+      <ServerLinksBanner phone />
       <PhoneReadiness />
       {openBot.due ? (
         <EmptyState data-empty="openbot" line={<span className="inline-flex items-center gap-2 text-muted-foreground"><Spinner className="size-4" /> Setting up OpenBot…</span>} />

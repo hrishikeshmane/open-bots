@@ -402,7 +402,7 @@ if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools
 // threadUsage keeps only numeric tokens), so without it the room pauses after two turns, before its shot.
 // `claude` is the native binary itself (nativeClaudeBin refuses otherwise): never a wrapper on PATH.
 const claudeBin = nativeClaudeBin(native.path, path.join(scratch, "claude-bin"), `${bin}:${systemPath}`);
-const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${claudeBin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_WEBPUSH_TEST_SERVICE: pushOrigin, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+const devEnv = { ...baseEnv(), ...STUB_ENV, PATH: `${bin}:${claudeBin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_ROOM_ESTIMATED_IN_ROW: "1000", OPEN_BOTS_DEV_DIR: devState, OPEN_BOTS_WEBPUSH_TEST_SERVICE: pushOrigin, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
 const prodState = path.join(scratch, "prod");
 fs.mkdirSync(prodState, { mode: 0o700 });
 if (fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(prodState, "tools"), { recursive: true });
@@ -872,7 +872,7 @@ try {
     const appsKeyFile = path.join(scratch, "first-apps.key");
     fs.writeFileSync(appsKeyFile, appsKey, { mode: 0o600 });
     fakeApps = (await startFakeExecutorHttp({ key: appsKey, allowHttpOrigins: [firstWeb], entries })) as { url: string; close: () => Promise<void> };
-    const firstEnv = { ...baseEnv(), PATH: `${bin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: firstState, OPEN_BOTS_T3_PORT: firstPorts.t3, OPEN_BOTS_CONTROL_PORT: firstPorts.control, OPEN_BOTS_WEB_PORT: firstPorts.web };
+    const firstEnv = { ...baseEnv(), PATH: `${bin}:${systemPath}`, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: firstState, OPEN_BOTS_SERVER_PORT: firstPorts.t3, OPEN_BOTS_CONTROL_PORT: firstPorts.control, OPEN_BOTS_WEB_PORT: firstPorts.web };
     const firstPaths = controlPaths(resolveLayout({ dev: true, env: firstEnv }), { env: firstEnv });
     writeExecutorConfig(firstPaths, { version: 1, mode: "external", url: fakeApps.url, keyFile: appsKeyFile, dataDir: path.join(firstState, "fake-executor-data") }, { dev: true });
     const first = (...args: Array<string>) => launcher(firstEnv, "--dev", ...args);

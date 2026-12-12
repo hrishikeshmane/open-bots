@@ -42,8 +42,8 @@ describe("the starter routine offer", () => {
     expect(decodeBotState(JSON.parse(JSON.stringify(encodeBotState(notNow)))).offers?.[0]?.offer).toBe("starter-morning-brief");
   });
 
-  it("waits for the Bot's intro: a new Bot says hello before any routine is offered", () => {
-    expect(starterOffer({ spec: chief, state: { ...fromTemplate(BOUND), intro: { status: "pending" } }, tasks: PAUSED })).toBeNull();
+  it("offers it under a new Bot's hello: the hello is OpenBots' own (intro.ts introHello) and the intro stays pending for good (D54)", () => {
+    expect(starterOffer({ spec: chief, state: { ...fromTemplate(BOUND), intro: { status: "pending" } }, tasks: PAUSED })?.routineId).toBe("morning-brief");
     expect(starterOffer({ spec: chief, state: { ...fromTemplate(BOUND), intro: { status: "sent", at: NOW } }, tasks: PAUSED })?.routineId).toBe("morning-brief");
     expect(starterOffer({ spec: chief, state: { ...fromTemplate(BOUND), intro: { status: "skipped", at: NOW } }, tasks: PAUSED })?.routineId).toBe("morning-brief");
   });

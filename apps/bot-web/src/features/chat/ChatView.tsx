@@ -239,7 +239,13 @@ export function ChatView(props: {
   const handoffLinks = useMemo(() => (onHome && slugOfBot !== null ? handoffChatLinks(handoffLedger.records, slugOfBot, [...botChats.chats, ...botChats.archived]) : []), [onHome, slugOfBot, handoffLedger.records, botChats.chats, botChats.archived]);
   const chatLinks = useMemo(() => (onHome ? (handoffLinks.length === 0 ? botChats.links : [...botChats.links, ...handoffLinks].toSorted((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))) : undefined), [onHome, botChats.links, handoffLinks]);
   const handoffBots = useHandoffBots();
-  const handoffNameOf = useCallback((botId: string) => handoffBots.identityOf(botId).name, [handoffBots]);
+  // Keyed by the names alone: the directory's records change with every Bot's activity, and a new
+  // function here would make the feed derive every row again on each streamed word.
+  const handoffNames = handoffBots.bots.map((entry) => `${entry.botId}\u0000${entry.name}`).join("\u0001");
+  const handoffIdentityOf = useRef(handoffBots.identityOf);
+  handoffIdentityOf.current = handoffBots.identityOf;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const handoffNameOf = useCallback((botId: string) => handoffIdentityOf.current(botId).name, [handoffNames]);
   const handoffOption = useMemo(() => (props.isBot && slugOfBot !== null ? { ledger: handoffLedger, nameOf: handoffNameOf } : null), [props.isBot, slugOfBot, handoffLedger, handoffNameOf]);
   const ruleOfferInstances = launcherInfo(useLauncher())?.devRuleOfferInstances;
   // A Bot's Slack chat (docs/hld/channels.md §5.2): the owner's own words, "via Slack", from the launcher.

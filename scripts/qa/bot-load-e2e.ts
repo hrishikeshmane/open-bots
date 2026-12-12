@@ -52,10 +52,10 @@ const delayMs = Number(values["delay-ms"]);
 const plain = Number(values.plain);
 
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bot-load-state-")));
-const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 delete env.OPEN_BOTS_T3_HOME;
 delete env.OPEN_BOTS_SERVER_HOME;
-delete env.OPEN_BOTS_SERVER_PORT;
+delete env.OPEN_BOTS_T3_PORT;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const out = path.resolve(values.out!);
 fs.mkdirSync(out, { recursive: true });
@@ -286,15 +286,25 @@ try {
     const gone = await page.waitFor("[data-testid=chat-missing]", { timeout: 20_000 }).then(() => true, () => false);
     check("a slug with no Bot still says there's no Bot called it", gone);
   }
-  // A bot.json that can't be read (no permission) says so with Retry, never "no Bot called"; Retry opens it once it reads.
+  // A bot.json that can't be read (no permission) never says "no Bot called". A browser that read it
+  // before paints from the copy it kept (lib/bots/directorySnapshot.ts, perf: a failed re-read leaves
+  // the copy); with no copy it says so in one line with Retry; Retry opens it once it reads.
   {
     const file = path.join(workspaceRoot, "bot.json");
     fs.chmodSync(file, 0o000);
     await page.goto(chat, { wait: false });
+    const kept = await page.waitFor("[data-testid=main-pane] [data-testid=composer-input]", { timeout: 20_000 }).then(() => true, () => false);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    const keptSeen = (await page.evaluate(READ)) as Seen;
+    check("an unreadable bot.json, in a browser that kept a copy: the chat still shows, never that the Bot is gone", kept && keptSeen.missing === null, keptSeen);
+    // This browser's kept directory goes before the app reads it (a browser that never read this Bot).
+    const forget = (await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "for (const key of Object.keys(localStorage)) if (key.startsWith('openbots:bot-directory:')) localStorage.removeItem(key);" })) as { identifier: string };
+    await page.goto(chat, { wait: false });
     const shown = await page.waitFor("[data-testid=chat-unreadable] [data-testid=bot-read-retry]", { timeout: 20_000 }).then(() => true, () => false);
     const seen = (await page.evaluate(READ)) as Seen;
     await page.screenshot(path.join(out, "unreadable-1440-light.png"));
-    check("an unreadable bot.json says so in one line with Retry, not that the Bot is gone", shown && seen.missing === null, seen);
+    await page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: forget.identifier });
+    check("an unreadable bot.json, with no copy kept, says so in one line with Retry, not that the Bot is gone", shown && seen.missing === null, seen);
     fs.chmodSync(file, 0o600);
     await page.click("[data-testid=chat-unreadable] [data-testid=bot-read-retry]").catch(() => undefined);
     const opened = await page.waitFor("[data-testid=main-pane] [data-testid=composer-input]", { timeout: 10_000 }).then(() => true, () => false);

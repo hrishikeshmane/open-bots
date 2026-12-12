@@ -76,7 +76,7 @@ for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE
 Object.assign(env, {
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: ports.t3,
+  OPEN_BOTS_SERVER_PORT: ports.t3,
   OPEN_BOTS_CONTROL_PORT: ports.control,
   OPEN_BOTS_WEB_PORT: ports.web,
   // The app's offline copy: pushes to a browser need it, and without it there is no banner.

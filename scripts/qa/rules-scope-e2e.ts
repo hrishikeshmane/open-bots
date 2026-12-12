@@ -43,8 +43,8 @@ for (const port of [values["t3-port"]!, values["control-port"]!]) {
 }
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-rules-scope-")));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT"]) delete (env as Record<string, string | undefined>)[name];
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT"]) delete (env as Record<string, string | undefined>)[name];
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 process.stdout.write(`private T3 on :${values["t3-port"]}, control API :${values["control-port"]} (state ${scratch})\n`);
 openbots("start", "--no-web", "--port", values["t3-port"]!, "--control-port", values["control-port"]!);

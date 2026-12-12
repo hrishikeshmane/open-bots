@@ -112,12 +112,12 @@ if (fakeOnly) {
 }
 const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
 if (fakeOnly) env.PATH = `${standIns}:${env.PATH ?? "/usr/bin:/bin"}`;
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) delete env[name];
 Object.assign(env, {
   HOME: home,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: state,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   // The download cache of the real $HOME (read only: the pinned server archive `npm run setup`
   // cached), which the launcher would look for under the scratch one (QA v0.6).
@@ -344,7 +344,12 @@ try {
   check(`6 every claude/codex process the run started (${seen.size}) had its own config dir under the scratch state`, strays.length === 0 && (fakeOnly || seen.size > 0), { strays, seen: [...seen.values()].map((entry) => `${entry.name.slice(0, 80)} → ${entry.configDir}`) });
   if (fakeOnly) {
     const runs = fs.existsSync(standInLog) ? fs.readFileSync(standInLog, "utf8").trim().split("\n").filter(Boolean) : [];
-    check(`6 no real claude or codex ran: only the stand-ins, probed (${runs.length} runs: ${[...new Set(runs)].join("; ") || "none"})`, runs.every((line) => / --version$| --help$/.test(line)), runs);
+    // Probes only: --version, a --help, the Codex sandbox trial (control/codexBotsConfig.mjs
+    // `codexSandboxTrial`: `codex sandbox -P openbots … -C <empty temp dir> -- true`), and the
+    // server's Claude capabilities probe (T3 ClaudeProvider `buildClaudeCapabilitiesProbeQueryOptions`:
+    // no prompt, no tools, hooks off, nothing saved). None starts a session.
+    const probe = (line: string) => / --version$| --help$/.test(line) || /^codex sandbox -P openbots (?:-c \S+ )*-C \S*openbots-codex-trial-\S+ -- true$/.test(line) || /^claude --output-format stream-json --verbose --input-format stream-json --setting-sources=\S+ --strict-mcp-config --no-session-persistence --settings \{\\?"disableAllHooks\\?":true\}$/.test(line);
+    check(`6 no real claude or codex ran: only the stand-ins, probed (${runs.length} runs: ${[...new Set(runs)].join("; ") || "none"})`, runs.every(probe), runs);
   }
 
   // ---- 7. control: a built-in with no home of its own writes into the canary ---------------------------

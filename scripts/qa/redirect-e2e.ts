@@ -75,8 +75,8 @@ const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
 if (real && fs.existsSync(path.join(devTools, "sandbox-tools.json"))) fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
 const webRoot = path.join(scratch, "web");
 fs.cpSync(dist, webRoot, { recursive: true });
-const env: Record<string, string | undefined> = { ...process.env, ...(real ? (devRootHostEnv() as Record<string, string>) : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
-for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "CODEX_HOME"]) delete env[name];
+const env: Record<string, string | undefined> = { ...process.env, ...(real ? (devRootHostEnv() as Record<string, string>) : {}), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web };
+for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "CODEX_HOME"]) delete env[name];
 const openbots = (...args: Array<string>) => execFileSync("nice", ["-n", "10", process.execPath, path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const SCOPES = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
 let cachedToken: { token: string; at: number } | null = null;
@@ -115,6 +115,8 @@ const composerState = `(() => {
   return {
     placeholder: input?.placeholder ?? null,
     placeholderFits: input ? (() => { const probe = document.createElement('span'); const style = getComputedStyle(input); probe.style.font = style.font; probe.style.whiteSpace = 'nowrap'; probe.style.position = 'absolute'; probe.style.visibility = 'hidden'; probe.textContent = input.placeholder; document.body.append(probe); const wide = probe.getBoundingClientRect().width; probe.remove(); return wide <= input.clientWidth + 1; })() : null,
+    // The same two widths, for a failure's detail (what overflows, by how much).
+    placeholderRoom: input ? (() => { const probe = document.createElement('span'); const style = getComputedStyle(input); probe.style.font = style.font; probe.style.whiteSpace = 'nowrap'; probe.style.position = 'absolute'; probe.style.visibility = 'hidden'; probe.textContent = input.placeholder; document.body.append(probe); const wide = Math.round(probe.getBoundingClientRect().width); probe.remove(); return { text: wide, field: input.clientWidth, padding: Math.round(parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd)), font: style.font }; })() : null,
     sendLabel: send?.getAttribute('aria-label') ?? null,
     dispatch: send?.getAttribute('data-dispatch') ?? null,
     hint: [...(composer?.querySelectorAll('span') ?? [])].map(text).find((line) => /↵ .* · .*↵/.test(line)) ?? null,
@@ -253,9 +255,10 @@ try {
     const typed = read(redirect, "typed-1440");
     const phone = read(redirect, "typed-390");
     const phoneEmpty = read(redirect, "empty-390");
-    check("waiting: the composer still says Message Research Scout (the send button carries the deny)", empty?.placeholder === "Message Research Scout", empty?.placeholder);
+    // Before you type, the field says what a send does (QA Q-02, shell-s2: bot-kit redirectPlaceholder).
+    check("waiting: the empty composer says a send denies: Deny and redirect Research Scout…", empty?.placeholder === "Deny and redirect Research Scout…", empty?.placeholder);
     check("waiting: the send button says Deny and send (the steer glyph), the hint says ⌘↵ queues", typed?.sendLabel === "Deny and send" && typed.dispatch === "redirect" && /↵ deny and send · \S+↵ queue/.test(typed.hint ?? ""), typed && { label: typed.sendLabel, dispatch: typed.dispatch, hint: typed.hint });
-    check("390: the hint is cut for the phone and fits on one line; no hint row; nothing wider than the screen", phoneEmpty?.placeholder === "Message Research Sc…" && phoneEmpty.placeholderFits === true && phone?.hint === null && (phone?.overflow ?? 1) <= 0 && (phone?.right ?? 999) <= 390, phoneEmpty && { placeholder: phoneEmpty.placeholder, fits: phoneEmpty.placeholderFits, hint: phone?.hint, overflow: phone?.overflow, right: phone?.right });
+    check("390: the hint is cut for the phone and fits on one line; no hint row; nothing wider than the screen", phoneEmpty?.placeholder === "Deny and redirect Research…" && phoneEmpty.placeholderFits === true && phone?.hint === null && (phone?.overflow ?? 1) <= 0 && (phone?.right ?? 999) <= 390, phoneEmpty && { placeholder: phoneEmpty.placeholder, fits: phoneEmpty.placeholderFits, room: (phoneEmpty as { placeholderRoom?: unknown }).placeholderRoom, hint: phone?.hint, overflow: phone?.overflow, right: phone?.right });
     check("390: once words are typed, a line says Sending denies the waiting request (none on a desktop)", phone?.phoneHint === "Sending denies the waiting request" && typed?.phoneHint === null, { phone: phone?.phoneHint, desktop: typed?.phoneHint });
     const after = read(redirect, "after-1440");
     check("Enter: the card left the dock, the run's line says Declined a command (one line, no second Denied), and the message is in the chat", redirect.get("cleared") === true && (after?.lines ?? []).some((line) => line.includes("Declined a command")) && !(after?.outcomes ?? []).some((line) => line.startsWith("Denied")) && (after?.bubbles ?? []).some((line) => line.includes(message)), after && { lines: after.lines, outcomes: after.outcomes, bubbles: after.bubbles, toast: after.toast });

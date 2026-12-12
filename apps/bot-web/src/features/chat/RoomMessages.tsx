@@ -15,7 +15,7 @@ import { PeerMarkdown, type PeerMention } from "@open-bots/bot-ui/markdown/PeerM
 import { toast } from "~/lib/toast";
 
 import type { RoomLine } from "../../lib/rooms";
-import { copyText, REPLY_TRAY, selectionIn, useHold, useMessageActions, YourReaction } from "./MessageRows";
+import { copyText, REPLY_TRAY, selectionIn, useHold, useMessageActions, WIDE_TABLE_BUBBLE, YourReaction } from "./MessageRows";
 import { messageTime } from "./messageTime";
 import { toggleMessageReaction, useReaction } from "./reactions";
 import type { ChatIdentity } from "./useBot";
@@ -49,7 +49,7 @@ export function RoomBotMessage(props: {
         <div
           {...hold}
           {...(tray ? ROW_FOCUS : null)}
-          className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-12rem),35rem)]", ROW_RING)}
+          className={cn("relative w-fit max-w-[min(80%,35rem)] rounded-bubble bg-bot-bubble px-3.5 py-2.5 max-md:max-w-[88%] @2xl/reply:max-w-[min(calc(100%-12rem),35rem)]", WIDE_TABLE_BUBBLE, ROW_RING)}
           data-author={line.author.kind === "bot" ? line.author.slug : undefined}
           data-line={line.id}
           data-message-target=""

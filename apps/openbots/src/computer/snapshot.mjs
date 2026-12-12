@@ -36,10 +36,19 @@ export function targetLocator(page, input) {
   return input.locator !== undefined ? page.locator(text) : page.locator(`css=${text}`);
 }
 
-/** Playwright's words for a ref that went stale, as the Bot should read them. */
+/**
+ * Chrome's answer to a command sent while a tab is between pages: just after a cross-site address
+ * committed, the tab's old page is no longer active and its new one not yet. The command did nothing.
+ */
+export function betweenPages(error) {
+  return /Not attached to an active page/i.test(String(error?.message ?? error));
+}
+
+/** Playwright's and Chrome's words for what went wrong, as the Bot or the owner should read them. */
 export function friendlyError(error) {
   const message = String(error?.message ?? error);
-  if (/aria-ref|No element matches|does not match any element|not attached|stale/i.test(message)) return "That element is gone or the ref is stale. Take a fresh snapshot and use its locator.";
+  if (betweenPages(message)) return "The page was still changing. Try again.";
+  if (/aria-ref|No element matches|does not match any element|Element is not attached|stale/i.test(message)) return "That element is gone or the ref is stale. Take a fresh snapshot and use its locator.";
   if (/strict mode violation/i.test(message)) return "That locator matches more than one element. Use a ref from a fresh snapshot.";
   if (/Timeout \d+ms exceeded|TimeoutError/i.test(message)) return "The page didn't get there in time.";
   if (/ERR_BLOCKED_BY_CLIENT/.test(message)) return "The browser stopped that page.";

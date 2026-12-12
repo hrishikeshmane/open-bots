@@ -71,7 +71,7 @@ status line to a nav item, a status sentence under each page title, and a **Voic
 
 | Group | Page | Changes |
 |---|---|---|
-| You | General | Bring in stays the first card (D20). **Appearance**: Theme (five tiles), **Chat width** (Narrow / Medium / Wide), **Motion** (System / Reduced), then §7's Your messages, Sidebar order, Check spelling. **Desktop app** group, in the desktop app only: Open at login, Quick ask |
+| You | General | Bring in stays the first card (D20). **Appearance**: Theme (five tiles), **Chat width** (Narrow / Medium / Wide), **Motion** (System / Reduced), then §7's Your messages and Check spelling (Sidebar order moved to Advanced › Sidebar, beside Show other chats: General had 11 rows against the 10 before a fold). **Desktop app** group, in the desktop app only: Open at login, Quick ask |
 | | Notifications | The banner when needed, then one group: the **day line**, Quiet hours (two fields and the switch), **Morning brief**, **Check-ins**. Then today's groups: This device, What gets pushed, Per Bot, Your own ntfy server, Limits |
 | | **Voice** (new) | Reading aloud: four voice tiles, Speed, Every voice on this browser ›. A note that a Bot can have its own voice. Dictation: Language, Microphone (with Test), Dictation key (read-only), Send when you let go. Shown when this browser can speak or record |
 | Your Bots | Models and usage | **Usage** first: the sentence card with its bar, then **Limits** (rings). Then §7's providers, then This week by Bot |

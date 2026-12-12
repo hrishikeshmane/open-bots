@@ -20,24 +20,9 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
+import { findChrome } from "./findChrome.mjs";
 
-export function findChrome() {
-  if (process.env.OPEN_BOTS_CHROME) return process.env.OPEN_BOTS_CHROME;
-  const root = path.join(os.homedir(), ".cache", "ms-playwright");
-  if (fs.existsSync(root)) {
-    // As browser.mjs: the headless shell runs on hosts whose libraries full Chromium lacks (AL2).
-    for (const dir of fs.readdirSync(root).sort().reverse()) {
-      for (const candidate of [
-        path.join(root, dir, "chrome-headless-shell-linux64", "chrome-headless-shell"),
-        path.join(root, dir, "chrome-linux64", "chrome"),
-        path.join(root, dir, "chrome-linux", "chrome"),
-      ]) {
-        if (fs.existsSync(candidate)) return candidate;
-      }
-    }
-  }
-  throw new Error("no Chrome found; set OPEN_BOTS_CHROME=/path/to/chrome");
-}
+export { findChrome };
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -192,7 +177,9 @@ export async function launchChrome({ args = [], headless = true, timeoutMs = 20_
         setTimeout(resolve, timeoutMs).unref();
       });
       const result = await pageSend("Page.navigate", { url: target });
-      if (wait) await loaded;
+      // A same-document navigation (only the #hash differs) fires no load event, and CDP says so by
+      // leaving out loaderId: waiting would sit out the whole timeout.
+      if (wait && result?.loaderId !== undefined) await loaded;
       return result;
     }
     async function click(selector) {

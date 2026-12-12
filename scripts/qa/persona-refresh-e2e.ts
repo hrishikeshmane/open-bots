@@ -70,7 +70,7 @@ const env = {
   ...process.env,
   OPEN_BOTS_DEV: "1",
   OPEN_BOTS_DEV_DIR: scratch,
-  OPEN_BOTS_T3_PORT: values["t3-port"]!,
+  OPEN_BOTS_SERVER_PORT: values["t3-port"]!,
   OPEN_BOTS_CONTROL_PORT: values["control-port"]!,
   OPEN_BOTS_WEB_PORT: values["web-port"]!,
 };
@@ -161,9 +161,9 @@ const theme = (dark: boolean): Step => ({ eval: `document.documentElement.classL
 const shoot = (name: string): ReadonlyArray<Step> =>
   shots === null ? [] : [{ screenshot: path.join(shots, `${name}-light.png`) }, theme(true), { sleep: 300 }, { screenshot: path.join(shots, `${name}-dark.png`) }, theme(false)];
 
-/** Edits the rules field on the edit page and saves; reports the Saved line. */
+/** Edits the rules field on the Bot panel's Instructions sub-page (D78: the old edit page is the panel) and saves; reports the Saved line. */
 const saveRules = (slug: string, rules: string, label: string): ReadonlyArray<Step> => [
-  { goto: `${web}/bots/${slug}/edit` },
+  { goto: `${web}/bots/${slug}/edit?section=instructions` },
   { waitFor: "[data-testid=bot-rules]" },
   { sleep: 600 },
   select("[data-testid=bot-rules]"),
@@ -237,7 +237,7 @@ try {
   // ---- bot-web -------------------------------------------------------------------------------------
   // The built bundle, not Vite's dev server: minified CSS and production code paths (B1).
   const viteLog = fs.openSync(path.join(scratch, "vite.log"), "a");
-  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web"], {
+  vite = spawn(process.execPath, [path.join(repo, "scripts/ws.mjs"), "preview", "@open-bots/bot-web", "--", "--bypass-lock"], {
     cwd: repo,
     env: { ...env, OPEN_BOTS_DEFAULT_SERVER_URL: t3Url },
     detached: true,

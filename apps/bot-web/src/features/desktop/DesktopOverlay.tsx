@@ -73,7 +73,9 @@ function Bridge(props: { readonly bridge: DesktopBridge }) {
     () =>
       bridge.onNavigate((path) => {
         void router.history.push(path);
-        window.dispatchEvent(new Event("openbots:navigated"));
+        // After the address changes: TanStack's history writes it in a microtask, so a listener
+        // reading `location.search` at once (a card link's `?card=`) would still see the old one.
+        window.setTimeout(() => window.dispatchEvent(new Event("openbots:navigated")), 0);
       }),
     [bridge, router],
   );

@@ -57,10 +57,10 @@ const scratchRoot = path.join(realHome, "opne-bots-dev", "scratch");
 fs.mkdirSync(scratchRoot, { recursive: true });
 const scratch = fs.realpathSync(fs.mkdtempSync(path.join(scratchRoot, "codex-live-")));
 fs.chmodSync(scratch, 0o700);
-const env: Record<string, string | undefined> = { ...process.env, ...(devRootHostEnv() as Record<string, string>), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
+const env: Record<string, string | undefined> = { ...process.env, ...(devRootHostEnv() as Record<string, string>), OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_WEB_PORT: values["web-port"]! };
 delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_HOME;
 delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_HOME;
-delete (env as Record<string, string | undefined>).OPEN_BOTS_SERVER_PORT;
+delete (env as Record<string, string | undefined>).OPEN_BOTS_T3_PORT;
 delete (env as Record<string, string | undefined>).CODEX_HOME;
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 // codex-bots on: without the flag a dev launcher registers it off at every start. No Claude here.

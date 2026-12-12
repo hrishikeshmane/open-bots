@@ -66,7 +66,12 @@ and how to check each claim yourself.
   machine (`127.0.0.1`, `localhost`, `0.0.0.0`, `::1`, `::`) and asks before the first connection to
   any other host. On Linux with Claude Code 2.1.296 the sandbox's link to that proxy does not come
   up, so a Bot's shell has no outbound network at all (checked offline the way the server runs a
-  Bot session). Bots still browse with WebFetch, which asks per site. See
+  Bot session). On a Mac (checked offline with Claude Code 2.1.345) that link works: a Bot's shell
+  connects nowhere directly, not even to a port or a socket on this computer, and reaches another
+  host only through the proxy, once you allow that host on a card. That includes this computer's
+  own network address (such as 192.168.1.20), where a program that listens on every address would
+  answer; OpenBots' server, launcher and Executor listen on 127.0.0.1 only and stay out of reach.
+  Bots still browse with WebFetch, which asks per site. See
   [FOUNDATION.md](../build/FOUNDATION.md) §5a, "Network".
 - **Each Bot shell has its own home.** OpenBots' server and every Bot session run with a `HOME` of
   their own (`~/.openbots/home`), each Bot shell gets its own writable `$HOME` and
@@ -231,6 +236,9 @@ Every day:
 - web pages and searches a Bot makes with Claude Code's own web tools (a fetch asks before it
   reaches a new site; this machine's addresses are blocked);
 - app calls through Executor to the services you connected;
+- with apps on, the app catalog and its icons from Executor's feed (catalog.executor.sh), each time
+  OpenBots lists apps: when it starts, and when an app page or a Bot's chat shows them. It sends
+  nothing about you or your Bots, only the request;
 - pushes, if you turn them on: to the ntfy server you chose, and Web Push (encrypted for the
   browser) to the push service of each browser you turned **This device** on in.
 - the text a reply's Read aloud speaks, only in a voice marked **Online** (Settings › Voice says so
@@ -240,7 +248,7 @@ Every day:
 Once:
 
 - `npm run setup` downloads the pinned server and the packages it builds with (npm and GitHub);
-- the pinned Executor release (checked by sha256) the first time OpenBots starts (unless you turned apps off), then the app catalog and its icons from Executor's feed (catalog.executor.sh);
+- the pinned Executor release (checked by sha256) the first time OpenBots starts (unless you turned apps off);
 - Claude Code from `downloads.claude.ai`, only when **Connect Claude** installs it because this computer has none ([what is checked](#the-claude-code-connect-claude-installs));
 - on an old-glibc host, Debian's glibc packages and patchelf;
 - the browser a Bot's computer runs, only when you press **Install the browser** in the Computer
@@ -256,8 +264,8 @@ When you import a signed Bot file that names a GitHub account: one request to Gi
 account's public SSH signing keys. It tells GitHub your IP address and the name. The answer is kept
 for 5 minutes.
 
-OpenBots has no telemetry. A started OpenBots sends nothing by itself except the provider checks
-below: the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
+OpenBots has no telemetry. A started OpenBots sends nothing by itself except the app catalog
+(above) and the provider checks below: the launcher starts the chat server with its usage telemetry, its built-in trace exporter,
 OpenTelemetry export and its provider update checks (a model list from GitHub, the CLIs' latest
 versions from npm) off, and Executor with its telemetry off. Bots' Claude Code runs with its
 non-essential traffic off (`CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`): no telemetry, error

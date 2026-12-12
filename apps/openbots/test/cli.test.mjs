@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { FAKE_EXECUTOR_LOCK, holdFakeExecutor } from "../src/control/executor.mjs";
 import { PACKAGED } from "../src/kit.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { freePort } from "./freePorts.mjs";
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "bin", "openbots.mjs");
 const CHALLENGE_MODULE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "src", "control", "challenge.mjs");
@@ -278,15 +279,6 @@ function cliAsync(args, env) {
     child.stderr.on("data", (chunk) => (stderr += chunk));
     child.on("exit", (status) => resolve({ status, stdout, stderr }));
   });
-}
-
-async function freePort() {
-  const { createServer } = await import("node:http");
-  const server = createServer();
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address();
-  await new Promise((resolve) => server.close(resolve));
-  return port;
 }
 
 /** A listener in this test process (so not the stand-in supervisor's) that logs what it gets. */

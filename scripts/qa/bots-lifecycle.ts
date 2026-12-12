@@ -72,7 +72,11 @@ const privateState = PRIVATE ? fs.mkdtempSync(path.join(os.tmpdir(), "openbots-l
 if (privateState !== null) {
   process.env.OPEN_BOTS_DEV = "1";
   process.env.OPEN_BOTS_DEV_DIR = privateState;
-  process.env.OPEN_BOTS_T3_PORT = values.port;
+  // The private server's port under both names: an OPEN_BOTS_SERVER_PORT the shell exports for
+  // another stack would otherwise disagree with --port, and the launcher refuses that.
+  process.env.OPEN_BOTS_SERVER_PORT = values.port;
+  process.env.OPEN_BOTS_SERVER_PORT = values.port;
+  for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME"]) delete process.env[name];
 }
 const web = `http://127.0.0.1:${values["web-port"]}`;
 const stateRoot = path.resolve(process.env.OPEN_BOTS_DEV_DIR ?? path.join(os.homedir(), "opne-bots-dev"));

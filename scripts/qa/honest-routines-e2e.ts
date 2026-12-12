@@ -62,7 +62,7 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 const slug = values.slug!;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "hr-honest-state-"));
 // A routine's card is declined after 3 s here (OPEN_BOTS_DEV_AWAY_DECLINE_MS; 10 minutes by default).
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_DEV_AWAY_DECLINE_MS: "3000" };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]!, OPEN_BOTS_DEV_AWAY_DECLINE_MS: "3000" };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 /** A command that may fail: its exit code and both outputs (a failure's status word is on stderr). */

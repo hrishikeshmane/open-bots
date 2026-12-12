@@ -812,8 +812,10 @@ function formatTimer(elapsedMs: number): string {
  * The label to show, held at least `dwellMs` once shown so each phrase can be read (a run can go
  * through "Thinking", "Reading 3 files" and "Running a command" in a second); the newest one
  * takes over when the current one's time is up. The first one's time starts when the words show.
+ * The one it replaced (`previous`, fading out) is dropped once `swapMs` is over: kept, the row
+ * read "WorkingWriting 3s" to find-in-page and a selection for the rest of the run (H6).
  */
-function useDwellLabel(label: string, dwellMs: number, firstAfterMs: number): { readonly current: string; readonly previous: string | null } {
+function useDwellLabel(label: string, dwellMs: number, firstAfterMs: number, swapMs: number): { readonly current: string; readonly previous: string | null } {
   const [shown, setShown] = useState<{ readonly current: string; readonly previous: string | null; readonly at: number }>(() => ({ current: label, previous: null, at: Date.now() + firstAfterMs }));
   useEffect(() => {
     if (label === shown.current) return;
@@ -821,6 +823,11 @@ function useDwellLabel(label: string, dwellMs: number, firstAfterMs: number): { 
     const timer = window.setTimeout(() => setShown((was) => (was.current === label ? was : { current: label, previous: was.current, at: Date.now() })), wait);
     return () => window.clearTimeout(timer);
   }, [label, shown, dwellMs]);
+  useEffect(() => {
+    if (shown.previous === null) return;
+    const timer = window.setTimeout(() => setShown((was) => (was === shown ? { ...was, previous: null } : was)), swapMs);
+    return () => window.clearTimeout(timer);
+  }, [shown, swapMs]);
   return shown;
 }
 
@@ -846,13 +853,15 @@ export const PendingRow = memo(function PendingRow(props: {
   readonly dwellMs?: number | undefined;
   /** When its words show after it arrives (--duration-typing-words), for the first label's dwell. */
   readonly wordsAfterMs?: number | undefined;
+  /** How long the replaced label fades out (--duration-typing-swap) before it leaves the row. */
+  readonly swapMs?: number | undefined;
 }) {
   const now = useNowSecond(true);
   const start = props.startedAt ? Date.parse(props.startedAt) : (props.fallbackStartMs ?? null);
   // The same number the fold will show: the run's work time, minus waiting on you.
   const elapsed = start !== null && Number.isFinite(start) ? now - start - (props.waitedMs ?? 0) : null;
   const canToggle = props.onToggle !== undefined && (props.stepCount ?? 0) > 0;
-  const label = useDwellLabel(props.label, props.dwellMs ?? 0, props.wordsAfterMs ?? 0);
+  const label = useDwellLabel(props.label, props.dwellMs ?? 0, props.wordsAfterMs ?? 0, props.swapMs ?? 0);
   const content = (
     // The words wait --duration-typing-words after the row arrives in a live chat, then fade in:
     // the mark first, alone (a row there when the chat opens shows its words at once).

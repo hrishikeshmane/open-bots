@@ -24,6 +24,8 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
+import { isPhoneCredential } from "../../connection/control";
+import { useConnectionState } from "../../connection/hooks";
 import { useBotChats } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
 import { messagePath } from "../../lib/messageLink";
@@ -66,8 +68,11 @@ function useSideChatReplies(environmentId: EnvironmentId | null, chats: Readonly
   const seen = useSyncExternalStore(subscribe, () => version);
   const wanted = useMemo(() => sideChatsToRead(chats), [chats]);
   const wantedKey = wanted.map((chat) => `${chat.threadId}\u0000${runStamp(chat)}`).join("\u0001");
+  // A page load lists the chats from the shell this browser kept before the server's connection is
+  // up: a read then fails at once and would be remembered for the chat's stamp. Read once it is up.
+  const connected = useConnectionState(environmentId)?.ready === true || isPhoneCredential();
   useEffect(() => {
-    if (!enabled || environmentId === null) return;
+    if (!enabled || environmentId === null || !connected) return;
     for (const chat of wanted) {
       // A reply still streaming: read once the run ends (its stamp changes then).
       if (chat.thread.activeRunId) continue;
@@ -85,7 +90,7 @@ function useSideChatReplies(environmentId: EnvironmentId | null, chats: Readonly
     }
     // wanted is compared by its key.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled, environmentId, wantedKey]);
+  }, [enabled, environmentId, wantedKey, connected]);
   return useMemo(() => {
     if (!enabled || environmentId === null) return [];
     return wanted.flatMap((chat) => {

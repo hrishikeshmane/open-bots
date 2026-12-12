@@ -15,8 +15,8 @@
 //   - the phone home has a search field that opens /bots/search, whose results open the chat;
 //   - Settings has no "In this browser" switches, the page never creates a Notification
 //     (the browser's stubbed to record any), and the per-Bot switch (Bot settings ›
-//     Notifications) is OFF and DISABLED while push isn't set up, says how to set it up with a
-//     link to /settings#notifications, and a click changes nothing (the launcher's mutedBots stays as it was).
+//     Notifications) is OFF with no switch while push can't reach this browser, says why with Set up
+//     to Settings › Notifications, and following it changes nothing (the launcher's mutedBots stays as it was).
 // Screenshots at 1440x900 and 390x844, dark and light.
 //
 //   node scripts/qa/search-e2e.ts --web-port 5197 [--t3-port 4821 --control-port 4822] --out /tmp/search-shots
@@ -48,7 +48,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "search-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -367,14 +367,16 @@ try {
     ...shots("08-settings-notifications-1440", [{ eval: "document.getElementById('push')?.scrollIntoView({ block: 'start' }), 'noop'" }]),
     // The per-Bot Notifications row is the Bot panel's Advanced › Notifications sub-page (the old `section=usage` link opens it).
     { goto: `${web}/bots/chief/edit?section=usage` },
-    { waitFor: "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-notifications-switch]" },
+    // Read once push's state is in (not "loading"). Where this browser can't get pushes (this stack
+    // serves no service worker) the row has no switch: it says why, with Set up to the Settings row that can.
+    { waitFor: "[data-testid=bot-panel-subpage][data-page=notifications] [data-testid=details-notifications]:not([data-push-setup=loading])" },
     { sleep: 900 },
     { eval: "document.querySelector('[data-testid=details-notifications]')?.scrollIntoView({ block: 'center' }), 'noop'" },
     { sleep: 400 },
     json("details-before", `${pushRow} return read();`),
-    { click: "[data-testid=details-notifications-switch]" },
+    { click: "[data-testid=details-notifications-settings]" },
     { sleep: 1_500 },
-    json("details-after", `${pushRow} return read();`),
+    json("details-after", "return { path: location.pathname, hash: location.hash, search: location.search, settings: !!document.querySelector('[data-testid=settings]') };"),
     { viewport: [390, 844] },
     { goto: `${web}/settings#notifications` },
     { waitFor: "[data-testid=settings]" },
@@ -386,7 +388,7 @@ try {
     { sleep: 12_000 },
     notes("notes"),
   ];
-  // The stored mute state before the browser touches anything: a click on the disabled switch must leave it as is.
+  // The stored mute state before the browser touches anything: following Set up must leave it as is.
   const startNotifications = await control.notifications();
   const mutedAtStart: ReadonlyArray<string> | null = startNotifications.ok ? [...startNotifications.value.config.mutedBots] : null;
   const stepsFile = path.join(scratch, "steps.json");
@@ -473,10 +475,13 @@ try {
   const stored = await control.notifications();
   check("push isn't set up on this private stack (no ntfy topic, no Web Push device)", stored.ok && stored.value.configured !== true && (stored.value.webPush?.subscriptions.length ?? 0) === 0, stored.ok ? { configured: stored.value.configured, devices: stored.value.webPush?.subscriptions.length } : stored.error);
   check("Bot settings › Notifications and usage shows the Notifications row in view", before?.visible === true, before);
-  check("…while push isn't set up its switch is OFF and DISABLED", before?.on === "off" && before.setup === "none" && before.checked === "false" && before.disabled === true, before);
-  check("…its line says how to set push up and links to /settings#notifications", /Set up push in/.test(before?.text ?? "") && /Settings › Notifications/.test(before?.linkText ?? "") && /^\/settings#notifications$/.test(before?.link ?? ""), before);
+  // Since 6a24ae52 the row offers no switch it can't honour: it says why this browser can't get pushes
+  // (DevicePush BOT_PUSH_SET_UP) and Set up opens the Settings › Notifications row that can.
+  check("…while push isn't set up it is OFF with no switch to flip", before?.on === "off" && before.setup === "none" && before.checked === null && before.disabled === false, before);
+  check("…its line says why, and Set up links to Settings › Notifications", /can't get pushes|need a secure address|blocks notifications|Home Screen|pushes only through ntfy/.test(before?.text ?? "") && before?.linkText === "Set up" && /^\/settings(\?row=[\w-]+)?#notifications$/.test(before?.link ?? ""), before);
   check("…and never claims a push it can't send (no \"Pushes to\", no \"Muted\")", !/Pushes to|Muted for this Bot/.test(before?.text ?? ""), before);
-  check("a click on the disabled switch changes nothing on the page", after?.on === "off" && after.checked === "false" && after.disabled === true && after.text === before?.text, { before, after });
+  const landed = seen.get("details-after") as { path: string; hash: string; search: string; settings: boolean } | undefined;
+  check("Set up opens Settings › Notifications (where push is set up)", landed?.path === "/settings" && landed.hash === "#notifications" && landed.settings === true, landed);
   check("…nor in the launcher: the stored mute state is unchanged (mutedBots before the browser run vs after)", mutedAtStart !== null && stored.ok && JSON.stringify([...stored.value.config.mutedBots].sort()) === JSON.stringify([...mutedAtStart].sort()), { mutedAtStart, mutedBots: stored.ok ? stored.value.config.mutedBots : stored.error });
   const made = (seen.get("notes") as Array<unknown> | undefined) ?? null;
   check("the page made no Notification, with old switches on and a reply and a request while hidden", Array.isArray(made) && made.length === 0, made);

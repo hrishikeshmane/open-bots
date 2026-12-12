@@ -13,7 +13,7 @@ import { assertSandboxed, BOX_INNER, boxArgs, CANT_ISOLATE, chromeArgs, findBoxP
 import { createDownloadStore, sanitizeDownloadName, saveDownloadTo } from "../src/computer/downloads.mjs";
 import { createComputerHost } from "../src/computer/host.mjs";
 import { computerPaths, computerRoot, ensureComputerDirs } from "../src/computer/paths.mjs";
-import { shotName } from "../src/computer/snapshot.mjs";
+import { friendlyError, shotName } from "../src/computer/snapshot.mjs";
 import { scratchDir } from "./scratch.mjs";
 
 const mode = (file) => fs.statSync(file).mode & 0o777;
@@ -116,6 +116,21 @@ describe("the seccomp trial", () => {
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(noRenderer), waitMs: 0 }), new RegExp(CANT_ISOLATE));
     await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ extra: ["--no-sandbox"] })), waitMs: 0 }), /without its protections/);
   });
+  it("waits for a renderer read before it installed its filter, and fails closed if it never does", async () => {
+    // Chrome retitles a forked renderer a moment before the renderer installs its filter.
+    const procRoot = fakeProc(boxTree({ renderer: 0 }));
+    let reads = 0;
+    const filterOnSecondLook = async () => {
+      reads += 1;
+      fs.writeFileSync(path.join(procRoot, "14", "status"), "Name:\tx\nSeccomp:\t2\n");
+    };
+    const procs = await seccompTrial(10, { procRoot, waitMs: 10_000, sleep: filterOnSecondLook });
+    assert.equal(reads, 1);
+    assert.equal(procs.find((proc) => proc.type === "renderer").seccomp, 2);
+    let waited = 0;
+    await assert.rejects(seccompTrial(10, { procRoot: fakeProc(boxTree({ renderer: 0 })), waitMs: 300, sleep: async (ms) => { waited += ms; await new Promise((resolve) => setTimeout(resolve, ms)); } }), /its pages run without a seccomp filter/);
+    assert.ok(waited >= 200, "it looked again until the deadline");
+  });
   it("finds the box by the profile its bwrap binds", () => {
     const procRoot = fakeProc({ 1: { children: [10, 20], cmdline: ["node"] }, 20: { cmdline: ["/b/bwrap", "--unshare-net", "--bind", "/other", "/other"] }, ...boxTree() });
     assert.equal(findBoxPid("/p", { parent: 1, procRoot }), 10);
@@ -144,6 +159,14 @@ describe("files", () => {
     assert.deepEqual(Object.keys(rows[1]), ["ts", "tool", "site", "decision", "by", "callId", "shot", "text"]);
     assert.throws(() => appendAudit(file, { tool: "x", decision: "maybe" }), /audit decision/);
     assert.deepEqual(readAudit(file, { limit: 1 }).map((row) => row.site), ["b.example"]);
+  });
+  it("tells a tab between pages from a stale ref, in words for whoever reads it", () => {
+    // Chrome's answer to a Reload sent just after a cross-site address committed (seen in the box test).
+    const between = new Error('page.reload: Protocol error (Page.reload): Not attached to an active page\nCall log:\n  - waiting for navigation until "commit"');
+    assert.equal(friendlyError(between), "The page was still changing. Try again.");
+    for (const stale of ["locator.click: Element is not attached to the DOM", 'locator.click: Selector "aria-ref=e9" does not match any element', "No element matches selector aria-ref=e3"]) {
+      assert.match(friendlyError(new Error(stale)), /^That element is gone or the ref is stale\./, stale);
+    }
   });
   it("names a shot by its tool call, else by time", () => {
     assert.equal(shotName("toolu_01ABC-x"), "toolu_01ABC-x.jpg");
@@ -178,7 +201,13 @@ function fakeOpened() {
     },
     goBack: async () => visits.push(["back"]),
     keyboard: { press: async (combo) => page.onPress?.(combo) },
-    reload: async () => visits.push(["reload"]),
+    /** Errors the next Reloads throw, in order (Chrome's answer while the tab is between pages). */
+    reloadFailures: [],
+    reload: async () => {
+      const failure = page.reloadFailures.shift();
+      if (failure) throw failure;
+      visits.push(["reload"]);
+    },
     title: async () => "Shop",
     ariaSnapshot: async () => '- button "Buy" [ref=e1]',
     waitForLoadState: async () => {},
@@ -461,6 +490,25 @@ describe("the host", () => {
       assert.deepEqual([step.by, step.decision, step.site, step.text], ["owner", "free", "news.example", "You opened https://news.example/today"]);
       await host.input("bot-1", { type: "releaseControl" });
       assert.equal(host.status("bot-1").url, "https://news.example/today", "the Bot's tab stays where the owner left it");
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("sends the owner's Reload again when Chrome refused it because the tab was between pages", async () => {
+    const { host, fake } = setup();
+    try {
+      await host.listen("bot-1");
+      await host.input("bot-1", { type: "takeControl" });
+      await host.input("bot-1", { type: "navigate", url: "https://news.example/today" });
+      const { page } = fake.calls.opened;
+      page.reloadFailures.push(new Error("page.reload: Protocol error (Page.reload): Not attached to an active page"), new Error("page.reload: Protocol error (Page.reload): Not attached to an active page"));
+      assert.deepEqual(await host.input("bot-1", { type: "reload" }), { controller: "you" });
+      assert.deepEqual(page.visits.at(-1), ["reload"], "the page reloaded once its new page was active");
+      assert.equal(page.reloadFailures.length, 0);
+      // Any other failure is the owner's to read at once.
+      page.reloadFailures.push(new Error("page.reload: net::ERR_CONNECTION_REFUSED"));
+      await assert.rejects(host.input("bot-1", { type: "reload" }), (error) => error.status === 502 && error.message === "The site could not be reached.");
     } finally {
       await host.close();
     }

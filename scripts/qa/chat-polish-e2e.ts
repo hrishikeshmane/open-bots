@@ -52,7 +52,7 @@ for (const port of [values["web-port"], values["t3-port"], values["control-port"
 if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
 
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "chat-polish-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -295,16 +295,15 @@ try {
     showToolbar(rowOf("user", "-2")),
     { sleep: 300 },
     { screenshot: path.join(out, "07-chat-1440-light.png") },
-    // Accent: Neutral (Settings › Appearance; Bot color is Grok's default).
+    // Your messages: Gray (Settings › Appearance; Bot color is Grok's default).
     { goto: `${web}/settings` },
     waitFor("document.querySelector('[data-testid=accent-select]')"),
     ...theme(false),
     { eval: "document.getElementById('appearance')?.scrollIntoView({ block: 'start' }), 'noop'" },
     { sleep: 400 },
     { screenshot: path.join(out, "08-settings-appearance-1440-light.png") },
-    { click: "[data-testid=accent-select]" },
-    { sleep: 300 },
-    { eval: "[...document.querySelectorAll('[role=option]')].find((option) => option.textContent?.includes('Neutral'))?.click(), 'noop'" },
+    // "Your messages": a segmented Bot color | Gray (Settings as one dialog, shell-s5), stored as accent "neutral".
+    { click: "[data-testid=accent-select] [data-value=neutral]" },
     { sleep: 300 },
     json("pref", "return JSON.parse(localStorage.getItem('openbots.prefs.v1') ?? '{}').accent ?? null;"),
     { goto: `${web}/bots/${slug}` },
@@ -452,7 +451,7 @@ try {
   };
   const [r = 0, g = 0, b = 0] = rgb(seen.get("bubble-color"));
   check("by default your bubble takes the Bot's color (Accent: Bot color; a red Bot: a red tint)", r > g + 8 && r > b + 8, seen.get("bubble-color"));
-  check("Settings › Appearance › Accent: Neutral is saved", seen.get("pref") === "neutral", seen.get("pref"));
+  check("Settings › Appearance › Your messages: Gray is saved as accent neutral", seen.get("pref") === "neutral", seen.get("pref"));
   const [pr = 0, pg = 0, pb = 0] = rgb(seen.get("bubble-neutral"));
   check("…and with it your bubble is the neutral gray", Math.max(pr, pg, pb) - Math.min(pr, pg, pb) <= 3, seen.get("bubble-neutral"));
   check("a phone shows no hover toolbar", seen.get("phone-toolbar") === 0, seen.get("phone-toolbar"));

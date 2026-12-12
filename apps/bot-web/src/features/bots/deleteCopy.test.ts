@@ -27,8 +27,10 @@ describe("the delete dialog's account of the conversation (RC-09)", () => {
     expect(deleteKeptLines({ managed: false, transcripts: info(), codex: true })[0]).toBe("Claude's transcripts and Codex's session logs of its chats, filed under that folder");
   });
 
-  it("says what stays: the server's database copy and the app-tool record always, the transcripts when they can't go", () => {
-    const always = ["The chat's copy in the server's database: the server hides a deleted chat but doesn't erase it", "The record of which app tools it used (names and times, no contents), if it had apps"];
+  it("says what stays: the server's note of the chat and the app-tool record always, the transcripts when they can't go", () => {
+    // Server 0.1.15 purges a deleted chat's messages, runs and title (its thread-content.purge
+    // effect): only the chat's ids and times stay, so the dialog never says its copy is kept.
+    const always = ["A note in the server's database that the chat existed (its ids and times): the server erases a deleted chat's messages", "The record of which app tools it used (names and times, no contents), if it had apps"];
     expect(deleteKeptLines({ managed: true, transcripts: info() })).toEqual(always);
     expect(deleteKeptLines({ managed: false, transcripts: info() })).toEqual(["Claude's transcripts of its chats, filed under that folder", ...always]);
     expect(deleteKeptLines({ managed: true, transcripts: undefined })[0]).toMatch(/too old to remove them/);

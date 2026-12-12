@@ -51,9 +51,8 @@ export function starterWhen(schedule: RoutineSpec["schedule"]): RoutineWhen | nu
 }
 
 /**
- * The starter routine to offer in a Bot's home chat, or null: the Bot came from a template, its
- * creation intro isn't still waiting to go (the Bot says hello first: the offer then takes its place
- * after the intro, FLOW-WALK A23), the routine is marked `suggestEnable`, its task exists and is
+ * The starter routine to offer in a Bot's home chat, or null: the Bot came from a template (its
+ * hello comes first in the chat, FLOW-WALK A23), the routine is marked `suggestEnable`, its task exists and is
  * still paused, and the owner hasn't answered its offer. The first in the template's order; one at
  * a time.
  */
@@ -64,7 +63,9 @@ export function starterOffer(input: {
   readonly tasks: ReadonlyArray<{ readonly id: string; readonly enabled: boolean }>;
 }): StarterOffer | null {
   const { spec, state } = input;
-  if (state.install.source.kind !== "template" || state.intro?.status === "pending") return null;
+  // A pending intro no longer holds it (D54): a new Bot's hello is OpenBots' own, shown at once, and
+  // its intro stays "pending" for good, so the offer follows the hello in the chat.
+  if (state.install.source.kind !== "template") return null;
   for (const routine of spec.starterRoutines) {
     if (routine.suggestEnable !== true) continue;
     const taskId = state.routines[routine.id]?.scheduledTaskId;

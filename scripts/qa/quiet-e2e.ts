@@ -81,7 +81,7 @@ if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new E
 
 const BEFORE = values.before === true;
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "quiet-e2e-state-"));
-const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_T3_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
@@ -154,7 +154,12 @@ function settingsState() {
   const page = document.querySelector("[data-testid=settings]");
   // T3's SettingsSection: its rows are the group, the section's last child (calm-ui: Settings on T3's layout).
   const groups = [...(page?.querySelectorAll("[data-settings-section] > :last-child") ?? [])].filter(vis);
-  const groupRows = groups.reduce((sum, group) => sum + [...group.children].filter(vis).length, 0);
+  // A list of signed-in devices is one row however many browsers this run paired (each browser run pairs one).
+  const groupRows = groups.reduce((sum, group) => {
+    const rows = [...group.children].filter(vis);
+    const devices = rows.filter((row) => row.matches("[data-testid=device-row]") || row.querySelector(":scope > [data-testid=device-row]") !== null).length;
+    return sum + rows.length - Math.max(0, devices - 1);
+  }, 0);
   const folds = [...(page?.querySelectorAll("[data-testid^=fold-]") ?? [])].filter(vis);
   return {
     section: page?.getAttribute("data-section") ?? null,
@@ -191,6 +196,9 @@ function wizardState() {
     recheck: [...(wizard?.querySelectorAll("button") ?? [])].some((button) => /re-check/i.test(button.textContent)),
     skip: vis(wizard?.querySelector("[data-testid=wizard-skip]")),
     fits: wizard ? wizard.getBoundingClientRect().bottom <= innerHeight + 1 && wizard.getBoundingClientRect().top >= -1 : null,
+    // Setup is one calm screen (install-ux, SetupScreen.tsx): the one thing that blocks, its words and its command.
+    fix: wizard?.querySelector("[data-testid=setup-fix]") ? { check: wizard.querySelector("[data-testid=setup-fix]").getAttribute("data-check"), title: wizard.querySelector("#setup-fix-title")?.textContent.trim() ?? null, command: !!wizard.querySelector("[data-testid=setup-fix] code, [data-testid=setup-fix] pre, [data-testid=setup-fix] [data-testid=command-line]") || /tools install/.test(wizard.querySelector("[data-testid=setup-fix]").textContent) } : null,
+    allChecks: vis(wizard?.querySelector("[data-testid=wizard-all-checks]")),
   };
 }
 
@@ -213,13 +221,17 @@ function pageState() {
     title: document.title,
     pane: vis(q("[data-testid=details-pane]")),
     drawer: vis(q("[data-testid=details-drawer]")),
-    // The panel's toggle: the chat header's (shell design §3: the name is the title menu, the toggle on the right).
+    // The panel's toggles (shell-s2): a desktop home chat's pill and the circle at the header's end; a
+    // phone's pill alone. None inside the panel itself.
     toggles: all('[aria-label="Toggle details"], [data-testid=chat-pill-toggle]').filter(vis).map((element) => element.getAttribute("aria-pressed")),
+    paneToggles: all('[data-testid=details-pane] [aria-label="Toggle details"], [data-testid=details-pane] [data-testid=chat-pill-toggle], [data-testid=details-drawer] [aria-label="Toggle details"]').filter(vis).length,
     // The header (G2): the Bot's name is the title menu's button; no pill, no shield in a Bot's header.
     header: {
       name: text(q("[data-testid=chat-header-name]")) || null,
       titleLabel: q("[data-testid=chat-title]")?.getAttribute("aria-label") ?? null,
       titleInView: inView(q("[data-testid=chat-title]")),
+      // A phone's header: the Bot's pill beside Back (it opens the Bot sheet).
+      phonePillInView: inView(q("[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]")),
       // A desktop home chat (shell design §3, Grok): the face and name in a pill that opens the panel, Share at the end.
       pillLabel: q("[data-testid=chat-header] [data-testid=chat-pill-toggle]")?.getAttribute("aria-label") ?? null,
       share: vis(q("[data-testid=chat-header] [data-testid=chat-share]")),
@@ -341,7 +353,8 @@ function pageState() {
     // The phone header: the Bot's pill (the title menu's button) must sit in the solid part, above the 18px fade.
     phoneHeader: (() => {
       const header = q("[data-testid=chat-phone-header]");
-      const row = q("[data-testid=chat-phone-header] [data-testid=chat-title]");
+      // The pill (the panel's toggle, shell-s2: a phone header is Back and the pill, no title menu).
+      const row = q("[data-testid=chat-phone-header] [data-testid=chat-pill-toggle]");
       if (!header || !row) return null;
       return { solidBottom: header.getBoundingClientRect().bottom - 18, rowBottom: row.getBoundingClientRect().bottom, background: getComputedStyle(header).backgroundImage };
     })(),
@@ -645,7 +658,7 @@ try {
   type State = ReturnType<typeof pageState>;
   const at = (label: string) => (rest.get(label) ?? null) as State | null;
   const home = at("home-1440");
-  check("1: Home on a computer opens a Bot's chat (no Home page), its panel closed, the pill unpressed", home !== null && home.path.startsWith("/bots/") && !home.pane && JSON.stringify(home.toggles) === '["false"]', home && { path: home.path, pane: home.pane, toggles: home.toggles });
+  check("1: Home on a computer opens a Bot's chat (no Home page), its panel closed, the pill and the header's circle unpressed", home !== null && home.path.startsWith("/bots/") && !home.pane && JSON.stringify(home.toggles) === '["false","false"]', home && { path: home.path, pane: home.pane, toggles: home.toggles });
   check("2: Home shows no server card, no project/chat counts, no plan line and no ⌘K hint", home !== null && !home.serverDetails && !home.homeCounts && !home.projectsText && !home.homePlan && !home.kbdHint, home && { server: home.serverDetails, counts: home.homeCounts, plan: home.homePlan, kbd: home.kbdHint });
   check("4: Home opens a Bot when there are Bots: no picker and no empty state", home !== null && home.homeEmpty === null, home?.homeEmpty);
   check("2: the theme button is gone from the footer", home?.themeToggle === 0, home?.themeToggle);
@@ -657,13 +670,8 @@ try {
   const badged = (value: State | null, slug: string, words: RegExp) => value?.rows[slug]?.badge === "needs-you" && words.test(value.rows[slug]?.label ?? "") && (value.rows[slug]?.line ?? "") !== "";
   check("4/S1: needs-you is the face's badge, said in words by the row's name and line: Research Scout (approval), Chief of Staff (handoff); Inbox Triage none", badged(home, SCOUT, /needs you/i) && badged(home, CHIEF, /needs you/i) && /handoff/i.test(home!.rows[CHIEF]!.line) && home!.rows[INBOX]?.badge === null, home?.rows);
   check("4: a row at rest shows no status word, tag or dot, only its time (calm-ui §1.1, shell design §1)", Object.values(home?.rows ?? { none: { extras: 1 } }).every((row) => row.extras === 0), home?.rows);
-  check(
-    `S5: the sandbox is ${sandboxRed ? "red, and Home's one banner names it, outside Settings" : "green here; the one banner shows only while something blocks"}`,
-    sandboxRed === null ? false : sandboxRed ? home!.readiness.length === 1 && /sandbox/i.test(home!.readiness[0] ?? "") : home!.readiness.length <= 1,
-    home?.readiness,
-  );
   const idleChat = at("chat-idle-1440");
-  check("1: a Bot's chat opens with the Bot panel closed, the header's toggle (unpressed) opens it", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
+  check("1: a Bot's chat opens with the Bot panel closed, the header's pill and circle (unpressed) open it", idleChat !== null && !idleChat.pane && JSON.stringify(idleChat.toggles) === '["false","false"]', idleChat && { pane: idleChat.pane, toggles: idleChat.toggles });
   // G2 (shell design §3): the header is the Bot's face and name (the title menu's button) and the toggle; no pill, no shield.
   // Shell design §3 (Grok): a home chat's header is the Bot's face and name in a pill that opens its panel, and the panel's round toggle; Share is the panel's; no shield.
   const headerOk = (value: State | null, name: string) => value !== null && !value.header.pill && value.header.access === 0 && value.header.name === name && value.header.pillLabel === `${name}: show panel` && !value.header.share && value.header.titleLabel === null;
@@ -708,7 +716,7 @@ try {
   check("4/S1: the phone home badges the Bots that need you, said in words by the row's name and line", Object.entries(phoneHome?.rows ?? {}).some(([slug]) => badged(phoneHome, slug, /needs you/i)) && Object.values(phoneHome?.rows ?? { none: { extras: 1 } }).every((row) => row.extras === 0), phoneHome?.rows);
   for (const label of ["chat-idle-390", "chat-approval-390", "chat-handoff-390"]) {
     const value = at(label);
-    check(`3/S4: ${label}: the phone's Bot sheet says 'Asks for important things'; the header is Back, the Bot's pill (its chats) and the toggle`, footSafety(at(`${label}:panel`)) && value !== null && value.header.back && value.header.titleInView && !value.header.pill && value.header.access === 0 && JSON.stringify(value.toggles) === '["false"]', { safety: at(`${label}:panel`)?.safety, header: value?.header, toggles: value?.toggles });
+    check(`3/S4: ${label}: the phone's Bot sheet says 'Asks for important things'; the header is Back and the Bot's pill (the panel's toggle)`, footSafety(at(`${label}:panel`)) && value !== null && value.header.back && value.header.phonePillInView && !value.header.pill && value.header.access === 0 && JSON.stringify(value.toggles) === '["false"]', { safety: at(`${label}:panel`)?.safety, header: value?.header, toggles: value?.toggles });
     check(`2: ${label}: nothing says 'coming soon', no Computer button`, value !== null && value.soon === 0 && value.computerLinks === 0, value && { soon: value.soon, computer: value.computerLinks });
   }
   const phoneApproval = at("chat-approval-390");
@@ -879,7 +887,7 @@ try {
     ...shots("14-account-popover-1440"),
   ]);
   const p = (label: string) => (panel.get(label) ?? null) as State | null;
-  check("1: the header's toggle opens the Bot panel (pressed); the panel has Close and its settings tab (Advanced), no second toggle", p("panel-closed")?.pane === false && JSON.stringify(p("panel-closed")?.toggles) === '["false"]' && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true"]' && p("panel-open")?.panelHeader.close === true && p("panel-open")?.panelHeader.gear.length === 1 && p("panel-open")?.panelHeader.gear[0]?.label === "Advanced", { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles, header: p("panel-open")?.panelHeader });
+  check("1: the header's toggle opens the Bot panel (the pill and the circle pressed); the panel has Close and its settings tab (Advanced), no toggle of its own", p("panel-closed")?.pane === false && JSON.stringify(p("panel-closed")?.toggles) === '["false","false"]' && p("panel-open")?.pane === true && JSON.stringify(p("panel-open")?.toggles) === '["true","true"]' && p("panel-open")?.paneToggles === 0 && p("panel-open")?.panelHeader.close === true && p("panel-open")?.panelHeader.gear.length === 1 && p("panel-open")?.panelHeader.gear[0]?.label === "Advanced", { closed: p("panel-closed")?.toggles, open: p("panel-open")?.toggles, inPanel: p("panel-open")?.paneToggles, header: p("panel-open")?.panelHeader });
   check(
     "1: from the keyboard, Enter on the pill opens the panel (the focus stays on it, pressed, 'Inbox Triage: hide panel'); Enter again closes it",
     p("panel-enter-open")?.pane === true && p("panel-enter-open")?.focused === "Inbox Triage: hide panel" && p("panel-enter-open")?.focusedPressed === "true" && p("panel-enter-closed")?.pane === false && p("panel-enter-closed")?.focused === "Inbox Triage: show panel" && p("panel-enter-closed")?.focusedPressed === "false",
@@ -945,10 +953,19 @@ try {
   check("2: the account menu shows no server version (no plumbing)", popover?.accountHost !== null && popover?.accountHost !== undefined && !/server \d|nightly/.test(popover.accountHost), popover?.accountHost);
   check("2: the account menu has no plan card; one Usage row opens the usage figure", popover?.accountPlanCard === false && sheet?.accountPlanCard === false && /^Usage/.test(popover?.accountProviders ?? ""), { popover: popover?.accountProviders, sheet: sheet?.accountProviders });
   check("2: no theme control in the account menu or sheet, nor at rest (it is Settings › General's, check 9)", popover?.appearance === 0 && popover.themeToggle === 0 && sheet?.appearance === 0 && sheet.themeToggle === 0 && home?.appearance === 0, { popover: popover?.appearance, sheet: sheet?.appearance, home: home?.appearance, toggle: popover?.themeToggle });
+  // S5 (v07): a computer's Home is a Bot's chat (no Home page, so no Home banner, shell-s1): a red
+  // sandbox is the account menu's "Finish setting up" row (to setup's screen, which names it: check 7)
+  // and the phone home's row, outside Settings.
+  const phoneHomeReady = at("home-390")?.readiness ?? [];
+  check(
+    `S5: the sandbox is ${sandboxRed ? "red, and the account menu and the phone home say to finish setting up, outside Settings" : "green here; nothing says to finish setting up"}`,
+    sandboxRed === null ? false : sandboxRed ? popover?.accountReadiness === true && phoneHomeReady.length === 1 && /Finish setting up/.test(phoneHomeReady[0] ?? "") : popover?.accountReadiness === false && phoneHomeReady.length === 0,
+    { popover: popover?.accountReadiness, phoneHome: phoneHomeReady, desktopHome: home?.readiness },
+  );
   check(
     "2/S5: readiness: the account menu lists it only while something needs you",
-    sandboxRed === null ? false : popover?.accountReadiness === (home!.readiness.length > 0) && sheet?.accountReadiness === (home!.readiness.length > 0),
-    { popover: popover?.accountReadiness, sheet: sheet?.accountReadiness, banner: home?.readiness },
+    sandboxRed === null ? false : popover?.accountReadiness === sandboxRed && sheet?.accountReadiness === sandboxRed,
+    { popover: popover?.accountReadiness, sheet: sheet?.accountReadiness, red: sandboxRed },
   );
 
   // ---- S1/S2 across navigation, then the answers; S3 by tapping Always allow --------------------
@@ -1081,7 +1098,7 @@ try {
   const scrolled = (rules.get("scrolled-390") ?? null) as State | null;
   check(
     "MUST 1: on a phone, scrolled, the Bot's pill sits in the header's solid part (an 18px fade below it, whatever the inset)",
-    scrolled?.phoneHeader !== null && scrolled?.phoneHeader !== undefined && scrolled.phoneHeader.rowBottom <= scrolled.phoneHeader.solidBottom + 0.5 && /calc\(100% - 18px\)/.test(scrolled.phoneHeader.background) && scrolled.header.titleInView && (scrolledFeed?.scrollable !== true || (scrolledFeed.scrollTop ?? 0) > 0),
+    scrolled?.phoneHeader !== null && scrolled?.phoneHeader !== undefined && scrolled.phoneHeader.rowBottom <= scrolled.phoneHeader.solidBottom + 0.5 && /calc\(100% - 18px\)/.test(scrolled.phoneHeader.background) && scrolled.header.phonePillInView && (scrolledFeed?.scrollable !== true || (scrolledFeed.scrollTop ?? 0) > 0),
     { header: scrolled?.phoneHeader, feed: scrolledFeed, title: scrolled?.header },
   );
   check("S6: …the one the rule sent says so: 'Allowed by your rule (Chief of Staff → Inbox Triage)'", inboxPeers.some((peer) => (peer.consent ?? "").startsWith("Allowed by your rule (Chief of Staff → Inbox Triage)")), inboxPeers.map((peer) => peer.consent));
@@ -1090,7 +1107,8 @@ try {
   const sstate = (label: string) => json(label, `return (${settingsState.toString()})();`);
   const wstate = (label: string) => json(label, `return (${wizardState.toString()})();`);
   const countIn = (label: string, root: string | null, full = false) => json(label, `return (${countAtoms.toString()})(${JSON.stringify(root)}, ${full});`);
-  const SECTION_IDS = ["general", "computer", "permissions", "notifications", "usage", "updates", "advanced"];
+  // Settings' nine pages in its nav's order (shell-s5 §7: You, Your Bots, This app).
+  const SECTION_IDS = ["general", "notifications", "voice", "usage", "permissions", "channels", "computer", "updates", "advanced"];
   const sectionSteps = (width: number) =>
     SECTION_IDS.flatMap((id) => [{ goto: `${web}/settings#${id}` }, { waitFor: "[data-testid=settings]" }, ...dark, { sleep: 1_200 }, sstate(`settings-${id}-${width}`), countIn(`count:settings-${id}-${width}`, "[data-app-modal]", true), ...shots(`m5b-settings-${id}-${width}`)]);
   const m5b = browse("m5b", [
@@ -1236,11 +1254,13 @@ try {
   }
   const wizard = (m5b.get("wizard-1440") ?? null) as WizardState | null;
   if (sandboxRed) {
-    check("7: with a red sandbox, /welcome is the 3-step wizard on Connect", wizard?.shown === true && wizard.step === "connect" && wizard.steps.length === 3, wizard);
-    check("7/S5: the red sandbox is the Connect step's row, outside Advanced", wizard?.rows.some((row) => row.id === "sandbox" && row.status === "error") === true, wizard?.rows);
+    // Setup is one calm screen now (install-ux 200fe4c9): only what blocks, one thing at a time.
+    check("7: with a red sandbox, /welcome is setup's one screen on that one thing", wizard?.shown === true && wizard.step === "fix" && wizard.fix?.check === "sandbox", wizard);
+    check("7/S5: the red sandbox is named there, outside Advanced, with the command that fixes it", wizard?.fix?.title === "Your Bots' commands can't run safely yet" && wizard.fix.command === true, wizard?.fix);
   } else check("7: nothing blocks, so /welcome went straight to a Bot's chat", wizard?.path.startsWith("/bots/") === true && wizard.shown === false, wizard);
   if (wizard?.shown) {
-    check("7: no Re-check (it polls); Skip for now is there; passed checks fold into one line", !wizard.recheck && wizard.skip && /checks? passed/.test(wizard.passed ?? ""), wizard);
+    // Passed checks are no longer listed at all (one thing at a time): Details opens every check in Settings.
+    check("7: no Re-check (it polls); Not now is there; every other check is one tap away (Details)", !wizard.recheck && wizard.skip && wizard.allChecks, wizard);
     // simplify §0 hand-counts the old page at ~55 and the wizard at ~8; this counter takes each step's number and name apart (6 of them).
     check(`7: setup at 1440 has ${m5bCounts["setup-1440"]?.total} elements (Get ready ~55 by hand; the wizard ≤18 here with the red sandbox's command to copy, one thing at a time)`, (m5bCounts["setup-1440"]?.total ?? 99) <= 18, m5bCounts["setup-1440"]?.items);
     const phoneWizard = (m5b.get("wizard-390") ?? null) as WizardState | null;

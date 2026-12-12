@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import { toChatItem } from "./chatView.ts";
 import { describeError } from "./commands.ts";
-import { serverCopy, serverNote, serverSentence } from "./copy.ts";
+import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
 
 // Built at runtime so this file holds no such string itself (the copy guard reads strings).
 const NAME = ["T", "3"].join("");
@@ -96,5 +96,38 @@ describe("the chat's rows keep the Bot's words (review of fix/qa-2-ui, P2)", () 
       expect(toChatItem(row({ type: "system_notice", message: text }))).toMatchObject({ message: text });
       expect(toChatItem(row({ type: "something_new", title: text, runId: null }))).toMatchObject({ title: text });
     }
+  });
+});
+
+describe("withoutSenderNote (a reply that repeats the line the server put before its prompt)", () => {
+  // contracts orchestrationV2.ts `withMessageSenderNote`: the model reads it before a routine's
+  // prompt, a handoff and an MCP message; a Bot that repeats it must not show it (people never read the name).
+  const scheduled = `[${NAME} Code: scheduled task "scheduled-task:abc" sent this prompt, not the user typing in this chat.]`;
+  const agent = `[${NAME} Code: the agent in ${NAME} thread "thread:1" sent this message, not the user.]`;
+  const linked = `[${NAME} Code: the agent in ${NAME} thread "thread:1" on linked environment "env:2" sent this message, not the user.]`;
+  const tools = `[${NAME} Code: this message came through ${NAME} Code's tools, not from the user typing in this chat.]`;
+
+  it("drops the line when a reply repeats it, at the start or anywhere on a line of its own", () => {
+    expect(withoutSenderNote(`${scheduled}\n\nGood morning! Here is your brief.`)).toBe("Good morning! Here is your brief.");
+    expect(withoutSenderNote(`Here is your brief.\n\n${agent}\n\nDone.`)).toBe("Here is your brief.\n\nDone.");
+    expect(withoutSenderNote(`${linked}\nOk.`)).toBe("Ok.");
+    expect(withoutSenderNote(`  ${tools}  \n\nOk.`)).toBe("Ok.");
+    expect(withoutSenderNote(scheduled)).toBe("");
+  });
+
+  it("hides the start of one while it streams in, never after", () => {
+    expect(withoutSenderNote(`[${NAME} Co`, true)).toBe("");
+    expect(withoutSenderNote(`[${NAME} Code: scheduled task "sch`, true)).toBe("");
+    expect(withoutSenderNote(`Hello\n[`, true)).toBe("Hello\n");
+    expect(withoutSenderNote(`[${NAME} Co`, false)).toBe(`[${NAME} Co`);
+  });
+
+  it("leaves the Bot's own words, a quote inside a sentence and code byte-identical", () => {
+    for (const text of [...BOTS_WORDS, `It said ${scheduled} in the log.`, "[1] a footnote", "[x] done", `\`${scheduled}\``, `[${NAME} Code: something else]`]) expect(withoutSenderNote(text)).toBe(text);
+  });
+
+  it("the feed's reply never shows it", () => {
+    const item = toChatItem({ item: { id: "i1", runId: "r1", providerTurnId: null, nativeItemRef: null, parentItemId: null, status: "completed", title: null, startedAt: null, completedAt: null, updatedAt: null, type: "assistant_message", messageId: "m1", text: `${scheduled}\n\nGood morning.`, streaming: false, attachments: [] }, position: 1, visibility: "local" } as never);
+    expect((item as { text?: string } | null)?.text).toBe("Good morning.");
   });
 });

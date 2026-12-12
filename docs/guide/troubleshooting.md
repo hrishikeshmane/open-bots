@@ -102,7 +102,7 @@ how much; a link in it counts as the real path). Pick a state folder you own who
 `OPEN_BOTS_HOME=<that folder> openbots setup`, and keep `OPEN_BOTS_HOME` set for every `openbots`
 command (put the `export` in your shell's rc file).
 
-**Setup says Bots' commands "can't run safely here yet", or the app's first screen (or Settings › Computer › Bot's computer › Sandbox) flags the sandbox: Bot sessions refuse to start.**
+**Setup says Bots' commands "can't run safely here yet", the app's first screen (or Settings › Computer › Bot's computer › Sandbox) flags the sandbox, or a Bot's reply fails with "The sandbox isn't ready" (`TOOLS_MISSING` under Details): Bot sessions refuse to start.**
 On Linux, `bwrap` or `socat` is missing or doesn't work, and OpenBots' own copies couldn't stand
 in (they are Linux x64 only). Setup's line names the one command for your distro
 (`openbots setup --verbose` adds the reason). Install them (`sudo apt install bubblewrap socat` or

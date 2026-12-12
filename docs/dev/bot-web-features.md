@@ -282,7 +282,7 @@ bot-ui's `MeterRing` from `ContextWindowMeter`; General ends with the Desktop ap
 `only: "desktop"` and a browser's search, palette and links never see them; `proactive` has: the Morning brief and Check-ins rows, `ProactiveSettings.tsx`, sit in the Quiet hours group; `voice` has: `VoiceSettings.tsx`, below); their pieces mount through stand-ins named as settings-plus §5 names them
 (`later.tsx`; SP2's day line and banner have landed). Its blocks are `rows.tsx`: `Section` (a 12px label over a `--group`),
 `Row` (an optional 32px icon tile), `SwitchRow`, `Segmented`, `Fold`, and the ghost select class
-`SELECT`; `settings.css` makes buttons pills inside it. Settings › General › Sidebar order is bot-kit
+`SELECT`; `settings.css` makes buttons pills inside it. Settings › Advanced › Sidebar order is bot-kit
 prefs `roster.sidebarOrder` ("recent" | "yours", this device), passed to `buildRosterView` by `useRoster`.
 **Settings › Voice** (`VoiceSettings.tsx`, settings-plus §1.8) is this browser's own, in localStorage
 `openbots.voice-prefs.v1` beside the consent document (`features/voice/voicePrefs.ts`): the reading

@@ -15,7 +15,7 @@
 //
 // Never points anywhere but an isolated server: the T3 token comes from `openbots --dev token`,
 // the control API token from `<state>/control/token`, both for `$OPEN_BOTS_DEV_DIR` (default
-// ~/opne-bots-dev); the server on `--port` (default `$OPEN_BOTS_T3_PORT`, else 4773) and the control
+// ~/opne-bots-dev); the server on `--port` (default `$OPEN_BOTS_SERVER_PORT`, else 4773) and the control
 // API on `--control-port` (default `$OPEN_BOTS_CONTROL_PORT`, else 4779). A private stack's
 // scratch env reaches only that stack (roster-e2e.mjs).
 import { execFileSync } from "node:child_process";
@@ -30,6 +30,8 @@ import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
 import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
 import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import { mockupLayout } from "./roster-lib.mjs";
+// @ts-ignore: plain JS helper
+import { serverPortFromEnv } from "../lib/serverPort.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -40,7 +42,7 @@ const { values } = parseArgs({
     only: { type: "string" },
     work: { type: "string" },
     cleanup: { type: "string" },
-    port: { type: "string", default: process.env.OPEN_BOTS_T3_PORT ?? "4773" },
+    port: { type: "string", default: serverPortFromEnv(process.env, "4773") },
     "control-port": { type: "string", default: process.env.OPEN_BOTS_CONTROL_PORT ?? "4779" },
     instance: { type: "string", default: "fake" },
     placed: { type: "boolean", default: false },
@@ -151,6 +153,8 @@ if (values.cleanup) {
     const model = { instanceId: values.instance!, model: "default" };
     const projectId = await withT3Script(options, (t3) => t3.ensureProject({ workspaceRoot, title: bot.name }));
     await withT3Script(options, (t3) => t3.writeFile(workspaceRoot, "bot.json", botJson));
+    // A Bot's instructions, as a real one has (a group chat copies them into its seat: roomSeats.mjs).
+    await withT3Script(options, (t3) => t3.writeFile(workspaceRoot, "AGENTS.md", `# ${bot.name}\n\n${spec.persona.rules}\n`));
     const threadId = await withT3Script(options, (t3) => t3.launchThread({ projectId, title: bot.name, model, runtimeMode: "approval-required" }));
     await withT3Script(options, (t3) => t3.pinThread(threadId));
     if (environmentId !== null) {

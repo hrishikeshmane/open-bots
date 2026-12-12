@@ -29,6 +29,10 @@ vi.mock("../../lib/commands", () => ({
   },
 }));
 vi.mock("../../lib/files", () => ({ removeUpload: async () => null }));
+// The server's connection: up unless a test says otherwise (a cold page load paints from the kept shell first).
+let connectionReady = true;
+vi.mock("../../connection/hooks", () => ({ useConnectionState: () => ({ ready: connectionReady }) }));
+vi.mock("../../connection/control", () => ({ isPhoneCredential: () => false }));
 vi.mock("./viewer", () => ({ downloadFile: async () => undefined, previewBotFile: () => undefined }));
 vi.mock("@tanstack/react-router", () => ({ useRouter: () => ({ history: { push: (href: string) => pushed.push(href) } }) }));
 
@@ -78,6 +82,7 @@ beforeEach(() => {
   replies = {};
   reads.length = 0;
   pushed.length = 0;
+  connectionReady = true;
   host = document.createElement("div");
   document.body.append(host);
 });
@@ -98,6 +103,19 @@ describe("useFileMessages", () => {
     expect(seen.get("out/chart.png")).toEqual({ messageId: "x1", threadId: "thread:abc", href: "/bots/chief/chats/~abc#message=x1" });
     expect(seen.get("out/archived.md")?.threadId).toBe("old");
     expect(reads.toSorted()).toEqual(["old", "side-a", "thread:abc"]);
+  });
+
+  it("reads no side chat before the server's connection is up, then reads it once it is (a cold load from the kept shell)", async () => {
+    listed = { chats: [side("side-a", 3)], archived: [] };
+    replies = { "side-a": [reply("a1", "[S](out/s.md)", 3)] };
+    connectionReady = false;
+    await render();
+    expect(reads).toEqual([]);
+    expect(seen.get("out/s.md")).toBeUndefined();
+    connectionReady = true;
+    await render();
+    expect(reads).toEqual(["side-a"]);
+    expect(seen.get("out/s.md")?.threadId).toBe("side-a");
   });
 
   it("keeps the home chat's link on a tie, and the home chat's own path", async () => {

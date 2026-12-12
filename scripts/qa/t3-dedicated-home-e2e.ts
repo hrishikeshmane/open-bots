@@ -154,10 +154,10 @@ function server(label: string, { dev, t3Port, env: extra = {}, drop = [] }: { de
   const state = path.join(root, label);
   fs.mkdirSync(state, { recursive: true });
   const env: Record<string, string> = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined));
-  for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_SERVER_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_DEV_DIR", "OPEN_BOTS_DEV", "OPEN_BOTS_DEDICATED_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", ...drop]) delete env[name];
+  for (const name of ["OPEN_BOTS_T3_HOME", "OPEN_BOTS_SERVER_HOME", "OPEN_BOTS_T3_PORT", "OPEN_BOTS_HOME", "OPEN_BOTS_DEV_DIR", "OPEN_BOTS_DEV", "OPEN_BOTS_DEDICATED_HOME", "CLAUDE_CONFIG_DIR", "CODEX_HOME", ...drop]) delete env[name];
   Object.assign(env, {
     ...(dev ? { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state } : { OPEN_BOTS_HOME: state }),
-    OPEN_BOTS_T3_PORT: String(t3Port),
+    OPEN_BOTS_SERVER_PORT: String(t3Port),
     OPEN_BOTS_CONTROL_PORT: String(t3Port + 1),
     ...(fs.existsSync(path.join(glibc, "ld-linux-x86-64.so.2")) ? { OPEN_BOTS_GLIBC_DIR: glibc } : {}),
     ...(patchelf !== null && fs.existsSync(patchelf) ? { OPEN_BOTS_PATCHELF: patchelf } : {}),
@@ -440,7 +440,14 @@ try {
 
 // ---- the processes and the real home --------------------------------------------------------------------
 const procs = [...seenProcs.values()];
-const providerProcs = procs.filter((proc) => !proc.launcher && /(^|[/ ])(claude|codex|t3|t3\.bin|otelcol-contrib)( |$)/.test(proc.name.split(" ").map((part) => path.basename(part)).join(" ")));
+// The program itself (argv[0], or the script a node runs): a host's own wrapper can start helpers that
+// name the CLI only as an argument ("<shim>-telemetry -t codex", with the HOME the wrapper chose),
+// which is the wrapper's doing, not a process of the CLI's.
+const programOf = (name: string) => {
+  const [first = "", second = ""] = name.split(" ").map((part) => path.basename(part));
+  return /^node(\d+)?$/.test(first) ? second : first;
+};
+const providerProcs = procs.filter((proc) => !proc.launcher && /^(claude|codex|t3|t3\.bin|otelcol-contrib)$/.test(programOf(proc.name)));
 const wrongHome = providerProcs.filter((proc) => !insideRoot(proc.home));
 check(`every T3, claude and codex process of the run (${providerProcs.length}) ran with a dedicated HOME under the scratch state`, providerProcs.length > 0 && wrongHome.length === 0, wrongHome);
 const claudes = providerProcs.filter((proc) => /claude/.test(proc.name) && !/otelcol/.test(proc.name));

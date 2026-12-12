@@ -15,6 +15,7 @@ import { describe, it } from "node:test";
 import { browserLauncher } from "../src/browser.mjs";
 import { busyLocalPorts, connectMain, localLink, OUTPUT_MARKER, pairingFromRemote, parseConnectArgs, parseRemoteOutput, redact, remoteScript, sshExecArgs, tunnelArgs } from "../src/connect.mjs";
 import { scratchDir } from "./scratch.mjs";
+import { freePorts } from "./freePorts.mjs";
 
 const TOKEN = "KA4TZEYL23NP";
 // A pairing link carries a one-time launcher ticket (control/tickets.mjs), never the master token.
@@ -23,18 +24,6 @@ const CONTROL_TICKET = "obt_ticket-for-the-test-0123456789abcdefghijklm";
 function remoteLine(ports, overrides = {}) {
   const link = `http://127.0.0.1:${ports.web}/pair?host=${encodeURIComponent(`http://127.0.0.1:${ports.server}`)}&control=${encodeURIComponent(`http://127.0.0.1:${ports.control}`)}#token=${TOKEN}&controlTicket=${CONTROL_TICKET}`;
   return { openbots: "0.5.0", serverVersion: "0.0.0", environmentId: "env-remote", home: "/home/u/.openbots", ports, expiresIn: "15m", link, ...overrides };
-}
-
-async function freePorts(count) {
-  const servers = [];
-  for (let i = 0; i < count; i += 1) {
-    const server = net.createServer();
-    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-    servers.push(server);
-  }
-  const ports = servers.map((server) => server.address().port);
-  await Promise.all(servers.map((server) => new Promise((resolve) => server.close(resolve))));
-  return ports;
 }
 
 describe("connect's arguments", () => {

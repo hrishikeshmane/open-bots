@@ -2,7 +2,7 @@ import type { ChatQuestion } from "@open-bots/t3-adapter/types";
 import { describe, expect, it } from "vite-plus/test";
 
 import { approvalActions, approvalOutcomeLabel, approvalRequestView } from "./approvals.ts";
-import { composerKeyAction, composerPlaceholder, draftChangedSince, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectDeniesLine, resolveDispatch, shortBotName } from "./composer.ts";
+import { composerKeyAction, composerPlaceholder, draftChangedSince, PHONE_PLACEHOLDER_CHARS, REDIRECT_PHONE_HINT, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, resolveDispatch, shortBotName } from "./composer.ts";
 import { classifyConnectorTool, connectorActionLabel, connectorTool, parseToolName } from "./connectors.ts";
 import { displayRecipient, presentOutboundDraft } from "./drafts.ts";
 import { clampMessage, dayCaption, dayKey, formatClock, formatDuration, formatWorkingTimer, isoAt, liveThoughtLine, MESSAGE_CLAMP_CHARS, previousDayKey } from "./format.ts";
@@ -372,6 +372,26 @@ describe("composer hint with a long Bot name (QA-040)", () => {
     expect(shortBotName("ab😀cdefgh", 4)).toBe("ab😀…");
     expect(shortBotName("Ana, Bot", 5)).toBe("Ana…");
     expect(composerPlaceholder(long, "start")).toBe(`Message ${shortBotName(long, 48)}`);
+  });
+
+  it("keeps a phone's whole line within PHONE_PLACEHOLDER_CHARS: a long lead-in gives the name less room, or none", () => {
+    const phone = (line: string) => Array.from(line).length <= PHONE_PLACEHOLDER_CHARS;
+    // 390 measured 239px of "Deny and redirect Research Sc…" in a 234px field (redirect-e2e).
+    expect(redirectPlaceholder("Research Scout", 12, undefined, PHONE_PLACEHOLDER_CHARS)).toBe("Deny and redirect Research…");
+    expect(redirectPlaceholder("Chief of Staff", 12, undefined, PHONE_PLACEHOLDER_CHARS)).toBe("Deny and redirect Chief of…");
+    expect(redirectPlaceholder("Ana", 12, undefined, PHONE_PLACEHOLDER_CHARS)).toBe("Deny and redirect Ana…");
+    expect(redirectPlaceholder("Research Scout", 12, { denies: ["Run a command"], leaves: 1 }, PHONE_PLACEHOLDER_CHARS)).toBe("Deny 1 of 2 and redirect…");
+    expect(composerPlaceholder("Research Scout", "queue", 12, PHONE_PLACEHOLDER_CHARS)).toBe("Queue a follow-up for…");
+    expect(composerPlaceholder("Research Scout", "start", 12, PHONE_PLACEHOLDER_CHARS)).toBe("Message Research Sc…");
+    expect(composerPlaceholder("Research Scout", "steer", 12, PHONE_PLACEHOLDER_CHARS)).toBe("Steer Research Sc…");
+    for (const name of ["Research Scout", long, "Ana", "Chief of Staff"]) {
+      expect(phone(redirectPlaceholder(name, 12, undefined, PHONE_PLACEHOLDER_CHARS))).toBe(true);
+      expect(phone(redirectPlaceholder(name, 12, { denies: ["a"], leaves: 1 }, PHONE_PLACEHOLDER_CHARS))).toBe(true);
+      for (const dispatch of ["start", "steer", "queue"] as const) expect(phone(composerPlaceholder(name, dispatch, 12, PHONE_PLACEHOLDER_CHARS))).toBe(true);
+    }
+    // A desktop line is as before.
+    expect(redirectPlaceholder("Research Scout")).toBe("Deny and redirect Research Scout…");
+    expect(redirectPlaceholder("Chief of Staff", 48, { denies: ["a"], leaves: 1 })).toBe("Deny 1 of 2 and redirect Chief of Staff…");
   });
 });
 

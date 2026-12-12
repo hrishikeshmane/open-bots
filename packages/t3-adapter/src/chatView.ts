@@ -33,7 +33,7 @@ import { compactDynamicToolOutput, htmlRenderFromToolItem } from "@t3tools/share
 
 import { createCodexTurnFailureOverlay } from "./codexTurnFailure.ts";
 import { contextWindowView, latestProviderTurnTokenUsage } from "./contextWindow.ts";
-import { serverCopy, serverNote, serverSentence } from "./copy.ts";
+import { serverCopy, serverNote, serverSentence, withoutSenderNote } from "./copy.ts";
 import { presentResumeCompaction } from "./resumeCompaction.ts";
 import { scheduledTaskIdOfMessageId } from "./scheduledRuns.ts";
 import { shareStructure } from "./structural.ts";
@@ -221,7 +221,7 @@ export function toChatItem(row: Row): ChatItem {
         ...(item.freshContext === true ? { freshContext: true as const } : {}),
       };
     case "assistant_message":
-      return { ...common, kind: "assistant", messageId: item.messageId, text: item.text, streaming: item.streaming, attachments: attachments(item.attachments) };
+      return { ...common, kind: "assistant", messageId: item.messageId, text: withoutSenderNote(item.text, item.streaming), streaming: item.streaming, attachments: attachments(item.attachments) };
     case "reasoning":
       return { ...common, kind: "reasoning", text: item.text, streaming: item.streaming };
     case "proposed_plan":

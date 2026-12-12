@@ -13,6 +13,7 @@ import { probeWhenUp, writeEndpoints } from "../src/control/endpoints.mjs";
 import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
+import { freePort } from "./freePorts.mjs";
 
 function fakeMachine() {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-probe-")));
@@ -34,15 +35,6 @@ function get(port, token, url) {
     req.on("error", reject);
     req.end();
   });
-}
-
-/** A port nothing listens on (yet). */
-async function freePort() {
-  const probe = http.createServer();
-  await new Promise((resolve) => probe.listen(0, "127.0.0.1", resolve));
-  const { port } = probe.address();
-  await new Promise((resolve) => probe.close(resolve));
-  return port;
 }
 
 /** A stand-in T3 on `port`: its well-known environment route, nothing else. */

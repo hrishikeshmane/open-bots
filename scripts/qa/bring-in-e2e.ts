@@ -92,7 +92,7 @@ for (const home of [both, homes.hostile]) {
 
 const env: Record<string, string | undefined> = { ...process.env };
 for (const key of Object.keys(env)) if (/^(OPEN_BOTS_|ANTHROPIC_|CLAUDE_CODE_USE_|AWS_)|^(CLAUDE_CONFIG_DIR|CODEX_HOME)$/.test(key)) delete env[key];
-Object.assign(env, { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_T3_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web, OPEN_BOTS_TEST_IMPORT_HOME: both });
+Object.assign(env, { OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: state, OPEN_BOTS_SERVER_PORT: ports.t3, OPEN_BOTS_CONTROL_PORT: ports.control, OPEN_BOTS_WEB_PORT: ports.web, OPEN_BOTS_TEST_IMPORT_HOME: both });
 const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
 const startArgs = ["--port", ports.t3, "--control-port", ports.control, "--web-port", ports.web];
 const t3Url = `http://127.0.0.1:${ports.t3}`;
@@ -453,8 +453,12 @@ try {
   check("hostile: nothing in that home (or outside it) changed", changedHostile.length === 0, changedHostile);
   if (values.shots) await page.screenshot(path.join(values.shots, "hostile-preview-desktop-1440x900-light.png"));
 
-  const errors = page.consoleErrors.filter((line) => !/favicon|ResizeObserver/.test(line));
-  check("no page errors", errors.length === 0, errors);
+  // While the pinned server starts it answers its environment probe 503 with no CORS header for
+  // about half a second, which Chrome reports as a CORS error (the server's own startup guard: not
+  // ours to fix, D81; cold-cache-e2e narrows the same line). Every other error still fails this.
+  const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
+  const errors = page.consoleErrors.filter((line) => !/favicon|ResizeObserver/.test(line) && !starting.test(line));
+  check("no page errors (but the starting server's CORS-less 503)", errors.length === 0, errors);
 } catch (error) {
   check("the run", false, String((error as Error)?.stack ?? error));
 } finally {

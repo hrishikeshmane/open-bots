@@ -107,6 +107,37 @@ describe("AppRouteModal", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it("Esc a field inside already used (it cleared New Bot's search) keeps the modal open; the next Esc closes it", async () => {
+    const onClose = vi.fn();
+    function Search() {
+      const [value, setValue] = useState("trip");
+      return (
+        <input
+          data-testid="search"
+          onChange={(event) => setValue(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && value !== "") {
+              event.preventDefault();
+              setValue("");
+            }
+          }}
+          value={value}
+        />
+      );
+    }
+    await mount(onClose, <Search />);
+    const field = document.querySelector<HTMLInputElement>("[data-testid=search]")!;
+    act(() => field.focus());
+    await press("Escape", field);
+    await settle();
+    expect(field.value).toBe("");
+    expect(popup()).not.toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await press("Escape", field);
+    await settle();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("the X closes it", async () => {
     const onClose = vi.fn();
     await mount(onClose);

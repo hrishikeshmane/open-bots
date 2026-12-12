@@ -55,6 +55,7 @@ import * as path from "node:path";
 import { parseArgs } from "node:util";
 
 import { chromeEnv, reapLaunchDaemons } from "./dbus-reaper.mjs";
+import { findChrome } from "./findChrome.mjs";
 
 // OPEN_BOTS_QA_FOCUS_PULSE=1 sends every page a window `focus` event every 2.5 s, as a person
 // switching back to the tab does. Headless Chrome never fires one, and bot-web re-reads what a
@@ -78,38 +79,6 @@ const { values } = parseArgs({
     timeout: { type: "string", default: "20000" },
   },
 });
-
-function findChrome() {
-  if (process.env.OPEN_BOTS_CHROME) return process.env.OPEN_BOTS_CHROME;
-  // Playwright's browsers: $PLAYWRIGHT_BROWSERS_PATH, ~/.cache/ms-playwright (Linux) or
-  // ~/Library/Caches/ms-playwright (macOS); the headless shell first, newest revision first.
-  const roots = [
-    process.env.PLAYWRIGHT_BROWSERS_PATH && process.env.PLAYWRIGHT_BROWSERS_PATH !== "0" ? process.env.PLAYWRIGHT_BROWSERS_PATH : null,
-    path.join(os.homedir(), ".cache", "ms-playwright"),
-    path.join(os.homedir(), "Library", "Caches", "ms-playwright"),
-  ].filter(Boolean);
-  const revision = (dir) => Number(/-(\d+)$/.exec(dir)?.[1] ?? 0);
-  for (const root of roots) {
-    if (!fs.existsSync(root)) continue;
-    const dirs = fs.readdirSync(root).filter((dir) => dir.startsWith("chromium"));
-    // Headless shells before full Chromium, each newest first.
-    dirs.sort((a, b) => Number(b.startsWith("chromium_headless_shell")) - Number(a.startsWith("chromium_headless_shell")) || revision(b) - revision(a));
-    for (const dir of dirs) {
-      for (const candidate of [
-        path.join(root, dir, "chrome-headless-shell-linux64", "chrome-headless-shell"),
-        path.join(root, dir, "chrome-headless-shell-mac-arm64", "chrome-headless-shell"),
-        path.join(root, dir, "chrome-headless-shell-mac-x64", "chrome-headless-shell"),
-        path.join(root, dir, "chrome-linux64", "chrome"),
-        path.join(root, dir, "chrome-linux", "chrome"),
-        path.join(root, dir, "chrome-mac-arm64", "Chromium.app", "Contents", "MacOS", "Chromium"),
-        path.join(root, dir, "chrome-mac", "Chromium.app", "Contents", "MacOS", "Chromium"),
-      ]) {
-        if (fs.existsSync(candidate)) return candidate;
-      }
-    }
-  }
-  throw new Error("no Chrome found; set OPEN_BOTS_CHROME=/path/to/chrome");
-}
 
 /** In server-offline-e2e's user namespace: its flag, root, and a uid map that isn't the host's identity map. */
 function insideQaUserNamespace() {
