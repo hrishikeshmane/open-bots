@@ -74,6 +74,12 @@ export interface TasksInput {
   readonly routines?: ReadonlyArray<TaskRoutine>;
   /** The group chat a seat chat belongs to (rooms), by chat id. */
   readonly roomOf?: (threadId: string) => { readonly slug: string; readonly name: string } | null;
+  /**
+   * Cards held out of sight for now (by request id): a new card waits as long as the chat and the
+   * sidebar keep it hidden (roster `holdRows`, `SELF_ANSWER_GRACE_MS`), since the Bot's level may
+   * answer it first. Held cards are neither listed nor counted.
+   */
+  readonly heldCards?: ReadonlySet<string>;
   /** A Bot's name as its row shows it (bot-web `botName`); the slug when unknown. */
   readonly nameOf?: (slug: string) => string;
 }
@@ -183,6 +189,10 @@ export function buildTasks(input: TasksInput): Tasks {
   for (const chat of chats) {
     const bot = byProject.get(chat.projectId)!;
     const request = chat.pendingRuntimeRequest;
+    if (request !== null && input.heldCards?.has(request.id)) {
+      busy.add(chat.id);
+      continue;
+    }
     if (request !== null) {
       const read = preview(chat.id)?.pending ?? null;
       const detail = read?.requestId === request.id ? read : null;
@@ -225,7 +235,12 @@ export function buildTasks(input: TasksInput): Tasks {
     }
   }
 
-  const routineIn = (chat: TaskChat) => routines.find((routine) => routine.lastRunStatus === "running" && (routine.threadId === chat.id || (routine.threadId === null && chat.id === byProject.get(chat.projectId)?.homeThreadId))) ?? null;
+  // The routine at work in a chat: one T3 says is running there, or one that fired there when this run began.
+  const routineIn = (chat: TaskChat) => {
+    const started = epochOf(chat.latestRunStartedAt);
+    const here = routines.filter((routine) => routine.threadId === chat.id || (routine.threadId === null && chat.id === byProject.get(chat.projectId)?.homeThreadId));
+    return here.find((routine) => routine.lastRunStatus === "running") ?? here.find((routine) => started !== null && (epochOf(routine.lastRunAt) ?? -Infinity) >= started - 60_000) ?? null;
+  };
   const working: Array<WorkingTask> = [];
   for (const chat of chats) {
     if (busy.has(chat.id) || !works(chat)) continue;

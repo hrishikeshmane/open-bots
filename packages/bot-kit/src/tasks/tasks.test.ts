@@ -218,7 +218,20 @@ describe("buildTasks: a handoff answer is one thing", () => {
   });
 });
 
+describe("buildTasks: a new card the sidebar still holds", () => {
+  it("is neither listed nor counted, nor called working", () => {
+    const tasks = buildTasks({ now: NOW, bots, chats: [chat("home-ana", "p-ana", { status: "running", activeRunId: "a", pendingRuntimeRequest: { id: "new", kind: "command", createdAt: iso(0) } })], heldCards: new Set(["new"]) });
+    expect(tasks.waitingCount).toBe(0);
+    expect(tasks.working).toEqual([]);
+  });
+});
+
 describe("buildTasks: Working's words", () => {
+  it("names the routine that fired when the run began, though T3 hasn't said running yet", () => {
+    const tasks = buildTasks({ now: NOW, bots, chats: [chat("home-ben", "p-ben", { status: "running", activeRunId: "b", latestRunStartedAt: iso(1) })], routines: [routine({ id: "scan", title: "Market scan", projectId: "p-ben", lastRunAt: iso(1), lastRunStatus: "succeeded" })] });
+    expect(tasks.working.map((task) => [task.line, task.routineId])).toEqual([["Market scan", "scan"]]);
+  });
+
   it("uses the streaming reply's first line, else the roster's label", () => {
     const streaming: TaskPreview = { role: "assistant", text: "## Drafting the weekly update\nmore", at: iso(1), fromUser: false, streaming: true };
     const tasks = buildTasks({

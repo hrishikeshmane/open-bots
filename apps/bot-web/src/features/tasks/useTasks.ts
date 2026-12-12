@@ -10,7 +10,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { buildTasks, type Tasks } from "@open-bots/bot-kit/tasks";
 import type { ThreadId } from "@open-bots/t3-adapter";
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { SELF_ANSWER_GRACE_MS } from "@open-bots/bot-kit/chat";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
 import { useShellState } from "../../connection/hooks";
@@ -42,6 +43,33 @@ export function useMinute(): number {
   return useSyncExternalStore(subscribeMinute, minuteNow, minuteNow);
 }
 
+/**
+ * When each card was first seen here: a new one stays out of the list and the count for the
+ * sidebar's own hold (roster `holdRows`), so the page, the badge and the row's mark agree. A card
+ * already there on the first look shows at once, as the sidebar's does. Module-wide, like the roster's.
+ */
+const cardSeen = new Map<string, number>();
+let firstLook = true;
+function heldCards(threads: ReadonlyArray<{ readonly pendingRuntimeRequest: { readonly id: string } | null }>, now: number): { readonly held: ReadonlySet<string>; readonly until: number | null } {
+  const held = new Set<string>();
+  let until: number | null = null;
+  const live = new Set<string>();
+  for (const thread of threads) {
+    const id = thread.pendingRuntimeRequest?.id;
+    if (!id) continue;
+    live.add(id);
+    if (!cardSeen.has(id)) cardSeen.set(id, firstLook ? -Infinity : now);
+    const shows = cardSeen.get(id)! + SELF_ANSWER_GRACE_MS;
+    if (shows > now) {
+      held.add(id);
+      until = until === null ? shows : Math.min(until, shows);
+    }
+  }
+  for (const id of cardSeen.keys()) if (!live.has(id)) cardSeen.delete(id);
+  firstLook = false;
+  return { held, until };
+}
+
 export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Tasks & { readonly ready: boolean } {
   const directory = useBotDirectory();
   const environmentId = directory.environmentId;
@@ -53,6 +81,18 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
   const previews = usePreviewVersion();
   const now = useMinute();
   const zone = browserZone();
+  // A held card's hold ending wakes the list.
+  const [holdTick, setHoldTick] = useState(0);
+
+  const hold = useMemo(() => {
+    void holdTick;
+    return shell === null ? { held: new Set<string>(), until: null } : heldCards(shell.threads, Date.now());
+  }, [shell, holdTick]);
+  useEffect(() => {
+    if (hold.until === null) return;
+    const timer = setTimeout(() => setHoldTick((tick) => tick + 1), Math.max(0, hold.until - Date.now()) + 10);
+    return () => clearTimeout(timer);
+  }, [hold]);
 
   const tasks = useMemo(() => {
     const held = new Map<string, number>();
@@ -71,10 +111,11 @@ export function useTasks(options: { readonly fetchPreviews?: boolean } = {}): Ta
       routines: routines.routines,
       roomOf: (threadId) => seats.get(threadId) ?? null,
       nameOf: (slug) => names.get(slug) ?? "",
+      heldCards: hold.held,
     });
     // `previews`: a preview arrived; `now`: the minute moved (today, a hand-back's day).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone]);
+  }, [directory.records, environmentId, shell?.threads, open, channels.list, rooms, routines.routines, previews, now, zone, hold]);
 
   // What the page says about a waiting card or a finished reply is the chat's newest message: one
   // bounded read each, the sidebar's own cache (only when asked: the badge needs none).

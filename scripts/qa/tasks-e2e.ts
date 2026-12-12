@@ -1,0 +1,320 @@
+#!/usr/bin/env node
+// The Tasks page (docs/design/tasks.md), end to end on a PRIVATE throwaway stack (this checkout's
+// launcher, a scratch state dir, the server on --t3-port, its launcher API on --control-port, this
+// checkout's built web app on --web-port; never 3773/3774 or the shared 4773/4779/5174) with the
+// fake agent (no model call). Three Bots; the page stays open in one browser while:
+//   1. Ana asks a question: a Waiting row within a second of the server having the card;
+//   2. Ben's routine runs: a Working row named for the routine;
+//   3. Cy's turn fails: a Waiting row in the failure's words;
+//   4. Ana's question answered from the page: the row and the sidebar's mark go together;
+//   5. Ben's routine finishes: it moves to Done today.
+// At every step the page's waiting count, the sidebar's Tasks row, the tab title's count and the
+// number of sidebar rows marked needs-you or failed are equal. Screenshots at 1440x900 in --out.
+//
+//   node scripts/ws.mjs build @open-bots/bot-web
+//   node scripts/qa/tasks-e2e.ts [--t3-port 5585 --control-port 5586 --web-port 5587] [--out DIR] [--dark] [--keep]
+import { execFile, execFileSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as http from "node:http";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+
+import { SELF_ANSWER_GRACE_MS } from "../../packages/bot-kit/src/chat/selfAnswer.ts";
+import { adoptBotState, botStateJson } from "../../packages/bot-kit/src/bots/plan.ts";
+import { makeControlClient } from "../../packages/bot-kit/src/control/index.ts";
+import { integrityOf } from "../../packages/bot-kit/src/domain/index.ts";
+import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const { values } = parseArgs({
+  options: {
+    "t3-port": { type: "string", default: "5585" },
+    "control-port": { type: "string", default: "5586" },
+    "web-port": { type: "string", default: "5587" },
+    out: { type: "string", default: path.join(os.tmpdir(), "tasks-shots") },
+    dark: { type: "boolean", default: false },
+    // The worst case instead (30 waiting, a 90-character name, a question with a long first line): screenshots only.
+    worst: { type: "boolean", default: false },
+    keep: { type: "boolean", default: false },
+  },
+});
+for (const port of [values["web-port"], values["t3-port"], values["control-port"]]) {
+  if (["3773", "3774", "4773", "4779", "5174"].includes(port!)) throw new Error(`port ${port} is not this run's (3773/3774 are the user's own; 4773/4779/5174 the shared stack)`);
+}
+if (!fs.existsSync(path.join(repo, "apps/bot-web/dist/index.html"))) throw new Error("build the web app first: node scripts/ws.mjs build @open-bots/bot-web");
+
+const scratch = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tasks-e2e-state-")));
+const env = { ...process.env, OPEN_BOTS_DEV: "1", OPEN_BOTS_DEV_DIR: scratch, OPEN_BOTS_SERVER_PORT: values["t3-port"]!, OPEN_BOTS_T3_PORT: undefined, OPEN_BOTS_CONTROL_PORT: values["control-port"]! };
+const openbots = (...args: Array<string>) => execFileSync(process.execPath, [path.join(repo, "apps/openbots/bin/openbots.mjs"), "--dev", ...args], { encoding: "utf8", env, maxBuffer: 16 * 1024 * 1024 });
+const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
+const web = `http://127.0.0.1:${values["web-port"]}`;
+const out = path.resolve(values.out!);
+const theme = values.dark ? "dark" : "light";
+fs.mkdirSync(out, { recursive: true });
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const checks: Array<{ readonly name: string; readonly ok: boolean }> = [];
+const check = (name: string, ok: boolean, detail?: unknown) => {
+  checks.push({ name, ok });
+  process.stdout.write(`${ok ? "ok  " : "FAIL"} ${name}${ok || detail === undefined ? "" : ` ${JSON.stringify(detail)}`}\n`);
+};
+const FAKE = { instanceId: "fake", model: "default" };
+const script = (steps: ReadonlyArray<unknown>) => `/script ${JSON.stringify({ steps })}`;
+const LONG_NAME = "Northwind Quarterly Planning and Vendor Reconciliation Assistant for Finance Operations";
+const BOTS = [
+  ["ana", values.worst ? LONG_NAME : "Ana", "#7c6cf2"],
+  ["ben", "Ben", "#e0762b"],
+  ["cy", "Cy", "#2f9e8f"],
+] as const;
+
+async function waitUntil<A>(what: string, probe: () => Promise<A | null | undefined | false>, timeoutMs = 60_000, everyMs = 150): Promise<A> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await probe().catch(() => null);
+    if (value) return value;
+    await sleep(everyMs);
+  }
+  throw new Error(`timed out: ${what}`);
+}
+
+// ---- in the page: the four counts, and a wait for a row ---------------------------------------------
+const COUNTS = `(() => {
+  const live = [...document.querySelectorAll('[data-testid=tasks-waiting] [data-testid=task-row]')].filter((row) => !row.closest('[data-leaving]')).length;
+  const nav = Number(document.querySelector('[data-testid=tasks-nav]')?.dataset.waiting ?? -1);
+  const title = Number(/^\\((\\d+)\\)/.exec(document.title)?.[1] ?? 0);
+  const sidebar = document.querySelectorAll('[data-testid=roster-row][data-status=needs-you], [data-testid=roster-row][data-status=error]').length;
+  const page = Number(document.querySelector('[data-testid=tasks-page]')?.dataset.waiting ?? -1);
+  return { live, page, nav, title, sidebar };
+})()`;
+/** Waits (in the page) until `test` holds, then says when and the counts. */
+const until = (label: string, test: string, timeoutMs = 60_000) => ({
+  eval: `new Promise((resolve) => {
+    const deadline = Date.now() + ${timeoutMs};
+    const look = () => {
+      let ok = false;
+      try { ok = (${test}); } catch { ok = false; }
+      if (ok || Date.now() > deadline) {
+        const at = Date.now();
+        const first = ${COUNTS};
+        // The sidebar and the page render from one tick, but on two timers: read again 250 ms on.
+        setTimeout(() => resolve(JSON.stringify({ label: ${JSON.stringify(label)}, ok, at, first, counts: ${COUNTS} })), 250);
+      }
+      else setTimeout(look, 50);
+    };
+    look();
+  })`,
+});
+const row = (kind: string, slug: string) => `[...document.querySelectorAll('[data-testid=task-row][data-kind=${kind}][data-slug=${slug}]')].some((row) => !row.closest('[data-leaving]'))`;
+const gone = (kind: string, slug: string) => `!${row(kind, slug)}`;
+
+let exitCode = 0;
+const marks = new Map<string, number>();
+let trigger: http.Server | null = null;
+try {
+  process.stdout.write(`private stack: T3 :${values["t3-port"]}, launcher API :${values["control-port"]}, web :${values["web-port"]} (state ${scratch})\n`);
+  openbots("start", "--port", values["t3-port"]!, "--control-port", values["control-port"]!, "--web-port", values["web-port"]!);
+  let cached: { readonly token: string; readonly at: number } | null = null;
+  const t3 = () => {
+    if (cached === null || Date.now() - cached.at > 10 * 60_000) {
+      const scopes = ["orchestration:read", "orchestration:operate", "providers:manage", "filesystem:read", "filesystem:write"];
+      cached = { token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token, at: Date.now() };
+    }
+    return { url: t3Url, token: cached.token };
+  };
+  const control = makeControlClient({ url: `http://127.0.0.1:${values["control-port"]}`, token: fs.readFileSync(path.join(scratch, "control", "token"), "utf8").trim() });
+  await withT3Script(t3(), (client) => client.upsertLocalAcpInstance({ instanceId: "fake", displayName: "Fake agent", commandPath: process.execPath, commandArgs: [path.join(repo, "packages/fake-agent/src/main.ts")] }));
+  const environmentId = ((await (await fetch(`${t3Url}/.well-known/t3/environment`)).json()) as { environmentId: string }).environmentId;
+  const listing = await control.listBots();
+  if (!listing.ok) throw new Error(`private control API: ${listing.error}`);
+  const homes: Record<string, string> = {};
+  const projects: Record<string, string> = {};
+  for (const [slug, name, color] of BOTS) {
+    const workspaceRoot = path.join(listing.value.root, slug);
+    await control.createBotFolder(slug);
+    const spec = { specVersion: 1, id: slug, version: "1.0.0", name, description: name, avatar: { shape: "squircle", color }, persona: { soul: "", rules: "Be brief." }, provenance: { createdWith: "open-bots qa tasks" } };
+    const botJson = `${JSON.stringify(spec, null, 2)}\n`;
+    const projectId = await withT3Script(t3(), (client) => client.ensureProject({ workspaceRoot, title: name }));
+    await withT3Script(t3(), (client) => client.writeFile(workspaceRoot, "bot.json", botJson));
+    const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId, title: name, model: FAKE, runtimeMode: "approval-required" }));
+    await withT3Script(t3(), (client) => client.pinThread(threadId));
+    const state = { ...(botStateJson(adoptBotState({ slug, environmentId, projectId, workspaceRoot, homeThreadId: threadId, spec: spec as never, model: FAKE, now: new Date().toISOString() })) as Record<string, unknown>), generated: { "bot.json": integrityOf(botJson) } };
+    const saved = await control.putBotState(slug, state as never, { create: true });
+    if (!saved.ok) throw new Error(`BotState ${slug}: ${saved.error}`);
+    homes[slug] = threadId;
+    projects[slug] = projectId;
+  }
+  await control.ensureBotsProvider();
+  await sleep(1_200);
+  const routine = await withT3Script(t3(), (client) => client.upsertScheduledTask({ title: "Market scan", prompt: script([{ wait: 20_000 }, { say: "Market scan done: two new filings." }]), enabled: true, schedule: { type: "daily", timeOfDay: "03:00" }, projectId: projects.ben as never, threadId: homes.ben as never, model: FAKE }));
+
+  if (values.worst) {
+    await withT3Script(t3(), (client) => client.send(homes.ana!, script([{ question: "One thing first.", fields: [{ id: "centre", title: "Cost centre", description: "Before I reconcile the March vendor invoices against the purchase orders in the shared drive, which of the three cost centres should absorb the duplicated freight charge from Northwind Logistics?", options: ["Operations, because the freight was booked by the warehouse team in the first place", "Finance", "Split it evenly between Operations and Facilities"] }] }])));
+    for (let index = 0; index < 29; index += 1) {
+      const [slug] = BOTS[index % BOTS.length]!;
+      const threadId = await withT3Script(t3(), (client) => client.launchThread({ projectId: projects[slug] as never, title: `Side ${index}`, model: FAKE, runtimeMode: "approval-required" }));
+      await withT3Script(t3(), (client) => client.send(threadId, script([{ run: `npm run report -- --part ${index}`, ask: true }])));
+    }
+    await waitUntil("30 cards", async () => {
+      const shell = await withT3Script(t3(), (client) => client.threadChat(homes.ana!));
+      return shell.pending.questions.length > 0;
+    });
+    await sleep(6_000);
+    const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+    if (!link) throw new Error("no pairing link");
+    const file = path.join(scratch, "worst-steps.json");
+    const shot = (width: number, height: number, dark: boolean) => [{ viewport: [width, height] }, { dark }, { sleep: 900 }, { screenshot: path.join(out, `build-worst-${width}-${dark ? "dark" : "light"}.png`) }];
+    fs.writeFileSync(file, JSON.stringify([{ viewport: [1440, 900] }, { goto: link }, { waitFor: "[data-testid=app-shell]" }, { sleep: 1_500 }, { goto: `${web}/tasks` }, { waitFor: "[data-testid=task-option]" }, { sleep: 2_500 }, { eval: COUNTS + " && JSON.stringify(" + COUNTS + ")" }, ...shot(1440, 900, false), ...shot(1440, 900, true), ...shot(390, 844, true), ...shot(390, 844, false)]), { mode: 0o600 });
+    const report = JSON.parse(execFileSync(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "90000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 })) as { readonly evals?: ReadonlyArray<string>; readonly error?: string };
+    check("worst: the browser run finished", !report.error, report.error);
+    const counts = JSON.parse(report.evals?.[0] ?? "{}") as Record<string, number>;
+    check("worst: 30 waiting, the same on the page, the sidebar's Tasks row and the tab title", [counts.live, counts.page, counts.nav, counts.title].every((value) => value === 30), counts);
+    throw Object.assign(new Error("worst done"), { done: true });
+  }
+
+  // The page asks for each event when it is ready for it; the answer comes once the server has it.
+  const actions: Record<string, () => Promise<void>> = {
+    question: async () => {
+      await withT3Script(t3(), (client) => client.send(homes.ana!, script([{ question: "One thing first.", fields: [{ id: "venue", title: "Venue", description: "Which venue should I book for the offsite?", options: ["Kyoto", "Lisbon"] }] }, { say: "Booked." }])));
+      await waitUntil("Ana's card on the server", async () => (await withT3Script(t3(), (client) => client.threadChat(homes.ana!))).pending.questions[0] ?? null);
+    },
+    routine: async () => {
+      await withT3Script(t3(), (client) => client.runRoutineNow(routine.id));
+      await waitUntil("Ben's routine running", async () => (await withT3Script(t3(), (client) => client.threadChat(homes.ben!))).runs.some((run) => run.scheduledTaskId === routine.id && run.status === "running"));
+    },
+    fail: async () => {
+      await withT3Script(t3(), (client) => client.send(homes.cy!, "/fail"));
+      await waitUntil("Cy's failed turn", async () => (await withT3Script(t3(), (client) => client.threadChat(homes.cy!))).activity.lastError ?? null);
+    },
+  };
+  trigger = http.createServer((request, response) => {
+    const name = (request.url ?? "").slice(1);
+    const action = actions[name];
+    if (!action) {
+      response.writeHead(404).end();
+      return;
+    }
+    void action()
+      .then(() => marks.set(name, Date.now()))
+      .catch((error) => process.stdout.write(`trigger ${name}: ${String(error)}\n`))
+      .finally(() => response.writeHead(204, { "access-control-allow-origin": web }).end());
+  });
+  await new Promise<void>((resolve) => trigger!.listen(0, "127.0.0.1", resolve));
+  const triggerUrl = `http://127.0.0.1:${(trigger.address() as { port: number }).port}`;
+  const fire = (name: string) => ({ eval: `fetch(${JSON.stringify(`${triggerUrl}/${name}`)}, { mode: "no-cors" }).then(() => "noop")` });
+
+  const link = /http:\/\/127\.0\.0\.1:\d+\/pair\?\S+/.exec(openbots("pair", "--web-port", values["web-port"]!))?.[0];
+  if (!link) throw new Error("no pairing link");
+  const steps = [
+    { viewport: [1440, 900] },
+    { dark: values.dark },
+    { goto: link },
+    { waitFor: "[data-testid=app-shell]" },
+    { sleep: 1_500 },
+    { eval: `localStorage.setItem('openbots:theme', ${JSON.stringify(theme)}), 'noop'` },
+    { goto: `${web}/tasks` },
+    { waitFor: "[data-testid=tasks-page]" },
+    { waitFor: "[data-testid=roster-row]" },
+    { sleep: 2_000 },
+    until("empty", "!!document.querySelector('[data-testid=tasks-empty]')", 10_000),
+    { screenshot: path.join(out, `build-empty-1440-${theme}.png`) },
+    { dark: !values.dark },
+    { sleep: 400 },
+    { screenshot: path.join(out, `build-empty-1440-${values.dark ? "light" : "dark"}.png`) },
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    { screenshot: path.join(out, `build-empty-390-${values.dark ? "light" : "dark"}.png`) },
+    { dark: values.dark },
+    { sleep: 400 },
+    { screenshot: path.join(out, `build-empty-390-${theme}.png`) },
+    { viewport: [1440, 900] },
+    { sleep: 800 },
+    fire("question"),
+    until("question", row("question", "ana")),
+    { sleep: 600 },
+    fire("routine"),
+    until("routine", `${row("working", "ben")} && [...document.querySelectorAll('[data-testid=tasks-working] [data-slug=ben] [data-testid=task-line]')].some((line) => line.textContent.includes('Market scan'))`),
+    fire("fail"),
+    until("fail", row("failed", "cy")),
+    { sleep: 1_200 },
+    { eval: `JSON.stringify({ label: "lines", lines: [...document.querySelectorAll('[data-testid=task-row]')].map((row) => row.dataset.kind + ':' + row.dataset.slug + ':' + row.querySelector('[data-testid=task-line]')?.textContent) })` },
+    { screenshot: path.join(out, `build-full-1440-${theme}.png`) },
+    { dark: !values.dark },
+    { sleep: 400 },
+    { screenshot: path.join(out, `build-full-1440-${values.dark ? "light" : "dark"}.png`) },
+    { viewport: [390, 844] },
+    { sleep: 800 },
+    { screenshot: path.join(out, `build-full-390-${values.dark ? "light" : "dark"}.png`) },
+    { dark: values.dark },
+    { sleep: 400 },
+    { screenshot: path.join(out, `build-full-390-${theme}.png`) },
+    { viewport: [1440, 900] },
+    { sleep: 800 },
+    until("options", "!!document.querySelector('[data-kind=question] [data-testid=task-option]')", 15_000),
+    { eval: `(window.__clicked = Date.now(), "noop")` },
+    { click: "[data-kind=question] [data-testid=task-option]" },
+    until("answered", `${gone("question", "ana")} && !document.querySelector('[data-testid=roster-row][data-slug=ana][data-status=needs-you]')`, 20_000),
+    { eval: `JSON.stringify({ label: "together", clicked: window.__clicked, rowGone: null })` },
+    until("done", `[...document.querySelectorAll('[data-testid=tasks-done] [data-testid=task-row]')].some((row) => row.dataset.slug === 'ben')`, 60_000),
+    { screenshot: path.join(out, `build-after-1440-${theme}.png`) },
+    { press: "ArrowDown" },
+  ];
+  const file = path.join(scratch, "steps.json");
+  fs.writeFileSync(file, JSON.stringify(steps), { mode: 0o600 });
+  const stdout = await new Promise<string>((resolve) =>
+    execFile(process.execPath, [path.join(repo, "scripts/qa/browser.mjs"), "--steps", file, "--timeout", "90000"], { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }, (_error, text) => resolve(text)),
+  );
+  const report = JSON.parse(stdout || "{}") as { readonly evals?: ReadonlyArray<string>; readonly error?: string };
+  check("the browser run finished", !report.error, report.error);
+  const seen = new Map<string, Record<string, unknown>>();
+  for (const value of report.evals ?? []) {
+    if (value === "noop") continue;
+    const parsed = JSON.parse(value) as Record<string, unknown>;
+    seen.set(String(parsed.label), parsed);
+  }
+  const equal = (label: string, expected: number) => {
+    const step = seen.get(label);
+    const counts = step?.counts as Record<string, number> | undefined;
+    check(`${label}: the page, its count, the sidebar's Tasks row, the tab title and the sidebar's marks all say ${expected}`, step?.ok === true && counts !== undefined && [counts.live, counts.page, counts.nav, counts.title, counts.sidebar].every((value) => value === expected), step);
+  };
+  equal("empty", 0);
+  equal("question", 1);
+  const lag = (label: string, mark: string) => {
+    const at = Number(seen.get(label)?.at);
+    const since = marks.get(mark);
+    // A new card stays out of sight for the chat's own hold (SELF_ANSWER_GRACE_MS) first, in the sidebar too.
+    const allowance = 1_000 + (mark === "question" ? SELF_ANSWER_GRACE_MS : 0);
+    check(`${label}: the row appeared within a second of the server having it${mark === "question" ? " and the card's hold" : ""}`, since !== undefined && Number.isFinite(at) && at - since <= allowance, { ms: since === undefined ? null : at - since });
+  };
+  lag("question", "question");
+  equal("routine", 1);
+  lag("routine", "routine");
+  equal("fail", 2);
+  lag("fail", "fail");
+  const lines = (seen.get("lines")?.lines as ReadonlyArray<string> | undefined) ?? [];
+  check("the right words: Ana's question, Ben's routine, Cy's failure", lines.some((line) => line === "question:ana:Which venue should I book for the offsite?") && lines.some((line) => line.startsWith("working:ben:Market scan")) && lines.some((line) => /^failed:cy:(Couldn't reply|.+)$/.test(line)), lines);
+  check("waiting is oldest first: Ana's question above Cy's failure", lines.findIndex((line) => line.startsWith("question:ana")) < lines.findIndex((line) => line.startsWith("failed:cy")), lines);
+  const answered = seen.get("answered");
+  equal("answered", 1);
+  const clicked = Number(seen.get("together")?.clicked);
+  check("answered: the row and the sidebar's mark left together, within 3 s of the tap", answered?.ok === true && Number(answered.at) - clicked <= 3_000, { ms: Number(answered?.at) - clicked });
+  const chat = await withT3Script(t3(), (client) => client.threadChat(homes.ana!));
+  check("answered: the server has Ana's answer (no question left)", chat.pending.questions.length === 0);
+  equal("done", 1);
+  process.stdout.write(`screenshots in ${out}\n`);
+} catch (error) {
+  if ((error as { done?: boolean }).done) process.stdout.write(`screenshots in ${out}\n`);
+  else exitCode = 1;
+  if (!(error as { done?: boolean }).done) check("the run", false, String((error as Error)?.stack ?? error));
+} finally {
+  trigger?.close();
+  try {
+    openbots("stop");
+  } catch {
+    // already stopped
+  }
+  if (!values.keep) fs.rmSync(scratch, { recursive: true, force: true });
+}
+const failed = checks.filter((entry) => !entry.ok).length;
+process.stdout.write(`${JSON.stringify({ checks: checks.length, failed })}\n`);
+process.exit(failed > 0 || exitCode !== 0 ? 1 : 0);
