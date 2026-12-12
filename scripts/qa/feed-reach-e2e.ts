@@ -700,12 +700,12 @@ try {
   // ---- 7. role="log" and the rows' order --------------------------------------------------------
   if (only.has("order")) {
     const page = await loaded();
-    const shape = await ev<Record<string, unknown>>(page, `const feed = r.feed(); const rows = r.rows(); const parents = new Set(rows.map((row) => row.parentElement)); let monotonic = true; let last = -Infinity; for (const row of rows) { const top = row.getBoundingClientRect().top; if (top < last - 0.5) monotonic = false; last = top; } return { role: feed.getAttribute('role'), parents: parents.size, monotonic };`);
+    const shape = await ev<Record<string, unknown>>(page, `const feed = r.feed(); const rows = r.rows(); const parents = new Set(rows.map((row) => row.parentElement)); const root = feed.firstElementChild; const stray = [...parents].filter((parent) => parent !== root && !(parent.hasAttribute('data-feed-chunk') && parent.parentElement === root)).length; let monotonic = true; let last = -Infinity; for (const row of rows) { const top = row.getBoundingClientRect().top; if (top < last - 0.5) monotonic = false; last = top; } return { role: feed.getAttribute('role'), parents: parents.size, stray, monotonic };`);
     const rows = await keysOf(page);
     const ids = rows.flatMap((row) => (row.id !== null && serverOrder.has(row.id) ? [serverOrder.get(row.id)!] : []));
     const ordered = ids.every((value, index) => index === 0 || value > ids[index - 1]!);
     check('7a: role="log" stays on the scroller', shape.role === "log", shape);
-    check("7b: rows are in the chat's order (DOM order = the server's message order; tops grow)", ordered && shape.monotonic === true && shape.parents === 1 && ids.length > TURNS, { withIds: ids.length, rows: rows.length, ordered, ...shape });
+    check("7b: rows are in the chat's order (DOM order = the server's message order; tops grow; every row in the content root or one of its boxes)", ordered && shape.monotonic === true && shape.stray === 0 && ids.length > TURNS, { withIds: ids.length, rows: rows.length, ordered, ...shape });
   }
 
   // ---- 8. state that lives in a row, and heights ------------------------------------------------

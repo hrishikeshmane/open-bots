@@ -44,6 +44,7 @@ import { openConnectApps } from "../connectors/dialogStore";
 import { BringInOffer } from "../bring-in/BringInOffer";
 import { FirstRunBriefOffer } from "../proactive/BriefOffer";
 import { dismissFirstRunBringIn, firstRunBringInAnswered, firstRunImportSummary, keepFirstRunImport } from "./firstRunImport";
+import { CHUNK_ATTR } from "./useFeedWindow";
 
 /** A card that counts as connected: signed in, or added and needing no sign-in. */
 const isConnected = (card: AppCard, catalogConnected: ReadonlySet<string>) =>
@@ -312,12 +313,18 @@ function typingSomewhere(): boolean {
   return active instanceof HTMLElement && active.isContentEditable;
 }
 
-/** The card is the last thing in the feed (only the script's own bubble may follow it). */
+/**
+ * The card is the last thing in the feed (only the script's own bubble may follow it). Older rows
+ * sit in boxes under the feed's root (useFeedWindow `group`): the rows are read from the root, in
+ * order, so a card in a box still sees the rows that came after it.
+ */
 function lastInFeed(card: HTMLElement): boolean {
   const row = card.closest<HTMLElement>("[data-row-key]");
-  const feed = row?.parentElement;
-  if (!row || !feed) return false;
-  const after = [...feed.querySelectorAll<HTMLElement>(":scope > [data-row-key]")];
+  const parent = row?.parentElement;
+  if (!row || !parent) return false;
+  const feed = parent.hasAttribute(CHUNK_ATTR) ? parent.parentElement : parent;
+  if (!feed) return false;
+  const after = [...feed.querySelectorAll<HTMLElement>(`:scope > [data-row-key], :scope > [${CHUNK_ATTR}] > [data-row-key]`)];
   return after.slice(after.indexOf(row) + 1).every((next) => next.dataset.rowKey?.startsWith("first-run:") === true);
 }
 

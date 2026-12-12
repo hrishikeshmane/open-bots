@@ -46,6 +46,7 @@ import { MessageActionsProvider, type MessageActions } from "./MessageRows";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { readRowMotion } from "./rowMotion";
+import { useFeedWindow } from "./useFeedWindow";
 import type { ChatIdentity } from "./useBot";
 
 const FALLBACK: ChatIdentity = { name: "", shape: null, color: null, description: null };
@@ -199,6 +200,9 @@ interface Outgoing {
 
 const outgoingLine = (id: string, text: string): RoomLine => ({ id, kind: "owner", author: { kind: "owner" }, createdAt: new Date().toISOString(), text, mentions: [], rootId: id, round: 0, parentId: null, handoff: null, event: null });
 
+/** Whether a line draws anything in the feed (a handoff without its record, a pass: nothing). */
+const linePaints = (line: RoomLine): boolean => line.kind === "owner" || (line.kind === "reply" && line.author.kind === "bot") || (line.kind === "handoff" && line.handoff !== null && line.handoff !== undefined) || eventChip(line) !== null;
+
 const rowKind = (line: RoomLine): RoomRowKind => (line.kind === "owner" ? "owner" : line.kind === "reply" ? "reply" : "event");
 
 /** A Reply: what it quotes (above the composer), and the member's line it answers (null: your own). */
@@ -278,9 +282,14 @@ export function RoomChatPage(props: { readonly slug: string }) {
   const sendingIds = useMemo(() => new Set(pendingOut.map((entry) => entry.line.id)), [pendingOut]);
   // The DM's rhythm and time captions (bot-kit feed): 20px between blocks, 4px within a run.
   const layout = useMemo(() => roomFeedLayout(shown, Date.now()), [shown]);
+  // The feed's rows: the lines that draw something, each with its place in `shown` (the layout's index).
+  const rows = useMemo(() => shown.flatMap((line, index) => (linePaints(line) ? [{ key: line.id, line, index }] : [])), [shown]);
 
   // Stays at the newest line while it was there (a new reply, a member starting).
   const pinned = useRef(true);
+  // A long group chat renders only the lines near the view, as a Bot's chat does (Feed.tsx, feedWindow.ts).
+  const content = useRef<HTMLDivElement>(null);
+  const view = useFeedWindow({ rows, scroller: feed, content, anchored: () => pinned.current });
   // A card of the member at work waits on you: the dock shows it instead of its "Working" row, and
   // the turn is held there (the composer's Stop stands down, as a Bot's chat does: ChatView `held`).
   const waitingOnYou = room?.working ? room.working.needsYou || (seatCards.get(room.working.slug) ?? []).length > 0 : false;
@@ -289,10 +298,21 @@ export function RoomChatPage(props: { readonly slug: string }) {
     const element = feed.current;
     if (element && pinned.current) element.scrollTop = element.scrollHeight;
   }, [shown.length, shownWorking, composerHeight]);
+  // Rows that fill or change height under the newest line (a line measured as the view reaches it): still at the newest.
+  useEffect(() => {
+    const root = content.current;
+    const element = feed.current;
+    if (root === null || element === null || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(root);
+    return () => observer.disconnect();
+  }, [hasRoom]);
   // One message in the tab order, the arrow keys between them (messageRoving, as a Bot's chat).
   useLayoutEffect(() => {
     if (feed.current) seatRovingRow(feed.current);
-  }, [shown]);
+  }, [shown, view.version]);
 
   // Rows that land while you watch from the bottom rise in, as a DM's do (../rooms/roomMotion).
   // The baseline is the first ready commit, so what is there when the room opens just appears.
@@ -376,6 +396,10 @@ export function RoomChatPage(props: { readonly slug: string }) {
     if (loadedSlug !== null) setReadySlug(loadedSlug);
   }, [loadedSlug]);
   const ready = loadedSlug !== null && readySlug === loadedSlug;
+  // The window: held where you read, and moved if the view needs it (after this commit's own scroll).
+  useLayoutEffect(() => {
+    view.afterCommit();
+  });
 
   if (room === null) {
     // Nothing known about it yet: the empty frame (the list's read comes within a moment), never another header.
@@ -448,17 +472,23 @@ export function RoomChatPage(props: { readonly slug: string }) {
         // The DM's scroller (Feed): its padding, under the header's fade; the phone header floats.
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pt-6 max-md:px-4 max-md:pt-[calc(env(safe-area-inset-top)+80px)]"
         data-testid="room-feed"
+        onBlurCapture={view.onBlur}
+        onClickCapture={view.onPress}
+        onFocusCapture={view.onFocus}
         onKeyDown={(event) => feed.current !== null && roveMessages(event.nativeEvent, feed.current)}
+        onKeyDownCapture={view.onPress}
+        onPointerDownCapture={view.onPointerDown}
         onScroll={(event) => {
           const element = event.currentTarget;
           pinned.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
+          view.onScroll();
         }}
         ref={feed}
         role="log"
         style={{ paddingBottom: `calc(${bottomInset}px + var(--safe-bottom, 0px))` }}
         tabIndex={-1}
       >
-        <div className="mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col">
+        <div className="mx-auto flex min-h-full w-full max-w-(--chat-max-width) flex-col" ref={content}>
           {page.status === "ready" && shown.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 px-2 pb-10 text-center" data-testid="room-empty">
               <RoomFaces faces={roomFaces(room, faces)} size={52} />
@@ -471,12 +501,13 @@ export function RoomChatPage(props: { readonly slug: string }) {
               <p className="text-xs text-faint">{lead} answers unless you @mention someone.</p>
             </div>
           ) : null}
-          {shown.map((line, index) => {
+          {view.group(rows.map(({ key, line, index }, at) => {
+            // A line far from the view: its wrapper alone, at its height (feedWindow.ts).
+            if (view.mounted[at] !== 1) return <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={key} data-row-empty="" data-row-key={key} key={key} ref={view.rowRef} style={{ height: view.heightOf(key) }} />;
             const row = roomLine(line, index);
-            if (row === null) return null;
             const caption = layout.captions.get(index);
             return (
-              <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={line.id} key={line.id}>
+              <div className={cn("flex flex-col", layout.spacing[index])} data-feed-line={key} data-row-key={key} key={key} ref={view.rowRef}>
                 {caption ? (
                   <div className="mb-5 flex flex-col max-md:mb-4">
                     <DayCaption text={caption} />
@@ -485,7 +516,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
                 {row}
               </div>
             );
-          })}
+          }))}
           {lastBudget ? (
             <div className="mt-5 max-md:mt-4">
               <BudgetCard room={room} />
