@@ -437,11 +437,14 @@ export function loginHome() {
  * installed copy in the login user's own `~/.openbots` gets one without being asked: never a dev
  * stack, a checkout, CI, a throwaway HOME (a test's), or a state dir of its own (OPEN_BOTS_HOME, as
  * the QA and release scripts run). Every one of those still gets it with `--service` or Settings.
+ * `OPEN_BOTS_SERVICE_DEFAULT=on` lifts the last three for a test with a fake manager, never a dev stack or CI.
  */
 export function defaultServiceRefusal({ dev = false, packaged, root, env = process.env, home = os.homedir(), login = loginHome() }) {
   if (dev || env.OPEN_BOTS_DEV_DIR) return "a dev stack";
-  if (!packaged) return "a checkout";
   if (env.CI) return "a CI run";
+  // A test that brings its own fake service manager on PATH (docs/dev/qa.md) may count as real.
+  if (env.OPEN_BOTS_SERVICE_DEFAULT === "on") return null;
+  if (!packaged) return "a checkout";
   if (login === null || path.resolve(home) !== path.resolve(login)) return "a HOME that isn't the login user's";
   if (path.resolve(root) !== path.join(path.resolve(home), ".openbots")) return "a state dir of its own (OPEN_BOTS_HOME)";
   return null;

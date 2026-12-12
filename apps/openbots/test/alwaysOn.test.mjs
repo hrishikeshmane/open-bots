@@ -136,6 +136,10 @@ describe("setup's default: a real install only (defaultServiceRefusal)", () => {
     assert.equal(defaultServiceRefusal({ ...real, login: null }), "a HOME that isn't the login user's", "a login it can't read: not assumed real");
     // package-e2e: the login's HOME, OPEN_BOTS_HOME a scratch dir.
     assert.equal(defaultServiceRefusal({ ...real, root: "/tmp/package-e2e/home" }), "a state dir of its own (OPEN_BOTS_HOME)");
+    // A test with its own fake manager may ask to count as real; a dev stack and CI never.
+    assert.equal(defaultServiceRefusal({ ...real, packaged: false, home: "/tmp/h", root: "/tmp/s", env: { OPEN_BOTS_SERVICE_DEFAULT: "on" } }), null);
+    assert.equal(defaultServiceRefusal({ ...real, env: { OPEN_BOTS_SERVICE_DEFAULT: "on", OPEN_BOTS_DEV_DIR: "/d" } }), "a dev stack");
+    assert.equal(defaultServiceRefusal({ ...real, env: { OPEN_BOTS_SERVICE_DEFAULT: "on", CI: "1" } }), "a CI run");
   });
 });
 

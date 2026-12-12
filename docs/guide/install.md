@@ -82,9 +82,9 @@ install's (a bare one is `status`).
 | `~/.local/bin/openbots` | A small `sh` command that runs `current` with the Node that installed it. Setup never replaces a file it didn't write (a checkout's `npm run install-cli` command stays). `--bin-dir DIR` or `OPEN_BOTS_BIN_DIR` puts it elsewhere. |
 | `~/.openbots/config/install.json` | The installed versions, the command, the service. Owner-only. |
 | `~/.openbots/config/service.env` | What the service runs with, since a service doesn't inherit your shell: a `PATH` with only Node's, Claude Code's, Codex's and Tailscale's dirs, the command's dir and the system dirs, plus the provider variables you said yes to. Owner-only, and denied to Bots. |
-| `~/.config/systemd/user/openbots.service` | Linux with a user service manager. |
-| `~/Library/LaunchAgents/dev.openbots.service.plist` | macOS. |
-| two crontab lines ending in `# openbots state=<id>` | Linux without a user service manager (Amazon Linux 2, for example). |
+| `~/.config/systemd/user/openbots.service` | The always-on service, on Linux with a user service manager ([Always on](#always-on); `--no-service` writes none). |
+| `~/Library/LaunchAgents/dev.openbots.service.plist` | The always-on service on macOS. |
+| two crontab lines ending in `# openbots state=<id>` | The always-on service on Linux without a user service manager (Amazon Linux 2, for example). |
 | `~/.openbots/config/crontab.backup-<time>` | Your crontab as it was before each change (owner-only, the newest five). |
 | `~/.openbots/.openbots-state` | Marks the dir as OpenBots' own: `uninstall --purge` deletes only a marked state dir. |
 | `~/.openbots/claude-bots/` | The Bots' own Claude config dir: their settings, rules and chat history (their sign-in is your Claude Code's). |
@@ -99,10 +99,10 @@ OpenBots 0.6.0
   ✓ Installed       the openbots command is in ~/.local/bin
   ✓ Server          downloaded (175 MB)
   ✓ Claude Code     2.1.335 found, signed in
-  ✓ Running         http://127.0.0.1:5174, on this computer only
+  ✓ Running         http://127.0.0.1:5174, on this computer only, and it starts by itself after a restart
 
 OpenBots is open in your browser, signed in. Say hello to your first Bot.
-Next time: openbots open. It runs until this computer restarts: openbots service install keeps it on.
+Next time: openbots open
 ```
 
 While the server downloads, its line counts up (`downloading 92 of 175 MB`). Each step checks first,
@@ -137,19 +137,25 @@ What it does, in order:
    running with OpenBots' own system libraries". Where even that can't run (musl, such as Alpine)
    apps are skipped. `--no-apps` turns apps off for scripts and CI: nothing downloads, and OpenBots
    leaves them off until you turn them on. `--executor-port N` picks its port (default 4312).
-6. **The ending.** At a desktop it opens OpenBots in your browser, signed in. Over SSH, on a
+6. **Always on.** Setup keeps OpenBots running after a restart: it installs a user service
+   (systemd on Linux, a login item on macOS, two crontab lines where there is neither; [Always
+   on](#always-on)) and starts it beside the OpenBots it just started, so nothing restarts. It asks
+   nothing and never runs `sudo`. What is left gets one line: on a Linux where lingering needs an
+   administrator, the `sudo loginctl enable-linger` command that makes it start at boot before you
+   log in; an API key set in this terminal, which the service doesn't keep unless you say so
+   (`openbots setup --service` asks); a computer with no service manager, where OpenBots runs until
+   it restarts. `--no-service` leaves it off, and setup remembers that. Settings › Computer ›
+   **Keeps running after a restart** turns it off and on again.
+7. **The ending.** At a desktop it opens OpenBots in your browser, signed in. Over SSH, on a
    machine with no desktop, or from a script it prints one link instead, and over SSH the command
    that opens it on your own computer (`openbots connect`).
 
-Off unless you ask, because each changes how your computer behaves:
+Off unless you ask, because it changes how your computer is reached:
 
-- **Always on.** `openbots setup --service` (or `openbots service install` later) keeps OpenBots
-  running after a restart ([Always on](#always-on)). Setup's last line says how. With a service
-  installed, setup repairs it.
 - **Your phone.** `openbots setup --url tailscale` (or `openbots url` later) turns on your phone URL
   and ends on its QR code ([Your phone](remote-access.md)).
 
-The only two questions setup can ask, both only with a service and at a terminal:
+The only two questions setup can ask, both only with `--service` (or `--cron`) at a terminal:
 
 | Question | When | Why it is yours to answer |
 | --- | --- | --- |
@@ -160,7 +166,8 @@ The only two questions setup can ask, both only with a service and at a terminal
 | --- | --- |
 | `--check` | Only report, every row; change nothing. |
 | `--verbose` | Say every step, not only what changed. |
-| `--service`, `--cron` | Keep OpenBots running after a restart (`--cron`: with your crontab even where a service manager exists). |
+| `--service`, `--cron` | Keep OpenBots running after a restart and ask the two questions above (`--cron`: with your crontab even where a service manager exists). Without them setup still installs the service, asking nothing. |
+| `--no-service` | Don't install the always-on service, now or on a later setup (Settings, `--service` or `openbots service install` turns it on). |
 | `--url tailscale` | Turn the phone URL on. |
 | `--no-apps` | Turn connected apps off (nothing downloads; they stay off until Connect apps or `openbots executor setup` turns them on). |
 | `--yes` | Never ask: the two questions above take their defaults (no, and no `sudo`). |
@@ -185,9 +192,9 @@ yet, so settings that hold a key or token aren't used there: give the Bots that 
 
 ## First run
 
-Setup starts OpenBots and opens it. After a restart of your computer, `openbots start` starts it
-again and opens it in your browser, signed in; with the service (`openbots service install`) it
-starts at boot by itself, and `openbots open` opens it.
+Setup starts OpenBots and opens it. After a restart of your computer the service starts it by
+itself, and `openbots open` opens it. With the service off, `openbots start` starts it again and
+opens it in your browser, signed in.
 
 OpenBots' chat server listens on 127.0.0.1:4773, the web app on http://127.0.0.1:5174 and the
 launcher that manages them on 127.0.0.1:4779: on this computer only. On an older Linux, the first
@@ -343,15 +350,27 @@ your Bots in the sidebar, and a banner only when something needs you.
 
 ## Always on
 
-`openbots service install` (or `openbots setup --service`) keeps OpenBots running when you log out
-and brings it back after a restart. Setup doesn't do this by itself: it changes what your computer
-runs at boot. `openbots service show` prints what it would write first. The service runs
-`openbots run`, OpenBots in the foreground, so the service manager sees it stop.
+Setup keeps OpenBots running when you log out and brings it back after a restart: it adds a user
+service to your computer (one of the three below), as your user, never as root. `openbots setup
+--no-service` doesn't, and `openbots service install` (or `openbots setup --service`) adds it later.
+`openbots service show` prints what it writes. The service runs `openbots run`, OpenBots in the
+foreground, so the service manager sees it stop. When OpenBots is already running, the service's
+`openbots run` watches that one instead of starting a second, so turning it on restarts nothing; a
+crash after that is restarted by the service.
+
+**Settings › Computer › Keeps running after a restart** is the switch. Off disables the service
+for the next restart (`systemctl --user disable`, `launchctl disable`, or the crontab lines
+removed) and stops nothing: OpenBots runs until the computer restarts. On turns it back on, again
+without a restart. The row shows what the service manager says afterwards; when something is left
+(lingering, a key the service doesn't keep) or a change failed, a line under it says so with the
+command that does it in a terminal. Settings asks nothing and never runs `sudo`. A later
+`openbots setup` keeps your "off".
 
 - **Linux with a user service manager:** a systemd user unit, `openbots.service`, with
   `Restart=always`, and lingering turned on for your user (so it runs after you log out and starts
-  at boot). Lingering needs an administrator on some distros: it shows
-  `sudo loginctl enable-linger <you>` and asks first.
+  at boot). Lingering needs an administrator on some distros: setup and Settings then say
+  `sudo loginctl enable-linger <you>` in one line (until then it starts when you log in), and only
+  `--service` at a terminal offers to run it.
 - **macOS:** a login item (launchd) that runs while you're logged in at the Mac, wrapped in
   `caffeinate` so the Mac doesn't idle-sleep while OpenBots runs.
 - **Linux without a user service manager** (Amazon Linux 2's systemd has none): two crontab lines,
@@ -371,7 +390,11 @@ exits, so the service starts a fresh one. Its logs (`~/.openbots/logs/`: the lau
 server's, the service's) rotate at 10 MB, keeping two older copies, all owner-only.
 `openbots logs --service` shows the service's log too.
 
-`openbots service uninstall` removes it. Lingering stays on: it's a setting for your user, and
+`openbots service uninstall` removes it and stops OpenBots (with cron, OpenBots runs until
+`openbots stop` or a restart). By hand: `systemctl --user disable --now openbots.service` and
+delete `~/.config/systemd/user/openbots.service`; `launchctl bootout gui/$(id -u)/dev.openbots.service`
+and delete the plist; or `crontab -e` and delete the two lines ending in `# openbots state=<id>`.
+Lingering stays on: it's a setting for your user, and
 another service of yours may rely on it (`loginctl disable-linger "$(id -un)"` turns it off).
 
 ## Update
