@@ -201,14 +201,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 7,
+            "y": 8,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 7,
+            "y": 8,
             "w": 1,
             "h": 1,
             "r": 0
@@ -468,14 +468,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 10,
+            "y": 11,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 10,
+            "y": 11,
             "w": 1,
             "h": 1,
             "r": 0
@@ -735,14 +735,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
@@ -1002,14 +1002,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
@@ -1269,14 +1269,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
@@ -1536,14 +1536,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
@@ -1803,14 +1803,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
@@ -2070,14 +2070,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 9,
-            "y": 7,
+            "y": 8,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 13,
-            "y": 7,
+            "y": 8,
             "w": 1,
             "h": 1,
             "r": 0
@@ -2337,14 +2337,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 13,
+            "y": 14,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 13,
+            "y": 14,
             "w": 1,
             "h": 1,
             "r": 0
@@ -2604,14 +2604,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 6,
+            "y": 7,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 6,
+            "y": 7,
             "w": 1,
             "h": 1,
             "r": 0
@@ -2871,14 +2871,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 15,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
@@ -3138,14 +3138,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 13,
+            "y": 14,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 13,
+            "y": 14,
             "w": 1,
             "h": 1,
             "r": 0
@@ -3405,14 +3405,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 5,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 10,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
@@ -3672,14 +3672,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
@@ -3939,14 +3939,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
@@ -4206,14 +4206,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 9,
+            "y": 10,
             "w": 1,
             "h": 1,
             "r": 0
@@ -4473,14 +4473,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 9,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 13,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
@@ -4740,14 +4740,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 8,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 14,
-            "y": 12,
+            "y": 13,
             "w": 1,
             "h": 1,
             "r": 0
@@ -5007,14 +5007,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 7,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 12,
-            "y": 11,
+            "y": 12,
             "w": 1,
             "h": 1,
             "r": 0
@@ -5274,14 +5274,14 @@ export const STILLS: Readonly<Record<string, Readonly<Record<Pose, Still>>>> = {
         "glints": [
           {
             "x": 9,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0
           },
           {
             "x": 13,
-            "y": 8,
+            "y": 9,
             "w": 1,
             "h": 1,
             "r": 0

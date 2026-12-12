@@ -136,8 +136,8 @@ const both = (beats: Beats): Readonly<Record<Tier, Beats>> => ({ row: beats, ful
 /** One frame of the pixel family, in ms. */
 const F = 1000 / 24;
 
-/** A pixel blink from `at`: the lid comes down in two frames, rests, and goes up in two. */
-const lidsAt = (at: number): ReadonlyArray<Key> => [{ at, eye: "half" }, { at: at + F, eye: "shut" }, { at: at + 3 * F, eye: "half" }, { at: at + 4 * F }];
+/** A pixel blink from `at`: the lid comes down in two frames, rests a frame, and snaps up, as eyes do. */
+const lidsAt = (at: number): ReadonlyArray<Key> => [{ at, eye: "half" }, { at: at + F, eye: "shut" }, { at: at + 3 * F }];
 
 /** A pixel face a gesture wears: on at once, off as it ends. */
 const wear = (eye: EyeName, ms: number): ReadonlyArray<Key> => [{ at: 0, eye }, { at: ms - 2 * F }];
@@ -179,19 +179,20 @@ const PIXEL: FamilyMotion = {
     ],
   }),
   clips: {
-    blink: { ms: 5 * F, tracks: [lidsAt(0)] },
-    "blink-twice": { ms: 12 * F, tracks: [[...lidsAt(0), ...lidsAt(7 * F)]] },
+    blink: { ms: 4 * F, tracks: [lidsAt(0)] },
+    "blink-twice": { ms: 10 * F, tracks: [[...lidsAt(0), ...lidsAt(6 * F)]] },
     "look-down": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookY: 1 }, { at: 900, lookY: 1, ease: "inOut" }]] },
     "look-left": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: -1 }, { at: 900, lookX: -1, ease: "inOut" }]] },
     "look-right": { ms: 1100, tracks: [[{ at: 0, ease: "inOut" }, { at: 160, lookX: 1 }, { at: 900, lookX: 1, ease: "inOut" }]] },
     bob: { ms: 640, tracks: [hopAt(0, 1.4, 640)] },
     breath: { ms: 2000, tracks: [[{ at: 0, ease: "sine" }, { at: 1000, sx: 0.97, sy: 1.04, ease: "sine" }]] },
-    // Reads along a line and back, with a small hop each time it turns.
+    // Reads along a line and back, with a small bob each time it turns. It loops for as long as a
+    // Bot works, so it moves little: a cell up and down, no squash.
     think: {
       ms: 2000,
       tracks: [
         [{ at: 0, lookX: -1, lookY: 1 }, { at: 700, lookX: -1, lookY: 1, ease: "inOut" }, { at: 900, lookX: 1, lookY: 1 }, { at: 1700, lookX: 1, lookY: 1, ease: "inOut" }, { at: 1900, lookX: -1, lookY: 1 }],
-        [...hopAt(560, 1.4, 440), ...hopAt(1560, 1.4, 440)],
+        [{ at: 600, y: 0, ease: "out" }, { at: 720, y: -1, ease: "fall" }, { at: 880, y: 0 }, { at: 1600, y: 0, ease: "out" }, { at: 1720, y: -1, ease: "fall" }, { at: 1880, y: 0 }],
       ],
     },
     hey: { ms: 760, tracks: [hopAt(0, 3, 640)] },

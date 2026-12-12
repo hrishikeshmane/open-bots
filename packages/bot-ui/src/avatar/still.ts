@@ -30,9 +30,13 @@ export function eyeRect(character: Character, index: 0 | 1, box: EyeBox): Rect {
 /** The eye shapes an ink eye shows its glint in. */
 export const GLINT_FOR: ReadonlySet<EyeName> = new Set(["open", "wide"]);
 
-/** An ink eye's glint: one cell in the eye's top corner, on the side the light comes from. */
-export function glintRect(character: Character, index: 0 | 1, box: EyeBox): Rect {
-  const eye = eyeRect(character, index, box);
+/**
+ * An ink eye's glint: one cell in the open eye's top corner, on the side the light comes from. It
+ * stays there whatever the eye does (a wide eye grows around it) and only shows or hides, so a
+ * blink moves nothing but the lids.
+ */
+export function glintRect(character: Character, index: 0 | 1): Rect {
+  const eye = eyeRect(character, index, MOTION[character.family].eyes.open);
   return { x: eye.x, y: eye.y, w: 1, h: 1, r: 0 };
 }
 
@@ -126,7 +130,7 @@ export function stillOf(shape: AvatarShapeId, pose: Pose): Still {
       transform: looks.length > 0 ? looks.join(" ") : null,
       color: character.eyes.ink ? EYE_INK : EYE_COLOR,
       rects: box === null ? [] : [eyeRect(character, 0, box), eyeRect(character, 1, box)],
-      glints: box === null || !character.eyes.ink || !GLINT_FOR.has(eye) ? [] : [glintRect(character, 0, box), glintRect(character, 1, box)],
+      glints: box === null || !character.eyes.ink || !GLINT_FOR.has(eye) ? [] : [glintRect(character, 0), glintRect(character, 1)],
       happy: eye === "happy" ? happyEyes(character) : null,
     },
   };

@@ -149,7 +149,7 @@ describe("the pixel family's form and eyes", () => {
     for (const id of pixels) {
       expect(CHARACTER[id].eyes.ink, id).toBe(true);
       for (const index of [0, 1] as const) {
-        const [eye, glint] = [eyeRect(CHARACTER[id], index, MOTION.pixel.eyes.open), glintRect(CHARACTER[id], index, MOTION.pixel.eyes.open)];
+        const [eye, glint] = [eyeRect(CHARACTER[id], index, MOTION.pixel.eyes.open), glintRect(CHARACTER[id], index)];
         expect(glint.x >= eye.x && glint.x + glint.w <= eye.x + eye.w && glint.y >= eye.y && glint.y + glint.h <= eye.y + eye.h, id).toBe(true);
       }
     }

@@ -89,6 +89,8 @@ export class AvatarPlayer {
   private readonly performer: Performer;
   private animation: LottieAnimation | null = null;
   private shown = -1;
+  /** A snapped character's frames where anything changes (lottie.ts writes them): the rest repeat one of these. */
+  private changes: ReadonlyArray<number> | null = null;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private visible = true;
   private destroyed = false;
@@ -127,6 +129,7 @@ export class AvatarPlayer {
           // The body wears the Bot's colour and its form: one animation serves every colour.
           dressAnimation(stage, paintLayers(CHARACTER[shape].paint).filter((layer) => detail.grain || !layer.grain), detail.glint);
           this.animation = animation;
+          this.changes = (animationData as { readonly changes?: ReadonlyArray<number> }).changes ?? null;
           if (this.waiting !== null) this.performer.react(this.waiting, avatarNow());
           this.waiting = null;
           this.draw(avatarNow());
@@ -180,9 +183,11 @@ export class AvatarPlayer {
   draw(now: number) {
     if (this.animation === null) return;
     const { frame, busy } = this.performer.step(now);
-    if (frame !== this.shown) {
-      this.shown = frame;
-      this.animation.goToAndStop(frame, true);
+    // A held frame draws nothing new: show the frame where its hold began, and skip it if shown.
+    const drawn = this.changes === null ? frame : heldFrom(this.changes, frame);
+    if (drawn !== this.shown) {
+      this.shown = drawn;
+      this.animation.goToAndStop(drawn, true);
     }
     if (busy) return;
     active.delete(this);
@@ -194,6 +199,18 @@ export class AvatarPlayer {
       this.wake();
     }, avatarTime(rest));
   }
+}
+
+/** The last frame in `changes` (sorted) at or before `frame`: the frame whose drawing `frame` holds. */
+export function heldFrom(changes: ReadonlyArray<number>, frame: number): number {
+  let [low, high] = [0, changes.length - 1];
+  if (high < 0 || frame < changes[0]!) return frame;
+  while (low < high) {
+    const mid = (low + high + 1) >> 1;
+    if (changes[mid]! <= frame) low = mid;
+    else high = mid - 1;
+  }
+  return changes[low]!;
 }
 
 type Watcher = (visible: boolean) => void;

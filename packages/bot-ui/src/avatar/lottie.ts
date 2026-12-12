@@ -371,8 +371,8 @@ function layerShapes(character: Character, motion: FamilyMotion, timeline: Timel
   const [ink, inkName] = character.eyes.ink ? [rgba(EYE_INK), "ink"] : [WHITE, "white"];
   // An ink eye's glint: a white cell in its top corner while the eye is open.
   const glint = (index: 0 | 1) => {
-    const at = (value: Value) => glintRect(character, index, box(value as EyeName));
-    return { ty: "rc", nm: index === 0 ? "left" : "right", d: 1, p: property(keys.eye, (value) => [at(value).x + at(value).w / 2, at(value).y + at(value).h / 2]), s: fixed([1, 1]), r: fixed(0) };
+    const at = glintRect(character, index);
+    return { ty: "rc", nm: index === 0 ? "left" : "right", d: 1, p: fixed([at.x + at.w / 2, at.y + at.h / 2]), s: fixed([1, 1]), r: fixed(0) };
   };
   const glints = character.eyes.ink ? [group("glint", [glint(0), glint(1), fill(WHITE, "white", GLINT_CLASS), transform({ o: property(keys.eye, (value) => (GLINT_FOR.has(value as EyeName) ? 100 : 0)) })])] : [];
   const eyes = group("eyes", [
@@ -423,6 +423,9 @@ export function buildLottie(id: AvatarShapeId) {
     ddd: 0,
     assets: [],
     markers: timeline.segments.map((segment) => ({ cm: segment.name, tm: segment.from, dr: segment.frames })),
+    // A snapped family's frames where anything changes; every frame between two holds what the
+    // first drew, so the player draws only these (./player.ts). Lottie ignores the field.
+    ...(motion.snap === null ? {} : { changes: [...new Set(Object.values(timeline.keys).flatMap((list) => list.map((key) => key.t)))].toSorted((a, b) => a - b) }),
     layers: [
       {
         ty: 4,

@@ -13,6 +13,7 @@ import { CHARACTER } from "./characters";
 import { generatedFiles } from "./files";
 import { BODY_CLASS, buildLottie, EDGE_CLASS, GLINT_CLASS, timelineOf, toBeziers } from "./lottie";
 import { AVATAR_REACTIONS, AVATAR_STATES, MOTION } from "./motion";
+import { heldFrom } from "./player";
 import { segmentsOf } from "./segments";
 
 const generated = NodePath.join(import.meta.dirname, "generated");
@@ -104,7 +105,7 @@ describe("the generated animations", () => {
       const segment = segments.find((each) => each.name === name)!;
       return keys.eye.filter((key) => key.t >= segment.from && key.t <= segment.from + segment.frames).map((key) => key.value);
     };
-    expect(faces("idle/blink")).toEqual(["half", "shut", "half", "open"]);
+    expect(faces("idle/blink")).toEqual(["half", "shut", "open"]);
     expect(faces("idle/leave")).toEqual(["half", "shut"]);
     expect(faces("needs-you/enter")).toEqual(["shut", "half", "open", "wide"]);
     expect(faces("done/enter")).toEqual(["shut", "happy"]);
@@ -112,6 +113,18 @@ describe("the generated animations", () => {
     const enter = segments.find((each) => each.name === "working/enter")!;
     const looks = keys.lookY.filter((key) => key.t >= enter.from && key.t <= enter.from + enter.frames);
     expect(looks.at(-1)!.t - enter.from).toBeLessThanOrEqual(2);
+  });
+
+  it("lists a pixel character's frames where anything changes, so the player draws only those", () => {
+    const animation = buildLottie("kit") as { changes?: ReadonlyArray<number> };
+    const { keys } = timelineOf(MOTION.pixel);
+    const times = new Set(Object.values(keys).flatMap((list) => list.map((key) => key.t)));
+    expect(animation.changes).toEqual([...times].toSorted((a, b) => a - b));
+    expect((buildLottie("squircle") as { changes?: unknown }).changes).toBeUndefined();
+    expect(heldFrom([0, 4, 9], 0)).toBe(0);
+    expect(heldFrom([0, 4, 9], 8)).toBe(4);
+    expect(heldFrom([0, 4, 9], 9)).toBe(9);
+    expect(heldFrom([0, 4, 9], 30)).toBe(9);
   });
 
   it("stays small: a pixel character under 50 kB (8 kB gzipped), a flat one under 110 kB", () => {
