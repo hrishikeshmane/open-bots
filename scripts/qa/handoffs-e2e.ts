@@ -686,8 +686,11 @@ try {
   ]);
   const rosterAnswer = back.get("roster-answer") as Roster | undefined;
   check(
-    "2r: the held answer waits on Inbox Concierge's row and on Research Analyst's, whose card holds Send back: both need you (two in the badge, read once settled; qa-fresh Q-21)",
-    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waits for you · Answer from Inbox Concierge" && rosterAnswer.rows[A]?.status === "needs-you" && rosterAnswer.rows[A]?.badge === "needs-you" && rosterAnswer.title.startsWith("(2) "),
+    // The badge counts the one decision once, on the Bot that wrote the answer (bot-kit tasks
+    // `botsWaiting`, the same count the launcher's push uses: handoffs `botsWaitingOnOwner`; tasks-page,
+    // D80): "(1)", while both rows say they need you.
+    "2r: the held answer waits on Inbox Concierge's row and on Research Analyst's, whose card holds Send back: both rows need you, the badge counts the one decision (read once settled; qa-fresh Q-21, D80)",
+    rosterAnswer?.rows[B]?.status === "needs-you" && rosterAnswer.rows[B]?.line === "Waits for you · Answer for Research Analyst" && rosterAnswer.rows[A]?.line === "Waits for you · Answer from Inbox Concierge" && rosterAnswer.rows[A]?.status === "needs-you" && rosterAnswer.rows[A]?.badge === "needs-you" && rosterAnswer.title.startsWith("(1) "),
     rosterAnswer,
   );
   const rosterAnswer390 = back.get("21-roster-answer-waits-390") as Roster | undefined;
