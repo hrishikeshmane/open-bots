@@ -77,6 +77,20 @@ export function rememberPress(press: Press): void {
   write([...read().filter((entry) => fresh(entry, press.at) && !(entry.environmentId === press.environmentId && entry.requestId === press.requestId)), press]);
 }
 
+/**
+ * Sends an answer with its press remembered until `send` settles: the one way to answer a card, so
+ * a page that goes away mid-send leaves the press behind for the dock to say on the next load.
+ * `send` resolves null when sent, or a failure.
+ */
+export async function sendRemembered(press: Press, send: () => Promise<string | null>): Promise<string | null> {
+  rememberPress(press);
+  try {
+    return await send();
+  } finally {
+    forgetPress(press.environmentId, press.requestId);
+  }
+}
+
 /** The answer was sent, or refused (the card is back on this page, said in a toast). */
 export function forgetPress(environmentId: string, requestId: string): void {
   const presses = read();

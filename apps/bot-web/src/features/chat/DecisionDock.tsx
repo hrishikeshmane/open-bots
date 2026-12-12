@@ -18,7 +18,7 @@ import { cn } from "@open-bots/bot-ui/lib/utils";
 import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { fingerprint, forgetPress, lostPress, rememberPress, type Press } from "../../connection/pressedAnswers";
+import { fingerprint, lostPress, sendRemembered, type Press } from "../../connection/pressedAnswers";
 import { DOCK_FRONT_EVENT } from "../../lib/cards";
 import { readCssDuration } from "../../lib/cssTime";
 import { toast } from "../../lib/toast";
@@ -142,12 +142,12 @@ export function DockFrame(props: { readonly cardKey: string; readonly kind?: str
 const NO_ANSWERS: ReadonlySet<string> = new Set();
 
 /** The request a docked card answers, for a remembered press (connection/pressedAnswers.ts). */
-function requestIdOf(row: DockedRow): string | null {
+export function requestIdOf(row: DockedRow): string | null {
   return row.kind === "approval" || row.kind === "draft" ? row.approval.requestId : row.kind === "question" ? row.request.requestId : null;
 }
 
 /** What a docked card asks, as the person saw it: a press is only ever said again on a card that asks exactly this. */
-function askedOf(row: DockedRow): string {
+export function askedOf(row: DockedRow): string {
   if (row.kind === "approval") return fingerprint([row.kind, row.title, row.detail, row.request]);
   if (row.kind === "draft") return fingerprint([row.kind, row.draft, row.request]);
   if (row.kind === "question") return fingerprint([row.kind, row.request.questions]);
@@ -190,12 +190,7 @@ function useAnsweredOnPress(controller: ChatController, rows: ReadonlyArray<Dock
     async (requestId: string, choice: (row: DockedRow | undefined) => string | null, edited: boolean, send: () => Promise<string | null>): Promise<string | null> => {
       const row = latestRows.current.find((candidate) => requestIdOf(candidate) === requestId);
       pressedHere.current.add(requestId);
-      if (row !== undefined) rememberPress({ environmentId, requestId, choice: choice(row), edited, what: askedOf(row), at: Date.now() });
-      try {
-        return await send();
-      } finally {
-        forgetPress(environmentId, requestId);
-      }
+      return row === undefined ? send() : sendRemembered({ environmentId, requestId, choice: choice(row), edited, what: askedOf(row), at: Date.now() }, send);
     },
     [environmentId],
   );
