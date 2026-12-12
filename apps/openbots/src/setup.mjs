@@ -2,7 +2,9 @@
 // command, no question on a healthy computer, a few calm lines. Each step checks before it changes
 // anything, so running it again repairs instead of duplicating, and a second run that changes
 // nothing says so in one line. `--check` only reports, every row; `--verbose` prints every row too.
-// It never runs sudo and never installs a service, a phone URL or a provider CLI by itself.
+// It never runs sudo and never installs a phone URL or a provider CLI by itself. The always-on
+// service is installed by default on a real install (`serviceChoice`, `defaultServiceRefusal`),
+// with no question and nothing stopped; `--no-service` opts out and Settings turns it off.
 //
 // Reused from T3 as they are: the pinned server, its CLI for the setup's short session, and its provider
 // probe (through the adapter's script client: `providers`, `refreshProvider`, and the instance
@@ -20,7 +22,9 @@
 //      started, the Bots' config dir and instance set up, whether the sign-in already reaches them
 //  3b. Connected apps: on by default (`appsStep`): the launcher gets Executor ready in the
 //      background as it starts; `--no-apps` records "apps off" first
-//   4. Always on: only with `--service` or `--cron`, or to repair an installed one (serviceCli.mjs)
+//   4. Always on: by default on a real install, quietly (`serviceChoice`); with `--service` or
+//      `--cron` it asks what it may keep and hands over as `openbots service install` does
+//      (serviceCli.mjs); `--no-service`, Settings' off, a dev stack or a test install: off
 //   5. Your phone: only with `--url tailscale` (remoteCli.mjs `phoneUrl`)
 //   6. The ending: OpenBots opened in this computer's browser, signed in, on the first Bot
 import { spawnSync } from "node:child_process";
@@ -47,7 +51,7 @@ import { anyComputerOn } from "./computer/enable.mjs";
 import { findProviderCliIn } from "./providerInstall.mjs";
 import { wordOf } from "./statusWords.mjs";
 import { setUpExecutor } from "./executorCli.mjs";
-import { detectKind, serviceWords } from "./service.mjs";
+import { defaultServiceRefusal, detectKind, serviceWords } from "./service.mjs";
 import { hostEnvFile, mergeServiceEnv, readServiceEnv, serviceEnvChanges, serviceEnvFile, servicePath, writeServiceEnv } from "./serviceEnv.mjs";
 import { serverBotsAuth } from "./statusBlockers.mjs";
 import { readT3Settings } from "./t3Settings.mjs";
@@ -128,6 +132,46 @@ export function setupSummary({ check, changes, problems }) {
   if (check) return `Checked only: nothing changed.${problems > 0 ? ` ${problems === 1 ? "One thing needs" : `${problems} things need`} you (above).` : ""}`;
   if (changes.length > 0) return null;
   return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
+}
+
+/**
+ * Whether setup installs the always-on service, and how: `{ want, explicit, why }`. `--no-service`
+ * never; `--service`/`--cron` always, with their questions (`explicit`); the owner's earlier "no"
+ * (`off`: Settings' switch, `setup --no-service`) is kept; an installed one is repaired; else on by
+ * default, unless `refusal` (defaultServiceRefusal: a dev stack, a checkout, CI, a test's HOME or
+ * state dir) says this isn't a real install. Nothing here asks a question.
+ */
+export function serviceChoice({ values = {}, service = { kind: null, installed: false }, off = false, refusal = null }) {
+  if (values["no-service"]) return { want: false, explicit: false, why: "no-service" };
+  if (values.service === true || values.cron === true) return { want: true, explicit: true, why: "asked" };
+  if (off) return { want: false, explicit: false, why: "off" };
+  if (service.kind !== null && service.installed) return { want: true, explicit: false, why: "repair" };
+  if (refusal !== null) return { want: false, explicit: false, why: "not-real-install" };
+  return { want: true, explicit: false, why: "default" };
+}
+
+/**
+ * Setup's always-on rows and its Running line's ending, the truth for each case: `{ rows: [{ mark,
+ * label, text }], running }`. `outcome`: `{ kind, linger }` (installed: `linger` what lingering still
+ * needs), `{ none: true }` (no service manager), `{ failed: message }`, or null (not asked for).
+ * `secrets`: keys in this terminal the service doesn't keep. `user`: for the lingering command.
+ */
+export function alwaysOnReport({ outcome, secrets = [], user = "$(id -un)", cli = "openbots" }) {
+  const rows = [];
+  if (outcome === null) return { rows, running: "", on: false };
+  if (outcome.none) {
+    rows.push({ mark: "-", text: "this computer has no service manager OpenBots can use, so it runs until the computer restarts" });
+    return { rows, running: "", on: false };
+  }
+  if (outcome.failed) {
+    rows.push({ mark: "!", text: `couldn't be turned on (${outcome.failed}), so it runs until this computer restarts: \`${cli} service install\` tries again` });
+    return { rows, running: "", on: false };
+  }
+  const lingerOff = outcome.kind === "systemd-user" && (outcome.linger ?? []).includes("linger-disabled");
+  if (lingerOff) rows.push({ mark: "-", text: `to start at boot before you log in, run once: sudo loginctl enable-linger ${user}` });
+  if (secrets.length > 0) rows.push({ mark: "-", text: `${secrets.join(" and ")} in this terminal ${secrets.length === 1 ? "isn't" : "aren't"} kept for after a restart: \`${cli} setup --service\` asks to keep ${secrets.length === 1 ? "it" : "them"}` });
+  const running = outcome.kind === "launchd" ? ", and it starts by itself when you log in" : lingerOff ? ", and it starts by itself when you log in after a restart" : ", and it starts by itself after a restart";
+  return { rows, running, on: true };
 }
 
 /**
@@ -314,14 +358,24 @@ export async function runSetup(ctx) {
   // What an always-on service runs with (it inherits no shell): this shell's provider variables by
   // name, never a secret unless the owner says so, and that is asked only where a service is.
   const service = ctx.service.status();
-  const wantService = !values["no-service"] && (values.service === true || values.cron === true || (service.kind !== null && service.installed));
+  const installRecord = readInstall(layout) ?? {};
+  const choice = serviceChoice({
+    values,
+    service,
+    off: Boolean(installRecord.serviceOff),
+    refusal: ctx.serviceRefusal !== undefined ? ctx.serviceRefusal : defaultServiceRefusal({ dev: layout.dev, packaged: PACKAGED, root: layout.root }),
+  });
+  const wantService = choice.want;
+  // `--no-service` with nothing installed is the owner's "no": a later setup keeps it (Settings, or `--service`, turns it on).
+  if (!check && choice.why === "no-service" && service.kind === null && !installRecord.serviceOff) writeInstall(layout, { serviceOff: { by: "setup --no-service", at: new Date().toISOString() } });
   const saved = readServiceEnv(layout) ?? {};
   const forget = values["forget-env"] ?? [];
   for (const name of forget) note("Service", `${name} ${name in saved ? "is no longer kept" : "wasn't kept"} for it`);
   const asked = serviceEnvChanges(saved);
   const set = {};
   for (const name of asked.provider) set[name] = process.env[name];
-  if (wantService) {
+  // A key is asked about only with `--service`/`--cron`: by default it is never kept unasked (said below).
+  if (choice.explicit) {
     for (const name of asked.secrets) {
       if (await ask(`${name} is set in this terminal. Keep it for the always-on service too? It stays in a file only you can read, and Bots can't.`, false, false)) set[name] = process.env[name];
     }
@@ -377,20 +431,32 @@ export async function runSetup(ctx) {
   changes.push(...apps.changes);
   const appNexts = [...apps.nexts];
 
-  // 4. Always on: off unless asked for (`--service`, `--cron`) or installed already (then repaired).
+  // 4. Always on: on by default on a real install, with no question and nothing stopped (the
+  // service's `openbots run` watches the OpenBots started above); `--service`/`--cron` as before.
   let serviceKind = null;
+  let alwaysOn = { rows: [], running: "", on: false };
   if (check) {
     if (service.kind) ok("Always on", `${serviceWords(service.kind)}${service.problems.length ? ` (${service.problems.join(", ")})` : ""}`);
     else note("Always on", "off (`openbots service install`)");
   } else if (wantService) {
-    const kind = service.kind ?? (values.cron ? "cron" : detectKind());
-    if (kind === null) note("Always on", "this computer has no service manager OpenBots knows: `openbots start` after each restart");
+    const kind = service.kind ?? (values.cron ? "cron" : (ctx.detectKind ?? detectKind)());
+    let outcome;
+    if (kind === null) outcome = { none: true };
     else {
       live("Always on", "setting it up");
-      const installed = await ctx.service.install({ interactive: ctx.interactive && !values.yes, ask: ctx.askYes, quietIfCurrent: true });
-      if (installed.changed) changes.push(service.installed ? "service repaired" : "always on");
-      serviceKind = installed.kind;
+      try {
+        const installed = await ctx.service.install(choice.explicit ? { interactive: ctx.interactive && !values.yes, ask: ctx.askYes, quietIfCurrent: true } : { interactive: false, adopt: true, quietIfCurrent: true });
+        if (installed.changed) changes.push(service.installed ? "service repaired" : "always on");
+        serviceKind = installed.kind;
+        outcome = { kind: installed.kind, linger: installed.linger ?? [] };
+      } catch (error) {
+        if (choice.explicit) throw error;
+        outcome = { failed: String(error?.message ?? error).split("\n")[0] };
+      }
     }
+    const kept = readServiceEnv(layout) ?? {};
+    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: os.userInfo().username, cli: PACKAGED ? "openbots" : "npm run openbots --" });
+    for (const each of alwaysOn.rows) (each.mark === "!" ? warn : note)("Always on", each.text);
   }
 
   // 5. Your phone: on only when asked for (`--url tailscale`): it changes how this computer is reached.
@@ -406,7 +472,7 @@ export async function runSetup(ctx) {
   if (full) nexts.push(...appNexts);
 
   const up = !check && (await ctx.running());
-  if (up) ok("Running", `${ctx.webUrl}, on this computer only${serviceKind ? ", and it starts by itself after a restart" : ""}`, started || serviceKind !== null);
+  if (up) ok("Running", `${ctx.webUrl}, on this computer only${alwaysOn.running}`, started || serviceKind !== null);
 
   const cli = PACKAGED ? "openbots" : "npm run openbots --";
   const summary = setupSummary({ check, changes, problems });
@@ -428,7 +494,9 @@ export async function runSetup(ctx) {
         print(`  ${pairing.link}`);
         if (pairing.reason === "this terminal is an SSH session") print(`From your own computer instead: ${cli} connect <this computer> (it opens the link there).`);
       }
-      print(`Next time: ${cli} open${serviceKind === null && service.kind === null ? `. It runs until this computer restarts: ${cli} service install keeps it on.` : ""}`);
+      // Off (asked, Settings' "no", or not a real install): how to keep it on. No manager or a failure: its row said it.
+      const offLine = serviceKind === null && service.kind === null && alwaysOn.rows.length === 0;
+      print(`Next time: ${cli} open${offLine ? `. It runs until this computer restarts: ${cli} service install keeps it on.` : ""}`);
     }
   }
   // `--url tailscale`: the flow ends on the phone's URL, a terminal QR code and the pairing code.
