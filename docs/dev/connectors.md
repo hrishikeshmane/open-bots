@@ -143,7 +143,8 @@ then it is renamed into `<state>/executor/runtime/<version>-<platform>/`; anythi
 cache `$OPEN_BOTS_CACHE_DIR/executor/<sha256>.tgz`; offline `OPEN_BOTS_EXECUTOR_ARCHIVE`), then the connect goes on
 (`connectCard`: one set up just now needs a second tap, so its window opens during a click). `GET /v1/executor` `turnOn`
 carries `progress` (download 0-90) and `reason` (`host`, `install`, `start`); bot-kit `appsSetupLine` is the one
-quiet line, `appsElsewhere` the "Apps need another computer" line with Use another computer
+quiet line (the pressed card's line says it too, `AppCard.tsx` `cardFaces`; a search that finds nothing before
+apps answer is `searchEmptyLine`, "Apps are getting ready", and sets them up once if nothing has), `appsElsewhere` the "Apps need another computer" line with Use another computer
 (`POST /v1/executor/remote {host}`, `executorRemote.mjs`: checks user@host, answers `coming_soon`, contacts nothing).
 On Linux with glibc < 2.35 (`executor.mjs` `executorCompat`; `OPEN_BOTS_EXECUTOR_COMPAT=0` off, `=1` forced) the
 checked release's interpreter-bearing executables (executor, workerd, git) are patched in staging to the pinned
