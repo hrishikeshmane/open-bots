@@ -311,12 +311,13 @@ jobs:
           set +e +o pipefail
           for pkg in bot-kit bot-ui bot-web t3-adapter fake-agent connectors-mcp; do
             for task in typecheck test; do
-              if node scripts/ws.mjs "$task" "@open-bots/$pkg" > "$RUNNER_TEMP/$pkg-$task.log" 2>&1; then r=PASS; else r=FAIL; fi
-              counts=$(grep -aE "Tests +[0-9]+|Test Files +[0-9]+|^ℹ (tests|pass|fail) [0-9]+|error TS[0-9]+" "$RUNNER_TEMP/$pkg-$task.log" | sed 's/\x1b\[[0-9;]*m//g' | sort | uniq -c | sort -rn | head -n 6 | tr '\n' ';')
+              if node scripts/ws.mjs "$task" "@open-bots/$pkg" > "$RUNNER_TEMP/$pkg-$task.raw" 2>&1; then r=PASS; else r=FAIL; fi
+              sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/$pkg-$task.raw" > "$RUNNER_TEMP/$pkg-$task.log"
+              counts=$(grep -aE "^ *(Test Files|Tests) +[0-9]|^ℹ (tests|pass|fail) [0-9]+" "$RUNNER_TEMP/$pkg-$task.log" | tr -s ' ' | tr '\n' ';')
               echo "$r $pkg $task :: $counts"
+              if [ "$r" = FAIL ]; then grep -aE "^ *(FAIL|×|✖) |AssertionError|Error: " "$RUNNER_TEMP/$pkg-$task.log" | head -n 14 | cut -c1-220; fi
             done
           done
-          for pkg in bot-kit bot-web t3-adapter; do echo "=== first failures: $pkg test"; grep -aE "FAIL |✗|×|Error:" "$RUNNER_TEMP/$pkg-test.log" | head -n 12; echo "=== first errors: $pkg typecheck"; grep -a "error TS" "$RUNNER_TEMP/$pkg-typecheck.log" | head -n 5; done
       - name: The pinned server's Windows binary runs (checked against the pinned SHA256SUMS)
         id: t3exe
         continue-on-error: true
