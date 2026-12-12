@@ -65,14 +65,16 @@ const FAMILY: Record<string, "light" | "dark"> = { light: "light", warm: "light"
 type Page = Awaited<ReturnType<Awaited<ReturnType<typeof launchChrome>>["newPage"]>>;
 let chrome: Awaited<ReturnType<typeof launchChrome>> | null = null;
 
-/** From the very first script: what <html> and <body> say on each of the first frames (≈ 40). */
+/** From the very first script: what <html> and <body> say on each frame, from the boot shell until the app has drawn. */
 const FRAME_TRACE = `(() => {
   const frames = [];
   window.__qaFrames = frames;
   const read = () => {
     const root = document.documentElement;
     frames.push({ at: Math.round(performance.now()), palette: root?.dataset.palette ?? null, dark: root?.classList.contains("dark") ?? null, body: document.body ? getComputedStyle(document.body).backgroundColor : null, app: !!document.querySelector("[data-testid=app-shell]"), boot: !!document.getElementById("boot-shell") });
-    if (frames.length < 40) requestAnimationFrame(read);
+    // Until the app has drawn for 10 frames (a busy machine takes seconds), at most 900.
+    const since = frames.findIndex((frame) => frame.app);
+    if (frames.length < 900 && (since === -1 || frames.length - since < 10)) requestAnimationFrame(read);
   };
   read();
   requestAnimationFrame(read);
@@ -226,7 +228,7 @@ try {
       if (kind === "cold") await desk.send("Network.clearBrowserCache", {});
       await desk.goto(`${web}${chat}`, { wait: false });
       await desk.waitFor("[data-testid=app-shell]", { timeout: 30_000 }).catch(() => undefined);
-      await sleep(1500);
+      for (let tries = 0; tries < 120 && !((await desk.evaluate(`(window.__qaFrames ?? []).filter((frame) => frame.app).length >= 10`).catch(() => false)) as boolean); tries += 1) await sleep(250);
       const frames = (await desk.evaluate(`window.__qaFrames`)) as Array<{ at: number; palette: string | null; dark: boolean | null; body: string | null; app: boolean; boot: boolean }>;
       const painted = frames.filter((frame) => frame.body !== null);
       const wrong = painted.filter((frame) => frame.palette !== palette || frame.dark !== (FAMILY[palette] === "dark") || (frame.boot && frame.body !== CANVAS[palette]));
