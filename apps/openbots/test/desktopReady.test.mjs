@@ -9,7 +9,7 @@ import * as path from "node:path";
 import { after, describe, it } from "node:test";
 
 import { linkRuntime, runtimeNode, shimText, writeShim } from "../src/install.mjs";
-import { botsLauncherEnvironment, botsLauncherPlan, cliSearchPath, findOnPath, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment, withoutStaleProviderEnvironment } from "../src/control/sandbox.mjs";
+import { botsLauncherEnvironment, botsLauncherPlan, CLI_INSTALL_DIRS, cliSearchPath, findOnPath, isProviderEnvName, MANAGED_BOTS_ENVIRONMENT, ownerProviderEnvironment, withoutStaleProviderEnvironment } from "../src/control/sandbox.mjs";
 import { DEFAULT_PORTS, firstStartPorts, otherInstallPorts, resolvePorts, writeRecordedPorts } from "../src/ports.mjs";
 import { withManagedEnvironment } from "../src/t3Settings.mjs";
 
@@ -113,6 +113,9 @@ describe("the command an install made from the desktop app", () => {
 
 describe("Claude Code and Codex where version managers put them", () => {
   const home = path.join(scratch, "home");
+  // The dirs under the scratch home only: /opt/homebrew/bin and /usr/local/bin are this computer's
+  // (a Mac with Homebrew's codex found it there first), and a test never reads the host.
+  const homeDirs = CLI_INSTALL_DIRS.filter((dir) => !path.isAbsolute(dir));
   const tool = (dir, name) => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, name), "#!/bin/sh\n", { mode: 0o755 });
@@ -121,18 +124,18 @@ describe("Claude Code and Codex where version managers put them", () => {
   it("finds claude in nvm's newest Node, and in fnm, asdf and mise", () => {
     tool(path.join(home, ".nvm", "versions", "node", "v24.13.0", "bin"), "claude");
     tool(path.join(home, ".nvm", "versions", "node", "v9.1.0", "bin"), "claude");
-    assert.equal(findOnPath("claude", cliSearchPath("/usr/bin:/bin", home)), path.join(home, ".nvm", "versions", "node", "v24.13.0", "bin", "claude"));
+    assert.equal(findOnPath("claude", cliSearchPath("/usr/bin:/bin", home, homeDirs)), path.join(home, ".nvm", "versions", "node", "v24.13.0", "bin", "claude"));
     for (const dir of [".local/share/fnm/aliases/default/bin", "Library/Application Support/fnm/aliases/default/bin", ".asdf/shims", ".local/share/mise/shims"]) {
       const other = path.join(scratch, `home-${dir.replaceAll("/", "-")}`);
       tool(path.join(other, dir), "codex");
-      assert.equal(findOnPath("codex", cliSearchPath("", other)), path.join(other, dir, "codex"), dir);
+      assert.equal(findOnPath("codex", cliSearchPath("", other, homeDirs)), path.join(other, dir, "codex"), dir);
     }
   });
 
   it("looks after PATH, and at nothing when the version folder is missing", () => {
     tool(path.join(scratch, "onpath"), "claude");
-    assert.equal(findOnPath("claude", cliSearchPath(path.join(scratch, "onpath"), home)), path.join(scratch, "onpath", "claude"));
-    assert.equal(findOnPath("claude", cliSearchPath("", path.join(scratch, "empty-home"))), null);
+    assert.equal(findOnPath("claude", cliSearchPath(path.join(scratch, "onpath"), home, homeDirs)), path.join(scratch, "onpath", "claude"));
+    assert.equal(findOnPath("claude", cliSearchPath("", path.join(scratch, "empty-home"), homeDirs)), null);
   });
 });
 

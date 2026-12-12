@@ -148,6 +148,12 @@ export function versionSpec(spec) {
  * stable ones while `installed` is stable (a prerelease install takes any). null: nothing newer.
  */
 export function pickRelease(releases, installed) {
+  const newest = newestRelease(releases, installed);
+  return newest !== null && newerVersion(newest, installed) ? newest : null;
+}
+
+/** The highest release `installed` could move to, newer or not (pickRelease's rules), or null when there is none at all. */
+export function newestRelease(releases, installed) {
   const stableOnly = !String(installed).includes("-");
   let best = null;
   for (const release of Array.isArray(releases) ? releases : []) {
@@ -155,10 +161,21 @@ export function pickRelease(releases, installed) {
     const version = release.tag_name.slice(1);
     if (!isReleaseVersion(version)) continue;
     if (stableOnly && (release.prerelease !== false || version.includes("-"))) continue;
-    if (!newerVersion(version, installed)) continue;
     if (best === null || newerVersion(version, best)) best = version;
   }
   return best;
+}
+
+/**
+ * What `openbots update` says when there is nothing to update (resolveRelease's `{ version: null,
+ * newest }`), true in each case: no release at all yet (as install.sh says it), the installed one is
+ * the newest, or the installed one is newer than every release (a build of its own).
+ */
+export function nothingToUpdateWords(installed, newest, web) {
+  const kind = String(installed).includes("-") ? "release" : "stable release";
+  if (newest === null || newest === undefined) return `there is no OpenBots ${kind} yet (see ${web}/releases): OpenBots ${installed} stays, nothing to update`;
+  if (newest === installed) return `OpenBots ${installed} is the newest ${kind}: nothing to update`;
+  return `OpenBots ${installed} is newer than the newest ${kind}, ${newest}: nothing to update`;
 }
 
 const getJson = async (download, url, what) => {
@@ -192,22 +209,25 @@ export function listedSum(text, name) {
  * `releases/latest`, when the list doesn't answer and `installed` is stable). Its tarball's sha256
  * comes from the release's SHA256SUMS, so the tarball is checked before anything of it runs
  * (a missing line is refused: HASH_MISMATCH).
- * `{ version: null }` (nothing newer), else `{ version, url, sha256, loopbackBase }`.
+ * `{ version: null, newest }` (nothing newer; `newest`: the newest release there is, or null for
+ * none at all), else `{ version, url, sha256, loopbackBase }`.
  */
 export async function resolveRelease({ spec = null, installed, env = process.env, download = fetch }) {
   const source = releaseSource(env);
   let version = versionSpec(spec);
   if (version === null) {
+    let newest;
     try {
-      version = pickRelease(await getJson(download, `${source.api}/releases?per_page=30`, "the release list"), installed);
+      newest = newestRelease(await getJson(download, `${source.api}/releases?per_page=30`, "the release list"), installed);
     } catch (error) {
       if (String(installed).includes("-")) throw error;
       // A stable install: GitHub's own page for its newest stable release, which no API quota limits.
       const latest = await getJson(download, `${source.web}/releases/latest`, "the newest release");
       const tag = typeof latest?.tag_name === "string" ? latest.tag_name.replace(/^v/, "") : null;
-      version = tag !== null && isReleaseVersion(tag) && !tag.includes("-") && newerVersion(tag, installed) ? tag : null;
+      newest = tag !== null && isReleaseVersion(tag) && !tag.includes("-") ? tag : null;
     }
-    if (version === null) return { version: null };
+    if (newest === null || !newerVersion(newest, installed)) return { version: null, newest };
+    version = newest;
   }
   const base = `${source.web}/releases/download/v${version}`;
   const name = `openbots-${version}.tgz`;

@@ -94,7 +94,7 @@ One `mcp__t3-code__*` call of a claude-bots session, from the T3 guard's hook wi
 
 Settings › Computer › **Keeps running after a restart** (`apps/openbots/src/control/serviceApi.mjs`),
 both `admin`: a phone gets 403 `local_only`. The answer is read from the service manager on every
-call (`systemctl --user is-enabled`, `launchctl print-disabled`, the crontab's two lines), never
+call (`systemctl --user is-enabled`, the plist in `~/Library/LaunchAgents` and `launchctl print-disabled`, the crontab's two lines), never
 assumed: `{ on, available, reason, kind: "systemd-user" | "launchd" | "cron" | null, installed, installedAt,
 notes: [{ id, text, command }], command, failure }`. `on`: OpenBots starts by itself after a
 restart; `available`: this computer has a manager OpenBots can use, and a service could run this
