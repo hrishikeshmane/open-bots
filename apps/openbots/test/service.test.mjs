@@ -10,7 +10,9 @@ import { createErrorBudget } from "../src/errorBudget.mjs";
 import { appPaths, readInstall, writeInstall } from "../src/install.mjs";
 import { rotateLog } from "../src/logRotate.mjs";
 import {
+  backupCrontab,
   CRON_EVERY_MINUTES,
+  CRONTAB_BACKUPS,
   cronLineOf,
   cronLinesOf,
   stateId,
@@ -165,6 +167,26 @@ describe("service.mjs renderers (T3's unit and plist, renamed)", () => {
     };
     await assert.rejects(updateCrontab(root, lines, { run: lyingRun, lockFile }), /didn't read back as written; put back/);
     assert.equal(lying.state.crontab, "A=1\n", "the old crontab is put back");
+  });
+});
+
+describe("service.mjs crontab backups", () => {
+  it("two changes in the same millisecond each get their own backup, and the newest five are kept in order", () => {
+    const { root } = layoutFor();
+    const now = new Date("2026-12-12T01:33:06.594Z");
+    const first = backupCrontab(root, "first\n", now);
+    const second = backupCrontab(root, "second\n", now);
+    assert.notEqual(first, second);
+    assert.equal(fs.readFileSync(first, "utf8"), "first\n");
+    assert.equal(fs.readFileSync(second, "utf8"), "second\n");
+    for (const file of [first, second]) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+    // Five more, two of them in the same millisecond again and one a millisecond later: only the newest five stay, oldest first by name.
+    const later = new Date("2026-12-12T01:33:06.595Z");
+    const made = [backupCrontab(root, "3\n", now), backupCrontab(root, "4\n", now), backupCrontab(root, "5\n", later), backupCrontab(root, "6\n", later), backupCrontab(root, "7\n", later)];
+    const kept = fs.readdirSync(path.join(root, "config")).filter((name) => name.startsWith("crontab.backup-")).sort();
+    assert.equal(kept.length, CRONTAB_BACKUPS);
+    assert.deepEqual(kept.map((name) => fs.readFileSync(path.join(root, "config", name), "utf8")), ["second\n", "3\n", "4\n", "5\n", "6\n", "7\n"].slice(-CRONTAB_BACKUPS));
+    assert.deepEqual(kept, made.map((file) => path.basename(file)));
   });
 });
 

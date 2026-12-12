@@ -18,7 +18,7 @@ import { startControlServer } from "../src/control/server.mjs";
 import { ensureControlToken } from "../src/control/token.mjs";
 import { resolveLayout } from "../src/paths.mjs";
 import { testSigningKey } from "./releaseSigning.mjs";
-import { CLAUDE_RELEASE_FINGERPRINT, CLAUDE_RELEASES, claudePlatform, createClaudeInstaller, DEV_RELEASE_KEY_ENV, findProviderCliIn, installClaude as realInstallClaude, InstallError, readSigningKey, releaseBase, releaseKey, verifyReleaseSignature } from "../src/providerInstall.mjs";
+import { CLAUDE_RELEASE_FINGERPRINT, CLAUDE_RELEASES, claudePlatform, createClaudeInstaller, DEV_RELEASE_KEY_ENV, findProviderCliIn, installClaude as realInstallClaude, INSTALL_FAILURES, InstallError, readSigningKey, releaseBase, releaseKey, verifyReleaseSignature } from "../src/providerInstall.mjs";
 
 const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openbots-connect-")));
 const binary = (version) => Buffer.from(`#!/bin/sh\nif [ "$1" = "--version" ]; then echo "${version} (Claude Code)"; exit 0; fi\nexit 3\n`);
@@ -332,6 +332,16 @@ describe("installing Claude Code into OpenBots' own folder", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+  it("a refused downgrade says the version was older, never that the download wasn't signed", async () => {
+    const installer = createClaudeInstaller({ cliDir: "/nonexistent", platform: "linux-x64", install: async () => { throw new InstallError("older", "the host offers 9.9.1, older than the 9.9.9 installed here"); } });
+    installer.start();
+    await installer.settled();
+    const { failure } = installer.state();
+    assert.equal(failure.reason, "older");
+    assert.match(failure.message, /older version than the one on this computer, so nothing was changed\.$/);
+    assert.doesNotMatch(`${failure.message} ${failure.next}`, /sign/i);
+    for (const [reason, { message, next }] of Object.entries(INSTALL_FAILURES)) assert.ok(/^[^.]+\.$/.test(message) && next.length > 0, reason);
+  });
 });
 
 /**
@@ -480,7 +490,7 @@ describe("the installer's requests and folders", () => {
       const cliDir = path.join(dir, "cli");
       await installClaude({ cliDir, platform: "linux-x64", fetchImpl: routedFetch(signedRelease("9.9.9")).fetchImpl });
       const older = routedFetch(signedRelease("9.9.1"));
-      await assert.rejects(installClaude({ cliDir, platform: "linux-x64", fetchImpl: older.fetchImpl }), (error) => error instanceof InstallError && error.reason === "signature" && /offers 9\.9\.1, older than the 9\.9\.9/.test(error.message));
+      await assert.rejects(installClaude({ cliDir, platform: "linux-x64", fetchImpl: older.fetchImpl }), (error) => error instanceof InstallError && error.reason === "older" && error.message.startsWith(INSTALL_FAILURES.older.message) && !/signed/.test(error.message) && /offers 9\.9\.1, older than the 9\.9\.9/.test(error.message));
       assert.equal(older.hits.some((url) => url.endsWith("/claude")), false, "the older binary isn't fetched");
       assert.equal(fs.readFileSync(path.join(cliDir, "bin", "claude"), "utf8"), binary("9.9.9").toString());
       assert.deepEqual(left(path.join(cliDir, "tmp")), []);
