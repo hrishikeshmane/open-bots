@@ -50,7 +50,8 @@ palette), is one page for all your Bots and group chats:
 
 The number beside **Tasks** is the rows waiting on you. The tab's title, the app's icon and a push
 count something else, the Bots that need you ("2 Bots need you"), so one Bot with two questions is
-one there. An answer from one Bot for another counts once in both. With nothing to show, the page says you're all
+one there. An answer from one Bot for another counts once in both. A Bot with a card waiting in
+any of its chats is marked in the sidebar too, and tapping its row opens that chat. With nothing to show, the page says you're all
 caught up. On the page, **↑**/**↓** move between rows and **Enter** opens one. **A**–**D** pick a
 question's option, **Y** is Allow once and **S** is Stop.
 

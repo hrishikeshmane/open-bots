@@ -7,7 +7,8 @@
 //   2. Ben's routine runs: a Working row named for the routine;
 //   3. Cy's turn fails: a Waiting row in the failure's words;
 //   4. Ana's question answered from the page: the row and the sidebar's mark go together;
-//   5. Ben's routine finishes: it moves to Done today.
+//   5. Ben's routine finishes: it moves to Done today;
+//   6. cards in Ben's and Cy's side chats: their sidebar rows are marked, and a tap opens that chat.
 // At every step the page's waiting count, the sidebar's Tasks row, the tab title's count and the
 // number of sidebar rows marked needs-you or failed are equal. Screenshots at 1440x900 in --out.
 //
@@ -98,10 +99,13 @@ const COUNTS = `(() => {
   const errorMarks = document.querySelectorAll('[data-testid=roster-row][data-status=error]').length;
   const rows = [...document.querySelectorAll('[data-testid=tasks-waiting] [data-testid=task-row]')].filter((row) => !row.closest('[data-leaving]'));
   const failedRows = rows.filter((row) => row.dataset.kind === 'failed').length;
-  const botsDom = new Set(rows.filter((row) => row.dataset.kind !== 'failed').map((row) => row.dataset.slug)).size;
+  const waitingSlugs = new Set(rows.filter((row) => row.dataset.kind !== 'failed').map((row) => row.dataset.slug));
+  const botsDom = waitingSlugs.size;
+  // A Bot that failed and also waits on you shows needs-you (the sidebar's triage order): its failure is no red mark.
+  const failedOnly = rows.filter((row) => row.dataset.kind === 'failed' && !waitingSlugs.has(row.dataset.slug)).length;
   const page = Number(document.querySelector('[data-testid=tasks-page]')?.dataset.waiting ?? -1);
   const pageBots = Number(document.querySelector('[data-testid=tasks-page]')?.dataset.botsWaiting ?? -1);
-  return { live, page, nav, title, sidebar, needsMarks, errorMarks, failedRows, botsDom, pageBots };
+  return { live, page, nav, title, sidebar, needsMarks, errorMarks, failedRows, failedOnly, botsDom, pageBots };
 })()`;
 /** Waits (in the page) until `test` holds, then says when and the counts. */
 const until = (label: string, test: string, timeoutMs = 60_000) => ({
@@ -335,6 +339,15 @@ try {
     { screenshot: path.join(out, `build-lost-press-1440-${theme}.png`) },
     { sleep: 3_000 },
     { eval: `JSON.stringify({ label: "lost-after", note: document.querySelector('[data-testid=decision-dock] [data-testid=dock-not-sent]')?.textContent ?? null, path: location.pathname })` },
+    // ---- a card in a side chat: the Bot's row is marked, and a tap on it opens that chat ----
+    { goto: `${web}/bots/ana` },
+    { waitFor: "[data-testid=roster-row][data-slug=cy][data-status=needs-you]" },
+    { sleep: 1_200 },
+    { eval: `JSON.stringify({ label: "side-rows", rows: [...document.querySelectorAll('[data-testid=roster-row]')].map((row) => ({ slug: row.dataset.slug, status: row.dataset.status, line: row.querySelector('a')?.textContent ?? '' })) })` },
+    { screenshot: path.join(out, `build-side-chat-1440-${theme}.png`) },
+    { click: "[data-testid=roster-row][data-slug=cy] a[data-row-control]" },
+    until("side-opening", "location.pathname.startsWith('/bots/cy/chats/') && !!document.querySelector('[data-testid=decision-dock]')", 20_000),
+    { eval: `JSON.stringify({ label: "side-open", ok: location.pathname.startsWith('/bots/cy/chats/') && !!document.querySelector('[data-testid=decision-dock]'), path: location.pathname })` },
     { press: "ArrowDown" },
   ];
   const file = path.join(scratch, "steps.json");
@@ -353,14 +366,15 @@ try {
   /**
    * Two counts, each one thing (docs/design/tasks.md): the page and its sidebar row count rows; the tab's
    * badge counts Bots that need you (the page's own `botsWaiting`, the distinct Bots on its non-failure
-   * rows, the sidebar's needs-you marks while every card is in a home chat). Failures: rows, red marks.
+   * rows, the sidebar's needs-you marks, whichever of a Bot's chats the card is in). Failures: rows, and
+   * red marks on the Bots that don't also wait on you.
    */
-  const equal = (label: string, rows: number, bots: number, homeOnly = true) => {
+  const equal = (label: string, rows: number, bots: number) => {
     const step = seen.get(label);
     const c = step?.counts as Record<string, number> | undefined;
     check(`${label}: ${rows} rows on the page, its count and the sidebar's Tasks row`, step?.ok === true && c !== undefined && [c.live, c.page, c.nav].every((value) => value === rows), step);
     check(`${label}: ${bots} Bots need you in the tab's title, the page's own count and its rows`, c !== undefined && [c.title, c.pageBots, c.botsDom].every((value) => value === bots), c);
-    if (homeOnly) check(`${label}: the sidebar marks the same Bots (needs-you ${bots}, failed ${c?.failedRows})`, c !== undefined && c.needsMarks === bots && c.errorMarks === c.failedRows, c);
+    check(`${label}: the sidebar marks the same Bots (needs-you ${bots}, failed ${c?.failedOnly})`, c !== undefined && c.needsMarks === bots && c.errorMarks === c.failedOnly, c);
   };
   equal("empty", 0, 0);
   equal("question", 1, 1);
@@ -389,7 +403,12 @@ try {
   equal("done", 1, 0);
   equal("approval", 2, 1);
   check("approval: the launcher's count of Bots that need you equals the tab's", launcherWaiting.get("approve") === (seen.get("approval")?.counts as Record<string, number> | undefined)?.title, { launcher: launcherWaiting.get("approve") });
-  equal("edge", 4, 3, false);
+  // Ben's and Cy's cards are in side chats: their rows are marked all the same (D82).
+  equal("edge", 4, 3);
+  const sideRows = seen.get("side-rows")?.rows as ReadonlyArray<Record<string, string>> | undefined;
+  check("side chats: Ben's and Cy's sidebar rows need you and say what their cards are", ["ben", "cy"].every((slug) => sideRows?.some((entry) => entry.slug === slug && entry.status === "needs-you" && /approval|command/i.test(entry.line))), sideRows);
+  const opened = seen.get("side-open");
+  check("side chats: a tap on Cy's row opens the side chat where the card waits, card on screen", opened?.ok === true && String(opened.path).startsWith("/bots/cy/chats/"), opened);
   const rules = seen.get("rules") as Record<string, unknown> | undefined;
   check(`a command of exactly ${ALLOW_IN_PLACE_MAX} characters gets Allow once, shown whole`, rules?.edgeAllow === true && rules.edgeText === EDGE, rules);
   check("a two-line command gets no Allow once: a preview of its first line and Open to review", rules?.longAllow === false && rules.longTarget === false && rules.longPreview === "npm run report" && rules.longReview === true, rules);
