@@ -1,12 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
+import { isoAt } from "../chat/format.ts";
 import { botsWaitingOnOwner } from "../handoffs/roster.ts";
 import type { HandoffRecord, HandoffState } from "../handoffs/record.ts";
 import { buildTasks, type TaskBot, type TaskChat, type TaskPreview, type TaskRoutine } from "./tasks.ts";
 
 // 2026-12-12 15:30 UTC: 10:30 on the 12th in New York, 00:30 on the 13th in Tokyo.
 const NOW = Date.parse("2026-12-12T15:30:00.000Z");
-const iso = (minutesAgo: number) => new Date(NOW - minutesAgo * 60_000).toISOString();
+const iso = (minutesAgo: number) => isoAt(NOW - minutesAgo * 60_000);
 
 const bots: Array<TaskBot> = [
   { slug: "ana", name: "Ana", projectId: "p-ana", homeThreadId: "home-ana" },
@@ -157,7 +158,7 @@ describe("buildTasks: order", () => {
 });
 
 describe("buildTasks: the day boundary in the person's zone", () => {
-  const at = (hoursAgo: number) => new Date(NOW - hoursAgo * 3_600_000).toISOString();
+  const at = (hoursAgo: number) => isoAt(NOW - hoursAgo * 3_600_000);
   const input = (timeZone: string) => ({
     now: NOW,
     timeZone,

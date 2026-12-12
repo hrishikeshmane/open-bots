@@ -53,6 +53,7 @@ const PAGE_NAMES: Readonly<Record<string, string>> = {
   "/connect": "Connect",
   "/welcome": "Set up",
   "/bring-in": "Bring in",
+  "/tasks": "Tasks",
 };
 
 /** A Bot's pages under `/bots/<slug>/…`, said after its name. */

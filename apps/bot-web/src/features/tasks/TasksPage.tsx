@@ -1,0 +1,427 @@
+/**
+ * The Tasks page (docs/design/tasks.md, mockup docs/design/tasks.html): across every Bot and group
+ * chat, what waits on you (oldest first), what is working, what finished today, and the next
+ * routine due today. Rows are the sidebar's: the face with its one mark, the name, one line, the
+ * time. A question's options and Allow once (for a command or a file edit) answer in place; every
+ * row opens its chat at that point. One tab stop: ↑/↓ move, Enter opens, A–D / Y / S act.
+ */
+import type { DoneTask, NextTask, WaitingTask, WorkingTask } from "@open-bots/bot-kit/tasks";
+import type { RosterRow, RosterStatus } from "@open-bots/bot-kit/roster";
+import { Kbd } from "@open-bots/bot-ui/components/kbd";
+import { cn } from "@open-bots/bot-ui/lib/utils";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ChevronLeftIcon } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+
+import { useShell } from "../../app/shell/ShellContext";
+import { botName, useBotDirectory, type BotRecord } from "../../lib/bots";
+import { RosterAvatar } from "../roster/parts";
+import { usePreviewScope } from "../roster/previews";
+import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ThreadId } from "@open-bots/t3-adapter";
+
+import { t3 } from "../../connection/client";
+import { allowOnce, answerOption, canAllowInPlace, setTasksEnvironment, simpleQuestion, stopWork, taskPath, type TaskAction } from "./actions";
+import { optionKey, rowKeyAction, whenText } from "./keys";
+import { chatIdOf, useMinute, useTasks } from "./useTasks";
+
+export const TASKS_EMPTY = "You're all caught up. Nothing needs you right now.";
+export const NOTHING_WAITS = "Nothing needs you right now.";
+
+type AnyTask = (WaitingTask & { readonly group: "waiting" }) | (WorkingTask & { readonly group: "working" }) | (DoneTask & { readonly group: "done" });
+
+export function TasksPage() {
+  usePreviewScope();
+  const tasks = useTasks({ fetchPreviews: true });
+  const directory = useBotDirectory();
+  const { mode } = useShell();
+  const phone = mode === "phone";
+  const now = useMinute() * 60_000;
+  const records = useMemo(() => new Map(directory.records.map((record) => [record.slug, record] as const)), [directory.records]);
+  useEffect(() => {
+    setTasksEnvironment(directory.environmentId);
+    return () => setTasksEnvironment(null);
+  }, [directory.environmentId]);
+
+  const rows = useMemo<ReadonlyArray<AnyTask>>(
+    () => [...tasks.waiting.map((task) => ({ ...task, group: "waiting" as const })), ...tasks.working.map((task) => ({ ...task, group: "working" as const })), ...tasks.done.map((task) => ({ ...task, group: "done" as const }))],
+    [tasks.waiting, tasks.working, tasks.done],
+  );
+  const empty = tasks.ready && rows.length === 0;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain" data-testid="tasks-page" data-waiting={tasks.waitingCount}>
+      <div className={cn("mx-auto flex w-full max-w-(--chat-max-width) flex-1 flex-col", phone ? "px-3 pt-[calc(env(safe-area-inset-top)+8px)] pb-10" : "px-6 pt-7 pb-16")}>
+        {phone ? (
+          <div className="flex h-13 items-center gap-2 px-1">
+            <Link aria-label="Back" className="press grid size-11 place-items-center rounded-full text-strong" to="/">
+              <ChevronLeftIcon className="size-5.5" />
+            </Link>
+            <h1 className="text-[18px] leading-6 font-semibold text-strong">Tasks</h1>
+          </div>
+        ) : (
+          <h1 className="mx-3 text-[18px] leading-6 font-semibold text-strong">Tasks</h1>
+        )}
+        {!tasks.ready ? null : empty ? (
+          <p className="grid flex-1 place-items-center px-6 text-center text-sm text-muted-foreground" data-testid="tasks-empty">
+            {TASKS_EMPTY}
+          </p>
+        ) : (
+          <TaskList now={now} records={records} rows={rows} waitingCount={tasks.waitingCount} next={tasks.next} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const LABEL = "flex gap-1.5 px-3 pt-[22px] pb-2 text-xs font-medium text-muted-foreground";
+
+function TaskList(props: { readonly rows: ReadonlyArray<AnyTask>; readonly records: ReadonlyMap<string, BotRecord>; readonly now: number; readonly waitingCount: number; readonly next: NextTask | null }) {
+  const { rows, records } = props;
+  const navigate = useNavigate();
+  const [focused, setFocused] = useState<string | null>(null);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const list = useRef<HTMLDivElement | null>(null);
+  const shown = useLeaving(rows, list);
+  const live = shown.filter((entry) => !entry.leaving).map((entry) => entry.task);
+  const focusKey = focused !== null && live.some((task) => task.key === focused) ? focused : (live[0]?.key ?? null);
+
+  const focusRow = useCallback((key: string) => {
+    setFocused(key);
+    list.current?.querySelector<HTMLElement>(`[data-task-key="${CSS.escape(key)}"]`)?.focus();
+  }, []);
+
+  const run = useCallback(
+    async (task: AnyTask, action: TaskAction) => {
+      if (action.kind === "open") {
+        void navigate({ href: taskPath(task, records) });
+        return;
+      }
+      setBusy((before) => new Set(before).add(task.key));
+      const failed = action.kind === "allow" && task.group === "waiting" ? await allowOnce(task, records) : action.kind === "answer" && task.group === "waiting" ? await answerOption(task, action.index, records) : action.kind === "stop" && task.group === "working" ? await stopWork(task, records) : null;
+      setBusy((before) => {
+        const next = new Set(before);
+        next.delete(task.key);
+        return next;
+      });
+      // A keyboard answer moves on to the next row at once (nothing waits under a pointer there).
+      if (failed === null && action.byKey) {
+        const at = live.findIndex((other) => other.key === task.key);
+        const after = live[at + 1] ?? live[at - 1];
+        if (after) focusRow(after.key);
+      }
+    },
+    [navigate, records, live, focusRow],
+  );
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    const at = live.findIndex((task) => task.key === focusKey);
+    const move = event.key === "ArrowDown" ? at + 1 : event.key === "ArrowUp" ? at - 1 : event.key === "Home" ? 0 : event.key === "End" ? live.length - 1 : null;
+    if (move !== null) {
+      event.preventDefault();
+      const target = live[Math.max(0, Math.min(live.length - 1, move))];
+      if (target) focusRow(target.key);
+      return;
+    }
+    const task = live[at];
+    if (!task) return;
+    const action = rowKeyAction(event.key, actionsOf(task, records));
+    if (action !== null) {
+      event.preventDefault();
+      void run(task, { ...action, byKey: true });
+    }
+  };
+
+  const groups: Array<{ readonly id: "waiting" | "working" | "done"; readonly title: string }> = [
+    { id: "waiting", title: "Waiting on you" },
+    { id: "working", title: "Working" },
+    { id: "done", title: "Done today" },
+  ];
+  return (
+    <div className="outline-none" data-testid="tasks-list" onKeyDown={onKeyDown} ref={list} role="list">
+      {groups.map((group) => {
+        const mine = shown.filter((entry) => entry.task.group === group.id);
+        if (mine.length === 0) {
+          return group.id === "waiting" ? (
+            <p className="px-3 pt-1 text-[13px] text-muted-foreground" data-testid="tasks-nothing-waits" key={group.id}>
+              {NOTHING_WAITS}
+            </p>
+          ) : null;
+        }
+        return (
+          <section aria-label={group.title} data-group={group.id} data-testid={`tasks-${group.id}`} key={group.id}>
+            <h2 className={LABEL}>
+              {group.title}
+              {group.id === "waiting" ? (
+                <span className="font-normal text-faint tabular-nums" data-testid="tasks-waiting-count">
+                  {props.waitingCount}
+                </span>
+              ) : null}
+            </h2>
+            {mine.map((entry) => (
+              <TaskRow
+                busy={busy.has(entry.task.key)}
+                entering={entry.entering}
+                focused={entry.task.key === focusKey}
+                key={entry.task.key}
+                leaving={entry.leaving}
+                now={props.now}
+                onAction={(action) => void run(entry.task, action)}
+                onFocus={() => setFocused(entry.task.key)}
+                records={records}
+                task={entry.task}
+              />
+            ))}
+          </section>
+        );
+      })}
+      {props.next ? (
+        <p className="px-3 pt-[22px] text-[13px] text-faint" data-testid="tasks-next">
+          Next: {props.next.title} at {whenText(props.next.at, props.now, true)} · {botName(records.get(props.next.slug) ?? null, props.next.slug)}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** What a row can do, in key order: its options, Allow once, Stop, Open. */
+export function actionsOf(task: AnyTask, records: ReadonlyMap<string, BotRecord>): ReadonlyArray<TaskAction> {
+  void records;
+  const out: Array<TaskAction> = [];
+  if (task.group === "waiting") {
+    const question = task.kind === "question" ? simpleQuestion(task.detail) : null;
+    if (question) question.options.forEach((_option, index) => out.push({ kind: "answer", index }));
+    if (task.kind === "approval" && canAllowInPlace(task.detail)) out.push({ kind: "allow" });
+  }
+  if (task.group === "working" && task.runId !== null) out.push({ kind: "stop" });
+  out.push({ kind: "open" });
+  return out;
+}
+
+const STATUS: Readonly<Record<string, RosterStatus>> = { failed: "error", working: "working" };
+
+function TaskRow(props: {
+  readonly task: AnyTask;
+  readonly records: ReadonlyMap<string, BotRecord>;
+  readonly now: number;
+  readonly focused: boolean;
+  readonly busy: boolean;
+  readonly leaving: false | "fade" | "collapse";
+  readonly entering: boolean;
+  readonly onFocus: () => void;
+  readonly onAction: (action: TaskAction) => void;
+}) {
+  const { task, records } = props;
+  const record = records.get(task.slug) ?? null;
+  const name = botName(record, task.slug);
+  const status: RosterStatus = task.group === "working" ? "working" : task.group === "done" ? "idle" : (STATUS[task.kind] ?? "needs-you");
+  const face: Pick<RosterRow, "avatar" | "status" | "name" | "slug"> = { slug: task.slug, name, status, avatar: record?.spec ? { shape: record.spec.avatar.shape, color: record.spec.avatar.color, glyph: record.spec.avatar.glyph ?? null } : null };
+  const question = task.group === "waiting" && task.kind === "question" ? simpleQuestion(task.detail) : null;
+  const allow = task.group === "waiting" && task.kind === "approval" && canAllowInPlace(task.detail);
+  const target = allow && task.group === "waiting" ? targetText(task) : null;
+  const other = task.group === "waiting" && task.other ? botName(records.get(task.other) ?? null, task.other) : null;
+  const where = task.room ? `in ${task.room.name}` : task.group === "waiting" && task.kind === "answer" && other ? `for ${other}` : null;
+  const line = lineOf(task);
+  const time = task.at === null ? null : task.group === "done" ? whenText(task.at, props.now, true) : whenText(task.at, props.now, false);
+  const press = (event: { preventDefault: () => void; stopPropagation: () => void }, action: TaskAction) => {
+    event.preventDefault();
+    event.stopPropagation();
+    props.onAction(action);
+  };
+  const keys = props.focused;
+  const live = (question !== null || allow) && !props.leaving ? chatIdOf(task, [...records.values()]) : null;
+  return (
+    <div
+      aria-hidden={props.leaving ? true : undefined}
+      className={cn("grid transition-[grid-template-rows,opacity] duration-exit ease-out", props.leaving ? "pointer-events-none opacity-0" : "opacity-100", props.leaving === "collapse" ? "grid-rows-[0fr]" : "grid-rows-[1fr]")}
+      data-leaving={props.leaving || undefined}
+    >
+      <div className="min-h-0 overflow-hidden">
+        <div
+          aria-busy={props.busy || undefined}
+          aria-label={`${name}: ${line}`}
+          className={cn(
+            "relative grid cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-start gap-x-3 rounded-row px-3 py-2.5 outline-none [--row-surface:var(--canvas)] hover:bg-row-hover hover:[--row-surface:var(--row-hover)] focus-visible:bg-row-hover focus-visible:inset-ring-2 focus-visible:inset-ring-ring focus-visible:[--row-surface:var(--row-hover)]",
+            props.entering && "enter-rise",
+            props.busy && "opacity-60",
+          )}
+          data-kind={task.group === "waiting" ? task.kind : task.group}
+          data-slug={task.slug}
+          data-task-key={task.key}
+          data-testid="task-row"
+          onClick={() => props.onAction({ kind: "open" })}
+          onFocus={props.onFocus}
+          role="listitem"
+          tabIndex={props.focused ? 0 : -1}
+        >
+          {live !== null ? <LiveCard threadId={live} /> : null}
+          <RosterAvatar badge="list" className="mt-px" row={face} size={36} />
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-[18px]">
+              <span className="min-w-0 truncate font-medium text-strong" title={name}>
+                {name}
+              </span>
+              {where ? <span className="shrink-0 text-[13px] text-faint">{where}</span> : null}
+              {task.group === "working" && time ? <span className="shrink-0 text-xs text-faint tabular-nums">{time}</span> : null}
+            </div>
+            <div
+              className={cn("mt-px text-[13px] leading-[18px]", question ? "line-clamp-2" : "truncate", task.group === "done" && task.unread ? "text-foreground" : "text-muted-foreground")}
+              data-testid="task-line"
+              title={line}
+            >
+              {task.group === "waiting" && task.kind === "failed" ? <span className="text-destructive-foreground">{line}</span> : line}
+              {task.group === "done" && task.outcome === "failed" ? <span className="text-destructive-foreground"> · didn't finish</span> : null}
+              {task.group === "done" && task.outcome === "quiet" ? <span> · Nothing new</span> : null}
+              {task.group === "done" && task.unread ? <span aria-label="unread" className="ms-1.5 inline-block size-2 rounded-full bg-strong align-[1px]" /> : null}
+            </div>
+          </div>
+          {task.group === "working" && task.runId !== null ? (
+            <button className="press -mt-1 h-7 rounded-full bg-pill px-3 text-[13px] text-muted-foreground hover:bg-pill-hover hover:text-strong" data-testid="task-stop" onClick={(event) => press(event, { kind: "stop" })} type="button">
+              Stop{keys ? <Kbd className="ms-1.5">S</Kbd> : null}
+            </button>
+          ) : time && task.group !== "working" ? (
+            <span className="ps-2 text-xs leading-[18px] whitespace-nowrap text-faint tabular-nums">{time}</span>
+          ) : (
+            <span />
+          )}
+          {target ? (
+            <div className="col-span-2 col-start-2 mt-1.5 min-w-0 truncate">
+              <code className="rounded-md bg-control px-1.5 py-px font-mono text-xs text-foreground" title={target}>
+                {target}
+              </code>
+            </div>
+          ) : null}
+          {question || allow ? (
+            <div className="col-span-2 col-start-2 mt-2 flex flex-wrap gap-1.5">
+              {question?.options.map((option, index) => (
+                <Chip data-testid="task-option" key={option.value + index} onPress={(event) => press(event, { kind: "answer", index })}>
+                  <span className="grid size-[18px] shrink-0 place-items-center rounded-md bg-control text-[11px] font-semibold text-muted-foreground dark:bg-row-active">{optionKey(index)}</span>
+                  <span className="min-w-0 truncate">{option.label}</span>
+                </Chip>
+              ))}
+              {question ? (
+                <Chip muted onPress={(event) => press(event, { kind: "open" })}>
+                  Something else
+                </Chip>
+              ) : null}
+              {allow ? (
+                <>
+                  <button className="press h-7 rounded-full bg-primary px-3 text-[13px] font-medium text-primary-foreground" data-testid="task-allow" onClick={(event) => press(event, { kind: "allow" })} type="button">
+                    Allow once{keys ? <Kbd className="ms-1.5 bg-primary-foreground/15 text-primary-foreground">Y</Kbd> : null}
+                  </button>
+                  <Chip muted onPress={(event) => press(event, { kind: "open" })}>
+                    Open
+                  </Chip>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Keeps a card's chat mounted while its row can answer it in place: the adapter's gates read the
+ * live card (as the chat's own card does), and refuse when it isn't loaded. One bounded snapshot,
+ * the same read a preview makes; nothing renders.
+ */
+function LiveCard(props: { readonly threadId: string }) {
+  const environmentId = useBotDirectory().environmentId as EnvironmentId | null;
+  useAtomValue(t3.thread.chatOutlineAtom(environmentId, props.threadId as ThreadId));
+  return null;
+}
+
+function Chip(props: { readonly children: ReactNode; readonly muted?: boolean; readonly onPress: (event: React.MouseEvent) => void; readonly "data-testid"?: string }) {
+  return (
+    <button
+      className={cn("press inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full bg-pill text-[13px] hover:bg-pill-hover", props.muted ? "px-3 text-muted-foreground" : "ps-[5px] pe-3 text-foreground")}
+      data-testid={props["data-testid"]}
+      onClick={props.onPress}
+      tabIndex={-1}
+      type="button"
+    >
+      {props.children}
+    </button>
+  );
+}
+
+/** The row's one line: the task's own words, else what it is. */
+function lineOf(task: AnyTask): string {
+  if (task.line) return task.line;
+  if (task.group === "working") return "Working…";
+  if (task.group === "done") return task.outcome === "failed" ? "Didn't finish" : "Replied";
+  return "Waits for you";
+}
+
+/** What Allow once says yes to, in one line: the command, or the files it edits. */
+function targetText(task: WaitingTask): string | null {
+  const tool = task.detail?.tool;
+  if (tool?.kind === "command") return tool.command || null;
+  if (tool?.kind === "file_change") return (tool.paths.length > 0 ? tool.paths : [tool.fileName]).join(", ") || null;
+  return null;
+}
+
+// ---- a row that leaves -----------------------------------------------------------------------
+
+interface Shown {
+  readonly task: AnyTask;
+  /** false, or "fade" while the pointer is over the list (its space stays), then "collapse". */
+  readonly leaving: false | "fade" | "collapse";
+  readonly entering: boolean;
+}
+
+/**
+ * Rows that left stay where they were, faded, while the pointer is over the list, so the next row
+ * never slides under a click; once the pointer leaves (or at once, with none over it) their space
+ * closes over `--duration-exit`. Rows that arrive after the first paint rise in (`enter-rise`).
+ */
+function useLeaving(rows: ReadonlyArray<AnyTask>, list: React.RefObject<HTMLDivElement | null>): ReadonlyArray<Shown> {
+  const [ghosts, setGhosts] = useState<ReadonlyArray<{ readonly task: AnyTask; readonly index: number; readonly phase: "fade" | "collapse" }>>([]);
+  const previous = useRef<ReadonlyArray<AnyTask>>(rows);
+  const seen = useRef<Set<string> | null>(null);
+  const hovered = useRef(false);
+  useLayoutEffect(() => {
+    const keys = new Set(rows.map((task) => task.key));
+    const gone = previous.current.flatMap((task, index) => (keys.has(task.key) ? [] : [{ task, index, phase: (hovered.current ? "fade" : "collapse") as "fade" | "collapse" }]));
+    previous.current = rows;
+    if (gone.length > 0) setGhosts((before) => [...before.filter((ghost) => !keys.has(ghost.task.key)), ...gone]);
+    else setGhosts((before) => (before.some((ghost) => keys.has(ghost.task.key)) ? before.filter((ghost) => !keys.has(ghost.task.key)) : before));
+  }, [rows]);
+  // Collapsed ghosts are dropped once their height has closed.
+  useEffect(() => {
+    if (!ghosts.some((ghost) => ghost.phase === "collapse")) return;
+    const timer = setTimeout(() => setGhosts((before) => before.filter((ghost) => ghost.phase !== "collapse")), 220);
+    return () => clearTimeout(timer);
+  }, [ghosts]);
+  useEffect(() => {
+    const node = list.current;
+    if (node === null) return;
+    const enter = () => {
+      hovered.current = true;
+    };
+    const leave = () => {
+      hovered.current = false;
+      setGhosts((before) => (before.some((ghost) => ghost.phase === "fade") ? before.map((ghost) => ({ ...ghost, phase: "collapse" as const })) : before));
+    };
+    node.addEventListener("pointerenter", enter);
+    node.addEventListener("pointerleave", leave);
+    return () => {
+      node.removeEventListener("pointerenter", enter);
+      node.removeEventListener("pointerleave", leave);
+    };
+  }, [list]);
+  return useMemo(() => {
+    const first = seen.current === null;
+    seen.current ??= new Set();
+    const out: Array<Shown> = rows.map((task) => {
+      const entering = !first && !seen.current!.has(task.key);
+      seen.current!.add(task.key);
+      return { task, leaving: false, entering };
+    });
+    for (const ghost of ghosts.toSorted((a, b) => a.index - b.index)) out.splice(Math.min(ghost.index, out.length), 0, { task: ghost.task, leaving: ghost.phase, entering: false });
+    return out;
+  }, [rows, ghosts]);
+}
