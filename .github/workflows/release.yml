@@ -37,6 +37,8 @@ on:
       - scripts/release/**
       - scripts/qa/package-e2e.mjs
       - scripts/qa/release-server.mjs
+      - scripts/qa/first-run-journey.mjs
+      - scripts/qa/fake-systemctl.mjs
       - apps/openbots/src/update.mjs
       - apps/openbots/src/install.mjs
       - t3-pin.json

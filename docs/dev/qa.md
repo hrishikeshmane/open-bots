@@ -474,7 +474,7 @@ is missing. The desktop-app mode (`--app`) is not covered here.
 
 ## A newcomer's first run, measured
 
-`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun]`
+`node scripts/qa/first-run-journey.mjs --tarball T --out DIR --ports S,W,C --executor-port N --stub-port N [--scenario healthy|no-cli|busy-port|no-tools|ssh] [--seed-cache] [--rerun] [--installer --release-port N] [--service-default]`
 types the README's install command into a real pseudo-terminal in a throwaway `HOME` (so the
 launcher sees a person), answers any `[Y/n]` with Enter, then opens the link setup produced in
 headless Chrome and does what a person would until the first reply. It writes `transcript.txt`,
@@ -485,12 +485,20 @@ compare a change the same way on the same machine.
 
 - Claude Code is this machine's native binary pointed at a local stub model
   (`OPEN_BOTS_PROVIDER_ENV`), so a reply costs nothing and no model is called.
-- `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins first on `PATH`: no
+- `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins first on `PATH`: no
   service, package or browser of the machine is touched, and "opened in the browser" is observed.
 - Setup leaves the always-on service off here by its own rule (a `HOME` that isn't the login
   user's; `defaultServiceRefusal` in `apps/openbots/src/service.mjs`: also a dev stack, a checkout,
   `CI`, an `OPEN_BOTS_HOME` other than `~/.openbots`). A run that brings stand-ins for every service
   manager may set `OPEN_BOTS_SERVICE_DEFAULT=on` to see the default install; never without them.
+  `--service-default` is that run: `scripts/qa/fake-systemctl.mjs` stands in for `systemctl --user`
+  (it records every call in `<scratch>/manager/calls.log`, runs the unit's `ExecStart` on `start`
+  and ends that one process on `stop`, and never restarts a unit that exits), with stand-ins for
+  `loginctl`, `launchctl`, `crontab` and `sudo`. It fails unless, on the packaged install: the unit
+  is written and enabled, setup asked nothing, the Running line ends ", and it starts by itself
+  after a restart", the last line is "Next time: openbots open", `openbots stop` exits 0 through
+  the manager and OpenBots is still stopped 12 s later with the service still enabled, and no
+  `sudo`, `launchctl` or crontab line was used. `summary.json` `service` has each fact.
 - `--seed-cache` copies the machine's download cache in, so nothing large downloads. Run `healthy`
   once without it to see the real download.
 - On a setup screen it stops and records the one button the screen offers. It never presses a

@@ -25,8 +25,15 @@
 // 127.0.0.1:--release-port (release-server.mjs: this tarball under its version, its SHA256SUMS,
 // the release list, and install.sh itself), through OPEN_BOTS_RELEASE_TEST_BASE_URL.
 //
+// --service-default measures what a real install does since setup turns the always-on service on by
+// default: OPEN_BOTS_SERVICE_DEFAULT=on with a FAKE service manager first on PATH (fake-systemctl.mjs
+// as `systemctl`: it records every call, runs and stops the unit as systemd would, keeps its state
+// in files of this run; `loginctl`, `launchctl`, `crontab` and `sudo` are stand-ins too). Never the
+// machine's own. The summary's `service` says what was installed, the manager's calls, and that
+// `openbots stop` then stays stopped; a check that fails there fails the run.
+//
 // Safe here: the throwaway HOME holds everything; the ports are the ones given (never 3773/3774,
-// never the dev stack's); `crontab`, `sudo`, `systemctl`, `loginctl` and `xdg-open` are stand-ins
+// never the dev stack's); `crontab`, `sudo`, `systemctl`, `loginctl`, `launchctl` and `xdg-open` are stand-ins
 // first on PATH, so no service, package or browser of this machine is touched. No model is called:
 // Claude Code talks to a local stub that answers every turn with one line.
 import { spawn, spawnSync } from "node:child_process";
@@ -54,6 +61,7 @@ const { values } = parseArgs({
     claude: { type: "string" },
     installer: { type: "boolean", default: false },
     "release-port": { type: "string" },
+    "service-default": { type: "boolean", default: false },
   },
 });
 const SCENARIOS = ["healthy", "no-cli", "busy-port", "no-tools", "ssh"];
@@ -87,7 +95,21 @@ fs.copyFileSync(tarball, path.join(downloads, path.basename(tarball)));
 const standIn = (name, body) => fs.writeFileSync(path.join(stubBin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
 // The crontab of this run only (a file), with crontab(1)'s answers.
 standIn("crontab", `f=${JSON.stringify(crontabFile)}\ncase "$1" in\n  -l) if [ -f "$f" ]; then cat "$f"; else echo "no crontab for $(id -un)" >&2; exit 1; fi ;;\n  -r) rm -f "$f" ;;\n  -) cat > "$f" ;;\n  *) exit 2 ;;\nesac`);
-for (const name of ["sudo", "systemctl", "loginctl"]) standIn(name, `echo "${name}: not available in this run" >&2\nexit 1`);
+for (const name of ["sudo", "systemctl", "loginctl", "launchctl"]) standIn(name, `echo "${name}: not available in this run" >&2\nexit 1`);
+// --service-default: a service manager of this run's own (fake-systemctl.mjs): it records every
+// call, runs the unit's ExecStart on `start` and ends that one process on `stop`, as systemd would,
+// and never restarts a unit that exits. Its state is files in <scratch>/manager.
+const managerDir = path.join(scratch, "manager");
+const managerCalls = path.join(managerDir, "calls.log");
+if (values["service-default"]) {
+  fs.mkdirSync(managerDir, { recursive: true });
+  const record = (name) => `echo "${name} $*" >> ${JSON.stringify(managerCalls)}`;
+  standIn("systemctl", `FAKE_SYSTEMD_DIR=${JSON.stringify(managerDir)} exec ${JSON.stringify(process.execPath)} ${JSON.stringify(path.join(import.meta.dirname, "fake-systemctl.mjs"))} "$@"`);
+  // Lingering is on already, as on a machine whose owner turned it on once: no sudo is needed.
+  standIn("loginctl", [record("loginctl"), 'case "$1" in', "  show-user) echo Linger=yes ;;", "  enable-linger) ;;", '  *) echo "loginctl: $1 is not part of this run" >&2; exit 1 ;;', "esac"].join("\n"));
+  standIn("launchctl", [record("launchctl"), 'echo "launchctl: not available in this run" >&2', "exit 1"].join("\n"));
+  standIn("sudo", [record("sudo"), 'echo "sudo: not available in this run" >&2', "exit 1"].join("\n"));
+}
 // A desktop's "open this link": the link is kept for the headless browser instead.
 standIn("xdg-open", `printf '%s' "$1" > ${JSON.stringify(opened)}`);
 const withClaude = scenario !== "no-cli";
@@ -117,6 +139,8 @@ const env = {
   OPEN_BOTS_SERVER_PORT: String(serverPort),
   OPEN_BOTS_WEB_PORT: String(webPort),
   OPEN_BOTS_CONTROL_PORT: String(controlPort),
+  // Only with the fake manager above first on PATH (service.mjs defaultServiceRefusal).
+  ...(values["service-default"] ? { OPEN_BOTS_SERVICE_DEFAULT: "on" } : {}),
   // The newcomer's Claude Code, pointed at the stub: every Bot session starts with these.
   ...(withClaude
     ? {
@@ -388,7 +412,9 @@ try {
     blocker = net.createServer();
     await new Promise((resolve, reject) => blocker.once("error", reject).listen(serverPort, "127.0.0.1", resolve));
   }
-  let extra = `--executor-port ${executorPort}`;
+  // --no-service on every setup typed here, so no run leans on setup's own rule for a throwaway
+  // HOME (service.mjs defaultServiceRefusal); only --service-default, with its fake manager, omits it.
+  let extra = `--executor-port ${executorPort}${values["service-default"] ? "" : " --no-service"}`;
   if (scenario === "no-tools") {
     const broken = path.join(scratch, "broken-tools");
     fs.mkdirSync(broken);
@@ -433,12 +459,93 @@ try {
   }
   summary.modelRequests = modelRequests;
 
-  if (values.rerun && fs.existsSync(installed)) {
+  if (values["service-default"] && fs.existsSync(installed)) {
+    // What the default installed, and that a stop then sticks: asked of the install's own command.
+    const cli = (args) => spawnSync(installed, args, { env, encoding: "utf8", timeout: 180_000 });
+    const calls = () => (fs.existsSync(managerCalls) ? fs.readFileSync(managerCalls, "utf8").trim().split("\n") : []);
+    const unitDir = path.join(home, ".config", "systemd", "user");
+    const units = fs.existsSync(unitDir) ? fs.readdirSync(unitDir).filter((name) => name.endsWith(".service")) : [];
+    const unitText = units.length > 0 ? fs.readFileSync(path.join(unitDir, units[0]), "utf8") : "";
+    const printed = setup.lines.map((line) => line.text).filter((text) => text.trim() !== "");
+    const before = calls();
+    const unitPid = () => {
+      try {
+        return Number(fs.readFileSync(path.join(managerDir, `pid-${units[0]}`), "utf8").trim());
+      } catch {
+        return null;
+      }
+    };
+    const alive = (pid) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const serviceStatus = cli(["service", "status"]);
+    const watcher = unitPid();
+    const stop = cli(["stop"]);
+    const afterStop = calls().slice(before.length);
+    // "Stays stopped": nothing brings it back. Two looks, 12 s apart (Restart= is not modelled by the
+    // stand-in, so what could bring it back here is the launcher's own doing).
+    const look = () => {
+      const status = cli(["status", "--json"]);
+      try {
+        return JSON.parse(status.stdout).running;
+      } catch {
+        return null;
+      }
+    };
+    const runningAfterStop = look();
+    await sleep(12_000);
+    const runningLater = look();
+    const service = {
+      unit: units[0] ?? null,
+      unitRunsThisInstall: unitText.includes(path.join(home, ".openbots")) && /^ExecStart=.* run$/m.test(unitText),
+      restartAlways: /^Restart=always$/m.test(unitText),
+      managerCalls: before,
+      runningLine: printed.find((text) => /✓ Running/.test(text))?.trim() ?? null,
+      lastLine: printed.at(-1)?.trim() ?? null,
+      alwaysOnRows: printed.filter((text) => /Always on/.test(text)).map((text) => text.trim()),
+      linesPrinted: printed.length,
+      questions: setup.questions.length,
+      serviceStatus: (serviceStatus.stdout ?? "").trim().split("\n")[0] ?? "",
+      unitProcessWatched: watcher !== null,
+      stop: { status: stop.status, last: `${stop.stdout ?? ""}${stop.stderr ?? ""}`.trim().split("\n").at(-1) ?? "", managerCalls: afterStop },
+      runningAfterStop,
+      runningLater,
+      unitProcessAfterStop: watcher !== null && alive(watcher),
+      enabledAfterStop: units.length > 0 && fs.existsSync(path.join(managerDir, `enabled-${units[0]}`)),
+      // Nothing of the machine's own was asked: this run's crontab is a file, and it has no line.
+      crontabOfThisRun: fs.existsSync(crontabFile) ? fs.readFileSync(crontabFile, "utf8").trim().split("\n").length : 0,
+    };
+    // What the default must do on a packaged install (each named, so a failure says which).
+    service.checks = {
+      "the service is installed and enabled": service.unit !== null && service.unitRunsThisInstall && service.restartAlways && before.some((line) => line === `systemctl --user enable ${service.unit}`),
+      "setup asked nothing": service.questions === 0,
+      "the manager runs the unit beside the OpenBots setup started (it watches it)": service.unitProcessWatched && /running/.test(service.serviceStatus),
+      'the Running line ends ", and it starts by itself after a restart"': /, and it starts by itself after a restart$/.test(service.runningLine ?? ""),
+      'the last line is "Next time: openbots open"': service.lastLine === "Next time: openbots open",
+      "no Always on row on a healthy machine": service.alwaysOnRows.length === 0,
+      "openbots stop exits 0, through the manager": stop.status === 0 && afterStop.some((line) => line === `systemctl --user stop ${service.unit}`),
+      "it is stopped, and stays stopped": runningAfterStop === false && runningLater === false && !service.unitProcessAfterStop,
+      "the service is still on for the next restart": service.enabledAfterStop,
+      "no sudo, no launchctl, no crontab line": !before.concat(afterStop).some((line) => /^(sudo|launchctl) /.test(line)) && service.crontabOfThisRun === 0,
+    };
+    summary.service = service;
+    for (const [name, ok] of Object.entries(service.checks)) {
+      say(`${ok ? "ok  " : "FAIL"} ${name}`);
+      if (!ok) failed = true;
+    }
+    say(`service: ${service.unit ?? "no unit"}, ${service.linesPrinted} lines, "${service.runningLine}", last line "${service.lastLine}"`);
+  }
+  if (values.rerun && !values["service-default"] && fs.existsSync(installed)) {
     fs.rmSync(opened, { force: true });
-    say("$ openbots setup   (again, on the working install)");
-    const again = await typeCommand(`${installed} setup`, { cwd: home });
+    say("$ openbots setup --no-service   (again, on the working install)");
+    const again = await typeCommand(`${installed} setup --no-service`, { cwd: home });
     const text = again.lines.map((line) => line.text).join("\n").replace(/(http\S+?\/pair)\S*/g, "$1…").replace(/(pairing code[^:]*: )\S+/g, "$1…");
-    fs.writeFileSync(path.join(out, "transcript-rerun.txt"), `$ openbots setup\n${text}\n`);
+    fs.writeFileSync(path.join(out, "transcript-rerun.txt"), `$ openbots setup --no-service\n${text}\n`);
     const lines = again.lines.filter((line) => line.text.trim() !== "");
     summary.rerun = { status: again.status, seconds: again.seconds, linesPrinted: lines.length, questions: again.questions, openedABrowserAgain: fs.existsSync(opened) };
     say(`rerun: exit ${again.status}, ${again.seconds} s, ${lines.length} lines, ${again.questions.length} question(s)`);
