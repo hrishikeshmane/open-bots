@@ -36,4 +36,13 @@ describe("a routine proposal card", () => {
     // Still the exact prompt, one tap away.
     expect(html).toMatch(/<details[^>]*data-testid="proposal-details"[\s\S]*data-testid="proposal-prompt"[\s\S]*NO_REPLY/);
   });
+
+  it("a created card offers Open routine, and none once its once reminder ran (the server removed it)", () => {
+    const created = { kind: "created", note: null } as const;
+    expect(renderToStaticMarkup(<RoutineProposalCard onOpen={() => {}} state={created} view={base} />)).toContain('data-testid="proposal-open"');
+    const ran = renderToStaticMarkup(<RoutineProposalCard state={created} view={{ ...base, when: "Ran once, on Fri, Dec 11 at 9:42 PM", once: true }} />);
+    expect(ran).toContain("Ran once");
+    expect(ran).not.toContain("proposal-open");
+    expect(ran).not.toContain("proposal-create");
+  });
 });
