@@ -1,13 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathForms, resolveConfig } from "../src/config.ts";
 import { formatAllowlist, parseAllowlist, parseBotId } from "../src/scope.ts";
 
 const layout = () => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-config-"));
+  // Its real path: on macOS the temp dir is under /var, a link to /private/var, and pathForms resolves links.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "connectors-config-")));
   const bot = join(root, "bots", "chief");
   const state = join(root, "state");
   mkdirSync(bot, { recursive: true });
