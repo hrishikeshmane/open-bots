@@ -525,10 +525,26 @@ describe("the phone pin grid (Fable's pins decision)", () => {
   it("the More tile carries the badge of a hidden pin that waits on you or failed", () => {
     const failed = { status: "failed", lastError: "boom", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") };
     const waiting = { pendingRuntimeRequest: { id: "r", kind: "command" } };
-    expect(buildRosterView(pins(8, { 7: failed }), { pinOrder, phonePinLimit: 6 }).pinnedMore?.status).toBe("error");
-    expect(buildRosterView(pins(8, { 7: failed, 8: waiting }), { pinOrder, phonePinLimit: 6 }).pinnedMore?.status).toBe("needs-you");
+    // Two cells and a More tile: three that need you can't all have a cell.
+    expect(buildRosterView(pins(8, { 6: failed, 7: failed, 8: failed }), { pinOrder, phonePinLimit: 3 }).pinnedMore?.status).toBe("error");
+    expect(buildRosterView(pins(8, { 6: waiting, 7: waiting, 8: waiting }), { pinOrder, phonePinLimit: 3 }).pinnedMore?.status).toBe("needs-you");
     // A shown pin's state is its own tile's.
     expect(buildRosterView(pins(8, { 2: waiting }), { pinOrder, phonePinLimit: 6 }).pinnedMore?.status).toBeNull();
+  });
+
+  it("past the limit, the pins that need you get the cells first, shown in pin order (QA Q-28)", () => {
+    const failed = { status: "failed", lastError: "boom", latestRunCompletedAt: at("09:00"), lastVisitedAt: at("08:00") };
+    const waiting = { pendingRuntimeRequest: { id: "r", kind: "command" } };
+    // 11 pins, five cells: p9 and p11 wait on you, p7 failed; the idle p1… fill what is left.
+    const view = buildRosterView(pins(11, { 7: failed, 9: waiting, 11: waiting }), { pinOrder, phonePinLimit: PHONE_PIN_LIMIT });
+    expect(slugs(view.pinnedShown)).toEqual(["p1", "p2", "p7", "p9", "p11"]);
+    expect(slugs(view.pinnedMore!.rows)).toEqual(["p3", "p4", "p5", "p6", "p8", "p10"]);
+    expect(view.pinnedMore).toMatchObject({ count: 6, status: null });
+    // ⌘1…9 still index every pin in pin order; the phone's list still leaves every pin out.
+    expect(slugs(view.pinned)).toEqual(pinOrder.slice(0, 11));
+    expect(phoneSections(view)).toEqual([]);
+    // Within the limit nothing moves: the order is the owner's.
+    expect(slugs(buildRosterView(pins(6, { 6: waiting }), { pinOrder, phonePinLimit: PHONE_PIN_LIMIT }).pinnedShown)).toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
   });
 });
 
@@ -586,7 +602,9 @@ describe("handoffs in the roster (QA v0.2 design note; Fable as-built r1)", () =
     const view = buildRosterView([bot("a", { handoffs: waiting }), bot("b"), bot("c", { handoffs: awaiting })]);
     expect(view.counts["needs-you"]).toBe(1);
     expect(triageOrder(view.order)[0]?.slug).toBe("a");
-    const pins = buildRosterView([bot("p1", { pinned: true }), bot("p2", { pinned: true }), bot("p3", { pinned: true, handoffs: waiting })], { phonePinLimit: 2 });
+    // One cell: the waiting handoff takes it; a second one behind the More tile badges it.
+    const pins = buildRosterView([bot("p1", { pinned: true }), bot("p2", { pinned: true, handoffs: waiting }), bot("p3", { pinned: true, handoffs: waiting })], { phonePinLimit: 2 });
+    expect(pins.pinnedShown.map((row) => row.slug)).toEqual(["p2"]);
     expect(pins.pinnedMore?.status).toBe("needs-you");
     expect(toRosterRow(bot("a", { handoffs: null })).handoffWaiting).toBe(false);
   });

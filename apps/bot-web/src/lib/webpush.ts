@@ -7,6 +7,8 @@
  * device" and turn it off.
  *
  *   deviceSupport()              why this browser can't get pushes, or "ok" (pure inputs: pushSupport)
+ *   usePushPermission()          this browser's notification permission, live: `permissions.query` and
+ *                                its `change` event, else a fresh read on focus (tests inject a source)
  *   useDevicePush(info)          this browser's state against the launcher's list
  *   enableDevicePush()           the permission prompt (from a tap), the subscription, the launcher's entry
  *   disableDevicePush()          unsubscribe here, and remove the entry
@@ -100,9 +102,97 @@ export function botPushRow(input: { readonly info: NotificationsInfo | null; rea
   return input.support === "ok" ? { kind: "set-up-here" } : { kind: "set-up-elsewhere", why: input.support };
 }
 
+/** This browser's notification permission, as `Notification.permission` names it. */
+export type PushPermission = NotificationPermission | "unsupported";
+
+/** Where the live permission is read from: the browser's, or a test's. */
+export interface PermissionSource {
+  readonly read: () => PushPermission;
+  readonly subscribe: (onChange: () => void) => () => void;
+}
+
+const fromState = (state: PermissionState): NotificationPermission => (state === "prompt" ? "default" : state);
+
+/**
+ * The browser's permission, shared by every reader: one `permissions.query({ name: "notifications" })`
+ * and its `change` event, so allowing or blocking in the browser's own settings shows at once. Where
+ * that query is missing (or refused), a focus or a return to the tab reads `Notification.permission`
+ * again: that is when it can have changed.
+ */
+export function browserPermissionSource(win: Window & typeof globalThis = window): PermissionSource & { readonly refresh: () => void; readonly start: () => void } {
+  const listeners = new Set<() => void>();
+  let status: PermissionStatus | null = null;
+  let started = false;
+  let last: PushPermission | null = null;
+  const read = (): PushPermission => {
+    if (typeof win.Notification === "undefined") return "unsupported";
+    return status === null ? win.Notification.permission : fromState(status.state);
+  };
+  const changed = () => {
+    const next = read();
+    if (next === last) return;
+    last = next;
+    for (const listener of listeners) listener();
+  };
+  const start = () => {
+    if (started) return;
+    started = true;
+    last = read();
+    win.addEventListener("focus", changed);
+    win.document.addEventListener("visibilitychange", changed);
+    void win.navigator.permissions
+      ?.query({ name: "notifications" })
+      .then((result) => {
+        status = result;
+        result.addEventListener("change", changed);
+        changed();
+      })
+      .catch(() => undefined);
+  };
+  return {
+    read,
+    subscribe: (listener) => {
+      start();
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    refresh: changed,
+    start,
+  };
+}
+
+let shared: ReturnType<typeof browserPermissionSource> | null = null;
+const browserPermission = () => (shared ??= browserPermissionSource());
+
+/**
+ * The permission now, for a reader that doesn't re-render on its own (deviceSupport's default). The
+ * query starts on the first read, and from then on its state is the browser's live answer: where
+ * `Notification.permission` lags or never moves (a headless browser keeps it at "denied"), the
+ * Permissions API still reports what the browser's settings say.
+ */
+export function currentPermission(): PushPermission {
+  if (typeof window === "undefined") return "unsupported";
+  const source = browserPermission();
+  source.start();
+  return source.read();
+}
+
+/** This browser's notification permission, kept current (no reload). A test passes its own source. */
+export function usePushPermission(source?: PermissionSource): PushPermission {
+  const from = source ?? (typeof window === "undefined" ? null : browserPermission());
+  return useSyncExternalStore(
+    from?.subscribe ?? noSubscribe,
+    from?.read ?? unsupported,
+    unsupported,
+  );
+}
+const noSubscribe = () => () => undefined;
+const unsupported = (): PushPermission => "unsupported";
+
 const isIos = () => /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 
-export function deviceSupport(worker: ServiceWorkerState = serviceWorkerState()): DeviceSupport {
+/** `permission`: the live one (usePushPermission), so a change in the browser's settings shows at once. */
+export function deviceSupport(worker: ServiceWorkerState = serviceWorkerState(), permission?: PushPermission): DeviceSupport {
   if (typeof window === "undefined") return "unsupported";
   return pushSupport({
     hasPush: "PushManager" in window && "serviceWorker" in navigator,
@@ -110,7 +200,7 @@ export function deviceSupport(worker: ServiceWorkerState = serviceWorkerState())
     ios: isIos(),
     standalone: window.matchMedia?.("(display-mode: standalone)").matches === true || (navigator as { standalone?: boolean }).standalone === true,
     worker,
-    permission: typeof Notification === "undefined" ? "unsupported" : Notification.permission,
+    permission: permission ?? currentPermission(),
   });
 }
 
@@ -151,6 +241,8 @@ export async function enableDevicePush(): Promise<DeviceResult> {
   if (control === null || client === null) return { ok: false, error: "Connect this browser again first." };
   if (typeof Notification === "undefined") return { ok: false, error: "This browser has no notifications." };
   const permission = Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+  // Some browsers fire no `change` for the answer to our own prompt.
+  browserPermission().refresh();
   if (permission !== "granted") return { ok: false, error: permission === "denied" ? "The browser blocked notifications for this site: allow them in its site settings." : "Notifications weren't allowed." };
   const registration = await readyRegistration();
   if (registration === null) return { ok: false, error: "The offline app isn't running here, and pushes need it." };

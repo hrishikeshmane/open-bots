@@ -17,6 +17,7 @@ import { testAllowFromEnv } from "./computer/proxy.mjs";
 import { createProviderSync } from "./control/providerPickup.mjs";
 import { startControlServer } from "./control/server.mjs";
 import { cleanEnv } from "./env.mjs";
+import { writeWhole } from "./pidFile.mjs";
 import { createErrorBudget, ERROR_EXIT_CODE, ERROR_WINDOW_MS } from "./errorBudget.mjs";
 import { ROTATE_EVERY_MS, rotateLogs } from "./logRotate.mjs";
 import { createLimitsService, devCatchUpAfterMs } from "./limits/service.mjs";
@@ -106,7 +107,7 @@ function writeState(extra = {}) {
     updatedAt: new Date().toISOString(),
     ...extra,
   };
-  fs.writeFileSync(statePath, `${JSON.stringify(state, null, 2)}\n`);
+  writeWhole(statePath, `${JSON.stringify(state, null, 2)}\n`);
 }
 
 /** When the current T3 child was started (ISO), for the control API's health. */
@@ -247,7 +248,7 @@ const PIN_SETTINGS_EVERY_MS = 60_000;
 const pinSettings = () => pinSettingsTick({ file: config.control?.paths?.t3SettingsFile, controlDir: config.control?.paths?.controlDir ?? null, note });
 setInterval(pinSettings, PIN_SETTINGS_EVERY_MS).unref();
 
-fs.writeFileSync(config.pidFile, `${process.pid}\n`);
+writeWhole(config.pidFile, `${process.pid}\n`);
 launch();
 // Remote access (remote/): remote.json lives in the control dir; the static server reads it per request.
 const controlDir = config.control?.paths?.controlDir ?? null;

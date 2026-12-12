@@ -53,6 +53,8 @@ export interface PaintLayer {
   readonly d: string;
   readonly fill: "#000" | "#fff";
   readonly opacity: number;
+  /** The grain's flecks (bot-web leaves them out below 1.5 device pixels a cell; a phone's cells are bigger). */
+  readonly grain: boolean;
 }
 
 export type Pose = "rest" | ${AVATAR_STATES.map((state) => JSON.stringify(state)).join(" | ")};

@@ -286,6 +286,26 @@ describe("one Executor start, stop or off at a time per state dir (sidecar.lock)
     assert.deepEqual(liveSidecars(w), []);
   });
 
+  it("a status read while a sidecar starts always sees it: its pid file is never empty", { timeout: 60_000 }, async () => {
+    const w = world({ port: 45815 });
+    const runtime = standInRuntime(w);
+    const stateFile = path.join(w.runDir, "state.json");
+    try {
+      for (let round = 0; round < 6; round += 1) {
+        const { pid } = await Sidecar.startSidecar(w.paths, { runtime, probe: reachable });
+        assert.ok(pid, "the start reports its sidecar");
+        // The sidecar writes its pid file, then its state file, once it runs: read through both.
+        const deadline = Date.now() + 10_000;
+        while (!fs.existsSync(stateFile) && Date.now() < deadline) assert.equal(Sidecar.sidecarStatus(w.paths).pid, pid, `round ${round}`);
+        assert.ok(fs.existsSync(stateFile), "the sidecar came up");
+        assert.equal((await Sidecar.stopSidecar(w.paths)).stopped, true);
+      }
+    } finally {
+      await Sidecar.stopSidecar(w.paths);
+    }
+    assert.deepEqual(liveSidecars(w), []);
+  });
+
   it("apps turned off while a turn-on downloads: the start declines, nothing runs, and off holds", async () => {
     const w = world({ port: 45814 });
     const runtime = standInRuntime(w);
@@ -294,7 +314,9 @@ describe("one Executor start, stop or off at a time per state dir (sidecar.lock)
     const gate = new Promise((resolve) => (open = resolve));
     const inEnsure = new Promise((resolve) => (entered = resolve));
     try {
-      const turnOn = turnOnExecutor(w.paths, { hostProblem: null, timeoutMs: 1_000, ensureRuntime: async () => (entered(), await gate, runtime) });
+      // The port is free to this test (`bindError`): a real bind of a fixed port in the ephemeral
+      // range met another program's connection on CI, and ports have their own tests (executorPort).
+      const turnOn = turnOnExecutor(w.paths, { hostProblem: null, timeoutMs: 1_000, bindError: async () => null, ensureRuntime: async () => (entered(), await gate, runtime) });
       await inEnsure;
       await executorCommand("off", {}, w.layout, { say: () => {}, die: (message) => assert.fail(message) });
       open();
