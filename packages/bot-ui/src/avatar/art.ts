@@ -41,7 +41,7 @@ export const PIXEL_ART: Readonly<Record<PixelShapeId, PixelArt>> = {
   /** A rice ball. */
   onigiri: { mirror: true, add: [{ p: [[10, 2.6], [14, 2.6], [22.4, 17], [22.4, 20], [20, 22.4], [4, 22.4], [1.6, 20], [1.6, 17]] }], eyes: [8, 14, 13] },
   /** A little ghost on three feet. */
-  wisp: { mirror: true, add: [{ r: [4.6, 1.9, 19.4, 19.2, 7.4] }, { r: [4.6, 9.6, 19.4, 22.4] }, { e: [4.1, 14.4, 1.5, 2] }], cut: [{ e: [9.4, 22.8, 1.8, 2.4] }], eyes: [8, 14, 9] },
+  wisp: { mirror: true, add: [{ r: [4.6, 1.9, 19.4, 19.2, 7.4] }, { r: [4.6, 9.6, 19.4, 20.4] }, { e: [7, 20.2, 2.5, 2.5] }, { e: [12, 20.2, 2.4, 2.5] }, { e: [4.1, 14.4, 1.5, 2] }], eyes: [8, 14, 9] },
   /** A flying saucer on two legs. */
   saucer: { mirror: true, add: [{ e: [12, 9.5, 6.2, 5.5] }, { e: [12, 14.2, 11.4, 3.8] }, { p: [[7, 16], [8.6, 16], [5.6, 22], [4, 22]] }], eyes: [9, 13, 8] },
   /** An acorn under its cap. */
@@ -55,7 +55,7 @@ export const PIXEL_ART: Readonly<Record<PixelShapeId, PixelArt>> = {
   /** A fish, tail to the right. */
   fish: { add: [{ e: [10, 12, 8.6, 6.6] }, { p: [[16, 12], [23.4, 5.6], [23.4, 18.4]] }, { p: [[6.6, 6.6], [11, 2.6], [13.4, 6.6]] }], eyes: [5, 10, 10] },
   /** An octopus on four arms. */
-  octo: { mirror: true, add: [{ e: [12, 10, 9, 8.5] }, { r: [3, 10, 21, 18] }, { r: [3, 16, 6.2, 22.4, 1.6] }, { r: [8.2, 16, 11.4, 23.2, 1.6] }], eyes: [8, 14, 9] },
+  octo: { mirror: true, add: [{ e: [12, 9.6, 9.4, 8] }, { r: [3.4, 10, 20.6, 16.6, 2] }, { p: [[3.6, 14.6], [7.2, 14.6], [4.6, 21.6], [1.2, 22.4]] }, { r: [8.4, 15, 11, 23, 1.3] }], eyes: [8, 14, 9] },
   /** A crab with its claws up. */
   crab: {
     mirror: true,
@@ -66,7 +66,7 @@ export const PIXEL_ART: Readonly<Record<PixelShapeId, PixelArt>> = {
   /** A bat with its wings out. */
   bat: { mirror: true, add: [{ e: [12, 12, 5.6, 6.2] }, { p: [[7.6, 8], [8, 2.6], [11, 6.6]] }, { p: [[7, 9], [1, 6], [0.6, 14.4], [3, 12.6], [4.6, 16.4], [7.6, 15]] }], eyes: [8, 14, 10] },
   /** A cactus with two arms. */
-  cactus: { add: [{ r: [7, 3, 17, 22.4, 5] }, { r: [2, 7.6, 5.6, 15, 1.8] }, { r: [4, 12, 8, 15] }, { r: [18.4, 10.6, 22, 17.4, 1.8] }, { r: [16, 14.4, 20, 17.4] }], eyes: [9, 13, 9] },
+  cactus: { add: [{ r: [7.6, 2.6, 16.4, 22.4, 4.4] }, { r: [2.4, 6.4, 5.8, 14.4, 1.7] }, { r: [4, 11.2, 9, 14.4] }, { r: [18.2, 9.4, 21.6, 17.2, 1.7] }, { r: [15, 14, 20, 17.2] }], eyes: [9, 13, 9] },
   /** A cloud. */
   cloud: { add: [{ e: [8, 15, 6, 5] }, { e: [14, 11, 7, 6.5] }, { e: [18.5, 15.5, 4.5, 4.5] }, { r: [3, 14, 22, 20, 3] }], eyes: [8, 14, 13] },
   /** A steaming mug. */

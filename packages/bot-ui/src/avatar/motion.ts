@@ -171,9 +171,10 @@ const PIXEL: FamilyMotion = {
     dash: { w: 1.5, h: 1 / 3, dy: 1, out: 0.5 },
   },
   enter: (pose) => ({
-    ms: 4 * F,
+    ms: 5 * F,
     tracks: [
-      [{ at: 0, eye: "shut" }, { at: 2 * F, eye: pose.eye === "open" || pose.eye === "wide" ? "half" : pose.eye }, { at: 3 * F, eye: pose.eye }],
+      // Open eyes open in steps (half, open, then wide); a face of its own (happy, low, a dash) shows as the lids part.
+      pose.eye === "open" || pose.eye === "wide" ? [{ at: 0, eye: "shut" }, { at: 2 * F, eye: "half" }, { at: 3 * F, eye: "open" }, ...(pose.eye === "wide" ? [{ at: 4 * F, eye: "wide" as const }] : [])] : [{ at: 0, eye: "shut" }, { at: 2 * F, eye: pose.eye }],
       [{ at: 0, x: 0, y: 0, sx: 1, sy: 1, rot: 0, spin: 0, lookX: 0, lookY: 0, ease: "out" }, { at: 2 * F, x: pose.x, y: pose.y, sx: pose.sx, sy: pose.sy, rot: pose.rot, spin: pose.spin, lookX: pose.lookX, lookY: pose.lookY }],
     ],
   }),

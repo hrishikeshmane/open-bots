@@ -20,6 +20,8 @@ import { baseOf, EYE_INK, eyeRect, GLINT_FOR, glintRect, happyEyes, type PaintLa
 
 export const BODY_CLASS = "bot-avatar-body";
 export const EDGE_CLASS = "bot-avatar-edge";
+/** The eyes' glints: hidden where the avatar is too small to draw them both (./still.ts detailOf). */
+export const GLINT_CLASS = "bot-avatar-glint";
 
 /**
  * Dresses an animation the player has drawn: the body wears `currentColor`, and its form (the
@@ -27,8 +29,9 @@ export const EDGE_CLASS = "bot-avatar-edge";
  * group, so it moves with the body and the file carries none of it. The form never animates, so
  * the player never visits it on a frame.
  */
-export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer>): void {
+export function dressAnimation(root: ParentNode, paint: ReadonlyArray<PaintLayer>, glint: boolean): void {
   for (const edge of root.querySelectorAll<SVGElement>(".bot-avatar-edge")) edge.style.stroke = "currentColor";
+  if (!glint) for (const cell of root.querySelectorAll<SVGElement>(".bot-avatar-glint")) cell.style.display = "none";
   for (const body of root.querySelectorAll<SVGElement>(".bot-avatar-body")) {
     body.style.fill = "currentColor";
     let after: Element = body;
@@ -371,7 +374,7 @@ function layerShapes(character: Character, motion: FamilyMotion, timeline: Timel
     const at = (value: Value) => glintRect(character, index, box(value as EyeName));
     return { ty: "rc", nm: index === 0 ? "left" : "right", d: 1, p: property(keys.eye, (value) => [at(value).x + at(value).w / 2, at(value).y + at(value).h / 2]), s: fixed([1, 1]), r: fixed(0) };
   };
-  const glints = character.eyes.ink ? [group("glint", [glint(0), glint(1), fill(WHITE, "white"), transform({ o: property(keys.eye, (value) => (GLINT_FOR.has(value as EyeName) ? 100 : 0)) })])] : [];
+  const glints = character.eyes.ink ? [group("glint", [glint(0), glint(1), fill(WHITE, "white", GLINT_CLASS), transform({ o: property(keys.eye, (value) => (GLINT_FOR.has(value as EyeName) ? 100 : 0)) })])] : [];
   const eyes = group("eyes", [
     ...glints,
     group("open", [rect(0), rect(1), fill(ink, inkName), transform({ o: shown(false) })]),

@@ -20,7 +20,7 @@ import { CHARACTER } from "./characters";
 import { advance, holdOf, startMachine } from "./machine";
 import { MOTION, POKES, type AvatarReaction, type AvatarState, type Tier } from "./motion";
 import { AvatarPlayer, avatarTime, watchVisibility } from "./player";
-import { artFit, EYE_COLOR, stillFor, viewBoxAt, type Still } from "./still";
+import { artFit, atDetail, detailOf, EYE_COLOR, stillFor, viewBoxAt, type Still } from "./still";
 
 export { AVATAR_REACTIONS, AVATAR_STATES, type AvatarReaction, type AvatarState } from "./motion";
 export { setAvatarSpeed } from "./player";
@@ -104,7 +104,7 @@ export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
 
 function StillAvatar(props: BotAvatarProps) {
   const { name, family, color, size } = lookOf(props);
-  const still = stillFor(name, props.state ?? null);
+  const still = atDetail(stillFor(name, props.state ?? null), detailOf(size, screenDpr()));
   const fit = artFit(family, size, screenDpr());
   return (
     <svg
@@ -125,6 +125,8 @@ function LiveAvatar(props: BotAvatarProps) {
   const { seed, name, family, color, size } = lookOf(props);
   const tier: Tier = size >= FULL_FROM ? "full" : "row";
   const reduced = useReducedMotion();
+  const detail = detailOf(size, screenDpr());
+  const [grain, glint] = [detail.grain, detail.glint];
 
   const asked = props.state === undefined ? (tier === "full" ? "idle" : null) : props.state;
   const [machine, setMachine] = useState(() => startMachine(asked));
@@ -156,7 +158,7 @@ function LiveAvatar(props: BotAvatarProps) {
     const unwatch = watchVisibility(frame, (visible) => {
       if (made !== null) return made.setVisible(visible);
       if (!visible) return;
-      made = new AvatarPlayer(canvas, name, tier, seed, () => setReady(true));
+      made = new AvatarPlayer(canvas, name, tier, seed, { grain, glint }, () => setReady(true));
       made.setState(latest.current, true);
       if (waiting.current !== null) made.react(waiting.current);
       waiting.current = null;
@@ -168,7 +170,7 @@ function LiveAvatar(props: BotAvatarProps) {
       player.current = null;
       setReady(false);
     };
-  }, [plays, name, tier, seed]);
+  }, [plays, name, tier, seed, grain, glint]);
   useEffect(() => {
     player.current?.setState(shown, false);
   }, [shown]);
@@ -187,7 +189,7 @@ function LiveAvatar(props: BotAvatarProps) {
   const pokes = useRef(0);
   const poke = tier === "full" ? () => react(POKES[pokes.current++ % POKES.length]!) : undefined;
 
-  const still = stillFor(name, shown);
+  const still = atDetail(stillFor(name, shown), detail);
   const fit = artFit(family, size, screenDpr());
   // The animation's canvas is the character's grid plus a margin for motion, so the stage reaches past the frame.
   const reach = `${((1 - (fit.scale * (still.box + 2 * MOTION[family].margin)) / still.box) / 2) * 100}%`;

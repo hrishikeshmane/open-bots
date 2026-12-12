@@ -74,18 +74,37 @@ export interface PaintLayer {
   readonly d: string;
   readonly fill: "#000" | "#fff";
   readonly opacity: number;
+  /** Half-cell flecks: drawn only where a cell is big enough to hold them (detailOf). */
+  readonly grain: boolean;
 }
 
 /** A body's form as layers, bottom first: shadow, light, then the grain. */
 export function paintLayers(paint: Paint | undefined): ReadonlyArray<PaintLayer> {
   if (paint === undefined) return [];
   return [
-    { d: paint.shade, fill: "#000", opacity: PAINT.shade },
-    { d: paint.light, fill: "#fff", opacity: PAINT.light },
-    { d: paint.grain.light, fill: "#fff", opacity: PAINT.grain },
-    { d: paint.grain.dark, fill: "#000", opacity: PAINT.grain },
+    { d: paint.shade, fill: "#000", opacity: PAINT.shade, grain: false },
+    { d: paint.light, fill: "#fff", opacity: PAINT.light, grain: false },
+    { d: paint.grain.light, fill: "#fff", opacity: PAINT.grain, grain: true },
+    { d: paint.grain.dark, fill: "#000", opacity: PAINT.grain, grain: true },
   ];
 }
+
+/** Which fine details a pixel character keeps at a size: each needs room on the screen to read. */
+export interface Detail {
+  /** The grain's half-cell flecks: below a cell of 1.5 device pixels they are dirt, not texture. */
+  readonly grain: boolean;
+  /** The eyes' one-cell glints: below a cell of one device pixel, one of the two can vanish. */
+  readonly glint: boolean;
+}
+
+export function detailOf(size: number, dpr = 1): Detail {
+  const cell = (size * dpr) / PIXEL_BOX;
+  return { grain: cell >= 1.5, glint: cell >= 1 };
+}
+
+/** A still with only the details its size keeps. */
+export const atDetail = (still: Still, detail: Detail): Still =>
+  detail.grain && detail.glint ? still : { ...still, paint: detail.grain ? still.paint : still.paint.filter((layer) => !layer.grain), eyes: detail.glint ? still.eyes : { ...still.eyes, glints: [] } };
 
 export function stillOf(shape: AvatarShapeId, pose: Pose): Still {
   const character = CHARACTER[shape];

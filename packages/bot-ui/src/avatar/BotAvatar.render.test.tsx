@@ -25,7 +25,7 @@ vi.mock("./player", () => ({
   },
   AvatarPlayer: class {
     private readonly record;
-    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, onReady: () => void) {
+    constructor(_stage: HTMLElement, shape: string, tier: string, _seed: string, _detail: unknown, onReady: () => void) {
       this.record = { shape, tier, states: [] as Array<readonly [string | null, boolean]>, reactions: [] as Array<string>, visible: [] as Array<boolean>, destroyed: false, ready: onReady };
       made.push(this.record);
     }

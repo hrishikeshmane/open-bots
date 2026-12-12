@@ -20,7 +20,7 @@ import { CHARACTER } from "./characters.ts";
 import { canvasOf, dressAnimation } from "./lottie.ts";
 import { AVATAR_STATES, MOTION } from "./motion.ts";
 import { segmentsOf } from "./segments.ts";
-import { artFit, paintLayers, stillFor, stillMarkup, viewBoxAt } from "./still.ts";
+import { artFit, atDetail, detailOf, paintLayers, stillFor, stillMarkup, viewBoxAt } from "./still.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { values } = parseArgs({
@@ -42,7 +42,7 @@ const hex = (index) => BOT_COLORS[index % BOT_COLORS.length].hex;
 
 /** A still avatar, as BotAvatar draws it on a 1x screen. */
 export function still({ shape, state = null, color, size }) {
-  const art = stillFor(shape, state);
+  const art = atDetail(stillFor(shape, state), detailOf(size));
   const fit = artFit(art.family, size);
   return `<svg width="${size}" height="${size}" viewBox="${viewBoxAt(art.box, fit.scale)}" style="color:${color};overflow:visible"${fit.crisp ? ' shape-rendering="crispEdges"' : ""}>${stillMarkup(art)}</svg>`;
 }
@@ -117,7 +117,7 @@ for (const stage of document.querySelectorAll(".stage")) {
   const art = inner.querySelector("svg");
   Object.assign(art.style, { display: "block", width: "100%", height: "100%", overflow: "visible" });
   if (meta.family === "pixel") art.setAttribute("shape-rendering", "crispEdges");
-  dressAnimation(inner, meta.paint);
+  dressAnimation(inner, meta.paint, true);
   // A stage with a frame of its own holds it (the film strips); the others play.
   if (stage.dataset.frame !== undefined) { animation.goToAndStop(Number(stage.dataset.frame), true); continue; }
   const segments = wanted ? meta.segments.filter((segment) => segment.name === wanted) : meta.segments.filter((segment) => !segment.name.includes("/!"));
