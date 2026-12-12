@@ -10,6 +10,7 @@
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
 
 import { latestRunCodexFailure } from "./codexTurnFailure.ts";
+import { withoutSenderNote } from "./copy.ts";
 import { isoOrNull } from "./time.ts";
 import type { ModelRef, ThreadPreview } from "./types.ts";
 import { modelRefOf } from "./modelSelection.ts";
@@ -187,10 +188,13 @@ export function toThreadPreview(
   for (let index = projection.messages.length - 1; index >= 0; index -= 1) {
     const message = projection.messages[index]!;
     if (message.role === "system" || message.text.trim() === "" || unsent.has(message.id) || writtenForTheModel(message)) continue;
+    // A reply that repeats the server's sender line reads without it (copy.ts), here as in the feed.
+    const text = message.role === "assistant" ? withoutSenderNote(message.text, message.streaming) : message.text;
+    if (text.trim() === "") continue;
     return {
       messageId: message.id,
       role: message.role,
-      text: message.text.length > PREVIEW_MAX ? message.text.slice(0, PREVIEW_MAX) : message.text,
+      text: text.length > PREVIEW_MAX ? text.slice(0, PREVIEW_MAX) : text,
       at: isoOrNull(message.updatedAt),
       fromUser: message.role === "user" && message.createdBy === "user",
       streaming: message.streaming,
