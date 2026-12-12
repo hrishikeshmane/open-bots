@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -343,7 +343,8 @@ test("check-host warns when Codex Bots sit next to an Executor data dir (review 
 });
 
 test("check-host accepts the hardened codex-bots instance next to Executor, judged by its config, and still warns about other Codex instances", () => {
-  const root = mkdtempSync(join(tmpdir(), "connectors-host-"));
+  // Its real path: on macOS the temp dir is under /var, a link to /private/var, and check-host resolves links.
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "connectors-host-")));
   const dataDir = join(root, ".executor");
   mkdirSync(dataDir);
   writeFileSync(join(dataDir, "keys.json"), "{}", { mode: 0o600 });
