@@ -15,7 +15,7 @@
 import { fuzzyScore } from "@open-bots/bot-kit/search";
 
 export const SETTINGS_SECTIONS = [
-  { id: "general", title: "General", group: "you", keywords: ["account", "your name", "starting model", "default model", "new bots", "time zone", "appearance", "theme", "accent", "spelling", "import", "bring in"] },
+  { id: "general", title: "General", group: "you", keywords: ["account", "your name", "starting model", "default model", "new bots", "time zone", "appearance", "theme", "chat width", "motion", "accent", "spelling", "import", "bring in"] },
   { id: "notifications", title: "Notifications", group: "you", keywords: ["alerts", "push", "this device", "ntfy", "quiet hours", "morning brief", "check-ins"] },
   { id: "voice", title: "Voice", group: "you", keywords: ["read aloud", "speech", "dictation", "microphone", "voices"] },
   { id: "usage", title: "Models and usage", group: "bots", keywords: ["plan", "usage", "quota", "limits", "claude", "codex", "sign in", "login", "providers", "models"] },
@@ -55,7 +55,7 @@ export type PendingUnit = "appearance" | "voice" | "usage" | "desktop" | "proact
 
 /** Which of them have landed: a row whose unit is here is live. Each unit flips its own entry. */
 export const LANDED: Readonly<Record<PendingUnit, boolean>> = {
-  appearance: false,
+  appearance: true,
   voice: true,
   usage: false,
   desktop: false,
@@ -85,7 +85,7 @@ export const ALL_SETTINGS_ROWS: ReadonlyArray<SettingsRowEntry> = [
   row("general", "bring-in", "Bring in from Claude Code and Codex", ["import", "agents", "memory", "instructions", "skills", "codex", "claude code"]),
   row("general", "account", "Your name", ["name", "owner", "account", "add a computer"]),
   row("general", "appearance"),
-  row("general", "theme", "Theme", ["dark", "light", "system", "appearance", "mode"]),
+  row("general", "theme", "Theme", ["dark", "light", "black", "warm", "system", "appearance", "mode"]),
   row("general", "chat-width", "Chat width", ["narrow", "wide", "messages", "column"], "appearance"),
   row("general", "motion", "Motion", ["animation", "reduced motion", "reduce"], "appearance"),
   row("general", "accent", "Your messages", ["accent", "color", "colour", "bubbles", "bot color", "gray", "neutral"]),

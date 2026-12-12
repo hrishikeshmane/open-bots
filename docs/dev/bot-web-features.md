@@ -191,7 +191,7 @@ identity is its `KeyboardEvent.code` (`canonicalChord`, e.g. `mod+shift+KeyL`): 
 typing. A shortcut may also be a short sequence of plain keys, `"g h"` (each next key within
 1.2 s). Duplicate chords, and a sequence overlapping another shortcut (`g` vs `g h`), fail at
 startup. Taken: `mod+k` palette, `mod+b` roster sidebar, `mod+\` and `mod+shift+i` details,
-`mod+,` settings, `mod+shift+l` theme, `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
+`mod+,` settings, `mod+shift+l` theme (Light and Dark swap, so do Warm and Black), `alt+h` and `g h` home, `alt+arrowup`/`alt+arrowdown` and
 `ctrl+shift+tab`/`ctrl+tab` previous/next Bot, `mod+1`…`mod+9` the sidebar's Bots, then group chats, 1…9, `mod+[`/`mod+]`
 back/forward, `mod+i` the message box, `mod+/` and `?` shortcut sheet, `mod+n` New Bot (bots), `mod+d` Dictate (voice, not in the palette), `mod+f` find in chat
 (only while a chat is on screen, else the browser's find). Reserved for chat:

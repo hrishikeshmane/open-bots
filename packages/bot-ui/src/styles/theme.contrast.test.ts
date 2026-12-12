@@ -1,6 +1,6 @@
 /**
- * Every text tier in theme.css passes WCAG AA (4.5:1) on every surface it is drawn on, in both
- * themes (research 29 WP2, arena F). Reads theme.css itself, so a later token tweak that drops a
+ * Every text tier in theme.css passes WCAG AA (4.5:1) on every surface it is drawn on, in all four
+ * palettes: Light, Dark, Black and Warm (research 29 WP2, arena F; settings-plus.md §2). Reads theme.css itself, so a later token tweak that drops a
  * pair under the floor fails here, not in a screenshot review.
  */
 // @effect-diagnostics-next-line nodeBuiltinImport:off
@@ -13,9 +13,13 @@ import { describe, expect, it } from "vite-plus/test";
 
 const css = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "theme.css"), "utf8");
 
-/** The `--name: value;` declarations of one top-level block (nested @media blocks skipped). */
+/**
+ * The `--name: value;` declarations of one top-level block (nested @media blocks skipped), found by
+ * its whole selector list: `[data-palette="black"]` alone, not as the last line of dark's list.
+ */
 function block(selector: string): Map<string, string> {
-  const start = css.indexOf(`\n${selector} {`);
+  let start = css.indexOf(`\n${selector} {`);
+  while (start !== -1 && css[start - 1] === ",") start = css.indexOf(`\n${selector} {`, start + 1);
   if (start === -1) throw new Error(`no ${selector} block in theme.css`);
   const tokens = new Map<string, string>();
   let depth = 0;
@@ -37,8 +41,11 @@ function block(selector: string): Map<string, string> {
   return tokens;
 }
 
-const LIGHT = block(":root");
-const DARK = new Map([...LIGHT, ...block(".dark")]);
+const LIGHT = block(':root,\n[data-palette="light"],\n[data-palette="warm"]');
+const DARK = new Map([...LIGHT, ...block('.dark,\n[data-palette="dark"],\n[data-palette="black"]')]);
+const BLACK = new Map([...DARK, ...block('[data-palette="black"]')]);
+const WARM = new Map([...LIGHT, ...block('[data-palette="warm"]')]);
+const PALETTES = [["light", LIGHT], ["dark", DARK], ["black", BLACK], ["warm", WARM]] as const;
 
 /** A token's colour as sRGB, following `var(--x)`; only plain hex values count (no alpha, no mix). */
 function color(tokens: Map<string, string>, name: string): [number, number, number] {
@@ -65,12 +72,12 @@ const STATUS = ["success-foreground", "error-foreground", "warning-foreground", 
  * the tiers or leaving T3's values): a warning is never written in your bubble. (Light faint on the
  * light bubble passes since faint moved to #686872 for the shell's pill.)
  */
-const NEVER_DRAWN = new Map<string, readonly [string, string]>([
-  ["light warning-foreground on user-bubble", ["warning-foreground", "user-bubble"]],
+const NEVER_DRAWN = new Map<string, readonly [string, string, Map<string, string>]>([
+  ["light warning-foreground on user-bubble", ["warning-foreground", "user-bubble", LIGHT]],
 ]);
 
 describe("theme.css contrast (WCAG AA, 4.5:1)", () => {
-  for (const [theme, tokens] of [["light", LIGHT], ["dark", DARK]] as const) {
+  for (const [theme, tokens] of PALETTES) {
     for (const surface of SURFACES) {
       for (const text of [...TEXT, ...(["canvas", "surface", "user-bubble"].includes(surface) ? STATUS : [])]) {
         const pair = `${theme} ${text} on ${surface}`;
@@ -82,28 +89,28 @@ describe("theme.css contrast (WCAG AA, 4.5:1)", () => {
     }
   }
 
-  it("keeps the faint tier a visible step under muted, in both themes", () => {
-    for (const tokens of [LIGHT, DARK]) expect(contrast(color(tokens, "muted-text"), color(tokens, "canvas"))).toBeGreaterThan(contrast(color(tokens, "faint"), color(tokens, "canvas")) + 0.5);
+  it("keeps the faint tier a visible step under muted, in every palette", () => {
+    for (const [, tokens] of PALETTES) expect(contrast(color(tokens, "muted-text"), color(tokens, "canvas"))).toBeGreaterThan(contrast(color(tokens, "faint"), color(tokens, "canvas")) + 0.5);
   });
 
   it("knows the pairs it skips really miss, so the list can't go stale", () => {
-    for (const [text, surface] of NEVER_DRAWN.values()) expect(contrast(color(LIGHT, text), color(LIGHT, surface))).toBeLessThan(4.5);
+    for (const [text, surface, tokens] of NEVER_DRAWN.values()) expect(contrast(color(tokens, text), color(tokens, surface))).toBeLessThan(4.5);
   });
 
-  it("puts the neutral accent's ink on your bubble at 4.5:1 or more, in both themes", () => {
-    for (const tokens of [LIGHT, DARK]) expect(contrast(color(tokens, "primary-fg"), color(tokens, "primary"))).toBeGreaterThanOrEqual(4.5);
+  it("puts the neutral accent's ink on your bubble at 4.5:1 or more, in every palette", () => {
+    for (const [, tokens] of PALETTES) expect(contrast(color(tokens, "primary-fg"), color(tokens, "primary"))).toBeGreaterThanOrEqual(4.5);
     expect(LIGHT.get("user-accent")).toBe("var(--primary)");
     expect(LIGHT.get("user-accent-fg")).toBe("var(--primary-fg)");
   });
 
-  it("puts the day line's ink on its quiet band, and the muted tier on the rest of the day, in both themes", () => {
+  it("puts the day line's ink on its quiet band, and the muted tier on the rest of the day, in every palette", () => {
     // --day is `color-mix(in srgb, var(--warning) N%, var(--group))`: mixed here as the browser does.
     const mix = (tokens: Map<string, string>) => {
       const percent = Number(/var\(--warning\)\s+([\d.]+)%/.exec(tokens.get("day") ?? "")?.[1]) / 100;
       const [warning, group] = [color(tokens, "warning"), color(tokens, "group")];
       return warning.map((channel, index) => channel * percent + group[index]! * (1 - percent)) as [number, number, number];
     };
-    for (const tokens of [LIGHT, DARK]) {
+    for (const [, tokens] of PALETTES) {
       expect(contrast(color(tokens, "night-fg"), color(tokens, "night"))).toBeGreaterThanOrEqual(4.5);
       expect(contrast(color(tokens, "muted-text"), mix(tokens))).toBeGreaterThanOrEqual(4.5);
     }
@@ -114,7 +121,32 @@ describe("theme.css contrast (WCAG AA, 4.5:1)", () => {
     expect(DARK.get("user-bubble")).toBe("var(--surface)");
     expect(DARK.get("bot-bubble")).toBe("var(--surface)");
   });
+
+  it("gives Black a true black canvas and sidebar, with every surface a visible step off it", () => {
+    expect([BLACK.get("canvas"), BLACK.get("sidebar")]).toEqual(["#000000", "#000000"]);
+    const black = color(BLACK, "canvas");
+    for (const surface of ["surface", "row-active", "control", "pill", "popover", "dialog"]) expect(contrast(color(BLACK, surface), black)).toBeGreaterThan(1.05);
+  });
+
+  it("keeps Black's text tiers and status inks dark's, and the Bot colours and computer view everyone's", () => {
+    for (const name of [...TEXT, ...STATUS, "primary", "bot", "computer-bg", "computer-fg"]) expect(BLACK.get(name)).toBe(DARK.get(name));
+    for (const name of ["bot", "computer-bg", "computer-fg", "computer-glass"]) expect(WARM.get(name)).toBe(LIGHT.get(name));
+  });
 });
+
+/** The lowest ratio of every text tier and status ink over the surfaces it is checked on, per palette. */
+function lowestPairs(): ReadonlyArray<readonly [string, number, string]> {
+  return PALETTES.map(([theme, tokens]) => {
+    let lowest: readonly [string, number, string] = [theme, Number.POSITIVE_INFINITY, ""];
+    for (const surface of SURFACES)
+      for (const text of [...TEXT, ...(["canvas", "surface", "user-bubble"].includes(surface) ? STATUS : [])]) {
+        if (NEVER_DRAWN.has(`${theme} ${text} on ${surface}`)) continue;
+        const ratio = contrast(color(tokens, text), color(tokens, surface));
+        if (ratio < lowest[1]) lowest = [theme, ratio, `${text} on ${surface}`];
+      }
+    return lowest;
+  });
+}
 
 /** The luminance step of `--bot-ink` (white under it, black from it), read from theme.css. */
 const INK_STEP = Number(/--bot-ink-k:\s*clamp\(0,\s*\(([\d.]+) - y\)/.exec(css)?.[1]);
@@ -173,5 +205,14 @@ describe("your bubble in a Bot's colour (Colored bubbles on): white ink on the c
     for (const r of steps) for (const g of steps) for (const b of steps) worst = Math.min(worst, contrast([1, 1, 1], tintedFill([r, g, b])));
     expect(worst).toBeGreaterThanOrEqual(4.5);
     expect(tintedFill(hexRgb("#1a237e")).map((channel) => Math.round(channel * 255))).toEqual([0x1a, 0x23, 0x7e]);
+  });
+});
+
+describe("the lowest pair in each palette", () => {
+  it("is at 4.5:1 or more (printed for the record)", () => {
+    for (const [theme, ratio, pair] of lowestPairs()) {
+      console.info(`${theme}: ${ratio.toFixed(2)} (${pair})`);
+      expect(ratio).toBeGreaterThanOrEqual(4.5);
+    }
   });
 });
