@@ -134,6 +134,15 @@ export function setupSummary({ check, changes, problems }) {
   return problems === 0 ? "Already set up and running: nothing changed." : `Nothing changed. ${problems === 1 ? "One thing still needs" : `${problems} things still need`} you (above).`;
 }
 
+/** The login user's name for the lingering command; a uid with no password entry (a container) has none, and setup must not fail on it. */
+function loginUser() {
+  try {
+    return os.userInfo().username || "$(id -un)";
+  } catch {
+    return "$(id -un)";
+  }
+}
+
 /**
  * Whether setup installs the always-on service, and how: `{ want, explicit, why }`. `--no-service`
  * never; `--service`/`--cron` always, with their questions (`explicit`); the owner's earlier "no"
@@ -455,7 +464,7 @@ export async function runSetup(ctx) {
       }
     }
     const kept = readServiceEnv(layout) ?? {};
-    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: os.userInfo().username, cli: PACKAGED ? "openbots" : "npm run openbots --" });
+    alwaysOn = alwaysOnReport({ outcome, secrets: choice.explicit ? [] : asked.secrets.filter((name) => !(name in kept)), user: loginUser(), cli: PACKAGED ? "openbots" : "npm run openbots --" });
     for (const each of alwaysOn.rows) (each.mark === "!" ? warn : note)("Always on", each.text);
   }
 
