@@ -160,7 +160,10 @@ it runs on. Its header lists the options; a release build is
   a throwaway state dir and private ports, waits for its window to connect to the server, checks
   that setup ran from the bundled archive and that nothing downloaded it, that what the app
   installed holds `NOTICES.md` and every avatar animation, quits the app and checks OpenBots
-  still answers. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
+  still answers. `--starts N` then restarts the launcher N times in a row (a start that loses its
+  own supervisor fails here), and `--browser` fetches the browser a Bot's computer runs with the
+  launcher the app installed: `openbots tools install` on Linux, the packaged installer itself on
+  a Mac (no Bot browser there yet), each the pinned archive for that system. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
 
 Building the Linux app needs glibc 2.28 or newer and, for the `.deb`, `ar` (binutils). On an older
 host build it in a container: Ubuntu 24.04 with Node, `xvfb`, `binutils`, `libatomic1` and the

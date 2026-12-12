@@ -15,6 +15,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeTimers from "node:timers/promises";
+import * as NodeUrl from "node:url";
 import * as NodeUtil from "node:util";
 
 const { values } = NodeUtil.parseArgs({
@@ -24,9 +25,15 @@ const { values } = NodeUtil.parseArgs({
     ports: { type: "string", default: "4983,5383,4989" },
     "timeout-s": { type: "string", default: "600" },
     keep: { type: "boolean", default: false },
+    // After the app quit: restart the launcher this many times (each is a stop and a start).
+    starts: { type: "string", default: "0" },
+    // … and fetch the browser a Bot's computer runs, with the launcher the app installed.
+    browser: { type: "boolean", default: false },
   },
 });
-if (!values.executable) throw new Error("Usage: launchCheck.mjs --executable <the app> [--artifacts-dir DIR] [--ports S,W,C] [--timeout-s N] [--keep]");
+if (!values.executable) throw new Error("Usage: launchCheck.mjs --executable <the app> [--artifacts-dir DIR] [--ports S,W,C] [--timeout-s N] [--starts N] [--browser] [--keep]");
+const starts = Number(values.starts);
+if (!Number.isInteger(starts) || starts < 0 || starts > 50) throw new Error("--starts takes a count from 0 to 50");
 const executable = NodePath.resolve(values.executable);
 const artifacts = NodePath.resolve(values["artifacts-dir"]);
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
@@ -234,6 +241,50 @@ try {
     // not JSON: the check below says what it printed
   }
   check("OpenBots keeps running after the app quits, and its command answers", status.status === 0 && running === true, `${status.stdout}${status.stderr}`.trim().slice(0, 200));
+
+  // The launcher's own start, again and again: a start that takes its new supervisor for gone
+  // ("the server stopped while starting") fails here. Each restart is a stop and a start.
+  if (starts > 0) {
+    step = "restarting the launcher";
+    let good = 0;
+    let bad = "";
+    for (let round = 0; round < starts; round += 1) {
+      const again = NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["restart", "--quiet"], { env, encoding: "utf8", timeout: 300_000 });
+      if (again.status === 0) good += 1;
+      else bad ||= `round ${round + 1}: ${`${again.stdout}${again.stderr}`.trim().split("\n").at(-1)?.slice(0, 200)}`;
+    }
+    check(`the launcher starts again ${starts} times in a row`, good === starts, `${good} of ${starts}${bad ? `; ${bad}` : ""}`);
+  }
+
+  // The browser a Bot's computer runs, fetched by the launcher this app installed: the pinned
+  // archive for this system, its size and sha256 checked before it is unpacked. On Linux through
+  // `openbots tools install` (what a person runs). A Mac has no Bot browser yet, so its command
+  // fetches none: there the packaged installer is called directly, into a folder of this run's.
+  if (values.browser) {
+    step = "installing the Bots' browser";
+    const kind = `${process.platform}-${process.arch}`;
+    if (process.platform === "linux") {
+      const tools = () => NodeChildProcess.spawnSync(NodePath.join(bin, "openbots"), ["tools", "install"], { env, encoding: "utf8", timeout: 900_000 });
+      const lineOf = (run) => `${run.stdout}${run.stderr}`.split("\n").filter((line) => /browser for Bots/.test(line)).join(" | ").slice(0, 300);
+      const first = tools();
+      check(`openbots tools install fetched the pinned browser on ${kind}`, /browser for Bots: installed \S+ \(checked against its pinned size and sha256\)/.test(`${first.stdout}${first.stderr}`), lineOf(first) || `${first.stdout}${first.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300));
+      const second = tools();
+      check("… and a second run says it is installed already", /browser for Bots: installed already/.test(`${second.stdout}${second.stderr}`), lineOf(second));
+    } else {
+      const moduleFile = installedDirs.map((dir) => NodePath.join(dir, "src", "computer", "browserInstall.mjs")).find((file) => NodeFS.existsSync(file));
+      const script = `const m = await import(${JSON.stringify(NodeUrl.pathToFileURL(moduleFile ?? "/missing").href)}); const paths = { t3Home: ${JSON.stringify(NodePath.join(scratch, "browser-home"))} }; const release = m.browserRelease(); const a = await m.installBrowser({ paths, release }); const b = await m.installBrowser({ paths, release }); process.stdout.write(JSON.stringify({ platform: release.platform, version: release.version, bytes: release.bytes, path: a.path, firstAlready: a.already === true, secondAlready: b.already === true }));`;
+      const direct = NodeChildProcess.spawnSync(process.execPath, ["--input-type=module", "-e", script], { env, encoding: "utf8", timeout: 900_000 });
+      let got = null;
+      try {
+        got = JSON.parse(direct.stdout);
+      } catch {
+        // the check below prints what it said
+      }
+      const runs = got !== null && NodeFS.existsSync(got.path) && (NodeFS.statSync(got.path).mode & 0o111) !== 0;
+      check(`the packaged browser installer fetched and unpacked the pinned archive on ${kind}`, direct.status === 0 && runs && got.firstAlready === false, got ? `${got.platform} ${got.version}, ${got.bytes} bytes (size and sha256 as pinned)` : `${direct.stdout}${direct.stderr}`.trim().split("\n").slice(-2).join(" | ").slice(0, 300));
+      check("… and a second call finds it installed already", got?.secondAlready === true);
+    }
+  }
 } catch (error) {
   failure = `${error.message} (while ${step})`;
   check("the app opened and connected", false, failure);

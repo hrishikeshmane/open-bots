@@ -162,7 +162,7 @@ jobs:
           codesign --verify --deep --strict "$mount/OpenBots.app"
           codesign -dv "$mount/OpenBots.app" 2>&1 | grep -E 'Signature|TeamIdentifier|Authority' || true
           ditto -x -k release/dist/*-mac.zip "$RUNNER_TEMP/zip" && test -d "$RUNNER_TEMP/zip/OpenBots.app"
-          node scripts/launchCheck.mjs --executable "$mount/OpenBots.app/Contents/MacOS/OpenBots" --artifacts-dir "$RUNNER_TEMP/launch-check/dmg"
+          node scripts/launchCheck.mjs --executable "$mount/OpenBots.app/Contents/MacOS/OpenBots" --artifacts-dir "$RUNNER_TEMP/launch-check/dmg" --starts 10 --browser
       - name: Open the app (Linux, the AppImage, then the installed deb)
         if: runner.os == 'Linux'
         working-directory: apps/desktop
@@ -171,9 +171,9 @@ jobs:
           sudo apt-get update -qq || echo "::warning::apt-get update failed; using the package lists the runner has"
           sudo apt-get install -y -qq xvfb
           chmod +x release/dist/*.AppImage
-          xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage"
+          xvfb-run -a node scripts/launchCheck.mjs --executable "$(ls "$PWD"/release/dist/*.AppImage)" --artifacts-dir "$RUNNER_TEMP/launch-check/appimage" --starts 10 --browser
           sudo apt-get install -y -qq "$(ls "$PWD"/release/dist/*.deb)"
-          xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb"
+          xvfb-run -a node scripts/launchCheck.mjs --executable /opt/OpenBots/openbots-desktop --artifacts-dir "$RUNNER_TEMP/launch-check/deb" --starts 10
       - name: Keep the launch check's output
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

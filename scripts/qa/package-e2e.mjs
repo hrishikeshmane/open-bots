@@ -142,8 +142,8 @@ if (only.has("sums")) {
   // desktop-apps unit.
   const keyCheck = spawnSync(process.execPath, ["--input-type=module", "-e", "const m = await import('./src/providerInstall.mjs'); const k = m.readSigningKey(m.CLAUDE_RELEASE_KEY, { fingerprint: m.CLAUDE_RELEASE_FINGERPRINT }); process.stdout.write(JSON.stringify({ fingerprint: k.fingerprint, pinned: m.CLAUDE_RELEASE_FINGERPRINT, host: m.CLAUDE_RELEASES }));"], { cwd: pkg, encoding: "utf8" });
   const key = (() => { try { return JSON.parse(keyCheck.stdout); } catch { return null; } })();
-  const named = ["src/computer/browserInstall.mjs", "src/restartIntent.mjs", "src/providerInstall.mjs"].filter((file) => !lines.some((line) => line.endsWith(`  ${file}`)));
-  check("the package carries the browser installer, the restart intent and the agent installer with its pinned key; no src/desktop/", named.length === 0 && !lines.some((line) => /  src\/desktop\//.test(line)) && key !== null && key.fingerprint === key.pinned && /^[0-9A-F]{40}$/.test(key.pinned) && key.host.startsWith("https://"), key ? `key ${key.pinned}, from ${new URL(key.host).host}${named.length ? `, missing: ${named.join(", ")}` : ""}` : keyCheck.stderr.trim().split("\n").slice(-2).join(" "));
+  const named = ["src/computer/browserInstall.mjs", "src/restartIntent.mjs", "src/providerInstall.mjs", "src/pidFile.mjs"].filter((file) => !lines.some((line) => line.endsWith(`  ${file}`)));
+  check("the package carries the browser installer, the restart intent, the pid file writer and the agent installer with its pinned key; no src/desktop/", named.length === 0 && !lines.some((line) => /  src\/desktop\//.test(line)) && key !== null && key.fingerprint === key.pinned && /^[0-9A-F]{40}$/.test(key.pinned) && key.host.startsWith("https://"), key ? `key ${key.pinned}, from ${new URL(key.host).host}${named.length ? `, missing: ${named.join(", ")}` : ""}` : keyCheck.stderr.trim().split("\n").slice(-2).join(" "));
   check("no server bytes in the package", !lines.some((line) => /node_modules|\.tar\.gz$|(^|\s)t3$/.test(line)), `${lines.length} files`);
   // The public release names its licence and the third-party notices its web app carries (T3 Code's copies, Ionic, Inter).
   check("the package carries LICENSE and NOTICES.md (src/notices/, in SHA256SUMS)", ["LICENSE", "NOTICES.md"].every((name) => lines.some((line) => line.endsWith(`  src/notices/${name}`)) && fs.readFileSync(path.join(pkg, "src", "notices", name), "utf8") === fs.readFileSync(path.join(repoRoot, name), "utf8")));
@@ -274,7 +274,8 @@ if (only.has("server") && openbots) {
     fs.writeFileSync(damagedArchive, fs.readFileSync(serverArchive).subarray(0, 1_000_000));
     const early = openbots(["start"], { env: NO_NETWORK });
     check("start before setup refuses and names setup (it never downloads)", early.status !== 0 && /isn't installed for this OpenBots yet: run `openbots setup`/.test(early.stderr) && runtimes().length === 0 && cachedServer().length === 0, `${early.stderr}`.trim().split("\n").at(-1));
-    const flags = ["setup", "--yes", "--no-apps"];
+    // --no-service: a QA setup never installs a service or a crontab line on the machine that runs it.
+    const flags = ["setup", "--yes", "--no-service", "--no-apps"];
     const damaged = openbots([...flags, "--server-archive", damagedArchive], { env: NO_NETWORK });
     check("setup with a truncated archive installs no server", damaged.status !== 0 && /^\[openbots\] error: The server couldn't be installed: .*a truncated download[^\n]*\n\[openbots\] SETUP_FAILED: /m.test(damaged.stderr) && runtimes().length === 0 && cachedServer().length === 0, damaged.stderr.trim().split("\n")[0]?.slice(0, 200) ?? `${damaged.stdout}`.slice(-300));
     const installed = openbots([...flags, "--server-archive", serverArchive], { env: NO_NETWORK });
@@ -369,7 +370,8 @@ if (only.has("lifecycle") && openbots && process.platform === "linux" && process
 }
 
 if (only.has("setup") && openbots) {
-  const flags = ["setup", "--yes", "--no-apps"];
+  // --no-service: a QA setup never installs a service or a crontab line on the machine that runs it.
+    const flags = ["setup", "--yes", "--no-service", "--no-apps"];
   const first = openbots(flags);
   fs.writeFileSync(path.join(scratch, "setup-1.log"), `${first.stdout}\n${first.stderr}`);
   check("setup --yes (first run)", first.status === 0, first.status === 0 ? "" : `${first.stdout}${first.stderr}`.slice(-800));
