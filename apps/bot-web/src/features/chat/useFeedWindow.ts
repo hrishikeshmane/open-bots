@@ -236,10 +236,23 @@ export function useFeedWindow(options: {
       } else low = mid + 1;
     }
     if (found === null) return null;
+    // What the reader sees is held, not a blank wrapper: from the first row in view with its
+    // content (a view that landed in rows not yet filled, measured at another chat width, keeps
+    // the rows it came from still while those fill), else from the first row in view.
+    let start = Math.max(0, low);
+    const bottom = top + scrollerElement.clientHeight;
+    for (let index = start; index < list.length; index += 1) {
+      const element = at(index);
+      if (element === null || topIn(element, scrollerElement) >= bottom) break;
+      if (!element.hasAttribute(EMPTY_ATTR)) {
+        start = index;
+        break;
+      }
+    }
     // A few rows from there: a day's caption is keyed by the message under it and goes when older
     // rows arrive, so the first of these still in the chat after the commit is held.
     const rows: Array<HeldRow> = [];
-    for (let index = Math.max(0, low); index < list.length && rows.length < 4; index += 1) {
+    for (let index = start; index < list.length && rows.length < 4; index += 1) {
       const element = at(index);
       if (element !== null) rows.push({ key: list[index]!.key, offset: topIn(element, scrollerElement) - top });
     }
@@ -281,13 +294,26 @@ export function useFeedWindow(options: {
     else setSpan(value);
   }, [scroller, content]);
 
+  // Where the reader is now, kept after every hold, window move and scrolled frame: a row that
+  // changes height with no commit (the chat width changed, a reply folded as it mounted, a picture
+  // loaded) is held against it as the browser lays it out (the observer below), before it paints.
+  const reading = useRef<ReadonlyArray<HeldRow> | null>(null);
+  const holdNow = useRef(hold);
+  holdNow.current = hold;
+  const capture = useCallback(() => {
+    const element = scroller.current;
+    reading.current = element !== null && !anchored.current() && committed.current.length > 0 ? holdNow.current(element, committed.current) : null;
+  }, [scroller]);
+
   const schedule = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       update(true);
+      // After this frame's scroll events: a resize later in the frame holds where the reader now is.
+      capture();
     });
-  }, [update]);
+  }, [update, capture]);
   useEffect(
     () => () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
@@ -300,6 +326,10 @@ export function useFeedWindow(options: {
   const measure = useCallback(() => {
     if (observer.current !== null || typeof ResizeObserver === "undefined") return observer.current;
     observer.current = new ResizeObserver((entries) => {
+      // Rows changed size after the layout the reader last saw: the row in view stays where it was.
+      const element = scroller.current;
+      const anchor = reading.current;
+      if (anchor !== null && element !== null && !anchored.current() && holdAt(anchor, element, (key) => elements.current.get(key) ?? null)) capture();
       let fresh = false;
       for (const entry of entries) {
         const row = entry.target as HTMLElement;
@@ -320,7 +350,7 @@ export function useFeedWindow(options: {
       schedule();
     });
     return observer.current;
-  }, [schedule]);
+  }, [schedule, scroller, capture]);
   useEffect(() => () => observer.current?.disconnect(), []);
 
   const rowRef = useCallback(
@@ -345,7 +375,8 @@ export function useFeedWindow(options: {
     committed.current = rowsNow.current;
     if (anchor !== null && element !== null && !anchored.current()) holdAt(anchor, element, (key) => elements.current.get(key) ?? null);
     update();
-  }, [scroller, update]);
+    capture();
+  }, [scroller, update, capture]);
 
   // Rows that left the chat (a deleted message, another chat's rows) are forgotten.
   const count = rows.length;
