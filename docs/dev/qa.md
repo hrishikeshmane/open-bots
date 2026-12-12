@@ -436,15 +436,46 @@ empty and no kept Bot directory. 28 checks; lines, `observed.json` and shots go 
 
 ## Every e2e script in one run, and exploratory walks
 
-`node scripts/qa/e2e-all.mjs --out DIR --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] [--lane …]
-[--only a,b] [--skip a,b] [--timeout-min 15] [--focus-pulse] [--list]` runs the `*-e2e` scripts one
-after another on private port lanes (one script per lane at a time; a lane is a state dir with the
-sandbox tools installed, `openbots tools install`, and the ports it may use) and writes
-`DIR/results.md` and `results.json`: pass, fail with its FAIL lines, skip (exit 2: the host lacks
-something), timeout, or not run with the reason. A script that runs past its timeout is stopped with its own children, one PID at a time, never as a process group. A stack a script leaves up is stopped with `openbots stop` on the state dirs its own log names, and only one recorded on that lane's ports; a lane whose ports stay busy is retired, never freed by stopping what listens there. Each script's output is `DIR/<script>.log`, its
-screenshots `DIR/<script>/`. A line added to `DIR/lanes.txt` joins a run as one more lane. Its
-`SPECIAL` table holds what a script takes beyond `--t3-port --control-port --web-port`: add a new
-script there when it needs an out dir, more ports or a bot-web started first.
+Build the web app first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
+
+```sh
+node scripts/qa/e2e-all.mjs --out DIR --lanes 4 --port-base 5660     # the whole suite on 4 lanes
+node scripts/qa/e2e-all.mjs --out DIR2 --lanes 4 --port-base 5660 --rerun DIR   # only what failed in DIR
+node scripts/qa/e2e-all.mjs --out DIR --lanes 2 --port-base 5660 --only dock,files
+node scripts/qa/e2e-all.mjs --list                                   # each script's flags, or why it is not run
+```
+
+It runs the `*-e2e` scripts on private port lanes, one script per lane at a time. `--lanes N
+--port-base P` makes N lanes, each six ports in a row (lane i: P+6i … P+6i+5, so 4 lanes take P …
+P+23: pick a base inside your own port block) and a state dir `DIR/lanes/<i>` with the sandbox tools
+copied in (`scripts/lib/privateStack.mjs` `seedSandboxTools`, from `$OPEN_BOTS_DEV_DIR/tools` or the
+dev root's), so the suite runs on a host without a system `bwrap`. `--lane <devDir>:<t3>,<control>[,<web>[,<extra>…]]`
+names a lane by hand; a line added to `DIR/lanes.txt` joins a run as one more lane. Never 3773/3774.
+
+What a script takes is read from its own `parseArgs` options: the T3 port (`--t3-port`, `--server-port`
+or `--port`) first, then `--control-port`, `--web-port` and any other `--*-port` in the order it declares
+them; `--out`, else `--shots`, gets `DIR/<script>/`. The `SPECIAL` table holds only what the source
+can't say: a bot-web the script wants started first (`serve`), a longer timeout, ports in a row from
+`--port-base` (`portRun`), or why it is not run. Preview and dev servers get `--bypass-lock`: vite-plus
+otherwise refuses a second one of the same project ("Found another Vite preview process").
+
+Each script gets its own `TMPDIR`; a stack it leaves up (a timeout, a crash) is found under it or in its
+log and stopped with `openbots stop` on that state dir, and only one recorded on that lane's ports. A
+lane whose ports stay busy is retired, never freed by stopping what listens there. A script that runs
+past its timeout is stopped with its own children, one PID at a time, never as a process group.
+
+Output: one line per script as it ends (`PASS`, `FAIL` with its first failures, `SKIP` for exit 2,
+"this host lacks something", or `TIMEOUT`, with seconds and the host load at start and end), the whole
+table again at the end, and `DIR/results.md` and `results.json`. `DIR/<script>.log` is the script's
+output, `DIR/<script>/` its screenshots. It exits 1 on any fail or timeout. A timeout at a host load
+far above the core count is not a result: rerun it (`--rerun`). `t3-dedicated-home` reads the real home
+and the owner's own sign-ins, so it runs only with `--with-real-home`.
+
+How long, on a 48-core host at load 5-15: the whole suite on 4 lanes is about 50 minutes (the longest
+scripts are routine-calendar ~16 min, handoffs and missed-run ~14 min, rooms ~11 min). CI runs a
+sample of eight fast scripts on two lanes (`.github/workflows/ci.yml` "End-to-end sample", about 3
+minutes). A release runs the whole suite twice in a row: 0 fail and 0 timeout, apart from scripts that exit
+2 with their reason, and a failure is a product defect to fix or to name in the release notes.
 
 `--focus-pulse` (`OPEN_BOTS_QA_FOCUS_PULSE=1`, read by browser.mjs and cdp.mjs) sends every page a
 window `focus` event every 2.5 s. Headless Chrome never fires one, and bot-web re-reads what a page
