@@ -7,10 +7,14 @@
 // checkout's build of bot-web, in headless Chrome at 390×844 with touch, in dark and in light:
 //
 //   1. a file a Bot linked opens the viewer as a bottom sheet ("q3-summary.md", its table);
-//   2. with animations at a tenth of their speed, Close; every frame samples the closing sheet:
+//   2. with animations at a tenth of their speed, tap Close; every frame samples the closing sheet:
 //      it stays on screen for a while, and its title and table are there in every frame until it goes;
-//   3. the same for the Tag sheet (a long press on a roster row, Tag, Cancel: "Tag Scout");
+//   3. the same for the Tag sheet (a long press on a roster row, Tag, tap Cancel: "Tag Scout");
 //   4. shots open and mid-close (`<sheet>-open-390-<theme>.png`, `<sheet>-closing-390-<theme>.png`).
+//
+// Every open and close is a touch tap, as on a phone: an overlay opened or closed with no pointer
+// press (a key, or a script's element.click()) is instant on purpose (theme.css, "Keyboard-driven
+// opens and closes never animate"), so a click here would test that rule, not the sheet.
 //
 // No model call. Build first (`node scripts/ws.mjs build @open-bots/bot-web`), then:
 //
@@ -103,8 +107,8 @@ try {
   const row = "[data-testid=roster-row][data-slug=scout]";
   /** What a closing frame must still show: its title, and for the viewer, the table. */
   const sheets = [
-    { name: "file-viewer", selector: "[data-testid=file-viewer]", title: "q3-summary.md", body: "[data-testid=file-viewer-markdown] table", close: { click: "[data-testid=file-viewer] button[aria-label=Close]" } },
-    { name: "tag-sheet", selector: "[data-testid=tag-dialog]", title: TITLE, body: null, close: { click: "[data-testid=tag-dialog] [data-slot=dialog-footer] button[type=button]" } },
+    { name: "file-viewer", selector: "[data-testid=file-viewer]", title: "q3-summary.md", body: "[data-testid=file-viewer-markdown] table", close: { tap: "[data-testid=file-viewer] button[aria-label=Close]" } },
+    { name: "tag-sheet", selector: "[data-testid=tag-dialog]", title: TITLE, body: null, close: { tap: "[data-testid=tag-dialog] [data-slot=dialog-footer] button[type=button]" } },
   ] as const;
   // Every frame from the close on: is the sheet there, closing, and what does it still show.
   const sampler = (selector: string, body: string | null) => `(() => {
@@ -119,7 +123,7 @@ try {
     return "sampling";
   })()`;
   const opener = {
-    "file-viewer": [{ goto: `${web}/bots/scout` }, { waitFor: "[data-testid=assistant-message] [data-testid=file-card-preview]" }, { sleep: 800 }, { click: "[data-testid=assistant-message] [data-testid=file-card-preview]" }, { waitFor: "[data-testid=file-viewer-markdown] table" }],
+    "file-viewer": [{ goto: `${web}/bots/scout` }, { waitFor: "[data-testid=assistant-message] [data-testid=file-card-preview]" }, { sleep: 800 }, { tap: "[data-testid=assistant-message] [data-testid=file-card-preview]" }, { waitFor: "[data-testid=file-viewer-markdown] table" }],
     "tag-sheet": [{ goto: `${web}/` }, { waitFor: row }, { sleep: 600 }, { tap: row, holdMs: 750 }, { waitFor: "[data-testid=sheet-action-tag]" }, { sleep: 500 }, { tap: "[data-testid=sheet-action-tag]" }, { waitFor: "[data-testid=tag-dialog]" }],
   };
   for (const theme of ["dark", "light"] as const) {
@@ -139,7 +143,7 @@ try {
         { sleep: 700 },
         { screenshot: path.join(out, `${sheet.name}-closing-390-${theme}.png`) },
         { sleep: 5_600 },
-        { eval: `JSON.stringify({ label: "${sheet.name}:closing", frames: window.__sheetFrames, gone: !document.querySelector(${JSON.stringify(sheet.selector)}) })` },
+        { eval: `JSON.stringify({ label: "${sheet.name}:closing", frames: window.__sheetFrames, modality: document.documentElement.dataset.modality ?? null, gone: !document.querySelector(${JSON.stringify(sheet.selector)}) })` },
       );
     }
     const stepsFile = path.join(scratch, `steps-${theme}.json`);
@@ -157,10 +161,10 @@ try {
     for (const sheet of sheets) {
       const open = seen.get(`${sheet.name}:open`) as { title?: string | null; bottom?: number } | undefined;
       check(`${theme} ${sheet.name}: opens as a bottom sheet titled "${sheet.title}"`, open?.title === sheet.title && open.bottom === 0, open);
-      const closing = seen.get(`${sheet.name}:closing`) as { frames?: ReadonlyArray<{ title: string | null; body: boolean; ending: boolean } | null>; gone?: boolean } | undefined;
+      const closing = seen.get(`${sheet.name}:closing`) as { frames?: ReadonlyArray<{ title: string | null; body: boolean; ending: boolean } | null>; modality?: string | null; gone?: boolean } | undefined;
       const frames = closing?.frames ?? [];
       const ending = frames.filter((frame): frame is { title: string | null; body: boolean; ending: boolean } => frame !== null && frame.ending);
-      check(`${theme} ${sheet.name}: after its close it stays on screen while it slides away (${ending.length} closing frames)`, ending.length >= 5, { frames: frames.length });
+      check(`${theme} ${sheet.name}: after its close it stays on screen while it slides away (${ending.length} closing frames)`, ending.length >= 5, { frames: frames.length, modality: closing?.modality });
       const blank = ending.filter((frame) => frame.title !== sheet.title || !frame.body);
       check(`${theme} ${sheet.name}: every closing frame still shows "${sheet.title}"${sheet.body ? " and its table" : ""}`, ending.length > 0 && blank.length === 0, blank.slice(0, 3));
       check(`${theme} ${sheet.name}: then it goes`, closing?.gone === true && frames.at(-1) === null, { gone: closing?.gone });

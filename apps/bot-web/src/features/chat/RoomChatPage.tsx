@@ -43,6 +43,7 @@ import { roomRowView } from "../rooms/roomRow";
 import { Composer, type ComposerHandle } from "./Composer";
 import { roveMessages, seatRovingRow } from "./messageRoving";
 import { MessageActionsProvider, type MessageActions } from "./MessageRows";
+import { typingSwapMs } from "./PendingRow";
 import { RoomBotMessage, RoomOwnerMessage } from "./RoomMessages";
 import { RoomDock, type RoomDecision, type SeatCardRow } from "./RoomDock";
 import { readRowMotion } from "./rowMotion";
@@ -534,7 +535,7 @@ export function RoomChatPage(props: { readonly slug: string }) {
             : null}
           {shownWorking ? (
             <div className="mt-5 max-md:mt-4" data-feed-line={`pending:${shownWorking}`} data-member={shownWorking} data-testid="room-pending">
-              <PendingRow bot={faces.get(shownWorking) ?? { ...FALLBACK, name: shownWorking }} label={`${workingName} is working`} startedAt={null} />
+              <PendingRow bot={faces.get(shownWorking) ?? { ...FALLBACK, name: shownWorking }} label={`${workingName} is working`} startedAt={null} swapMs={typingSwapMs()} />
             </div>
           ) : null}
         </div>

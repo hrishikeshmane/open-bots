@@ -1,15 +1,14 @@
 import type { PlanNotice } from "@open-bots/bot-kit/limits";
-import { serverLinksHomeNotice } from "@open-bots/bot-kit/readiness";
 import { EmptyState } from "@open-bots/bot-ui/components/empty-state";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Link, Navigate, useRouterState } from "@tanstack/react-router";
-import { ChevronRightIcon, GaugeIcon, ShieldAlertIcon } from "lucide-react";
+import { ChevronRightIcon, GaugeIcon } from "lucide-react";
 
 import { usePlanNotice } from "../../lib/limits";
 import { ConnectionNotice } from "../connection/ConnectionNotice";
 import { StatusGlyph } from "../connection/ui";
 import { setupNextLine } from "../onboarding/readinessText";
-import { launcherInfo, useReadiness } from "../onboarding/useReadiness";
+import { useReadiness } from "../onboarding/useReadiness";
 import { useOpenBotStart } from "../bots/OpenBotStarter";
 import { NoBotsPage } from "../bots/FirstBotOffer";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
@@ -35,36 +34,17 @@ function PlanWarning(props: { readonly notice: PlanNotice }) {
 }
 
 /**
- * The server's links to other machines or guest sharing keep turning back on (3 times in an hour,
- * readiness `serverLinksHomeNotice`). Once is Diagnostics' and Safety's only (QA alpha.12 P2).
- */
-function ServerLinksNotice(props: { readonly line: string }) {
-  return (
-    <Link
-      className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px] text-destructive-foreground hover:bg-destructive/10"
-      data-testid="home-server-links"
-      hash="diagnostics"
-      role="status"
-      to="/settings"
-    >
-      <ShieldAlertIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      <span className="min-w-0">{props.line}</span>
-    </Link>
-  );
-}
-
-/**
  * "/" on desktop and tablet (phones show the roster here instead, AppShell). Grok has no picker
  * page: with any Bot, Home opens one (the starred Bot, else the sidebar's first: landing.ts). What
  * is left is the calm full-page state for what keeps you from one: no server or a broken
  * connection (ConnectionNotice), OpenBot being made, no Bots at all (a Bot being deleted already
  * counts gone), or every Bot hidden; with at most one quiet line above it while something keeps
  * Bots from running (readiness, the 80% plan warning). Nothing renders while the directory is
- * read, so no empty state flashes before a Bot opens.
+ * read, so no empty state flashes before a Bot opens. The server-links safety line is the shell's,
+ * above every page (app/shell/ServerLinksBanner), since with a Bot no one stays on Home.
  */
 export function HomePage() {
-  const { environment, health, report, probe } = useReadiness();
-  const linksLine = serverLinksHomeNotice(launcherInfo(probe), Date.now());
+  const { environment, health, report } = useReadiness();
   const plan = usePlanNotice(environment?.environmentId ?? null);
   const { slug: landing, bots, shown } = useLanding();
   // Only on "/" itself: Home also renders behind a route modal (Settings), whose address must stay.
@@ -92,7 +72,6 @@ export function HomePage() {
               <ChevronRightIcon className="size-3.5 shrink-0 text-faint" />
             </Link>
           ) : null}
-          {linksLine !== null ? <ServerLinksNotice line={linksLine} /> : null}
           <PlanWarning notice={plan} />
         </div>
       ) : null}

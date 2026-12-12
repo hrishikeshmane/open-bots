@@ -1933,8 +1933,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
                   retries,
                   stillRetrying: signingIn,
                 });
-          // The card's sentence is ours; what the provider said folds under Details.
-          const details = raw ?? ((says !== null || refused) && item.message ? item.message : null);
+          // The card's sentence is ours; what the provider said folds under Details (a blocker's: the
+          // launcher's status word for it, H7).
+          const details = cause?.details ?? raw ?? ((says !== null || refused) && item.message ? item.message : null);
           bot(item, item.runId, {
             kind: "error",
             key: `error:${item.id}`,
@@ -2040,8 +2041,9 @@ export function createBotFeedDeriver(observe: { readonly onDerive?: (how: "full"
         failureClass: "unknown",
         resetAt: null,
         canRetry,
-        // The server's own text is never shown as it is (it may name a login the Bots don't use).
-        details: null,
+        // The server's own text is never shown as it is (it may name a login the Bots don't use);
+        // a blocker's status word is (H7).
+        details: cause?.details ?? null,
         action,
         model: latestRun.model ?? chat.model.model ?? null,
       };

@@ -10,7 +10,7 @@ import { lastInputWasPointer } from "@open-bots/bot-ui/lib/inputModality";
 import { cn } from "@open-bots/bot-ui/lib/utils";
 import { botProviderRefusal, BOTS_PROVIDER_INSTANCE_ID, type ModelRef, type ProviderView } from "@open-bots/t3-adapter";
 import { Link } from "@tanstack/react-router";
-import { ChevronDownIcon, ArrowDownUpIcon, FolderInputIcon, MessageSquareIcon, MoveHorizontalIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, ZapIcon } from "lucide-react";
+import { ChevronDownIcon, FolderInputIcon, MessageSquareIcon, MoveHorizontalIcon, PaletteIcon, ShieldAlertIcon, SpellCheckIcon, ZapIcon } from "lucide-react";
 import { memo, useDeferredValue, useState, useSyncExternalStore, type ComponentType, type ReactNode } from "react";
 
 import { formatChord, KEY_HINT_CLASS } from "../../app/shell/shortcuts";
@@ -204,13 +204,12 @@ function AccentRow(props: { readonly accent: Accent }) {
   );
 }
 
-/** How unpinned Bots sort in the sidebar on this device (bot-kit roster `sidebarOrder`). */
+/** How unpinned Bots sort in the sidebar on this device (bot-kit roster `sidebarOrder`). No icon: Advanced's rows have none. */
 function SidebarOrderRow(props: { readonly order: SidebarOrder }) {
   return (
     <Row
       control={<Segmented label="Sidebar order" onChange={(next) => writePrefs({ roster: { sidebarOrder: next } })} options={SIDEBAR_ORDERS.map((order) => [order, ORDER_NAMES[order]] as const)} testId="sidebar-order" value={props.order} />}
       description={props.order === "recent" ? "Most recent first, with pins on top." : "By name, with pins on top. News doesn't move a Bot."}
-      icon={ArrowDownUpIcon}
       id="sidebar-order"
       title="Sidebar order"
     />
@@ -282,7 +281,6 @@ function GeneralPage() {
         <ChatWidthRow width={prefs.chatWidth} />
         <MotionRow motion={prefs.motion} />
         <AccentRow accent={prefs.accent} />
-        <SidebarOrderRow order={prefs.roster.sidebarOrder} />
         <SwitchRow
           checked={prefs.spellcheck}
           description="As you type a message."
@@ -451,7 +449,9 @@ function AdvancedPage() {
   const problems = apps === null ? [] : appsProblems(apps);
   return (
     <>
+      {/* Everything about the sidebar in one place. Sidebar order was General's 11th row, one over Settings' 10 before a fold. */}
       <Section id="sidebar" title="Sidebar">
+        <SidebarOrderRow order={prefs.roster.sidebarOrder} />
         <SwitchRow
           checked={prefs.roster.showRawT3Projects}
           description="List the server's chats that belong to no Bot."

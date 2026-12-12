@@ -48,6 +48,8 @@ describe("Settings addresses", () => {
       ["#diagnostics", "advanced", "diagnostics"],
       ["#apps", "advanced", "apps-runtime"],
       ["#sign-in-keys", "advanced", "sign-in-keys"],
+      // Sidebar order left General for Advanced › Sidebar (General had 11 rows before a fold).
+      ["#sidebar-order", "advanced", "sidebar-order"],
     ];
     for (const [hash, section, row] of old) expect(settingsTarget(hash), hash).toEqual({ section, row });
   });
@@ -109,6 +111,11 @@ describe("Settings addresses", () => {
   it("finds the appearance rows by their titles and by the new looks' names", () => {
     for (const [query, id] of [["Chat width", "chat-width"], ["Motion", "motion"], ["black", "theme"], ["warm", "theme"], ["reduced motion", "motion"]] as const)
       expect(searchSettings(query).some((result) => result.id === id && result.section === "general"), query).toBe(true);
+  });
+
+  it("finds Sidebar order in Advanced, beside Show other chats", () => {
+    expect(searchSettings("Sidebar order")[0]).toMatchObject({ id: "sidebar-order", section: "advanced", kind: "row" });
+    expect(settingsLink("sidebar-order")).toEqual({ to: "/settings", hash: "advanced", search: { row: "sidebar-order" } });
   });
 
   it("searches only the pages this device shows", () => {

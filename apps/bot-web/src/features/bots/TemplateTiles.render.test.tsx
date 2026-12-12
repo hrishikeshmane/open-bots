@@ -126,6 +126,49 @@ describe("New Bot's tiles", () => {
     expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
   });
 
+  it("autofocus waits for the first row to be usable: the rows land disabled while the providers load, then take the focus (opened cold)", async () => {
+    state.defaultModel = null;
+    const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
+    await render({ autoFocus: true, keys: true, templates: BOT_TEMPLATES });
+    expect(document.querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")?.disabled).toBe(true);
+    expect(document.activeElement).toBe(document.body);
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    await act(async () => root!.render(createElement(TemplateTiles, { autoFocus: true, keys: true, templates: BOT_TEMPLATES })));
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
+  });
+
+  it("autofocus in New Bot's route modal opened over a chat: the first row has the focus, not the modal's frame or the composer behind it, and a digit moves to its row", async () => {
+    state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
+    const { BOT_TEMPLATES } = await import("@open-bots/bot-kit/bots");
+    const { AppRouteModal } = await import("@open-bots/bot-ui/components/AppRouteModal");
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    const page = (open: boolean) =>
+      createElement(
+        "div",
+        null,
+        createElement("textarea", { "data-testid": "composer" }),
+        open
+          ? createElement(AppRouteModal, {
+              label: "New Bot",
+              onClose: () => undefined,
+              children: createElement("div", { "data-testid": "template-gallery" }, createElement(TemplateTiles, { autoFocus: true, keys: true, templates: BOT_TEMPLATES })),
+            })
+          : null,
+      );
+    await act(async () => root!.render(page(false)));
+    act(() => document.querySelector<HTMLTextAreaElement>("[data-testid=composer]")!.focus());
+    await act(async () => root!.render(page(true)));
+    // Base UI moves the focus a frame after it opens.
+    for (let i = 0; i < 4; i += 1) await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    expect(document.activeElement?.getAttribute("data-testid")).toBe("template-create-chief-of-staff");
+    act(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "4", bubbles: true, cancelable: true }));
+    });
+    expect(document.activeElement?.getAttribute("data-testid")).toBe(`template-create-${BOT_TEMPLATES[3]!.id}`);
+  });
+
   it("say in a row's tooltip when it runs, its apps and the key that moves to it, never a bare number", async () => {
     state.defaultModel = { instanceId: "claude-bots", model: "claude-sonnet-5-5" };
     const keyed = (await render({ keys: true })).querySelector<HTMLButtonElement>("[data-testid=template-create-chief-of-staff]")!;

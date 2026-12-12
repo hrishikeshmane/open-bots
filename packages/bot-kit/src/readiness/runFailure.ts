@@ -15,6 +15,12 @@ export interface RunBlocker {
   readonly title: string;
   /** The whole sentence: "Bash sandbox unavailable: Bot sessions refuse to start. See Settings › Computer › Sandbox and tools." */
   readonly message: string;
+  /**
+   * For the card's Details: the launcher's status word and next step for it, as `openbots status`
+   * and the troubleshooting guide say them ("TOOLS_MISSING: Install bubblewrap and socat, …"), or
+   * null / absent.
+   */
+  readonly details?: string | null;
   readonly action: ReadinessAction | null;
   /**
    * When readiness first reported this blocker (ISO), as this browser saw it; null when not
@@ -33,9 +39,18 @@ const OWN_CAUSE = new Set(["usage_limit", "validation_error"]);
  */
 const AUTH_FAILURE = /could not authenticate|auth(?:entication)? (?:login|failed|required|error)|not (?:logged|signed) in|log ?in (?:required|again)|unauthori[sz]ed|\b401\b|invalid (?:api key|credentials?)/iu;
 
+/**
+ * The pinned server's own sentence for a turn its provider could not start (T3 0.1.15
+ * provider-core `failure.ts`, ProviderAdapterTurnStartError): what a claude-bots turn reads when
+ * Claude refuses to start without its required sandbox. Claude's reason ("Sandbox required but
+ * unavailable …") stays in the server log (H7). It names no cause, so it is the sandbox's only
+ * while readiness says the sandbox isn't ready.
+ */
+const START_FAILED = /^The provider could not start this turn\b/u;
+
 /** What a failure caused by each blocker looks like; a failure that doesn't match keeps its text. */
 const SIGNATURES: Readonly<Record<string, RegExp>> = {
-  sandbox: new RegExp(`${AUTH_FAILURE.source}|sandbox|bubblewrap|\\bbwrap\\b|\\bsocat\\b`, "iu"),
+  sandbox: new RegExp(`${AUTH_FAILURE.source}|sandbox|bubblewrap|\\bbwrap\\b|\\bsocat\\b|${START_FAILED.source}`, "iu"),
   "bots-login": AUTH_FAILURE,
   "bots-instance": /provider instance|instance (?:not found|is not|isn't)|unknown provider|no such provider|not configured/iu,
   mcp: /\bmcp\b/iu,

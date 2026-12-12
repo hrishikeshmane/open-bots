@@ -337,8 +337,17 @@ export function UsageSummaryCard(props: { readonly environmentId: EnvironmentId 
       </>
     );
   }
+  // With no limits to show, Limits (PlanRingsView) draws nothing, so its row (sections.ts
+  // `plan-limits`: Settings' search, a link) lands on this card, which says why there are none.
+  const limitsHere = ringWindows(meter).length === 0;
   return (
-    <div className="min-w-0 px-4 pt-3.5 pb-3.5" data-testid="plan-card" data-usage-state={kind}>
+    <div
+      className="min-w-0 px-4 pt-3.5 pb-3.5 outline-none"
+      data-testid="plan-card"
+      data-usage-state={kind}
+      id={limitsHere ? "plan-limits" : undefined}
+      tabIndex={limitsHere ? -1 : undefined}
+    >
       {body}
     </div>
   );
@@ -367,7 +376,8 @@ function PlanRing(props: { readonly title: string; readonly window: PlanWindowVi
 
 /**
  * Limits (settings-plus §1.9): up to three rings (this session, this week, a model's own week when
- * reported), each with its reset time; more windows become rows under them. Absent with no windows.
+ * reported), each with its reset time; more windows become rows under them. Absent with no windows:
+ * then the Usage card above says why, and the Limits row's links land there (UsageSummaryCard).
  */
 export function PlanRings(props: { readonly environmentId: EnvironmentId | null }) {
   const nowMs = useMinute();
