@@ -20,7 +20,9 @@
 # OPEN_BOTS_RELEASE_TEST_BASE_URL=http://127.0.0.1:<port>, a local copy of the release site.
 #
 # Needs sh, curl or wget, tar and sha256sum or shasum. Never uses sudo, never writes outside your
-# home and never edits your shell's startup files. The release's openbots-<version>.tgz is checked
+# home and never edits your shell's startup files (the `openbots setup` it hands over to turns on
+# the always-on service: a user service, a login item, or two lines in your crontab; `-- --no-service`
+# skips it). The release's openbots-<version>.tgz is checked
 # against its SHA256SUMS before anything in it is unpacked or run. It runs on the `node` on your
 # PATH when that is Node 24.13.1 or newer, else on a private Node it downloads into the state dir
 # (checked against the sha256 pinned below), never touching the system's.

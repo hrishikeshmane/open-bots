@@ -99,10 +99,14 @@ What it does, in order:
 3. Picks a Node to run OpenBots on: the `node` on your `PATH` when it is 24.13.1 or newer.
    Otherwise it downloads Node 26.14.0 from nodejs.org into `~/.openbots/node-runtime/`, checked
    against a sha256 written in the installer, and uses that. Your system's Node is never touched.
-4. Hands over to `openbots setup`, which asks nothing.
+4. Hands over to `openbots setup`, which asks nothing. Setup also turns on the always-on service,
+   so OpenBots comes back after a restart ([Always on](#always-on)): a user service on Linux, a
+   login item on a Mac, two crontab lines where there is neither. Add `-- --no-service` to skip it.
 
-It never uses `sudo`, never writes outside your home folder, and never edits your shell's startup
-files: when `~/.local/bin` isn't on your `PATH` it prints the one line to add.
+It never uses `sudo` and never edits your shell's startup files: when `~/.local/bin` isn't on your
+`PATH` it prints the one line to add. Everything it writes is inside your home folder, with one
+exception: on a Linux with no user service manager, the always-on service is two lines in your own
+crontab.
 
 **Run it again any time.** With the same release installed it downloads nothing and runs setup,
 which repairs what's off and says "Nothing changed" when everything is right. With a newer release
@@ -115,7 +119,7 @@ out it updates, the way `openbots update` does.
 | `--yes` | Passed on to setup and update: no question, for a script (an update then restarts without asking) |
 | `--no-setup` | Install the command only; run `openbots setup` yourself later |
 | `--dry-run` | Print what it would download and where it would go; write nothing |
-| `-- ARGS` | Pass ARGS on to `openbots setup`, for example `-- --service` to keep OpenBots running across restarts |
+| `-- ARGS` | Pass ARGS on to `openbots setup`, for example `-- --no-service` to not keep OpenBots running across restarts |
 
 Options go after `sh -s --`: `curl -fsSL …/install.sh | sh -s -- --dry-run`. `OPEN_BOTS_HOME`
 picks another state folder and `OPEN_BOTS_BIN_DIR` another folder for the command; both must be
