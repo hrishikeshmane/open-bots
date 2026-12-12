@@ -5,7 +5,8 @@
 //   node scripts/qa/e2e-all.mjs --out DIR (--lanes N --port-base P | --lane <devDir>:<t3>,<control>[,<web>[,<extra>…]] …)
 //     [--only a,b] [--skip a,b] [--rerun PREVIOUS_DIR] [--timeout-min 15] [--focus-pulse] [--list]
 // --lanes N --port-base P makes N lanes itself: lane i is DIR/lanes/<i> (the sandbox tools copied
-// in from $OPEN_BOTS_DEV_DIR/tools, else the dev root's) on ports P+20i … P+20i+19.
+// in from $OPEN_BOTS_DEV_DIR/tools, else the dev root's) on the six ports P+6i … P+6i+5, so N lanes
+// take ports P … P+6N-1.
 // --rerun runs only the scripts that failed or timed out in PREVIOUS_DIR/results.json.
 // --focus-pulse runs every script's pages with a window focus event every 2.5 s
 // (OPEN_BOTS_QA_FOCUS_PULSE, see browser.mjs): a second run with it shows which scripts fail only
@@ -57,7 +58,8 @@ const { values } = parseArgs({
 // SPECIAL holds only what the source can't say. `ports`: the port flags, when they are not the
 // lane's (server-offline runs in a network namespace with its own). `serve`: a bot-web the script
 // wants running first ("preview" the built app, "dev" Vite), pointed at its T3. `minutes`: its
-// timeout. `notRun`: why this runner leaves it out.
+// timeout. `portRun`: it takes `--port-base` and that many ports in a row from it. `notRun`: why this
+// runner leaves it out.
 const SPECIAL = {
   "chat-claude-fixes-e2e.ts": { serve: "preview" },
   "codex-bots-stub-e2e.ts": { serve: "preview" },
@@ -72,7 +74,8 @@ const SPECIAL = {
   "routine-calendar-e2e.ts": { minutes: 20 },
   "server-offline-e2e.ts": { ports: [], minutes: 20 },
   "server-primitives-e2e.ts": { notRun: "runs against a stack that is already up: `--t3-port` of yours, by hand" },
-  "t3-dedicated-home-e2e.ts": { notRun: "needs six ports in a row (`--port-base`): run it by hand" },
+  // Six ports in a row from --port-base: a lane of `--lanes` has them.
+  "t3-dedicated-home-e2e.ts": { portRun: 6 },
   "worst-case-e2e.ts": { notRun: "drives a stack that is already up (`--web-port`, `--out`): run it by hand" },
 };
 
@@ -108,7 +111,7 @@ const scripts = all.filter((script) => (!only || matches(only, script)) && !matc
 if (values.list) {
   for (const script of scripts) {
     const { ports, out: outFlag } = flagsOf(script);
-    process.stdout.write(`${script.padEnd(32)} ${SPECIAL[script]?.notRun ? `not run: ${SPECIAL[script].notRun}` : [...ports.map((flag) => `--${flag}`), ...(outFlag ? [`--${outFlag}`] : []), ...(SPECIAL[script]?.serve ? [`(serves ${SPECIAL[script].serve})`] : [])].join(" ")}\n`);
+    process.stdout.write(`${script.padEnd(32)} ${SPECIAL[script]?.notRun ? `not run: ${SPECIAL[script].notRun}` : [...(SPECIAL[script]?.portRun ? [`--port-base (${SPECIAL[script].portRun} ports in a row)`] : ports.map((flag) => `--${flag}`)), ...(outFlag ? [`--${outFlag}`] : []), ...(SPECIAL[script]?.serve ? [`(serves ${SPECIAL[script].serve})`] : [])].join(" ")}\n`);
   }
   process.exit(0);
 }
@@ -128,14 +131,14 @@ function parseLane(text) {
 }
 /**
  * Lane i of `--lanes N --port-base P`: DIR/lanes/<i>, with the sandbox tools (bwrap, socat and their
- * manifest) copied from the caller's state dir or the dev root, on ports P+20i+3, +9, +14, +15, +16, +17.
+ * manifest) copied from the caller's state dir or the dev root, on the six ports P+6i … P+6i+5.
  */
 function madeLane(index) {
-  const base = Number(values["port-base"]) + 20 * index;
+  const base = Number(values["port-base"]) + 6 * index;
   const devDir = path.join(out, "lanes", String(index));
   fs.mkdirSync(devDir, { recursive: true, mode: 0o700 });
   if (!fs.existsSync(path.join(devDir, "tools", "sandbox-tools.json"))) seedSandboxTools(devDir);
-  return parseLane(`${devDir}:${[3, 9, 14, 15, 16, 17].map((offset) => base + offset).join(",")}`);
+  return parseLane(`${devDir}:${[0, 1, 2, 3, 4, 5].map((offset) => base + offset).join(",")}`);
 }
 const lanes = [...(values.lane ?? []).map(parseLane), ...Array.from({ length: Number(values.lanes ?? 0) }, (_, index) => madeLane(index))];
 /** Lanes added while it runs: one per line in DIR/lanes.txt, read whenever a script finishes. */
@@ -149,10 +152,13 @@ function moreLanes() {
   for (const line of lines) if (!lanes.some((lane) => lane.text === line)) lanes.push(parseLane(line));
 }
 
-const needs = (script) => flagsOf(script).ports.length;
+const needs = (script) => SPECIAL[script]?.portRun ?? flagsOf(script).ports.length;
+/** Whether a lane can run a script: enough ports, and in a row from the first when it takes `--port-base`. */
+const fitsLane = (script, lane) => needs(script) <= lane.ports.length && (!SPECIAL[script]?.portRun || lane.ports.slice(0, SPECIAL[script].portRun).every((port, index) => port === lane.ports[0] + index));
 
 function argsFor(script, lane, shots) {
   const { ports, out: outFlag } = flagsOf(script);
+  if (SPECIAL[script]?.portRun) return ["--port-base", String(lane.ports[0])];
   const args = ports.flatMap((name, index) => [`--${name}`, String(lane.ports[index])]);
   if (outFlag) args.push(`--${outFlag}`, shots);
   return args;
@@ -332,8 +338,8 @@ await new Promise((resolve) => {
     for (const lane of lanes) {
       if (lane.busy) continue;
       // The narrowest lane takes what only needs it: keep wide lanes for scripts that need them.
-      const fits = queue.filter((script) => needs(script) <= lane.ports.length);
-      const pick = fits.find((script) => !lanes.some((other) => other !== lane && !other.busy && other.ports.length < lane.ports.length && other.ports.length >= needs(script)));
+      const fits = queue.filter((script) => fitsLane(script, lane));
+      const pick = fits.find((script) => !lanes.some((other) => other !== lane && !other.busy && other.ports.length < lane.ports.length && fitsLane(script, other)));
       if (!pick) continue;
       queue.splice(queue.indexOf(pick), 1);
       lane.busy = true;
@@ -358,12 +364,12 @@ await new Promise((resolve) => {
         });
     }
     const live = lanes.filter((lane) => lane.retired === undefined);
-    if (live.every((lane) => !lane.busy) && (queue.length === 0 || !queue.some((script) => live.some((lane) => lane.ports.length >= needs(script))))) resolve();
+    if (live.every((lane) => !lane.busy) && (queue.length === 0 || !queue.some((script) => live.some((lane) => fitsLane(script, lane))))) resolve();
   };
   pump();
 });
 
-for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports; no lane left had that many${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
+for (const script of queue) results.push({ script, status: "not run", why: `needs ${needs(script)} ports${SPECIAL[script]?.portRun ? " in a row" : ""}; no lane left had them${lanes.some((lane) => lane.retired) ? ` (retired: ${lanes.filter((lane) => lane.retired).map((lane) => lane.retired).join("; ")})` : ""}` });
 writeResults();
 const count = (status) => results.filter((row) => row.status === status).length;
 process.stdout.write(`\n${[...results].sort((a, b) => a.script.localeCompare(b.script)).map(rowLine).join("\n")}\n\n`);
