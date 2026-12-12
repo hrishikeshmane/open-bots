@@ -43,7 +43,8 @@ Everything happens in the web app. No terminal, no commands.
 2. **Press Connect.** Apps are on by default: OpenBots gets them ready by itself as it starts.
    While it does, one quiet line says how far it is ("Getting apps ready… 40%"), and so does the
    app you pressed Connect on. Until then only Notion, Linear and Atlassian are listed: a search
-   for another app says "Apps are getting ready" (and gets them ready, if nothing has yet). It downloads the
+   for another app says "Apps are getting ready" (and gets them ready, if nothing has yet), and
+   its results show up when they are. It downloads the
    pinned Executor release, checked by sha256; a download that doesn't match installs nothing.
    If you turned apps off, the line says "Apps are off." with **Turn on**.
 3. **Sign in.** A small window opens at the service. Sign in and allow; it comes back to OpenBots,

@@ -108,7 +108,9 @@ describe("an app card on a phone-sized screen", () => {
     await act(async () => root!.render(createElement(AppCardView, { card: sheets, status: ON })));
     const classes = shown("card-connect")!.className.split(/\s+/);
     expect(classes).toContain("max-md:h-11");
-    expect(classes).toContain("max-md:min-w-11");
+    // …and as wide as on a computer: one width for every state.
+    expect(classes).toContain("min-w-[97px]");
+    expect(classes.some((name) => name.startsWith("max-md:min-w"))).toBe(false);
   });
 });
 

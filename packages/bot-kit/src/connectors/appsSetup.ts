@@ -14,7 +14,7 @@ import { urlErrorLine } from "./appsCopy.ts";
 export const NO_PRESET_LINE = "Add it from its URL.";
 export const noAppLine = (query: string) => `No app called “${query.trim()}”. ${NO_PRESET_LINE}`;
 /** Apps aren't set up and answering yet, so the catalog's apps aren't listed (only the one-tap ones are). */
-export const APPS_GETTING_READY_LINE = "Apps are getting ready. Search again in a moment.";
+export const APPS_GETTING_READY_LINE = "Apps are getting ready. Results show up here when they are.";
 
 /**
  * A search that finds no app (QA Q-12): with apps answering, the way on is its address; before
