@@ -1,7 +1,9 @@
 /**
  * Deleting a Bot without waiting on it (FLOW-WALK B2): the confirm closes the dialog and lands on
- * the next Bot at once, the delete runs behind it, and a toast says how it ended ("Deleted Ana", or
- * what failed with Retry). There is no Undo: a delete removes the folder.
+ * Home at once (QA Q-16: not the next Bot in the sidebar, which read as an unrelated chat), the
+ * delete runs behind it, and a toast says how it ended ("Deleted Ana", or what failed with Retry).
+ * Home on a computer opens the primary Bot (home/landing.ts), never the one being deleted; on a
+ * phone it is the home grid. There is no Undo: a delete removes the folder.
  */
 import { useSyncExternalStore } from "react";
 
@@ -30,15 +32,14 @@ export function useLeavingBots(): ReadonlySet<string> {
   );
 }
 
-/**
- * The Bot to open once `slug` is gone: the one that takes its place in the sidebar (the next, or
- * the one before when it was last), the top one when it wasn't listed (a hidden Bot), else none.
- */
-export function botAfterDelete(order: ReadonlyArray<{ readonly slug: string }>, slug: string): string | null {
-  const index = order.findIndex((row) => row.slug === slug);
-  const rest = order.filter((row) => row.slug !== slug);
-  if (rest.length === 0) return null;
-  return rest[index === -1 ? 0 : Math.min(index, rest.length - 1)]!.slug;
+/** Where a confirmed delete lands: Home. */
+export const AFTER_DELETE = "/";
+
+/** Confirmed: Home at once (replacing the deleted Bot's address), then the delete behind it and its toast. */
+export function startDelete(input: Parameters<typeof finishDelete>[0] & { readonly navigate: (options: { readonly to: string; readonly replace: true }) => unknown }): Promise<void> {
+  const { navigate, ...rest } = input;
+  void navigate({ to: AFTER_DELETE, replace: true });
+  return finishDelete(rest);
 }
 
 /** Runs the delete and toasts its end; a failure's Retry runs it again. `slug`: counted gone meanwhile. */
