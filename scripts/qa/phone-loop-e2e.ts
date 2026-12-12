@@ -636,7 +636,11 @@ try {
   ).catch(() => false);
   check("--no-service-worker: the worker removes itself and every OpenBots cache", gone === true);
 
-  check("no page errors", page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line)).length === 0, page.consoleErrors.slice(0, 5));
+  // While the pinned server restarts it answers its environment probe 503 with no CORS header, which
+  // Chrome reports as a CORS error (the server's own startup guard, D81; cold-cache and bring-in
+  // narrow the same line). Every other error still fails this.
+  const starting = /\/\.well-known\/t3\/environment' from origin .* blocked by CORS policy/;
+  check("no page errors (but the restarting server's CORS-less 503)", page.consoleErrors.filter((line) => !/Failed to load resource|net::ERR/.test(line) && !starting.test(line)).length === 0, page.consoleErrors.slice(0, 5));
 } catch (error) {
   check(`run finished (${(error as Error).message})`, false);
 } finally {
