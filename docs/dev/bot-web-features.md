@@ -292,7 +292,11 @@ T3's adapted: the server model's languages when it reports them, else the browse
 `voice/requestMicrophone`, T3's; Test is T3's `MicrophoneTest`, adapted) and Send when you let go
 (`releaseSend.ts`, a pure state machine: only a held ⌘D, let go, that wrote words, sends, through the
 composer's own send passed as `onReleaseSend`). An audition (`toggleAudition`) is one more reading
-key: another replaces it, and leaving the page stops it.
+key: another replaces it, and leaving the page stops it. A Bot's own voice (its panel › Advanced ›
+Read replies aloud, `features/voice/VoiceRow.tsx`) is the same tiles two to a row: "Same as
+Settings" first (BotState `voice` null), then three voices by the same `tileVoices`, then the same
+Every voice fold (`EveryVoice.tsx`); its play is the same `toggleAudition`, stopped when the sub-page
+or the panel closes, and the choice saves with the form's Save.
 **Addresses** (`sections.ts`): `/settings#<section>`, `/settings?row=<row>#<section>`, and the older
 `/settings#<row>` (#handoffs, #devices, #phone…) all resolve through `settingsTarget`; `settingsLink(id)`
 writes one. Every row a link can name is in `SETTINGS_ROWS` with its page (and a palette title:
