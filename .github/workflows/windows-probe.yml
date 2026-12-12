@@ -17,7 +17,7 @@ permissions:
 
 concurrency:
   group: windows-probe
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   launcher:
@@ -79,7 +79,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.14.0
-      - run: npm install -g corepack@0.36.0 && corepack enable
+      # The runner image ships a global yarn shim that corepack would overwrite (EEXIST): a runner quirk.
+      - run: npm install -g --force corepack@0.36.0 && corepack enable
       # Expected to install the workspace, then stop at the chat server: the pin names no win32 archive.
       - name: npm run setup, unchanged
         id: setup
