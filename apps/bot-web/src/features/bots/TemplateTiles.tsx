@@ -200,12 +200,15 @@ export function TemplateTiles(props: {
   const [preview, setPreview] = useState<BotTemplate | null>(null);
   const intro = usePrefs().newBotIntro;
 
-  // Once, as the gallery opens: a search that narrows the rows (a new count) must not take the
-  // focus out of the field mid-word. A ring only for keyboard entry: none at rest (focusVisible: false).
-  const autoFocus = useRef(props.autoFocus === true);
+  // The first row takes the focus as the gallery opens and whenever its rows change (they can land
+  // after the modal took the focus), but never out of a text field: a search that narrows the rows
+  // keeps its focus mid-word. A ring only for keyboard entry: none at rest (focusVisible: false).
   useEffect(() => {
-    if (autoFocus.current) refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
-  }, []);
+    if (props.autoFocus !== true) return;
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName))) return;
+    refs.current[0]?.focus({ focusVisible: false } as FocusOptions);
+  }, [props.autoFocus, count]);
 
   useEffect(() => {
     if (!props.keys) return;
