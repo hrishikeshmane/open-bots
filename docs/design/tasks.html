@@ -1,0 +1,496 @@
+<!doctype html>
+<!--
+  OpenBots Tasks page mockup (unit tasks-page, 2026-12-12). One self-contained file: open it in a browser.
+  Tokens are theme.css's own :root and .dark blocks, copied whole;
+  nothing here is product code and nothing is new.
+
+  Query string: theme=dark|light  view=desktop|phone  data=full|empty|worst
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Tasks · OpenBots mockup</title>
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search), h = document.documentElement;
+    if ((q.get("theme") || "dark") === "dark") h.classList.add("dark");
+    if (q.get("view") === "phone") h.classList.add("phone");
+  })();
+</script>
+<style>
+@font-face { font-family: "Inter"; font-weight: 100 900; font-display: swap; src: url("../../packages/bot-ui/src/fonts/InterVariable.woff2") format("woff2"); }
+/* ---------- tokens: theme.css :root and .dark, copied whole ---------- */
+:root {
+  color-scheme: light;
+
+  /* ---- mockup tokens (light) ---- */
+  --canvas: #fcfcfc;
+  --surface: #ffffff;
+  --sidebar: #fafafa;
+  --row-hover: #f4f4f5;
+  --row-active: #ffffff;
+  --border: #e4e4e7;
+  --border-soft: #efeff1;
+  --text: #18181b;
+  --strong: #18181b;
+  /*
+   * Text tiers, all at least 4.5:1 on canvas, sidebar, surface and card (review: --faint was 2.5:1).
+   * T3 has no faint tier (it fades muted to 70%, which also fails), so faint sits at the 4.5:1
+   * floor and muted moves a visible step above it. Faint was #73737d: 4.49:1 on the sidebar's
+   * #fafafa, under its section headings (QA pass 2); #71717b was 4.39:1 on --row-hover and
+   * --control (research 29's contrast test); #6e6e78 was 4.43:1 on the shell's --pill (settings-plus
+   * review), so #686872: 4.84:1 on --pill, 4.51:1 on --pill-hover, 5.4:1 on canvas.
+   */
+  --muted-text: #62626b;
+  --faint: #686872;
+  --control: #f4f4f5;
+  --primary: #18181b;
+  --primary-fg: #ffffff;
+  --success: #16a34a;
+  --warning: #e08a00;
+  --scrim: rgb(0 0 0 / 28%);
+  --shadow-row: 0 1px 2px rgb(0 0 0 / 5%), 0 0 0 1px rgb(0 0 0 / 4%);
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 4%);
+  --shadow-float: 0 1px 2px rgb(0 0 0 / 6%), 0 4px 14px -6px rgb(0 0 0 / 14%);
+  --shadow-composer: 0 1px 2px rgb(0 0 0 / 5%);
+  --shadow-sheet: 0 -12px 40px -12px rgb(0 0 0 / 25%);
+  /* The calm shell's surfaces (docs/design/shell/README.md §1): a rounded group of rows, the round
+     controls and pills, popovers and dialogs. In light a group needs no hairline; dark keeps one. */
+  --group: #f4f4f5;
+  --group-border: transparent;
+  --pill: #f0f0f2;
+  --pill-hover: #e8e8eb;
+  --popover: #ffffff;
+  --shadow-popover: 0 0 0 1px rgb(0 0 0 / 6%), 0 12px 32px -12px rgb(0 0 0 / 22%);
+  --shadow-dialog: 0 0 0 1px rgb(0 0 0 / 6%), 0 24px 64px -24px rgb(0 0 0 / 30%);
+  /* shell-s5 (Settings): the Settings dialog's own surface (settings-plus.md §2.3; SP1 owns it next). */
+  --dialog: var(--canvas);
+  /* sp2-notify (the quiet-hours day line, settings-plus.md §2.3): the quiet band, its ink, and the rest of the day. */
+  --night: #26304a;
+  --night-fg: #e8ecf5;
+  --day: color-mix(in srgb, var(--warning) 9%, var(--group));
+  /* A Bot's color is the only accent. Components set --bot per Bot. */
+  --bot: #7c6cf2;
+  --bot-tint: 11%;
+  /* Chat surfaces derived from the Bot's color (mockup .user, .composer, .composer-m .send). */
+  /* Your bubble is T3's neutral one (calm-ui §1.4); Colored bubbles tints it with the Bot's color. */
+  /* T3 #25323: zinc-200 55% over zinc-100, one step greyer than the canvas. */
+  --user-bubble: #ebebed;
+  /* A Bot's reply sits in a soft bubble (Grok), a step off the canvas; #f2f2f4 keeps faint at 4.5:1. */
+  --bot-bubble: #f2f2f4;
+  /* Your bubble's accent (Grok's "Accent"): neutral is the primary, inverted against the canvas; a
+     Bot's chat with Colored bubbles on takes the Bot's colour ([data-bot-scope] below). */
+  --user-accent: var(--primary);
+  --user-accent-fg: var(--primary-fg);
+  /* The composer and the phone's send are neutral, T3's (calm-ui §1.6); Colored bubbles tints them. */
+  --composer-border: var(--border);
+  --composer-border-phone: var(--border);
+  --send-soft: var(--control);
+  --send-soft-fg: var(--strong);
+
+  /* Connector app tiles (mockup .tile): the apps' own brand colors, white glyphs. */
+  --app-tile-fg: #ffffff;
+  --app-gmail: #ea4335;
+  --app-outlook: #0a64ad;
+  --app-slack: #611f69;
+  --app-discord: #5865f2;
+  --app-teams: #5b5fc7;
+  --app-calendar: #1a73e8;
+  --app-notion: #2f2f2f;
+  --app-drive: #188038;
+  --app-github: #24292f;
+  --app-linear: #5e6ad2;
+  --app-jira: #1868db;
+  --app-stripe: #635bff;
+  --app-other: #8b8b94;
+
+  /* The Bot's computer view (mockup `.computer`): always dark, in both themes. */
+  --computer-bg: #000000;
+  --computer-glass: #1a1a1a;
+  --computer-fg: #f5f5f5;
+  --computer-log: #c4c4c4;
+  --computer-muted: #9a9a9a;
+  --computer-faint: #6b6b6b;
+
+  /* ---- T3 semantic tokens, mapped onto the mockup ---- */
+  --background: var(--canvas);
+  --foreground: var(--text);
+  --card: var(--surface);
+  --card-foreground: var(--text);
+  --popover-foreground: var(--text);
+  --primary-foreground: var(--primary-fg);
+  --secondary: var(--control);
+  --secondary-foreground: var(--text);
+  --muted: var(--control);
+  --muted-foreground: var(--muted-text);
+  --accent: var(--row-hover);
+  --accent-foreground: var(--strong);
+  --input: #d4d4d8;
+  --ring: color-mix(in srgb, var(--strong) 55%, transparent);
+  --placeholder: var(--faint);
+  --secondary-label: var(--muted-text);
+  --icon-muted: var(--muted-text);
+  --error: #ef4444;
+  --error-foreground: #b91c1c;
+  --error-surface: color-mix(in srgb, var(--error) 8%, transparent);
+  --destructive: var(--error);
+  --destructive-foreground: var(--error-foreground);
+  --success-foreground: #047857;
+  /* T3's diff colours (apps/web index.css :root): an edited draft's added and removed words. */
+  --diff-addition: var(--success);
+  --diff-deletion: var(--destructive);
+  --diff-addition-foreground: #047857;
+  --diff-deletion-foreground: #b91c1c;
+  --warning-foreground: #b45309;
+  --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
+  --info: #3b82f6;
+  --info-foreground: #1d4ed8;
+  --sidebar-foreground: var(--text);
+  --sidebar-muted-foreground: var(--muted-text);
+  --sidebar-border: var(--border-soft);
+  --sidebar-row-hover: var(--row-hover);
+  --sidebar-row-active: var(--row-active);
+  --sidebar-row-selected: var(--row-active);
+  --sidebar-control-surface: var(--control);
+  /* T3's primitives read these "contrast" variants directly. */
+  --contrast-foreground: var(--foreground);
+  /* T3's raised surface (its composer banners' glass in dark); ours is the plain surface. */
+  --surface-raised: var(--surface);
+  --contrast-muted-foreground: var(--muted-foreground);
+  --control-icon-color: var(--muted-text);
+
+  /* ---- geometry and layers (shared with T3's primitives) ---- */
+  --radius: 0.5rem;
+  --control-radius: 0.5rem;
+  /* T3's sidebar geometry (components/sidebar.tsx, SidebarSearchHeader.tsx). */
+  --sidebar-content-inset: 0.5rem;
+  --sidebar-control-gap: 0.5rem;
+  --sidebar-icon-color: color-mix(in srgb, var(--sidebar-muted-foreground) 85%, var(--sidebar));
+  --sidebar-row-content-inset: 0.625rem;
+  --command-shell-inset: 0.5rem;
+  --command-content-inset: 1rem;
+  --floating-content-inset: 0.75rem;
+  --z-sheet: 46;
+  --glass-blur: 12px;
+  --glass-opacity: 80%;
+  --glass-saturation: 1.14;
+  --app-scrollbar-thumb: rgb(217 217 217);
+  --app-scrollbar-thumb-hover: rgb(191 191 191);
+
+  /* ---- app layout (docs/hld/mockup.html; the panes' widths are bot-web's app/shell/layout.ts) ---- */
+  /* The sidebar collapsed to avatars (shell design §4): a 36px face and its badge in a 48px square. */
+  --rail-width: 64px;
+  --drawer-width: 340px;
+  --topbar-height: 52px;
+  /* T3's name for the top bar's height. Our chat has none (its pill floats, 12px down, 36px tall),
+     so this is what T3's toasts (components/toast.tsx) sit under: the first one clears the pill. */
+  --workspace-topbar-height: 52px;
+  --chat-max-width: 46rem;
+
+  /* ---- motion (docs/design/motion) ----
+     One scale. bot-ui and bot-web read these (or the utilities below); no raw ms or curves.
+     Frequency decides amplitude: a keyboard open or close and anything seen 100+ times a day gets
+     none (<html data-modality>, "Primitives" below); tens a day get a press and quick reveals;
+     occasional surfaces get the standard enter and exit; the spring is for rare "it worked" pops.
+
+       press    140  :active scale (--motion-press)     popover  180  an anchored popup in
+       release  160  a long press let go                 exit     150  anything leaving, popups to dialogs
+       hold     480  a long press's shrink (linear)      enter    200  dialogs, mounts, rises, a height
+       color    150  colour riding a change; a switch    panel    300 / 220 out  tablet sheet, drawer
+       reveal   150  a small reveal under its trigger    sheet    420 / 280 out  phone sheet
+       toast    400 / 200 out                            spring   440  --ease-spring's settle
+       highlight 1200, attention 1600: one-shot "here it is" fades
+
+     Curves (@theme static below): --ease-out enters, exits and presses (the default for every
+     untyped transition); --ease-shift a size or position change on screen (a height, a restack);
+     --ease-in-out a deliberate move; --ease-drawer sheets and drawers; --ease-spring pops only.
+     Distances: rise 4px / rise-lg 8px, press .97 / press-deep .95, pop-from .8, popup-from .98
+     (menus, selects, popovers, tooltips), dialog-from .985 (modals, centred). */
+  --duration-press: 140ms;
+  /* A long press: the held shrink runs this long, linear, and the press fires as it ends
+     (roster useLongPress reads it, through bot-web's readCssDuration: minified, this is `.48s`);
+     letting go springs back in --duration-release. */
+  --duration-hold: 480ms;
+  --duration-release: 160ms;
+  --duration-popover: 180ms;
+  --duration-enter: 200ms;
+  --duration-exit: 150ms;
+  /* Colour and background changes that ride along a press or a state change; a switch's knob and
+     track move on it together. */
+  --duration-color: 150ms;
+  /* A revealed log, the Stop glyph: small reveals under their trigger. */
+  --duration-reveal: 150ms;
+  --duration-sheet: 420ms;
+  --duration-sheet-exit: 280ms;
+  --duration-panel: 300ms;
+  --duration-panel-exit: 220ms;
+  --duration-toast: 400ms;
+  --duration-toast-exit: 200ms;
+  --duration-spring: 440ms;
+  --duration-highlight: 1200ms;
+  /* The amber ring on a card you jumped to: held, then faded ([data-attention]). */
+  --duration-attention: 1600ms;
+  /* Chat feel (docs/design/motion/PLANS/012-chat-feel.md). A streamed reply is paced (bot-kit
+     chat/reveal): a step at most every stream-step (stream-step-long in a reply past 1,500
+     characters), a backlog cleared in stream-catch-up; each new word fades in over word-fade. Your
+     sent bubble and a reply's first bubble arrive over arrive. A new reply waits behind the pending
+     row at least typing-hold; the pending row shows its mark alone, its words after typing-words,
+     and keeps each phrase at least typing-dwell, swapping them over typing-swap. */
+  --duration-stream-step: 48ms;
+  --duration-stream-step-long: 144ms;
+  --duration-stream-catch-up: 700ms;
+  --duration-word-fade: 240ms;
+  --duration-arrive: 280ms;
+  --duration-typing-hold: 500ms;
+  --duration-typing-words: 2000ms;
+  --duration-typing-dwell: 2400ms;
+  --duration-typing-swap: 360ms;
+  --motion-rise: 4px;
+  --motion-rise-lg: 8px;
+  --motion-press: 0.97;
+  --motion-press-deep: 0.95;
+  --motion-pop-from: 0.8;
+  --motion-popup-from: 0.98;
+  --motion-dialog-from: 0.985;
+  /* Your sent bubble rises from the composer (send-rise, from send-from, at its bottom-end corner);
+     a reply's first bubble grows from reply-from at its top-start corner. */
+  --motion-send-rise: 16px;
+  --motion-send-from: 0.9;
+  --motion-reply-from: 0.94;
+
+  /* Reduced motion: fewer and gentler, not none. Fades stay; travel and scale go. */
+  @media (prefers-reduced-motion: reduce) {
+    --motion-rise: 0px;
+    --motion-rise-lg: 0px;
+    --motion-press: 1;
+    --motion-press-deep: 1;
+    --motion-pop-from: 1;
+    --motion-popup-from: 1;
+    --motion-dialog-from: 1;
+    --motion-send-rise: 0px;
+    --motion-send-from: 1;
+    --motion-reply-from: 1;
+  }
+
+  /* Phone: the chat's header is the safe area, 10px, and the 44px pill and back button. */
+  @media (max-width: 767px) {
+    --workspace-topbar-height: calc(env(safe-area-inset-top) + 54px);
+  }
+}
+.dark {
+  color-scheme: dark;
+  /* Grok's four grey steps (docs/design/grok-visual-gap.md §0), depth from tone instead of hairlines:
+     sidebar #0e0e0e, chat #121212, surfaces (bubbles, cards, menus, composer) #1f1f1f, controls
+     #282828. Replaces T3 #25778's true black. */
+  --canvas: #121212;
+  --surface: #1f1f1f;
+  --sidebar: #0e0e0e;
+  --row-hover: #1a1a1a;
+  /* Grok's selected sidebar row (GROK-PARITY): #202020. */
+  --row-active: #202020;
+  --border: rgb(255 255 255 / 8%);
+  --border-soft: rgb(255 255 255 / 6%);
+  --sidebar-border: var(--border);
+  --text: #f5f5f5;
+  --strong: #fafafa;
+  /* Same tiers in dark (T3: muted neutral-400; faint was #555555 at 2.5:1, then #7d7d7d at 4.05:1
+     on the bubble and 4.19:1 on --row-active). */
+  --muted-text: #a3a3a3;
+  /* #8f8f8f: 4.5:1 on the #282828 control (#868686 was 4.05:1 there). */
+  --faint: #8f8f8f;
+  --control: #282828;
+  --primary: #f5f5f5;
+  --primary-fg: #0a0a0a;
+  --success: #4ade80;
+  --warning: #ffb900;
+  --scrim: rgb(0 0 0 / 55%);
+  /* Behind a dialog or the palette (dialog-backdrop): measured from Grok, 18 → 5. */
+  --scrim-modal: rgb(0 0 0 / 72%);
+  --shadow-row: 0 0 0 1px rgb(255 255 255 / 4%);
+  --shadow-card: none;
+  --shadow-float: 0 0 0 1px rgb(255 255 255 / 6%);
+  --shadow-composer: 0 14px 32px -18px rgb(0 0 0 / 75%);
+  --shadow-sheet: 0 0 0 1px rgb(255 255 255 / 6%);
+  --group: #1a1a1a;
+  --group-border: rgb(255 255 255 / 6%);
+  --pill: #1f1f1f;
+  --pill-hover: #282828;
+  --popover: #1c1c1c;
+  --shadow-popover: 0 0 0 1px rgb(255 255 255 / 7%), 0 16px 40px -12px rgb(0 0 0 / 70%);
+  --shadow-dialog: 0 0 0 1px rgb(255 255 255 / 7%), 0 32px 80px -24px rgb(0 0 0 / 80%);
+  /* shell-s5 (Settings): one step above the canvas, so a --group sits on it (settings-plus.md §2.3). */
+  --dialog: #161616;
+  /* sp2-notify (the day line). */
+  --night: #1c2436;
+  --night-fg: #dfe5f2;
+  --day: color-mix(in srgb, var(--warning) 7%, var(--group));
+  --bot-tint: 22%;
+  /* The surface step: T3's bubble, lifted off the #121212 canvas. */
+  --user-bubble: var(--surface);
+  --bot-bubble: var(--surface);
+
+  --input: rgb(255 255 255 / 11%);
+  --error: color-mix(in srgb, #ef4444 90%, white);
+  --error-foreground: #f87171;
+  --error-surface: color-mix(in srgb, var(--error) 16%, transparent);
+  --success-foreground: #4ade80;
+  --diff-addition-foreground: #34d399;
+  --diff-deletion-foreground: #f87171;
+  --warning-foreground: #fbbf24;
+  --warning-surface: color-mix(in srgb, var(--warning) 16%, transparent);
+  --info-foreground: #60a5fa;
+  --glass-blur: 16px;
+  --glass-saturation: 1.08;
+  --app-scrollbar-thumb: rgb(255 255 255 / 8%);
+  --app-scrollbar-thumb-hover: rgb(255 255 255 / 12%);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { font-family: Inter, system-ui, sans-serif; background: var(--canvas); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; font-feature-settings: "cv11"; }
+.app { display: grid; grid-template-columns: 280px 1fr; height: 100vh; }
+.phone .app { grid-template-columns: 1fr; }
+/* the sidebar, as shell-s1 drew it */
+.side { background: var(--sidebar); padding: 12px 10px; display: flex; flex-direction: column; min-width: 0; border-right: 1px solid var(--sidebar-border); }
+.phone .side { display: none; }
+.circles { display: flex; justify-content: flex-end; gap: 8px; }
+.circle { width: 36px; height: 36px; border-radius: 999px; background: var(--pill); display: grid; place-items: center; color: var(--muted-text); }
+.circle svg { width: 18px; height: 18px; }
+.nav { margin-top: 14px; display: grid; }
+.navrow { height: 36px; display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 12px; padding: 0 12px 0 20px; border-radius: 12px; color: var(--text); font-size: 14px; }
+.navrow svg { width: 18px; height: 18px; color: var(--muted-text); }
+.navrow.on { background: var(--row-active); box-shadow: inset 0 0 0 1px var(--border-soft); }
+.dark .navrow.on { box-shadow: none; }
+.navrow .n { font-size: 12px; font-weight: 500; color: var(--warning-foreground); font-variant-numeric: tabular-nums; }
+.dark .navrow .n { color: var(--warning); }
+.heading { font-size: 12px; font-weight: 500; color: var(--muted-text); padding: 22px 12px 8px; }
+.srow { height: 56px; display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 12px; align-items: center; padding: 0 12px; border-radius: 12px; }
+.sname { font-size: 14px; line-height: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--strong); }
+.sline { font-size: 13px; line-height: 18px; color: var(--muted-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* faces + one corner badge, as the roster draws them */
+.face { position: relative; width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 14px; }
+.face.s32 { width: 32px; height: 32px; font-size: 13px; }
+.badge { position: absolute; right: -2px; bottom: -2px; width: 12px; height: 12px; border-radius: 999px; border: 2px solid var(--row-surface, var(--canvas)); }
+.b-needs { background: var(--warning); }
+.b-work { background: var(--success); }
+.b-error { background: var(--error); }
+.b-ring { background: transparent; border-color: var(--warning); box-shadow: 0 0 0 2px var(--row-surface, var(--canvas)); width: 10px; height: 10px; right: -1px; bottom: -1px; }
+.c1 { background: #7c6cf2; } .c2 { background: #e0762b; } .c3 { background: #1f9d74; } .c4 { background: #3b82f6; } .c5 { background: #c2417a; } .c6 { background: #8b8b94; }
+/* the page */
+.main { overflow-y: auto; min-width: 0; }
+.page { max-width: 46rem; margin: 0 auto; padding: 28px 24px 64px; }
+.phone .page { padding: calc(env(safe-area-inset-top) + 8px) 12px 40px; }
+.phonebar { display: none; height: 52px; align-items: center; gap: 8px; padding: 0 4px; }
+.phone .phonebar { display: flex; }
+.back { width: 44px; height: 44px; border-radius: 999px; display: grid; place-items: center; color: var(--strong); }
+.title { font-size: 18px; line-height: 24px; font-weight: 600; color: var(--strong); margin: 0 12px; }
+.phone .title.desk { display: none; }
+.phonebar .title { margin: 0; }
+.group-label { font-size: 12px; font-weight: 500; color: var(--muted-text); padding: 22px 12px 8px; display: flex; gap: 6px; }
+.group-label .k { color: var(--faint); font-variant-numeric: tabular-nums; font-weight: 400; }
+.row { --row-surface: var(--canvas); display: grid; grid-template-columns: 36px minmax(0, 1fr) auto; column-gap: 12px; padding: 10px 12px; border-radius: 12px; align-items: start; }
+.row:hover, .row.focus { background: var(--row-hover); --row-surface: var(--row-hover); }
+.row.focus { box-shadow: inset 0 0 0 2px var(--ring); }
+.row .face { margin-top: 1px; }
+.who { display: flex; min-width: 0; gap: 6px; align-items: baseline; font-size: 14px; line-height: 18px; }
+.who b { font-weight: 500; color: var(--strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.who .where { color: var(--faint); font-size: 13px; white-space: nowrap; flex-shrink: 0; }
+.ask { font-size: 13px; line-height: 18px; color: var(--muted-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
+.ask.strong { color: var(--text); }
+.ask.two { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.target { grid-column: 2 / 4; margin-top: 6px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ask .err { color: var(--error-foreground); }
+.dark .ask .err { color: #f87171; }
+.when { font-size: 12px; line-height: 18px; color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 8px; }
+.acts { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { height: 28px; border-radius: 999px; background: var(--pill); color: var(--text); font-size: 13px; padding: 0 11px 0 5px; display: inline-flex; align-items: center; gap: 7px; max-width: 100%; }
+.chip span.l { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.chip .key { width: 18px; height: 18px; border-radius: 6px; background: var(--control); color: var(--muted-text); font-size: 11px; font-weight: 600; display: grid; place-items: center; flex-shrink: 0; }
+.dark .chip .key { background: var(--row-active); }
+.chip.plain { padding: 0 12px; color: var(--muted-text); }
+.chip.primary { background: var(--primary); color: var(--primary-fg); padding: 0 12px; font-weight: 500; }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: var(--text); background: var(--control); padding: 1px 6px; border-radius: 6px; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--strong); margin-left: 6px; vertical-align: 1px; }
+.next { font-size: 13px; color: var(--faint); padding: 22px 12px 0; }
+.empty { min-height: calc(100vh - 140px); display: grid; place-items: center; text-align: center; color: var(--muted-text); font-size: 14px; padding: 0 24px; }
+.quiet { font-size: 13px; color: var(--muted-text); padding: 4px 12px 0; }
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="side">
+    <div class="circles">
+      <span class="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg></span>
+      <span class="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
+      <span class="circle"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></span>
+    </div>
+    <div class="nav">
+      <div class="navrow on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 5h8M13 12h8M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></svg><span>Tasks</span><span class="n" id="navcount"></span></div>
+    </div>
+    <div id="roster"></div>
+  </nav>
+  <main class="main"><div class="page" id="page"></div></main>
+</div>
+<script>
+const q = new URLSearchParams(location.search);
+const data = q.get("data") || "full";
+const phone = q.get("view") === "phone";
+const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const face = (name, c, badge, size = 36) => `<span class="face c${c}${size === 32 ? " s32" : ""}">${esc(name[0])}${badge ? `<span class="badge b-${badge}"></span>` : ""}</span>`;
+const LONG = "Northwind Quarterly Planning and Vendor Reconciliation Assistant for the Finance Operations Team";
+const bots = { inbox: ["Inbox Triage", 1], chief: ["Chief of Staff", 2], research: ["Research Analyst", 3], travel: ["Travel Desk", 4], writer: ["Writer", 5], long: [LONG, 6] };
+const opt = (k, l) => `<span class="chip"><span class="key">${k}</span><span class="l">${esc(l)}</span></span>`;
+let waiting = [], working = [], done = [], next = null;
+if (data !== "empty") {
+  waiting = [
+    { bot: "inbox", badge: "needs", ask: "Which venue should I book for the offsite?", when: "42 min", acts: opt("A", "Kyoto, the ryokan") + opt("B", "Lisbon, by the river") + `<span class="chip plain">Something else</span>` },
+    { bot: "chief", badge: "needs", ask: "Wants to run a command", target: "npm run deploy:staging", when: "18 min", acts: `<span class="chip primary">Allow once</span><span class="chip plain">Open</span>` },
+    { bot: "research", badge: "needs", ask: "Wrote an answer for Chief of Staff. Send it back?", when: "9 min" },
+    { bot: "travel", badge: "error", ask: `<span class="err">Couldn't reply.</span> Claude is signed out`, raw: true, when: "3 min" },
+  ];
+  working = [
+    { bot: "writer", ask: "Drafting the weekly update for the team…", when: "4 min", stop: true },
+    { bot: "chief", ask: "Morning brief", when: "1 min", stop: true },
+  ];
+  done = [
+    { bot: "inbox", ask: "Sorted 14 new emails. Two need a reply from you today.", when: "10:42 AM", unread: true },
+    { bot: "research", ask: "Market scan ran · Nothing new", when: "9:00 AM" },
+    { bot: "chief", ask: "Morning brief ran", when: "7:02 AM" },
+  ];
+  next = "Next: Weekly review at 4:00 PM · Chief of Staff";
+}
+if (data === "worst") {
+  waiting[0] = { bot: "long", badge: "needs", ask: "Before I reconcile the March vendor invoices against the purchase orders in the shared drive, which of the three cost centres should absorb the duplicated freight charge from Northwind Logistics?", when: "3 h", acts: opt("A", "Operations, because the freight was booked by the warehouse team in the first place") + opt("B", "Finance") + opt("C", "Split it evenly between Operations and Facilities") + `<span class="chip plain">Something else</span>` };
+  for (let i = 0; i < 26; i++) waiting.push({ bot: ["inbox", "chief", "research", "travel", "writer", "long"][i % 6], badge: i % 7 === 3 ? "error" : "needs", ask: i % 3 === 0 ? `Wants to send an email to vendor-${i}@example.com` : i % 3 === 1 ? "Has a question" : "Wants to use the browser", when: `${i + 2} min` });
+  working.push({ bot: "long", ask: "Reading 412 rows of the reconciliation sheet and matching each invoice to its order", when: "12 min", stop: true });
+}
+const row = (r, kind) => {
+  const [name, c] = bots[r.bot];
+  const badge = kind === "working" ? "work" : kind === "done" ? null : r.badge;
+  const askText = r.raw ? r.ask : esc(r.ask);
+  const end = kind === "working" && r.stop ? `<span class="chip plain" style="margin-top:-5px">Stop</span>` : `<span class="when">${r.when}</span>`;
+  const when = kind === "working" ? `<span class="when">${r.when}</span>` : "";
+  return `<div class="row${r.focus ? " focus" : ""}">${face(name, c, badge)}<div style="min-width:0"><div class="who"><b title="${esc(name)}">${esc(name)}</b>${r.where ? `<span class="where">${esc(r.where)}</span>` : ""}${when}</div><div class="ask${kind === "done" && r.unread ? " strong" : ""}${r.acts && !r.target ? " two" : ""}" title="${r.raw ? "" : esc(r.ask)}">${askText}${r.unread ? `<span class="dot"></span>` : ""}</div></div>${end}${r.target ? `<div class="target"><span class="code">${esc(r.target)}</span></div>` : ""}${r.acts ? `<div class="acts">${r.acts}</div>` : ""}</div>`;
+};
+if (waiting.length) waiting[0].focus = !phone;
+const page = document.getElementById("page");
+const head = `<div class="phonebar"><span class="back"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m15 18-6-6 6-6"/></svg></span><div class="title">Tasks</div></div><h1 class="title desk">Tasks</h1>`;
+if (!waiting.length && !working.length && !done.length) {
+  page.innerHTML = head + `<div class="empty">You're all caught up. Nothing needs you right now.</div>`;
+} else {
+  let html = head;
+  if (waiting.length) html += `<div class="group-label">Waiting on you <span class="k">${waiting.length}</span></div>` + waiting.map((r) => row(r, "waiting")).join("");
+  else html += `<div class="quiet">Nothing needs you right now.</div>`;
+  if (working.length) html += `<div class="group-label">Working</div>` + working.map((r) => row(r, "working")).join("");
+  if (done.length) html += `<div class="group-label">Done today</div>` + done.map((r) => row(r, "done")).join("");
+  if (next) html += `<div class="next">${esc(next)}</div>`;
+  page.innerHTML = html;
+}
+document.getElementById("navcount").textContent = waiting.length ? String(waiting.length) : "";
+const roster = [
+  ["Bots", [["inbox", "needs", "Has a question"], ["chief", "needs", "Wants to run a command"], ["research", "needs", "Waits for you · Answer for Chief of Staff"], ["travel", "error", "Couldn't reply"], ["writer", "work", "Working…"]]],
+];
+document.getElementById("roster").innerHTML = roster.map(([h, rows]) => `<div class="heading">${h}</div>` + rows.map(([b, badge, line]) => `<div class="srow" style="--row-surface:var(--sidebar)">${face(bots[b][0], bots[b][1], data === "empty" ? null : badge)}<span style="min-width:0"><div class="sname">${esc(bots[b][0])}</div><div class="sline">${data === "empty" ? "Nothing new" : esc(line)}</div></span></div>`).join("")).join("");
+</script>
+</body>
+</html>

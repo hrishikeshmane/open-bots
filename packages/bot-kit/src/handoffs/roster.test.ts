@@ -87,11 +87,12 @@ describe("rosterHandoffs", () => {
 });
 
 describe("botsWaitingOnOwner", () => {
-  it("is every Bot whose chat holds a tap the owner owes, each once", () => {
+  it("is the Bot each open decision counts on, each once", () => {
     const records = [record("awaiting-owner"), record("awaiting-owner"), record("answer-awaiting-owner", { from: A, to: C }), record("working", { from: B, to: C }), record("done", { from: C, to: B })];
-    // A's answer from C waits on both rows: C wrote it, A's card can send it back.
+    // A for its own handoffs; C for the answer it wrote for A (A's row still says so, but counts it once).
     expect([...botsWaitingOnOwner(records)].sort()).toEqual([A, C]);
-    expect([...botsWaitingOnOwner([record("answer-awaiting-owner", { from: B, to: C })])].sort()).toEqual([B, C]);
+    // One decision, one count: an answer counts on the Bot that wrote it (C), not also on B.
+    expect([...botsWaitingOnOwner([record("answer-awaiting-owner", { from: B, to: C })])].sort()).toEqual([C]);
     expect(botsWaitingOnOwner([]).size).toBe(0);
   });
 });

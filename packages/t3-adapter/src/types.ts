@@ -429,6 +429,10 @@ export interface ThreadPendingPreview {
   readonly web?: "fetch" | "search" | "web" | null;
   /** How many approvals of its run ask for that same call, this one included (2 for the chat's "Send 2 emails?"); absent means 1. */
   readonly alike?: number;
+  /** A question card's questions (the Tasks page answers a simple one in place); absent for approvals. */
+  readonly questions?: ReadonlyArray<ChatQuestion>;
+  /** The run it belongs to, when T3 names one. */
+  readonly runId?: string | null;
 }
 
 // ---------------------------------------------------------------- files

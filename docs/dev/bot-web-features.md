@@ -464,6 +464,13 @@ thread subscriptions over 30 s while an unseen Bot replies; browser.mjs `{"wsSta
 
 ## Search
 
+**Tasks** (`features/tasks/`, docs/design/tasks.md): `/tasks`, one list of what waits on you, what works
+and what finished today across every Bot, built by bot-kit `tasks` `buildTasks` from live browser data
+(`useTasks`); a sidebar `main` section (`tasks-nav`, order 60) with the waiting count, ⌥T / `g t`, the
+palette's "Tasks". `useTasks().waitingCount` is the page's and the row's count; `useTasks().botsWaiting` (Bots that need you, the launcher's push count) is the tab badge (`features/pwa/PwaOverlay`). Test ids
+`tasks-page` (`data-waiting`), `tasks-waiting|working|done`, `task-row` (`data-kind`, `data-slug`),
+`task-line`, `task-option`, `task-allow`, `task-stop`, `tasks-empty`, `tasks-next`. E2E: `scripts/qa/tasks-e2e.ts`.
+
 **Search** (`features/search/`): ⌘K's Messages group (a `matchesQuery` palette source over the
 adapter's `t3.search`, Bots mapped by project with bot-kit `messageResults`; other projects' chats
 only with "Show other chats"), `/bots/search?q=` (the phone home's search field, a sidebar `top`
