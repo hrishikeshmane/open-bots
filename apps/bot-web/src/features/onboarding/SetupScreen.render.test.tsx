@@ -141,6 +141,16 @@ describe("the one setup screen", { timeout: 20_000 }, () => {
     expect(buttons(screen)).toContain("Try again");
   });
 
+  it("a refused older version says so, not that the download wasn't signed", async () => {
+    status.current = { ...status.current, installed: false };
+    launcher.current = normalizeClaudeSetup({ installed: false, install: { phase: "failed", failure: { reason: "older", message: "Claude Code's publisher offered an older version than the one on this computer, so nothing was changed.", next: "Your Claude Code still works. Try again later for the newer one." } } });
+    const screen = await openSetup();
+    const failed = screen.querySelector("[data-testid=connect-claude-failed]")?.textContent ?? "";
+    expect(failed).toContain("older version than the one on this computer");
+    expect(failed).toContain("Try again later");
+    expect(failed).not.toMatch(/signed/);
+  });
+
   it("a cancelled sign-in goes back to Try again, never a dead end", async () => {
     status.current = { ...status.current, installed: true };
     launcher.current = normalizeClaudeSetup({ installed: true, signIn: { phase: "cancelled", failure: { reason: "cancelled", message: "Signing in stopped.", next: "Try again when you're ready." } } });
