@@ -1353,7 +1353,7 @@ async function status() {
     for (const found of credentialDirs) show(`  ! ${credentialHint(found, { short, hostEnv: hostEnvFile(layout) })}`);
   }
   if (!values.json && service !== null) {
-    show(`always on: ${service.kind === null ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
+    show(`always on: ${service.kind === null || service.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(service.kind)} (${service.name})`}`);
     for (const problem of service.problems) show(`  ! ${serviceProblemText(problem, { name: service.name })}`);
   }
   if (!running) process.exitCode = 1;
@@ -1879,7 +1879,7 @@ switch (command) {
       const status = cli.status();
       if (values.json) process.stdout.write(`${JSON.stringify(status, null, 2)}\n`);
       else {
-        say(`always on: ${status.kind === null ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
+        say(`always on: ${status.kind === null || status.problems.includes("boot-off") ? serviceWords(null) : `${serviceWords(status.kind)} (${status.name}${status.active ? ", running" : ", not running"})`}`);
         for (const problem of status.problems) say(`  ! ${serviceProblemText(problem, { name: status.name })}`);
       }
     } else die(`service takes install, show, status, restart or uninstall, not ${JSON.stringify(sub)}`, "USAGE");
