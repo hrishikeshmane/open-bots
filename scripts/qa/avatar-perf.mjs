@@ -162,7 +162,8 @@ for (const scenario of SCENARIOS) {
       if (!scenario.picker) await page.evaluate(`(() => { if (!document.querySelector("[data-testid=bot-panel]")) document.querySelector("[data-testid=chat-pill-toggle]")?.click(); return true; })()`);
       await sleep(3000);
       if (scenario.reply) {
-        await page.click("[data-testid=composer-input]");
+        // A script's click() does not focus a textarea in headless Chrome: focus it, or the text goes nowhere.
+        await page.evaluate(`(document.querySelector("[data-testid=composer-input]").focus(), true)`);
         await page.send("Input.insertText", { text: `/slow run ${run} ${animation}` });
         await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
         await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
