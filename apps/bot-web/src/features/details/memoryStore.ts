@@ -30,6 +30,7 @@ import type { EnvironmentId } from "@open-bots/t3-adapter";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { t3 } from "../../connection/client";
+import { useConnectionState } from "../../connection/hooks";
 import { isPhoneCredential, launcherControlClient, readLauncherControl } from "../../connection/control";
 import { restartSessionsForEdit, type SessionRestartReport } from "../../lib/bots";
 import { runCommand } from "../../lib/commands";
@@ -204,7 +205,9 @@ export function refreshMemory(target: MemoryTarget, writes: ReadonlyMap<string, 
 
 /**
  * The Bot's memory, read on mount, when the tab regains focus, and when the chat shows the Bot
- * writing a memory file (`writes`, from the home chat's file changes).
+ * writing a memory file (`writes`, from the home chat's file changes). Reads go through the server
+ * connection, so on a cold load they wait for it (as useBot's `useBotJson` does): a read before it
+ * is up failed with "… is not connected" and stayed failed until a focus or Read again.
  */
 export function useMemory(target: MemoryTarget | null, writes: ReadonlyMap<string, string>): MemorySnapshot {
   const store = target ? storeOf(target) : null;
@@ -218,8 +221,9 @@ export function useMemory(target: MemoryTarget | null, writes: ReadonlyMap<strin
     () => store?.snapshot ?? EMPTY,
   );
   const latestWrite = [...writes.values()].toSorted().at(-1) ?? null;
+  const connected = useConnectionState(target?.environmentId ?? null)?.ready === true || isPhoneCredential();
   useEffect(() => {
-    if (!target || !store) return;
+    if (!target || !store || !connected) return;
     // On mount (stale after 30 s) and whenever the Bot wrote memory since the last read.
     const stale = store.snapshot.status !== "ready" || Date.now() - store.snapshot.readAt > 30_000 || (latestWrite !== null && latestWrite !== store.lastWrite);
     store.lastWrite = latestWrite;
@@ -228,7 +232,7 @@ export function useMemory(target: MemoryTarget | null, writes: ReadonlyMap<strin
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
     // `writes` is read through latestWrite; target fields identify the Bot.
-  }, [target?.environmentId, target?.workspaceRoot, target?.slug, latestWrite]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [target?.environmentId, target?.workspaceRoot, target?.slug, latestWrite, connected]); // eslint-disable-line react-hooks/exhaustive-deps
   return snapshot;
 }
 
