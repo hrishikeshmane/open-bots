@@ -6,7 +6,7 @@
  *   rosterHandoffs(records, botId, nameOf, cardIn)  the row's lines: a tap the owner owes in this
  *                                            Bot's chat, or a card waiting in a handoff's own chat
  *                                            (needs-you), else an answer it still waits for
- *   botsWaitingOnOwner(records)              every Bot that has such a tap (the needs-you badge)
+ *   botsWaitingOnOwner(records)              the Bot each open decision counts on (the needs-you badge): one per record
  *
  * A tap is owed in every chat whose card offers it: a handoff waits in its sender's chat; an answer
  * waits in the chat of the Bot that wrote it (where the push goes, handoffEvents.mjs) and on the
@@ -104,8 +104,17 @@ export function handoffTapsOwedIn(records: ReadonlyArray<HandoffRecord>, botId: 
   return records.filter((record) => tapsOf(record, botId).length > 0).length;
 }
 
+/**
+ * The Bots each open decision counts on in the badge and "N Bots need you": ONE per record. A
+ * handoff counts on its sender; an answer on the Bot that wrote it (where its push opens), not
+ * also on the Bot it is for, whose row still says so (`rosterHandoffs`): one decision, one count
+ * (the Tasks page shows it as one row, tasks `buildTasks`).
+ */
 export function botsWaitingOnOwner(records: ReadonlyArray<HandoffRecord>): ReadonlySet<string> {
   const out = new Set<string>();
-  for (const record of records) for (const tap of owedIn(record)) out.add(tap.botId);
+  for (const record of records) {
+    const tap = owedIn(record)[0];
+    if (tap !== undefined) out.add(tap.botId);
+  }
   return out;
 }

@@ -1,0 +1,283 @@
+/**
+ * The Tasks page (docs/design/tasks.md), from what the browser already holds: across every Bot,
+ * what waits on you (oldest first), what is working (oldest first) and what finished today in the
+ * person's zone (newest first), plus the soonest routine still due today. Pure: the page, the
+ * sidebar's Tasks row and the tab's badge all read `waitingCount` from here, so they agree.
+ *
+ *   buildTasks(input)   { waiting, working, done, next, waitingCount }
+ *
+ * One decision is one row: an answer that waits for the owner's Send is shown once, on the Bot that
+ * wrote it (where its push opens), naming the Bot it is for (handoffs `botsWaitingOnOwner` agrees).
+ */
+import type { AttentionInput, ThreadPendingPreview } from "@open-bots/t3-adapter/types";
+
+import { dayKey, epochOf } from "../chat/format.ts";
+import type { HandoffRecord } from "../handoffs/record.ts";
+import { replyMarker } from "../routines/outcome.ts";
+import { deriveAttention } from "../roster/attention.ts";
+import { freshHandBack } from "../status/needsYou.ts";
+import { pendingRequestLabel, rosterStatus, statusLine, summarizeMessage, type RosterThread } from "../roster/status.ts";
+import { repliesAskYou } from "../roster/view.ts";
+
+/** A chat as T3's shell lists it (an adapter `ThreadSummary` fits). */
+export interface TaskChat extends AttentionInput {
+  readonly id: string;
+  readonly projectId: string;
+  readonly title?: string;
+  readonly activeRunId?: string | null;
+  readonly latestRunStartedAt?: string | null;
+  readonly helperOf?: string | null;
+}
+
+/** A chat's newest message (the adapter's `ThreadPreview`), when the browser has read it. */
+export interface TaskPreview {
+  readonly role: string;
+  readonly text: string;
+  readonly at: string | null;
+  readonly fromUser: boolean;
+  readonly streaming: boolean;
+  readonly pending?: ThreadPendingPreview | null;
+}
+
+export interface TaskBot {
+  readonly slug: string;
+  readonly name: string;
+  readonly projectId: string | null;
+  readonly homeThreadId: string | null;
+}
+
+/** A routine as the server lists it (the adapter's `RoutineView` fits). */
+export interface TaskRoutine {
+  readonly id: string;
+  readonly title: string;
+  readonly projectId: string;
+  readonly threadId: string | null;
+  readonly enabled: boolean;
+  readonly nextRunAt: string | null;
+  readonly lastRunAt: string | null;
+  /** "never" | "running" | "succeeded" | "failed". */
+  readonly lastRunStatus: string;
+}
+
+export interface TasksInput {
+  readonly now: number;
+  /** The person's zone (the routines' clock): "today" starts at its midnight. */
+  readonly timeZone?: string;
+  readonly bots: ReadonlyArray<TaskBot>;
+  readonly chats: ReadonlyArray<TaskChat>;
+  /** A chat's newest message: undefined while unknown, null when it has none. */
+  readonly preview?: (threadId: string) => TaskPreview | null | undefined;
+  /** The handoff ledger's open records, or null when it can't be read. */
+  readonly handoffs?: ReadonlyArray<HandoffRecord> | null;
+  /** Channel messages held for the owner, by Bot slug. */
+  readonly held?: ReadonlyMap<string, number>;
+  readonly routines?: ReadonlyArray<TaskRoutine>;
+  /** The group chat a seat chat belongs to (rooms), by chat id. */
+  readonly roomOf?: (threadId: string) => { readonly slug: string; readonly name: string } | null;
+  /** A Bot's name as its row shows it (bot-web `botName`); the slug when unknown. */
+  readonly nameOf?: (slug: string) => string;
+}
+
+export type WaitingKind = "question" | "approval" | "sign-in" | "handoff" | "answer" | "held" | "hand-back" | "failed";
+
+interface TaskBase {
+  /** Stable across rebuilds: the row's React key and the list's focus memory. */
+  readonly key: string;
+  /** The Bot it is about. */
+  readonly slug: string;
+  /** The chat it opens, or null for the Bot's home chat. */
+  readonly threadId: string | null;
+  readonly room: { readonly slug: string; readonly name: string } | null;
+  /** The row's one line. */
+  readonly line: string;
+  /** When it started waiting, working or finished (epoch ms), or null when unknown. */
+  readonly at: number | null;
+}
+
+export interface WaitingTask extends TaskBase {
+  readonly kind: WaitingKind;
+  /** The card's request (questions, approvals, sign-ins): `?card=` and the in-place answers. */
+  readonly requestId: string | null;
+  /** The other Bot of a handoff or an answer. */
+  readonly other: string | null;
+  /** What the pending request is about, when read: a question's options, an approval's call. */
+  readonly detail: ThreadPendingPreview | null;
+}
+
+export interface WorkingTask extends TaskBase {
+  /** The run a Stop interrupts, or null when there is none to stop. */
+  readonly runId: string | null;
+  /** A routine runs there now. */
+  readonly routineId: string | null;
+}
+
+export type DoneOutcome = "ok" | "quiet" | "failed";
+
+export interface DoneTask extends TaskBase {
+  readonly routineId: string | null;
+  readonly outcome: DoneOutcome;
+  /** Finished since the person last looked at its chat. */
+  readonly unread: boolean;
+}
+
+export interface NextTask {
+  readonly slug: string;
+  readonly routineId: string;
+  readonly title: string;
+  readonly at: number;
+}
+
+export interface Tasks {
+  readonly waiting: ReadonlyArray<WaitingTask>;
+  readonly working: ReadonlyArray<WorkingTask>;
+  readonly done: ReadonlyArray<DoneTask>;
+  readonly next: NextTask | null;
+  /** Waiting's rows: the number the tab, the favicon, the app badge and the sidebar's Tasks row show. */
+  readonly waitingCount: number;
+}
+
+const ACTIVE = new Set(["preparing", "starting", "queued", "running"]);
+const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
+
+/** Oldest first; an unknown time last, so an arrival never lands above what you are reading. */
+const oldestFirst = (a: { at: number | null; key: string }, b: { at: number | null; key: string }) =>
+  (a.at ?? Infinity) - (b.at ?? Infinity) || a.key.localeCompare(b.key);
+const newestFirst = (a: { at: number | null; key: string }, b: { at: number | null; key: string }) => (b.at ?? 0) - (a.at ?? 0) || a.key.localeCompare(b.key);
+
+/** A card's kind as the page groups it. */
+function cardKind(kind: string): "question" | "approval" | "sign-in" {
+  return kind === "user_input" ? "question" : kind === "auth_refresh" ? "sign-in" : "approval";
+}
+
+/** The card's line: a question's own words when read, else the roster's words for it. */
+function cardLine(request: NonNullable<AttentionInput["pendingRuntimeRequest"]>, detail: ThreadPendingPreview | null): string {
+  const question = detail?.questions?.[0];
+  if (cardKind(request.kind) === "question" && question) return summarizeMessage(question.question || question.header, 200) || "Has a question";
+  return pendingRequestLabel(request.kind, detail);
+}
+
+/** A chat runs at work (not only waiting on your answer), by the roster's attention rule. */
+function works(chat: TaskChat): boolean {
+  if (chat.pendingRuntimeRequest !== null) return false;
+  const state = deriveAttention(chat).state;
+  return state === "working" || state === "thinking";
+}
+
+export function buildTasks(input: TasksInput): Tasks {
+  const { now } = input;
+  const today = dayKey(now, input.timeZone);
+  const isToday = (epoch: number | null) => epoch !== null && dayKey(epoch, input.timeZone) === today;
+  const preview = input.preview ?? (() => undefined);
+  const nameOf = (slug: string) => input.nameOf?.(slug)?.trim() || input.bots.find((bot) => bot.slug === slug)?.name || "another Bot";
+  const room = (threadId: string) => input.roomOf?.(threadId) ?? null;
+  const byProject = new Map<string, TaskBot>();
+  for (const bot of input.bots) if (bot.projectId !== null) byProject.set(bot.projectId, bot);
+  const known = new Set(input.bots.map((bot) => bot.slug));
+  const homeOf = new Map(input.bots.map((bot) => [bot.slug, bot.homeThreadId] as const));
+  const chatOf = (slug: string, threadId: string | null) => (threadId === null || threadId === homeOf.get(slug) ? null : threadId);
+  const chats = input.chats.filter((chat) => !chat.helperOf && byProject.has(chat.projectId));
+  const routines = input.routines ?? [];
+
+  const waiting: Array<WaitingTask> = [];
+  const busy = new Set<string>();
+  for (const chat of chats) {
+    const bot = byProject.get(chat.projectId)!;
+    const request = chat.pendingRuntimeRequest;
+    if (request !== null) {
+      const read = preview(chat.id)?.pending ?? null;
+      const detail = read?.requestId === request.id ? read : null;
+      waiting.push({ key: `card:${request.id}`, kind: cardKind(request.kind), slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line: cardLine(request, detail), at: epochOf(request.createdAt), requestId: request.id, other: null, detail });
+      busy.add(chat.id);
+      continue;
+    }
+    // A failure nobody has looked at yet (the sidebar's red mark): it needs a Try again.
+    const attention = deriveAttention(chat);
+    if (attention.state === "failed" && rosterStatus(attention) === "error") {
+      const message = preview(chat.id);
+      const thread: RosterThread = { ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } };
+      waiting.push({ key: `failed:${chat.id}`, kind: "failed", slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line: statusLine(thread, attention), at: epochOf(chat.latestRunCompletedAt), requestId: null, other: null, detail: null });
+      busy.add(chat.id);
+    }
+  }
+
+  // The ledger: one row per decision. A handoff waits in its sender's chat; an answer on the Bot that wrote it.
+  for (const record of input.handoffs ?? []) {
+    if (record.state === "awaiting-owner" && known.has(record.source.botId)) {
+      waiting.push({ key: `handoff:${record.id}`, kind: "handoff", slug: record.source.botId, threadId: chatOf(record.source.botId, record.source.threadId), room: null, line: `Wants to hand off to ${nameOf(record.target.botId)}`, at: epochOf(record.updatedAt) ?? epochOf(record.createdAt), requestId: null, other: record.target.botId, detail: null });
+    } else if (record.state === "answer-awaiting-owner" && known.has(record.target.botId)) {
+      const where = record.delivery?.threadId ?? record.target.threadId;
+      waiting.push({ key: `answer:${record.id}`, kind: "answer", slug: record.target.botId, threadId: chatOf(record.target.botId, where), room: null, line: `Wrote an answer for ${nameOf(record.source.botId)}. Send it back?`, at: epochOf(record.updatedAt) ?? epochOf(record.createdAt), requestId: null, other: record.source.botId, detail: null });
+    }
+  }
+
+  for (const bot of input.bots) {
+    const held = input.held?.get(bot.slug) ?? 0;
+    if (held > 0) waiting.push({ key: `held:${bot.slug}`, kind: "held", slug: bot.slug, threadId: null, room: null, line: `${plural(held, "message")} held for you`, at: null, requestId: null, other: null, detail: null });
+    // A reply in its home chat that hands the next step back (a day at most): the badge's old rule.
+    const home = bot.homeThreadId === null ? null : (chats.find((chat) => chat.id === bot.homeThreadId) ?? null);
+    const message = home ? preview(home.id) : null;
+    if (home && message && !message.streaming && !busy.has(home.id) && !works(home)) {
+      const at = epochOf(message.at);
+      if (freshHandBack(at, now) && repliesAskYou({ ...home, updatedAt: home.latestRunCompletedAt ?? "", lastMessage: { role: message.role, text: message.text, fromUser: message.fromUser } })) {
+        waiting.push({ key: `hand-back:${home.id}`, kind: "hand-back", slug: bot.slug, threadId: null, room: null, line: summarizeMessage(message.text, 200), at, requestId: null, other: null, detail: null });
+        busy.add(home.id);
+      }
+    }
+  }
+
+  const routineIn = (chat: TaskChat) => routines.find((routine) => routine.lastRunStatus === "running" && (routine.threadId === chat.id || (routine.threadId === null && chat.id === byProject.get(chat.projectId)?.homeThreadId))) ?? null;
+  const working: Array<WorkingTask> = [];
+  for (const chat of chats) {
+    if (busy.has(chat.id) || !works(chat)) continue;
+    const bot = byProject.get(chat.projectId)!;
+    const routine = routineIn(chat);
+    const message = preview(chat.id);
+    const words = message && !message.fromUser && message.role !== "user" && message.streaming ? summarizeMessage(message.text, 200) : "";
+    const line = routine ? routine.title : words || deriveAttention(chat).label || "Working…";
+    working.push({ key: `working:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at: epochOf(chat.latestRunStartedAt) ?? epochOf(routine?.lastRunAt), runId: chat.activeRunId ?? null, routineId: routine?.id ?? null });
+    busy.add(chat.id);
+  }
+
+  const done: Array<DoneTask> = [];
+  const explained = new Set<string>();
+  for (const routine of routines) {
+    const at = epochOf(routine.lastRunAt);
+    if (!isToday(at) || (routine.lastRunStatus !== "succeeded" && routine.lastRunStatus !== "failed")) continue;
+    const bot = byProject.get(routine.projectId);
+    if (!bot) continue;
+    const threadId = routine.threadId ?? bot.homeThreadId;
+    const chat = threadId === null ? null : (chats.find((candidate) => candidate.id === threadId) ?? null);
+    // The chat's latest run is this routine's when it started at or after the routine fired.
+    const latest = chat !== null && (epochOf(chat.latestRunStartedAt) ?? 0) >= at! - 60_000;
+    if (chat !== null && latest) explained.add(chat.id);
+    if (chat !== null && busy.has(chat.id) && latest) continue;
+    const message = latest && chat ? preview(chat.id) : undefined;
+    const marker = message && !message.fromUser ? replyMarker(message.text) : null;
+    const outcome: DoneOutcome = routine.lastRunStatus === "failed" || marker?.kind === "failure" ? "failed" : marker?.kind === "quiet" ? "quiet" : "ok";
+    const unread = latest && chat !== null && deriveAttention(chat).unread;
+    done.push({ key: `routine:${routine.id}`, slug: bot.slug, threadId: chatOf(bot.slug, threadId), room: null, line: routine.title, at, routineId: routine.id, outcome, unread });
+  }
+  for (const chat of chats) {
+    const at = epochOf(chat.latestRunCompletedAt);
+    if (busy.has(chat.id) || explained.has(chat.id) || !isToday(at) || ACTIVE.has(chat.status)) continue;
+    const bot = byProject.get(chat.projectId)!;
+    const message = preview(chat.id);
+    const attention = deriveAttention(chat);
+    const failed = chat.status === "failed";
+    const marker = message && !message.fromUser && message.role !== "user" ? replyMarker(message.text) : null;
+    const line = failed ? statusLine({ ...chat, updatedAt: chat.latestRunCompletedAt ?? "", lastMessage: message === undefined ? undefined : message && { role: message.role, text: message.text, fromUser: message.fromUser } }, attention) : message && !message.fromUser && message.role !== "user" && marker === null ? summarizeMessage(message.text, 200) : "";
+    done.push({ key: `done:${chat.id}`, slug: bot.slug, threadId: chatOf(bot.slug, chat.id), room: room(chat.id), line, at, routineId: null, outcome: failed || marker?.kind === "failure" ? "failed" : marker?.kind === "quiet" ? "quiet" : "ok", unread: attention.unread });
+  }
+
+  const next =
+    routines
+      .flatMap((routine): Array<NextTask> => {
+        const at = epochOf(routine.nextRunAt);
+        const bot = byProject.get(routine.projectId);
+        return routine.enabled && bot && at !== null && at >= now && isToday(at) ? [{ slug: bot.slug, routineId: routine.id, title: routine.title, at }] : [];
+      })
+      .toSorted((a, b) => a.at - b.at || a.routineId.localeCompare(b.routineId))[0] ?? null;
+
+  const sortedWaiting = waiting.toSorted(oldestFirst);
+  return { waiting: sortedWaiting, working: working.toSorted(oldestFirst), done: done.toSorted(newestFirst), next, waitingCount: sortedWaiting.length };
+}
