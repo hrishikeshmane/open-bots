@@ -394,8 +394,9 @@ export function useFeedWindow(options: {
       holdAt(anchor, element, find);
       // Rows this commit mounted may change height in a render of their own right after it (a long
       // reply folds once measured): the same place is held again once those have run, before paint.
+      // Not once anything else scrolled the feed in that task (the find bringing its match into view).
       queueMicrotask(() => {
-        if (anchored.current() || !element.isConnected) return;
+        if (anchored.current() || !element.isConnected || element.scrollTop !== committedTop.current) return;
         holdAt(anchor, element, find);
         committedTop.current = element.scrollTop;
         capture();
