@@ -38,7 +38,7 @@
  * the window. `fieldGrowth()` on the handle says how many px of the composer's height are the
  * field's own lines beyond the first, so the feed can tell your typing from a card docking.
  */
-import { composerKeyAction, composerPlaceholder, dispatchLabel, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
+import { composerKeyAction, composerPlaceholder, dispatchLabel, PHONE_PLACEHOLDER_CHARS, REDIRECT_SEND_LABEL, redirectDeniesLine, redirectPlaceholder, type RedirectTargets, resolveDispatch, splitQuote, withQuote } from "@open-bots/bot-kit/chat";
 import { attachmentRoute, formatFileSize, MAX_FILES_PER_MESSAGE, MAX_IMAGE_BYTES, MODEL_IMAGE_ACCEPT, modelImageType, withFileTrailers, withinFileCap, type FileEntry } from "@open-bots/bot-kit/files";
 import { ComposerCommandMenu } from "@open-bots/bot-ui/chat/ComposerCommandMenu";
 import { ComposerImageThumbnail } from "@open-bots/bot-ui/chat/ComposerImageThumbnail";
@@ -963,7 +963,7 @@ export const Composer = memo(forwardRef<
       ? ""
       : dragging && canAttach
         ? props.onUploadFile || attachFiles ? "Drop files to attach" : "Drop images to attach"
-    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48, props.redirectTargets) : composerPlaceholder(props.botName, working ? dispatch : "start", props.phone ? 12 : 48).replace(/…{2,}$/u, "…")));
+    : (props.placeholder ?? (redirecting ? redirectPlaceholder(props.botName, props.phone ? 12 : 48, props.redirectTargets, props.phone ? PHONE_PLACEHOLDER_CHARS : undefined) : composerPlaceholder(props.botName, working ? dispatch : "start", props.phone ? 12 : 48, props.phone ? PHONE_PLACEHOLDER_CHARS : undefined).replace(/…{2,}$/u, "…")));
   const showStop = working;
   const sendLabel = redirecting ? REDIRECT_SEND_LABEL : dispatchLabel(dispatch);
   // ⌘↵ is named only where it does something else (a held turn queues either way).
