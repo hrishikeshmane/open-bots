@@ -1,18 +1,21 @@
 #!/usr/bin/env node
 // CP-05 end to end through REAL T3 with a STUB model (no model call, no credentials): a Claude
 // Bot's first run fails before Claude saved its first prompt (the sandbox tools are missing, so
-// the CLI stops at start), which leaves T3's provider thread on a native session with no
-// transcript. A private throwaway T3 (this checkout's launcher, a scratch state dir, T3 on
-// --t3-port, its control API on --control-port; never 3773/3774 or the shared 4773/4779) runs a
-// claude-bots Bot on the native Claude binary, its model a local Anthropic Messages stub.
-//   1. no sandbox tools: the first turn fails at start, and Claude saved no transcript;
-//   2. the tools installed, the next turn still fails: T3 resumes the session Claude never made
-//      ("No conversation found with session ID …") (control: why the repair is needed);
-//   3. the launcher's repair (POST /v1/bots/:bot/chats/:thread/claude-session, what bot-web calls
-//      before such a send) writes an empty transcript for it and restarts the chat's session, and
-//      the next turn replies: T3's own recovery (resume refused, a fresh native session with a
-//      context handoff); a second repair finds nothing to do. (Measured: without the restart the
-//      repair alone does not help, T3 skips the transcript check while the failed query names the id.)
+// the CLI stops at start). A private throwaway T3 (this checkout's launcher, a scratch state dir,
+// T3 on --t3-port, its control API on --control-port; never 3773/3774 or the shared 4773/4779) runs
+// a claude-bots Bot on the native Claude binary, its model a local Anthropic Messages stub.
+//   1. no sandbox tools on the Bot's PATH (a host's own bwrap and socat are hidden from it, so this
+//      runs the same with or without them): the first turn fails at start for the sandbox, and
+//      Claude saved no transcript; bot-web's predicate then asks for the repair before the next send;
+//   2. the tools installed: the repair bot-web calls before that send (POST
+//      /v1/bots/:bot/chats/:thread/claude-session) writes an empty transcript for the one session
+//      Claude never saved, and the next turn replies, the chat's earlier message handed to a fresh
+//      session (T3's own recovery). The chat's session is not running after the failed start, so
+//      there is nothing to restart ("none"). Measured on T3 0.1.15 (e2e-green, 2026-12-12): without
+//      the repair that turn now replies too (the pinned server falls back to a fresh session by
+//      itself); before it, it failed "No conversation found with session ID …";
+//   3. bot-web's predicate no longer asks, and a second repair finds nothing to do (the fresh
+//      session has its transcript).
 //
 //   node scripts/qa/claude-stale-session-e2e.ts [--t3-port 4881 --control-port 4882] [--claude <native binary>] [--keep]
 import { execFileSync } from "node:child_process";
@@ -31,6 +34,8 @@ import { withT3Script } from "../../packages/t3-adapter/src/script.ts";
 import type { ThreadChatView } from "../../packages/t3-adapter/src/types.ts";
 // @ts-ignore: plain JS helpers
 import { findNativeClaude, nativeClaudeBin } from "../lib/nativeClaude.mjs";
+// @ts-ignore: plain JS helpers
+import { sandboxToolsSource, seedSandboxTools } from "../lib/privateStack.mjs";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const { values } = parseArgs({
@@ -49,14 +54,27 @@ if (!native.path) {
   console.log(`no native Claude here (${native.error}): nothing to check`);
   process.exit(2);
 }
-const devTools = path.join(os.homedir(), "opne-bots-dev", "tools");
-if (!fs.existsSync(path.join(devTools, "sandbox-tools.json"))) {
-  console.log(`no sandbox tools in ${devTools} (run \`npm run openbots -- tools install\`): nothing to check`);
+const SANDBOX_BINARIES = ["bwrap", "socat"];
+const SYSTEM_DIRS = ["/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+const isProgram = (file: string) => {
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+};
+// Step 2 installs the tools: the launcher's own copies (a lane's, else the dev root's), else this host's.
+const toolsSource = sandboxToolsSource() as string | null;
+if (toolsSource === null && !SANDBOX_BINARIES.every((binary) => SYSTEM_DIRS.some((dir) => isProgram(path.join(dir, binary))))) {
+  console.log("no sandbox tools to install (run `npm run openbots -- tools install`) and no system bwrap and socat: nothing to check");
   process.exit(2);
 }
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let failures = 0;
+/** Why this host can't run the rest (exit 2), once found. */
+let cannotRun: string | null = null;
 const check = (name: string, ok: boolean, detail?: unknown) => {
   if (!ok) failures += 1;
   const text = detail === undefined ? "" : typeof detail === "string" ? detail : JSON.stringify(detail);
@@ -72,7 +90,7 @@ const stub = http.createServer((req, res) => {
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
     if (!(req.url ?? "").startsWith("/v1/messages") || (req.url ?? "").includes("count_tokens")) {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ input_tokens: 10 }));
+      res.writeHead(200, { "content-type": "application/json", connection: "close" }).end(JSON.stringify({ input_tokens: 10 }));
       return;
     }
     requests += 1;
@@ -81,7 +99,7 @@ const stub = http.createServer((req, res) => {
     } catch {
       bodies.push("");
     }
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "close" });
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     const usage = { input_tokens: 10, output_tokens: 5, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
     send("message_start", { type: "message_start", message: { id: `msg_stub_${requests}`, type: "message", role: "assistant", model: "claude-stub", content: [], stop_reason: null, stop_sequence: null, usage } });
@@ -93,6 +111,8 @@ const stub = http.createServer((req, res) => {
     res.end();
   });
 });
+// Every answer closes its connection: Claude must never reuse a socket the stub's keep-alive timer
+// (5 s) is closing, which it reads as "Connection dropped (ECONNRESET)" and, with no retries, ends the turn.
 const stubUrl = await new Promise<string>((resolve) => stub.listen(0, "127.0.0.1", () => resolve(`http://127.0.0.1:${(stub.address() as { port: number }).port}`)));
 const STUB_ENV: Record<string, string> = {
   ANTHROPIC_BASE_URL: stubUrl,
@@ -126,6 +146,30 @@ const openbots = (...args: Array<string>) => execFileSync(process.execPath, [pat
 const t3Url = `http://127.0.0.1:${values["t3-port"]}`;
 const t3 = (...scopes: Array<string>) => ({ url: t3Url, token: (JSON.parse(openbots("token", "--json", ...scopes.flatMap((scope) => ["--scope", scope]))) as { token: string }).token });
 /** Every Claude transcript in the private claude-bots dir. */
+/**
+ * `pathValue` without bwrap or socat: each dir that has one is replaced by a scratch dir of links to
+ * everything else in it. Claude finds them on its own PATH, so a host's own are hidden this way.
+ */
+const withoutSandbox = (pathValue: string) => {
+  const hidden: Array<string> = [];
+  const dirs = pathValue.split(path.delimiter).map((dir, index) => {
+    if (!dir || !SANDBOX_BINARIES.some((binary) => isProgram(path.join(dir, binary)))) return dir;
+    const copy = path.join(scratch, "no-sandbox", String(index));
+    fs.mkdirSync(copy, { recursive: true });
+    for (const name of fs.readdirSync(dir)) if (!SANDBOX_BINARIES.includes(name)) fs.symlinkSync(path.join(dir, name), path.join(copy, name));
+    hidden.push(dir);
+    return copy;
+  });
+  return { value: dirs.join(path.delimiter), hidden, left: SANDBOX_BINARIES.filter((binary) => dirs.some((dir) => dir && isProgram(path.join(dir, binary)))) };
+};
+/** What the private T3 logged since `from` (its server log's length then). */
+const serverLog = (from = 0) => {
+  try {
+    return fs.readFileSync(path.join(scratch, "logs", "server.log"), "utf8").slice(from);
+  } catch {
+    return "";
+  }
+};
 const transcripts = () => {
   const root = path.join(scratch, "claude-bots", "projects");
   if (!fs.existsSync(root)) return [];
@@ -144,8 +188,17 @@ try {
   fs.writeFileSync(settingsFile, `${JSON.stringify(settings, null, 2)}\n`, { mode: 0o600 });
   const info = await control.ensureBotsProvider();
   if (!info.ok) throw new Error(`ensure: ${info.error}`);
-  check("setup: no sandbox tools yet (the QA host's state)", info.value.sandbox.available === false, info.value.sandbox);
-  const environment = [...info.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))];
+  // The Bot's PATH, as the launcher builds it, without bwrap and socat (none in the scratch state yet; a host's own hidden).
+  let bare = { value: "", hidden: [] as Array<string>, left: [] as Array<string> };
+  const environment = [
+    ...info.value.providerEnvironment.map((entry) => {
+      if (entry.name !== "PATH") return entry;
+      bare = withoutSandbox(entry.value);
+      return { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, bare.value)}${path.delimiter}${bare.value}` };
+    }),
+    ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value })),
+  ];
+  check("setup: no sandbox tools on the Bot's PATH yet (a host's own are hidden from it)", bare.value !== "" && bare.left.length === 0, { launcher: info.value.sandbox, hidden: bare.hidden, left: bare.left });
   const register = async (environment: ReadonlyArray<{ readonly name: string; readonly value: string }>) => {
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.upsertProviderInstance("claude-bots", botsProviderInstanceConfig(info.value.configDir, environment, true)));
     await withT3Script(t3("providers:manage", "orchestration:operate", "orchestration:read"), (client) => client.refreshProvider("claude-bots"));
@@ -184,40 +237,51 @@ try {
   const errorsOf = (chat: ThreadChatView) => chat.items.filter((item) => item.kind === "error" && item.runId === chat.runs.at(-1)?.id).map((item) => (item.kind === "error" ? item.message : ""));
   const repliesOf = (chat: ThreadChatView) => chat.items.filter((item) => item.kind === "assistant" && item.runId === chat.runs.at(-1)?.id).map((item) => (item.kind === "assistant" ? item.text : ""));
 
-  // 1. The first turn fails at start: the sandbox is required and its tools are missing.
+  // 1. The first turn fails at start: the sandbox is required and its tools are missing. The pinned
+  // server shows its own words for a turn that could not start ("The provider could not start this
+  // turn…") and logs Claude's reason; the Bot's setup page says the sandbox is unavailable.
+  const logFrom = serverLog().length;
   const first = await turn("hello STALE-ONE");
-  check("1: the first turn fails before Claude starts (the sandbox is unavailable)", first.runs.at(-1)?.status === "failed" && errorsOf(first).some((text) => /sandbox/i.test(text)), { status: first.runs.at(-1)?.status, errors: errorsOf(first) });
+  const why = /Sandbox required but unavailable[^\n'"]{0,160}/.exec(serverLog(logFrom))?.[0] ?? null;
+  check("1: the first turn fails before Claude starts (the sandbox is unavailable)", first.runs.at(-1)?.status === "failed" && (why !== null || errorsOf(first).some((text) => /sandbox/i.test(text))), { status: first.runs.at(-1)?.status, errors: errorsOf(first), logged: why });
   check("1: Claude saved no transcript for the session T3 started", transcripts().length === 0, transcripts());
   check("1: bot-web's predicate asks for the repair before the next send", claudeSessionMayBeStale(first, "claude-bots"));
 
-  // 2. The tools arrive; T3 still resumes the session Claude never made.
-  fs.cpSync(devTools, path.join(scratch, "tools"), { recursive: true });
+  // 2. The tools arrive (the launcher's own copies, else this host's on the launcher's PATH).
+  if (toolsSource !== null) seedSandboxTools(scratch);
   const withTools = await control.ensureBotsProvider();
+  if (toolsSource === null && !(withTools.ok && withTools.value.sandbox.available)) {
+    cannotRun = `this host's own bwrap and socat don't work for the sandbox (${JSON.stringify(withTools.ok ? withTools.value.sandbox.missing : withTools.error)}) and there are no tools to install: nothing more to check`;
+    throw new Error(cannotRun);
+  }
   check("2: the sandbox tools are installed", withTools.ok && withTools.value.sandbox.available === true, withTools.ok ? withTools.value.sandbox : withTools.error);
   if (withTools.ok) await register([...withTools.value.providerEnvironment.map((entry) => (entry.name === "PATH" ? { name: "PATH", value: `${nativeClaudeBin(native.path, claudeBin, entry.value)}${path.delimiter}${entry.value}` } : entry)), ...Object.entries(STUB_ENV).map(([name, value]) => ({ name, value }))]);
   // The thread's session restarts (bot-web's restart after a settings change), so the next turn runs with the tools on PATH.
   const restarted = await withT3Script(t3("orchestration:operate", "orchestration:read"), (client) => client.restartIdleSession(threadId));
   check("2: the chat's quiet session restarts onto the new PATH", restarted === "restarted" || restarted === "none", restarted);
-  const second = await turn("again STALE-TWO");
-  check('2 control: without the repair the next turn fails with "No conversation found with session ID"', second.runs.at(-1)?.status === "failed" && errorsOf(second).some((text) => /No conversation found with session ID/.test(text)), { status: second.runs.at(-1)?.status, errors: errorsOf(second), requests });
-
-  // 3. The repair, then a turn that replies.
+  // bot-web asks for the repair before this send (the predicate above).
   const repaired = await control.repairClaudeSession(slug, threadId);
-  check("3: the launcher repairs the one session Claude never saved (an empty transcript) and restarts the chat's session", repaired.ok && repaired.value.repaired.length === 1 && repaired.value.restarted === "restarted" && transcripts().some((entry) => entry.size === 0 && entry.name === `${repaired.value.repaired[0]}.jsonl`), repaired.ok ? { repaired: repaired.value.repaired, transcripts: transcripts() } : repaired.error);
+  check(
+    "2: the launcher repairs the one session Claude never saved (an empty transcript); the chat's session is not running, or restarts",
+    repaired.ok && repaired.value.repaired.length === 1 && (repaired.value.restarted === "restarted" || repaired.value.restarted === "none") && transcripts().some((entry) => entry.size === 0 && entry.name === `${repaired.value.repaired[0]}.jsonl`),
+    repaired.ok ? { repaired: repaired.value, transcripts: transcripts() } : repaired.error,
+  );
   const asked = requests;
-  const third = await turn("third time STALE-THREE");
-  check("3: the next turn replies (T3 starts a fresh session with the chat's context)", third.runs.at(-1)?.status === "completed" && repliesOf(third).includes("done") && requests > asked, { status: third.runs.at(-1)?.status, replies: repliesOf(third), errors: errorsOf(third) });
-  // T3's fallback hands the chat's earlier messages to the fresh session (a context handoff): they reach the model.
-  const handed = bodies.slice(asked).join("\n");
-  const markers = { one: handed.includes("STALE-ONE"), two: handed.includes("STALE-TWO"), three: handed.includes("STALE-THREE") };
-  check("3: the fresh session's request carries both earlier messages and the new one (T3's handoff reached the model)", markers.one && markers.two && markers.three, markers);
-  check("3: and bot-web's predicate no longer asks", !claudeSessionMayBeStale(third, "claude-bots"));
+  const second = await turn("again STALE-TWO");
+  check("2: the next turn replies (no \"No conversation found with session ID\")", second.runs.at(-1)?.status === "completed" && repliesOf(second).includes("done") && requests > asked, { status: second.runs.at(-1)?.status, replies: repliesOf(second), errors: errorsOf(second), requests });
+  const sent = bodies.slice(asked).join("\n");
+  check("2: the fresh session's request carries the failed turn's message and the new one (T3's handoff reached the model)", sent.includes("STALE-ONE") && sent.includes("STALE-TWO"), { one: sent.includes("STALE-ONE"), two: sent.includes("STALE-TWO") });
+
+  // 3. Settled: nothing more to repair.
+  check("3: and bot-web's predicate no longer asks", !claudeSessionMayBeStale(second, "claude-bots"));
   const again = await control.repairClaudeSession(slug, threadId);
   check("3: a second repair finds nothing to do (the fresh session has its transcript)", again.ok && again.value.repaired.length === 0 && transcripts().some((entry) => entry.size > 0), again.ok ? { again: again.value, transcripts: transcripts() } : again.error);
   say(`stub model requests: ${requests} (no other model was reachable)`);
 } catch (error) {
-  failures += 1;
-  say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  if (cannotRun === null) {
+    failures += 1;
+    say(`FAIL  ${error instanceof Error ? (error.stack ?? error.message) : String(error)}`);
+  } else say(cannotRun);
 } finally {
   try {
     openbots("stop");
@@ -228,5 +292,6 @@ try {
   if (values.keep) say(`kept ${scratch}`);
   else fs.rmSync(scratch, { recursive: true, force: true });
 }
+if (cannotRun !== null && failures === 0) process.exit(2);
 say(failures === 0 ? "claude stale session e2e: all checks passed" : `claude stale session e2e: ${failures} failed`);
 process.exit(failures === 0 ? 0 : 1);
