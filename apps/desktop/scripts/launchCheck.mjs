@@ -159,7 +159,7 @@ const trayItems = () =>
       }
     })
     .filter((event) => event?.event === "item");
-/** One session-bus call, through gdbus. */
+/** One session-bus call, through gdbus. Each argument is GVariant text: a number with its type (`int32 -1`), as gdbus reads a bare `-1` as an option. */
 const gdbus = (args) => NodeChildProcess.spawnSync("gdbus", ["call", "--session", ...args], { encoding: "utf8", timeout: 30_000 });
 
 let output = "";
@@ -397,15 +397,15 @@ try {
     if (item) {
       const props = gdbus(["--dest", item.bus, "--object-path", item.path, "--method", "org.freedesktop.DBus.Properties.GetAll", "org.kde.StatusNotifierItem"]);
       const menuPath = /'Menu': <objectpath '([^']+)'>/.exec(props.stdout)?.[1] ?? null;
-      say(`tray item: ${props.stdout.trim().slice(0, 400) || props.stderr.trim()}`);
-      const layout = menuPath ? gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.GetLayout", "0", "-1", "[]"]) : { stdout: "", stderr: "no Menu property" };
+      say(`tray item: ${props.stdout.replace(/<\[\(\d+, \d+, \[byte [^\]]*\]\)\]>/g, "<pixmap>").trim().slice(0, 500) || props.stderr.trim()}`);
+      const layout = menuPath ? gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.GetLayout", "int32 0", "int32 -1", "@as []"]) : { stdout: "", stderr: "no Menu property" };
       const labels = [...layout.stdout.matchAll(/'label': <'([^']*)'>/g)].map((match) => match[1].replaceAll("_", ""));
       const want = ["Open OpenBots", "Quick Ask…", "Quit, Keep Bots Running", "Quit and Stop Bots"];
       check("its menu has the app's items", want.every((label) => labels.includes(label)), labels.join(" | ") || layout.stderr.trim().slice(0, 200));
       // Each item is "(id, {props…}, [children])": the id of the quit item, clicked as a panel does.
       const quitId = /\((\d+), \{[^}]*'label': <'Quit, Keep Bots Running'>/.exec(layout.stdout)?.[1] ?? null;
       if (quitId !== null) {
-        const clicked = gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.Event", quitId, "clicked", "<0>", "0"]);
+        const clicked = gdbus(["--dest", item.bus, "--object-path", menuPath, "--method", "com.canonical.dbusmenu.Event", `int32 ${quitId}`, "'clicked'", "<int32 0>", "uint32 0"]);
         quitByTray = clicked.status === 0;
         if (!quitByTray) say(`the tray's quit item didn't take the click: ${clicked.stderr.trim().slice(0, 200)}`);
       } else say("no id for the tray's quit item in its menu layout");

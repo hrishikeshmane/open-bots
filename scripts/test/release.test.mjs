@@ -55,7 +55,7 @@ describe("a release's files", () => {
     assert.ok(notes.indexOf("Click Done") < notes.indexOf("Open Anyway"), "Done comes before Open Anyway");
     // What nobody has tried on the real thing is said, not left out.
     assert.match(notes, /## What this alpha hasn't been tried on/);
-    for (const untried of [/Always on, across a restart, on Linux/, /Linux desktop app on a real desktop/, /An iPhone/, /Windows/]) assert.match(notes, untried);
+    for (const untried of [/Always on across a real reboot on Linux/, /Linux desktop app on a real desktop/, /An iPhone/, /Windows/]) assert.match(notes, untried);
     assert.match(notes, /On Linux it has no network at all/);
     assert.doesNotMatch(notes, /\brooms?\b/i);
     // A Mac person is told what is missing there, rather than left to look for it.

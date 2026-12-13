@@ -182,6 +182,28 @@ it runs on. Its header lists the options; a release build is
   the login item's ProgramArguments (`openbots service show`) are run by hand with launchd's
   environment and must start OpenBots, and `openbots stop` must stop them. Never the runner's own
   service manager. Linux needs a display: `xvfb-run -a node scripts/launchCheck.mjs …`.
+- **Beyond "it opened" (Linux).** `always-on.yml`'s desktop job builds the AppImage and the deb.
+  It runs the launch check on each with three more flags, under
+  `dbus-run-session -- xvfb-run -a`:
+  - `--second-instance`: a second launch exits 0 and leaves one app with one window.
+  - `--deep-link`: `openbots://settings` on a second launch opens Settings in the first window.
+    Then `xdg-open openbots://settings/general` reaches the same window, which proves the scheme's
+    handler is the app's desktop entry: the AppImage's own `openbots.desktop`, or the deb's
+    `openbots-desktop.desktop`.
+  - `--tray`: the tray icon registers with a StatusNotifier watcher, a stand-in for a panel's
+    (`scripts/sniWatcher.py`, PyGObject). Its menu, read over `com.canonical.dbusmenu`, has the
+    app's items, and clicking "Quit, Keep Bots Running" there quits the app.
+
+  The job lets Chromium's own sandbox run
+  (`kernel.apparmor_restrict_unprivileged_userns=0`), because a launch that `xdg-open` starts
+  has no `--no-sandbox`.
+
+  Not shown: a real panel drawing the icon, a window manager's focus (xvfb has none, so "focuses
+  the first" is seen only as the first window taking the link), and `xdg-open` with a path that
+  has a space (generic `xdg-open` can't run a quoted `Exec`; GNOME's and KDE's openers can). The
+  release workflow's desktop step is unchanged. To run the same checks on every build, its Linux
+  step's two launch checks take the three flags under `dbus-run-session --`, with `xdg-utils`,
+  `python3-gi` and `dbus` installed and the sysctl above.
 
 Building the Linux app needs glibc 2.28 or newer and, for the `.deb`, `ar` (binutils). On an older
 host build it in a container: Ubuntu 24.04 with Node, `xvfb`, `binutils`, `libatomic1` and the
