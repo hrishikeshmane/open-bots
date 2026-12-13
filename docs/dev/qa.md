@@ -241,6 +241,14 @@ form (`template-preview-customize`; `BotForm fold`: the rest under More options)
 Bots, Home and setup's First Bot step offer only "Start with OpenBot" (`bots/FirstBotOffer.tsx`). Nothing navigates to `/bots/<slug>/apps` after
 a create. A Bot's Hide/Duplicate/Export/Delete are its panel's Advanced › Actions rows.
 
+## The fallback's input
+
+`node scripts/qa/fallback-probe.ts [--state-root DIR] [--t3-port 5175 --control-port 5176 --web-port 5177] [--keep]`
+on a private stack with the fake agent (no browser, no build): one chat per `/fail usage|network|auth|model` and a
+plain `/fail`. For each it prints what T3 records for the failed run (status, item kinds, the error's class, code,
+message and reset time) and checks the fallback design's decision on it (bot-kit chat `failureAction`, fallback
+`turnDidWork` and `shouldFallBack`; docs/design/fallback.md). Nothing switches. About 1 min.
+
 ## The model picker
 
 `node scripts/qa/model-picker-e2e.ts --out DIR [--state-root DIR] [--t3-port 5165 --control-port 5166 --web-port
