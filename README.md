@@ -12,7 +12,7 @@
 AI Bots that run on your own computer.
 Each Bot has its own job, memory and apps, plus browser use and computer use.
 There's no OpenBots subscription. Bots run on the Claude Code or Codex subscription you already have.
-A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included.
+A desktop app for Mac and Linux, a web app that installs on your phone, and a CLI, all included. On Windows it runs through WSL 2 (tried on GitHub's Windows Server runner, not yet by a person on Windows 11).
 
 ## Install
 
@@ -22,6 +22,7 @@ A desktop app for Mac and Linux, a web app that installs on your phone, and a CL
 | --- | --- |
 | Mac (Apple silicon) | [Download for Mac](https://github.com/hrishikeshmane/open-bots/releases) (`.dmg`) |
 | Linux | [Download for Linux](https://github.com/hrishikeshmane/open-bots/releases) (`.deb` for Debian and Ubuntu, `.AppImage` for the rest; x64 and arm64) |
+| Windows | No app yet: install it in a terminal inside WSL 2, and use it in your Windows browser ([On Windows](docs/guide/windows.md)) |
 
 **In a terminal**, on a server or a computer without a desktop:
 

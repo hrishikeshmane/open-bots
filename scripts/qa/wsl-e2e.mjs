@@ -161,6 +161,7 @@ try {
         const health = log("windows-health", fetchFromWindows(`http://127.0.0.1:${controlPort}/v1/health`));
         check(`Windows reaches the launcher at http://127.0.0.1:${controlPort}/v1/health`, health.status === 0 && /^status=200/m.test(health.stdout) && /"ok"\s*:\s*true/.test(health.stdout), (health.stdout.split("\n")[0] ?? "").trim() || health.stderr.trim().slice(0, 200));
         if (values.shot) shotFromWindows(path.resolve(values.shot));
+        browserInWsl();
       } else if (inWsl) {
         say("interop is off: the Windows-side checks are skipped");
       }
@@ -172,6 +173,22 @@ try {
     if (started) check("openbots stop", stopped.status === 0, stopped.stderr.trim().split("\n").at(-1) ?? "");
   }
   served.kill();
+}
+
+/**
+ * A Bot's browser inside WSL: `openbots tools install` downloads it as the Computer tab would, then
+ * what a fresh Ubuntu lacks for it to start (ldd's "not found"), said, not failed: docs/guide/windows.md.
+ */
+function browserInWsl() {
+  const got = log("tools-install", openbots(["tools", "install"], { timeout: 600_000 }));
+  const root = path.join(state, "t3", "tools", "chrome-headless-shell", "linux64");
+  const shell = fs.existsSync(root) ? fs.readdirSync(root).map((v) => path.join(root, v, "chrome-headless-shell")).find((file) => fs.existsSync(file)) : undefined;
+  check("a Bot's browser downloads inside WSL (openbots tools install)", got.status === 0 && shell !== undefined, shell ?? `${got.stdout}${got.stderr}`.trim().split("\n").slice(-2).join(" "));
+  if (shell === undefined) return;
+  const missing = spawnSync("ldd", [shell], { encoding: "utf8" }).stdout.split("\n").filter((line) => /not found/.test(line)).map((line) => line.trim().split(/\s/)[0]);
+  say(`the browser's libraries a fresh Ubuntu lacks: ${missing.length ? missing.join(", ") : "none"}`);
+  const version = spawnSync(shell, ["--version"], { encoding: "utf8", timeout: 30_000 });
+  say(`chrome-headless-shell --version: status ${version.status} ${`${version.stdout}${version.stderr}`.trim().split("\n")[0]}`);
 }
 
 /** Windows' own headless browser renders the web app (no pairing: its first screen) to `file`. */
