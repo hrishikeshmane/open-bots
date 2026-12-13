@@ -309,6 +309,19 @@ export function DecisionDock(props: {
     return first.kind === "batch" ? `${first.key}|${first.rows.map((row) => row.key).join(",")}` : first.key;
   })();
   const settling = useSettlingFront(frontKey);
+  // A question that came while you watch took the focus as it mounted, and its settle (inert) took
+  // it away again, to the page: once it settles it takes it back, so its letters and Enter work as
+  // after a reload (QA b-06). Not if the focus went anywhere else meanwhile.
+  const settled = useRef<string | null>(null);
+  useEffect(() => {
+    const was = settled.current;
+    settled.current = settling;
+    if (settling !== null || was === null) return;
+    const active = document.activeElement;
+    if (active !== null && active !== document.body) return;
+    const card = [...(root.current?.querySelectorAll<HTMLElement>("[data-dock-item=question]") ?? [])].find((item) => item.dataset.rowKey === was);
+    card?.querySelector<HTMLElement>("[data-testid=question-option]")?.focus({ preventScroll: true });
+  }, [settling]);
   const labelOf = (entry: (typeof entries)[number]) => (entry.kind === "single" ? decisionLabel(entry.row) : batchLook(entry.kind === "held" ? entry.held.batch : entry).title.replace(/\?$/, ""));
   // Each card's number is its place in the order they came (oldest first), whichever is in front.
   const arrival = (entry: (typeof entries)[number]) => entries.indexOf(entry);
