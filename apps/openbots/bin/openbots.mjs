@@ -146,13 +146,13 @@ Commands:
                         the browsers paired with this install (label, paired, last seen, id); sign one out
   token [--json] [--ttl 15m] [--fresh] [--scope S]... | --revoke <id> | --prune
                         a scoped server bearer for scripts (--scope read, or operate: read and act)
-  answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <slug>]
-                        answer an approval card from the terminal (its id from status --bots --json):
+  answer <card> --preview | --decision decline | --decision allow --user-approved --expect <hash> [--bot <name>]
+                        answer an approval card from the terminal (its id as status --bots shows it):
                         decline needs nothing; allow only with --user-approved, the owner's yes for
                         that card (else NEEDS_USER_APPROVAL, nothing sent); allow is Allow once
-  routines [--bot <slug>] [--json] | routines run <id>
+  routines [--bot <name>] [--json] | routines run <id>
                         your Bots' routines and when they run next; run one now
-  receipts --bot <slug> [--limit N] [--json]
+  receipts --bot <name> [--limit N] [--json]
                         what a Bot did through your connected apps, newest first, and whether the
                         record is intact
   skills install --to <dir> [--dry-run] [--force]
@@ -266,7 +266,7 @@ const OPTIONS = {
   json: { type: "boolean", default: false },
   // status --bots: each Bot's last run, what waits on you, its next routine, today's runs, one health word
   bots: { type: "boolean", default: false },
-  // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <slug>; receipts --limit N
+  // answer <card> --decision allow|decline [--user-approved]; routines, receipts and answer: --bot <name or slug>; receipts --limit N
   decision: { type: "string" },
   "user-approved": { type: "boolean", default: false },
   // answer <card> --preview: the exact target and its hash, nothing sent; allow sends with --expect <hash>
