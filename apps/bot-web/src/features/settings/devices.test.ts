@@ -1,4 +1,4 @@
-import type { DeviceView } from "@open-bots/bot-kit/control";
+import type { BrowserView, DeviceView } from "@open-bots/bot-kit/control";
 import type { AccessClientView } from "@open-bots/t3-adapter";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -14,6 +14,17 @@ const client = (sessionId: string, fields: Partial<AccessClientView> = {}): Acce
   signedInAt: "2026-11-01T10:00:00.000Z",
   expiresAt: "2026-12-01T10:00:00.000Z",
   launcherDeviceId: null,
+  launcherBrowserId: null,
+  ...fields,
+});
+
+const token = (id: string, fields: Partial<BrowserView> = {}): BrowserView => ({
+  id,
+  label: "Chrome on Linux",
+  createdAt: "2026-11-03T08:00:00.000Z",
+  lastSeenAt: "2026-11-06T08:00:00.000Z",
+  origin: "http://127.0.0.1:5174",
+  current: false,
   ...fields,
 });
 
@@ -78,6 +89,29 @@ describe("Settings › Computer › Manage devices: a name is not a device", () 
     const sessions = [client("p1", { launcherDeviceId: "dev_1", kind: "mobile", name: "Safari on iOS" }), client("p2", { launcherDeviceId: "dev_2", kind: "mobile", name: "Safari on iOS" })];
     expect(signsOut(deviceRows(sessions, []))).toEqual([["p1"], ["p2"]]);
     expect(signsOut(deviceRows([], [phone("dev_1", "iPhone"), phone("dev_2", "iPhone")]))).toEqual(["phone dev_1", "phone dev_2"]);
+  });
+});
+
+describe("Settings › Computer › Manage devices: a browser's own launcher token", () => {
+  it("joins each browser's token to its session, so its Sign out ends both", () => {
+    const rows = deviceRows([client("s-me", { current: true }), client("s-other", { launcherBrowserId: "brw_b" })], [], [token("brw_me", { current: true }), token("brw_b")]);
+    expect(rows.map((row) => [row.key, row.current, row.sessionIds, row.browser?.id ?? null])).toEqual([
+      ["s-me", true, ["s-me"], "brw_me"],
+      ["s-other", false, ["s-other"], "brw_b"],
+    ]);
+  });
+
+  it("lists a token with no session left as its own row, so Sign out others counts and ends it too", () => {
+    const rows = deviceRows([client("s-me", { current: true })], [], [token("brw_me", { current: true }), token("brw_left", { label: "Firefox on Linux" })]);
+    expect(rows.map((row) => [row.name, row.current, row.sessionIds, row.browser?.id ?? null])).toEqual([
+      ["Chrome on macOS", true, ["s-me"], "brw_me"],
+      ["Firefox on Linux", false, [], "brw_left"],
+    ]);
+  });
+
+  it("never joins one token to two sessions", () => {
+    const rows = deviceRows([client("a", { launcherBrowserId: "brw_x" }), client("b", { launcherBrowserId: "brw_x" })], [], [token("brw_x")]);
+    expect(rows.map((row) => row.browser?.id ?? null)).toEqual(["brw_x", null]);
   });
 });
 

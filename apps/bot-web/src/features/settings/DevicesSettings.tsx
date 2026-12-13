@@ -9,10 +9,13 @@
  * up too, named by its device, with Sign out, and "Sign out others". A browser's sign-in is its own
  * row: T3 names a browser only by its browser and OS, so a name can't tell two computers apart. A
  * phone paired through remote access is one row however many sessions it renewed into, signed out
- * through the launcher (that also stops its pushes). On a phone: this phone, and Sign out this phone.
+ * through the launcher (that also stops its pushes). A browser's launcher token (its own, from its
+ * pairing link: the launcher's browsers.mjs) is joined to its server session by the pairing's label,
+ * so its Sign out ends both, and "Sign out others" ends every other browser's token too. On a
+ * phone: this phone, and Sign out this phone.
  */
 import { useAtomValue } from "@effect/atom-react";
-import { remoteSwitch, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
+import { remoteSwitch, type BrowserView, type DeviceCode, type DeviceView, type RemoteSetup, type RemoteStatus } from "@open-bots/bot-kit/control";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { Spinner } from "@open-bots/bot-ui/components/spinner";
 import { Switch } from "@open-bots/bot-ui/components/switch";
@@ -26,7 +29,7 @@ import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { launcherControlClient, setLauncherControl, useIsPhoneCredential, useLauncherControl } from "../../connection/control";
 import { t3 } from "../../connection/client";
 import { applyTopic, useLauncherTopic } from "../../connection/launcherEvents";
-import { devicesTopic, remoteSetupTopic, remoteTopic } from "../../connection/launcherTopics";
+import { browsersTopic, devicesTopic, remoteSetupTopic, remoteTopic } from "../../connection/launcherTopics";
 import { setActiveEnvironment, useActiveEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { forgetDeviceSelf, useDeviceSelf } from "../../lib/devices";
@@ -198,18 +201,30 @@ interface DeviceItem {
   readonly sessionIds: ReadonlyArray<string>;
   /** … or through the launcher (a phone: its pushes stop too). */
   readonly phone: DeviceView | null;
+  /** A browser's own launcher token, ended with its sign-ins. */
+  readonly browser: BrowserView | null;
 }
 
 const later = (a: string | null, b: string | null): string | null => ((Date.parse(b ?? "") || 0) > (Date.parse(a ?? "") || 0) ? b : a);
 
 /**
- * T3's sessions joined with the launcher's phones, one row per device this data can tell apart
- * (pure). A phone is its launcher device: one row however many sessions it renewed into, named by
- * the launcher, online when any session is. A browser is its sign-in: T3 knows only its browser
- * and OS, so a name never joins two rows, and each row's Sign out reaches that device alone.
+ * T3's sessions joined with the launcher's phones and browsers, one row per device this data can
+ * tell apart (pure). A phone is its launcher device: one row however many sessions it renewed into,
+ * named by the launcher, online when any session is. A browser is its sign-in: T3 knows only its
+ * browser and OS, so a name never joins two rows, and each row's Sign out reaches that device
+ * alone. A browser's launcher token joins its session by the pairing's label (or, for this
+ * browser, by being this browser); a token with no session left is a row of its own.
  */
-function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>): ReadonlyArray<DeviceItem> {
+function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>, browsers: ReadonlyArray<BrowserView>): ReadonlyArray<DeviceItem> {
   const byId = new Map(phones.map((phone) => [phone.id, phone]));
+  const tokens = new Map(browsers.map((browser) => [browser.id, browser]));
+  const joined = new Set<string>();
+  const tokenOf = (client: AccessClientView): BrowserView | null => {
+    const token = (client.launcherBrowserId === null ? undefined : tokens.get(client.launcherBrowserId)) ?? (client.current ? browsers.find((browser) => browser.current) : undefined);
+    if (token === undefined || joined.has(token.id)) return null;
+    joined.add(token.id);
+    return token;
+  };
   const atDevice = new Map<string, number>();
   const items: Array<DeviceItem> = [];
   for (const client of clients) {
@@ -229,6 +244,7 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
       };
       continue;
     }
+    const browser = phone === null ? tokenOf(client) : null;
     if (deviceId !== null) atDevice.set(deviceId, items.length);
     items.push({
       key: deviceId ?? client.sessionId,
@@ -240,11 +256,16 @@ function deviceItems(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyA
       signedInAt: phone?.createdAt ?? client.signedInAt,
       sessionIds,
       phone,
+      browser,
     });
   }
   for (const phone of phones) {
     if (atDevice.has(phone.id)) continue;
-    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, sessionIds: [], phone });
+    items.push({ key: phone.id, name: phone.label, kind: "mobile", current: false, connected: false, lastSeenAt: phone.lastSeenAt ?? null, signedInAt: phone.createdAt, sessionIds: [], phone, browser: null });
+  }
+  for (const browser of browsers) {
+    if (joined.has(browser.id)) continue;
+    items.push({ key: browser.id, name: browser.label, kind: "desktop", current: browser.current, connected: false, lastSeenAt: browser.lastSeenAt, signedInAt: browser.createdAt, sessionIds: [], phone: null, browser });
   }
   return items;
 }
@@ -268,8 +289,8 @@ function orderedDevices(items: ReadonlyArray<DeviceItem>): ReadonlyArray<DeviceI
 }
 
 /** The rows Manage devices lists, in its order (pure). */
-export function deviceRows(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>): ReadonlyArray<DeviceItem> {
-  return orderedDevices(deviceItems(clients, phones));
+export function deviceRows(clients: ReadonlyArray<AccessClientView>, phones: ReadonlyArray<DeviceView>, browsers: ReadonlyArray<BrowserView> = []): ReadonlyArray<DeviceItem> {
+  return orderedDevices(deviceItems(clients, phones, browsers));
 }
 
 /** One device: its kind, name and "● Browser · Online now" (Grok's Manage devices row). Memo: the access stream pushes often. */
@@ -307,7 +328,7 @@ export const DeviceRow = memo(function DeviceRow(props: { readonly item: DeviceI
 }, (before, after) => before.now === after.now && before.onSignOut === after.onSignOut && sameDevice(before.item, after.item));
 
 function sameDevice(a: DeviceItem, b: DeviceItem): boolean {
-  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.sessionIds.length === b.sessionIds.length;
+  return a.key === b.key && a.name === b.name && a.kind === b.kind && a.current === b.current && a.connected === b.connected && a.lastSeenAt === b.lastSeenAt && a.sessionIds.length === b.sessionIds.length && a.browser?.id === b.browser?.id;
 }
 
 /** What a confirm dialog is about to sign out or turn off (one dialog for the whole list). */
@@ -329,7 +350,7 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
     case "others":
       return {
         title: pending.count === 1 ? "Sign out the other device?" : `Sign out all ${pending.count} other devices?`,
-        description: "They need a new link or code to come back, and phones stop getting notifications. This device stays signed in.",
+        description: "They can't reach OpenBots until they connect again with a new link or code. Phones stop getting notifications. This device stays signed in.",
         confirm: pending.count === 1 ? "Sign out" : `Sign out ${pending.count}`,
       };
     case "remote-off":
@@ -348,6 +369,7 @@ function pendingCopy(pending: Pending): { readonly title: string; readonly descr
 }
 
 const NO_PHONES: ReadonlyArray<DeviceView> = [];
+const NO_BROWSERS: ReadonlyArray<BrowserView> = [];
 
 /** Signs out each of a browser's sign-ins through the server: null, or what went wrong. */
 async function revokeSessions(environmentId: EnvironmentId, sessionIds: ReadonlyArray<string>): Promise<string | null> {
@@ -380,13 +402,16 @@ function ComputerDevices() {
   // Remote access and the phones, live on the launcher's stream.
   const remoteNow = useLauncherTopic(remoteTopic, true, control);
   const devicesNow = useLauncherTopic(devicesTopic, true, control);
+  const browsersNow = useLauncherTopic(browsersTopic, true, control);
   const remote = remoteNow.status === "ready" || remoteNow.status === "error" ? remoteNow.value : null;
   const error = remoteNow.status !== "error" ? null : remoteNow.httpStatus === 404 ? NEEDS_UPDATE : remoteNow.error;
   // What Tailscale still needs: asked only while remote access is off (the launcher reads Tailscale each time).
   const setupNow = useLauncherTopic(remoteSetupTopic, remote !== null && remote.state !== "on" ? true : null, control);
   const setup: RemoteSetup | "missing" | null = setupNow.status === "ready" ? setupNow.value : setupNow.status === "error" ? (setupNow.httpStatus === 404 || setupNow.httpStatus === 503 ? "missing" : setupNow.value) : null;
   const phones = (devicesNow.status === "ready" || devicesNow.status === "error" ? devicesNow.value?.devices : null) ?? NO_PHONES;
-  const items = useMemo(() => deviceRows(access.clients, phones), [access.clients, phones]);
+  // A launcher from before per-browser tokens answers 404: no browser tokens to show or end.
+  const browsers = (browsersNow.status === "ready" ? browsersNow.value?.browsers : null) ?? NO_BROWSERS;
+  const items = useMemo(() => deviceRows(access.clients, phones, browsers), [access.clients, phones, browsers]);
   // The open code was used: the phone it paired names it (`codeId`); another code's phone doesn't count.
   useEffect(() => {
     if (code?.id === undefined) return;
@@ -418,13 +443,19 @@ function ComputerDevices() {
     if (item.phone !== null) {
       const result = await client?.devices.revoke(item.phone.id);
       setMessage(result?.ok ? `${item.name} is signed out${result.value.sessionsProblem ? `, but its server session wasn't revoked (${result.value.sessionsProblem})` : ""}.` : (result?.error ?? "Couldn't sign it out."));
-    } else if (environment !== null) {
-      const failed = await revokeSessions(environment.environmentId, item.sessionIds);
-      setMessage(failed === null ? `${item.name} is signed out.` : failed);
+    } else {
+      // Its launcher token first: then it can't reach OpenBots even while its session is being ended.
+      const token = item.browser === null ? null : await client?.browsers.revoke(item.browser.id);
+      const tokenFailed = token !== null && token !== undefined && !token.ok && token.status !== 404 ? token.error : null;
+      const failed = environment === null ? null : await revokeSessions(environment.environmentId, item.sessionIds);
+      setMessage(failed === null && tokenFailed === null ? `${item.name} is signed out.` : (failed ?? tokenFailed));
     }
   };
   const signOutOthers = async () => {
     const failed: Array<string> = [];
+    // Every other browser's launcher token, and the one every browser shared before, at once.
+    const tokens = await client?.browsers.signOutOthers();
+    if (tokens !== undefined && !tokens.ok && tokens.status !== 404) failed.push("your other browsers");
     // Browsers through the server, one by one: its own "revoke others" would sign the launcher out too.
     for (const item of others) {
       if (item.sessionIds.length === 0 || environment === null) continue;
@@ -538,7 +569,7 @@ function ComputerDevices() {
                 Sign out others
               </Button>
             }
-            description="Every device but this one needs a new link or code to come back."
+            description="Signs every other browser and phone out of OpenBots at once. Each needs a new link or code to come back."
             title="Don't recognize one?"
           />
         ) : null}

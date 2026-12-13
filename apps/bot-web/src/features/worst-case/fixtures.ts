@@ -272,8 +272,9 @@ export interface DeviceFixture {
   readonly signedInAt: string | null;
   readonly sessionIds: ReadonlyArray<string>;
   readonly phone: null;
+  readonly browser: null;
 }
-const device = (key: string, name: string, kind: DeviceFixture["kind"], current = false, connected = false): DeviceFixture => ({ key, name, kind, current, connected, lastSeenAt: "2026-12-31T23:58:00.000Z", signedInAt: "2025-12-31T23:59:00.000Z", sessionIds: [key], phone: null });
+const device = (key: string, name: string, kind: DeviceFixture["kind"], current = false, connected = false): DeviceFixture => ({ key, name, kind, current, connected, lastSeenAt: "2026-12-31T23:58:00.000Z", signedInAt: "2025-12-31T23:59:00.000Z", sessionIds: [key], phone: null, browser: null });
 
 export function devices(mode: DataMode): ReadonlyArray<DeviceFixture> {
   switch (mode) {

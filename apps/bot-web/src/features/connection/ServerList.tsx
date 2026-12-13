@@ -7,6 +7,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "@open-bots/bot-ui/components/alert-dialog";
+import { isOwnBrowserToken } from "@open-bots/bot-kit/control";
 import { Badge } from "@open-bots/bot-ui/components/badge";
 import { Button } from "@open-bots/bot-ui/components/button";
 import { resolveVersionSkew } from "@open-bots/t3-adapter";
@@ -14,7 +15,7 @@ import { useState } from "react";
 
 import { EXPECTED_T3_VERSION } from "../../app/version";
 import { t3 } from "../../connection/client";
-import { setLauncherControl } from "../../connection/control";
+import { launcherControlClient, readLauncherControl, setLauncherControl } from "../../connection/control";
 import { setActiveEnvironment, useActiveEnvironment, useSavedEnvironments, useServerInfo, type SavedEnvironment } from "../../connection/hooks";
 import { runCommand } from "../../lib/commands";
 import { hostOf, shortHostLabel, useServerHealth } from "./health";
@@ -49,7 +50,10 @@ export function ForgetServerDialog(props: {
                   props.onError(result.error);
                   return;
                 }
-                // The launcher token belongs to this server: it goes with it.
+                // The launcher token belongs to this server: it goes with it, and this browser's own
+                // ends on the launcher too, so it leaves the computer's list of devices.
+                const control = readLauncherControl(environment.environmentId);
+                if (control !== null && isOwnBrowserToken(control.token)) void launcherControlClient(control)?.browsers.signOut();
                 setLauncherControl(environment.environmentId, null);
                 if (active) setActiveEnvironment(null);
               });
