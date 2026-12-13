@@ -3,9 +3,10 @@
 // never the dev stack's 4773/4779/5174, never ~/.openbots):
 //
 //   node scripts/qa/package-e2e.mjs [--tarball T] [--server-archive F] [--scratch DIR] [--ports 4961,5361,4962] [--only a,b] [--keep]
-//                                   [--release-port 4963] [--node-cache DIR]
+//                                   [--release-port 4963] [--node-cache DIR] [--print-stages]
 //
-// Stages (all by default; `--only` picks some):
+// Stages (all but `cron` by default; `--only` picks some; `--print-stages` prints the stages a run
+// would take and exits, before it packs or starts anything):
 //   sums      the tarball's files match its SHA256SUMS, and its kits their manifest; the one-file
 //             `openbots connect` (dist/openbots-connect.mjs) runs alone, on Node's built-ins only
 //   suite     the launcher's own `node --test` suite against the PACKED launcher (its src/ and
@@ -23,7 +24,8 @@
 //             supervisor makes it exit non-zero (what a service manager restarts)
 //   cron      the cron fallback for real: a crontab entry tagged with a throwaway name, the
 //             supervisor killed by its pid, back within 5 minutes, a stop that sticks, and the
-//             entry removed again (slow: up to ~3 minutes)
+//             entry removed again (slow: up to ~3 minutes). It writes the crontab of the user who
+//             runs it, so it runs only when named (`--only …,cron`), on a throwaway machine (a CI runner)
 //   update    a second release (the same build packed as <v>-qa.1): a damaged --server-archive
 //             refuses it and changes nothing; then installed beside, switched to, restarted on, the
 //             previous one kept
@@ -65,14 +67,20 @@ const { values } = parseArgs({
     keep: { type: "boolean", default: false },
     "release-port": { type: "string", default: "4963" },
     "node-cache": { type: "string" },
+    "print-stages": { type: "boolean", default: false },
   },
 });
 const STAGES = ["sums", "suite", "server", "lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"];
-const only = values.only ? new Set(values.only.split(",")) : new Set(STAGES);
+// `cron` writes the real crontab of whoever runs this: never by default.
+const only = values.only ? new Set(values.only.split(",")) : new Set(STAGES.filter((stage) => stage !== "cron"));
 for (const stage of only) if (!STAGES.includes(stage)) throw new Error(`unknown stage ${stage}; one of ${STAGES.join(", ")}`);
 // The pinned server (docs/hld/t3-runtime-fetch.md): every stage that runs the install needs its runtime.
 const repoPin = JSON.parse(fs.readFileSync(path.join(repoRoot, "t3-pin.json"), "utf8"));
 if (["lifecycle", "setup", "run", "cron", "update", "uninstall", "installer"].some((stage) => only.has(stage))) only.add("server");
+if (values["print-stages"]) {
+  process.stdout.write(`${STAGES.filter((stage) => only.has(stage)).join(",")}\n`);
+  process.exit(0);
+}
 const [serverPort, webPort, controlPort] = values.ports.split(",").map(Number);
 const releasePort = Number(values["release-port"]);
 for (const port of [serverPort, webPort, controlPort, releasePort]) {
